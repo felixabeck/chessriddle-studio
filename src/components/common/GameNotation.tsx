@@ -23,6 +23,7 @@ import {
   SlidersHorizontal,
   TableProperties,
   Timer,
+  Gauge,
   Minus,
   Plus,
   ChevronDown,
@@ -63,6 +64,7 @@ import {
   tabPreparationViewFamily,
   tableViewAtom,
   showClockTimesAtom,
+  showEvaluationsAtom,
 } from "@/state/atoms";
 import { classifyTreeNodes, preparationViewForSource } from "@/utils/opponentPreparation";
 import { keyMapAtom } from "@/state/keybinds";
@@ -1047,6 +1049,7 @@ function NotationHeader({
   const [showDiagrams, setShowDiagrams] = useAtom(useTabAtom(showDiagramsFamily));
   const [tableView, setTableView] = useAtom(tableViewAtom);
   const [showClockTimes, setShowClockTimes] = useAtom(showClockTimesAtom);
+  const [showEvaluations, setShowEvaluations] = useAtom(showEvaluationsAtom);
 
   return (
     <Stack gap={0}>
@@ -1108,6 +1111,15 @@ function NotationHeader({
                   onClick={() => setShowClockTimes((value) => !value)}
                 >
                   {t("Notation.ShowClockTimes")}
+                </Menu.Item>
+                <Menu.Item
+                  role="menuitemcheckbox"
+                  aria-checked={showEvaluations}
+                  leftSection={<Gauge size="0.875rem" />}
+                  rightSection={showEvaluations ? <Check size="0.875rem" /> : null}
+                  onClick={() => setShowEvaluations((value) => !value)}
+                >
+                  {t("Notation.ShowEvaluations")}
                 </Menu.Item>
                 <Menu.Item
                   role="menuitemcheckbox"
@@ -1587,6 +1599,8 @@ function TableRow({
   showComments: boolean;
   hasScoresheetReview: boolean;
 }) {
+  // Show evaluations alone decides the numbers after the moves; Show comments does not.
+  const showEvaluations = useAtomValue(showEvaluationsAtom);
   return (
     <Table layout="fixed">
       <Table.Tbody>
@@ -1604,7 +1618,7 @@ function TableRow({
                   showComments,
                   hasScoresheetReview && row.white.node.unsure === true,
                   true,
-                  showComments ? notationScoreText(row.white.node) : undefined,
+                  showEvaluations ? notationScoreText(row.white.node) : undefined,
                 )}
               />
             ) : (
@@ -1625,7 +1639,7 @@ function TableRow({
                   showComments,
                   hasScoresheetReview && row.black.node.unsure === true,
                   true,
-                  showComments ? notationScoreText(row.black.node) : undefined,
+                  showEvaluations ? notationScoreText(row.black.node) : undefined,
                 )}
               />
             ) : row.splitRow ? (

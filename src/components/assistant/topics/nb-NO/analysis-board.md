@@ -2,7 +2,7 @@
 id: analysis-board
 title: Analysebrett, varianter, kommentarer og piler
 summary: Legg inn trekk, rediger stillinger, håndter varianter, skriv kommentarer, legg til annotasjoner og tegn piler på brettet.
-source: 392828476cd80253
+source: dcb33675ae46d0a2
 ---
 
 Åpne et analysebrett fra [[page:new-tab]] ved å klikke {{label:Home.Card.AnalysisBoard.Title}}, eller ved å åpne et lagret parti eller repertoar fra [[page:library]].
@@ -18,7 +18,7 @@ Topplinjen over brettet gir tilgang til bretthandlinger:
 
 For å kopiere partiet som PGN, velg {{label:Board.Action.CopyPgn}} i {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Forhåndsvisninger av partier i databaser, Biblioteket og motstandere tilbyr også {{label:Board.Action.CopyPgn}} i høyreklikkmenyen. For å åpne et parti eller en stilling fra utklippstavlen, velg {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V` mens brettet har fokus; tekstfelt limer inn som vanlig). En FEN åpner den stillingen, og en PGN åpner partiet i stedet for det nåværende i samme fane, som med {{label:Board.Action.NewAnalysis}}: du blir spurt først hvis partiet har ulagrede endringer, og motorer og oppsett beholdes. Hvis utklippstavlen inneholder flere partier, åpnes det første; {{label:Home.Card.ImportGame.Button}} legger til alle.
 
-Å spille et annet trekk fra en tidligere stilling oppretter en variant. Høyreklikk på et hvilket som helst trekk i notasjonen for å velge {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} eller {{label:Notation.MarkGameEndHere}}. Bruk øyeknappen i notasjonens overskrift for {{label:Notation.HideMoves}}, og menyen {{label:Notation.ViewOptions}} for å slå av/på {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowDiagrams}} og {{label:Notation.ShowVariations}}. Så lenge {{label:Notation.ShowClockTimes}} er slått på, viser hvert trekk med registrert klokketid denne tiden etter trekket.
+Å spille et annet trekk fra en tidligere stilling oppretter en variant. Høyreklikk på et hvilket som helst trekk i notasjonen for å velge {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} eller {{label:Notation.MarkGameEndHere}}. Bruk øyeknappen i notasjonens overskrift for {{label:Notation.HideMoves}}, og menyen {{label:Notation.ViewOptions}} for å slå av/på {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowEvaluations}}, {{label:Notation.ShowDiagrams}} og {{label:Notation.ShowVariations}}. Så lenge {{label:Notation.ShowClockTimes}} er slått på, viser hvert trekk med registrert klokketid denne tiden etter trekket. Når {{label:Notation.ShowEvaluations}} er slått på, viser tabellvisningen motorens evaluering etter hvert trekk som har en.
 
 For å annotere trekk og skrive kommentarer åpner du fanen {{label:Board.Tabs.Annotate}}. Klikk et trekkvurderingssymbol (eller trykk tastene 1 til 6) for å slå `!!`, `!`, `!?`, `?!`, `?` eller `??` av/på, eller klikk {{label:Annotate.ShowMore}} for vurderings- og stillingssymboler. Under symbolene bruker du tekstbehandleren til å skrive formaterte kommentarer og slå av/på innebygde brettdiagrammer.
 

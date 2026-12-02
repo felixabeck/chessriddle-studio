@@ -46,6 +46,16 @@ export const showClockTimesAtom = atomWithStorage<boolean>(
     createPreferenceStorage(true),
 );
 
+/**
+ * Engine evaluations after each move in the notation (View menu, table view); on unless switched
+ * off. Independent of Show comments. An unreadable stored value reads as on.
+ */
+export const showEvaluationsAtom = atomWithStorage<boolean>(
+    "notation-evaluations",
+    true,
+    createPreferenceStorage(true),
+);
+
 /** Whether a printed game shows its saved engine evaluations (Print dialog); off unless ticked. */
 export const printIncludeEvaluationsAtom = atomWithStorage<boolean>(
     "print-include-evaluations",

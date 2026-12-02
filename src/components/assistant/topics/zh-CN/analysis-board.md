@@ -2,7 +2,7 @@
 id: analysis-board
 title: 分析棋盘、变例、评注与箭头
 summary: 输入着法、编辑局面、管理变例、撰写评注、添加注释符号以及在棋盘上绘制箭头。
-source: 392828476cd80253
+source: dcb33675ae46d0a2
 ---
 
 在 [[page:new-tab]] 中点击 {{label:Home.Card.AnalysisBoard.Title}}，或在 [[page:library]] 中打开已保存的对局或开局库，即可打开分析棋盘。
@@ -18,7 +18,7 @@ source: 392828476cd80253
 
 要将对局复制为 PGN，请在 {{label:Board.Action.More}} 中选择 {{label:Board.Action.CopyPgn}}（`Ctrl/Cmd+K`）。数据库、资料库和对手预览中的对局预览也在右键菜单中提供 {{label:Board.Action.CopyPgn}}。要从剪贴板打开对局或局面，请选择 {{label:Board.Action.PasteGame}}（棋盘获得焦点时按 `Ctrl/Cmd+V`；文本框仍照常粘贴）。FEN 会打开该局面，PGN 会在同一标签页中替换当前对局，与 {{label:Board.Action.NewAnalysis}} 相同：如果对局有未保存的更改，会先询问你，引擎和布局保持不变。如果剪贴板中有多盘对局，会打开第一盘；{{label:Home.Card.ImportGame.Button}} 可添加全部对局。
 
-从较早的局面走出不同的着法会创建一个变例。右键点击记谱中的任意着法，即可执行 {{label:Menu.PromoteVariation}}、{{label:Menu.PromoteToMainLine}}、{{label:Menu.CopyVariationPGN}}、{{label:Menu.DeleteMove}}、{{label:Menu.DeleteVariation}}、{{label:Menu.DeleteMovesAfter}}、{{label:Board.Action.PlayFromHere}}、{{label:Notation.AddDiagram}} 或 {{label:Notation.MarkGameEndHere}}。使用记谱标题栏中的眼睛按钮可切换 {{label:Notation.HideMoves}}，使用 {{label:Notation.ViewOptions}} 菜单可切换 {{label:Notation.TableView}}、{{label:Notation.ShowComments}}、{{label:Notation.ShowClockTimes}}、{{label:Notation.ShowDiagrams}} 和 {{label:Notation.ShowVariations}}。开启 {{label:Notation.ShowClockTimes}} 后，每步记录了时钟时间的着法都会在着法后显示该时间。
+从较早的局面走出不同的着法会创建一个变例。右键点击记谱中的任意着法，即可执行 {{label:Menu.PromoteVariation}}、{{label:Menu.PromoteToMainLine}}、{{label:Menu.CopyVariationPGN}}、{{label:Menu.DeleteMove}}、{{label:Menu.DeleteVariation}}、{{label:Menu.DeleteMovesAfter}}、{{label:Board.Action.PlayFromHere}}、{{label:Notation.AddDiagram}} 或 {{label:Notation.MarkGameEndHere}}。使用记谱标题栏中的眼睛按钮可切换 {{label:Notation.HideMoves}}，使用 {{label:Notation.ViewOptions}} 菜单可切换 {{label:Notation.TableView}}、{{label:Notation.ShowComments}}、{{label:Notation.ShowClockTimes}}、{{label:Notation.ShowEvaluations}}、{{label:Notation.ShowDiagrams}} 和 {{label:Notation.ShowVariations}}。开启 {{label:Notation.ShowClockTimes}} 后，每步记录了时钟时间的着法都会在着法后显示该时间。开启 {{label:Notation.ShowEvaluations}} 后，表格视图会在每步有引擎评估的着法后显示该评估。
 
 要为着法添加注释并撰写评注，请打开 {{label:Board.Tabs.Annotate}} 标签页。点击着法质量符号（或按数字键 1 到 6）可切换 `!!`、`!`、`!?`、`?!`、`?` 或 `??`，点击 {{label:Annotate.ShowMore}} 可显示局面评估与策略符号。符号下方的富文本编辑器可用于编写格式化的评注并开关行内棋盘局面图。
 

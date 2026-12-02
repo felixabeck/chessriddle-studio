@@ -2,7 +2,7 @@
 id: analysis-board
 title: 분석 보드, 변형 수순, 코멘트 및 화살표
 summary: 수 입력, 포지션 편집, 변형 수순 관리, 코멘트 작성, 주석 추가 및 보드에 화살표 그리기.
-source: 392828476cd80253
+source: dcb33675ae46d0a2
 ---
 
 [[page:new-tab]]에서 {{label:Home.Card.AnalysisBoard.Title}}을(를) 클릭하거나 [[page:library]]에서 저장된 대국이나 레퍼토리를 열어 분석 보드를 시작하세요.
@@ -18,7 +18,7 @@ source: 392828476cd80253
 
 대국을 PGN으로 복사하려면 {{label:Board.Action.More}}에서 {{label:Board.Action.CopyPgn}}을(를) 선택하세요(`Ctrl/Cmd+K`). 데이터베이스, 라이브러리, 상대 미리보기의 대국 미리보기에서도 오른쪽 클릭 메뉴에서 {{label:Board.Action.CopyPgn}}을(를) 사용할 수 있습니다. 클립보드에서 대국이나 포지션을 열려면 {{label:Board.Action.PasteGame}}을(를) 선택하세요(보드에 포커스가 있을 때 `Ctrl/Cmd+V`, 텍스트 필드에서는 평소처럼 붙여넣기). FEN은 해당 포지션을 열고, PGN은 {{label:Board.Action.NewAnalysis}}처럼 같은 탭에서 현재 대국을 대신해 대국을 엽니다. 저장되지 않은 변경 사항이 있으면 먼저 묻고, 엔진과 배치는 그대로 유지됩니다. 클립보드에 여러 대국이 있으면 첫 번째 대국이 열리며, {{label:Home.Card.ImportGame.Button}}(으)로 모두 추가할 수 있습니다.
 
-이전 포지션에서 다른 수를 두면 변형 수순이 만들어집니다. 기보에서 아무 수나 마우스 오른쪽 버튼으로 클릭해 {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} 또는 {{label:Notation.MarkGameEndHere}}을(를) 선택하세요. 기보 헤더의 눈 버튼으로 {{label:Notation.HideMoves}}를 전환하고, {{label:Notation.ViewOptions}} 메뉴에서 {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowDiagrams}}, {{label:Notation.ShowVariations}}를 전환할 수 있습니다. {{label:Notation.ShowClockTimes}}이(가) 켜져 있으면 시계 시간이 기록된 수마다 수 뒤에 그 시간이 표시됩니다.
+이전 포지션에서 다른 수를 두면 변형 수순이 만들어집니다. 기보에서 아무 수나 마우스 오른쪽 버튼으로 클릭해 {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} 또는 {{label:Notation.MarkGameEndHere}}을(를) 선택하세요. 기보 헤더의 눈 버튼으로 {{label:Notation.HideMoves}}를 전환하고, {{label:Notation.ViewOptions}} 메뉴에서 {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowEvaluations}}, {{label:Notation.ShowDiagrams}}, {{label:Notation.ShowVariations}}를 전환할 수 있습니다. {{label:Notation.ShowClockTimes}}이(가) 켜져 있으면 시계 시간이 기록된 수마다 수 뒤에 그 시간이 표시됩니다. {{label:Notation.ShowEvaluations}}이(가) 켜져 있으면 표 보기에서 엔진 평가가 있는 수마다 수 뒤에 그 평가가 표시됩니다.
 
 수에 주석을 달고 코멘트를 작성하려면 {{label:Board.Tabs.Annotate}} 탭을 여세요. 수 평가 기호를 클릭하거나 숫자 1~6 키를 눌러 `!!`, `!`, `!?`, `?!`, `?`, `??`를 전환하고, 형세 및 포지션 평가 기호는 {{label:Annotate.ShowMore}}을(를) 클릭해 확인하세요. 기호 아래의 서식 있는 텍스트 편집기에서 코멘트를 작성하고 인라인 보드 다이어그램을 추가하거나 숨길 수 있습니다.
 

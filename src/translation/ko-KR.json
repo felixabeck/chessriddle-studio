@@ -2310,6 +2310,7 @@
     "Notation.ShowClockTimes": "시계 시간 표시",
     "Notation.ShowComments": "주석 표시",
     "Notation.ShowDiagrams": "다이어그램 표시",
+    "Notation.ShowEvaluations": "평가 표시",
     "Notation.ShowMoves": "수 표시",
     "Notation.ShowMovesAlways": "항상 수 표시",
     "Notation.ShowVariations": "변형 수순 표시",

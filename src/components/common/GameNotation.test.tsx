@@ -25,6 +25,7 @@ const atoms = vi.hoisted(() => ({
   preparationView: Symbol("preparation-view"),
   table: Symbol("table"),
   clockTimes: Symbol("clock-times"),
+  evaluations: Symbol("evaluations"),
   keyMap: Symbol("key-map"),
   focus: Symbol("notation-focus"),
 }));
@@ -80,7 +81,13 @@ const notationSettings = vi.hoisted(() => {
     for (const listener of listeners) listener();
   };
   const apply = (
-    key: "showComments" | "showVariations" | "showDiagrams" | "tableView" | "clockTimes",
+    key:
+      | "showComments"
+      | "showVariations"
+      | "showDiagrams"
+      | "tableView"
+      | "clockTimes"
+      | "evaluations",
     updater: boolean | ((prev: boolean) => boolean),
   ) => {
     state[key] = typeof updater === "function" ? updater(state[key]) : updater;
@@ -92,6 +99,7 @@ const notationSettings = vi.hoisted(() => {
     showDiagrams: true,
     tableView: false,
     clockTimes: true,
+    evaluations: true,
     invisible: false,
     realMenu: false,
     subscribe: (listener: () => void) => {
@@ -115,6 +123,9 @@ const notationSettings = vi.hoisted(() => {
     setClockTimes: vi.fn((updater: boolean | ((prev: boolean) => boolean)) =>
       apply("clockTimes", updater),
     ),
+    setEvaluations: vi.fn((updater: boolean | ((prev: boolean) => boolean)) =>
+      apply("evaluations", updater),
+    ),
     setInvisible: vi.fn(),
   };
   return state;
@@ -130,6 +141,7 @@ vi.mock("@/state/atoms", () => ({
   tabPreparationViewFamily: () => atoms.preparationView,
   tableViewAtom: atoms.table,
   showClockTimesAtom: atoms.clockTimes,
+  showEvaluationsAtom: atoms.evaluations,
   notationFocusFamily: () => atoms.focus,
 }));
 vi.mock("@/state/keybinds", () => ({ keyMapAtom: atoms.keyMap }));
@@ -158,10 +170,15 @@ vi.mock("jotai", async () => {
         notationSettings.subscribe,
         () => notationSettings.clockTimes,
       );
+      const evaluations = useSyncExternalStore(
+        notationSettings.subscribe,
+        () => notationSettings.evaluations,
+      );
       const focus = useSyncExternalStore(focusState.subscribe, () => focusState.value);
       if (atom === atoms.focus) return [focus, focusState.set];
       if (atom === atoms.table) return [tableView, notationSettings.setTableView];
       if (atom === atoms.clockTimes) return [clockTimes, notationSettings.setClockTimes];
+      if (atom === atoms.evaluations) return [evaluations, notationSettings.setEvaluations];
       if (atom === atoms.comments) return [showComments, notationSettings.setShowComments];
       if (atom === atoms.variations) return [showVariations, notationSettings.setShowVariations];
       if (atom === atoms.diagrams) return [showDiagrams, notationSettings.setShowDiagrams];
@@ -172,7 +189,12 @@ vi.mock("jotai", async () => {
     },
     useAtomValue: (atom: symbol) => {
       const prep = useSyncExternalStore(prepState.subscribe, () => prepState.preparation);
+      const evaluations = useSyncExternalStore(
+        notationSettings.subscribe,
+        () => notationSettings.evaluations,
+      );
       if (atom === atoms.variations || atom === atoms.diagrams) return true;
+      if (atom === atoms.evaluations) return evaluations;
       if (atom === atoms.comments) return notationSettings.showComments;
       if (atom === atoms.opponentPreparation) return prep;
       if (atom === atoms.keyMap) {
@@ -422,12 +444,14 @@ beforeEach(() => {
   notationSettings.showDiagrams = true;
   notationSettings.tableView = false;
   notationSettings.clockTimes = true;
+  notationSettings.evaluations = true;
   notationSettings.invisible = false;
   notationSettings.realMenu = false;
   notationSettings.setShowComments.mockClear();
   notationSettings.setShowVariations.mockClear();
   notationSettings.setShowDiagrams.mockClear();
   notationSettings.setTableView.mockClear();
+  notationSettings.setEvaluations.mockClear();
   notationSettings.setClockTimes.mockClear();
   prepState.preparation = null;
   prepState.view = null;
@@ -557,7 +581,7 @@ const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
   { eager: true, import: "default" },
 );
 test.each(Object.entries(catalogues))(
-  "ships game-end copy in %s with fallback disabled",
+  "ships game-end and View menu copy in %s with fallback disabled",
   async (path, catalogue) => {
     const locale = path.split("/").at(-1)!.replace(".json", "");
     const i18n = createInstance();
@@ -572,6 +596,7 @@ test.each(Object.entries(catalogues))(
       "Notation.MarkGameEndHere",
       "Notation.ClearGameEnd",
       "GameInfo.Termination",
+      "Notation.ShowEvaluations",
     ]) {
       expect(catalogue.translation[key]?.trim()).toBeTruthy();
       expect(i18n.t(key)).toBe(catalogue.translation[key]);
@@ -1448,6 +1473,46 @@ test("table notation shows the live engine score ahead of the saved one", async 
 
   expect(host.querySelector('[data-node="e4"]')?.getAttribute("data-score-text")).toBe("+0.3");
   expect(host.querySelector('[data-node="e5"]')?.getAttribute("data-score-text")).toBe("-1.5");
+});
+
+test("Show evaluations alone decides the table's evaluation numbers, not Show comments", async () => {
+  notationSettings.tableView = true;
+  notationSettings.showComments = false;
+  const state = defaultTree();
+  const e4 = createNode({ fen: "e4 b - - 0 1", move: parseUci("e2e4")!, san: "e4", halfMoves: 1 });
+  e4.score = { value: { type: "cp", value: 30 }, wdl: null };
+  const e5 = createNode({ fen: "e5 w - - 0 2", move: parseUci("e7e5")!, san: "e5", halfMoves: 2 });
+  e5.score = { value: { type: "cp", value: 40 }, wdl: null };
+  e4.children = [e5];
+  state.root.children = [e4];
+  store.getState().setState(state);
+
+  await act(async () => {
+    root.render(
+      <TreeStateContext.Provider value={store}>
+        <WorkspaceTabScope tabId="notation-test">
+          <GameNotation />
+        </WorkspaceTabScope>
+      </TreeStateContext.Provider>,
+    );
+  });
+  const scoreText = (san: string) =>
+    host.querySelector(`[data-node="${san}"]`)?.getAttribute("data-score-text");
+  // Comments off, evaluations on: the numbers stay, White's and Black's.
+  expect(scoreText("e4")).toBe("+0.3");
+  expect(scoreText("e5")).toBe("+0.4");
+
+  // Evaluations off: the number goes, whether comments are shown or not.
+  await act(async () => notationSettings.setEvaluations(false));
+  expect(scoreText("e4")).toBeNull();
+  expect(scoreText("e5")).toBeNull();
+  await act(async () => notationSettings.setShowComments(true));
+  expect(scoreText("e4")).toBeNull();
+  expect(scoreText("e5")).toBeNull();
+
+  await act(async () => notationSettings.setEvaluations(true));
+  expect(scoreText("e4")).toBe("+0.3");
+  expect(scoreText("e5")).toBe("+0.4");
 });
 
 test("table comments annotate their move's position, or before it for a pre-move comment", async () => {
@@ -2779,6 +2844,11 @@ describe("notation header frame and View menu", () => {
       await act(async () => findItem("Notation.ShowClockTimes")!.click());
       expect(notationSettings.setClockTimes).toHaveBeenCalledOnce();
       expect(findItem("Notation.ShowClockTimes")!.getAttribute("aria-checked")).toBe("false");
+
+      expect(findItem("Notation.ShowEvaluations")!.getAttribute("aria-checked")).toBe("true");
+      await act(async () => findItem("Notation.ShowEvaluations")!.click());
+      expect(notationSettings.setEvaluations).toHaveBeenCalledOnce();
+      expect(findItem("Notation.ShowEvaluations")!.getAttribute("aria-checked")).toBe("false");
     } finally {
       notationSettings.realMenu = false;
     }

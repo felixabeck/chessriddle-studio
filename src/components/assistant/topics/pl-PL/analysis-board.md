@@ -2,7 +2,7 @@
 id: analysis-board
 title: Tablica analizy, warianty, komentarze i strzałki
 summary: Wprowadzaj ruchy, edytuj pozycje, zarządzaj wariantami, pisz komentarze, dodawaj adnotacje i rysuj strzałki na szachownicy.
-source: 392828476cd80253
+source: dcb33675ae46d0a2
 ---
 
 Otwórz tablicę analizy z [[page:new-tab]], klikając {{label:Home.Card.AnalysisBoard.Title}}, albo otwierając zapisaną partię lub repertuar z [[page:library]].
@@ -18,7 +18,7 @@ Górny pasek nad szachownicą udostępnia akcje szachownicy:
 
 Aby skopiować partię jako PGN, wybierz {{label:Board.Action.CopyPgn}} w {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Podglądy partii w bazach danych, Bibliotece i u przeciwników także oferują {{label:Board.Action.CopyPgn}} w menu prawego przycisku. Aby otworzyć partię lub pozycję ze schowka, wybierz {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V`, gdy szachownica ma fokus; pola tekstowe wklejają jak zwykle). FEN otwiera tę pozycję, a PGN otwiera partię zamiast bieżącej w tej samej karcie, jak przy {{label:Board.Action.NewAnalysis}}: jeśli partia ma niezapisane zmiany, najpierw pojawi się pytanie, a silniki i układ pozostają. Jeśli schowek zawiera kilka partii, otwiera się pierwsza; {{label:Home.Card.ImportGame.Button}} dodaje wszystkie.
 
-Zagranie innego ruchu z wcześniejszej pozycji tworzy wariant. Kliknij prawym przyciskiem myszy dowolny ruch w notacji, aby wybrać {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} lub {{label:Notation.MarkGameEndHere}}. Użyj przycisku oka w nagłówku notacji dla {{label:Notation.HideMoves}}, a menu {{label:Notation.ViewOptions}}, aby przełączać {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowDiagrams}} i {{label:Notation.ShowVariations}}. Gdy {{label:Notation.ShowClockTimes}} jest włączone, każdy ruch z zapisanym czasem zegara pokazuje ten czas po ruchu.
+Zagranie innego ruchu z wcześniejszej pozycji tworzy wariant. Kliknij prawym przyciskiem myszy dowolny ruch w notacji, aby wybrać {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} lub {{label:Notation.MarkGameEndHere}}. Użyj przycisku oka w nagłówku notacji dla {{label:Notation.HideMoves}}, a menu {{label:Notation.ViewOptions}}, aby przełączać {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowEvaluations}}, {{label:Notation.ShowDiagrams}} i {{label:Notation.ShowVariations}}. Gdy {{label:Notation.ShowClockTimes}} jest włączone, każdy ruch z zapisanym czasem zegara pokazuje ten czas po ruchu. Gdy {{label:Notation.ShowEvaluations}} jest włączone, widok tabeli pokazuje ocenę silnika po każdym ruchu, który ją ma.
 
 Aby oceniać ruchy i pisać komentarze, otwórz kartę {{label:Board.Tabs.Annotate}}. Kliknij symbol oceny ruchu (lub naciśnij klawisze od 1 do 6), aby przełączyć `!!`, `!`, `!?`, `?!`, `?` lub `??`, albo kliknij {{label:Annotate.ShowMore}}, aby zobaczyć symbole oceny pozycji. Poniżej symboli użyj edytora tekstu sformatowanego do pisania komentarzy i wstawiania diagramów szachownicy w treści.
 

@@ -2,7 +2,7 @@
 id: analysis-board
 title: Дошка аналізу, варіанти, коментарі та стрілки
 summary: Введення ходів, редагування позицій, керування варіантами, написання коментарів, додавання анотацій і малювання стрілок на дошці.
-source: 392828476cd80253
+source: dcb33675ae46d0a2
 ---
 
 Відкрийте дошку аналізу зі сторінки [[page:new-tab]], натиснувши {{label:Home.Card.AnalysisBoard.Title}}, або відкривши збережену партію чи репертуар із [[page:library]].
@@ -18,7 +18,7 @@ source: 392828476cd80253
 
 Щоб скопіювати партію у форматі PGN, виберіть {{label:Board.Action.CopyPgn}} у {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Попередній перегляд партій у базах даних, бібліотеці та в суперників теж пропонує {{label:Board.Action.CopyPgn}} у контекстному меню. Щоб відкрити партію або позицію з буфера обміну, виберіть {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V`, коли дошка у фокусі; текстові поля вставляють як зазвичай). FEN відкриває цю позицію, а PGN відкриває партію замість поточної в тій самій вкладці, як {{label:Board.Action.NewAnalysis}}: якщо в партії є незбережені зміни, спершу з’явиться запитання, а рушії та розташування залишаються. Якщо в буфері обміну кілька партій, відкривається перша; {{label:Home.Card.ImportGame.Button}} додає всі.
 
-Якщо зробити інший хід із попередньої позиції, створюється варіант. Клацніть правою кнопкою миші по будь-якому ходу в нотації, щоб вибрати {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} або {{label:Notation.MarkGameEndHere}}. Використовуйте кнопку-око в заголовку нотації для {{label:Notation.HideMoves}}, а меню {{label:Notation.ViewOptions}} — для перемикання {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowDiagrams}} і {{label:Notation.ShowVariations}}. Поки ввімкнено {{label:Notation.ShowClockTimes}}, кожен хід із записаним часом на годиннику показує цей час після ходу.
+Якщо зробити інший хід із попередньої позиції, створюється варіант. Клацніть правою кнопкою миші по будь-якому ходу в нотації, щоб вибрати {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} або {{label:Notation.MarkGameEndHere}}. Використовуйте кнопку-око в заголовку нотації для {{label:Notation.HideMoves}}, а меню {{label:Notation.ViewOptions}} — для перемикання {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowEvaluations}}, {{label:Notation.ShowDiagrams}} і {{label:Notation.ShowVariations}}. Поки ввімкнено {{label:Notation.ShowClockTimes}}, кожен хід із записаним часом на годиннику показує цей час після ходу. Поки ввімкнено {{label:Notation.ShowEvaluations}}, у табличному вигляді після кожного ходу з оцінкою рушія показано цю оцінку.
 
 Щоб додавати анотації до ходів і писати коментарі, відкрийте вкладку {{label:Board.Tabs.Annotate}}. Натисніть символ якості ходу (або клавіші від 1 до 6), щоб перемкнути `!!`, `!`, `!?`, `?!`, `?` чи `??`, або натисніть {{label:Annotate.ShowMore}} для оцінкових і позиційних символів. Під символами в текстовому редакторі можна писати форматовані коментарі та перемикати вбудовані діаграми дошки.
 

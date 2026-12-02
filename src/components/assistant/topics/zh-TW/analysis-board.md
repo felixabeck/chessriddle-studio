@@ -2,7 +2,7 @@
 id: analysis-board
 title: 分析棋盤、變例、註解與箭頭
 summary: 輸入著法、編輯局面、管理變例、撰寫註解、新增評註符號，以及在棋盤上繪製箭頭。
-source: 392828476cd80253
+source: dcb33675ae46d0a2
 ---
 
 從 [[page:new-tab]] 點擊 {{label:Home.Card.AnalysisBoard.Title}}，或從 [[page:library]] 開啟已儲存的對局或開局庫，即可開啟分析棋盤。
@@ -18,7 +18,7 @@ source: 392828476cd80253
 
 要將對局複製為 PGN，請在 {{label:Board.Action.More}} 中選擇 {{label:Board.Action.CopyPgn}}（`Ctrl/Cmd+K`）。各資料庫中的對局預覽與對手預覽也在右鍵選單中提供 {{label:Board.Action.CopyPgn}}。要從剪貼簿開啟對局或局面，請選擇 {{label:Board.Action.PasteGame}}（棋盤取得焦點時按 `Ctrl/Cmd+V`；文字欄位仍照常貼上）。FEN 會開啟該局面，PGN 會在同一分頁中取代目前的對局，與 {{label:Board.Action.NewAnalysis}} 相同：如果對局有未儲存的變更，會先詢問你，引擎與版面配置保持不變。如果剪貼簿中有多盤對局，會開啟第一盤；{{label:Home.Card.ImportGame.Button}} 可新增全部對局。
 
-在較早的局面走出不同的著法會建立變例。在記譜中的任何著法上按右鍵，即可選取 {{label:Menu.PromoteVariation}}、{{label:Menu.PromoteToMainLine}}、{{label:Menu.CopyVariationPGN}}、{{label:Menu.DeleteMove}}、{{label:Menu.DeleteVariation}}、{{label:Menu.DeleteMovesAfter}}、{{label:Board.Action.PlayFromHere}}、{{label:Notation.AddDiagram}} 或 {{label:Notation.MarkGameEndHere}}。使用記譜標題列中的眼睛按鈕可切換 {{label:Notation.HideMoves}}，使用 {{label:Notation.ViewOptions}} 選單可切換 {{label:Notation.TableView}}、{{label:Notation.ShowComments}}、{{label:Notation.ShowClockTimes}}、{{label:Notation.ShowDiagrams}} 與 {{label:Notation.ShowVariations}}。開啟 {{label:Notation.ShowClockTimes}} 後，每步記錄了時鐘時間的著法都會在著法後顯示該時間。
+在較早的局面走出不同的著法會建立變例。在記譜中的任何著法上按右鍵，即可選取 {{label:Menu.PromoteVariation}}、{{label:Menu.PromoteToMainLine}}、{{label:Menu.CopyVariationPGN}}、{{label:Menu.DeleteMove}}、{{label:Menu.DeleteVariation}}、{{label:Menu.DeleteMovesAfter}}、{{label:Board.Action.PlayFromHere}}、{{label:Notation.AddDiagram}} 或 {{label:Notation.MarkGameEndHere}}。使用記譜標題列中的眼睛按鈕可切換 {{label:Notation.HideMoves}}，使用 {{label:Notation.ViewOptions}} 選單可切換 {{label:Notation.TableView}}、{{label:Notation.ShowComments}}、{{label:Notation.ShowClockTimes}}、{{label:Notation.ShowEvaluations}}、{{label:Notation.ShowDiagrams}} 與 {{label:Notation.ShowVariations}}。開啟 {{label:Notation.ShowClockTimes}} 後，每步記錄了時鐘時間的著法都會在著法後顯示該時間。開啟 {{label:Notation.ShowEvaluations}} 後，表格檢視會在每步有引擎評估的著法後顯示該評估。
 
 若要為著法加上評註與撰寫註解，請開啟 {{label:Board.Tabs.Annotate}} 分頁。點擊著法品質符號（或按數字鍵 1 到 6）可切換 `!!`、`!`、`!?`、`?!`、`?` 或 `??`，或點擊 {{label:Annotate.ShowMore}} 查看評估與局面符號。在符號下方，使用格式文字編輯器撰寫註解並切換行內棋盤局面圖。
 
