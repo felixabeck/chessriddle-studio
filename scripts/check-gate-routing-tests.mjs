@@ -961,6 +961,16 @@ test("rejects re-adding per-push frontend mutation to test.yml and accepts CI-on
     assert.deepEqual(await checkGateRouting(root, { paths }), []);
   });
 
+  await t.test("exact CI-only cargo nextest build command is accepted", async () => {
+    const root = await fixture();
+    const workflowPath = join(root, ".github/workflows/test.yml");
+    await writeFile(
+      workflowPath,
+      `${await readFile(workflowPath, "utf8")}  - name: Build Rust tests\n    run: cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --no-run\n`,
+    );
+    assert.deepEqual(await checkGateRouting(root, { paths }), []);
+  });
+
   await t.test("unlisted cargo nextest variant is rejected", async () => {
     const root = await fixture();
     const workflowPath = join(root, ".github/workflows/test.yml");

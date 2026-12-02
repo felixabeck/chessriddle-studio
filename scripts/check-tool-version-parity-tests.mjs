@@ -73,6 +73,7 @@ async function fixture() {
         run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
   rust-windows-test:
     runs-on: windows-latest
+    timeout-minutes: 70
     steps:
       - name: Install Rust toolchain
         shell: bash
@@ -87,6 +88,9 @@ async function fixture() {
         if: steps.cargo-nextest-cache.outputs.cache-hit != 'true'
         timeout-minutes: 12
         run: cargo install cargo-nextest --version 0.9.152 --locked
+      - name: Build Rust tests
+        timeout-minutes: 20
+        run: cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --no-run
       - name: Run Rust tests
         timeout-minutes: 24
         run: cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci
@@ -749,7 +753,7 @@ test("reports each Rust test-job contract clause through the CLI", async (t) => 
       mutateCheckedInFileAndRunCli(
         subtest,
         ".github/workflows/test.yml",
-        (text) => replaceNamedJobText(text, job, `run: ${command}`, `run: ${replacement}`),
+        (text) => replaceNamedJobText(text, job, `run: ${command}\n`, `run: ${replacement}\n`),
         `.github/workflows/test.yml: (${commandClause}) ${job} is missing the receipt command: ${command}`,
       ),
     );
@@ -959,6 +963,65 @@ test("reports each Rust test-job contract clause through the CLI", async (t) => 
     ],
   ]) {
     await t.test(`(7f) ${label}`, (subtest) =>
+      mutateCheckedInFileAndRunCli(subtest, ".github/workflows/test.yml", mutate, message),
+    );
+  }
+
+  const buildStep = [
+    "      - name: Build Rust tests",
+    "        timeout-minutes: 20",
+    "        run: cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --no-run",
+    "",
+  ].join("\n");
+  const buildCommand =
+    "cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --no-run";
+  for (const [clause, label, mutate, message] of [
+    [
+      "7g",
+      "missing build step",
+      (text) => replaceNamedJobText(text, "rust-windows-test", `${buildStep}\n`, ""),
+      `.github/workflows/test.yml: (7g) rust-windows-test is missing the build step: ${buildCommand}`,
+    ],
+    [
+      "7g",
+      "wrong build timeout-minutes",
+      (text) =>
+        replaceNamedJobText(
+          text,
+          "rust-windows-test",
+          `${buildStep}\n`,
+          `${buildStep.replace("timeout-minutes: 20", "timeout-minutes: 21")}\n`,
+        ),
+      ".github/workflows/test.yml: (7g) rust-windows-test build step must set timeout-minutes: 20",
+    ],
+    [
+      "7g",
+      "build step after the test step",
+      (text) => {
+        const moved = replaceNamedJobText(text, "rust-windows-test", `${buildStep}\n`, "");
+        return replaceNamedJobText(
+          moved,
+          "rust-windows-test",
+          "      - name: Print and check volume measurements",
+          `${buildStep}\n      - name: Print and check volume measurements`,
+        );
+      },
+      ".github/workflows/test.yml: (7g) rust-windows-test build step must appear before the nextest step",
+    ],
+    [
+      "7h",
+      "wrong job timeout-minutes",
+      (text) =>
+        replaceNamedJobText(
+          text,
+          "rust-windows-test",
+          "    timeout-minutes: 70\n",
+          "    timeout-minutes: 30\n",
+        ),
+      ".github/workflows/test.yml: (7h) rust-windows-test must set timeout-minutes: 70",
+    ],
+  ]) {
+    await t.test(`(${clause}) ${label}`, (subtest) =>
       mutateCheckedInFileAndRunCli(subtest, ".github/workflows/test.yml", mutate, message),
     );
   }

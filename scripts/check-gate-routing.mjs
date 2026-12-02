@@ -54,6 +54,8 @@ const CI_ONLY_SCRIPTS = new Set([
 const CI_ONLY_COMMANDS = new Set([
   "cargo test --manifest-path src-tauri/Cargo.toml --all-targets",
   "cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci",
+  // The Windows job builds the same test binaries in their own bounded step (f-20261202-11).
+  "cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --no-run",
   ...[...CI_ONLY_SCRIPTS].map((name) => `pnpm ${name}`),
 ]);
 

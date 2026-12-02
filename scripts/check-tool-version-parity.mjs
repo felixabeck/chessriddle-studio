@@ -37,12 +37,14 @@ the named message and status 1 in the same run. The test names are the node:test
   rust-platform (2), three targets plus family -> reports each rust-platform contract clause /
     matching subtest;
   rust-platform (3)-(5b) -> ... / matching subtest;
-  rust-macos-test (6a)-(6b) and rust-windows-test (7a)-(7f) -> reports each Rust test-job
+  rust-macos-test (6a)-(6b) and rust-windows-test (7a)-(7h) -> reports each Rust test-job
     contract clause / (6a) wrong runner, (6b) missing cargo test, (7a) wrong runner,
     (7b) missing Windows nextest receipt, (7c) strategy declaration, (7c) matrix declaration,
     (7d) nextest config missing file / missing [profile.ci] / missing slow-timeout / invalid
     terminate-after / invalid period / grace-period stealing period / invalid global-timeout, (7e) Windows nextest step
-    timeout-minutes, (7f) Windows nextest cache and conditional install;
+    timeout-minutes, (7f) Windows nextest cache and conditional install, (7g) Windows nextest
+    build step missing / wrong timeout-minutes / after the test step, (7h) Windows job
+    timeout-minutes;
   requiredWorkflowJob -> ... / missing registered workflow jobs frontend and rust,
     missing registered workflow job rust-windows-test;
   main findings return 1 -> every status-1 fixture above;
@@ -67,6 +69,12 @@ const WINDOWS_NEXTEST_CONFIG_PATH = "src-tauri/.config/nextest.toml";
 const WINDOWS_NEXTEST_CACHE_PATH = "~/.cargo/bin/cargo-nextest.exe";
 const WINDOWS_TEST_STEP_TIMEOUT_MINUTES = 24;
 const WINDOWS_NEXTEST_INSTALL_TIMEOUT_MINUTES = 12;
+// Compilation runs in its own bounded step, so the test step's bound counts test execution only
+// (f-20261202-11: a 13-minute build left a passing run 10 minutes of a shared 24).
+const WINDOWS_RUST_BUILD_COMMAND = `${WINDOWS_RUST_TEST_COMMAND} --no-run`;
+const WINDOWS_BUILD_STEP_TIMEOUT_MINUTES = 20;
+// Above install + build + test, so a step bound always fires before the job's and the log stays.
+const WINDOWS_TEST_JOB_TIMEOUT_MINUTES = 70;
 const SCCACHE_INSTALL_COMMAND_PATTERN =
   /cargo\s+install\s+sccache\s+--version\s+(\d+\.\d+\.\d+)\b/gu;
 const RUST_TEST_JOBS = [
@@ -582,6 +590,44 @@ function checkRustTestJobs(workflows, findings) {
       }
 
       const stepBlocks = workflowStepBlocks(rustTestJob.body);
+      const runsCommand = (step, command) =>
+        workflowSteps(step.text).some((runStep) => runStep.run === command);
+      const buildIndex = stepBlocks.findIndex((step) =>
+        runsCommand(step, WINDOWS_RUST_BUILD_COMMAND),
+      );
+      const testIndex = stepBlocks.findIndex((step) => runsCommand(step, command));
+      if (buildIndex < 0) {
+        findings.push(
+          `.github/workflows/test.yml: (7g) rust-windows-test is missing the build step: ${WINDOWS_RUST_BUILD_COMMAND}`,
+        );
+      } else {
+        if (
+          !isExactPositiveInteger(
+            stepBlocks[buildIndex].timeoutMinutes,
+            WINDOWS_BUILD_STEP_TIMEOUT_MINUTES,
+          )
+        ) {
+          findings.push(
+            `.github/workflows/test.yml: (7g) rust-windows-test build step must set timeout-minutes: ${WINDOWS_BUILD_STEP_TIMEOUT_MINUTES}`,
+          );
+        }
+        if (testIndex >= 0 && buildIndex > testIndex) {
+          findings.push(
+            ".github/workflows/test.yml: (7g) rust-windows-test build step must appear before the nextest step",
+          );
+        }
+      }
+      if (
+        !isExactPositiveInteger(
+          topLevelJobValue(rustTestJob.body, "timeout-minutes"),
+          WINDOWS_TEST_JOB_TIMEOUT_MINUTES,
+        )
+      ) {
+        findings.push(
+          `.github/workflows/test.yml: (7h) rust-windows-test must set timeout-minutes: ${WINDOWS_TEST_JOB_TIMEOUT_MINUTES}`,
+        );
+      }
+
       const cacheIndex = stepBlocks.findIndex(
         (step) =>
           step.uses === "actions/cache@v4" &&

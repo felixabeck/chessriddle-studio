@@ -95,7 +95,9 @@ jobs:
 
   rust-windows-test:
     runs-on: windows-latest
-    timeout-minutes: 30
+    # Above the sum of the bounded steps (install 12 + build 20 + tests 24), so a step bound
+    # always fires first and the job keeps its log (f-20261202-11).
+    timeout-minutes: 70
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -132,6 +134,12 @@ jobs:
           else
             cargo install cargo-nextest --version 0.9.152 --locked --force
           fi
+
+      # Compilation has its own bound, so the test step's bound and nextest's global-timeout measure
+      # test execution only (f-20261202-11).
+      - name: Build Rust tests
+        timeout-minutes: 20
+        run: cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --no-run
 
       - name: Mount FAT32 and exFAT measurement volumes
         shell: pwsh
