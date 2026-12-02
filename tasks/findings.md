@@ -31662,3 +31662,20 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 * **Open question:** how to end an open native file dialog at shutdown on each platform (close the portal request on Linux, the NSOpenPanel on macOS, the common dialog on Windows), or whether the drain should stop waiting on a picker and treat it as cancelled.
 * **Proof:** a shutdown with a picker open (a fake picker that never returns in a unit test of the drain; a real-app check on Linux) ends well inside the budget and logs no elapsed-budget error; the picker dialog is gone afterwards.
 * **Found by:** Claude Code (Opus 5.5), Coach platform step 8b build session 6b35def9-e1a5-4d0c-ac3b-d2a1517f830b, 2026-12-02, from the orchestrating session's real-provider run report.
+
+---
+
+## 2026-12-02 — filed through the inbox spool
+
+### File → Open of a PGN file that is not valid UTF-8 does nothing visible
+
+* **ID:** f-20261202-06 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** build · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (observed by the orchestrating session in the installed application during the Coach real run 3; outside the Coach)
+* **Where:** File → Open of a `.pgn` file; the renderer's open path calls the native `count_pgn_games`, which refuses a file that is not valid UTF-8 (`src-tauri/src/pgn.rs`, "PGN is not valid UTF-8").
+* **Defect:** opening a PGN file whose bytes are not valid UTF-8 (for example Latin-1 / Windows-1252, which the PGN standard specifies and many older exports use) shows nothing: no tab opens and no message says why. The only trace is the log line `native operation failed … label=count_pgn_games: I/O failure: PGN is not valid UTF-8`.
+* **Failure scenario:** a player opens an older Latin-1 PGN export through File → Open. The dialog closes and nothing happens; the player cannot tell whether the file was opened, refused or lost.
+* **Evidence:** observed on 2026-12-02 in the installed application at 5e5db85d0 (record: `tasks/plans/.reviews-2026-11-28-coach-platform-real3/REPORT.md`, part G "G observations" and "Defects and oddities" point 5, a git-ignored local record).
+* **Open question:** whether the file library should read such a file with a Windows-1252 fallback (as the database importer's finding f-20261115-01 proposed for import) or keep refusing it with a visible message; at minimum the refusal must be shown to the player.
+* **Related:** f-20261115-01 (database import of Latin-1 names; handled, different path) — named here because its Root is `-`.
+* **Found by:** the orchestrating session of the Coach platform run (real run 3), filed by the Coach step 11a build session
