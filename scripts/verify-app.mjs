@@ -12664,7 +12664,8 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
         { timeoutMs: COMBINE_TIMEOUT_MS },
       );
       // Plain counts (2026-12-02): sizes, the progress carried, what was skipped, the originals.
-      if (!/^5 chapters · \d+ lines · \d+ named positions$/m.test(report)) {
+      // WebKit's innerText joins the notice's lines with spaces, so the line is not anchored.
+      if (!/\b5 chapters · \d+ lines · \d+ named positions\b/.test(report)) {
         throw new Error(`the report lacks the sizes line:\n${report}`);
       }
       for (const expected of [
