@@ -63,8 +63,11 @@
   font-weight: 600;
 }
 
+/* Variation moves print in the text colour, a step lighter than the main line, so they stand
+   apart from the muted comment prose around them. */
 .variation .san {
-  font-weight: 400;
+  font-weight: 500;
+  color: var(--print-text);
 }
 
 .score {
@@ -90,6 +93,34 @@
 .board :global(*) {
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
+}
+
+/*
+ * Paper diagrams use the neutral grey board whatever the on-screen theme, so light and dark
+ * squares stay apart on a black-and-white printer. Chessground sets the theme's image and texture
+ * as custom properties inline on its wrapper, so the background is replaced here as a whole: one
+ * layer, no texture blend. `.board` exists only in the print document, which is laid out before
+ * the dialog opens, so the image is loaded before printing. The outline keeps the light edge
+ * squares from melting into the page.
+ */
+.board :global(cg-board) {
+  background-image: url("/board/gray.svg");
+  background-size: cover;
+  background-blend-mode: normal;
+  border-radius: 0;
+  outline: 1px solid var(--print-muted);
+  /* Inside the board box, so a diagram at the left margin keeps its left edge on the page. */
+  outline-offset: -1px;
+}
+
+.caption {
+  margin-top: 1.5mm;
+}
+
+.sideToMove {
+  display: block;
+  font-size: 9pt;
+  color: var(--print-muted);
 }
 
 .document :global([data-notation-game-end]),

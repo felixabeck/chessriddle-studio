@@ -54,6 +54,20 @@ export function positionFromFen(fen: string): [Chess, null] | [null, FenError | 
 }
 
 /**
+ * The side to move as the FEN states it, also for a setup chessops rejects as a position (a study
+ * fragment without a king, a position with the wrong king in check); `undefined` only when the
+ * text is no FEN at all, empty included. Surrounding whitespace, as typed into a field, is ignored.
+ */
+export function turnFromFen(fen: string): Color | undefined {
+    const text = fen.trim();
+    if (text === "") return undefined;
+    return parseFen(text).unwrap(
+        (setup) => setup.turn,
+        () => undefined,
+    );
+}
+
+/**
  * Flip or set the side to move. An en-passant square belongs to the side that
  * just moved, so it is cleared whenever the resulting turn differs from the
  * parsed turn. Passing the current color leaves the position unchanged.

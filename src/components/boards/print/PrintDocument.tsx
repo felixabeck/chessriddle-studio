@@ -11,6 +11,7 @@ import {
 } from "@/components/common/notationRows";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatNagGlyphs, nagGlyphs } from "@/utils/annotation";
+import { turnFromFen } from "@/utils/chessops";
 import { inlineMoveNumber } from "@/utils/format";
 import { titleValue } from "@/utils/lineTitle";
 import { formatScore } from "@/utils/score";
@@ -48,7 +49,11 @@ function PrintHeader({ headers }: { headers: GameHeaders }) {
     round ? `${t("GameInfo.Round")} ${round}` : undefined,
     titleValue(headers.date ?? undefined),
   ].filter((value): value is string => value !== undefined);
-  const eco = titleValue(headers.eco ?? undefined);
+  // "*" is PGN for "no result": an opening file or an unfinished game prints no stray character.
+  const result = headers.result === "*" ? undefined : titleValue(headers.result);
+  const outcome = [result, titleValue(headers.eco ?? undefined)].filter(
+    (value): value is string => value !== undefined,
+  );
   return (
     <header className={styles.header} data-print-header>
       <h1 className={styles.title}>
@@ -57,10 +62,7 @@ function PrintHeader({ headers }: { headers: GameHeaders }) {
         {playerTitle(headers.black, headers.black_elo, t("Common.BLACK"))}
       </h1>
       {details.length > 0 && <p className={styles.details}>{details.join(" · ")}</p>}
-      <p className={styles.details}>
-        {headers.result}
-        {eco && ` · ${eco}`}
-      </p>
+      {outcome.length > 0 && <p className={styles.details}>{outcome.join(" · ")}</p>}
     </header>
   );
 }
@@ -100,6 +102,18 @@ function PrintMove({
       {/* A diagram row below the move shows the comment under its board. */}
       {!move.diagram && node.comment && <Comment comment={node.comment} annotatedNode={node} />}
     </>
+  );
+}
+
+/** The side to move under a printed diagram, read from its FEN; nothing when the FEN is unreadable. */
+function SideToMove({ fen }: { fen: string }) {
+  const { t } = useTranslation();
+  const turn = turnFromFen(fen);
+  if (turn === undefined) return null;
+  return (
+    <span className={styles.sideToMove} data-print-side-to-move>
+      {t(turn === "white" ? "Fen.WhiteToMove" : "Fen.BlackToMove")}
+    </span>
   );
 }
 
@@ -149,11 +163,10 @@ function PrintRow({
               moveHighlight={snapshot.moveHighlight}
             />
           </div>
-          {row.comment && (
-            <figcaption>
-              <Comment comment={row.comment} annotatedNode={row.node} />
-            </figcaption>
-          )}
+          <figcaption className={styles.caption}>
+            <SideToMove fen={row.node.fen} />
+            {row.comment && <Comment comment={row.comment} annotatedNode={row.node} />}
+          </figcaption>
         </figure>
       );
     case "gameEnd":

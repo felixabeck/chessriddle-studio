@@ -1,17 +1,8 @@
 import { SegmentedControl, Stack, Text } from "@mantine/core";
 import type { Color } from "chessops";
-import { parseFen } from "chessops/fen";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import { swapMove } from "@/utils/chessops";
-
-/** Whose move the FEN text names, or `null` when the text is no FEN at all (empty included). */
-export function sideToMoveOf(fen: string): Color | null {
-  const text = fen.trim();
-  if (text === "") return null;
-  const parsed = parseFen(text);
-  return parsed.isOk ? parsed.value.turn : null;
-}
+import { swapMove, turnFromFen } from "@/utils/chessops";
 
 /**
  * "Side to move" for a position typed or read into a FEN field. It rewrites only the side to move
@@ -31,7 +22,7 @@ export function SideToMoveControl({
 }) {
   const { t } = useTranslation();
   const labelId = useId();
-  const side = sideToMoveOf(fen);
+  const side = turnFromFen(fen);
   return (
     <Stack gap={4}>
       <Text id={labelId} size="sm" fw={500}>
@@ -43,14 +34,14 @@ export function SideToMoveControl({
         onChange={(value) => {
           const color: Color = value === "black" ? "black" : "white";
           // Only text that parses reaches swapMove, which throws on anything else.
-          if (sideToMoveOf(fen) === null || color === side) return;
+          if (side === undefined || color === side) return;
           onChange(swapMove(fen.trim(), color));
         }}
         data={[
           { value: "white", label: t("Fen.White") },
           { value: "black", label: t("Fen.Black") },
         ]}
-        disabled={disabled || side === null}
+        disabled={disabled || side === undefined}
         aria-labelledby={labelId}
         data-testid={testId}
       />

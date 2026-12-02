@@ -129,6 +129,26 @@ test("unknown event details and ECO are left out entirely", async () => {
   expect(details).toEqual(["1-0"]);
 });
 
+test("a game without a result prints only its ECO, and no line when the ECO is unknown too", async () => {
+  const headerLines = () =>
+    [...host.querySelectorAll("[data-print-header] p")].map((line) => line.textContent);
+  const opening: GameHeaders = {
+    ...HEADERS,
+    event: "?",
+    site: "",
+    round: "?",
+    date: null,
+    result: "*",
+  };
+
+  await render(snapshot({ headers: { ...opening, eco: "B03" } }));
+  // "*" means "no result": an opening file prints no stray character before the ECO.
+  expect(headerLines()).toEqual(["B03"]);
+
+  await render(snapshot({ headers: { ...opening, eco: "?" } }));
+  expect(headerLines()).toEqual([]);
+});
+
 test("a comment before the first move and a variation's opening comment print in place", async () => {
   play("e4", "e5");
   tree.getState().goToMove([]);
@@ -263,4 +283,44 @@ test("the host lives in the body, hidden from assistive technology and inert", a
   expect(printHost.getAttribute("aria-hidden")).toBe("true");
   expect(printHost.hasAttribute("inert")).toBe(true);
   expect(printHost.querySelector("[data-print-move]")?.textContent).toBe("1.e4");
+});
+
+const sideToMove = (diagram: HTMLElement) =>
+  diagram.querySelector<HTMLElement>("[data-print-side-to-move]")?.textContent;
+
+test("each printed diagram names the side to move, before the diagram's comment", async () => {
+  play("e4", "e5", "Nf3");
+  tree.getState().goToMove([0]);
+  tree.getState().setComment("Black decides");
+  tree.getState().toggleDiagram();
+  tree.getState().goToMove([0, 0]);
+  tree.getState().toggleDiagram();
+  await render(snapshot());
+
+  const [afterWhite, afterBlack] = diagrams();
+  expect(sideToMove(afterWhite)).toBe("Fen.BlackToMove");
+  // The caption is its own line above the comment, so an inline comment never runs into it.
+  const caption = afterWhite.querySelector("[data-print-side-to-move]")!;
+  expect(caption.nextElementSibling?.textContent).toBe("Black decides");
+  // A diagram without a comment still names the side to move.
+  expect(afterBlack.querySelector("[data-comment]")).toBeNull();
+  expect(sideToMove(afterBlack)).toBe("Fen.WhiteToMove");
+});
+
+test("the side to move comes from the FEN, also from a Black-to-move start and a study fragment", async () => {
+  tree.getState().setFen("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
+  play("c5");
+  tree.getState().toggleDiagram();
+  await render(snapshot());
+  // One ply after a Black-to-move start White is to move, whatever the ply parity says.
+  expect(sideToMove(diagrams()[0])).toBe("Fen.WhiteToMove");
+
+  // No White king: chessops rejects the position, but the FEN still says Black is to move.
+  const fragment = editableRoot();
+  fragment.fen = "4k3/8/8/8/8/8/8/8 b - - 0 1";
+  fragment.children = [];
+  fragment.diagram = true;
+  await render(snapshot({ root: fragment }));
+  expect(diagrams()).toHaveLength(1);
+  expect(sideToMove(diagrams()[0])).toBe("Fen.BlackToMove");
 });

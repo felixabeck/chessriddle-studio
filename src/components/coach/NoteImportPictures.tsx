@@ -14,12 +14,12 @@ import {
   readablePicture,
   type ReadAllStop,
 } from "@/state/noteImport";
+import { turnFromFen } from "@/utils/chessops";
 import { validateLessonPosition } from "@/utils/coach/notebook";
 import classes from "./CoachPage.module.css";
 import { LessonBoardPreview } from "./LessonBoardPreview";
 import { formatNotebookFieldError } from "./NotebookEntryDialog";
 import { PictureThumbnail } from "./PictureThumbnail";
-import { sideToMoveOf } from "./SideToMoveControl";
 
 /**
  * What the review needs to read the positions of the document's pictures (plan 5c, V3). The dialog
@@ -229,7 +229,7 @@ export function ProposalPicture({
   if (read?.status === "read") {
     const validation = validateLessonPosition(read.fen);
     // The orientation, like the side to move, can be changed while the field holds a FEN at all.
-    const parsed = sideToMoveOf(read.fen) !== null;
+    const parsed = turnFromFen(read.fen) !== undefined;
     return (
       <Stack gap="xs" data-testid="note-import-picture">
         <div className={classes.notebookDialogPreviewRow}>

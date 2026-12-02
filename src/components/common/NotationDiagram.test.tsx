@@ -131,6 +131,8 @@ test("a marked move shows the shared small board with its shapes, below the move
   ]);
   expect(board(diagram).dataset.orientation).toBe("white");
   expect(diagram.querySelector("[data-comment]")?.textContent).toBe("Key position");
+  // The side-to-move caption belongs to the printed diagram only.
+  expect(diagram.textContent).not.toMatch(/Fen\.(White|Black)ToMove/);
   // The move's own cell no longer repeats the comment.
   expect(host.querySelector('[data-move-cell="e4"]')?.getAttribute("data-cell-comment")).toBe("");
 
@@ -189,6 +191,15 @@ test("side to move and check come from the position, not from ply parity", async
   expect(board(diagrams()[0]).dataset.turn).toBe("white");
   expect(board(diagrams()[0]).dataset.check).toBe("true");
   expect(board(diagrams()[0]).dataset.lastMove).toBe("f2f1");
+});
+
+test("a study fragment chessops rejects as a position still shows its side to move", async () => {
+  // No White king: the position does not load, but the FEN says Black is to move.
+  tree.getState().setHeaders({ ...tree.getState().headers, fen: "4k3/8/8/8/8/8/8/8 b - - 0 1" });
+  tree.getState().toggleDiagram([]);
+  await renderNotation();
+  expect(diagrams()).toHaveLength(1);
+  expect(board(diagrams()[0]).dataset.turn).toBe("black");
 });
 
 test("a castling diagram highlights the king's destination, and no move without move highlighting", async () => {

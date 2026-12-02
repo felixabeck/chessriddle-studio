@@ -72,7 +72,6 @@ vi.mock("@/platform/tauri", () => ({
 }));
 
 const { NotebookEntryDialog } = await import("./NotebookEntryDialog");
-const { sideToMoveOf } = await import("./SideToMoveControl");
 const { pictureNoticeAcceptedAtom } = await import("@/state/coach");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -592,8 +591,6 @@ describe("Side to move", () => {
     expect(sideRadio("black").disabled).toBe(true);
     await click(sideRadio("black"));
     expect(positionField().value).toBe("not a position");
-    expect(sideToMoveOf("not a position")).toBeNull();
-    expect(sideToMoveOf("  ")).toBeNull();
   });
 
   test("stays enabled when a change puts the other king in check, and can change back", async () => {

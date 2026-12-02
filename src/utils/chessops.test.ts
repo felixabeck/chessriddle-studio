@@ -9,6 +9,7 @@ import {
     lastMoveTarget,
     positionFromFen,
     swapMove,
+    turnFromFen,
 } from "./chessops";
 
 function position(fen: string) {
@@ -133,4 +134,28 @@ test.each([
 test("a node without a move has no last-move squares", () => {
     expect(lastMoveSquares({ move: null, san: null })).toBeUndefined();
     expect(lastMoveTarget({ move: null, san: null })).toBeUndefined();
+});
+
+describe("turnFromFen", () => {
+    test("reads the side to move from the FEN", () => {
+        expect(turnFromFen(INITIAL_FEN)).toBe("white");
+        expect(turnFromFen(swapMove(INITIAL_FEN))).toBe("black");
+    });
+
+    test("reads it also from a setup that is not a legal position", () => {
+        // No White king: positionFromFen rejects it, the FEN still says Black is to move.
+        const fragment = "4k3/8/8/8/8/8/8/8 b - - 0 1";
+        expect(positionFromFen(fragment)[0]).toBeNull();
+        expect(turnFromFen(fragment)).toBe("black");
+    });
+
+    test("ignores whitespace around a typed FEN", () => {
+        expect(turnFromFen(` ${swapMove(INITIAL_FEN)} `)).toBe("black");
+    });
+
+    test("is undefined for text that is no FEN, empty included", () => {
+        expect(turnFromFen("not a fen")).toBeUndefined();
+        expect(turnFromFen("")).toBeUndefined();
+        expect(turnFromFen("  ")).toBeUndefined();
+    });
 });
