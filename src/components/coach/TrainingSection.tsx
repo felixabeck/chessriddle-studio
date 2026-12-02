@@ -192,7 +192,9 @@ export function TrainingSection({
       });
       return;
     }
-    if (showInitialSetup || activeView === "plan") {
+    // The Plan view writes its own page context; the week, materials and reviews views write
+    // theirs while mounted, with or without a plan (step 8b).
+    if (activeView === "plan") {
       setTrainingSnapshot({
         period: null,
         loading: planLoading,
@@ -200,7 +202,7 @@ export function TrainingSection({
         storeFatal: null,
       });
     }
-  }, [activeView, planError, planLoading, setTrainingSnapshot, showInitialSetup, storeFatal]);
+  }, [activeView, planError, planLoading, setTrainingSnapshot, storeFatal]);
 
   if (storeFatal) {
     return (
@@ -219,63 +221,69 @@ export function TrainingSection({
   const showReopenedSetup =
     activeView === "plan" && !planLoading && !planError && plan === null && reopenedSetup;
 
+  // While there is no plan and the setup was never answered, the setup card stands where the plan
+  // would stand: above the week view and in place of the plan view; the other views work as they
+  // do after "Not now" (step 8b, D6).
+  const initialSetupCard = (
+    <TrainingPlanSetupCard
+      dismissing={dismissingSetup}
+      dismissError={dismissError}
+      onOwnPlan={() => setPlanDialog({ opened: true, suggestion: null })}
+      onSuggestionReady={(suggestion) => setPlanDialog({ opened: true, suggestion })}
+      onNotNow={() => void handleDismissSetup()}
+    />
+  );
+
   return (
     <Stack gap="md" className={classes.notebookSection} data-testid="coach-training-section">
-      {showInitialSetup ? (
-        <TrainingPlanSetupCard
-          dismissing={dismissingSetup}
-          dismissError={dismissError}
-          onOwnPlan={() => setPlanDialog({ opened: true, suggestion: null })}
-          onSuggestionReady={(suggestion) => setPlanDialog({ opened: true, suggestion })}
-          onNotNow={() => void handleDismissSetup()}
-        />
-      ) : (
-        <Tabs
-          value={activeView}
-          onChange={(value) => {
-            if (
-              value === "week" ||
-              value === "plan" ||
-              value === "materials" ||
-              value === "reviews"
-            ) {
-              onViewChange(value);
-            }
-          }}
-          variant="pills"
-          classNames={{
-            root: classes.notebookTabs,
-            list: classes.notebookTabsList,
-            tab: classes.notebookTab,
-          }}
-        >
-          <div className={classes.trainingHeader}>
-            <Tabs.List>
-              <Tabs.Tab value="week" data-testid="training-tab-week">
-                {t("Coach.Training.Tab.Week")}
-              </Tabs.Tab>
-              <Tabs.Tab value="plan" data-testid="training-tab-plan">
-                {t("Coach.Training.Tab.Plan")}
-              </Tabs.Tab>
-              <Tabs.Tab value="materials" data-testid="training-tab-materials">
-                {t("Coach.Training.Tab.Materials")}
-              </Tabs.Tab>
-              <Tabs.Tab value="reviews" data-testid="training-tab-reviews">
-                {t("Coach.Training.Tab.Reviews")}
-              </Tabs.Tab>
-            </Tabs.List>
-            <Button
-              size="sm"
-              leftSection={<Plus size="1rem" strokeWidth={2} aria-hidden />}
-              onClick={() => setSessionDialog({ opened: true, mode: "create" })}
-              data-testid="training-log-session-button"
-            >
-              {t("Coach.Training.Action.LogSession")}
-            </Button>
-          </div>
+      <Tabs
+        value={activeView}
+        onChange={(value) => {
+          if (
+            value === "week" ||
+            value === "plan" ||
+            value === "materials" ||
+            value === "reviews"
+          ) {
+            onViewChange(value);
+          }
+        }}
+        variant="pills"
+        classNames={{
+          root: classes.notebookTabs,
+          list: classes.notebookTabsList,
+          tab: classes.notebookTab,
+        }}
+      >
+        <div className={classes.trainingHeader}>
+          <Tabs.List>
+            <Tabs.Tab value="week" data-testid="training-tab-week">
+              {t("Coach.Training.Tab.Week")}
+            </Tabs.Tab>
+            <Tabs.Tab value="plan" data-testid="training-tab-plan">
+              {t("Coach.Training.Tab.Plan")}
+            </Tabs.Tab>
+            <Tabs.Tab value="materials" data-testid="training-tab-materials">
+              {t("Coach.Training.Tab.Materials")}
+            </Tabs.Tab>
+            <Tabs.Tab value="reviews" data-testid="training-tab-reviews">
+              {t("Coach.Training.Tab.Reviews")}
+            </Tabs.Tab>
+          </Tabs.List>
+          <Button
+            size="sm"
+            leftSection={<Plus size="1rem" strokeWidth={2} aria-hidden />}
+            onClick={() => setSessionDialog({ opened: true, mode: "create" })}
+            data-testid="training-log-session-button"
+          >
+            {t("Coach.Training.Action.LogSession")}
+          </Button>
+        </div>
 
-          <Tabs.Panel value="week" pt="md">
-            {activeView === "week" && (
+        <Tabs.Panel value="week" pt="md">
+          {activeView === "week" && (
+            <Stack gap="md">
+              {showInitialSetup && initialSetupCard}
               <TrainingThisWeekView
                 plan={plan}
                 planLoading={planLoading}
@@ -287,56 +295,58 @@ export function TrainingSection({
                 onEditSession={(note) => setSessionDialog({ opened: true, mode: "edit", note })}
                 onSessionDeleted={() => onOfferInputsChanged?.()}
               />
-            )}
-          </Tabs.Panel>
+            </Stack>
+          )}
+        </Tabs.Panel>
 
-          <Tabs.Panel value="plan" pt="md">
-            {showReopenedSetup ? (
-              <TrainingPlanSetupCard
-                dismissing={dismissingSetup}
-                dismissError={dismissError}
-                onOwnPlan={() => setPlanDialog({ opened: true, suggestion: null })}
-                onSuggestionReady={(suggestion) => setPlanDialog({ opened: true, suggestion })}
-                onCancel={() => setReopenedSetup(false)}
-              />
-            ) : (
-              <TrainingPlanView
-                plan={plan}
-                loading={planLoading}
-                loadError={planError}
-                onRetry={() => setReloadNonce((n) => n + 1)}
-                onStartPlan={() => {
-                  setDismissError(null);
-                  setReopenedSetup(true);
-                }}
-                onEditPlan={() => setPlanDialog({ opened: true, suggestion: null })}
-              />
-            )}
-          </Tabs.Panel>
+        <Tabs.Panel value="plan" pt="md">
+          {activeView !== "plan" ? null : showInitialSetup ? (
+            initialSetupCard
+          ) : showReopenedSetup ? (
+            <TrainingPlanSetupCard
+              dismissing={dismissingSetup}
+              dismissError={dismissError}
+              onOwnPlan={() => setPlanDialog({ opened: true, suggestion: null })}
+              onSuggestionReady={(suggestion) => setPlanDialog({ opened: true, suggestion })}
+              onCancel={() => setReopenedSetup(false)}
+            />
+          ) : (
+            <TrainingPlanView
+              plan={plan}
+              loading={planLoading}
+              loadError={planError}
+              onRetry={() => setReloadNonce((n) => n + 1)}
+              onStartPlan={() => {
+                setDismissError(null);
+                setReopenedSetup(true);
+              }}
+              onEditPlan={() => setPlanDialog({ opened: true, suggestion: null })}
+            />
+          )}
+        </Tabs.Panel>
 
-          <Tabs.Panel value="materials" pt="md">
-            {activeView === "materials" && (
-              <TrainingMaterialsView reloadKey={reloadNonce} onStoreFatal={setStoreFatal} />
-            )}
-          </Tabs.Panel>
+        <Tabs.Panel value="materials" pt="md">
+          {activeView === "materials" && (
+            <TrainingMaterialsView reloadKey={reloadNonce} onStoreFatal={setStoreFatal} />
+          )}
+        </Tabs.Panel>
 
-          <Tabs.Panel value="reviews" pt="md">
-            {activeView === "reviews" && (
-              <TrainingReviewsView
-                offers={offers}
-                skippingByKind={skippingByKind}
-                skipError={skipError}
-                onStartReview={(offer) => onStartReview?.(offer)}
-                onSkipOffer={(offer) => onSkipOffer?.(offer)}
-                onEditReview={(review) => onEditReview?.(review)}
-                onReviewDeleted={() => onOfferInputsChanged?.()}
-                reloadKey={reloadNonce + reviewsReloadNonce}
-                onStoreFatal={setStoreFatal}
-              />
-            )}
-          </Tabs.Panel>
-        </Tabs>
-      )}
+        <Tabs.Panel value="reviews" pt="md">
+          {activeView === "reviews" && (
+            <TrainingReviewsView
+              offers={offers}
+              skippingByKind={skippingByKind}
+              skipError={skipError}
+              onStartReview={(offer) => onStartReview?.(offer)}
+              onSkipOffer={(offer) => onSkipOffer?.(offer)}
+              onEditReview={(review) => onEditReview?.(review)}
+              onReviewDeleted={() => onOfferInputsChanged?.()}
+              reloadKey={reloadNonce + reviewsReloadNonce}
+              onStoreFatal={setStoreFatal}
+            />
+          )}
+        </Tabs.Panel>
+      </Tabs>
 
       <TrainingPlanDialog
         opened={planDialog.opened}

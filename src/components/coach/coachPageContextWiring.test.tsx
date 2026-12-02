@@ -351,4 +351,79 @@ describe("Coach page-context snapshot wiring (C3b)", () => {
       storeFatal: null,
     });
   });
+
+  test("without a plan and before the setup was answered, every view publishes its own page context (step 8b)", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: null, setupDismissed: false });
+    const today = "2026-11-29";
+    let mount = 0;
+    async function show(activeView: "week" | "plan" | "materials" | "reviews") {
+      const store = createStore();
+      // A fresh section each time, so it loads the plan again.
+      mount += 1;
+      await act(async () => {
+        root.render(
+          <Provider key={mount} store={store}>
+            <MantineProvider>
+              <TrainingSection activeView={activeView} onViewChange={() => {}} today={today} />
+            </MantineProvider>
+          </Provider>,
+        );
+      });
+      await flushMicrotasks();
+      expect(container.querySelector('[data-testid="training-tab-week"]')).not.toBeNull();
+      return store;
+    }
+
+    // This week: the week view under the setup card publishes the week.
+    const week = await show("week");
+    expect(container.querySelector('[data-testid="training-setup-card"]')).not.toBeNull();
+    expect(week.get(coachTrainingSnapshotAtom)).toEqual({
+      period: { startDate: "2026-11-23", endDate: "2026-11-29" },
+      loading: false,
+      error: null,
+      storeFatal: null,
+    });
+
+    // Plan: the setup card in place of the plan view; the section publishes the plan's state.
+    const plan = await show("plan");
+    expect(plan.get(coachTrainingSnapshotAtom)).toEqual({
+      period: null,
+      loading: false,
+      error: null,
+      storeFatal: null,
+    });
+
+    // Materials and Reviews: their own views publish, including their errors, and the plan's
+    // answer arriving afterwards does not overwrite them.
+    for (const view of ["materials", "reviews"] as const) {
+      let answerPlan: (state: { plan: null; setupDismissed: false }) => void = () => {};
+      mocks.notebookGetTrainingPlan.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerPlan = resolve;
+          }),
+      );
+      if (view === "materials") {
+        mocks.notebookListMaterials.mockRejectedValueOnce(new NotebookCommandError("storage"));
+      } else {
+        mocks.notebookListTrainingReviews.mockRejectedValueOnce(
+          new NotebookCommandError("storage"),
+        );
+      }
+      const store = await show(view);
+      const published = {
+        period: null,
+        loading: false,
+        error: "storage",
+        storeFatal: null,
+      };
+      expect(store.get(coachTrainingSnapshotAtom)).toEqual(published);
+      await act(async () => {
+        answerPlan({ plan: null, setupDismissed: false });
+      });
+      await flushMicrotasks();
+      expect(container.querySelector(`[data-testid="training-${view}-view"]`)).not.toBeNull();
+      expect(store.get(coachTrainingSnapshotAtom)).toEqual(published);
+    }
+  });
 });

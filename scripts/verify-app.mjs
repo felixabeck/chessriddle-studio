@@ -10146,11 +10146,15 @@ async function openCoachTrainingSection(session) {
   await openCoachSection(session, {
     label: "Training",
     sectionTestId: "coach-training-section",
+    // The tabs stand from the first frame, also beside the setup card (step 8b), so the section is
+    // settled when the open view's own loading line is gone; the week view's covers the plan load.
     settledExpr: `
       return !!document.querySelector('[data-testid="coach-training-section"]') &&
+        !!document.querySelector('[data-testid="training-tab-week"]') &&
         !document.querySelector('[data-testid="training-plan-loading"]') &&
-        (!!document.querySelector('[data-testid="training-setup-card"]') ||
-         !!document.querySelector('[data-testid="training-tab-week"]'))
+        !document.querySelector('[data-testid="training-week-loading"]') &&
+        !document.querySelector('[data-testid="training-materials-loading"]') &&
+        !document.querySelector('[data-testid="training-reviews-loading"]')
     `,
   });
 }

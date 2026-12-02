@@ -321,6 +321,112 @@ describe("TrainingSection", () => {
     expect(container.querySelector('[data-testid="training-setup-card"]')).not.toBeNull();
   });
 
+  describe("without a plan and before the setup was answered (step 8b, D6)", () => {
+    const q = (testId: string) => container.querySelectorAll(`[data-testid="${testId}"]`);
+
+    test("the tabs and Log a session stand beside the setup card, which sits above the week view", async () => {
+      await renderTraining("week");
+      for (const tab of ["week", "plan", "materials", "reviews"]) {
+        expect(q(`training-tab-${tab}`)).toHaveLength(1);
+      }
+      expect(q("training-log-session-button")).toHaveLength(1);
+      expect(q("training-setup-card")).toHaveLength(1);
+      const card = q("training-setup-card")[0];
+      const week = q("training-week-view")[0];
+      expect(week).toBeDefined();
+      expect(card.compareDocumentPosition(week) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    test("the Plan tab holds one setup card in place of the plan view", async () => {
+      await renderTraining("plan");
+      expect(q("training-setup-card")).toHaveLength(1);
+      expect(q("training-setup-not-now")).toHaveLength(1);
+      expect(q("training-plan-empty")).toHaveLength(0);
+      expect(q("training-week-view")).toHaveLength(0);
+    });
+
+    test("Materials work without a plan: a material can be added", async () => {
+      await renderTraining("materials");
+      expect(q("training-setup-card")).toHaveLength(0);
+      expect(q("training-materials-view")).toHaveLength(1);
+      await act(async () => {
+        (q("training-materials-add-button")[0] as HTMLButtonElement).click();
+      });
+      const titleInput = document.querySelector(
+        '[data-testid="training-material-title-input"]',
+      ) as HTMLInputElement;
+      await act(async () => {
+        setInputValue(titleInput, "Dvoretsky Endgame Manual");
+      });
+      await act(async () => {
+        (
+          document.querySelector(
+            '[data-testid="training-material-save-button"]',
+          ) as HTMLButtonElement
+        ).click();
+      });
+      expect(mocks.notebookCreateMaterial).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Dvoretsky Endgame Manual" }),
+      );
+      expect(mocks.notebookDismissTrainingSetup).not.toHaveBeenCalled();
+    });
+
+    test("a session logged without a plan shows at once in This week, under the setup card", async () => {
+      await renderTraining("week");
+      await act(async () => {
+        (q("training-log-session-button")[0] as HTMLButtonElement).click();
+      });
+      await act(async () => {
+        setInputValue(
+          document.querySelector('[data-testid="training-session-date-input"]') as HTMLInputElement,
+          "2026-11-27",
+        );
+        setInputValue(
+          document.querySelector(
+            '[data-testid="training-session-minutes-input"]',
+          ) as HTMLInputElement,
+          "30",
+        );
+        setInputValue(
+          document.querySelector(
+            '[data-testid="training-session-text-input"]',
+          ) as HTMLTextAreaElement,
+          "Played through a rook ending",
+        );
+      });
+      const created = makeSessionNote({ text: "Played through a rook ending", minutes: 30 });
+      mocks.notebookCreateSessionNote.mockResolvedValueOnce(created);
+      mocks.notebookListSessionNotes.mockResolvedValue(
+        makeSessionNotesResult({ notes: [created], total: 1 }),
+      );
+      await act(async () => {
+        (
+          document.querySelector(
+            '[data-testid="training-session-save-button"]',
+          ) as HTMLButtonElement
+        ).click();
+      });
+      expect(mocks.notebookCreateSessionNote).toHaveBeenCalled();
+      await vi.waitFor(() =>
+        expect(q("training-week-view")[0]?.textContent).toContain("Played through a rook ending"),
+      );
+      expect(q("training-setup-card")).toHaveLength(1);
+      expect(mocks.notebookDismissTrainingSetup).not.toHaveBeenCalled();
+    });
+
+    test("Not now on the week tab keeps the tabs and leaves the week view", async () => {
+      await renderTraining("week");
+      await act(async () => {
+        (q("training-setup-not-now")[0] as HTMLButtonElement).click();
+      });
+      expect(mocks.notebookDismissTrainingSetup).toHaveBeenCalledTimes(1);
+      expect(q("training-setup-card")).toHaveLength(0);
+      expect(q("training-week-view")).toHaveLength(1);
+      expect(q("training-tab-plan")).toHaveLength(1);
+      expect(q("training-log-session-button")).toHaveLength(1);
+    });
+  });
+
   test("suggestion is editable, marked as a suggestion, and not stored before saving", async () => {
     await renderTraining();
 
