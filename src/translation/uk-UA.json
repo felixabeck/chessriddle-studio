@@ -768,7 +768,7 @@
     "Coach.Import.Discard.Keep": "Продовжити імпорт",
     "Coach.Import.Discard.Title": "Скасувати цей імпорт?",
     "Coach.Import.End.Close": "Закрити",
-    "Coach.Import.End.ReadRest_one": "Прочитати решту частин ({{count}})",
+    "Coach.Import.End.ReadRest_one": "Прочитати решту",
     "Coach.Import.End.ReadRest_few": "Прочитати решту частин ({{count}})",
     "Coach.Import.End.ReadRest_many": "Прочитати решту частин ({{count}})",
     "Coach.Import.End.ReadRest_other": "Прочитати решту частин ({{count}})",

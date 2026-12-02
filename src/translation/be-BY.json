@@ -768,7 +768,7 @@
     "Coach.Import.Discard.Keep": "Працягнуць імпарт",
     "Coach.Import.Discard.Title": "Адмяніць гэты імпарт?",
     "Coach.Import.End.Close": "Закрыць",
-    "Coach.Import.End.ReadRest_one": "Прачытаць астатнія часткі ({{count}})",
+    "Coach.Import.End.ReadRest_one": "Прачытаць астатняе",
     "Coach.Import.End.ReadRest_few": "Прачытаць астатнія часткі ({{count}})",
     "Coach.Import.End.ReadRest_many": "Прачытаць астатнія часткі ({{count}})",
     "Coach.Import.End.ReadRest_other": "Прачытаць астатнія часткі ({{count}})",

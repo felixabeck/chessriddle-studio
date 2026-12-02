@@ -4527,7 +4527,8 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
     await expect(review.getByTestId("note-import-known")).toContainText(
         "In the Najdorf, the two bishops are worth more than a pawn",
     );
-    // I4: every kind of mark, and the switches of the double and the known entry start off.
+    // I4: every kind of mark; the double and the entry already in the notebook start off, the
+    // proposal with the same meaning as a notebook entry stays on.
     await expect(review.getByTestId("note-import-mark-in-notebook")).toHaveCount(1);
     await expect(review.getByTestId("note-import-mark-double")).toHaveCount(1);
     await expect(review.getByTestId("note-import-link-double")).toContainText(

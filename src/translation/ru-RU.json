@@ -768,7 +768,7 @@
     "Coach.Import.Discard.Keep": "Продолжить импорт",
     "Coach.Import.Discard.Title": "Отменить этот импорт?",
     "Coach.Import.End.Close": "Закрыть",
-    "Coach.Import.End.ReadRest_one": "Прочитать остальные части ({{count}})",
+    "Coach.Import.End.ReadRest_one": "Прочитать оставшееся",
     "Coach.Import.End.ReadRest_few": "Прочитать остальные части ({{count}})",
     "Coach.Import.End.ReadRest_many": "Прочитать остальные части ({{count}})",
     "Coach.Import.End.ReadRest_other": "Прочитать остальные части ({{count}})",

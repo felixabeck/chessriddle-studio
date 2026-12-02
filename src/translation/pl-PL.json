@@ -768,7 +768,7 @@
     "Coach.Import.Discard.Keep": "Kontynuuj import",
     "Coach.Import.Discard.Title": "Odrzucić ten import?",
     "Coach.Import.End.Close": "Zamknij",
-    "Coach.Import.End.ReadRest_one": "Odczytaj pozostałe części ({{count}})",
+    "Coach.Import.End.ReadRest_one": "Odczytaj resztę",
     "Coach.Import.End.ReadRest_few": "Odczytaj pozostałe części ({{count}})",
     "Coach.Import.End.ReadRest_many": "Odczytaj pozostałe części ({{count}})",
     "Coach.Import.End.ReadRest_other": "Odczytaj pozostałe części ({{count}})",
