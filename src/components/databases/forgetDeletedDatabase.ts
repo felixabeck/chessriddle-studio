@@ -4,14 +4,17 @@ import type { DatabaseHandle } from "@/bindings";
 import { tauri } from "@/platform/tauri";
 import { forgetExplorerDatabaseAtom, referenceDbAtom } from "@/state/atoms";
 import { activeDatabaseViewStore } from "@/state/store/database";
-import { sameDatabaseHandle } from "@/utils/db";
+import { DATABASE_LIST_KEY } from "@/hooks/useDatabaseList";
+import { sameDatabaseHandle, withoutDeletedDatabase, type DatabaseList } from "@/utils/db";
 
 type Store = ReturnType<typeof createStore>;
 
 /**
  * Forgets every stored choice and cached result that names a deleted database: the reference
- * database, the explorer's saved filters and comparison, the open database view, and each
- * result cache bound to its handle. Whoever deletes a database calls this once it is gone.
+ * database, the explorer's saved filters and comparison, the open database view, each
+ * result cache bound to its handle, and its row and leaf in the database list (so the list
+ * stays right even when the reload after the deletion fails). Whoever deletes a database calls
+ * this once it is gone.
  */
 export function forgetDeletedDatabase(
     deleted: DatabaseHandle,
@@ -23,6 +26,11 @@ export function forgetDeletedDatabase(
         void tauri.clearGames();
     }
     store.set(forgetExplorerDatabaseAtom, deleted);
+    void mutateCache<DatabaseList>(
+        DATABASE_LIST_KEY,
+        (current) => withoutDeletedDatabase(current, deleted),
+        { revalidate: false },
+    );
     if (sameDatabaseHandle(activeDatabaseViewStore.getState().database?.file, deleted)) {
         activeDatabaseViewStore.getState().clearDatabase();
     }

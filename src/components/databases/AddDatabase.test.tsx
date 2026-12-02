@@ -3,9 +3,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { getDefaultStore } from "jotai";
 import { chessBaseGuideAtom } from "@/components/library/chessBaseGuideState";
 import { databaseConversionStateAtom, databaseConversionRefreshFailedAtom } from "@/state/atoms";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CatalogVerificationError } from "@/utils/signedCatalog";
-import { defaultDatabaseProgressId } from "@/utils/db";
+import { defaultDatabaseProgressId, type ManagedDatabaseInfo } from "@/utils/db";
+import type { DatabaseHandle } from "@/bindings";
 import { formatBytes } from "@/utils/format";
 import {
   clickProgressCancel,
@@ -85,6 +86,7 @@ vi.mock("@/i18n", async (original) => ({
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@/platform/native", () => ({ error: mocks.logError }));
+vi.mock("./DatabaseCredit", () => ({ DatabaseCredit: () => null }));
 vi.mock("../common/AppModal", () => ({
   default: ({ children, opened }: { children: React.ReactNode; opened: boolean }) =>
     opened ? <div>{children}</div> : null,
@@ -254,15 +256,21 @@ async function renderAddDatabase(
   {
     setOpened = vi.fn(),
     reloadDatabases = vi.fn().mockResolvedValue(undefined),
+    databases = [],
+    deleteDatabase = vi.fn().mockResolvedValue(undefined),
   }: {
     setOpened?: ReturnType<typeof vi.fn<(opened: boolean) => void>>;
     reloadDatabases?: ReturnType<typeof vi.fn>;
+    databases?: ManagedDatabaseInfo[];
+    deleteDatabase?: ReturnType<typeof vi.fn>;
   } = {},
 ) {
   await act(async () => {
     root.render(
       <AddDatabase
         workspaceFilenames={workspaceFilenames}
+        databases={databases}
+        deleteDatabase={deleteDatabase as never}
         opened
         setOpened={setOpened}
         disableLocalConversion={false}
@@ -270,7 +278,7 @@ async function renderAddDatabase(
       />,
     );
   });
-  return { setOpened, reloadDatabases };
+  return { setOpened, reloadDatabases, deleteDatabase };
 }
 
 test.each([
@@ -860,6 +868,8 @@ test("a committed import closes its mounted modal after reloadDatabases fails an
     return (
       <AddDatabase
         workspaceFilenames={[]}
+        databases={[]}
+        deleteDatabase={vi.fn()}
         opened={opened}
         setOpened={(value) => {
           setOpened(value);
@@ -1133,4 +1143,135 @@ test("keeps the fetch error for other catalog failures", async () => {
   await renderAddDatabase();
   expect(host.textContent).toContain("Databases.Add.ErrorFetch");
   expect(host.textContent).not.toContain("Databases.Add.ErrorCatalog");
+});
+
+describe("an installed copy of an older catalog release", () => {
+  const releasedDb = {
+    ...manifestDb,
+    credit: {
+      author: "Author",
+      website: "https://example.com",
+      license: { name: "CC BY-NC 4.0", url: "https://creativecommons.org/licenses/by-nc/4.0/" },
+      release: "2026-12",
+    },
+  };
+  const oldFile = { id: { id: "old-lichess" }, kind: "database" } as unknown as DatabaseHandle;
+  const oldCopy = {
+    type: "success",
+    file: oldFile,
+    filename: "Lichess.db3",
+    title: "Lichess",
+    description: "",
+    player_count: 0,
+    event_count: 0,
+    game_count: 0,
+    storage_size: "0",
+    indexed: false,
+  } as ManagedDatabaseInfo;
+  const buttons = (label: string) =>
+    [...host.querySelectorAll("button")].filter((button) => button.textContent === label);
+
+  beforeEach(() => {
+    mocks.defaultDatabases = [releasedDb];
+    mocks.getDatabaseWorkspace.mockResolvedValue({
+      root: { id: { id: "root" }, kind: "databaseRoot" },
+      displayName: "Databases",
+    });
+    mocks.databaseDownloadDestination.mockResolvedValue({ id: { id: "destination" } });
+    mocks.downloadFile.mockResolvedValue(undefined);
+  });
+
+  test("shows no update for the current release", async () => {
+    await renderAddDatabase(["Lichess.db3"], {
+      databases: [{ ...oldCopy, catalog_release: "2026-12" } as ManagedDatabaseInfo],
+    });
+    expect(host.textContent).not.toContain("Databases.Add.OlderReleaseInstalled");
+    expect(buttons("Common.Update")).toHaveLength(0);
+  });
+
+  test("deletes the old copy after confirmation, then downloads the new release", async () => {
+    const order: string[] = [];
+    const deleteDatabase = vi.fn(async () => {
+      order.push("delete");
+    });
+    const reloadDatabases = vi.fn(async () => {
+      order.push("reload");
+    });
+    let finishDownload!: () => void;
+    mocks.downloadFile.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          order.push("download");
+          finishDownload = resolve;
+        }),
+    );
+    await renderAddDatabase(["Lichess.db3"], {
+      databases: [oldCopy],
+      deleteDatabase,
+      reloadDatabases,
+    });
+    expect(host.textContent).toContain("Databases.Add.OlderReleaseInstalled");
+
+    await act(async () => buttons("Common.Update")[0]!.click());
+    expect(host.textContent).toContain("Databases.Add.UpdateMessage");
+    expect(deleteDatabase).not.toHaveBeenCalled();
+
+    await act(async () => buttons("Common.Update").at(-1)!.click());
+    expect(deleteDatabase).toHaveBeenCalledExactlyOnceWith(oldFile);
+    expect(mocks.downloadFile).toHaveBeenCalledOnce();
+    expect(mocks.downloadFile.mock.calls[0]?.[3]).toBe("Lichess.db3");
+    // The confirmation closes while the 1.3 GB download is still running, so the card's
+    // progress and Cancel show instead of a spinner in the modal.
+    expect(host.textContent).not.toContain("Databases.Add.UpdateMessage");
+    expect(order).toEqual(["delete", "reload", "download"]);
+
+    await act(async () => finishDownload());
+    // The card reloads the list once more after the download.
+    expect(order).toEqual(["delete", "reload", "download", "reload"]);
+  });
+
+  test("a failed reload after the delete is reported and the download still starts", async () => {
+    const deleteDatabase = vi.fn().mockResolvedValue(undefined);
+    const reloadDatabases = vi.fn().mockRejectedValue(new Error("reload failed"));
+    await renderAddDatabase(["Lichess.db3"], {
+      databases: [oldCopy],
+      deleteDatabase,
+      reloadDatabases,
+    });
+
+    await act(async () => buttons("Common.Update")[0]!.click());
+    await act(async () => buttons("Common.Update").at(-1)!.click());
+
+    expect(deleteDatabase).toHaveBeenCalledExactlyOnceWith(oldFile);
+    expect(mocks.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Common.Error", message: "reload failed" }),
+    );
+    expect(mocks.downloadFile).toHaveBeenCalledOnce();
+    expect(host.textContent).not.toContain("Databases.Add.UpdateMessage");
+  });
+
+  test("a failed delete keeps the confirmation with its error and never downloads", async () => {
+    const deleteDatabase = vi.fn().mockRejectedValue(new Error("delete failed"));
+    await renderAddDatabase(["Lichess.db3"], { databases: [oldCopy], deleteDatabase });
+
+    await act(async () => buttons("Common.Update")[0]!.click());
+    await act(async () => buttons("Common.Update").at(-1)!.click());
+
+    expect(deleteDatabase).toHaveBeenCalledOnce();
+    expect(mocks.downloadFile).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Databases.Add.UpdateMessage");
+    expect(host.textContent).toContain("Common.ConfirmationError.unexpected");
+  });
+
+  test("cancelling the confirmation changes nothing", async () => {
+    const deleteDatabase = vi.fn();
+    await renderAddDatabase(["Lichess.db3"], { databases: [oldCopy], deleteDatabase });
+
+    await act(async () => buttons("Common.Update")[0]!.click());
+    await act(async () => buttons("Common.Cancel")[0]!.click());
+
+    expect(deleteDatabase).not.toHaveBeenCalled();
+    expect(mocks.downloadFile).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain("Databases.Add.UpdateMessage");
+  });
 });

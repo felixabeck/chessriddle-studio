@@ -150,3 +150,30 @@ test("an installed catalog download keeps its credit in the Library", async () =
     expect(mocks.useDefaultDatabases).toHaveBeenLastCalledWith(readsCatalog);
   }
 });
+
+test("an installed copy of another release keeps author and licence but not the catalog's release", async () => {
+  const current: Credit = {
+    ...lumbra,
+    license: { name: "CC BY-NC 4.0", url: "https://creativecommons.org/licenses/by-nc/4.0/" },
+    release: "2026-12",
+    convertedBy: "ChessRiddle Studio",
+  };
+  mocks.catalog = [{ title: "Lumbra's Gigabase", credit: current }];
+  const i18n = await catalogueI18n("en-GB");
+  const credit = () => host.querySelector('[data-testid="database-credit"]')?.textContent ?? "";
+
+  // The June 2025 file carries no CatalogRelease row.
+  await render(i18n, <InstalledDatabaseCredit database={{ filename: "Lumbra's Gigabase.db3" }} />);
+  expect(credit()).toContain("By Michael Jansen");
+  expect(credit()).toContain("Licence: CC BY-NC 4.0");
+  expect(credit()).not.toContain("December 2026");
+  expect(credit()).not.toContain("ChessRiddle Studio");
+
+  await render(
+    i18n,
+    <InstalledDatabaseCredit
+      database={{ filename: "Lumbra's Gigabase.db3", catalog_release: "2026-12" }}
+    />,
+  );
+  expect(credit()).toContain("December 2026 release, converted by the ChessRiddle Studio project");
+});

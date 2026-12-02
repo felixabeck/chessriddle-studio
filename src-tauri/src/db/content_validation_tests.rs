@@ -27,8 +27,10 @@ fn database_storage_size_serializes_exact_decimal_strings_across_u64_range() {
             storage_size: decimal.parse().unwrap(),
             filename: "games.db3".into(),
             indexed: false,
+            catalog_release: None,
         };
         let wire = serde_json::to_value(info).unwrap();
+        assert!(wire.get("catalog_release").is_none());
         assert_eq!(wire["storage_size"], serde_json::json!(decimal));
         assert_eq!(wire["player_count"], 1);
         assert_eq!(wire["event_count"], 2);
@@ -1323,4 +1325,27 @@ async fn content_validation_production_database_lister_excludes_integrity_stamp(
     assert_eq!(listed.entries.len(), 1);
     assert_eq!(listed.entries[0].handle, handle);
     assert_eq!(listed.entries[0].filename, "games.db3");
+}
+
+#[test]
+fn database_info_reports_the_catalog_release_row_only_when_present() {
+    use tauri::Manager;
+    let (_dir, app, handle, path) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let read = || {
+        get_db_info_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            handle.clone(),
+        )
+        .unwrap()
+    };
+    assert_eq!(read().catalog_release, None);
+
+    let mut connection = diesel::SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+    diesel::sql_query("INSERT INTO Info (Name, Value) VALUES ('CatalogRelease', '2026-12')")
+        .execute(&mut connection)
+        .unwrap();
+    drop(connection);
+    assert_eq!(read().catalog_release.as_deref(), Some("2026-12"));
 }

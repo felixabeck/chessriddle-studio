@@ -2,21 +2,21 @@
     {
         "title": "Lumbra's Gigabase",
         "description": "",
-        "player_count": 526520,
-        "game_count": 9570564,
-        "storage_size": 2789040128,
-        "downloadLink": "https://db.encroissant.org/LumbrasGigaBase2025-06.db3",
-        "sha256": "8ab16592d4072ae2a1af5356cd83b6fd92de8bee0ad05f0e2be0f0f05f5431a5",
-        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjueAp93+ENwwTphBuTQwzjl3Yw59MmBqXF5yObt90kvEHKcLs/moVvQMic3kqBtmh0omI5esu2wxLR4q26kM6g0=\ntrusted comment: timestamp:1789777664\tfile:payload-8ab16592d4072ae2a1af5356cd83b6fd92de8bee0ad05f0e2be0f0f05f5431a5.txt\npdZVBRRIr+6KDPkgt2nzgxjuw1BfpZBiSLyGj07kgPXxl4fDNwp6+61zPF31KWBH5RsI5yi2hyx4qps/v+KiCg==\n",
+        "player_count": 860824,
+        "game_count": 13479096,
+        "storage_size": 4060168192,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-lumbra-2026-12/LumbrasGigabase-2026-12.db3.zst",
+        "sha256": "b14146d402141c2d6caa06cbe5ba13cabe7ae4862bc99b4779cbfe1145d0073c",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjqeek6xec6JEYycwjxXhtLbbJ/ChJjb+fBOV5seT8eicqJiHVasb/VuV8mONuBiLBS/zuKUg4I2h1rKjzqjuYgE=\ntrusted comment: timestamp:1796238638\tfile:payload-b14146d402141c2d6caa06cbe5ba13cabe7ae4862bc99b4779cbfe1145d0073c.txt\npJzOATnHEnfQSeAtj1m8wcqVsng3HVUWBnGho/aif2U3PPFcoHHlQKaIEV87ylvk4jR+GWlz95l6/Rra8R7WDg==\n",
         "credit": {
             "author": "Michael Jansen",
             "website": "https://lumbrasgigabase.com",
             "license": {
-                "name": "CC BY-NC-SA 4.0",
-                "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+                "name": "CC BY-NC 4.0",
+                "url": "https://creativecommons.org/licenses/by-nc/4.0/"
             },
-            "release": "2025-06",
-            "convertedBy": "En Croissant"
+            "release": "2026-12",
+            "convertedBy": "ChessRiddle Studio"
         }
     },
     {

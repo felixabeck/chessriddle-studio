@@ -26,7 +26,9 @@ import {
 import {
   catalogDatabaseFilename,
   manifestDatabaseInstallCard,
+  outdatedCatalogInstall,
   useDefaultDatabases,
+  type ManagedDatabaseInfo,
 } from "@/utils/db";
 import { capitalize, formatBytes, formatNumber } from "@/utils/format";
 import {
@@ -125,12 +127,18 @@ export async function convertLocalDatabase(
 
 function AddDatabase({
   workspaceFilenames,
+  databases,
+  deleteDatabase,
   opened,
   setOpened,
   disableLocalConversion,
   reloadDatabases,
 }: {
   workspaceFilenames: readonly string[];
+  /** Installed databases, to find a copy of an older catalog release. */
+  databases: readonly ManagedDatabaseInfo[];
+  /** Deletes a database and clears renderer state that names it, like the Library's Delete. */
+  deleteDatabase: (file: DatabaseHandle) => Promise<void>;
   opened: boolean;
   setOpened: (opened: boolean) => void;
   disableLocalConversion: boolean;
@@ -212,6 +220,7 @@ function AddDatabase({
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
               {defaultDatabases?.map((db) => {
                 const card = manifestDatabaseInstallCard(workspaceFilenames, db);
+                const outdated = outdatedCatalogInstall(databases, db);
                 return (
                   <CatalogDownloadCard
                     item={db}
@@ -223,6 +232,23 @@ function AddDatabase({
                       { label: t("Databases.Card.Players"), value: formatNumber(db.player_count) },
                     ]}
                     credit={db.credit && <DatabaseCredit credit={db.credit} />}
+                    update={
+                      outdated
+                        ? {
+                            note: t("Databases.Add.OlderReleaseInstalled"),
+                            confirmTitle: t("Databases.Add.UpdateTitle", { title: db.title }),
+                            confirmMessage: t("Databases.Add.UpdateMessage", {
+                              size: formatBytes(db.storage_size ?? 0),
+                            }),
+                            removeInstalled: async () => {
+                              await deleteDatabase(outdated.file);
+                              await reloadDatabases().catch((cause: unknown) =>
+                                notifyUnlessCancelled(t("Common.Error"), cause, "database"),
+                              );
+                            },
+                          }
+                        : undefined
+                    }
                     progressId={card.progressId}
                     initInstalled={card.initInstalled}
                     resolveDestination={async () =>

@@ -294,6 +294,31 @@ test("a failed post-delete list read preserves the committed deletion without no
   expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
 });
 
+test("a committed delete drops the row and its leaf from the list even when the reload fails", async () => {
+  mocks.getDatabases.mockResolvedValue({
+    ...list([database]),
+    workspaceFilenames: ["games.db3", "other.db3"],
+  });
+  await render();
+  await vi.waitFor(() =>
+    expect(mocks.addDatabaseProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceFilenames: ["games.db3", "other.db3"] }),
+    ),
+  );
+  mocks.getDatabases.mockRejectedValue(new Error("post-delete listing failed"));
+
+  await confirmDelete();
+
+  expect(mocks.deleteDatabase).toHaveBeenCalledExactlyOnceWith(database.file);
+  // The Add database card must not keep calling the deleted copy installed (or offer to
+  // replace it again) because the reload after the deletion failed.
+  await vi.waitFor(() =>
+    expect(mocks.addDatabaseProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceFilenames: ["other.db3"], databases: [] }),
+    ),
+  );
+});
+
 async function waitForSettingsDebounce() {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 350));

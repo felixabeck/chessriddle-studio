@@ -1378,6 +1378,8 @@ fn grant_pgn_file(
 #[cfg(test)]
 mod acquisition_cancellation_tests;
 #[cfg(test)]
+mod catalog_conversion;
+#[cfg(test)]
 mod conversion_cancellation_tests;
 #[cfg(test)]
 mod game_cas_tests;
@@ -1631,6 +1633,11 @@ pub struct DatabaseInfo {
     storage_size: String,
     filename: String,
     indexed: bool,
+    /// The catalog release a downloaded catalog database was converted from (`Info` row
+    /// `CatalogRelease`, `YYYY-MM`); absent for every other database and for older catalog files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    catalog_release: Option<String>,
 }
 
 #[derive(Serialize, Type)]
@@ -1977,6 +1984,7 @@ fn get_db_info_blocking(
                 storage_size,
                 filename: filename.to_string(),
                 indexed: is_indexed,
+                catalog_release: get_info_value("CatalogRelease"),
             }),
         })
     });

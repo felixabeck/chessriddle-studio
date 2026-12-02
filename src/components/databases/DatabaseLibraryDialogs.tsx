@@ -18,6 +18,8 @@ export function DatabaseLibraryDialogs({ library }: { library: DatabaseLibrary }
 
       <AddDatabase
         workspaceFilenames={library.workspaceFilenames}
+        databases={library.databases ?? []}
+        deleteDatabase={library.deleteDatabaseByHandle}
         opened={library.addOpen}
         setOpened={library.setAddOpen}
         disableLocalConversion={library.conversionInProgress}

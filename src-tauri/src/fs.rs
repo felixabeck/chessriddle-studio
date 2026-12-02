@@ -716,6 +716,109 @@ fn accept_plain_download_payload(file: &mut std::fs::File) -> Result<(), Error> 
     Ok(())
 }
 
+/// Zstandard frame magic number (RFC 8878, section 3.1.1).
+const ZSTD_FRAME_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
+/// The first 16 bytes of every SQLite 3 database file.
+const SQLITE_FILE_HEADER: &[u8; 16] = b"SQLite format 3\0";
+
+/// How a catalog game database arrived: as the database file itself, or as one zstd stream of
+/// it (a hosted release asset must stay under its host's per-file limit).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DatabasePayload {
+    Plain,
+    Zstd,
+}
+
+/// Classifies a downloaded catalog database before anything is installed. Archives stay refused.
+/// A zstd stream must decode to a SQLite header; the rest is decompressed only while installing,
+/// so the private temporary directory never holds a second, decompressed copy.
+fn accept_database_download_payload(file: &mut std::fs::File) -> Result<DatabasePayload, Error> {
+    file.rewind()?;
+    let mut magic = Vec::with_capacity(ZSTD_FRAME_MAGIC.len());
+    (&mut *file)
+        .take(ZSTD_FRAME_MAGIC.len() as u64)
+        .read_to_end(&mut magic)?;
+    file.rewind()?;
+    if magic != ZSTD_FRAME_MAGIC {
+        accept_plain_download_payload(file)?;
+        return Ok(DatabasePayload::Plain);
+    }
+    let mut header = Vec::with_capacity(SQLITE_FILE_HEADER.len());
+    let decoded = zstd::stream::read::Decoder::new(&mut *file).and_then(|decoder| {
+        decoder
+            .take(SQLITE_FILE_HEADER.len() as u64)
+            .read_to_end(&mut header)
+    });
+    file.rewind()?;
+    match decoded {
+        Ok(_) if header == SQLITE_FILE_HEADER => Ok(DatabasePayload::Zstd),
+        _ => Err(Error::InvalidInput(
+            "Compressed database payload is not a database".into(),
+        )),
+    }
+}
+
+/// Decompresses a zstd catalog database into `target`, bounded by the operation's expansion and
+/// ratio limits. A truncated or corrupt stream fails the write, so the caller publishes nothing.
+fn decompress_database_payload(
+    staged: &mut std::fs::File,
+    target: &mut impl Write,
+    limits: ArchiveLimits,
+    cancellation: &CancellationToken,
+) -> Result<u64, Error> {
+    staged.rewind()?;
+    let compressed = staged.metadata()?.len();
+    let mut decoder = zstd::stream::read::Decoder::new(&mut *staged)?;
+    bounded_stream_copy(
+        &mut decoder,
+        target,
+        compressed,
+        limits,
+        cancellation,
+        StreamLimitMessages {
+            ratio: "High compressed database ratio detected",
+            expansion: "Compressed database expansion limit exceeded",
+        },
+    )
+}
+
+/// The refusal texts of one single-stream payload kind.
+struct StreamLimitMessages {
+    ratio: &'static str,
+    expansion: &'static str,
+}
+
+/// Copies one decompressed stream into `output`, bounded by the operation's expansion limit and
+/// by `limits.ratio` times the compressed size: the decompression-bomb guard every single-stream
+/// payload (tar-in-gzip, a zstd catalog database) shares.
+fn bounded_stream_copy(
+    decoder: &mut impl Read,
+    output: &mut impl Write,
+    compressed: u64,
+    limits: ArchiveLimits,
+    cancellation: &CancellationToken,
+    messages: StreamLimitMessages,
+) -> Result<u64, Error> {
+    let ratio_limit = compressed.saturating_mul(limits.ratio);
+    let stream_limit = limits.expanded.min(ratio_limit);
+    let mut total = 0;
+    bounded_copy(
+        decoder,
+        output,
+        u64::MAX,
+        &mut total,
+        stream_limit,
+        cancellation,
+    )
+    .map_err(|error| match error {
+        Error::ResourceLimit(_) if ratio_limit < limits.expanded => {
+            Error::ResourceLimit(messages.ratio.into())
+        }
+        Error::ResourceLimit(_) => Error::ResourceLimit(messages.expansion.into()),
+        other => other,
+    })
+}
+
 /// Keeps games whose Lichess id is in the coverage probe's listed set, and games whose
 /// provider id cannot be read (logged once with the count). Drops games whose id is
 /// readable and outside the listed set, so a last-move `until` cannot import a
@@ -1483,7 +1586,12 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
                     if worker_cancellation.is_cancelled() {
                         return Err(Error::Cancellation);
                     }
-                    accept_plain_download_payload(&mut staged_file)?;
+                    let payload = if matches!(op, OpClass::Db) {
+                        accept_database_download_payload(&mut staged_file)?
+                    } else {
+                        accept_plain_download_payload(&mut staged_file)?;
+                        DatabasePayload::Plain
+                    };
                     let games_written = if let Some(listed_ids) = keep_listed_ids.as_ref() {
                         let (kept, kept_games) = keep_listed_lichess_export_games(
                             staged_file,
@@ -1495,13 +1603,13 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
                     } else {
                         streamed_games
                     };
-                    Ok((staged_file, coverage_holds, games_written))
+                    Ok((staged_file, coverage_holds, games_written, payload))
                 })
                 .await
         },
     )
     .await;
-    let (mut staged_file, coverage_holds, games_written) = match result {
+    let (mut staged_file, coverage_holds, games_written, payload) = match result {
         Ok(file) => file,
         Err(error) => {
             report_error(&error);
@@ -1577,7 +1685,19 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
                 None => {
                     staged_file.rewind()?;
                     let write = |target: &mut crate::infra::inode_ownership::OwnedFile| {
-                        copy_cancellable(&mut staged_file, target, worker_cancellation)?;
+                        match payload {
+                            DatabasePayload::Plain => {
+                                copy_cancellable(&mut staged_file, target, worker_cancellation)?;
+                            }
+                            DatabasePayload::Zstd => {
+                                decompress_database_payload(
+                                    &mut staged_file,
+                                    target,
+                                    op.limits(),
+                                    worker_cancellation,
+                                )?;
+                            }
+                        }
                         Ok(())
                     };
                     let outcome = if matches!(op, OpClass::Db | OpClass::PuzzleDb) {
@@ -3179,8 +3299,6 @@ fn prepare_gz_cancellable(
     }
     use std::io::{Seek, SeekFrom};
     let compressed = file.metadata()?.len();
-    let ratio_limit = compressed.saturating_mul(limits.ratio);
-    let stream_limit = limits.expanded.min(ratio_limit);
     // Bound the entire decompressed stream (headers and padding included) before tar
     // publication. The tar extractor still enforces entry count and per-entry limits.
     #[cfg(test)]
@@ -3189,24 +3307,17 @@ fn prepare_gz_cancellable(
     let _ = dest_parent;
     let mut tar_file = tempfile::tempfile()?;
     let mut decoder = flate2::read::GzDecoder::new(file);
-    let mut total = 0;
-    bounded_copy(
+    bounded_stream_copy(
         &mut decoder,
         &mut tar_file,
-        u64::MAX,
-        &mut total,
-        stream_limit,
+        compressed,
+        limits,
         cancellation,
-    )
-    .map_err(|error| match error {
-        Error::ResourceLimit(_) if ratio_limit < limits.expanded => {
-            Error::ResourceLimit("High tar-in-gzip compression ratio detected".into())
-        }
-        Error::ResourceLimit(_) => {
-            Error::ResourceLimit("Tar-in-gzip expansion limit exceeded".into())
-        }
-        other => other,
-    })?;
+        StreamLimitMessages {
+            ratio: "High tar-in-gzip compression ratio detected",
+            expansion: "Tar-in-gzip expansion limit exceeded",
+        },
+    )?;
     tar_file.seek(SeekFrom::Start(0))?;
     prepare_tar_cancellable(tar_file, staging, limits, cancellation)
 }
@@ -11196,6 +11307,221 @@ pub(crate) mod tests {
             assert!(header.contains("integrity: ArtifactIntegrity,"), "{header}");
             assert!(!header.contains("Option<ArtifactIntegrity>"), "{header}");
         }
+    }
+
+    /// A SQLite header followed by pseudo-random bytes from a 16-symbol alphabet: compresses
+    /// about 2x, like a real database, and stays far below the ratio guard.
+    fn sqlite_fixture() -> Vec<u8> {
+        let mut bytes = SQLITE_FILE_HEADER.to_vec();
+        let mut state = 0x2545_f491_u32;
+        bytes.extend((0..200_000).map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 28) as u8
+        }));
+        bytes
+    }
+
+    /// Downloads `payload` as the catalog database leaf `Catalog.db3` into a fresh database root.
+    async fn download_catalog_database(
+        payload: Vec<u8>,
+    ) -> (tempfile::TempDir, PathBuf, Result<(), ErrorPayload>) {
+        let dir = tempdir().unwrap();
+        let (authority, destination) = database_destination(&dir);
+        let integrity = unsigned_test_integrity(&payload);
+        let state = AppState {
+            http_transport: Arc::new(zip_response(payload)),
+            ..Default::default()
+        };
+        state.pgn_path_authority.install(authority).unwrap();
+        let app = test_progress_app();
+        let job = state.operations.prepare_download("test").unwrap();
+        let result = download_file_runtime(
+            "catalog".into(),
+            "https://example.com/Catalog.db3.zst".into(),
+            destination,
+            "Catalog.db3".into(),
+            app.handle(),
+            "test",
+            &state,
+            None,
+            job,
+            integrity,
+            accept_fixture_signature(),
+        )
+        .await;
+        let installed = dir.path().join("databases").join("Catalog.db3");
+        (dir, installed, result)
+    }
+
+    #[tokio::test]
+    async fn zstd_catalog_database_installs_the_decompressed_database() {
+        let database = sqlite_fixture();
+        let compressed = zstd::stream::encode_all(database.as_slice(), 3).unwrap();
+        assert!(compressed.len() < database.len());
+        let (_dir, installed, result) = download_catalog_database(compressed).await;
+        result.unwrap();
+        assert_eq!(std::fs::read(&installed).unwrap(), database);
+    }
+
+    #[tokio::test]
+    async fn plain_catalog_database_still_installs_unchanged() {
+        let database = sqlite_fixture();
+        let (_dir, installed, result) = download_catalog_database(database.clone()).await;
+        result.unwrap();
+        assert_eq!(std::fs::read(&installed).unwrap(), database);
+    }
+
+    #[tokio::test]
+    async fn zstd_catalog_payload_that_is_not_a_database_publishes_nothing() {
+        let compressed =
+            zstd::stream::encode_all(&b"not a database at all, just text"[..], 3).unwrap();
+        let (dir, installed, result) = download_catalog_database(compressed).await;
+        assert_eq!(
+            serde_json::to_value(result.unwrap_err()).unwrap()["message"],
+            "Invalid input: Compressed database payload is not a database"
+        );
+        assert!(!installed.exists());
+        assert!(leaves(&dir.path().join("databases")).is_empty());
+    }
+
+    #[tokio::test]
+    async fn truncated_zstd_catalog_database_publishes_nothing() {
+        // Many 128 KiB zstd blocks: cutting the tail leaves the first block (and its SQLite
+        // header) intact, so the payload passes acceptance and fails inside the install write.
+        let mut database = sqlite_fixture();
+        for _ in 0..7 {
+            database.extend_from_within(SQLITE_FILE_HEADER.len()..);
+        }
+        let mut compressed = zstd::stream::encode_all(database.as_slice(), 3).unwrap();
+        let mut staged = tempfile::tempfile().unwrap();
+        compressed.truncate(compressed.len() * 3 / 4);
+        staged.write_all(&compressed).unwrap();
+        assert_eq!(
+            accept_database_download_payload(&mut staged).unwrap(),
+            DatabasePayload::Zstd
+        );
+        let (dir, installed, result) = download_catalog_database(compressed).await;
+        let message = serde_json::to_value(result.unwrap_err()).unwrap()["message"].to_string();
+        assert!(!message.contains("not a database"), "{message}");
+        assert!(!installed.exists());
+        assert!(leaves(&dir.path().join("databases")).is_empty());
+    }
+
+    #[test]
+    fn long_window_zstd_database_decompresses_with_the_default_decoder_limit() {
+        // The hosted asset is made with `zstd -19 --long=27`; the decoder's default window
+        // limit (2^27) must read it without a flag.
+        let mut database = sqlite_fixture();
+        for _ in 0..7 {
+            database.extend_from_within(SQLITE_FILE_HEADER.len()..);
+        }
+        let mut encoder = zstd::stream::write::Encoder::new(Vec::new(), 19).unwrap();
+        encoder.long_distance_matching(true).unwrap();
+        encoder.window_log(27).unwrap();
+        encoder.write_all(&database).unwrap();
+        let compressed = encoder.finish().unwrap();
+        let mut staged = tempfile::tempfile().unwrap();
+        staged.write_all(&compressed).unwrap();
+        assert_eq!(
+            accept_database_download_payload(&mut staged).unwrap(),
+            DatabasePayload::Zstd
+        );
+        let mut written = Vec::new();
+        decompress_database_payload(
+            &mut staged,
+            &mut written,
+            OpClass::Db.limits(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(written, database);
+    }
+
+    #[test]
+    fn database_payload_acceptance_still_refuses_archives() {
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gzip.write_all(&sqlite_fixture()).unwrap();
+        for bytes in [zip_payload(), raw_tar_payload(), gzip.finish().unwrap()] {
+            let mut file = tempfile::tempfile().unwrap();
+            file.write_all(&bytes).unwrap();
+            assert_eq!(
+                accept_database_download_payload(&mut file)
+                    .unwrap_err()
+                    .to_string(),
+                "Invalid input: Archive payload is not allowed for this operation"
+            );
+        }
+    }
+
+    #[test]
+    fn compressed_database_expansion_is_bounded() {
+        let database = sqlite_fixture();
+        let compressed = zstd::stream::encode_all(database.as_slice(), 3).unwrap();
+        let mut staged = tempfile::tempfile().unwrap();
+        staged.write_all(&compressed).unwrap();
+        let limits = ArchiveLimits {
+            compressed: u64::MAX,
+            expanded: 1024,
+            per_entry: u64::MAX,
+            entries: 1,
+            ratio: u64::MAX,
+        };
+        let error = decompress_database_payload(
+            &mut staged,
+            &mut Vec::new(),
+            limits,
+            &CancellationToken::new(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Resource limit: Compressed database expansion limit exceeded"
+        );
+    }
+
+    #[test]
+    fn compressed_database_ratio_is_bounded() {
+        let zeros = vec![0u8; 1024 * 1024];
+        let compressed = zstd::stream::encode_all(zeros.as_slice(), 19).unwrap();
+        let mut staged = tempfile::tempfile().unwrap();
+        staged.write_all(&compressed).unwrap();
+        let limits = ArchiveLimits {
+            compressed: u64::MAX,
+            expanded: u64::MAX,
+            per_entry: u64::MAX,
+            entries: 1,
+            ratio: 2,
+        };
+        let error = decompress_database_payload(
+            &mut staged,
+            &mut Vec::new(),
+            limits,
+            &CancellationToken::new(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Resource limit: High compressed database ratio detected"
+        );
+    }
+
+    #[test]
+    fn compressed_database_decompression_honours_cancellation() {
+        let compressed = zstd::stream::encode_all(sqlite_fixture().as_slice(), 3).unwrap();
+        let mut staged = tempfile::tempfile().unwrap();
+        staged.write_all(&compressed).unwrap();
+        let cancellation = CancellationToken::new();
+        cancellation.cancel();
+        let mut written = Vec::new();
+        let error = decompress_database_payload(
+            &mut staged,
+            &mut written,
+            OpClass::Db.limits(),
+            &cancellation,
+        )
+        .unwrap_err();
+        assert!(matches!(error, Error::Cancellation), "{error}");
+        assert!(written.is_empty());
     }
 
     #[tokio::test]

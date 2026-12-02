@@ -62,6 +62,26 @@ export type DatabaseList = {
     collections?: import("@/bindings").CollectionDescriptor[];
 };
 
+/**
+ * The list without a database whose deletion committed: its row and one
+ * occurrence of its leaf name go, so the Add database card stops calling it
+ * installed even when the reload after the deletion fails.
+ */
+export function withoutDeletedDatabase(
+    list: DatabaseList | undefined,
+    deleted: DatabaseHandle,
+): DatabaseList | undefined {
+    const removed = list?.databases.find((database) => sameDatabaseHandle(database.file, deleted));
+    if (!list || !removed) return list;
+    // A linked collection's name is not a workspace leaf.
+    const leafIndex = removed.collection ? -1 : list.workspaceFilenames.indexOf(removed.filename);
+    return {
+        ...list,
+        databases: list.databases.filter((database) => database !== removed),
+        workspaceFilenames: list.workspaceFilenames.filter((_, index) => index !== leafIndex),
+    };
+}
+
 /** Collect original cache keys through SWR's public matcher without changing or revalidating them. */
 export async function collectSWRKeys(
     mutate: ScopedMutator,
@@ -218,7 +238,7 @@ export function catalogPuzzleFilename(title: string): string {
  * A catalog card is installed when its download leaf already exists in the
  * workspace root, the same condition under which the native download refuses.
  * The file's own `Info.Title` is editable and need not equal the catalog title
- * (Lumbra's Gigabase ships "LumbrasGigaBase"), so the title is not an install
+ * (the June 2025 Lumbra file says "LumbrasGigaBase"), so the title is not an install
  * identity. Unread and retired leaves count: they still occupy the name.
  */
 export function manifestDatabaseInstallCard(
@@ -242,6 +262,48 @@ export function catalogEntryForInstalledDatabase<T extends { title: string }>(
 ): T | undefined {
     if (database.collection) return undefined;
     return catalog.find((entry) => catalogDatabaseFilename(entry.title) === database.filename);
+}
+
+type SuccessManagedDatabase = Extract<ManagedDatabaseInfo, { type: "success" }>;
+
+/**
+ * The installed copy of an older release of a catalog database, which the card
+ * may replace: the readable database at the catalog download leaf in the
+ * workspace root whose `catalog_release` (written when Studio converted it)
+ * differs from the catalog's `credit.release`. Older catalog files carry none.
+ * Unread leaves, linked collections and copies in a folder are never replaced.
+ */
+export function outdatedCatalogInstall(
+    databases: readonly ManagedDatabaseInfo[],
+    manifest: { title: string; credit?: Pick<DatabaseCredit, "release"> },
+): SuccessManagedDatabase | null {
+    const release = manifest.credit?.release;
+    if (!release) return null;
+    const leaf = catalogDatabaseFilename(manifest.title);
+    return (
+        databases.find(
+            (database): database is SuccessManagedDatabase =>
+                database.type === "success" &&
+                !database.collection &&
+                !database.parent &&
+                database.filename === leaf &&
+                database.catalog_release !== release,
+        ) ?? null
+    );
+}
+
+/**
+ * The credit to show for an installed catalog copy: a copy of another release
+ * keeps author, website and licence but not the catalog's release and converter,
+ * which describe the file Studio offers now.
+ */
+export function installedCatalogCredit(
+    credit: DatabaseCredit,
+    installedRelease: string | null | undefined,
+): DatabaseCredit {
+    if (!credit.release || installedRelease === credit.release) return credit;
+    const { release: _release, convertedBy: _convertedBy, ...shared } = credit;
+    return shared;
 }
 
 export function manifestPuzzleDatabaseInstallCard(

@@ -174,13 +174,17 @@ export function useDatabaseLibrary(
         });
     }
 
-    async function confirmDelete() {
-        if (!selectedDatabase || selectedIsTransient) return;
+    async function deleteDatabaseByHandle(file: DatabaseHandle) {
         await deleteDatabaseAndInvalidate(
-            selectedDatabase.file,
+            file,
             tauri.deleteDatabase,
             invalidateDeletedDatabaseState,
         );
+    }
+
+    async function confirmDelete() {
+        if (!selectedDatabase || selectedIsTransient) return;
+        await deleteDatabaseByHandle(selectedDatabase.file);
     }
 
     return {
@@ -222,6 +226,7 @@ export function useDatabaseLibrary(
         deleteModalOpen: deleteModal && !selectedIsTransient,
         closeDelete: () => setDeleteModal(false),
         confirmDelete,
+        deleteDatabaseByHandle,
         addOpen: open,
         setAddOpen: setOpen,
         workspaceFilenames: data?.workspaceFilenames ?? [],

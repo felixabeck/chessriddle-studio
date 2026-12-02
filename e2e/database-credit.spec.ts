@@ -34,18 +34,19 @@ test("database-credit: the Lumbra card credits author, website, licence and rele
         "href",
         "https://lumbrasgigabase.com",
     );
-    await expect(card.getByRole("link", { name: "CC BY-NC-SA 4.0" })).toHaveAttribute(
+    await expect(card.getByRole("link", { name: "CC BY-NC 4.0" })).toHaveAttribute(
         "href",
-        "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+        "https://creativecommons.org/licenses/by-nc/4.0/",
     );
     await expect(
-        card.getByText("June 2025 release, converted by the En Croissant project"),
+        card.getByText("December 2026 release, converted by the ChessRiddle Studio project"),
     ).toBeVisible();
+    await expect(card.getByText("An older release is installed.")).toHaveCount(0);
     await assertNoHorizontalOverflow();
     await expect(card).toHaveScreenshot("database-credit-card.png");
 });
 
-test("database-credit: an installed Lumbra copy keeps its credit in the Library", async ({
+test("database-credit: an installed older Lumbra copy keeps author and licence in the Library", async ({
     page,
     mockScenario,
     assertNoHorizontalOverflow,
@@ -60,8 +61,41 @@ test("database-credit: an installed Lumbra copy keeps its credit in the Library"
     await page.getByText("LumbrasGigaBase", { exact: true }).first().click();
     const credit = page.getByTestId("database-credit");
     await expect(credit.getByText("By Michael Jansen")).toBeVisible();
-    await expect(credit.getByRole("link", { name: "CC BY-NC-SA 4.0" })).toBeVisible();
+    await expect(credit.getByRole("link", { name: "CC BY-NC 4.0" })).toBeVisible();
+    // The June 2025 copy is not the release the catalog now offers.
+    await expect(credit).not.toContainText("release");
     await expect(page.getByText("Source", { exact: true })).toBeVisible();
     await assertNoHorizontalOverflow();
     await expect(credit).toHaveScreenshot("database-credit-installed.png");
+});
+
+test("database-credit: the Lumbra card offers an update over an older installed copy", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await mockScenario({
+        commands: {
+            ...databaseCommands("lumbra", "Lumbra's Gigabase.db3", lumbraInfo),
+            verify_signed_bytes: { result: null },
+            get_progress: { result: null },
+        },
+    });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Import or download database", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Add Database", exact: true });
+    const card = dialog
+        .locator(".mantine-Paper-root")
+        .filter({ hasText: "Lumbra's Gigabase" })
+        .first();
+    await expect(card.getByText("An older release is installed.")).toBeVisible();
+    await assertNoHorizontalOverflow();
+    await expect(card).toHaveScreenshot("database-credit-card-update.png");
+    await card.getByRole("button", { name: "Update", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "Update Lumbra's Gigabase?", exact: true });
+    await expect(
+        confirm.getByText(/first deletes the installed copy, including any games you added to it/),
+    ).toBeVisible();
+    await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DatabaseHandle, PositionSearchQuery } from "@/bindings";
+import type { DatabaseFolderHandle, DatabaseHandle, PositionSearchQuery } from "@/bindings";
 import type { tauri } from "@/platform/tauri";
 import type { LocalOptions } from "@/components/panels/database/DatabasePanel";
 import i18n from "i18next";
@@ -53,6 +53,10 @@ import {
     getDatabases,
     catalogDatabaseFilename,
     catalogEntryForInstalledDatabase,
+    installedCatalogCredit,
+    outdatedCatalogInstall,
+    withoutDeletedDatabase,
+    type DatabaseList,
     downloadableDatabaseManifestSchema,
     manifestDatabaseInstallCard,
     manifestPuzzleDatabaseInstallCard,
@@ -1076,6 +1080,103 @@ describe("manifest install-card identity", () => {
         ).toBe(undefined);
     });
 
+    it("offers to replace only a root copy of an older catalog release", () => {
+        const lumbra = { title: "Lumbra's Gigabase", credit: { release: "2026-12" } };
+        const leaf = "Lumbra's Gigabase.db3";
+        const installed = (fields: Partial<ManagedDatabaseInfo>) =>
+            ({ ...database("lumbra", leaf), ...fields }) as ManagedDatabaseInfo;
+        // The 2025-06 file carries no CatalogRelease row: older.
+        const old = installed({});
+        expect(outdatedCatalogInstall([database("other"), old], lumbra)).toBe(old);
+        const different = installed({ catalog_release: "2026-11" });
+        expect(outdatedCatalogInstall([different], lumbra)).toBe(different);
+        expect(outdatedCatalogInstall([installed({ catalog_release: "2026-12" })], lumbra)).toBe(
+            null,
+        );
+        // A catalog entry without a release never offers an update.
+        expect(outdatedCatalogInstall([old], { title: lumbra.title })).toBe(null);
+        expect(outdatedCatalogInstall([old], { title: lumbra.title, credit: {} })).toBe(null);
+        // Not the catalog leaf, an unread copy, a linked collection or a copy in a folder: never.
+        expect(outdatedCatalogInstall([database("lumbra", "Lumbra's Gigabase")], lumbra)).toBe(
+            null,
+        );
+        expect(
+            outdatedCatalogInstall(
+                [
+                    {
+                        type: "error",
+                        file: handle("lumbra"),
+                        filename: leaf,
+                        error: "unreadable",
+                        indexed: false,
+                    },
+                ],
+                lumbra,
+            ),
+        ).toBe(null);
+        expect(
+            outdatedCatalogInstall(
+                [
+                    installed({
+                        collection: {} as NonNullable<ManagedDatabaseInfo["collection"]>,
+                    }),
+                ],
+                lumbra,
+            ),
+        ).toBe(null);
+        expect(
+            outdatedCatalogInstall(
+                [installed({ parent: { id: "folder" } as unknown as DatabaseFolderHandle })],
+                lumbra,
+            ),
+        ).toBe(null);
+    });
+
+    it("credits an installed copy of another release without the catalog's release", () => {
+        const credit = {
+            author: "Michael Jansen",
+            website: "https://lumbrasgigabase.com",
+            license: {
+                name: "CC BY-NC 4.0",
+                url: "https://creativecommons.org/licenses/by-nc/4.0/",
+            },
+            release: "2026-12",
+            convertedBy: "ChessRiddle Studio",
+        };
+        expect(installedCatalogCredit(credit, "2026-12")).toBe(credit);
+        const { release: _release, convertedBy: _convertedBy, ...shared } = credit;
+        expect(installedCatalogCredit(credit, undefined)).toEqual(shared);
+        expect(installedCatalogCredit(credit, "2025-06")).toEqual(shared);
+        expect(installedCatalogCredit(shared, undefined)).toBe(shared);
+    });
+
+    it("drops a deleted database's row and one occurrence of its leaf from the list", () => {
+        const kept = database("kept", "Lumbra's Gigabase.db3");
+        const deleted = database("lumbra", "Lumbra's Gigabase.db3");
+        const listing = {
+            databases: [deleted, kept],
+            folders: [],
+            unread: [],
+            // A copy of the same name in a folder keeps its own leaf entry.
+            workspaceFilenames: ["Lumbra's Gigabase.db3", "Lumbra's Gigabase.db3", "x.db3"],
+            root: { id: { id: "root" }, kind: "databaseRoot" as const },
+        } as DatabaseList;
+        const after = withoutDeletedDatabase(listing, handle("lumbra"));
+        expect(after?.databases).toEqual([kept]);
+        expect(after?.workspaceFilenames).toEqual(["Lumbra's Gigabase.db3", "x.db3"]);
+        expect(withoutDeletedDatabase(listing, handle("missing"))).toBe(listing);
+        // A linked collection named like a leaf leaves the workspace leaves alone.
+        const collection = {
+            ...database("collection", "x.db3"),
+            collection: {} as NonNullable<ManagedDatabaseInfo["collection"]>,
+        } as ManagedDatabaseInfo;
+        expect(
+            withoutDeletedDatabase({ ...listing, databases: [collection] }, handle("collection"))
+                ?.workspaceFilenames,
+        ).toEqual(listing.workspaceFilenames);
+        expect(withoutDeletedDatabase(undefined, handle("lumbra"))).toBe(undefined);
+    });
+
     it("keys puzzle-database progress by download URL, not array index", () => {
         const card = manifestPuzzleDatabaseInstallCard([{ title: "Lichess.db3" }], {
             downloadLink: puzzleManifestEntry.downloadLink,
@@ -1113,29 +1214,37 @@ describe("bundled default catalogs", () => {
             databaseCatalogSignature,
         );
         expect(databases.map((db) => db.title)).toContain("Lumbra's Gigabase");
+        // Lumbra's Gigabase comes from this repository's data releases, the rest from En Croissant.
+        const hosts = [
+            "https://db.encroissant.org/",
+            "https://github.com/felixabeck/chessriddle-studio/releases/download/",
+        ];
         expect(
-            databases.every((db) => db.downloadLink.startsWith("https://db.encroissant.org/")),
+            databases.every((db) => hosts.some((host) => db.downloadLink.startsWith(host))),
         ).toBe(true);
         expect(fetch).not.toHaveBeenCalled();
         expect(mocks.remoteGet).not.toHaveBeenCalled();
     });
 
-    it("credits Lumbra's Gigabase as its CC BY-NC-SA licence requires", async () => {
+    it("credits Lumbra's Gigabase as its CC BY-NC licence and the author's permission require", async () => {
         mocks.verifySignedBytes.mockResolvedValue(null);
 
         const lumbra = (await getDefaultDatabases()).find((db) => db.title === "Lumbra's Gigabase");
 
-        // The June 2025 file stays until the author answers about newer releases.
-        expect(lumbra?.downloadLink).toBe("https://db.encroissant.org/LumbrasGigaBase2025-06.db3");
+        // Converted and hosted by ChessRiddle Studio with Michael Jansen's permission, on
+        // condition that Studio names him and links lumbrasgigabase.com.
+        expect(lumbra?.downloadLink).toBe(
+            "https://github.com/felixabeck/chessriddle-studio/releases/download/data-lumbra-2026-12/LumbrasGigabase-2026-12.db3.zst",
+        );
         expect(lumbra?.credit).toEqual({
             author: "Michael Jansen",
             website: "https://lumbrasgigabase.com",
             license: {
-                name: "CC BY-NC-SA 4.0",
-                url: "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+                name: "CC BY-NC 4.0",
+                url: "https://creativecommons.org/licenses/by-nc/4.0/",
             },
-            release: "2025-06",
-            convertedBy: "En Croissant",
+            release: "2026-12",
+            convertedBy: "ChessRiddle Studio",
         });
     });
 

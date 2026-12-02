@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import ExternalLink from "@/components/common/ExternalLink";
 import {
   catalogEntryForInstalledDatabase,
+  installedCatalogCredit,
   useDefaultDatabases,
   type DatabaseCredit as Credit,
   type ManagedDatabaseInfo,
@@ -66,18 +67,23 @@ export function DatabaseCredit({ credit }: { credit: Credit }) {
 /**
  * The credit of the catalog entry an installed database was downloaded from;
  * nothing for databases the user imported or a catalog that fails verification.
+ * A copy of another release than the catalog offers keeps author, website and
+ * licence only.
  */
 export function InstalledDatabaseCredit({
   database,
 }: {
-  database: Pick<ManagedDatabaseInfo, "filename" | "collection">;
+  database: Pick<ManagedDatabaseInfo, "filename" | "collection"> & {
+    catalog_release?: string | null;
+  };
 }) {
   const { t } = useTranslation();
   const { defaultDatabases } = useDefaultDatabases(!database.collection);
-  const credit = defaultDatabases
+  const catalogCredit = defaultDatabases
     ? catalogEntryForInstalledDatabase(defaultDatabases, database)?.credit
     : undefined;
-  if (!credit) return null;
+  if (!catalogCredit) return null;
+  const credit = installedCatalogCredit(catalogCredit, database.catalog_release);
   return (
     <>
       <Divider variant="dashed" label={t("Databases.Credit.Source")} />
