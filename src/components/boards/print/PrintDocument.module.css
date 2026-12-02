@@ -1,0 +1,128 @@
+/*
+ * On screen the print document is laid out but kept out of view: Chessground measures its diagram
+ * boards, so the host is never `display: none`.
+ */
+.host {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  width: 180mm;
+  pointer-events: none;
+}
+
+/* Comments, results and links inherit the document's black-on-white whatever the colour scheme. */
+.document {
+  --print-text: #000;
+  --print-muted: #444;
+  --print-indent: 6mm;
+  --mantine-color-text: var(--print-text);
+  --mantine-color-dimmed: var(--print-muted);
+  --mantine-color-anchor: var(--print-text);
+  color: var(--print-text);
+  background: #fff;
+  font-family: var(--mantine-font-family);
+  font-size: 11pt;
+  line-height: 1.5;
+}
+
+.header {
+  margin-bottom: 6mm;
+  break-inside: avoid;
+}
+
+.title {
+  margin: 0 0 1mm;
+  font-size: 16pt;
+  font-weight: 600;
+}
+
+.details {
+  margin: 0;
+  color: var(--print-muted);
+}
+
+.moves {
+  margin: 0 0 1mm calc(var(--print-depth, 0) * var(--print-indent));
+}
+
+.variation {
+  font-size: 10pt;
+  color: var(--print-muted);
+}
+
+.move {
+  display: inline-block;
+  margin-right: 0.4em;
+}
+
+.moveNumber {
+  margin-right: 0.15em;
+}
+
+.san {
+  font-weight: 600;
+}
+
+.variation .san {
+  font-weight: 400;
+}
+
+.score {
+  margin-left: 0.25em;
+  font-size: 85%;
+  color: var(--print-muted);
+}
+
+.block {
+  margin-left: calc(var(--print-depth, 0) * var(--print-indent));
+}
+
+.diagram {
+  margin: 2mm 0 3mm calc(var(--print-depth, 0) * var(--print-indent));
+  break-inside: avoid;
+}
+
+.board {
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.board :global(*) {
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.document :global([data-notation-game-end]),
+.document :global([data-notation-result]) {
+  margin-top: 3mm;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  break-inside: avoid;
+}
+
+/* The print rules apply only while a print document is mounted; any other print is unchanged. */
+@media print {
+  @page {
+    /* wry's macOS print sets every margin to 0. */
+    margin: 15mm;
+  }
+
+  :global(html:has(body > [data-print-document])),
+  :global(body:has(> [data-print-document])) {
+    background: #fff !important;
+    color: #000 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  :global(body:has(> [data-print-document]) > :not([data-print-document])) {
+    display: none !important;
+  }
+
+  .host {
+    position: static;
+    left: auto;
+    width: auto;
+  }
+}

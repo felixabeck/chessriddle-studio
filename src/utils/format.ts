@@ -97,6 +97,19 @@ export function formatMoveNumber(halfMoves: number): string {
     return `${Math.ceil(halfMoves / 2)}${halfMoves % 2 === 1 ? "." : "..."}`;
 }
 
+/**
+ * The number an inline notation prints before a move: every White move and the first move of a
+ * line or after an interruption (`first`); `undefined` where none is printed.
+ */
+export function inlineMoveNumber(
+    halfMoves: number,
+    first: boolean | undefined,
+): string | undefined {
+    return halfMoves > 0 && (first || halfMoves % 2 === 1)
+        ? formatMoveNumber(halfMoves)
+        : undefined;
+}
+
 /** One move of a numbered SAN line; `moveNumber` is present where the line prints a number. */
 export type NumberedMove = {
     moveNumber?: string;

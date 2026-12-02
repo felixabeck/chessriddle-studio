@@ -31,7 +31,6 @@ import {
 } from "lucide-react";
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import { useAtom, useAtomValue } from "jotai";
-import type { TFunction } from "i18next";
 import {
   memo,
   type MouseEvent as ReactMouseEvent,
@@ -43,7 +42,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { MiniBoard } from "@/components/common/MiniBoard";
+import { NotationDiagramBoard } from "@/components/boards/NotationDiagramBoard";
+import { GameEndRow, ResultFallback } from "@/components/boards/GameResult";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -65,7 +65,6 @@ import {
   showClockTimesAtom,
 } from "@/state/atoms";
 import { classifyTreeNodes, preparationViewForSource } from "@/utils/opponentPreparation";
-import { lastMoveSquares, positionFromFen } from "@/utils/chessops";
 import { keyMapAtom } from "@/state/keybinds";
 import { nagGlyphs } from "@/utils/annotation";
 import { formatScore } from "@/utils/score";
@@ -329,19 +328,6 @@ export function scrollNotationToIndex(
     cancelled = true;
     cancelAnimationFrame(frame);
   };
-}
-
-function getResultText(result: string, t: TFunction): string | undefined {
-  switch (result) {
-    case "1-0":
-      return t("Board.Analysis.Tablebase.WhiteWins");
-    case "0-1":
-      return t("Board.Analysis.Tablebase.BlackWins");
-    case "1/2-1/2":
-      return t("Board.Analysis.Tablebase.Draw");
-    default:
-      return undefined;
-  }
 }
 
 type PreparationHeaderState = {
@@ -901,15 +887,7 @@ function GameNotation({
               )}
             </Box>
             <Box pb="md">
-              {!invisible && !gameEnd && headers.result !== "*" && (
-                <Text ta="center">
-                  {headers.result}
-                  <br />
-                  <Text span fs="italic">
-                    {getResultText(headers.result, t)}
-                  </Text>
-                </Text>
-              )}
+              {!invisible && !gameEnd && <ResultFallback result={headers.result} />}
             </Box>
           </Stack>
         </ScrollArea>
@@ -1213,36 +1191,6 @@ function NotationVirtualRow({
   );
 }
 
-function GameEndRow({
-  result,
-  termination,
-  hasAnalysis,
-}: {
-  result: string;
-  termination?: string;
-  hasAnalysis: boolean;
-}) {
-  const { t } = useTranslation();
-  const resultText = getResultText(result, t);
-  return (
-    <Box data-notation-game-end className={styles.gameEnd}>
-      <Text size="sm">
-        {result}
-        {resultText && ` · ${resultText}`}
-        {termination &&
-          termination !== "Normal" &&
-          termination !== "Unterminated" &&
-          ` · ${termination}`}
-      </Text>
-      {hasAnalysis && (
-        <Text size="xs" c="dimmed">
-          {t("Notation.AnalysisAfterGame")}
-        </Text>
-      )}
-    </Box>
-  );
-}
-
 function notationScoreText(node: TreeNode): string | undefined {
   const score = displayedScore(node);
   return score ? formatScore(score.value, 1) : undefined;
@@ -1373,9 +1321,6 @@ function DiagramRow({
   const store = useContext(TreeStateContext)!;
   const moveHighlight = useAtomValue(moveHighlightAtom);
   const { node } = row;
-  // Side to move and check come from the position itself: ply parity is wrong for a game that
-  // starts from a Black-to-move FEN.
-  const position = useMemo(() => positionFromFen(node.fen)[0], [node.fen]);
   const isVariationBlock = row.depth >= 1;
   return (
     <Box
@@ -1391,14 +1336,7 @@ function DiagramRow({
           if (path && store.getState().root === root) store.getState().goToMove(path);
         }}
       >
-        <MiniBoard
-          fen={node.fen}
-          orientation={orientation}
-          lastMove={moveHighlight ? lastMoveSquares(node) : undefined}
-          turnColor={position?.turn ?? "white"}
-          check={moveHighlight && position?.isCheck()}
-          shapes={node.shapes}
-        />
+        <NotationDiagramBoard node={node} orientation={orientation} moveHighlight={moveHighlight} />
       </UnstyledButton>
       {row.comment && (
         <Box pt="xs">

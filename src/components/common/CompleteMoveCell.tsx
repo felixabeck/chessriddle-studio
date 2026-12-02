@@ -49,7 +49,7 @@ import {
 } from "@/state/transpositionTarget";
 
 import type { Annotation } from "@/utils/annotation";
-import { formatMoveNumber } from "@/utils/format";
+import { inlineMoveNumber } from "@/utils/format";
 import { getTabFile, getTabGameNumber, isRepertoireTab } from "@/utils/tabs";
 import {
   getBoardState,
@@ -186,8 +186,8 @@ function CompleteMoveCell({
   const { t } = useTranslation();
   const showClockTimes = useAtomValue(showClockTimesAtom);
 
-  const isWhite = halfMoves % 2 === 1;
-  const hasNumber = !tableLayout && halfMoves > 0 && (first || isWhite);
+  const moveNumber = tableLayout ? undefined : inlineMoveNumber(halfMoves, first);
+  const hasNumber = moveNumber !== undefined;
 
   const onContextMenu = (event: MouseEvent) => {
     event.preventDefault();
@@ -264,7 +264,7 @@ function CompleteMoveCell({
           width: tableLayout ? "100%" : undefined,
         }}
       >
-        {hasNumber && <span className={classes.moveNumber}>{formatMoveNumber(halfMoves)}</span>}
+        {hasNumber && <span className={classes.moveNumber}>{moveNumber}</span>}
         {open && move && moveActions && store.getState().root === root ? (
           <Menu opened onClose={() => setOpen(false)} {...MOVE_MENU_PROPS}>
             <Menu.Target>{moveCell}</Menu.Target>
