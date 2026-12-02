@@ -15174,7 +15174,7 @@ Former private decision identifier: d-20261029-14
 * **Chosen:** A persisted `TreeNode.reviewMark`, written as the Studio-owned comment command `[%crreview]` (like `[%gameend]`), cleared by "Mark as reviewed" as one undo step.
 * **Rejected:** A prose comment (pollutes the user's comments, no one-action clear); a session-only mark (lost on reopen).
 * **Reason:** The user reviews later, possibly after a restart, so the mark must survive save and reopen; other programs ignore an unknown command. Reversal path: drop the command from the writer and parser; existing files keep an inert command.
-* **Decided by:** Claude Code plan (agy-reviewed), adopted by Claude Code (Opus 5.5) build, full auto, 2026-11-26 · **Superseded-by:** -
+* **Decided by:** Claude Code plan (agy-reviewed), adopted by Claude Code (Opus 5.5) build, full auto, 2026-11-26 · **Superseded-by:** d-20261202-80
 
 ### d-20261126-16 — How are pasted multi-game PGNs split, and what bounds a repertoire import?
 
@@ -15193,7 +15193,7 @@ Former private decision identifier: d-20261029-14
 * **Rejected:** 80-column export wrapping (changes every saved file and every PGN fixture).
 * **Reason:** Removes the unreadable-file failure while ordinary games keep byte-identical output. Reversal path: change or remove the soft-limit constant.
 * **Decided by:** Claude Code plan (agy-reviewed), adopted by Claude Code (Opus 5.5) build, full auto, 2026-11-26 · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":35,"effect_sha256":"a3d1b5aa54e8b9e18c7589e3f97c25076120d1b681bfa48055c1692b5fb61e03","input_sha256":"142d6869ad8a8ee8a03e3e41dc56f52235d9517abd5a60044f514750107bc490","kind":"mutation-receipt","operation":"56370a39bc66c3045662dca5f8850633a6d2b991f409e4b69e59da33bc050635","options":{"section":null},"request_id_sha256":null,"results":["d-20261126-19","d-20261126-20","d-20261126-16","d-20261126-17"],"target":"decisions-ledger","v":1} -->
+<!-- ledger-meta {"command":"record-decision","effect_lines":35,"effect_sha256":"5b77da7caf1c4adcea15b0547fe967985459f0de4fb1f6e6b8b9b737f107c51d","input_sha256":"142d6869ad8a8ee8a03e3e41dc56f52235d9517abd5a60044f514750107bc490","kind":"mutation-receipt","operation":"56370a39bc66c3045662dca5f8850633a6d2b991f409e4b69e59da33bc050635","options":{"section":null},"request_id_sha256":null,"results":["d-20261126-19","d-20261126-20","d-20261126-16","d-20261126-17"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261126-21 — Does the total bundle ceiling rise for repertoire PGN import?
 
