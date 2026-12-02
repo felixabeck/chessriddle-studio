@@ -19,9 +19,9 @@ const REVISION = "e2e-repertoire-focus-rev-1";
 const CENTRING_FRAMES = 24;
 // A toggle, a scroll or a fold has re-rendered and been measured.
 const LAYOUT_SETTLE_MS = 300;
-// Searching the virtual list for a row: one step, the pause after it, and the most steps.
+// Searching the virtual list for a row: one step, the frames to let it render, and the most steps.
 const SEARCH_STEP_PX = 300;
-const SEARCH_STEP_MS = 50;
+const SEARCH_STEP_FRAMES = 4;
 const SEARCH_MAX_STEPS = 200;
 
 const repertoireFile = {
@@ -169,8 +169,8 @@ function repertoireScenario(body: Token[]) {
 
 const san = (value: string): Token => ({ type: "San", value });
 
-/** Lets the page run CENTRING_FRAMES animation frames, past opening's centring checks. */
-async function waitForCentring(page: Page) {
+/** Lets the page run `frames` animation frames, so the list has rendered what came before. */
+async function waitForFrames(page: Page, frames: number) {
     await page.evaluate(
         (frames) =>
             new Promise<void>((resolve) => {
@@ -178,9 +178,12 @@ async function waitForCentring(page: Page) {
                 const step = () => (--left <= 0 ? resolve() : requestAnimationFrame(step));
                 requestAnimationFrame(step);
             }),
-        CENTRING_FRAMES,
+        frames,
     );
 }
+
+/** Waits past opening's centring checks. */
+const waitForCentring = (page: Page) => waitForFrames(page, CENTRING_FRAMES);
 
 test("repertoire-focus: a heading toggle and a side-line toggle far from the current move keep the view", async ({
     page,
@@ -216,7 +219,9 @@ test("repertoire-focus: a heading toggle and a side-line toggle far from the cur
     await waitForCentring(page);
     for (let step = 0; step < SEARCH_MAX_STEPS && (await heading.count()) === 0; step += 1) {
         await viewport.evaluate((element, px) => (element.scrollTop += px), SEARCH_STEP_PX);
-        await page.waitForTimeout(SEARCH_STEP_MS);
+        // The virtual list mounts the new rows a few frames later; on a slow runner a fixed pause
+        // let the search scroll past the heading before its row was ever mounted.
+        await waitForFrames(page, SEARCH_STEP_FRAMES);
     }
     await heading.evaluate((element) => element.scrollIntoView({ block: "center" }));
     await page.waitForTimeout(LAYOUT_SETTLE_MS);
