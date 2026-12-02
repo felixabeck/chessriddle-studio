@@ -31568,3 +31568,17 @@ Handled 2026-12-01 in 7c13b0509: the repertoire-practice scenario test (`e2e/rep
 * **Handled (2026-12-01, Claude Code (Opus 5.5), single-tree repertoire phases 5-6 build):** commit `6eed54cd1`. All six survivors of run 46727216832 are handled. Five are pinned by tests: `nextInNotationOrder` visits each move once (from a matching continuation it finds the match below, not the move again) and stops at the first match after the cursor; a move-less reply beside or before the answer is no double reply; a stored name-only `commands` string lifts its `[%crname]`. The `targets.size === 0` early return in `nextDoubleReply` was equivalent (with no targets the traversal returns `null`) and is removed.
   * **Proof:** each of the five mutants applied by hand turns its test file red (`treeReducer.test.ts`, `tabStorage.test.ts`); the three touched test files pass (314 tests); agy lenses tests and correctness APPROVED. No local Stryker run (memory: local timeouts count as killed); the next scheduled Mutation run confirms.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"8b345191ca29abd0e53cb57c103e817d83c34ee1d5b0254c324ca98871caf06c","header_sha256":"64e9bc7a7f51d2a712429c98e5a0520025a6fdbe820bd35163311310cdf423da","header_status":"handled","input_sha256":"3115ed7c2425fc1bf7596a26ef5b60c7c25f6751f2c626392706c45d088b7a8a","kind":"mutation-receipt","operation":"d584b86758fa1bc98e7b973f4572ad90915694bbff1c55ee027b38c3000f7c20","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-11"],"target":"f-20261201-11","v":1} -->
+
+---
+
+## 2026-12-02 — filed through the inbox spool
+
+### "Combine into one repertoire…" for the Library root is unreachable in the live Library page
+
+* **ID:** f-20261202-01 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Failure scenario:** A player keeps repertoire files directly in the Library root (no folder) and wants to combine them. Plan obligation O7 (`tasks/plans/2026-12-01-repertoire-single-tree.md`) offers "Combine into one repertoire…" "for a folder and for the Library root". `FileWorkspaceDetail` renders the root's button only in its `selected === null` branch (`src/components/files/FileWorkspaceDetail.tsx`, `combineButton(files.data ?? [], null, "")`), but `LibraryPage` mounts `FileWorkspaceDetail` only while a file or folder is selected (`fileSelection ? … : … "Library.NoSelection"`, `src/components/library/LibraryPage.tsx`), and the Files heading in `DirectoryTree` has no selection action. With nothing selected the page shows "Select a library item", so the root's files cannot be combined; the unit test `FileWorkspaceDetail.test.tsx` passes because it mounts the detail without the page.
+* **Spotted outside diff:** yes, by the agy correctness lens over phase 8 (the Guide topic) of the single-tree build, 2026-12-02; phase 6 (`507f28ad4`) built the button.
+* **Fix:** give the Library root a reachable entry (for example a root row or the empty-selection pane offering the root's combine), with a component test on `LibraryPage` that fails today; then restore "(or the Library itself)" in the Guide topic `repertoires` and its 14 translations.
+* **Proof:** a `LibraryPage` test (or `verify:app --repertoire-combine` with the fixture at the root) reaches the dialog for root files.
+* **Found by:** Claude Code (Opus 5.5), single-tree repertoire phases 7-8 build, 2026-12-02
