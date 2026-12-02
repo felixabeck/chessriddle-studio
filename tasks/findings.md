@@ -31762,7 +31762,7 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 
 ### `rust-windows-test`'s 24-minute test-step bound also covers compilation, so a slow build kills a passing test run
 
-* **ID:** f-20261202-11 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261202-11 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 46972892680
 * **Repair owner:** Claude Code session f6d00ed8-0a68-4118-a1d1-814d0c0175f2 on tuxedo-atlas, 2026-12-02T22:02:07Z
@@ -31772,3 +31772,7 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 * **Fix:** build the test binaries in their own step with its own bound (`cargo nextest run ... --no-run`), so the test step's bound and nextest's `global-timeout` measure test execution only, as d-20261127-09 intended; size the job timeout above the sum of the step bounds so a step bound always fires first and keeps the log.
 * **Proof:** the pin checker enforces the build step and both bounds (revert-red fixtures); the next `rust-windows-test` runs show compile and test time in separate steps and pass.
 * **Found by:** Claude Code (Opus 5.5), database-settings-flash build, 2026-12-02
+* **Handled (2026-12-02, Claude Code (Opus 5.5), database-settings-flash build):** commit `2a33c40b9`. `rust-windows-test` builds its test binaries in a separate step "Build Rust tests" (`cargo nextest run ... --profile ci --no-run`, `timeout-minutes: 20`) before "Run Rust tests" (`timeout-minutes: 24`), and the job bound rises from 30 to 70 minutes, above install 12 + build 20 + tests 24 (d-20261202-85). Pin checker clauses 7g (build step, bound, order) and 7h (job bound); gate routing admits the `--no-run` command as CI-only.
+  * **Proof:** `node --test scripts/check-tool-version-parity-tests.mjs` 183 pass, four new CLI cases red on their mutation; `node --test scripts/check-gate-routing-tests.mjs` 198 pass; `node scripts/check-gate-routing.mjs` failed on the workflow before the CI-only entry and passes after; `pnpm workflows:check` OK; `pnpm checks:pre-review` green. Windows runtime proof is the post-push `Test` run (separate build and test step timings); a red there reopens this finding.
+  * **Review:** agy lenses correctness, root-cause, tests, code-quality APPROVED; adopted the code-quality stale clause range and clause-ordered test labels, closure APPROVED.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"ca125fa93c53b85b761ab8d038d6a333c36e06b2b742f205a7c7ea5fb3a6806b","header_sha256":"a971180d61a58314e1410a3f5286e866efbd212e0c8818b2d08249981fd1e5b3","header_status":"handled","input_sha256":"92b490f12ef32a2777d317284b90b11fedb99443eafc600d92b3641e792a0709","kind":"mutation-receipt","operation":"287286885907af6674be869b067602101ce1fd8312e7663021fe3e26c1273898","options":{"section":null},"request_id_sha256":null,"results":["f-20261202-11"],"target":"f-20261202-11","v":1} -->
