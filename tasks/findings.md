@@ -31694,3 +31694,17 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 * **Fix direction:** re-record `compact-menu-root.png` in the e2e container after checking the new row is the only difference, then push through the ordinary route.
 * **Handled (2026-12-02, Claude Code (Opus 5.5), Print build):** the snapshot `compact-menu-root-async-errors.png` is re-recorded in the e2e container (the whole `async-errors.spec.ts`, 58 passed, only this snapshot regenerated); the only difference is the menu's scrolled end moving by the added Print row. Reviewed by an agy tests lens (APPROVED).
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d3d572d0053e8b69c4d8dda667b185279aeab12b2aac45d2b1da6705759f4233","header_sha256":"cae41456079228bd73c0036dde60d0c3e2741650c17a0b39473b9a743c617292","header_status":"handled","input_sha256":"75178095e1967bca0a89f6796c41462e61ebe5be6c62c3bc217d9409668bbf6c","kind":"mutation-receipt","operation":"6ede15d074ca8fb54725d5cfde96a9b943523ca3fdbe8cd0feb4c357cbe31274","options":{"section":null},"request_id_sha256":null,"results":["f-20261202-07"],"target":"f-20261202-07","v":1} -->
+
+---
+
+## 2026-12-02 — filed through the inbox spool
+
+### The game-report Debrief e2e test runs at its 45 s timeout on CI and now times out
+
+* **ID:** f-20261202-08 · **Status:** open · **Area:** e2e-gate · **Root:** none · **Entry:** inline · **Blocked:** none
+* **CI run:** 46900605158
+* **Repair owner:** a5da5f80-a0f7-4d5f-b61a-8abe4912451a on tuxedo-atlas, 2026-12-02T15:49:22+01:00
+* **Impact class:** tooling
+* **Failure scenario:** `e2e (1/3)` of Test run 46900605158 on `029c36b4f` (print polish) and of run 46900641433 on `f68ca820a`: `game-report.spec.ts:1042` "Debrief with the Coach … opens in the game note dialog" exceeds the 45,000 ms test timeout in all six projects (48–53 s, the last step an axe scan). It passes locally in the e2e container in 10–12 s on the same commit. Its CI durations before were already at the limit: 40–46 s on run 46892014809 (`81dc7a0fa`) and 30–35 s on the green run 46893970436 (`be6a08292`). The failing shards ran about 1.5× slower across unrelated tests (17.7 m vs 11.5 m), so normal runner variance pushes the test over. The test walks six states, each with an axe scan and a snapshot; the print diff does not reach its path.
+* **Fix direction:** give this one multi-state test its own budget with `test.setTimeout(120_000)`, as `saved-layouts` and `chessriddle-training` do for their long flows, citing the measured durations; then push through the ordinary route.
+* **Found by:** Claude Code (Opus 5.5), print polish push (CI wait)
