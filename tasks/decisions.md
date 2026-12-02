@@ -18623,3 +18623,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The plan review measured the peak of picking a document at the new bound: 127 MB at today's bound, 361 MB for 252 MB with 200 pictures, 796 MB for 246 MB with 8 pictures of 3,200 x 3,200 px; under 1 GiB, and the decoding peak does not depend on the file bound. Reversal path: the constant.
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11a-notes-import-repairs (agy-reviewed in three rounds, gemini-4-neon at effort medium), recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"0a2a48434d4554deedee609b97ef4e58079510078aa3e890c77a77b651450125","input_sha256":"474ae899c0acfaa90bc91436e18d1c70ad6fcecd5543385cf6d8c18aef768786","kind":"mutation-receipt","operation":"1ca96bea0a3f94c711f6bea78d369286c553550d43104d66af446e9c00994ce3","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-54"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-55 — Are remarks about single games of a results table entries? (step 11a, D2)
+
+* **Question:** 37 of 275 proposals of the third real run were one remark cell of a results table ("time management medium" and the like). What applies?
+* **Governs:** src-tauri/src/coach/note_import.rs
+* **Chosen:** Two sentences in `PART_SYSTEM_PROMPT`: a short remark that only rates one game of such a table or list goes with that game's row and is left out with it unless it states a rule or lesson that stands without the game; a line that stands in the notes several times becomes one entry. Nothing else about the granularity changes.
+* **Rejected:** Table recognition in pasted text; a coarser granularity of entries.
+* **Reason:** Removes the observed noise without changing what one entry is. Reversal path: the two sentences.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11a-notes-import-repairs (agy-reviewed in three rounds, gemini-4-neon at effort medium), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"9473a702b419e2ea2f1948e9a8adf42134ba2146ddebb5dc053dd6c1d182d818","input_sha256":"1498dd930338450f6ad4f09bf702ad935589099b04c02009ba88a9b35c184d1b","kind":"mutation-receipt","operation":"1b2dbf0c5475c6df9cb83bea51839a4abdf8589eb0d4b632a0d30c4acc4b848a","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-55"],"target":"decisions-ledger","v":1} -->
