@@ -1,9 +1,17 @@
 import { createStore } from "jotai";
-import { describe, expect, test, vi } from "vitest";
-import type { DatabaseHandle, NormalizedGame } from "@/bindings";
-import { tabFamily } from "@/state/atoms";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { DatabaseHandle, NormalizedGame, OpenedLinkedGame } from "@/bindings";
+import { activeTabAtom, closingTabsAtom, tabFamily, tabsAtom } from "@/state/atoms";
 import { computeGameContentId } from "@/utils/coach/reviewDocuments";
+import type { Tab } from "@/utils/tabs";
 import { openReviewedGame } from "./openReviewedGame";
+
+const native = vi.hoisted(() => ({ resolveLinkedGame: vi.fn() }));
+vi.mock("@/platform/tauri", () => ({ tauri: native }));
+
+beforeEach(() => {
+    native.resolveLinkedGame.mockReset().mockResolvedValue(null);
+});
 
 const fakeDatabase = { id: "db-1" } as unknown as DatabaseHandle;
 
@@ -268,5 +276,208 @@ describe("openReviewedGame", () => {
         );
         expect(failedSource).toEqual({ status: "failed", error: loadErr });
         expect(requestReviewerPass).not.toHaveBeenCalled();
+    });
+});
+
+describe("openReviewedGame with the game already open (plan 13, T3)", () => {
+    const myDatabase: DatabaseHandle = { id: { id: "db-1" }, kind: "database" };
+    const otherDatabase: DatabaseHandle = { id: { id: "db-2" }, kind: "database" };
+    const linkedFile = { id: { id: "file-1" }, kind: "fileWorkspace" as const };
+
+    function databaseTab(value: string, database: DatabaseHandle, gameId: number): Tab {
+        return {
+            value,
+            name: value,
+            type: "analysis",
+            gameOrigin: { kind: "database", database, gameId },
+        } as Tab;
+    }
+
+    async function openWith(
+        store: ReturnType<typeof createStore>,
+        game: NormalizedGame,
+        extra: { signal?: AbortSignal } = {},
+    ) {
+        const openGame = vi.fn().mockResolvedValue("tab-new");
+        const navigateToBoard = vi.fn();
+        const result = await openReviewedGame(
+            {
+                sourceId: "database:my.db3",
+                contentId: await computeGameContentId(game),
+                rowNumberHint: game.id,
+            },
+            {
+                resolveDatabase: async () => ({ database: myDatabase }),
+                getDbGame: vi.fn().mockResolvedValue({ kind: "found", game }),
+                getGames: vi.fn(),
+                openGame,
+                setTabs: vi.fn(),
+                addRecentFile: vi.fn(),
+                store,
+                navigateToBoard,
+                requestReviewerPass: vi.fn(),
+                ...extra,
+            },
+        );
+        return { result, openGame, navigateToBoard };
+    }
+
+    function storeWith(tabs: Tab[], active: string) {
+        const store = createStore();
+        store.set(tabsAtom, tabs);
+        store.set(activeTabAtom, active);
+        return store;
+    }
+
+    test("an open tab of the same database game becomes active; nothing opens and its panel stays", async () => {
+        const game = makeGame({ id: 42 });
+        const store = storeWith(
+            [databaseTab("tab-game", myDatabase, 42), databaseTab("tab-other", myDatabase, 7)],
+            "tab-other",
+        );
+        store.set(tabFamily("tab-game"), "analysis");
+        const { result, openGame, navigateToBoard } = await openWith(store, game);
+        expect(result).toEqual({ status: "opened", tabId: "tab-game" });
+        expect(openGame).not.toHaveBeenCalled();
+        expect(store.get(activeTabAtom)).toBe("tab-game");
+        // The Review panel is not pushed to the front of a tab the player arranged.
+        expect(store.get(tabFamily("tab-game"))).toBe("analysis");
+        expect(store.get(tabsAtom)).toHaveLength(2);
+        expect(navigateToBoard).toHaveBeenCalledOnce();
+    });
+
+    test("a game of a linked collection open as its file chapter is found through the linked lookup", async () => {
+        const game = makeGame({ id: 42 });
+        native.resolveLinkedGame.mockResolvedValue({
+            locator: {},
+            file: linkedFile,
+            name: "Games.pgn",
+            ordinal: 3,
+            game: { pgn: "", stamp: "s" },
+            purpose: "game",
+            numGames: 5,
+        } as unknown as OpenedLinkedGame);
+        const fileTab = {
+            value: "tab-file",
+            name: "Games",
+            type: "analysis",
+            gameOrigin: {
+                kind: "file",
+                gameNumber: 3,
+                file: {
+                    type: "file",
+                    handle: linkedFile,
+                    name: "Games.pgn",
+                    numGames: 5,
+                    metadata: { type: "game", tags: [] },
+                    lastModified: 1,
+                },
+            },
+        } as Tab;
+        const store = storeWith([fileTab, databaseTab("tab-other", myDatabase, 7)], "tab-other");
+        const { result, openGame } = await openWith(store, game);
+        expect(native.resolveLinkedGame).toHaveBeenCalledWith(myDatabase, 42, null);
+        expect(result).toEqual({ status: "opened", tabId: "tab-file" });
+        expect(openGame).not.toHaveBeenCalled();
+        expect(store.get(activeTabAtom)).toBe("tab-file");
+    });
+
+    test("another game, the same game id in another database and a draft open a new tab", async () => {
+        const game = makeGame({ id: 42 });
+        const draft = {
+            value: "tab-draft",
+            name: "Draft",
+            type: "analysis",
+            gameOrigin: { kind: "databaseDraft", database: myDatabase },
+        } as Tab;
+        const store = storeWith(
+            [
+                databaseTab("tab-7", myDatabase, 7),
+                databaseTab("tab-elsewhere", otherDatabase, 42),
+                draft,
+            ],
+            "tab-7",
+        );
+        const { result, openGame } = await openWith(store, game);
+        expect(result).toEqual({ status: "opened", tabId: "tab-new" });
+        expect(openGame).toHaveBeenCalledOnce();
+        expect(store.get(tabFamily("tab-new"))).toBe("report");
+    });
+
+    test("a matching tab that is closing is no candidate: a new tab opens", async () => {
+        const game = makeGame({ id: 42 });
+        const store = storeWith([databaseTab("tab-game", myDatabase, 42)], "tab-game");
+        store.set(closingTabsAtom, new Set(["tab-game"]));
+        const { result, openGame } = await openWith(store, game);
+        expect(result).toEqual({ status: "opened", tabId: "tab-new" });
+        expect(openGame).toHaveBeenCalledOnce();
+    });
+
+    test("a signal aborted during the lookup answers cancelled; nothing is switched or opened", async () => {
+        const game = makeGame({ id: 42 });
+        const store = storeWith(
+            [databaseTab("tab-game", myDatabase, 42), databaseTab("tab-other", myDatabase, 7)],
+            "tab-other",
+        );
+        const controller = new AbortController();
+        native.resolveLinkedGame.mockImplementation(async () => {
+            controller.abort();
+            return null;
+        });
+        const { result, openGame, navigateToBoard } = await openWith(store, game, {
+            signal: controller.signal,
+        });
+        expect(result).toEqual({ status: "cancelled" });
+        expect(store.get(activeTabAtom)).toBe("tab-other");
+        expect(openGame).not.toHaveBeenCalled();
+        expect(navigateToBoard).not.toHaveBeenCalled();
+    });
+
+    test("the lookup gets the call's signal, and a cancelled lookup answers cancelled", async () => {
+        const game = makeGame({ id: 42 });
+        const store = storeWith([databaseTab("tab-other", myDatabase, 7)], "tab-other");
+        const controller = new AbortController();
+        native.resolveLinkedGame.mockRejectedValue(
+            new DOMException("The read was cancelled.", "AbortError"),
+        );
+        const { result, openGame, navigateToBoard } = await openWith(store, game, {
+            signal: controller.signal,
+        });
+        expect(native.resolveLinkedGame).toHaveBeenCalledWith(myDatabase, 42, null, {
+            signal: controller.signal,
+        });
+        // The signal itself was never aborted: the lookup's own cancellation decides.
+        expect(result).toEqual({ status: "cancelled" });
+        expect(openGame).not.toHaveBeenCalled();
+        expect(navigateToBoard).not.toHaveBeenCalled();
+    });
+
+    test("a switch the workspace refuses answers declined and goes nowhere", async () => {
+        const game = makeGame({ id: 42 });
+        const store = storeWith(
+            [databaseTab("tab-game", myDatabase, 42), databaseTab("tab-other", myDatabase, 7)],
+            "tab-other",
+        );
+        const refuse = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+            throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+        });
+        try {
+            const { result, openGame, navigateToBoard } = await openWith(store, game);
+            expect(result).toEqual({ status: "declined" });
+            expect(openGame).not.toHaveBeenCalled();
+            expect(navigateToBoard).not.toHaveBeenCalled();
+        } finally {
+            refuse.mockRestore();
+        }
+        expect(store.get(activeTabAtom)).toBe("tab-other");
+    });
+
+    test("a linked lookup that fails opens a new tab as before", async () => {
+        const game = makeGame({ id: 42 });
+        native.resolveLinkedGame.mockRejectedValue(new Error("index unavailable"));
+        const store = storeWith([databaseTab("tab-game", myDatabase, 42)], "tab-game");
+        const { result, openGame } = await openWith(store, game);
+        expect(result).toEqual({ status: "opened", tabId: "tab-new" });
+        expect(openGame).toHaveBeenCalledOnce();
     });
 });

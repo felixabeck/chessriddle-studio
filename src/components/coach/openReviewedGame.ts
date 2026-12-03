@@ -1,12 +1,13 @@
 import type { getDefaultStore } from "jotai";
 import type { DatabaseHandle, GameListQuery, NormalizedGame, QueryResponse } from "@/bindings";
 import { tauri } from "@/platform/tauri";
+import { activeTabAtom, closingTabsAtom, tabsAtom } from "@/state/atoms";
 import type { RecentEntryInput } from "@/state/recentFiles";
 import { selectStripTab } from "@/state/stripTab";
 import { isCancelledError, walkSourceListing } from "@/utils/coach/backgroundReviewer";
 import { computeGameContentId } from "@/utils/coach/reviewDocuments";
 import { openDatabaseGame } from "@/utils/databaseGame";
-import type { createTab } from "@/utils/tabs";
+import { type createTab, type GameOrigin, sameOrigin, storedGameOrigin } from "@/utils/tabs";
 
 export interface ReviewedGameTarget {
     sourceId: string;
@@ -63,7 +64,10 @@ function isCancelled(error: unknown, signal?: AbortSignal): boolean {
  * 1. Loads by `rowNumberHint` and verifies `computeGameContentId(game) === target.contentId`.
  * 2. If missing or different, walks the source's listing via `walkSourceListing` (the same helper
  *    the background reviewer uses) until the content id matches.
- * 3. Opens the game in an analysis tab with the Review panel (`"report"`) in front.
+ * 3. When an open tab already holds the game (the origin a fresh open would give it, a linked
+ *    collection's file chapter included), makes that tab active and leaves its panels, position
+ *    and unsaved changes as they are (plan 13, T3). Otherwise opens the game in an analysis tab
+ *    with the Review panel (`"report"`) in front.
  * 4. If not found, opens nothing, requests a reviewer pass, and deletes nothing.
  * 5. On any other load, listing, or open failure, returns `{ status: "failed", error }`.
  */
@@ -146,7 +150,27 @@ export async function openReviewedGame(
         return { status: "changed" };
     }
 
+    // The origin a fresh open would give the game's tab. A lookup that fails for another reason
+    // than a cancel opens as before: the open path asks the same and reports its own failure.
+    let origin: GameOrigin | null = null;
     try {
+        ({ origin } = await storedGameOrigin(
+            { kind: "database", database, gameId: matchedGame.id },
+            matchedGame,
+            deps.signal,
+        ));
+    } catch (error) {
+        if (isCancelled(error, deps.signal)) return { status: "cancelled" };
+    }
+    if (deps.signal?.aborted) return { status: "cancelled" };
+    const found = origin ? openTabOf(deps.store, origin) : null;
+
+    try {
+        if (found) {
+            if (!deps.store.set(activeTabAtom, found)) return { status: "declined" };
+            await deps.navigateToBoard();
+            return { status: "opened", tabId: found };
+        }
         const tabId = await openGame({
             game: matchedGame,
             database,
@@ -166,4 +190,16 @@ export async function openReviewedGame(
         if (isCancelled(error, deps.signal)) return { status: "cancelled" };
         return { status: "failed", error };
     }
+}
+
+/** The open tab, not one that is closing, whose game has `origin`. */
+function openTabOf(store: OpenReviewedGameDeps["store"], origin: GameOrigin): string | null {
+    const closing = store.get(closingTabsAtom);
+    const tab = store
+        .get(tabsAtom)
+        .find(
+            (candidate) =>
+                !closing.has(candidate.value) && sameOrigin(candidate.gameOrigin, origin),
+        );
+    return tab?.value ?? null;
 }

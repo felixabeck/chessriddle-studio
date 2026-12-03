@@ -31,8 +31,8 @@ export function reviewedGameKey(target: ReviewedGameTarget): string {
 
 /**
  * Opens a reviewed game as Coach → My games does (`openReviewedGame`): in an analysis tab with its
- * Review panel in front, from the player's own source. Shared by the Coach page and the personal
- * Coach's game links (step 9).
+ * Review panel in front, from the player's own source, or in the tab that already holds it (plan
+ * 13, T3). Shared by the Coach page and the personal Coach's game links (step 9).
  *
  * Without `resolveDatabase` the sources are loaded at each click and resolved against the current
  * sessions and identity, so a panel that stayed open while databases changed never uses an old

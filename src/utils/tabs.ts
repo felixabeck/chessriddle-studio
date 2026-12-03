@@ -47,6 +47,7 @@ import type {
     DatabaseHandle,
     FileWorkspaceHandle,
     NormalizedGame,
+    OpenedLinkedGame,
 } from "@/bindings";
 import { databaseGameToTree, seedDatabaseOrientation } from "./databaseGameTree";
 import { databaseHandleKey } from "./db";
@@ -789,6 +790,46 @@ export type SeededDatabaseGame = {
 };
 
 /**
+ * The origin a tab opened fresh for a stored database game gets, with the linked file game the row
+ * indexes: the file chapter when the row is a game of a linked collection, otherwise the database
+ * game itself. One step for a fresh open (`seedDatabaseGame`) and for finding a tab that already
+ * holds the game (`openReviewedGame`, plan 13 T3). `stored` is the row as stored now.
+ */
+export async function storedGameOrigin(
+    origin: DatabaseGameOrigin,
+    stored: NormalizedGame,
+    signal?: AbortSignal,
+): Promise<{ origin: GameOrigin; linked: OpenedLinkedGame | null }> {
+    const databaseOrigin: DatabaseGameOrigin = {
+        ...origin,
+        gameId: stored.id,
+        linked: stored.linked ?? undefined,
+    };
+    const linked = await tauri.resolveLinkedGame(
+        databaseOrigin.database,
+        databaseOrigin.gameId,
+        databaseOrigin.linked ?? null,
+        ...(signal ? ([{ signal }] as const) : ([] as const)),
+    );
+    if (!linked) return { origin: databaseOrigin, linked: null };
+    return {
+        origin: {
+            kind: "file",
+            gameNumber: linked.ordinal,
+            file: {
+                type: "file",
+                handle: linked.file,
+                name: linked.name,
+                numGames: linked.numGames,
+                metadata: { type: linked.purpose, tags: [] },
+                lastModified: Date.now(),
+            },
+        },
+        linked,
+    };
+}
+
+/**
  * Everything a database game tab needs before admission: the row as stored now, the linked file
  * game it may index, the tree with its row stamp, and the seeded board orientation. `presetTree`
  * replaces the row's own tree unless the row resolves to a linked file game.
@@ -820,19 +861,8 @@ export async function seedDatabaseGame({
         } satisfies AppError;
     }
     const stored = current.game;
-    const databaseOrigin: DatabaseGameOrigin = {
-        ...origin,
-        gameId: stored.id,
-        linked: stored.linked ?? undefined,
-    };
-    let seededOrigin: GameOrigin = databaseOrigin;
+    const { origin: seededOrigin, linked } = await storedGameOrigin(origin, stored, signal);
     let tree = presetTree;
-    const linked = await tauri.resolveLinkedGame(
-        databaseOrigin.database,
-        databaseOrigin.gameId,
-        databaseOrigin.linked ?? null,
-        ...readOptions,
-    );
     if (linked) {
         const parsed = await parsePGN(linked.game.pgn);
         tree = {
@@ -840,18 +870,6 @@ export async function seedDatabaseGame({
             sourceStamp: linked.game.stamp,
             linkedSource: linked.locator,
         } as TreeState;
-        seededOrigin = {
-            kind: "file",
-            gameNumber: linked.ordinal,
-            file: {
-                type: "file",
-                handle: linked.file,
-                name: linked.name,
-                numGames: linked.numGames,
-                metadata: { type: linked.purpose, tags: [] },
-                lastModified: Date.now(),
-            },
-        };
     }
     if (!tree) {
         tree = await databaseGameToTree(stored);
