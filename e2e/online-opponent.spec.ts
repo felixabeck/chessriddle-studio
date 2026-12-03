@@ -262,12 +262,10 @@ test("online-opponent: imports an online-only opponent from the Library and open
     });
 
     await assertNoHorizontalOverflow();
-    const importedNotice = page
-        .locator(".mantine-Notification-root")
-        .filter({ hasText: "Downloaded 19 online games." });
-    if ((await importedNotice.count()) > 0) {
-        await importedNotice.locator(".mantine-Notification-closeButton").click();
-    }
+    // The success notice closes by itself (Mantine's 4 s autoClose). Clicking its close button
+    // raced that dismissal and timed out on a detached element, so wait for it to leave instead,
+    // with the pointer off the toast because hovering pauses the autoClose timer.
+    await page.mouse.move(0, 0);
     await expect(page.locator(".mantine-Notification-root")).toHaveCount(0);
     await assertAccessible();
     await waitForFontsSettled(page);
