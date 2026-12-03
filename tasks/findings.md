@@ -31834,3 +31834,19 @@ Handled 2026-12-03: dd182517e. Every scroll loop of the notation (page turn and 
 * **Fix:** give the transcript's error line the same readable red: reuse `.startNotice`'s rule (one shared class for Coach danger text on the card, light `--mantine-color-danger-text`, dark shade 3, Dim the token mixed 65% with white), and add an axe check of a failed answer in the dark and Dim e2e projects.
 * **Open question:** whether other `c="danger"` texts on the dark card (65 uses in `src/components`) share the defect; check them with axe before deciding between local classes and a palette change.
 * **Found by:** Claude Code (Opus 5.5), Coach step-13 build, 2026-12-03
+
+---
+
+## 2026-12-03 — filed through the inbox spool
+
+### Scheduled frontend mutation sweep red on master: survivors in the worker-compressed tab-storage flush and the board-state cache bound
+
+* **ID:** f-20261203-04 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **CI run:** 47005128679
+* **First red:** scheduled Mutation run 47005128679 on `2c1ea2b26` (2026-12-03), jobs `frontend-mutation (workspace-storage)` and `frontend-mutation (tree-path)`; the previous run 46727216832 (owned by f-20261201-11, handled) was red on other survivors, the one before, 46412847958 on `137fbe166`, green.
+* **Failure scenario:** `frontend-mutation (workspace-storage)`: "Final mutation score 99.30 under breaking threshold 100", 12 survivors in `src/state/store/tabStorage.ts` lines 1288, 1301, 1310, 1314, 1323, 1327 (ConditionalExpression, BlockStatement, ObjectLiteral, EqualityOperator, LogicalOperator), all from `99b671fe4` "perf(tab-storage): compress the debounced tree flush in a worker" (2026-12-01). `frontend-mutation (tree-path)`: "Final mutation score 99.80", 1 survivor, an EqualityOperator at `src/utils/treeReducer.ts:662` (`boardStateCache.size >= BOARD_STATE_CACHE_LIMIT`) from `3876dbf66` (2026-12-01). Until it is handled, `pnpm ci:remote:check` refuses every code push on master (policy §8).
+* **Spotted outside diff:** yes, by `pnpm ci:remote:check` before the push of Coach step 14 (2026-12-03), which touches neither file.
+* **Fix:** pin each surviving condition of the worker flush and the cache bound with a test that fails under its mutant, or remove a condition that is provably redundant; read the job logs (job ids 143908173321 and 143908173425) for the exact mutants.
+* **Proof:** each mutant applied by hand turns its test red; the next scheduled Mutation run is green.
+* **Found by:** Claude Code (Opus 5.5), Coach step-14 build, 2026-12-03
