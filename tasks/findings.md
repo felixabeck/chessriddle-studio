@@ -31820,3 +31820,17 @@ Handled 2026-12-03: dd182517e. Every scroll loop of the notation (page turn and 
 
 * **Commit after rebase (2026-12-03):** the fix named `dd182517e` in the closing note was rebased onto master before the push and is published as `082867949`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"1d8891924ac02fada08733c14883917318b9cd95ef07a2cb360bea52109dd84a","input_sha256":"c68825d88bfd8df8f22bcf909c5909b320dc105f8fac7fe245e3240a69b9485b","kind":"mutation-receipt","operation":"c5c771048618100826e818854ff3ceb4daf76e434ab75cdc835d41edc16926d9","options":{"section":null},"request_id_sha256":null,"results":["f-20261203-02"],"target":"f-20261203-02","v":1} -->
+
+---
+
+## 2026-12-03 — filed through the inbox spool
+
+### The Coach transcript's failed-answer line is red text at 3.79:1 on the dark card
+
+* **ID:** f-20261203-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Failure scenario:** in the dark scheme, a Coach or Assistant answer that ends in an error shows its line through `AiTranscriptFrame` as `<Text size="sm" c="danger">`. Mantine's danger text colour in the dark scheme is `--mantine-color-danger-4`, which `semanticPalette` sets to the dark `destructive` token itself (`#c45c5c`); on the dark card (`#25221f`) that is 3.79:1, below the 4.5:1 AA minimum for 14 px text. Measured by axe in the step-13 build's e2e run for the start line (`personal-coach-start-status`, same colour on the same card, 12 px): "Element has insufficient color contrast of 3.79 (foreground color: #c45c5c, background color: #25221f)". Dim's lighter card is worse (about 3.8:1 even for shade 3).
+* **Spotted outside diff:** yes, by the Coach step-13 build (2026-12-03) while proving its own start line in the dark e2e project; the start line now uses a local `.startNotice` colour (`CoachPanel.module.css`), as f-20261030-14 chose a local presentation over retuning the global palette.
+* **Fix:** give the transcript's error line the same readable red: reuse `.startNotice`'s rule (one shared class for Coach danger text on the card, light `--mantine-color-danger-text`, dark shade 3, Dim the token mixed 65% with white), and add an axe check of a failed answer in the dark and Dim e2e projects.
+* **Open question:** whether other `c="danger"` texts on the dark card (65 uses in `src/components`) share the defect; check them with axe before deciding between local classes and a palette change.
+* **Found by:** Claude Code (Opus 5.5), Coach step-13 build, 2026-12-03
