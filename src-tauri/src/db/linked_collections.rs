@@ -3300,35 +3300,52 @@ fn rename_player_tags(bytes: &[u8], from: &str, to: &str) -> Result<Vec<u8>, Err
         return Err(Error::InvalidInput("invalid player name".into()));
     }
     // Only header spans in the initial header section can change. Movetext, custom headers,
-    // comments, variations and every unrelated byte retain their original spelling.
+    // comments, variations and every unrelated byte retain their original spelling. A name is
+    // matched the way the linked importer stored it (`decode_pgn_text` of the unescaped value),
+    // and a header line that changes is written as UTF-8 so it never mixes a UTF-8 name with
+    // Windows-1252 bytes (d-20261203-14).
+    let matches = |line: &[u8], span: &pgn::TagValueSpan| {
+        matches!(&line[span.name.clone()], b"White" | b"Black")
+            && super::decode_pgn_text(&RawHeader(&line[span.value.clone()]).decode()) == from
+    };
     let mut result = Vec::with_capacity(bytes.len());
     let mut in_headers = true;
-    for line in bytes.split_inclusive(|byte| *byte == b'\n') {
+    for raw_line in bytes.split_inclusive(|byte| *byte == b'\n') {
         if in_headers {
-            if let Some(spans) = pgn::tag_value_spans(line) {
+            if let Some(spans) = pgn::tag_value_spans(raw_line) {
+                if !spans.iter().any(|span| matches(raw_line, span)) {
+                    result.extend_from_slice(raw_line);
+                    continue;
+                }
+                // The changed line is rebuilt piece by piece, each value decoded on its own (the
+                // importer's grain), so a line mixing a UTF-8 value with a Windows-1252 value keeps
+                // both readable and a leading byte-order mark stays as it is.
                 let mut offset = 0;
                 for span in spans {
-                    if matches!(&line[span.name], b"White" | b"Black")
-                        && RawHeader(&line[span.value.clone()]).decode_utf8_lossy() == from
-                    {
-                        result.extend_from_slice(&line[offset..span.value.start]);
+                    let between = super::decode_pgn_text(&raw_line[offset..span.value.start]);
+                    result.extend_from_slice(between.as_bytes());
+                    if matches(raw_line, &span) {
                         for byte in to.bytes() {
                             if matches!(byte, b'\\' | b'"') {
                                 result.push(b'\\');
                             }
                             result.push(byte);
                         }
-                        offset = span.value.end;
+                    } else {
+                        let value = super::decode_pgn_text(&raw_line[span.value.clone()]);
+                        result.extend_from_slice(value.as_bytes());
                     }
+                    offset = span.value.end;
                 }
-                result.extend_from_slice(&line[offset..]);
+                let rest = super::decode_pgn_text(&raw_line[offset..]);
+                result.extend_from_slice(rest.as_bytes());
                 continue;
             }
-            if !line.starts_with(b"%") && !line.iter().all(u8::is_ascii_whitespace) {
+            if !raw_line.starts_with(b"%") && !raw_line.iter().all(u8::is_ascii_whitespace) {
                 in_headers = false;
             }
         }
-        result.extend_from_slice(line);
+        result.extend_from_slice(raw_line);
     }
     Ok(result)
 }
@@ -3919,8 +3936,10 @@ impl CollectionService {
             num_games: i32::try_from(ranges.len())
                 .map_err(|_| Error::ResourceLimit("collection has too many source games".into()))?,
             game: pgn::StampedGame {
-                pgn: String::from_utf8(bytes)
-                    .map_err(|_| Error::InvalidInput("game is not valid UTF-8".into()))?,
+                pgn: match String::from_utf8(bytes) {
+                    Ok(pgn) => pgn,
+                    Err(error) => super::decode_pgn_lines(error.as_bytes()).into_owned(),
+                },
                 stamp: row.stamp,
                 revision: generation,
                 present: true,

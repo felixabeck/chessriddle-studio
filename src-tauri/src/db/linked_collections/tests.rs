@@ -4225,6 +4225,58 @@ mod native_tests {
     }
 
     #[test]
+    fn native_rename_matches_windows_1252_names_and_writes_changed_lines_as_utf8() {
+        // d-20261203-14: the linked importer stores `decode_pgn_text` names, so a Latin-1
+        // "Müller" matches "Müller", the changed header line is written as UTF-8, and lines
+        // that do not change keep their bytes.
+        let input = b"\xef\xbb\xbf[Event \"Er\xf6ffnung\"]\r\n[White \"M\xfcller\"] [Black \"M\xfcller\"] [Site \"K\xf6ln\"]\r\n[Annotator \"M\xfcller\"]\r\n\r\n1. e4 {M\xfcller} *\r\n";
+        let renamed = rename_player_tags(input, "M\u{fc}ller", "Meier").unwrap();
+        assert_eq!(
+            renamed,
+            [
+                b"\xef\xbb\xbf[Event \"Er\xf6ffnung\"]\r\n".as_slice(),
+                "[White \"Meier\"] [Black \"Meier\"] [Site \"K\u{f6}ln\"]\r\n".as_bytes(),
+                b"[Annotator \"M\xfcller\"]\r\n\r\n1. e4 {M\xfcller} *\r\n",
+            ]
+            .concat()
+        );
+        let line_with_utf8_name = rename_player_tags(
+            b"[White \"M\xfcller\"] [Black \"Ren\xe9\"]\n*\n",
+            "Ren\u{e9}",
+            "M\u{f6}ller",
+        )
+        .unwrap();
+        assert_eq!(
+            String::from_utf8(line_with_utf8_name).expect("changed line is UTF-8"),
+            "[White \"M\u{fc}ller\"] [Black \"M\u{f6}ller\"]\n*\n"
+        );
+        // A line already mixing a UTF-8 value with a Windows-1252 value: each value is read on
+        // its own, so the UTF-8 name still matches and the other value is not turned into
+        // mojibake.
+        let mixed = b"[White \"M\xc3\xbcller\"] [Black \"Ren\xe9\"]\n*\n";
+        assert_eq!(
+            String::from_utf8(rename_player_tags(mixed, "M\u{fc}ller", "Meier").unwrap())
+                .expect("changed line is UTF-8"),
+            "[White \"Meier\"] [Black \"Ren\u{e9}\"]\n*\n"
+        );
+        assert_eq!(
+            String::from_utf8(rename_player_tags(mixed, "Ren\u{e9}", "Rita").unwrap())
+                .expect("changed line is UTF-8"),
+            "[White \"M\u{fc}ller\"] [Black \"Rita\"]\n*\n"
+        );
+        // A byte-order mark in front of a matching Windows-1252 line stays the same three bytes.
+        assert_eq!(
+            rename_player_tags(
+                b"\xef\xbb\xbf[White \"M\xfcller\"]\n*\n",
+                "M\u{fc}ller",
+                "Meier"
+            )
+            .unwrap(),
+            b"\xef\xbb\xbf[White \"Meier\"]\n*\n"
+        );
+    }
+
+    #[test]
     fn native_r2_rename_preserves_percent_escape_header_context() {
         let input = b"\xef\xbb\xbf[Event \"A\"]\r\n% exporter { [White \"Pl\\\"ayer\"]\r\n[White \"Pl\\\"ayer\"] [Custom \"keep\"]\r\n% } ignored\r\n[Black \"Pl\\\"ayer\"]\r\n\r\n1. e4 {\r\n[White \"Pl\\\"ayer\"]\r\n}\r\n% escape after moves\r\n[Black \"Pl\\\"ayer\"]\r\n*\r\n";
         let expected = b"\xef\xbb\xbf[Event \"A\"]\r\n% exporter { [White \"Pl\\\"ayer\"]\r\n[White \"New\\\\name\"] [Custom \"keep\"]\r\n% } ignored\r\n[Black \"New\\\\name\"]\r\n\r\n1. e4 {\r\n[White \"Pl\\\"ayer\"]\r\n}\r\n% escape after moves\r\n[Black \"Pl\\\"ayer\"]\r\n*\r\n";
@@ -4243,6 +4295,61 @@ mod native_tests {
                 input
             );
         }
+    }
+
+    #[tokio::test]
+    async fn linked_latin1_collection_opens_decoded_games_and_renames_players() {
+        // f-20261202-06 / d-20261203-14: a Windows-1252 file is linked, its games open as
+        // text, and a player rename finds the importer's decoded name.
+        use tauri::Manager;
+        let fixture = Fixture::new();
+        fixture.create(
+            "latin1",
+            "[Event \"placeholder\"]\n\n*\n",
+            WorkspaceFileType::Game,
+        );
+        let latin1 = b"[Event \"Er\xf6ffnung\"]\n[White \"M\xfcller\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 {Er\xf6ffnung} *\n\n";
+        std::fs::write(fixture.path("latin1"), latin1).unwrap();
+        let collection = fixture.list().pop().unwrap();
+        assert!(matches!(collection.status, CollectionStatus::Ready));
+        let rows = fixture.rows(&collection);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].white, "M\u{fc}ller");
+        let opened = fixture
+            .service
+            .resolve_game(
+                &fixture.state.pgn_path_authority,
+                collection.database.as_ref().unwrap(),
+                rows[0].id,
+                rows[0].linked.as_ref(),
+                &CancellationToken::new(),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            opened.game.pgn,
+            "[Event \"Er\u{f6}ffnung\"]\n[White \"M\u{fc}ller\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 {Er\u{f6}ffnung} *\n\n"
+        );
+        let app = fixture.app();
+        edit_linked_collection(
+            collection.id.clone(),
+            collection.generation.clone(),
+            CollectionEdit::RenamePlayer {
+                from: "M\u{fc}ller".into(),
+                to: "Meier".into(),
+            },
+            app.state::<AppState>(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::read(fixture.path("latin1")).unwrap(),
+            b"[Event \"Er\xf6ffnung\"]\n[White \"Meier\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 {Er\xf6ffnung} *\n\n"
+        );
+        assert_eq!(
+            fixture.rows(&fixture.list().pop().unwrap())[0].white,
+            "Meier"
+        );
     }
 
     #[tokio::test]

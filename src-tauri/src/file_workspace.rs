@@ -14791,7 +14791,7 @@ mod workspace_directory_enumeration_tests {
             if cancel_count {
                 token.cancel();
             } else {
-                fs::write(root.join("new.pgn"), [0xff, b'\n'])?;
+                fs::write(root.join("new.pgn"), b"[Event \"A\"]\n\n1. e4 {\n")?;
             }
             release.send(())?;
             let result = task.await?;

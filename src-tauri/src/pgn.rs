@@ -996,13 +996,16 @@ fn starts_with_tag_header(text: &str) -> bool {
 }
 
 /// Edits opening tag pairs without rewriting moves or comments. Values are already PGN-escaped,
-/// so a heading transferred from another game retains its exact value bytes.
+/// so a heading transferred from another game retains its exact value text. The game is read line
+/// by line ([`crate::db::decode_pgn_lines`]) and returned as UTF-8, so a non-UTF-8 game Studio
+/// edits is written as UTF-8 (d-20261203-14).
 pub(crate) fn edit_tag_pair(
     pgn: &[u8],
     name: &str,
     value: Option<&[u8]>,
 ) -> Result<Vec<u8>, Error> {
-    let pgn = std::str::from_utf8(pgn).map_err(|_| malformed("PGN is not valid UTF-8"))?;
+    let pgn = crate::db::decode_pgn_lines(pgn);
+    let pgn: &str = &pgn;
     let eol = if pgn.contains("\r\n") { "\r\n" } else { "\n" };
     let sections: Vec<_> = opening_tag_pairs(pgn)
         .into_iter()
@@ -1159,7 +1162,8 @@ impl PgnGameBoundaryState {
 
 /// Counts PGN games incrementally across arbitrary byte chunks using the same
 /// per-line boundary state machine as `scan_games_cancelled`. Lines exceeding
-/// `MAX_LINE_LEN` or non-UTF-8 input stop counting and keep the last count.
+/// `MAX_LINE_LEN` stop counting and keep the last count; a non-UTF-8 line is read as
+/// Windows-1252 like the scanner reads it.
 #[derive(Default)]
 pub(crate) struct StreamingPgnGameCounter {
     boundary: PgnGameBoundaryState,
@@ -1232,19 +1236,13 @@ impl StreamingPgnGameCounter {
             self.line.extend_from_slice(part);
             if part.last() == Some(&b'\n') {
                 self.consume_buffered_line();
-                if self.stopped {
-                    return;
-                }
             }
         }
     }
 
     fn consume_buffered_line(&mut self) {
-        let Ok(text) = std::str::from_utf8(&self.line) else {
-            self.stop();
-            return;
-        };
-        match self.boundary.feed_line(text) {
+        let text = crate::db::decode_pgn_text(&self.line);
+        match self.boundary.feed_line(&text) {
             LineBoundary::FirstGameStart | LineBoundary::NextGameStart => {
                 self.count = self.count.saturating_add(1);
             }
@@ -1375,8 +1373,8 @@ fn scan_games_cancelled<R: Read + Seek>(
             observed_attempt = true;
             observe_scan_attempt_action();
         }
-        let line = std::str::from_utf8(&line).map_err(|_| malformed("PGN is not valid UTF-8"))?;
-        match boundary.feed_line(line) {
+        let line = crate::db::decode_pgn_text(&line);
+        match boundary.feed_line(&line) {
             LineBoundary::NextGameStart => {
                 games
                     .last_mut()
@@ -1671,21 +1669,32 @@ fn refuse_multi_game_range(bytes: &[u8]) -> Result<(), Error> {
     }
 }
 
+/// One game read from a file range: its text, decoded line by line, and the stamp of its raw bytes.
+/// The stamp is always taken from the bytes in the file, never from the decoded text, so it equals
+/// the stamp every write and linked-collection check computes (d-20261203-14).
+#[derive(Debug)]
+struct RangeText {
+    pgn: String,
+    stamp: String,
+}
+
 fn read_ranges(
     mut file: impl Read + Seek,
     ranges: Vec<GameRange>,
     cancellation: &CancellationToken,
-) -> Result<Vec<String>, Error> {
+) -> Result<Vec<RangeText>, Error> {
     let mut games = Vec::with_capacity(ranges.len());
     for range in ranges {
         if cancellation.is_cancelled() {
             return Err(Error::Cancellation);
         }
         let data = read_range_bytes(&mut file, range, cancellation)?;
-        games.push(
-            String::from_utf8(data)
-                .map_err(|error| malformed(&format!("invalid UTF-8 PGN: {error}")))?,
-        );
+        let stamp = game_stamp(&data);
+        let pgn = match String::from_utf8(data) {
+            Ok(pgn) => pgn,
+            Err(error) => crate::db::decode_pgn_lines(error.as_bytes()).into_owned(),
+        };
+        games.push(RangeText { pgn, stamp });
     }
     Ok(games)
 }
@@ -1695,7 +1704,7 @@ async fn scan_and_read_ranges<T: Send + 'static>(
     repository: &PgnRepository,
     cancellation: &CancellationToken,
     select: impl FnMut(&CacheKey, &[GameRange]) -> Result<(T, Vec<GameRange>), Error> + Send + 'static,
-) -> Result<(CacheKey, T, Vec<String>), Error> {
+) -> Result<(CacheKey, T, Vec<RangeText>), Error> {
     let repository = repository.clone();
     BLOCKING_GATEWAY
         .spawn_cancellable(cancellation.clone(), move |token| {
@@ -1709,7 +1718,7 @@ fn scan_and_read_ranges_blocking<T>(
     repository: &PgnRepository,
     cancellation: &CancellationToken,
     mut select: impl FnMut(&CacheKey, &[GameRange]) -> Result<(T, Vec<GameRange>), Error>,
-) -> Result<(CacheKey, T, Vec<String>), Error> {
+) -> Result<(CacheKey, T, Vec<RangeText>), Error> {
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
     }
@@ -2025,8 +2034,8 @@ pub async fn read_games_core(
     }
     Ok(values
         .into_iter()
-        .map(|pgn| StampedGame {
-            stamp: game_stamp(pgn.as_bytes()),
+        .map(|RangeText { pgn, stamp }| StampedGame {
+            stamp,
             pgn,
             revision: revision.clone(),
             present: true,
@@ -2133,16 +2142,19 @@ async fn read_game_core(
             }
         })
         .await?;
-    let pgn = if present {
+    let RangeText { pgn, stamp } = if present {
         values
             .into_iter()
             .next()
             .ok_or_else(|| Error::Conflict("PGN read returned no selected game".into()))?
     } else {
-        String::new()
+        RangeText {
+            pgn: String::new(),
+            stamp: game_stamp(b""),
+        }
     };
     Ok(StampedGame {
-        stamp: game_stamp(pgn.as_bytes()),
+        stamp,
         pgn,
         revision: revision_string_for_key(&key),
         present,
@@ -3038,13 +3050,13 @@ fn prepare_move(
         if index == 0 && bytes.windows(2).any(|pair| pair == b"\r\n") {
             eol = b"\r\n";
         }
-        let text = std::str::from_utf8(&bytes).map_err(|_| malformed("PGN is not valid UTF-8"))?;
+        let text = crate::db::decode_pgn_lines(&bytes);
         headings.push(
-            opening_tag_pairs(text)
+            opening_tag_pairs(&text)
                 .into_iter()
                 .rev()
                 .find(|tag| &text[tag.name.clone()] == "Section")
-                .map(|tag| bytes[tag.value].to_vec()),
+                .map(|tag| text.as_bytes()[tag.value].to_vec()),
         );
     }
     let (order, owners) = move_tokens(&headings, movement)?;
@@ -3084,12 +3096,8 @@ fn prepare_move(
         if headings[old].as_deref() != heading {
             bytes = edit_tag_pair(&bytes, "Section", heading)?;
         }
-        if index > 0 {
-            let text =
-                std::str::from_utf8(&bytes).map_err(|_| malformed("PGN is not valid UTF-8"))?;
-            if !starts_with_tag_header(text) {
-                bytes.splice(0..0, b"[Event \"?\"]".iter().chain(eol).copied());
-            }
+        if index > 0 && !starts_with_tag_header(&crate::db::decode_pgn_lines(&bytes)) {
+            bytes.splice(0..0, b"[Event \"?\"]".iter().chain(eol).copied());
         }
         if index + 1 < games.len() && order[index + 1] != old + 1 {
             if !bytes.ends_with(b"\n") {
@@ -6115,16 +6123,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn scan_revision_retry_discards_mixed_utf8_error() {
-        // The first old line consumes the entire BufReader buffer. The rewrite places a
-        // multi-byte character across that boundary, so the resumed scan starts at its tail.
+    async fn scan_revision_retry_discards_torn_scan_error() {
+        // The first old line consumes the entire BufReader buffer. The rewrite places a `{` inside
+        // a tag value right at that boundary, so the resumed scan starts mid-line, reads an
+        // unclosed brace comment and fails; the retry reads the whole valid file. (A non-UTF-8
+        // byte no longer fails a scan, d-20261203-14.)
         let original = format!(
             "[Event \"{}\"]\n\n1. e4 *\n[Event \"B\"]\n\n1. d4 *\n",
             "x".repeat(8181)
         );
         assert_eq!(original.find('\n').expect("first newline") + 1, 8192);
-        let rewritten = format!("[Event \"{}é\"]\n\n1. c4 *\n", "y".repeat(8183));
-        assert_eq!(rewritten.as_bytes()[8192], 0xa9);
+        let rewritten = format!("[Event \"{}{{\"]\n\n1. c4 *\n", "y".repeat(8184));
+        assert_eq!(rewritten.as_bytes()[8192], b'{');
         assert_scan_rewrite(original.as_bytes(), rewritten.as_bytes(), 1).await;
     }
 
@@ -8445,8 +8455,8 @@ mod tests {
             .await
             .expect("post-commit hook entry timeout")
             .expect("post-commit hook entry");
-        std::fs::write(&path, b"[Event \"External\"]\n\n\xff\n")
-            .expect("replace bytes with invalid UTF-8 after commit");
+        std::fs::write(&path, b"[Event \"External\"]\n\n1. e4 {\n")
+            .expect("replace bytes with an unclosed brace comment after commit");
         drop(release);
 
         let written = task.await.expect("join writer").expect("committed write");
@@ -8509,12 +8519,14 @@ mod tests {
     }
 
     #[test]
-    fn empty_short_and_invalid_utf8_inputs_are_exact() {
+    fn empty_short_and_non_utf8_inputs_are_exact() {
         assert!(scan_games(Cursor::new(b"".as_slice()))
             .expect("empty scan")
             .is_empty());
-        assert!(scan_games(Cursor::new(b"\xef\xbb".as_slice())).is_err());
-        assert!(scan_games(Cursor::new(b"\xff".as_slice())).is_err());
+        // A partial BOM or a stray byte is text read as Windows-1252, not a refusal.
+        scan_games(Cursor::new(b"\xef\xbb".as_slice())).expect("partial BOM scans as text");
+        scan_games(Cursor::new(b"\xff".as_slice())).expect("stray byte scans as text");
+        assert!(scan_games(Cursor::new(b"[Event \"A\"]\n\n1. e4 {".as_slice())).is_err());
     }
 
     fn pickup_parser_events(data: &[u8], skip: bool) -> Vec<Vec<u8>> {
@@ -8855,19 +8867,15 @@ mod tests {
     }
 
     #[test]
-    fn pgn_scanner_pickup_bom_probe_preserves_invalid_data_and_read_errors() {
+    fn pgn_scanner_pickup_bom_probe_reads_partial_bom_as_text_and_preserves_read_errors() {
         for data in [b"\xef".as_slice(), b"\xef\xbb".as_slice()] {
             for error_on_read in [None, Some((2, io::ErrorKind::Interrupted))] {
-                assert_eq!(
-                    scan_games(PickupOneByteReader {
-                        inner: Cursor::new(data),
-                        reads: 0,
-                        error_on_read,
-                    })
-                    .expect_err("partial BOM is invalid UTF-8")
-                    .kind(),
-                    io::ErrorKind::InvalidData
-                );
+                scan_games(PickupOneByteReader {
+                    inner: Cursor::new(data),
+                    reads: 0,
+                    error_on_read,
+                })
+                .expect("partial BOM is scanned as Windows-1252 text");
             }
         }
         assert_eq!(
@@ -9077,8 +9085,8 @@ mod tests {
         let late_page = read_ranges(read_file, games[300..].to_vec(), &CancellationToken::new())
             .expect("read final game");
         assert_eq!(late_page.len(), 1);
-        assert!(late_page[0].starts_with("[Event \"300\"]"));
-        assert!(late_page[0].ends_with("} e5 1/2-1/2\n\n"));
+        assert!(late_page[0].pgn.starts_with("[Event \"300\"]"));
+        assert!(late_page[0].pgn.ends_with("} e5 1/2-1/2\n\n"));
     }
 
     #[test]
@@ -9104,8 +9112,8 @@ mod tests {
         )
         .expect("read late page");
         assert_eq!(late_page.len(), 5);
-        assert!(late_page[0].contains("[Event \"100000\"]"));
-        assert!(late_page[4].contains("[Event \"100004\"]"));
+        assert!(late_page[0].pgn.contains("[Event \"100000\"]"));
+        assert!(late_page[4].pgn.contains("[Event \"100004\"]"));
     }
 
     #[tokio::test]
@@ -9342,8 +9350,8 @@ mod tests {
         assert_eq!(ranges.len(), 2);
         let games = read_ranges(read_file, ranges.to_vec(), &CancellationToken::new())
             .expect("read returned ranges");
-        assert!(games[0].starts_with("[Event \"A\"]"));
-        assert!(games[1].starts_with("[Event \"B\"]"));
+        assert!(games[0].pgn.starts_with("[Event \"A\"]"));
+        assert!(games[1].pgn.starts_with("[Event \"B\"]"));
         assert!(repository.get(&key).expect("read cache").is_none());
         assert_eq!(repository.inner().expect("inspect cache").retained_bytes, 0);
     }
@@ -10180,7 +10188,7 @@ mod tests {
     }
 
     #[test]
-    fn streaming_pgn_game_counter_stops_without_failing_on_overlong_line_or_invalid_utf8() {
+    fn streaming_pgn_game_counter_stops_on_overlong_line_and_reads_non_utf8_lines() {
         let mut overlong_counter = StreamingPgnGameCounter::new();
         overlong_counter.push_bytes(b"[Event \"One\"]\n\n1. e4 e5 *\n\n");
         assert_eq!(overlong_counter.count, 1);
@@ -10193,6 +10201,198 @@ mod tests {
         utf8_counter.push_bytes(b"[Event \"One\"]\n\n1. e4 e5 *\n\n");
         assert_eq!(utf8_counter.count, 1);
         utf8_counter.push_bytes(b"\xff\xfe\n[Event \"Two\"]\n\n1. d4 d5 *\n");
-        assert_eq!(utf8_counter.finish(), 1);
+        assert_eq!(utf8_counter.finish(), 2);
+    }
+
+    // f-20261202-06 / d-20261203-14: Windows-1252 (Latin-1) PGN files in the file library.
+    const LATIN1_GAME: &[u8] =
+        b"[White \"M\xfcller\"]\r\n[Black \"M\xc3\xb6ller\"]\r\n\r\n1. e4 {Er\xf6ffnung \x80} *\r\n\r\n";
+    const LATIN1_GAME_TEXT: &str =
+        "[White \"M\u{fc}ller\"]\r\n[Black \"M\u{f6}ller\"]\r\n\r\n1. e4 {Er\u{f6}ffnung \u{20ac}} *\r\n\r\n";
+    const UTF8_GAME: &[u8] = b"[White \"B\"]\n\n1. d4 *\n";
+
+    fn latin1_file() -> Vec<u8> {
+        [LATIN1_GAME, UTF8_GAME].concat()
+    }
+
+    #[test]
+    fn decode_pgn_lines_reads_each_line_on_its_own_and_keeps_line_ends() {
+        assert!(matches!(
+            crate::db::decode_pgn_lines(UTF8_GAME),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        // One game mixing a UTF-8 line ("Möller") with Windows-1252 lines: a whole-slice decode
+        // would turn the UTF-8 line into mojibake.
+        assert_eq!(crate::db::decode_pgn_lines(LATIN1_GAME), LATIN1_GAME_TEXT);
+    }
+
+    #[test]
+    fn latin1_file_scans_and_counts_to_raw_byte_ranges() {
+        let data = latin1_file();
+        let ranges = scan_games(Cursor::new(&data)).expect("Latin-1 file scans");
+        let second = LATIN1_GAME.len() as u64;
+        let ranges: Vec<_> = ranges
+            .iter()
+            .map(|range| (range.start, range.end))
+            .collect();
+        assert_eq!(ranges, vec![(0, second), (second, data.len() as u64)]);
+        let mut counter = StreamingPgnGameCounter::new();
+        counter.push_bytes(&data);
+        assert_eq!(counter.finish(), 2);
+    }
+
+    #[tokio::test]
+    async fn latin1_games_read_as_text_with_raw_byte_stamps() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("latin1.pgn");
+        std::fs::write(&path, latin1_file()).expect("write PGN");
+        let app = mock_app();
+        let state = app.state::<AppState>();
+
+        let page = read_games_core(
+            resolved_for(&directory, &path),
+            0,
+            1,
+            &CancellationToken::new(),
+            &state.pgn_repository,
+        )
+        .await
+        .expect("read Latin-1 page");
+        assert_eq!(page.len(), 2);
+        assert_eq!(page[0].pgn, LATIN1_GAME_TEXT);
+        assert_eq!(page[0].stamp, game_stamp(LATIN1_GAME));
+        assert_eq!(page[1].pgn.as_bytes(), UTF8_GAME);
+        assert_eq!(page[1].stamp, game_stamp(UTF8_GAME));
+
+        let single = read_game_core(
+            resolved_for(&directory, &path),
+            0,
+            &CancellationToken::new(),
+            &state.pgn_repository,
+        )
+        .await
+        .expect("read Latin-1 game");
+        assert_eq!(single.pgn, LATIN1_GAME_TEXT);
+        assert_eq!(single.stamp, game_stamp(LATIN1_GAME));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn latin1_game_saves_and_tag_edits_with_its_read_stamp() {
+        use crate::infra::path_authority::{PathAuthority, PathOperation};
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("latin1-edit.pgn");
+        let original = [LATIN1_GAME, LATIN1_GAME, UTF8_GAME].concat();
+        std::fs::write(&path, &original).unwrap();
+        let mut authority =
+            PathAuthority::open(directory.path().join("registry.json"), vec![]).unwrap();
+        let handle = promote_pgn_file(&mut authority, &path);
+        let app = mock_app();
+        let state = app.state::<AppState>();
+        state.pgn_path_authority.install(authority).unwrap();
+
+        let read = read_game_core(
+            resolve_pgn(&state, &handle, PathOperation::ReadPgn).unwrap(),
+            0,
+            &CancellationToken::new(),
+            &state.pgn_repository,
+        )
+        .await
+        .unwrap();
+        set_game_section(
+            handle.clone(),
+            0,
+            Some("Er\u{f6}ffnung".into()),
+            read.stamp,
+            read.revision,
+            app.state(),
+        )
+        .await
+        .expect("tag edit with the stamp a read returned");
+        let edited = "[White \"M\u{fc}ller\"]\r\n[Black \"M\u{f6}ller\"]\r\n[Section \"Er\u{f6}ffnung\"]\r\n\r\n1. e4 {Er\u{f6}ffnung \u{20ac}} *\r\n\r\n";
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            [edited.as_bytes(), LATIN1_GAME, UTF8_GAME].concat(),
+            "the edited game is written as UTF-8 and the other games keep their bytes"
+        );
+
+        write_through_capability(
+            &app,
+            &handle,
+            1,
+            "[White \"W\"]\r\n\r\n1. c4 *\r\n\r\n".into(),
+        )
+        .await
+        .expect("save with the stamp a read returned");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            [
+                edited.as_bytes(),
+                b"[White \"W\"]\r\n\r\n1. c4 *\r\n\r\n",
+                UTF8_GAME
+            ]
+            .concat()
+        );
+    }
+
+    #[test]
+    fn line_move_carries_a_latin1_heading_as_text() {
+        // A Windows-1252 byte before the heading shifts decoded offsets against raw offsets.
+        let games: [&[u8]; 3] = [
+            b"[Event \"M\xfcller\"]\n[Section \"Er\xf6ffnung\"]\n\n1. e4 *\n\n",
+            b"[Event \"B\"]\n\n1. d4 *\n\n",
+            b"[Event \"C\"]\n[Section \"Zweite\"]\n\n1. c4 *\n\n",
+        ];
+        let data = games.concat();
+        let mut source = Cursor::new(data.clone());
+        let ranges = scan_games(&mut source).expect("scan Latin-1 sections");
+        assert_eq!(ranges.len(), 3);
+        let mut prepared = prepare_move(
+            &mut source,
+            &ranges,
+            &movement(GameMoveKind::Line, 0, 2, false),
+            &CancellationToken::new(),
+        )
+        .expect("prepare move");
+        assert!(prepared.result.changed);
+        assert_eq!(prepared.target.end, ranges[1].end);
+        let mut replacement = Vec::new();
+        prepared
+            .replacement
+            .as_file_mut()
+            .seek(SeekFrom::Start(0))
+            .unwrap();
+        prepared
+            .replacement
+            .as_file_mut()
+            .read_to_end(&mut replacement)
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(replacement).expect("rewritten games are UTF-8"),
+            "[Event \"B\"]\n[Section \"Er\u{f6}ffnung\"]\n\n1. d4 *\n\n[Event \"M\u{fc}ller\"]\n\n1. e4 *\n\n"
+        );
+        assert_eq!(&data[ranges[2].start as usize..], games[2]);
+
+        // A Latin-1 game moved behind another game without a heading change keeps its bytes
+        // (the header check after index 0 reads it line by line).
+        let plain: [&[u8]; 2] = [
+            b"[Event \"M\xfcller\"]\n\n1. e4 *\n\n",
+            b"[Event \"B\"]\n\n1. d4 *\n\n",
+        ];
+        let mut source = Cursor::new(plain.concat());
+        let ranges = scan_games(&mut source).expect("scan Latin-1 lines");
+        let mut prepared = prepare_move(
+            &mut source,
+            &ranges,
+            &movement(GameMoveKind::Line, 0, 2, false),
+            &CancellationToken::new(),
+        )
+        .expect("prepare move");
+        assert!(prepared.result.changed);
+        let mut replacement = Vec::new();
+        let file = prepared.replacement.as_file_mut();
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.read_to_end(&mut replacement).unwrap();
+        assert_eq!(replacement, [plain[1], plain[0]].concat());
     }
 }

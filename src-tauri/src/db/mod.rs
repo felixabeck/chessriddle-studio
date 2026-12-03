@@ -682,7 +682,8 @@ const WINDOWS_1252_C1: [char; 32] = [
 ];
 
 /// A valid UTF-8 value stays as it is; any other is read as Windows-1252 (a superset of Latin-1).
-/// Also used per line by the lenient game splitter of `pgn.rs` (Coach step 6).
+/// Also used per line by the PGN scanner, the streaming game counter and the lenient game splitter
+/// of `pgn.rs`, through [`decode_pgn_lines`], and per value by the linked player rename.
 pub(crate) fn decode_pgn_text(bytes: &[u8]) -> Cow<'_, str> {
     if let Ok(text) = std::str::from_utf8(bytes) {
         return Cow::Borrowed(text);
@@ -696,6 +697,21 @@ pub(crate) fn decode_pgn_text(bytes: &[u8]) -> Cow<'_, str> {
             })
             .collect(),
     )
+}
+
+/// The text of PGN file bytes, decided line by line: a slice that is valid UTF-8 stays borrowed;
+/// otherwise each line (line ends kept byte for byte) goes through [`decode_pgn_text`] on its own,
+/// so the UTF-8 lines of a file mixing encodings stay intact. Used wherever the file library turns
+/// game bytes into text (d-20261203-14).
+pub(crate) fn decode_pgn_lines(bytes: &[u8]) -> Cow<'_, str> {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return Cow::Borrowed(text);
+    }
+    let mut text = String::with_capacity(bytes.len() + bytes.len() / 8);
+    for line in bytes.split_inclusive(|byte| *byte == b'\n') {
+        text.push_str(&decode_pgn_text(line));
+    }
+    Cow::Owned(text)
 }
 
 struct Importer {
