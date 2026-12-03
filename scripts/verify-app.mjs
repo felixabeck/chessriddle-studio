@@ -2112,6 +2112,74 @@ async function verifyLosslessFileGameSave(session, filesWorkspace) {
   }
 }
 
+// f-20261202-06: a Windows-1252 (Latin-1) PGN file opens from the Files view. The listing counts it
+// with the same native scanner as File → Open's count_pgn_games, and the double-click reads game 0
+// through the same read_game command File → Open uses. The native GTK chooser of File → Open
+// itself stays outside WebDriver and is checked live.
+async function verifyLatin1FileOpens(session, filesWorkspace) {
+  const workspace = { id: { id: filesWorkspaceId }, kind: "fileWorkspace" };
+  const name = "verify-latin1";
+  const path = join(filesWorkspace, `${name}.pgn`);
+  const bytes = Buffer.concat([
+    Buffer.from('[Event "Er', "latin1"),
+    Buffer.from([0xf6]),
+    Buffer.from('ffnung"]\n[White "M', "latin1"),
+    Buffer.from([0xfc]),
+    Buffer.from('ller"]\n[Black "B"]\n\n1. e4 {Preis 5 ', "latin1"),
+    Buffer.from([0x80]),
+    Buffer.from('} e5 *\n\n[Event "Second"]\n[White "C"]\n[Black "D"]\n\n1. d4 *\n', "latin1"),
+  ]);
+  let entry;
+  const listed = await assertion(
+    "L1 a Windows-1252 PGN file is listed with its game count",
+    async () => {
+      await writeFile(path, bytes);
+      entry = await waitFor("Latin-1 fixture count", async () => {
+        const listing = await invokeJsonAndWait(
+          session,
+          "Latin-1 fixture listing",
+          "__verifyLatin1Listing",
+          `window.__TAURI_INTERNALS__.invoke("list_file_workspace", { workspace: ${JSON.stringify(workspace)}, ticket: null })`,
+        );
+        const found = listing.value?.entries?.find((candidate) => candidate.name === name);
+        return found?.gameCount === 2 && found.readError === null && found;
+      });
+    },
+  );
+  await assertion(
+    "L2 the Windows-1252 game opens from Files with its header read as text",
+    async () => {
+      if (!listed) throw new Error("listing failed");
+      const row = await filesRowCoordinates(session, name);
+      await doubleClickAt(session, row.x, row.y);
+      await waitFor("Latin-1 file tree", async () => {
+        const snapshot = await readActiveTabTree(session);
+        return (
+          snapshot.tab?.gameOrigin.kind === "file" &&
+          snapshot.tab.gameOrigin.file.handle.id.id === entry.handle.id.id &&
+          snapshot.tree?.headers.white === "M\u00fcller" &&
+          snapshot.tree.headers.event === "Er\u00f6ffnung" &&
+          snapshot
+        );
+      });
+      // 0x80 is € only in Windows-1252 (ISO 8859-1 has a control character there), and the
+      // rendered board proves the open reached the game view, not only session storage.
+      await waitFor("Latin-1 game rendered", () =>
+        session.execute(
+          `const text = document.body.innerText;
+           return location.pathname === '/' && !!document.querySelector('cg-board') &&
+             text.includes('Preis 5 \u20ac') && text.includes('M\u00fcller') && text.includes('2 games');`,
+        ),
+      );
+      if (screenshotPath) {
+        const shot = `${screenshotPath}.latin1-open.png`;
+        await writeFile(shot, Buffer.from(await session.screenshot(), "base64"));
+        console.log(`  .. Latin-1 screenshot: ${shot}`);
+      }
+    },
+  );
+}
+
 async function verifySelectedRootPermissions(session, puzzleRoot, engineRoot) {
   const puzzle = { id: { id: "verify-permission-puzzles" }, kind: "puzzleRoot" };
   const engine = { id: { id: "verify-permission-engines" }, kind: "engineRoot" };
@@ -7007,6 +7075,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   // depends on the route the double-click leaves behind.
   await verifyWorkspaceDeletionOutcome(session, filesWorkspace);
   await verifyLosslessFileGameSave(session, filesWorkspace);
+  await verifyLatin1FileOpens(session, filesWorkspace);
   const filesRowCheck = "the seeded workspace file row renders on the Files page";
   const filesRouteCheck = "a real double-click on the unselected Files row navigates to /";
   const filesNotationCheck = "a real double-click on the unselected Files row shows its game";
