@@ -31958,7 +31958,7 @@ Fixed in 2c5255356. Cause: the spec checked the "Downloaded 19 online games." no
 * **Found by:** Claude Code (Opus 5.5) drain session ead7dd5a, 2026-12-03
 
 ### Remote CI repair: Test
-* **ID:** f-20261203-09 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261203-09 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** ead7dd5a-ae1e-4fa0-abb4-502f78583390
 
 * **Impact class:** tooling
@@ -31969,3 +31969,6 @@ Fixed in 2c5255356. Cause: the spec checked the "Downloaded 19 online games." no
 * **Proof:** `gh run view 47123326167 --log-failed`
 * **CI run:** 47123326167
 * **Repair owner:** 656ef3f6-7fd1-4363-8968-71bcd0ec8b74 on tuxedo-atlas, 2026-12-03T14:31:02Z
+
+Repaired by the test commit "test(release): allow an intro paragraph before a version's first heading": the CHANGELOG test now requires non-empty notes for the current version instead of a leading ### heading; releaseNotes still refuses missing, empty and raw-HTML sections.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"8c7570d7681f3a6f610b24adc47b311b8922f086529f4ce3a9944791fa7b092c","header_sha256":"208dea84ccd87737efb44cabaa9fb9a481b4900949b3084d14acb8ec32f56153","header_status":"handled","input_sha256":"630c368d401aab81586d0dea127846607422e708b8800c140914e06fd7fc0d4a","kind":"mutation-receipt","operation":"15edd7c65e7788889e44295f90dbdde1dfffeecbc76c5b705cbb925837e9f542","options":{"section":null},"request_id_sha256":null,"results":["f-20261203-09"],"target":"f-20261203-09","v":1} -->
