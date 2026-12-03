@@ -32017,3 +32017,22 @@ Repaired by the test commit "test(release): allow an intro paragraph before a ve
   1. **Recommended:** pass `backgroundHotkeyOptions` (and `preventDefault: true`, like Clear shapes) to this `useHotkeys` call, or route it through `useCommandShortcut`. Add a test that Ctrl+B does not toggle hide-moves while an `aria-modal` dialog is open.
   2. Leave it global so Hide moves can be toggled from any dialog. Weaker: every similar board shortcut was deliberately suspended, and revealing a practice answer from a dialog is not useful.
 * **Found by:** full-scope review of keyboard shortcuts and newly landed work, Felix t101u/t102u, 2026-12-03. Verified by reading `GameNotation.tsx:963`, `keybinds.ts`, `keyboardOwnership.ts`, the neighbouring `backgroundHotkeyOptions` call sites, and `GameNotation.test.tsx` on `8b890999c`.
+
+---
+
+## 2026-12-03 — filed through the inbox spool
+
+### Header-actions e2e check measures once while the settings panel still moves
+
+* **ID:** f-20261203-12 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Spotted outside diff:** yes (CI red on a push that changed only native code, `35211046a`)
+* **CI run:** 47205294123
+* **Repair owner:** Claude Code session 45e4b271 on tuxedo-felix, 2026-12-03T21:45:00Z
+* **Where:** `e2e/database-files.spec.ts:4297-4347`, `expectHeaderActionsClear`. It polls only the icon group's `placement`, then takes one `measure()` and asserts the geometry (icons clear of the source controls, group inside the header, group top at or below the first source cell's top).
+* **Defect:** the first call in "Lichess All beside a local database without an account shows the sign-in notice" (`:4542`) runs right after the "Show database settings" click, while the settings expand and the source row is still moving. Placement is already "overlay", so the single measurement can catch the first cell mid-move.
+* **Failure scenario:** CI run 47205294123, job `e2e (2/3)`: `expect(group.top).toBeGreaterThanOrEqual(firstCell.top - 1)` failed with expected >= 697.19, received 666.19 (the group 31 px above a first cell that had not settled). The same test on the same commit passed 5/5 locally in the e2e container (`--repeat-each=5`). The pushed commit changes no renderer code, and e2e mocks native commands.
+* **Options:**
+  1. **Recommended:** retry the whole geometric check until it holds (`expect(async () => …).toPass()` around measure + assertions), so the check waits for a settled layout instead of only the placement.
+  2. Wait for the settings transition to end before measuring. Weaker: it couples the helper to one animation instead of to the layout it checks.
+* **Found by:** push CI wait for `35211046a`, 2026-12-03. Verified by reading the job log, the helper and the test, and by the local 5/5 container rerun.
