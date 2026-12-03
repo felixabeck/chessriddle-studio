@@ -31915,3 +31915,18 @@ Fixed in 2c5255356. Cause: the spec checked the "Downloaded 19 online games." no
 * **Open question:** is this verifier drift behind the Library database-folders / version-history changes (the click lands but the detail with the Actions group is not shown), or does selecting a freshly converted database in the Library really no longer show its New game action?
 * **Related:** f-20261121 NG1/AO1–AO3 finding (handled 2026-11-24; NG1's naming dialog) — a different cause, named here because its Root is `-`.
 * **Found by:** Claude Code drain session d7d2b3a9 (Opus 5.5) while working f-20261202-06
+
+---
+
+## 2026-12-03 — filed through the inbox spool
+
+### Closing an enlarged Coach picture with Escape returns focus to its thumbnail only sometimes
+
+* **ID:** f-20261203-07 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 7df3c247-690c-459f-95bf-bbbc7fc3fbd6
+* **Impact class:** ux
+* **Failure scenario:** in the Notebook's Word-document import review, click a proposal's picture thumbnail (`PictureThumbnail`, `src/components/coach/PictureThumbnail.tsx`), then press Escape. The large view closes, but keyboard focus returns to the thumbnail in only some runs. Observed 2026-12-03 in the e2e container with `--repeat-each 2` over coach-page, -dark and -320: `expect(thumbnail).toBeFocused()` (8 s timeout) failed in 9 of 18 runs, always in -dark and -320 and sometimes in light. When focus is lost, a keyboard user restarts from the page or dialog start instead of from the picture they opened. The same race made the `note-import-picture-review.png` snapshot capture a focus ring in the local container but not in CI, which turned CI e2e (3/3) red in run 47080411645.
+* **Spotted outside diff:** yes, by the f-20261203-03 CI repair (drain, 2026-12-03). That repair blurs before the screenshot so the picture stays stable, and it does not fix the focus return.
+* **Fix:** make the large view return focus to the thumbnail deterministically after it closes (Mantine `returnFocus`, or an explicit focus on close), for the import review and `LessonPicture`, which shares `PictureThumbnail`. Then add `toBeFocused()` after Escape to "Coach Notebook imports pictures of a Word document: a proposal shows the board picture it speaks about".
+* **Proof:** the `toBeFocused()` assertion passes in 18 of 18 runs with `--repeat-each` over the three projects.
+* **Found by:** Claude Code (Opus 5.5), drain f-20261203-03 CI repair, 2026-12-03
