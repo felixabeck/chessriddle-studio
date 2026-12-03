@@ -1420,7 +1420,8 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
     updatedAt: 2000,
   };
 
-  test("proposal card loads current plan, places request and navigates to Training, and shows retry on failure without placing anything", async () => {
+  // The panel with one answer that carries `proposal`, and its proposal card.
+  async function mountProposalCard(proposal: PersonalPlanProposal) {
     const store = createStore();
     await store.set(coachConnectionsAtom);
     store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
@@ -1434,22 +1435,93 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
           role: "assistant",
           text: "Here is a proposed plan.",
           state: "completed",
-          planProposal: sampleProposal,
+          planProposal: proposal,
         },
       ],
     });
-
     const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
-
     const card = el.querySelector('[data-testid="personal-coach-plan-proposal"]');
     expect(card).not.toBeNull();
-    expect(card!.textContent).toContain("Tactics");
-    expect(card!.textContent).toContain("120 min / week");
-    expect(card!.textContent).toContain("Endgames");
-    expect(card!.textContent).toContain("60 min / week");
-    expect(card!.textContent).toContain("Openings");
+    return { store, el, card: card! };
+  }
+
+  // Step 15, D1: the card shows everything the proposal holds, each block only when it holds
+  // something.
+  const emptyProposal: PersonalPlanProposal = {
+    goal: "",
+    note: "",
+    areas: [],
+    weeklyQuestions: [],
+    monthlyQuestions: [],
+  };
+
+  test("a proposal with only a note shows the note under its label, line breaks kept", async () => {
+    const { card } = await mountProposalCard({
+      ...emptyProposal,
+      note: "Train in the morning.\nOne long game a week.",
+    });
+    const note = card.querySelector('[data-testid="personal-coach-proposal-note"]');
+    expect(note).not.toBeNull();
+    const [label, text] = Array.from(note!.children) as HTMLElement[];
+    expect(label.textContent).toBe("Notes");
+    expect(text.textContent).toBe("Train in the morning.\nOne long game a week.");
+    expect(text.style.whiteSpace).toBe("pre-wrap");
+    expect(
+      card.querySelector('[data-testid="personal-coach-proposal-weekly-questions"]'),
+    ).toBeNull();
+    expect(
+      card.querySelector('[data-testid="personal-coach-proposal-monthly-questions"]'),
+    ).toBeNull();
+  });
+
+  test("a proposal with only review questions shows both lists with every question in order", async () => {
+    const { card } = await mountProposalCard({
+      ...emptyProposal,
+      weeklyQuestions: ["Did I solve puzzles daily?", "Which game taught me most?"],
+      monthlyQuestions: ["Did my rating rise?", "Which opening needs work?", "Am I rested?"],
+    });
+    const texts = (testId: string) =>
+      Array.from(card.querySelector(`[data-testid="${testId}"]`)?.children ?? []).map(
+        (element) => element.textContent,
+      );
+    expect(texts("personal-coach-proposal-weekly-questions")).toEqual([
+      "Weekly review questions",
+      "Did I solve puzzles daily?",
+      "Which game taught me most?",
+    ]);
+    expect(texts("personal-coach-proposal-monthly-questions")).toEqual([
+      "Monthly review questions",
+      "Did my rating rise?",
+      "Which opening needs work?",
+      "Am I rested?",
+    ]);
+    expect(card.querySelector('[data-testid="personal-coach-proposal-note"]')).toBeNull();
+  });
+
+  test("a proposal with goal and areas only shows no note or question heading", async () => {
+    const { card } = await mountProposalCard({
+      ...emptyProposal,
+      goal: "Reach 1950 rapid",
+      note: "  \n ",
+      areas: [{ name: "Tactics", weeklyTargetMinutes: 120 }],
+    });
+    expect(card.textContent).toContain("Reach 1950 rapid");
+    expect(card.textContent).toContain("Tactics");
+    expect(card.textContent).not.toContain("Notes");
+    expect(card.textContent).not.toContain("Weekly review questions");
+    expect(card.textContent).not.toContain("Monthly review questions");
+  });
+
+  test("proposal card loads current plan, places request and navigates to Training, and shows retry on failure without placing anything", async () => {
+    const { store, el, card } = await mountProposalCard(sampleProposal);
+
+    expect(card.textContent).toContain("Tactics");
+    expect(card.textContent).toContain("120 min / week");
+    expect(card.textContent).toContain("Endgames");
+    expect(card.textContent).toContain("60 min / week");
+    expect(card.textContent).toContain("Openings");
     // Visual bar marks rendered for areas with weekly minutes.
-    expect(card!.querySelectorAll("[data-bar-fill]").length).toBe(2);
+    expect(card.querySelectorAll("[data-bar-fill]").length).toBe(2);
 
     // Failed load shows error + Retry, places nothing, and does not navigate.
     mocks.notebookGetTrainingPlan.mockRejectedValueOnce(new NotebookCommandError("storage"));
@@ -1693,25 +1765,7 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
   });
 
   test("proposal card ignores a late plan load after retry or unmount and shows nothing on cancelled load", async () => {
-    const store = createStore();
-    await store.set(coachConnectionsAtom);
-    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
-    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
-    store.set(personalConversationAtom, {
-      id: "conv-prop-guards",
-      messages: [
-        { id: "u1", role: "user", text: "Suggest a training plan" },
-        {
-          id: "a1",
-          role: "assistant",
-          text: "Here is a proposed plan.",
-          state: "completed",
-          planProposal: sampleProposal,
-        },
-      ],
-    });
-
-    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    const { store, el } = await mountProposalCard(sampleProposal);
 
     // 1. Cancelled load shows no error, places no request, and does not navigate.
     mocks.notebookGetTrainingPlan.mockRejectedValueOnce(new NotebookCommandError("cancelled"));

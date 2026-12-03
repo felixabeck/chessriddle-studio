@@ -4073,6 +4073,16 @@ test("Personal Coach scripted turn shows plan proposal card and opens Training p
     await expect(proposalCard).toContainText("120 min / week");
     await expect(proposalCard).toContainText("Rook endgames");
     await expect(proposalCard).toContainText("90 min / week");
+    // Step 15, D1: the note and both question lists stand on the card under their labels.
+    await expect(proposalCard.getByTestId("personal-coach-proposal-note")).toHaveText(
+        "NotesKeep Sundays light and review every rapid game.",
+    );
+    await expect(proposalCard.getByTestId("personal-coach-proposal-weekly-questions")).toHaveText(
+        "Weekly review questionsWhich endgame motif gave me trouble?Did I review my rapid games?",
+    );
+    await expect(proposalCard.getByTestId("personal-coach-proposal-monthly-questions")).toHaveText(
+        "Monthly review questionsWhere did my accuracy improve most?",
+    );
 
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);

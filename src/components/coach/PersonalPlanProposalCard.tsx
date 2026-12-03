@@ -8,9 +8,36 @@ import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 
+/** One period's review questions of a proposal under their heading, nothing when there are none. */
+function ProposalQuestions({
+  heading,
+  questions,
+  testId,
+}: {
+  heading: string;
+  questions: string[];
+  testId: string;
+}) {
+  if (questions.length === 0) return null;
+  return (
+    <Stack gap={2} data-testid={testId}>
+      <Text size="xs" fw={600} c="dimmed">
+        {heading}
+      </Text>
+      {questions.map((question, index) => (
+        <Text key={index} size="xs" style={{ overflowWrap: "anywhere" }}>
+          {question}
+        </Text>
+      ))}
+    </Stack>
+  );
+}
+
 /**
- * Plan proposal card rendered under a personal Coach answer (C6).
- * Draws each area's weekly minutes with `CoachMeter` alongside readable text values.
+ * Plan proposal card rendered under a personal Coach answer (C6) and in a notes import's review.
+ * Shows everything the proposal holds (step 15, D1): the goal, each area's weekly minutes drawn
+ * with `CoachMeter` alongside readable text values, the note and the weekly and monthly review
+ * questions, each only when it holds something.
  * Clicking "Review this plan" first loads the current plan with a token against late answers;
  * a failure shows an error with Retry and places no request.
  */
@@ -121,6 +148,28 @@ export function PersonalPlanProposalCard({
             ))}
           </Stack>
         )}
+
+        {proposal.note.trim().length > 0 && (
+          <Stack gap={2} data-testid="personal-coach-proposal-note">
+            <Text size="xs" fw={600} c="dimmed">
+              {t("Coach.Training.PlanDialog.NoteLabel")}
+            </Text>
+            <Text size="xs" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+              {proposal.note}
+            </Text>
+          </Stack>
+        )}
+
+        <ProposalQuestions
+          heading={t("Coach.Training.PlanDialog.WeeklyQuestionsHeading")}
+          questions={proposal.weeklyQuestions}
+          testId="personal-coach-proposal-weekly-questions"
+        />
+        <ProposalQuestions
+          heading={t("Coach.Training.PlanDialog.MonthlyQuestionsHeading")}
+          questions={proposal.monthlyQuestions}
+          testId="personal-coach-proposal-monthly-questions"
+        />
 
         {loadError && (
           <Group gap="xs" align="center" wrap="wrap" data-testid="personal-coach-proposal-error">

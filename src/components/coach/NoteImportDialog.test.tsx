@@ -642,6 +642,47 @@ describe("reading the parts (I3) and the review (I5)", () => {
     });
   });
 
+  test("the review's plan card shows the merged plan's note and every question of both parts (step 15)", async () => {
+    await startReading();
+    const plan = (note: string, weeklyQuestions: string[], monthlyQuestions: string[]) => ({
+      proposal: { goal: "", note, areas: [], weeklyQuestions, monthlyQuestions },
+      shortened: false,
+    });
+    await answer(
+      0,
+      reply([{ kind: "note", title: "A note", body: "Text", group: null, shortened: false }], {
+        plan: plan("Train before work.", ["Did I solve puzzles daily?"], []),
+      }),
+    );
+    await answer(
+      1,
+      reply([], {
+        plan: plan("Rest on Sundays.", ["Which game taught me most?"], ["Did my rating rise?"]),
+      }),
+    );
+    const card = query("note-import-plan")?.querySelector(
+      '[data-testid="personal-coach-plan-proposal"]',
+    );
+    expect(card).not.toBeNull();
+    const texts = (testId: string) =>
+      Array.from(card!.querySelector(`[data-testid="${testId}"]`)?.children ?? []).map(
+        (element) => element.textContent,
+      );
+    expect(texts("personal-coach-proposal-note")).toEqual([
+      "Coach.Training.PlanDialog.NoteLabel",
+      "Train before work.\n\nRest on Sundays.",
+    ]);
+    expect(texts("personal-coach-proposal-weekly-questions")).toEqual([
+      "Coach.Training.PlanDialog.WeeklyQuestionsHeading",
+      "Did I solve puzzles daily?",
+      "Which game taught me most?",
+    ]);
+    expect(texts("personal-coach-proposal-monthly-questions")).toEqual([
+      "Coach.Training.PlanDialog.MonthlyQuestionsHeading",
+      "Did my rating rise?",
+    ]);
+  });
+
   test("edit changes a proposal and its kind, and refuses a title, body or group that breaks a bound", async () => {
     await startReading("short notes");
     await answer(
