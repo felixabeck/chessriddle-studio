@@ -192,8 +192,10 @@ test("a manual dispatch of release.yml rehearses the build and can never publish
     );
 });
 
+// releaseNotes itself refuses a missing, empty or raw-HTML section; an intro paragraph before the
+// first heading is allowed, as the GitHub release body and the website render paragraphs.
 test("CHANGELOG.md has release notes for the current version", () => {
-    expect(releaseNotes(changelog, packageManifest.version)).toMatch(/^### /);
+    expect(releaseNotes(changelog, packageManifest.version)).toMatch(/\S/);
 });
 
 test("release notes are the version's section up to the next version", () => {
