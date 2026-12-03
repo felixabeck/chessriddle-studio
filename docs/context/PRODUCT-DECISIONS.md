@@ -1456,3 +1456,14 @@ finding ids and date.
 - **Felix's reason (verbatim):** the quotes are recorded under the Coach platform and step 7 above (2026-11-28: "he should maintain this memory system by himself"; 2026-12-01: "I think it's the easiest from now on that you decide those things completely on your own […] always review them with anti-gravity the plan review with model neon effort medium and then when you both approve i'm fine with your decision"). Felix said nothing about step 16 itself.
 - **The design is the orchestrating session's, not Felix's wording:** plan `tasks/plans/2026-12-03-coach-16-real-check-8-plan-note.md` (agy-reviewed in two rounds, gemini-4-neon at effort medium), its agent decision D1 as `d-20261203-13`, which narrows step 15's `d-20261203-11`, the rule lines (by the build session).
 - **Date:** 2026-12-03.
+
+## 2026-12-03 — Coach platform step 17 — "Not imported" names text, not headings and labels, from the ninth real check
+
+- **Question:** Real check 9 confirmed step 16 (the plan's note holds only routines, the diary's thoughts are entries) and showed the side effect of steps 15 and 16: 11 of 12 "Not imported" lines of the English notes were bare headings or labels, five of them labels whose sentences had been imported, and one sentence was divided between an entry and the plan. What may "Not imported" name, and may a sentence be divided?
+- **Choice:**
+  - "Not imported" names passages of the notes that were not taken, never a heading, a label or a date by itself; a named passage may keep its label.
+  - A sentence of the notes goes whole into one place (an entry, the plan or "Not imported"), never divided between an entry and the plan or between two entries.
+  - Nothing is dropped silently (step 15) and the plan takes only intended training (step 16); only fixed text of the import changes; nothing of a new kind is sent; the notice and its acceptance key stay as they were.
+- **Felix's reason (verbatim):** the quotes are recorded under the Coach platform and step 7 above (2026-11-28: "he should maintain this memory system by himself"; 2026-12-01: "I think it's the easiest from now on that you decide those things completely on your own […] always review them with anti-gravity the plan review with model neon effort medium and then when you both approve i'm fine with your decision"). Felix said nothing about step 17 itself.
+- **The design is the orchestrating session's, not Felix's wording:** plan `tasks/plans/2026-12-03-coach-17-real-check-9-left-out-labels.md` (agy-reviewed in two rounds, gemini-4-neon at effort medium), its agent decision D1 as `d-20261203-15`, which completes `d-20261203-11` and `d-20261203-13`, the clauses (by the build session).
+- **Date:** 2026-12-03.
