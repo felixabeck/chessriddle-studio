@@ -31940,3 +31940,32 @@ Fixed in 2c5255356. Cause: the spec checked the "Downloaded 19 online games." no
 * **Found by:** Claude Code (Opus 5.5), drain f-20261203-03 CI repair, 2026-12-03
 * **Handled 2026-12-03 (drain, 7b0fcae44):** cause: `PictureThumbnail` rendered `{open && <AppModal opened>}`, so the modal mounted already open. Mantine 8.3.14's `useFocusReturn` is a `useDidUpdate` that skips mount, so it never recorded the thumbnail and never ran its 10 ms return on close; focus reached the thumbnail only by chance. The modal now stays mounted with `opened={open}` (closed Transition renders nothing), which fixes both the import review and `LessonPicture`. The Word-import picture e2e asserts `toBeFocused()` after Escape. Proof: 18 of 18 with `--repeat-each 6` over coach-page, -dark and -320 in the e2e container; lesson-dialog and import picture specs green over all projects (9 passed); LessonPicture/NoteImportDialog Vitest 86 passed. Lenses review-correctness and review-root-cause approved. Rejected: an explicit `focus()` in `onOpenChange(false)` — duplicates what Mantine already does once the modal is mounted closed. Not filed (unobserved, rule 4d): the same mounted-open shape in `CoachConnections.tsx` (`planNotice`, `grokCode`).
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"f51ffe15b773ed6c1f106cc210e5b77a0f073238bd09507d51c59c4d17a7318a","header_sha256":"1204e1e0cb3050f3008dd4ef995063a42b802e476c252457c076f1c478c77335","header_status":"handled","input_sha256":"487b0a65df96b358ccc395ccee1bf0b7d54c0489a67f826517df0be4ed5b80d6","kind":"mutation-receipt","operation":"ccc34c35c5e99f37fa91aa75e7c606b0ba3a3014e9b814476a8915749b3b11bc","options":{"section":null},"request_id_sha256":null,"results":["f-20261203-07"],"target":"f-20261203-07","v":1} -->
+
+---
+
+## 2026-12-03 — filed through the inbox spool
+
+### The Library's database detail pane scrolls sideways by 9 px at the default window size
+
+* **ID:** f-20261203-08 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** ead7dd5a-ae1e-4fa0-abb4-502f78583390
+* **Impact class:** ux
+* **Spotted outside diff:** yes, while proving f-20261203-06 (verify:app NG1)
+* **Failure scenario:** in the release app at an 800×696 window (split Library layout), select a converted database in the Library. Its detail pane (`LibraryPage.tsx` detail `Paper` with `overflow: auto`, content `DatabaseLibraryDetail.tsx`) measured `scrollWidth` 383 against `clientWidth` 374 on 2026-12-03, so the pane scrolls sideways by 9 px. WebKitGTK shows an overlay horizontal scrollbar along the pane's bottom ~21 px; points in that band hit the pane instead of the control under it (measured: y 659–679 hit the pane, not the New game button beneath). A user who clicks a control at the pane's bottom edge can hit the scrollbar instead, and the content shifts sideways when scrolled.
+* **Where:** the overflowing element is not yet identified. Candidate: the `Group grow` stats row in `DatabaseLibraryDetail.tsx` (uppercase bold labels, no `miw={0}`); also the Actions `Group`.
+* **Fix:** find the element wider than the pane at 800 px (a DOM walk comparing `scrollWidth` to the pane's `clientWidth`), let it wrap or shrink, and assert in e2e that the detail pane has no horizontal overflow at the Library's split breakpoint.
+* **Proof:** the pane's `scrollWidth` equals its `clientWidth` at 800×696 in the real app and in the e2e Library detail spec.
+* **Found by:** Claude Code (Opus 5.5) drain session ead7dd5a, 2026-12-03
+
+### Remote CI repair: Test
+* **ID:** f-20261203-09 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** ead7dd5a-ae1e-4fa0-abb4-502f78583390
+
+* **Impact class:** tooling
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `frontend`.
+* **Defect:** failed jobs: `frontend` (first red run 47123326167 on `2eb064e39c73fdcdd0f3d85297deb50caa2bea61`).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/47123326167
+* **Proof:** `gh run view 47123326167 --log-failed`
+* **CI run:** 47123326167
+* **Repair owner:** 656ef3f6-7fd1-4363-8968-71bcd0ec8b74 on tuxedo-atlas, 2026-12-03T14:31:02Z
