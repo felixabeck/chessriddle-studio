@@ -3211,7 +3211,14 @@ async function reachableStableCoordinates(
     const x = Math.round(left + Math.min(${leftInset ?? "Infinity"}, (right - left) / 2));
     const y = Math.round((top + bottom) / 2);
     const hit = document.elementFromPoint(x, y);
-    if (!hit || (hit !== element && !element.contains(hit))) return false;
+    if (!hit || (hit !== element && !element.contains(hit))) {
+      // 'nearest' parks an off-screen target flush against its scroller's edge. A pane that also
+      // scrolls sideways keeps WebKitGTK's overlay scrollbar there, and that band hit-tests as the
+      // pane (NG1's New game button at the Library detail's bottom edge, f-20261203-06). Centre
+      // the target so the next probe measures it clear of the edge.
+      element.scrollIntoView({ block: 'center', inline: 'nearest' });
+      return false;
+    }
     return { x, y, disabled: element.disabled, selected: element.getAttribute('aria-selected'),
       element, settleMs, geometry: [box.x, box.y, box.width, box.height, left, right, top, bottom, appearance] };
   `,
