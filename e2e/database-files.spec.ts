@@ -4321,28 +4321,33 @@ async function expectHeaderActionsClear(page: Page, placement: "overlay" | "line
                 firstCell: box(cells[0]!),
             };
         });
-    await expect.poll(async () => (await measure())?.placement).toBe(placement);
-    const result = await measure();
-    expect(result, "expanded header with its icons").not.toBeNull();
-    const { icons, controls, group, header, firstCell } = result!;
-    const overlaps = (a: typeof group, b: typeof group) =>
-        a.left < b.right - 0.5 &&
-        b.left < a.right - 0.5 &&
-        a.top < b.bottom - 0.5 &&
-        b.top < a.bottom - 0.5;
-    for (const icon of icons) {
-        for (const control of controls) {
-            expect(overlaps(icon, control), JSON.stringify({ icon, control })).toBe(false);
+    // The settings expand and a viewport change move the source row for a few frames after the
+    // placement is already final, so the whole geometry is retried until it holds
+    // (f-20261203-12), not measured once.
+    await expect(async () => {
+        const result = await measure();
+        expect(result, "expanded header with its icons").not.toBeNull();
+        const { icons, controls, group, header, firstCell } = result!;
+        expect(result!.placement).toBe(placement);
+        const overlaps = (a: typeof group, b: typeof group) =>
+            a.left < b.right - 0.5 &&
+            b.left < a.right - 0.5 &&
+            a.top < b.bottom - 0.5 &&
+            b.top < a.bottom - 0.5;
+        for (const icon of icons) {
+            for (const control of controls) {
+                expect(overlaps(icon, control), JSON.stringify({ icon, control })).toBe(false);
+            }
         }
-    }
-    expect(group.left).toBeGreaterThanOrEqual(header.left - 1);
-    expect(group.right).toBeLessThanOrEqual(header.right + 1);
-    if (placement === "overlay") {
-        expect(group.top).toBeGreaterThanOrEqual(firstCell.top - 1);
-        expect(group.bottom).toBeLessThanOrEqual(firstCell.top + SOURCE_SELECT_HEIGHT_PX + 1);
-    } else {
-        expect(group.bottom).toBeLessThanOrEqual(firstCell.top + 1);
-    }
+        expect(group.left).toBeGreaterThanOrEqual(header.left - 1);
+        expect(group.right).toBeLessThanOrEqual(header.right + 1);
+        if (placement === "overlay") {
+            expect(group.top).toBeGreaterThanOrEqual(firstCell.top - 1);
+            expect(group.bottom).toBeLessThanOrEqual(firstCell.top + SOURCE_SELECT_HEIGHT_PX + 1);
+        } else {
+            expect(group.bottom).toBeLessThanOrEqual(firstCell.top + 1);
+        }
+    }).toPass();
 }
 
 test("database-files: the board explorer compares two databases side by side", async ({
