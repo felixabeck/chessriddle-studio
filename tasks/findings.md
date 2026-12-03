@@ -31885,3 +31885,20 @@ Handled 2026-12-03: dd182517e. Every scroll loop of the notation (page turn and 
 
 Fixed in 2c5255356. Cause: the spec checked the "Downloaded 19 online games." notice's count, then clicked its close button; the notice uses Mantine's default 4 s autoClose, so on a slow CI runner it was already in its exit transition and the click timed out on an unstable, then detached element. The spec now parks the pointer (hover pauses autoClose) and waits for the notice to leave. Proof: `node scripts/run-e2e-container.mjs --grep "imports an online-only opponent" --repeat-each=3 e2e/online-opponent.spec.ts` 6/6 passed, screenshot unchanged; review-correctness and review-root-cause approved. Rejected: keeping the click behind a guard (still check-then-act). Other specs click close buttons right after asserting a toast visible (narrow window, not observed failing) and were left as is.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"432e398f8f2f561897a8c8d2fb413c78f3f0b8b509a1cb290337e05ef2cf9e9e","header_sha256":"1478945fd05e0002e42d9e4347b527327ee6d799161ec01dc2ddc260e46e052b","header_status":"handled","input_sha256":"42b3bef3fcfc6647bd06314b9d48cc358766210e7ed3427a9099688ded03b456","kind":"mutation-receipt","operation":"83fbf054641c393aea84f8616588328292717a6f3b5b2e2e06b3104cae59e444","options":{"section":null},"request_id_sha256":null,"results":["f-20261203-05"],"target":"f-20261203-05","v":1} -->
+
+---
+
+## 2026-12-03 — filed through the inbox spool
+
+### verify:app NG1 times out waiting for the New game button after selecting the new-game database in the Library
+
+* **ID:** f-20261203-06 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** d7d2b3a9-2757-4b3b-a6d7-32220aecb406
+* **Impact class:** tooling
+* **Spotted outside diff:** yes (found while proving f-20261202-06, whose verify:app step runs earlier and passes)
+* **Where:** `scripts/verify-app.mjs` `verifyNewGameToDatabase` — after `showLibraryOverview` and a click on the "verify new game database" Library row, `clickButton(session, "New game")` never finds the button. The button is `NewGameButton` in the Actions group of `src/components/databases/DatabaseLibraryDetail.tsx`.
+* **Failure scenario:** `pnpm verify:app` on the release binary built 2026-12-03 from `b1ba94964` (drain worktree), run twice — once with and once without the new Latin-1 Files step — fails both times with `FAIL NG1 New game inserts once and the next explicit save updates the same native database row — timed out waiting for New game; renderer state: {"overlays":0,"path":"/library",…,"dialogs":[]}`. Every other check passes. The real application's "new game into a database" flow is therefore unproven by the only real-app check.
+* **Evidence:** gate logs `~/.claude/drain-state/drain-90a2aa88.d/gates-d7d2b3a9-2757-4b3b-a6d7-32220aecb406/gate-phase2-verify-app.pI64Mn/log` and `…/gate-base-verify-app.l89HW1/log` (local, not tracked). The button still renders for a `success` database (`DatabaseLibraryDetail.tsx` Actions group), so the cause is not a removed label; candidates are the Library row click no longer selecting the database (folders for databases, 68d1baec5; version history, bdba358b0) or the detail panel needing a scroll.
+* **Open question:** is this verifier drift behind the Library database-folders / version-history changes (the click lands but the detail with the Actions group is not shown), or does selecting a freshly converted database in the Library really no longer show its New game action?
+* **Related:** f-20261121 NG1/AO1–AO3 finding (handled 2026-11-24; NG1's naming dialog) — a different cause, named here because its Root is `-`.
+* **Found by:** Claude Code drain session d7d2b3a9 (Opus 5.5) while working f-20261202-06
