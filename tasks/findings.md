@@ -31982,3 +31982,20 @@ Fixed in 2c5255356. Cause: the spec checked the "Downloaded 19 online games." no
 
 Repaired by the test commit "test(release): allow an intro paragraph before a version's first heading": the CHANGELOG test now requires non-empty notes for the current version instead of a leading ### heading; releaseNotes still refuses missing, empty and raw-HTML sections.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"8c7570d7681f3a6f610b24adc47b311b8922f086529f4ce3a9944791fa7b092c","header_sha256":"208dea84ccd87737efb44cabaa9fb9a481b4900949b3084d14acb8ec32f56153","header_status":"handled","input_sha256":"630c368d401aab81586d0dea127846607422e708b8800c140914e06fd7fc0d4a","kind":"mutation-receipt","operation":"15edd7c65e7788889e44295f90dbdde1dfffeecbc76c5b705cbb925837e9f542","options":{"section":null},"request_id_sha256":null,"results":["f-20261203-09"],"target":"f-20261203-09","v":1} -->
+
+---
+
+## 2026-12-03 — filed through the inbox spool
+
+### GameEndRow prints a stray "*" when an unfinished game has a game-end mark
+
+* **ID:** f-20261203-10 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Spotted outside diff:** yes (full-scope review of the newly landed print-game feature, Felix t101u/t102u, at origin/master `38d896154`)
+* **Where:** `src/components/boards/GameResult.tsx:21-48` (`GameEndRow` interpolates `result` at `:35`). Used from `src/components/boards/print/PrintDocument.tsx:174-176` for a printed game-end row, and from `src/components/common/GameNotation.tsx:1489` on screen. Contrasts with `PrintDocument.tsx:53` and `:197` (`PrintHeader` and `ResultFallback`), and with `ResultFallback` itself at `GameResult.tsx:55-66`.
+* **Defect:** PGN `"*"` means "no result". Print already treats it that way: `PrintHeader` omits it so "an opening file or an unfinished game prints no stray character", and `ResultFallback` returns `null` for `"*"`. `GameEndRow` does not: it always writes the raw `result` token, and `getResultText` has no words for `"*"` so the line is just that character (plus a termination other than `Normal`/`Unterminated`, which is already hidden). `applyGameEndLoadDefault` does not invent a game-end mark when the header is `"*"`, but a player can still mark "Game ended here" (or open a PGN that already has the mark). Then `buildNotationRows` emits a `gameEnd` row, `PrintDocument` skips `ResultFallback`, and the printed notation ends with `"*"`.
+* **Failure scenario:** open an unfinished game or opening file (`Result *`), mark "Game ended here" on a main-line move, and Print the game. The header correctly omits `"*"`; the notation ends with a stray `"*"`. The same leftover appears in the on-screen notation. `PrintDocument.test.tsx` locks the header and the no-game-end fallback for `"*"`, and locks a game-end line only with result `"1-0"`.
+* **Options:**
+  1. **Recommended:** in `GameEndRow`, omit the result token when `result === "*"`, the same way `ResultFallback` and `PrintHeader` do. Keep a non-`Normal`/`Unterminated` termination and the "analysis after the game" note. Add a `PrintDocument` test for `setGameEnd` plus result `"*"` that expects no `"*"` in `[data-notation-game-end]`.
+  2. Special-case only the printed `GameEndRow` and leave the on-screen notation showing `"*"`. Weaker: the raw token is no more meaningful on screen (`getResultText` already returns nothing for it), and hiding `Unterminated` shows the same intent there.
+* **Found by:** full-scope review of newly landed non-coach work (print game), Felix t101u/t102u, 2026-12-03. Verified by reading `GameEndRow`, `ResultFallback`, `PrintHeader`, `PrintDocument`, `getEffectiveGameEnd` / `applyGameEndLoadDefault` in `treeReducer.ts`, and `PrintDocument.test.tsx` on `38d896154`.
