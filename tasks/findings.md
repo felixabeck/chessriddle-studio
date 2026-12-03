@@ -31999,3 +31999,21 @@ Repaired by the test commit "test(release): allow an intro paragraph before a ve
   1. **Recommended:** in `GameEndRow`, omit the result token when `result === "*"`, the same way `ResultFallback` and `PrintHeader` do. Keep a non-`Normal`/`Unterminated` termination and the "analysis after the game" note. Add a `PrintDocument` test for `setGameEnd` plus result `"*"` that expects no `"*"` in `[data-notation-game-end]`.
   2. Special-case only the printed `GameEndRow` and leave the on-screen notation showing `"*"`. Weaker: the raw token is no more meaningful on screen (`getResultText` already returns nothing for it), and hiding `Unterminated` shows the same intent there.
 * **Found by:** full-scope review of newly landed non-coach work (print game), Felix t101u/t102u, 2026-12-03. Verified by reading `GameEndRow`, `ResultFallback`, `PrintHeader`, `PrintDocument`, `getEffectiveGameEnd` / `applyGameEndLoadDefault` in `treeReducer.ts`, and `PrintDocument.test.tsx` on `38d896154`.
+
+---
+
+## 2026-12-03 — filed through the inbox spool
+
+### Hide-moves shortcut (Ctrl+B) still runs while a modal owns the keyboard
+
+* **ID:** f-20261203-11 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (full-scope review of keyboard shortcuts, Felix t101u/t102u, on local master `8b890999c`, ahead of origin/master `38d896154`)
+* **Where:** `src/components/common/GameNotation.tsx:963`. `useHotkeys(keyMap.TOGGLE_BLUR.keys, () => setInvisible((value) => !value))` is registered on the document with no options. The default binding is `ctrl+b` (`src/state/keybinds.ts:329-333`). Neighbouring board and menu shortcuts pass `backgroundHotkeyOptions` from `src/utils/keyboardOwnership.ts` (`Board.tsx` swap/clear-shapes, `BoardControls.tsx` edit/snapshot/save, `FileChapterSwitch.tsx` next/previous game, `__root.tsx` File → Open, `useCommandShortcut`).
+* **Defect:** `backgroundHotkeyOptions` leaves a key alone when `isHotkeySuppressed` says an open `[aria-modal="true"]` dialog owns it (or a focused widget handles that key). The Hide moves shortcut never asks, so it still toggles the tab's `invisibleFamily` while a modal has the keyboard. The only test for this binding (`GameNotation.test.tsx`) checks that `ctrl+b` is registered, not that it is suppressed.
+* **Failure scenario:** open a board with a game, open a modal (Print, Edit game data, Add lines, a confirm dialog), and press Ctrl+B. The moves behind the dialog hide or reappear. In Practice this is the "Hide moves" blur, so the shortcut can reveal or hide the answer while the dialog is still open.
+* **Related:** f-20261106-33 (handled) — MoveControls Delete ran while a modal owned the keyboard; the same ownership helper was the fix. Named here because its Root is `-`.
+* **Options:**
+  1. **Recommended:** pass `backgroundHotkeyOptions` (and `preventDefault: true`, like Clear shapes) to this `useHotkeys` call, or route it through `useCommandShortcut`. Add a test that Ctrl+B does not toggle hide-moves while an `aria-modal` dialog is open.
+  2. Leave it global so Hide moves can be toggled from any dialog. Weaker: every similar board shortcut was deliberately suspended, and revealing a practice answer from a dialog is not useful.
+* **Found by:** full-scope review of keyboard shortcuts and newly landed work, Felix t101u/t102u, 2026-12-03. Verified by reading `GameNotation.tsx:963`, `keybinds.ts`, `keyboardOwnership.ts`, the neighbouring `backgroundHotkeyOptions` call sites, and `GameNotation.test.tsx` on `8b890999c`.
