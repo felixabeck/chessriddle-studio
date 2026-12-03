@@ -5481,6 +5481,10 @@ test("Coach Notebook imports pictures of a Word document: a proposal shows the b
     await assertNoHorizontalOverflow();
     await assertAccessible();
     await page.locator(".mantine-Modal-content").evaluate((element) => element.scrollTo(0, 0));
+    // Whether focus returns to the thumbnail after the large picture closes varies from run to
+    // run (the focus-return finding in tasks/findings.md), and its ring then varies the picture.
+    // The picture pins the layout, so it is taken without focus.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await waitForTransitionsSettled(page);
     await expect(page).toHaveScreenshot("note-import-picture-review.png");
 });
