@@ -31947,7 +31947,7 @@ Fixed in 2c5255356. Cause: the spec checked the "Downloaded 19 online games." no
 
 ### The Library's database detail pane scrolls sideways by 9 px at the default window size
 
-* **ID:** f-20261203-08 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261203-08 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** ead7dd5a-ae1e-4fa0-abb4-502f78583390
 * **Impact class:** ux
 * **Spotted outside diff:** yes, while proving f-20261203-06 (verify:app NG1)
@@ -31956,6 +31956,8 @@ Fixed in 2c5255356. Cause: the spec checked the "Downloaded 19 online games." no
 * **Fix:** find the element wider than the pane at 800 px (a DOM walk comparing `scrollWidth` to the pane's `clientWidth`), let it wrap or shrink, and assert in e2e that the detail pane has no horizontal overflow at the Library's split breakpoint.
 * **Proof:** the pane's `scrollWidth` equals its `clientWidth` at 800×696 in the real app and in the e2e Library detail spec.
 * **Found by:** Claude Code (Opus 5.5) drain session ead7dd5a, 2026-12-03
+* **Handled 2026-12-03 (drain, inline):** a WebKit bisection at 800×696 (hiding each subtree of the detail Paper and re-measuring `scrollWidth`) found one cause: the uppercase bold `size="md"` "TOURNAMENTS" stat label in `DatabaseLibraryDetail.tsx` (127 px in a 106 px `Group grow` column). The three stat labels now use the shared stat-label style (`size="xs"`, `fw={700}`, `wrap-anywhere`, as `AccountCard.tsx` and `CatalogDownloadCard.tsx`), so no locale can widen the pane. New `database-credit-webkit` project (Desktop Safari, 800×696) asserts the pane's `scrollWidth <= clientWidth`: red 383 > 374 before, green after. Library detail snapshots re-recorded. Commit f49aa77c6. Rejected: `wrap-anywhere` alone at `size="md"` (would split "TOURNAMEN-TS" mid-word at this width).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"0a81543e38616004780e0839c6fce8ccc1ce34103fcc9cd17edb5a43abb7f04f","header_sha256":"15a2f8c2fe5e7856ce1d75a1d158ec0ed2101cf3fc2f03df811c78c63e2f6ddf","header_status":"handled","input_sha256":"aa7b52dea71638cb7a6b189fbc792e6ee57fcd1d3742a092805ab6655c024ca3","kind":"mutation-receipt","operation":"a212255e451e7bc13116178c71de6c14d631166b33e9a27815001151fb39de58","options":{"section":null},"request_id_sha256":null,"results":["f-20261203-08"],"target":"f-20261203-08","v":1} -->
 
 ### Remote CI repair: Test
 * **ID:** f-20261203-09 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
