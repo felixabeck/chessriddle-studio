@@ -1434,3 +1434,14 @@ finding ids and date.
 - **Felix's reason (verbatim):** the quotes are recorded under the Coach platform and step 7 above (2026-11-28: "he should maintain this memory system by himself"; 2026-12-01: "I think it's the easiest from now on that you decide those things completely on your own […] always review them with anti-gravity the plan review with model neon effort medium and then when you both approve i'm fine with your decision"). Felix said nothing about step 14 itself.
 - **The design is the orchestrating session's, not Felix's wording:** plan `tasks/plans/2026-12-03-coach-14-real-check-6-wording.md` (agy-reviewed in two rounds, gemini-4-neon at effort medium), its agent decisions D1 and D2 as `d-20261203-07` and `d-20261203-08`, the rule line and the description sentence (by the build session).
 - **Date:** 2026-12-03.
+
+## 2026-12-03 — Coach platform step 15 — the plan card and the import's accounting from the seventh real check
+
+- **Question:** Real check 7 confirmed step 14 and found two things: a proposed plan's card that showed only its title and "Review this plan" (the card drew only the goal and the areas, while a proposal can also hold a note and review questions), and about nine passages of pasted notes that stood in no proposal while the review's "Not imported" box stayed empty. What changes?
+- **Choice:**
+  - The card of a proposed plan shows everything the proposal holds: goal, areas with their minutes, the note, the weekly and the monthly review questions, each only when it holds something. Nothing of a proposal is visible only after "Review this plan"; there is no "show more".
+  - A notes import accounts for the whole part: what a part says about the player's chess or training ends up in an entry, in the plan or as one short line under "Not imported". The model still decides what is worth an entry; it may not drop text silently.
+  - One fixed text of the import changes; nothing of a new kind is sent; the notice and its acceptance key stay as they were.
+- **Felix's reason (verbatim):** the quotes are recorded under the Coach platform and step 7 above (2026-11-28: "he should maintain this memory system by himself"; 2026-12-01: "I think it's the easiest from now on that you decide those things completely on your own […] always review them with anti-gravity the plan review with model neon effort medium and then when you both approve i'm fine with your decision"). Felix said nothing about step 15 itself.
+- **The design is the orchestrating session's, not Felix's wording:** plan `tasks/plans/2026-12-03-coach-15-real-check-7-plan-card.md` (agy-reviewed in two rounds, gemini-4-neon at effort medium), its agent decisions D1 and D2 as `d-20261203-10` and `d-20261203-11`, the rule line (by the build session).
+- **Date:** 2026-12-03.
