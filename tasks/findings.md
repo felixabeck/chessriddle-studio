@@ -31674,7 +31674,7 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 
 ### File → Open of a PGN file that is not valid UTF-8 does nothing visible
 
-* **ID:** f-20261202-06 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261202-06 · **Status:** handled · **Area:** pgn-import · **Root:** - · **Entry:** build · **Blocked:** none
 * **Impact class:** behaviour
 * **Spotted outside diff:** yes (observed by the orchestrating session in the installed application during the Coach real run 3; outside the Coach)
 * **Where:** File → Open of a `.pgn` file; the renderer's open path calls the native `count_pgn_games`, which refuses a file that is not valid UTF-8 (`src-tauri/src/pgn.rs`, "PGN is not valid UTF-8").
@@ -31684,6 +31684,10 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 * **Open question:** whether the file library should read such a file with a Windows-1252 fallback (as the database importer's finding f-20261115-01 proposed for import) or keep refusing it with a visible message; at minimum the refusal must be shown to the player.
 * **Related:** f-20261115-01 (database import of Latin-1 names; handled, different path) — named here because its Root is `-`.
 * **Found by:** the orchestrating session of the Coach platform run (real run 3), filed by the Coach step 11a build session
+* **Handled (2026-12-03, drain d7d2b3a9, build):** the file library now reads a PGN file that is not valid UTF-8 instead of refusing it. Scanner and streaming counter decode each line as UTF-8 when valid, otherwise Windows-1252 (`decode_pgn_text`); game reads, tag edits, line moves and linked game reads decode line by line (`decode_pgn_lines`); stamps stay hashes of the raw bytes, so an opened Latin-1 game saves and tag-edits; the linked player rename matches the importer's per-value decode and writes a changed header line as UTF-8; untouched games keep their bytes (d-20261203-14). Commits `b1ba94964` (native change + tests, five refusal-dependent tests migrated) and `d2faea0a4` (verify:app Files-view step L1/L2).
+* **Proof:** `cargo test --bins -- pgn:: db:: file_workspace::` 1455 passed, 0 failed; `pnpm verify:app` on the release binary: L1 (listing counts 2 games) and L2 (double-click opens game 0, "Müller", "Eröffnung", "Preis 5 €" rendered) ok. The native GTK File → Open chooser itself stays a live check. The same run's NG1 failure predates this change (it fails without the new step too) and is filed separately.
+* **Rejected:** keeping the refusal with a visible message (locks out the PGN standard's encoding, d-20261115-04); a whole-file encoding guess; preserving the file's encoding on write; converting the whole file to UTF-8.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"3cc0d1a3c9ab8810885de3145654e5fe265894acbd654e92ba493fee4589fd5c","header_sha256":"e315942029665cc5b73dfff0ae2b70d0d9c374fe2cda6cc0aa018792b90c6eb8","header_status":"handled","input_sha256":"cc1dc53b5119813f21ae2458db5fc55f5a966590a9b7a38e4b6cc08b97fbe9f7","kind":"mutation-receipt","operation":"4ce2cc62df9480947a96fe5fb2530c496a5cd136c46af0b96c686ff51b0ace3f","options":{"section":null},"request_id_sha256":null,"results":["f-20261202-06"],"target":"f-20261202-06","v":1} -->
 
 ---
 
