@@ -712,34 +712,17 @@ impl PathAuthority {
         if cancellation.is_cancelled() {
             return Err(Error::Cancellation);
         }
-        if stored.parent_identity.is_none() {
-            return Err(original);
-        }
-        let path = stored.path.to_path()?;
-        let parent = match crate::infra::fs::open_parent_no_follow(&path) {
-            Ok(parent) => parent,
-            Err(error) if error.is_missing_entry() => return Err(original),
-            Err(error) => return Err(error),
-        };
-        verify_parent_identity(&parent, stored.parent_identity.as_ref())?;
-        let leaf = path
-            .file_name()
-            .ok_or_else(|| Error::InvalidInput("database path needs a leaf name".into()))?
-            .to_os_string();
         let expected = (stored.identity.a, stored.identity.b);
-        match crate::infra::fs::entry_identity_at(&parent, &leaf, false) {
-            Err(error) if error.is_missing_entry() => {
+        match probe_recorded_leaf(&stored)? {
+            None => Err(original),
+            Some(RecordedLeaf::Present) => Ok(DatabaseDeleteRecovery::Present),
+            Some(RecordedLeaf::Absent { parent, leaf, path }) => {
                 self.session_protected_ids
                     .insert(handle.path_ref().id.clone());
                 Ok(DatabaseDeleteRecovery::Absent(
                     DatabaseFileTarget::assemble(parent, leaf, expected, path),
                 ))
             }
-            Ok(identity) if identity == expected => Ok(DatabaseDeleteRecovery::Present),
-            Ok(_) => Err(Error::Conflict(
-                "workspace entry is unavailable because its object changed".into(),
-            )),
-            Err(error) => Err(error),
         }
     }
 

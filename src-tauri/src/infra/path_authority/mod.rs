@@ -3622,6 +3622,51 @@ fn identity_from_open_file(file: &impl FileMetadata) -> Result<Identity, Error> 
     Ok(Identity { a, b })
 }
 
+/// A registered file's leaf observed inside its recorded parent directory.
+enum RecordedLeaf {
+    /// The recorded parent still opens with its recorded identity and holds no entry of the
+    /// leaf's name: the file was deleted or moved away, not made unreachable.
+    Absent {
+        parent: fs::File,
+        leaf: OsString,
+        path: PathBuf,
+    },
+    /// The leaf exists with its recorded identity.
+    Present,
+}
+
+/// Probes a registered file's leaf in its recorded parent. `Ok(None)` means absence cannot be
+/// proved: the entry records no parent identity, or the parent itself is missing (an unmounted
+/// volume, a removed folder). A parent or leaf that exists with another identity is `Conflict`.
+fn probe_recorded_leaf(stored: &StoredEntry) -> Result<Option<RecordedLeaf>, Error> {
+    if stored.parent_identity.is_none() {
+        return Ok(None);
+    }
+    let path = stored.path.to_path()?;
+    let parent = match crate::infra::fs::open_parent_no_follow(&path) {
+        Ok(parent) => parent,
+        Err(error) if error.is_missing_entry() => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    verify_parent_identity(&parent, stored.parent_identity.as_ref())?;
+    let leaf = path
+        .file_name()
+        .ok_or_else(|| Error::InvalidInput("registered file path needs a leaf name".into()))?
+        .to_os_string();
+    match crate::infra::fs::entry_identity_at(&parent, &leaf, false) {
+        Err(error) if error.is_missing_entry() => {
+            Ok(Some(RecordedLeaf::Absent { parent, leaf, path }))
+        }
+        Ok(identity) if identity == (stored.identity.a, stored.identity.b) => {
+            Ok(Some(RecordedLeaf::Present))
+        }
+        Ok(_) => Err(Error::Conflict(
+            "workspace entry is unavailable because its object changed".into(),
+        )),
+        Err(error) => Err(error),
+    }
+}
+
 fn verify_parent_identity(parent: &fs::File, expected: Option<&Identity>) -> Result<(), Error> {
     let actual = identity_from_open_file(parent)?;
     if expected != Some(&actual) {

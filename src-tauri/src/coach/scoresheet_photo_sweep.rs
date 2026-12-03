@@ -18,11 +18,14 @@
 //! Fail-closed invariant: any unreadable or undecodable location, any skipped, quarantined, or
 //! omitted session leaf, any unresolved database folder-switch journal, or any exceeded scan bound
 //! (depth, entries, files, bytes) aborts the sweep with zero deletions and logs one abort line
-//! naming the location class and error category.
+//! naming the location class and error category. The one exception is a registered individual
+//! PGN file or database provably gone (its recorded folder still exists with its recorded
+//! identity and no longer holds the file): it refers to nothing and is skipped and counted. A file
+//! whose folder is missing (an unmounted volume) or changed still aborts.
 //!
-//! Known limit: a PGN copied outside Studio to a location Studio does not know keeps only the
-//! reference; if every Studio-known copy is deleted, the photo is removed after the 24-hour grace
-//! period.
+//! Known limit: a PGN file or database copied or moved outside Studio to a location Studio does
+//! not know keeps only the reference; if every Studio-known copy is deleted or moved away, the
+//! photo is removed after the 24-hour grace period.
 
 use std::{
     collections::HashSet,
@@ -208,6 +211,9 @@ struct SweepSummary {
     kept: usize,
     temps_removed: usize,
     errors: usize,
+    /// Registered individual PGN files and databases skipped because they no longer exist in
+    /// their folder.
+    missing_registered_files: usize,
 }
 
 /// Owned handle for the once-per-process background scoresheet photo sweep.
@@ -280,12 +286,13 @@ impl ScoresheetPhotoSweep {
             match outcome {
                 Ok(Ok(summary)) => {
                     log::info!(
-                        "scoresheet photo sweep finished: marked={}, deleted={}, kept={}, temps_removed={}, errors={}",
+                        "scoresheet photo sweep finished: marked={}, deleted={}, kept={}, temps_removed={}, errors={}, missing_registered_files={}",
                         summary.marked,
                         summary.deleted,
                         summary.kept,
                         summary.temps_removed,
-                        summary.errors
+                        summary.errors,
+                        summary.missing_registered_files
                     );
                 }
                 Ok(Err(abort)) => {
@@ -438,18 +445,36 @@ fn run_sweep(
         )?;
     }
 
-    // 3. Registered individual PGN files, opened through PathAuthority.
+    // 3. Registered individual PGN files, opened through PathAuthority. Here and in step 5 a
+    //    file provably gone from its recorded folder is skipped; every other open failure aborts.
+    let mut missing_registered_files = 0;
     for handle in &snapshot.pgn_files {
         check_cancelled(SweepLocation::RegisteredPgn, cancellation)?;
-        let pgn = authority
+        let opened = authority
             .with_mut(|auth| {
-                auth.resolve(handle.path_ref(), PathOperation::ReadPgn, &[])?
-                    .pgn_snapshot()
+                match auth
+                    .resolve(handle.path_ref(), PathOperation::ReadPgn, &[])
+                    .and_then(|resolved| resolved.pgn_snapshot())
+                {
+                    Ok(pgn) => Ok(Some(pgn)),
+                    // A file deleted or moved away holds no references; anything short of
+                    // proven absence keeps the original failure and aborts.
+                    Err(error) => match auth
+                        .registered_file_is_absent(handle.path_ref(), PathOperation::ReadPgn)
+                    {
+                        Ok(true) => Ok(None),
+                        Ok(false) | Err(_) => Err(error),
+                    },
+                }
             })
             .map_err(|error| {
                 SweepAbort::from_error(SweepLocation::RegisteredPgn, &Error::from(error))
             })?
             .map_err(|error| SweepAbort::from_error(SweepLocation::RegisteredPgn, &error))?;
+        let Some(pgn) = opened else {
+            missing_registered_files += 1;
+            continue;
+        };
         let pgn_identity = opened_file_identity(&pgn.file)
             .map_err(|error| SweepAbort::from_error(SweepLocation::RegisteredPgn, &error))?;
         if !counters.visited_pgns.insert(pgn_identity) {
@@ -522,12 +547,26 @@ fn run_sweep(
     // 5. Registered individual databases, opened through PathAuthority.
     for handle in &snapshot.database_files {
         check_cancelled(SweepLocation::RegisteredDatabase, cancellation)?;
-        let target = authority
-            .with_mut(|auth| auth.database_file_target(handle, PathOperation::DatabaseRead))
+        let opened = authority
+            .with_mut(
+                |auth| match auth.database_file_target(handle, PathOperation::DatabaseRead) {
+                    Ok(target) => Ok(Some(target)),
+                    Err(error) => match auth
+                        .registered_file_is_absent(handle.path_ref(), PathOperation::DatabaseRead)
+                    {
+                        Ok(true) => Ok(None),
+                        Ok(false) | Err(_) => Err(error),
+                    },
+                },
+            )
             .map_err(|error| {
                 SweepAbort::from_error(SweepLocation::RegisteredDatabase, &Error::from(error))
             })?
             .map_err(|error| SweepAbort::from_error(SweepLocation::RegisteredDatabase, &error))?;
+        let Some(target) = opened else {
+            missing_registered_files += 1;
+            continue;
+        };
         if !counters.visited_dbs.insert(target.identity()) {
             continue;
         }
@@ -544,7 +583,9 @@ fn run_sweep(
     scan_workspace_session(app_data, &mut marked, cancellation)?;
 
     // 7. Sweep phase: only reached when every mark source completed cleanly.
-    sweep_photo_root(app_data, &marked, now, limits, cancellation)
+    let mut summary = sweep_photo_root(app_data, &marked, now, limits, cancellation)?;
+    summary.missing_registered_files = missing_registered_files;
+    Ok(summary)
 }
 
 fn scan_pgn_directory_tree(
@@ -1808,6 +1849,87 @@ mod tests {
     }
 
     #[test]
+    fn deleted_registered_pgn_is_skipped_and_the_sweep_goes_on() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(25 * 60 * 60);
+        let orphan_id = make_id('a');
+        let kept_id = make_id('b');
+        let gone_id = make_id('c');
+        let orphan = h.write_photo(&orphan_id, old);
+        let kept = h.write_photo(&kept_id, old);
+        let gone = h.write_photo(&gone_id, old);
+
+        let deleted = h.register_external_pgn(
+            "deleted.pgn",
+            format!("[ScoresheetPhotos \"{gone_id}\"]\n\n1. e4 e5 *\n").as_bytes(),
+        );
+        h.register_external_pgn(
+            "present.pgn",
+            format!("[ScoresheetPhotos \"{kept_id}\"]\n\n1. d4 d5 *\n").as_bytes(),
+        );
+        fs::remove_file(&deleted).expect("delete registered pgn");
+
+        let summary = h
+            .run_with(now, &SweepLimits::default(), &CancellationToken::new())
+            .expect("a deleted registered pgn must not abort the sweep");
+        assert_eq!(summary.missing_registered_files, 1);
+        assert_eq!(summary.marked, 1);
+        assert_eq!(summary.deleted, 2);
+        assert!(
+            kept.exists(),
+            "photo referenced by the present file is kept"
+        );
+        assert!(!orphan.exists(), "unreferenced photo is removed");
+        assert!(!gone.exists(), "a deleted file refers to nothing");
+    }
+
+    #[test]
+    fn deleted_registered_database_is_skipped_and_the_sweep_goes_on() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(25 * 60 * 60);
+        let kept_id = make_id('a');
+        let gone_id = make_id('b');
+        let kept = h.write_photo(&kept_id, old);
+        let gone = h.write_photo(&gone_id, old);
+
+        let deleted = h.register_external_db("deleted.db3", Some(&gone_id));
+        h.register_external_db("present.db3", Some(&kept_id));
+        fs::remove_file(&deleted).expect("delete registered database");
+
+        let summary = h
+            .run_with(now, &SweepLimits::default(), &CancellationToken::new())
+            .expect("a deleted registered database must not abort the sweep");
+        assert_eq!(summary.missing_registered_files, 1);
+        assert_eq!(summary.marked, 1);
+        assert_eq!(summary.deleted, 1);
+        assert!(
+            kept.exists(),
+            "photo referenced by the present database is kept"
+        );
+        assert!(!gone.exists(), "a deleted database refers to nothing");
+    }
+
+    #[test]
+    fn registered_database_with_a_missing_folder_still_aborts() {
+        let h = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(25 * 60 * 60);
+        let orphan = h.write_photo(&make_id('c'), old);
+        let folder = h.external_path.join("volume");
+        fs::create_dir_all(&folder).expect("create volume folder");
+        h.register_external_db("volume/games.db3", None);
+        fs::remove_dir_all(&folder).expect("remove volume folder");
+
+        let abort = h
+            .run_with(now, &SweepLimits::default(), &CancellationToken::new())
+            .expect_err("registered database with a missing folder must abort");
+        assert_eq!(abort.location, SweepLocation::RegisteredDatabase);
+        assert!(orphan.exists(), "zero deletions on abort");
+    }
+
+    #[test]
     fn fail_closed_on_corrupt_db_missing_registered_and_session_anomalies() {
         let now = SystemTime::now();
         let old = now - Duration::from_secs(25 * 60 * 60);
@@ -1825,16 +1947,36 @@ mod tests {
             assert!(orphan.exists(), "zero deletions on abort");
         }
 
-        // (b) Missing / unavailable registered external PGN.
+        // (b) Registered external PGN whose folder is gone (an unmounted volume looks the same):
+        //     its absence is not provable, so it may still hold references.
         {
             let h = SweepHarness::new();
             let orphan = h.write_photo(&make_id('b'), old);
-            let ext = h.register_external_pgn("vanished.pgn", b"1. e4 e5 *\n");
-            fs::remove_file(&ext).expect("remove external pgn");
+            let folder = h.external_path.join("volume");
+            fs::create_dir_all(&folder).expect("create volume folder");
+            h.register_external_pgn("volume/vanished.pgn", b"1. e4 e5 *\n");
+            fs::remove_dir_all(&folder).expect("remove volume folder");
             let abort = h
                 .run_with(now, &SweepLimits::default(), &CancellationToken::new())
-                .expect_err("missing registered pgn must abort");
+                .expect_err("registered pgn with a missing folder must abort");
             assert_eq!(abort.location, SweepLocation::RegisteredPgn);
+            assert!(orphan.exists(), "zero deletions on abort");
+        }
+
+        // (b2) Registered external PGN replaced by another file of the same name: it may hold
+        //      references the sweep did not read.
+        {
+            let h = SweepHarness::new();
+            let orphan = h.write_photo(&make_id('b'), old);
+            let ext = h.register_external_pgn("replaced.pgn", b"1. e4 e5 *\n");
+            let replacement = h.external_path.join("replacement.pgn");
+            fs::write(&replacement, b"1. d4 d5 *\n").expect("write replacement");
+            fs::rename(&replacement, &ext).expect("replace registered pgn");
+            let abort = h
+                .run_with(now, &SweepLimits::default(), &CancellationToken::new())
+                .expect_err("replaced registered pgn must abort");
+            assert_eq!(abort.location, SweepLocation::RegisteredPgn);
+            assert_eq!(abort.category, ErrorCategory::Conflict);
             assert!(orphan.exists(), "zero deletions on abort");
         }
 

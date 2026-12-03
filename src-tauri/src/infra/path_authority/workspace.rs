@@ -1006,6 +1006,28 @@ impl PathAuthority {
         Ok(snapshot)
     }
 
+    /// Whether a registered individual file (a PGN file or a database) is provably gone: its
+    /// recorded parent directory still opens with its recorded identity and holds no entry of
+    /// its name. A missing parent is not proof (an unmounted volume looks the same) and answers
+    /// `false`, as does a file still present; a parent or file that exists with another
+    /// identity is `Conflict`.
+    pub(crate) fn registered_file_is_absent(
+        &self,
+        id: &PathRef,
+        operation: PathOperation,
+    ) -> Result<bool, Error> {
+        let entry = self.persistent_entry_for(&FileWorkspaceHandle::new(id.clone()), operation)?;
+        if entry.stored.target_is_dir {
+            return Err(Error::InvalidInput(
+                "registered file handle must identify a regular file".into(),
+            ));
+        }
+        Ok(matches!(
+            probe_recorded_leaf(&entry.stored)?,
+            Some(RecordedLeaf::Absent { .. })
+        ))
+    }
+
     pub(crate) fn open_pgn_workspace_for_sweep(
         &mut self,
         handle: &FileWorkspaceHandle,
