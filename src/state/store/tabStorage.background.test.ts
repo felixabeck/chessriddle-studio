@@ -364,3 +364,97 @@ test("a worker failing during a flush still reports the limit failure claimed be
     expect(sessionStorage.getItem("tab-2")).toBe(stored("two"));
     expect(sessionStorage.getItem("tab-3")).toBe(stored("three"));
 });
+
+// f-20261203-04: the branches of the background flush the scheduled mutation sweep found
+// unpinned.
+
+test("without a worker an invalid tree is recorded as a failed write once, on the main thread", async () => {
+    FakeWorker.refuseConstruction = true;
+    modules = await load();
+    const { repository } = modules;
+    const invalid = defaultTree() as unknown as { root: { fen: unknown } };
+    invalid.root = { ...invalid.root, fen: 42 };
+    repository.write("tab-1", { state: invalid });
+    repository.write("tab-2", { state: tree("two") });
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    // The synchronous flush validates each tree once; the worker loop does not run first.
+    const failures = native.warn.mock.calls.filter(([message]) =>
+        String(message).includes("Could not persist tree storage tab-1"),
+    );
+    expect(failures).toHaveLength(1);
+    expect(sessionStorage.getItem("tab-2")).toBe(stored("two"));
+});
+
+test("limit failures of two tabs in one flush are each reported once, the second on a later flush", async () => {
+    const { repository } = modules;
+    repository.write("tab-1", { state: tooDeep("one") });
+    repository.write("tab-2", { state: tooDeep("two") });
+    await vi.advanceTimersByTimeAsync(300);
+    // One notice per flush: the first tab's failure is reported and claimed, the second's is not.
+    expect(persistError.reportPersistError).toHaveBeenCalledTimes(1);
+    repository.write("tab-1", { state: tooDeep("one again") });
+    repository.write("tab-2", { state: tooDeep("two again") });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(persistError.reportPersistError).toHaveBeenCalledTimes(2);
+    repository.write("tab-2", { state: tooDeep("two once more") });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(persistError.reportPersistError).toHaveBeenCalledTimes(2);
+});
+
+test("a worker failing during a flush with nothing claimed lets the main-thread flush report", async () => {
+    FakeWorker.refuseEveryPost = true;
+    const { repository } = modules;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("full", "QuotaExceededError");
+    });
+    repository.write("tab-1", { state: tree("one") });
+    repository.write("tab-2", { state: tree("two") });
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    // The main-thread flush reports its failure once; the request refused before it falls back
+    // and reports its own. Nothing is reported for the loop, which claimed nothing.
+    expect(persistError.reportPersistError).toHaveBeenCalledTimes(2);
+    for (const [error] of persistError.reportPersistError.mock.calls) {
+        expect(String(error)).toContain("session storage is full");
+    }
+});
+
+test("a worker failing during a flush after a claimed failure gives the main-thread flush no second notice", async () => {
+    FakeWorker.refuseEveryPost = true;
+    const { repository } = modules;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("full", "QuotaExceededError");
+    });
+    repository.write("tab-1", { state: tooDeep("deep") });
+    repository.write("tab-2", { state: tree("two") });
+    repository.write("tab-3", { state: tree("three") });
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    // The loop's limit failure, then the refused request's fallback; the main-thread flush adds
+    // no notice of its own.
+    expect(persistError.reportPersistError).toHaveBeenCalledTimes(2);
+});
+
+test("a compression superseded by a removal starts no other tab's flush before its debounce", async () => {
+    const { repository } = modules;
+    repository.write(TAB, { state: tree("a") });
+    await vi.advanceTimersByTimeAsync(300);
+    repository.remove(TAB);
+    repository.write("other-tab", { state: tree("other") });
+    reply(0);
+    await settle();
+    expect(worker().posted).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(worker().posted).toHaveLength(2);
+});
+
+test("a compressed tree written on the reply path reports nothing", async () => {
+    const { repository } = modules;
+    repository.write(TAB, { state: tree("a") });
+    await vi.advanceTimersByTimeAsync(300);
+    reply(0);
+    await settle();
+    expect(sessionStorage.getItem(TAB)).toBe(stored("a"));
+    expect(persistError.reportPersistError).not.toHaveBeenCalled();
+});

@@ -514,6 +514,32 @@ test("getBoardState computes each FEN once and recomputes a FEN evicted past the
     }
 });
 
+test("the board-state cache holds exactly BOARD_STATE_CACHE_LIMIT FENs and drops the oldest past it", () => {
+    // A FEN with en passant is parsed when computed, so a recomputation is visible; the filler
+    // FENs are not parsed. Both are unique to this test, so the cache's earlier content does not
+    // matter: the filler evicts it first (f-20261203-04).
+    const tracked = "rnbqkbnr/pppp1ppp/8/4pP2/8/8/PPPPP1PP/RNBQKBNR w KQkq e6 0 4417";
+    const filler = (index: number) => `8/8/8/8/8/8/8/k6K b - - 0 ${index + 9001}`;
+    const parse = vi.spyOn(chessops, "positionFromFen");
+    try {
+        for (let index = 0; index < BOARD_STATE_CACHE_LIMIT; index++) getBoardState(filler(index));
+        const key = getBoardState(tracked);
+        for (let index = 0; index < BOARD_STATE_CACHE_LIMIT - 1; index++) {
+            getBoardState(filler(BOARD_STATE_CACHE_LIMIT + index));
+        }
+        parse.mockClear();
+        // The tracked FEN and the newer ones fill the cache exactly: it is still there.
+        expect(getBoardState(tracked)).toBe(key);
+        expect(parse).not.toHaveBeenCalled();
+        // One more FEN drops the oldest, the tracked one.
+        getBoardState(filler(2 * BOARD_STATE_CACHE_LIMIT));
+        expect(getBoardState(tracked)).toBe(key);
+        expect(parse).toHaveBeenCalledTimes(1);
+    } finally {
+        parse.mockRestore();
+    }
+});
+
 test.each([
     { board: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR", rights: "HAha" },
     { board: "rkr5/8/8/8/8/8/8/RKR5", rights: "CAca" },
