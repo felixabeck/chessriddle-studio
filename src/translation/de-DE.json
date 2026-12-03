@@ -274,7 +274,6 @@
     "Board.CopyFailed": "Die PGN konnte nicht in die Zwischenablage kopiert werden.",
     "Board.Database.AddColumn": "Spalte hinzufügen",
     "Board.Database.AverageRating": "Durchschnittswertung",
-    "Board.Database.Compare": "Vergleichen",
     "Board.Database.CompareWith": "Mit einer Datenbank vergleichen",
     "Board.Database.ComparisonUnreadable": "Die Vergleichsdatenbank „{{database}}“ kann nicht gelesen werden.",
     "Board.Database.Databases": "Datenbanken",

@@ -274,7 +274,6 @@
     "Board.CopyFailed": "The PGN could not be copied to the clipboard.",
     "Board.Database.AddColumn": "Add column",
     "Board.Database.AverageRating": "Average rating",
-    "Board.Database.Compare": "Compare",
     "Board.Database.CompareWith": "Compare with a database",
     "Board.Database.ComparisonUnreadable": "The comparison database “{{database}}” cannot be read.",
     "Board.Database.Databases": "Databases",

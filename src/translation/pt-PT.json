@@ -275,7 +275,6 @@
     "Board.CopyFailed": "Não foi possível copiar o PGN para a área de transferência.",
     "Board.Database.AddColumn": "Adicionar coluna",
     "Board.Database.AverageRating": "Classificação média",
-    "Board.Database.Compare": "Comparar",
     "Board.Database.CompareWith": "Comparar com uma base de dados",
     "Board.Database.ComparisonUnreadable": "Não é possível ler a base de dados de comparação «{{database}}».",
     "Board.Database.Databases": "Bases de dados",

@@ -276,7 +276,6 @@
     "Board.CopyFailed": "Nie udało się skopiować PGN do schowka.",
     "Board.Database.AddColumn": "Dodaj kolumnę",
     "Board.Database.AverageRating": "Średnia ocena",
-    "Board.Database.Compare": "Porównaj",
     "Board.Database.CompareWith": "Porównaj z bazą danych",
     "Board.Database.ComparisonUnreadable": "Nie można odczytać bazy porównawczej „{{database}}”.",
     "Board.Database.Databases": "Bazy danych",

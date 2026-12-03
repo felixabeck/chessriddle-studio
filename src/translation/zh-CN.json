@@ -273,7 +273,6 @@
     "Board.CopyFailed": "无法将 PGN 复制到剪贴板。",
     "Board.Database.AddColumn": "添加列",
     "Board.Database.AverageRating": "平均等级分",
-    "Board.Database.Compare": "对比",
     "Board.Database.CompareWith": "与数据库对比",
     "Board.Database.ComparisonUnreadable": "无法读取对比数据库“{{database}}”。",
     "Board.Database.Databases": "数据库",

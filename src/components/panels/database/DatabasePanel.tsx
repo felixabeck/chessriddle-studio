@@ -1,16 +1,6 @@
 import { useTabAtom, useOwnerTab } from "@/state/tabScope";
 import { tauri } from "@/platform/tauri";
-import {
-  Alert,
-  Box,
-  Button,
-  Flex,
-  Group,
-  Menu,
-  SegmentedControl,
-  Select,
-  Text,
-} from "@mantine/core";
+import { Alert, Box, Flex, Group, Menu, SegmentedControl, Select, Text } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import { Link } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
@@ -85,6 +75,7 @@ import { type ExplorerFilters, isDefaultExplorerFilters } from "@/state/explorer
 import { useCollectionCurrency } from "@/state/linkedCollections";
 import { failureUnlessCancelled } from "@/platform/errors";
 import MasterOptionsPanel from "./options/MastersOptionsPanel";
+import { headerActionsPlacement, headerActionsReserveRem } from "./headerActionsFit";
 import PositionSearchControl from "./PositionSearchControl";
 import { useExplorerFilters } from "./useExplorerFilters";
 import { usePlayerName } from "./usePlayerName";
@@ -729,21 +720,15 @@ function DatabasePanel() {
   );
   const addSourceMenu = (
     label: string,
-    accessibleName: string,
     local: SelectItem[],
     online: SelectItem[],
     choose: (value: string) => void,
   ) => (
-    <Menu position="bottom-start" withinPortal>
+    <Menu position="bottom-end" withinPortal>
       <Menu.Target>
-        <Button
-          variant="subtle"
-          size="compact-sm"
-          leftSection={<Plus size="0.875rem" />}
-          aria-label={accessibleName}
-        >
-          {label}
-        </Button>
+        <IconAction label={label} variant="subtle" size="sm">
+          <Plus size="0.875rem" />
+        </IconAction>
       </Menu.Target>
       <Menu.Dropdown>{groupedMenu(local, online, choose)}</Menu.Dropdown>
     </Menu>
@@ -810,8 +795,29 @@ function DatabasePanel() {
   const showSplitStats = !showSingleUnavailable && !statsUnavailable;
   const gamesHidden = showSplitStats && gamesCollapsed && !revealed?.games;
   const gamesVisible = !gamesHidden;
+  // Expanded, the position search and the one menu that adds a source join the gear and the
+  // games toggle; `canCompare` (one unpinned source) and `canAddFurther` (pinned) never coincide.
+  const showsPositionSearch = !collapsed && showingLocalSource;
+  const showsAddSource = !collapsed && (canCompare || canAddFurther);
+  const headerIconCount =
+    Number(showsPositionSearch) + Number(showsAddSource) + 1 + Number(showSplitStats);
   const headerActions = (
     <>
+      {showsPositionSearch && <PositionSearchControl boardFen={debouncedFen} />}
+      {showsAddSource &&
+        (canCompare
+          ? addSourceMenu(
+              t("Board.Database.CompareWith"),
+              comparisonLocalChoices,
+              comparisonOnlineChoices,
+              chooseComparison,
+            )
+          : addSourceMenu(
+              t("Board.Database.AddColumn"),
+              furtherLocalItems,
+              furtherOnlineItems,
+              (value) => addFurther(value as ExplorerFurtherColumn),
+            ))}
       <IconAction
         label={collapsed ? t("Board.Database.ShowSettings") : t("Board.Database.HideSettings")}
         variant="subtle"
@@ -845,30 +851,16 @@ function DatabasePanel() {
       )}
     </>
   );
-  const hasPositionControls = showingLocalSource || canCompare || canAddFurther;
-  const positionControls = (
-    <Group gap="xs">
-      {showingLocalSource && <PositionSearchControl boardFen={debouncedFen} />}
-      {canCompare &&
-        addSourceMenu(
-          t("Board.Database.Compare"),
-          t("Board.Database.CompareWith"),
-          comparisonLocalChoices,
-          comparisonOnlineChoices,
-          chooseComparison,
-        )}
-      {canAddFurther &&
-        addSourceMenu(
-          t("Board.Database.AddColumn"),
-          t("Board.Database.AddColumn"),
-          furtherLocalItems,
-          furtherOnlineItems,
-          (value) => addFurther(value as ExplorerFurtherColumn),
-        )}
-    </Group>
-  );
-
   const rootFont = useRootFontPx();
+  const { ref: headerRef, width: headerWidthPx } = useMeasuredElementSize<HTMLDivElement>();
+  const actionsPlacement = headerActionsPlacement({
+    collapsed,
+    wrapperWidthPx: headerWidthPx,
+    sourceCount: statsSources?.length ?? 1,
+    iconCount: headerIconCount,
+    rootFontPx: rootFont,
+  });
+  const overlayActions = !inPanelTile && actionsPlacement === "overlay";
   const { ref: bodyRef, height: bodyHeightPx } = useMeasuredElementSize<HTMLDivElement>();
   const statsSectionRef = useRef<HTMLElement | null>(null);
   const [storedStatsHeightRem, setStoredStatsHeightRem] = useAtom(explorerStatsHeightAtom);
@@ -937,44 +929,47 @@ function DatabasePanel() {
       style={{ flexDirection: "column", overflow: "hidden" }}
     >
       {panelChrome?.slot ? createPortal(headerActions, panelChrome.slot) : null}
-      {collapsed ? (
-        <div className={classes.captions}>
-          <div
-            className={classes.sources}
-            data-sources={statsSources ? String(statsSources.length) : undefined}
-            data-collapsed
-            data-overlay-actions={!inPanelTile ? "true" : undefined}
-          >
-            {sourceCaptions}
-          </div>
-          {!inPanelTile && (
-            <Group gap={4} wrap="nowrap" className={classes.actions}>
-              {headerActions}
-            </Group>
+      {!inPanelTile && actionsPlacement === "line" && (
+        <Group gap={4} wrap="nowrap" justify="flex-end" className={classes.actionsLine}>
+          {headerActions}
+        </Group>
+      )}
+      <div
+        ref={headerRef}
+        className={classes.header}
+        style={
+          {
+            "--explorer-actions-reserve": `${headerActionsReserveRem(headerIconCount)}rem`,
+          } as CSSProperties
+        }
+      >
+        <div
+          className={classes.sources}
+          data-sources={statsSources ? String(statsSources.length) : undefined}
+          data-collapsed={collapsed ? "" : undefined}
+          data-overlay-actions={overlayActions ? "true" : undefined}
+        >
+          {collapsed ? (
+            sourceCaptions
+          ) : (
+            <>
+              {firstHeader}
+              {comparisonHeader}
+              {furtherHeaders}
+            </>
           )}
         </div>
-      ) : (
-        <>
-          {inPanelTile ? (
-            hasPositionControls && positionControls
-          ) : (
-            <Group justify="space-between" wrap="nowrap" gap="xs">
-              {positionControls}
-              <Group gap={4} wrap="nowrap">
-                {headerActions}
-              </Group>
-            </Group>
-          )}
-          <div
-            className={classes.sources}
-            data-sources={statsSources ? String(statsSources.length) : undefined}
+        {overlayActions && (
+          <Group
+            gap={4}
+            wrap="nowrap"
+            className={classes.actions}
+            data-collapsed={collapsed ? "" : undefined}
           >
-            {firstHeader}
-            {comparisonHeader}
-            {furtherHeaders}
-          </div>
-        </>
-      )}
+            {headerActions}
+          </Group>
+        )}
+      </div>
       {comparison.kind === "unreadable" && (
         <Alert
           color="warning"

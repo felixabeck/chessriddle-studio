@@ -275,7 +275,6 @@
     "Board.CopyFailed": "Impossibile copiare il PGN negli appunti.",
     "Board.Database.AddColumn": "Aggiungi colonna",
     "Board.Database.AverageRating": "Punteggio medio",
-    "Board.Database.Compare": "Confronta",
     "Board.Database.CompareWith": "Confronta con un database",
     "Board.Database.ComparisonUnreadable": "Impossibile leggere il database di confronto «{{database}}».",
     "Board.Database.Databases": "Database",

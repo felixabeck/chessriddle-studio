@@ -1185,9 +1185,15 @@ describe("DatabasePanel", () => {
     mocks.getDatabases.mockResolvedValue(databaseList([readable]));
     const { store } = await mountLocal();
     const control = Array.from(container.querySelectorAll("button")).find((button) =>
-      button.textContent?.startsWith("Board.Database.PositionMode"),
+      button.getAttribute("aria-label")?.startsWith("Board.Database.PositionMode"),
     )!;
-    expect(control.textContent).toBe("Board.Database.PositionMode Board.Database.Local.Exact");
+    // An icon: the mode is its accessible name and tooltip, never visible text.
+    expect(control.textContent).toBe("");
+    expect(control.getAttribute("aria-label")).toBe(
+      "Board.Database.PositionMode Board.Database.Local.Exact",
+    );
+    expect(control.getAttribute("aria-pressed")).toBe("false");
+    expect(control.getAttribute("data-variant")).toBe("subtle");
     await act(async () => control.click());
     const dialog = await vi.waitFor(() => {
       const found = document.querySelector<HTMLElement>('[role="dialog"]');
@@ -1198,7 +1204,13 @@ describe("DatabasePanel", () => {
     const partial = dialog.querySelector<HTMLInputElement>('input[value="partial"]')!;
     await act(async () => partial.click());
     expect(store.get(localOptionsFamily(tabId)).type).toBe("partial");
-    expect(control.textContent).toBe("Board.Database.PositionMode Board.Database.Local.Partial");
+    // Partial narrows the numbers, so the icon is highlighted.
+    expect(control.getAttribute("aria-label")).toBe(
+      "Board.Database.PositionMode Board.Database.Local.Partial",
+    );
+    expect(control.getAttribute("aria-pressed")).toBe("true");
+    expect(control.getAttribute("data-variant")).toBe("filled");
+    expect(control.style.getPropertyValue("--ai-bg")).toContain("gold");
     await vi.waitFor(() =>
       expect(mocks.searchPosition.mock.lastCall?.[1].position.type_).toBe("partial"),
     );
@@ -1295,15 +1307,15 @@ describe("DatabasePanel", () => {
       );
     const compareButton = () =>
       Array.from(container.querySelectorAll("button")).find(
-        (button) => button.textContent === "Board.Database.Compare",
+        (button) => button.getAttribute("aria-label") === "Board.Database.CompareWith",
       );
     const addColumnButton = () =>
       Array.from(container.querySelectorAll("button")).find(
-        (button) => button.textContent === "Board.Database.AddColumn",
+        (button) => button.getAttribute("aria-label") === "Board.Database.AddColumn",
       );
     const positionControl = () =>
       Array.from(container.querySelectorAll("button")).find((button) =>
-        button.textContent?.startsWith("Board.Database.PositionMode"),
+        button.getAttribute("aria-label")?.startsWith("Board.Database.PositionMode"),
       );
     const listedOptions = (select: HTMLInputElement) =>
       Array.from(select.ownerDocument.querySelectorAll<HTMLElement>('[role="option"]')).filter(
@@ -1985,9 +1997,9 @@ describe("DatabasePanel", () => {
 
           // Restore the reference source from the further-column control: stored sort applies again.
           const add = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-            (b) => b.textContent === "Board.Database.AddColumn",
+            (b) => b.getAttribute("aria-label") === "Board.Database.AddColumn",
           )!;
-          expect(add.getAttribute("aria-label")).toBe("Board.Database.AddColumn");
+          expect(add.textContent).toBe("");
           await act(async () => add.click());
           const restore = await vi.waitFor(() => {
             const item = Array.from(
@@ -2087,7 +2099,7 @@ describe("DatabasePanel", () => {
           await act(async () => removeRef.click());
           expect(sources()).toHaveLength(2);
           const add = addColumnButton()!;
-          expect(add.getAttribute("aria-label")).toBe("Board.Database.AddColumn");
+          expect(add.textContent).toBe("");
           await act(async () => add.click());
           const furtherItems = await vi.waitFor(() => {
             const found = menuChoices();
@@ -2188,7 +2200,7 @@ describe("DatabasePanel", () => {
           });
           await vi.waitFor(() => expect(store.get(referenceDbAtom)).toEqual(successor));
           const restore = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-            (b) => b.textContent === "Board.Database.AddColumn",
+            (b) => b.getAttribute("aria-label") === "Board.Database.AddColumn",
           );
           expect(restore).toBeDefined();
         });
@@ -3602,12 +3614,69 @@ describe("DatabasePanel", () => {
       expect(beginDrag).toHaveBeenCalledTimes(1);
     });
 
-    test("expanded Position/Compare cluster stays outside .sources and .sources contains only [data-explorer-source] cells", async () => {
-      localStorage.setItem(HEADER_COLLAPSED_KEY, "false");
-      const store = prepareLocalStore();
+    const positionSearchButton = () =>
+      Array.from(container.ownerDocument.querySelectorAll<HTMLButtonElement>("button")).find(
+        (button) => button.getAttribute("aria-label")?.startsWith("Board.Database.PositionMode"),
+      ) ?? null;
+    const compareMenuButton = () =>
+      Array.from(container.ownerDocument.querySelectorAll<HTMLButtonElement>("button")).find(
+        (button) => button.getAttribute("aria-label") === "Board.Database.CompareWith",
+      ) ?? null;
 
+    test("expanded tab mount: position search, compare, gear and games toggle sit in one overlay group at the end of the sources line, with no row above it", async () => {
+      localStorage.setItem(HEADER_COLLAPSED_KEY, "false");
+      await renderPanel(prepareLocalStore(), defaultSwrConfig);
+
+      await vi.waitFor(() => expect(compareMenuButton()).not.toBeNull());
+      const sourceCell = container.querySelector<HTMLElement>("[data-explorer-source]")!;
+      const sourcesGrid = sourceCell.parentElement!;
+      const header = sourcesGrid.parentElement!;
+      // The sources wrapper is the panel's first child: nothing sits above the selects.
+      expect(header.parentElement!.firstElementChild).toBe(header);
+      expect(
+        Array.from(sourcesGrid.children).every((child) =>
+          child.hasAttribute("data-explorer-source"),
+        ),
+      ).toBe(true);
+      expect(sourcesGrid.getAttribute("data-overlay-actions")).toBe("true");
+      expect(sourcesGrid.hasAttribute("data-collapsed")).toBe(false);
+
+      const position = positionSearchButton()!;
+      const compare = compareMenuButton()!;
+      const actions = settingsToggleButton()!.closest<HTMLElement>(".mantine-Group-root")!;
+      expect(actions.parentElement).toBe(header);
+      expect(sourcesGrid.contains(actions)).toBe(false);
+      const order = [position, compare, settingsToggleButton()!, gamesToggleButton()!];
+      for (const button of order) expect(actions.contains(button)).toBe(true);
+      for (let i = 1; i < order.length; i++) {
+        expect(
+          Boolean(
+            order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
+        ).toBe(true);
+      }
+      // Icons only: their names are tooltips, not visible text.
+      expect(position.textContent).toBe("");
+      expect(compare.textContent).toBe("");
+      // Four icons reserve their room at the end of the last source.
+      expect(header.style.getPropertyValue("--explorer-actions-reserve")).toBe("7rem");
+    });
+
+    test("collapsed tab mount keeps only gear and games toggle over the captions", async () => {
+      localStorage.setItem(HEADER_COLLAPSED_KEY, "true");
+      await renderPanel(prepareLocalStore(), defaultSwrConfig);
+
+      await vi.waitFor(() => expect(settingsToggleButton()).not.toBeNull());
+      expect(positionSearchButton()).toBeNull();
+      expect(compareMenuButton()).toBeNull();
+      const header = container.querySelector<HTMLElement>("[data-collapsed]")!.parentElement!;
+      expect(header.style.getPropertyValue("--explorer-actions-reserve")).toBe("3.5rem");
+    });
+
+    test("expanded tile mount portals position search and compare with gear and games toggle into the tile header, leaving no body row or reserve", async () => {
+      localStorage.setItem(HEADER_COLLAPSED_KEY, "false");
       await renderNode(
-        store,
+        prepareLocalStore(),
         defaultSwrConfig,
         <PanelArea
           panel="database"
@@ -3622,28 +3691,45 @@ describe("DatabasePanel", () => {
         </PanelArea>,
       );
 
-      await vi.waitFor(() =>
-        expect(container.querySelectorAll("[data-explorer-source]")).toHaveLength(1),
-      );
+      await vi.waitFor(() => expect(compareMenuButton()).not.toBeNull());
+      const chrome = container.querySelector<HTMLElement>('[data-panel-header="database"]')!;
+      const noDrag = chrome.querySelector<HTMLElement>('[data-no-drag="true"]')!;
+      for (const button of [
+        positionSearchButton()!,
+        compareMenuButton()!,
+        settingsToggleButton()!,
+        gamesToggleButton()!,
+      ]) {
+        expect(noDrag.contains(button)).toBe(true);
+      }
       const sourceCell = container.querySelector<HTMLElement>("[data-explorer-source]")!;
       const sourcesGrid = sourceCell.parentElement!;
-      expect(
-        Array.from(sourcesGrid.children).every((child) =>
-          child.hasAttribute("data-explorer-source"),
-        ),
-      ).toBe(true);
+      const header = sourcesGrid.parentElement!;
+      expect(header.parentElement!.firstElementChild).toBe(header);
+      expect(header.children).toHaveLength(1);
+      expect(sourcesGrid.hasAttribute("data-overlay-actions")).toBe(false);
+    });
 
-      const compareBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.getAttribute("aria-label") === "Board.Database.CompareWith",
+    test("expanded tile with slot=null renders no header icons in the body", async () => {
+      localStorage.setItem(HEADER_COLLAPSED_KEY, "false");
+      await renderNode(
+        prepareLocalStore(),
+        defaultSwrConfig,
+        <PanelAreaChromeContext.Provider value={{ slot: null }}>
+          <DatabasePanel />
+        </PanelAreaChromeContext.Provider>,
       );
-      expect(compareBtn).toBeDefined();
-      expect(sourcesGrid.contains(compareBtn!)).toBe(false);
-      // Position cluster precedes `.sources` in document order.
-      expect(
-        Boolean(
-          compareBtn!.compareDocumentPosition(sourcesGrid) & Node.DOCUMENT_POSITION_FOLLOWING,
-        ),
-      ).toBe(true);
+
+      await vi.waitFor(() =>
+        expect(container.querySelector("[data-explorer-source]")).not.toBeNull(),
+      );
+      expect(positionSearchButton()).toBeNull();
+      expect(compareMenuButton()).toBeNull();
+      expect(settingsToggleButton()).toBeNull();
+      const sourcesGrid =
+        container.querySelector<HTMLElement>("[data-explorer-source]")!.parentElement!;
+      expect(sourcesGrid.hasAttribute("data-overlay-actions")).toBe(false);
+      expect(sourcesGrid.parentElement!.children).toHaveLength(1);
     });
 
     test("PH-16: tile context with slot=null suppresses in-body chrome and collapsed overlay padding", async () => {

@@ -276,7 +276,6 @@
     "Board.CopyFailed": "Не ўдалося скапіраваць PGN у буфер абмену.",
     "Board.Database.AddColumn": "Дадаць слупок",
     "Board.Database.AverageRating": "Сярэдні рэйтынг",
-    "Board.Database.Compare": "Параўнаць",
     "Board.Database.CompareWith": "Параўнаць з базай даных",
     "Board.Database.ComparisonUnreadable": "Базу для параўнання «{{database}}» немагчыма прачытаць.",
     "Board.Database.Databases": "Базы даных",

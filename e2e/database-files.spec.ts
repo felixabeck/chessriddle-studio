@@ -972,6 +972,8 @@ test("database-files: the local explorer options keep their controls legible and
 
     // The position search is one setting for every local source and opens from the header.
     await page.getByRole("button", { name: "Position: Exact", exact: true }).click();
+    // The icon sits at the header's end, under the dialog's mode switch: take the pointer away.
+    await page.mouse.move(0, 0);
     const position = page.getByRole("dialog", { name: "Position", exact: true });
     await expect(position.getByText("Games that reached exactly this position.")).toBeVisible();
     // Both palette colours must stand out from the tile, whatever the card colour is.
@@ -4285,6 +4287,64 @@ async function expectExplorerSourcesAligned(page: Page, columns: number) {
     }
 }
 
+/** A size "sm" source select at the default root font: `SOURCE_SELECT_HEIGHT` in `DatabasePanel.tsx`. */
+const SOURCE_SELECT_HEIGHT_PX = 36;
+
+/**
+ * The expanded header's icons (position search, add source, settings, games) never cover the last
+ * source's select, title or buttons and stay inside the header. Over the end of the sources' first
+ * line they sit within its 36px select row; on their own line they end above the sources.
+ */
+async function expectHeaderActionsClear(page: Page, placement: "overlay" | "line") {
+    // A resize reaches the header through a ResizeObserver, so the placement may follow a frame late.
+    const measure = () =>
+        page.evaluate(() => {
+            const box = (element: Element) => {
+                const rect = element.getBoundingClientRect();
+                return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+            };
+            const gear = document.querySelector('button[aria-label="Hide database settings"]');
+            const group = gear?.closest(".mantine-Group-root");
+            const cells = [...document.querySelectorAll("[data-explorer-source]")];
+            const header = cells[0]?.parentElement?.parentElement;
+            if (!group || !header || cells.length === 0) return null;
+            const last = cells.at(-1)!;
+            const controls = [...last.querySelectorAll("input, button, p")]
+                .filter((element) => (element as HTMLElement).offsetParent !== null)
+                .map(box);
+            return {
+                placement: group.parentElement === header ? "overlay" : "line",
+                icons: [...group.querySelectorAll("button")].map(box),
+                controls,
+                group: box(group),
+                header: box(header),
+                firstCell: box(cells[0]!),
+            };
+        });
+    await expect.poll(async () => (await measure())?.placement).toBe(placement);
+    const result = await measure();
+    expect(result, "expanded header with its icons").not.toBeNull();
+    const { icons, controls, group, header, firstCell } = result!;
+    const overlaps = (a: typeof group, b: typeof group) =>
+        a.left < b.right - 0.5 &&
+        b.left < a.right - 0.5 &&
+        a.top < b.bottom - 0.5 &&
+        b.top < a.bottom - 0.5;
+    for (const icon of icons) {
+        for (const control of controls) {
+            expect(overlaps(icon, control), JSON.stringify({ icon, control })).toBe(false);
+        }
+    }
+    expect(group.left).toBeGreaterThanOrEqual(header.left - 1);
+    expect(group.right).toBeLessThanOrEqual(header.right + 1);
+    if (placement === "overlay") {
+        expect(group.top).toBeGreaterThanOrEqual(firstCell.top - 1);
+        expect(group.bottom).toBeLessThanOrEqual(firstCell.top + SOURCE_SELECT_HEIGHT_PX + 1);
+    } else {
+        expect(group.bottom).toBeLessThanOrEqual(firstCell.top + 1);
+    }
+}
+
 test("database-files: the board explorer compares two databases side by side", async ({
     page,
     mockScenario,
@@ -4473,6 +4533,15 @@ test("database-files: Lichess All beside a local database without an account sho
     await page.getByRole("tab", { name: "Database", exact: true }).click();
     await page.getByRole("button", { name: "Show database settings", exact: true }).click();
     await page.mouse.move(0, 0);
+    // One source, four icons: position search, compare, settings, games.
+    await expect(page.getByRole("button", { name: "Position: Exact", exact: true })).toBeVisible();
+    await expectHeaderActionsClear(page, "overlay");
+    const viewport = page.viewportSize()!;
+    // The 320px-wide panel at a 360px window still holds its one select beside the four icons.
+    await page.setViewportSize({ width: 360, height: viewport.height });
+    await expectHeaderActionsClear(page, "overlay");
+    await page.setViewportSize(viewport);
+    await expectHeaderActionsClear(page, "overlay");
     await page.getByRole("button", { name: "Compare with a database" }).click();
     await page.getByRole("menuitem", { name: "Lichess All", exact: true }).click();
 
@@ -5251,6 +5320,8 @@ test("database-files: Prepare on board replaces the reference column with Liches
         .getByRole("button", { name: "Remove reference database", exact: true })
         .click();
     await expect(sources).toHaveCount(2);
+    // Two pinned sources, four icons: position search, add column, settings, games.
+    await expectHeaderActionsClear(page, "overlay");
     await page.getByRole("button", { name: "Add column", exact: true }).click();
     await expect(page.getByRole("menuitem")).toHaveText([
         "Mega Reference",
@@ -5281,6 +5352,13 @@ test("database-files: Prepare on board replaces the reference column with Liches
         { stylePath: scrollbarFreeScreenshot },
     );
     await expect(page.getByText(/Unexpected Tauri IPC command:/)).toHaveCount(0);
+
+    // Three sources, three icons (no column can be added): over the line where the columns are
+    // wide enough, on their own line where they are not.
+    await expectHeaderActionsClear(page, "overlay");
+    await page.setViewportSize({ width: 800, height: 720 });
+    await expectHeaderActionsClear(page, "line");
+    await assertNoHorizontalOverflow();
 });
 
 // `MIN_EXPLORER_STATS_HEIGHT_REM` and `MIN_EXPLORER_GAMES_HEIGHT_REM` in
@@ -5613,7 +5691,8 @@ test("database-files: the database settings toggle moves stats and games in one 
         expect(result, label).not.toHaveProperty("error");
         if (!("immediate" in result)) throw new Error(label);
         expect(result.toggled, label).toBe(true);
-        expect(Math.abs(result.bodyShift), label).toBeGreaterThan(10);
+        // The selects line is only a few pixels taller than the captions line it replaces.
+        expect(Math.abs(result.bodyShift), label).toBeGreaterThan(4);
         expect(result.immediate, label).not.toBeNull();
         expect(result.settled, label).not.toBeNull();
         const { immediate, settled } = result;

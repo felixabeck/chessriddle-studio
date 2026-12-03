@@ -2,7 +2,7 @@
 id: databases
 title: Базы данных, обозреватель, поиск позиций, игроки и турниры
 summary: Добавление и загрузка баз партий, выбор справочной базы, поиск позиций в обозревателе, а также просмотр партий, игроков и турниров.
-source: 8b0d905fc67356fe
+source: 1157c916e38ead30
 ---
 
 Базы данных находятся в [[page:library]] ({{label:SideBar.Library}}) рядом с вашими PGN-файлами и хранятся в каталоге [[setting:databases-directory]].
@@ -33,8 +33,8 @@ source: 8b0d905fc67356fe
 - Чтобы подготовиться к сопернику, у которого есть только аккаунт на Lichess или Chess.com, нажмите {{label:Library.OnlineOpponent}} в [[page:library]], найдите его аккаунт, загрузите партии и откройте карточку сразу на вкладке {{label:Home.Personal.Preparation}} (повторный ввод того же аккаунта откроет её без новой загрузки).
 
 На доске анализа откройте вкладку {{label:Board.Tabs.Database}}, чтобы использовать дебютный обозреватель:
-- Выберите {{label:Board.Database.LichessAll}} или {{label:Board.Database.LichessMaster}} в меню источников и в {{label:Board.Database.Compare}} (онлайн-обозреватели Lichess требуют авторизованного аккаунта Lichess на странице [[page:accounts]]).
-- {{label:Board.Database.Stats}} (статистика ходов) отображается сверху, а {{label:Board.Database.Games}} (подходящие партии) — снизу; пока показаны обе области, перетащите разделитель между ними, чтобы распределить высоту. Используйте {{label:Board.Database.HideGames}} или {{label:Board.Database.ShowGames}}, чтобы скрыть или показать список партий, и значок шестерёнки настроек, чтобы развернуть или свернуть элементы управления источниками — обе кнопки находятся в заголовке панели, когда она открыта как отдельная плитка, и в верхней строке управления, когда она находится во вкладках. Столбец {{label:Board.Area.Notation}} показывает ходы от позиции на доске, выделяя следующий ход полужирным.
-- Нажмите {{label:Board.Database.Compare}}, чтобы сравнить два источника рядом, или откройте {{label:Board.Database.Local.Position}} для переключения между режимами поиска позиции {{label:Board.Database.Local.Exact}} и {{label:Board.Database.Local.Partial}} (включая {{label:Board.Database.Local.SimilarStructure}} для поиска по пешечной структуре и {{label:Fen.Empty}} для произвольных шаблонов).
+- Выберите {{label:Board.Database.LichessAll}} или {{label:Board.Database.LichessMaster}} в меню источников и в {{label:Board.Database.CompareWith}} (онлайн-обозреватели Lichess требуют авторизованного аккаунта Lichess на странице [[page:accounts]]).
+- {{label:Board.Database.Stats}} (статистика ходов) отображается сверху, а {{label:Board.Database.Games}} (подходящие партии) — снизу; пока показаны обе области, перетащите разделитель между ними, чтобы распределить высоту. Используйте {{label:Board.Database.HideGames}} или {{label:Board.Database.ShowGames}}, чтобы скрыть или показать список партий, и значок шестерёнки настроек, чтобы развернуть или свернуть элементы управления источниками — обе кнопки находятся в заголовке панели, когда она открыта как отдельная плитка, и в конце строки источников, когда она находится во вкладках. Столбец {{label:Board.Area.Notation}} показывает ходы от позиции на доске, выделяя следующий ход полужирным.
+- Нажмите {{label:Board.Database.CompareWith}}, чтобы сравнить два источника рядом, или откройте {{label:Board.Database.Local.Position}} для переключения между режимами поиска позиции {{label:Board.Database.Local.Exact}} и {{label:Board.Database.Local.Partial}} (включая {{label:Board.Database.Local.SimilarStructure}} для поиска по пешечной структуре и {{label:Fen.Empty}} для произвольных шаблонов).
 - Вы также можете отобразить {{label:Board.Tabs.Database}} как отдельную область на доске анализа и использовать {{label:Board.Area.ReturnToTabs}}, чтобы вернуть её во вкладки.
 - Когда кнопка {{label:Databases.OpeningTree.Prepare}} открывает доску для игрока базы данных, обозреватель начинает со справочной базы как дополнительного столбца рядом с партиями соперника; нажмите {{label:Board.Database.RemoveReference}}, чтобы скрыть столбец, или {{label:Board.Database.AddColumn}}, чтобы добавить ещё один.

@@ -274,7 +274,6 @@
     "Board.CopyFailed": "PGN kunne ikke kopieres til utklippstavlen.",
     "Board.Database.AddColumn": "Legg til kolonne",
     "Board.Database.AverageRating": "Gjennomsnittsrating",
-    "Board.Database.Compare": "Sammenlign",
     "Board.Database.CompareWith": "Sammenlign med en database",
     "Board.Database.ComparisonUnreadable": "Sammenligningsdatabasen «{{database}}» kan ikke leses.",
     "Board.Database.Databases": "Databaser",

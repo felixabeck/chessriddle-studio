@@ -53,9 +53,9 @@ const columnFromAccessor = (
 };
 
 /** Move column width for one or two sources; lines up with `.sources[data-sources="2"]` in `DatabasePanel.module.css`. */
-const MOVE_COLUMN_WIDTH = 100;
+export const MOVE_COLUMN_WIDTH = 100;
 /** Compact Move column width for three sources; lines up with `.sources[data-sources="3"]` in `DatabasePanel.module.css`. */
-const COMPACT_MOVE_COLUMN_WIDTH = 72;
+export const COMPACT_MOVE_COLUMN_WIDTH = 72;
 /** Total column widths for one and two sources; they fit a share beside a seven-digit count. */
 const TOTAL_COLUMN_WIDTH = 140;
 const MULTI_TOTAL_COLUMN_WIDTH = 130;

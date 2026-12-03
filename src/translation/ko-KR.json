@@ -273,7 +273,6 @@
     "Board.CopyFailed": "PGN을 클립보드에 복사하지 못했습니다.",
     "Board.Database.AddColumn": "열 추가",
     "Board.Database.AverageRating": "평균 레이팅",
-    "Board.Database.Compare": "비교",
     "Board.Database.CompareWith": "데이터베이스와 비교",
     "Board.Database.ComparisonUnreadable": "비교 데이터베이스 “{{database}}”을(를) 읽을 수 없습니다.",
     "Board.Database.Databases": "데이터베이스",

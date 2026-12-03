@@ -94,7 +94,6 @@ describe("explorer header catalogues", () => {
         "Board.Database.Filters": "Filters",
         "Board.Database.NoFilter": "No filter",
         "Board.Database.FilterSummary.NoFastEvents": "no blitz",
-        "Board.Database.Compare": "Compare",
         "Board.Database.CompareWith": "Compare with a database",
         "Board.Database.RemoveComparison": "Remove comparison database",
         "Board.Database.GamesSource": "Games from",

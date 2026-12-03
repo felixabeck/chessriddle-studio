@@ -274,7 +274,6 @@
     "Board.CopyFailed": "PGN panoya kopyalanamadı.",
     "Board.Database.AddColumn": "Sütun ekle",
     "Board.Database.AverageRating": "Ortalama puan",
-    "Board.Database.Compare": "Karşılaştır",
     "Board.Database.CompareWith": "Bir veritabanıyla karşılaştır",
     "Board.Database.ComparisonUnreadable": "Karşılaştırma veritabanı “{{database}}” okunamıyor.",
     "Board.Database.Databases": "Veritabanları",

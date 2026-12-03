@@ -9,7 +9,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  margin-top: var(--mantine-spacing-xs);
 }
 
 .sources[data-sources] {
@@ -36,27 +35,37 @@
   grid-column-start: 2;
 }
 
-/* Collapsed, the sources are captions on the same grid, and the header's actions sit over the
-   end of the line so the grid keeps the table's full width. */
-.captions {
+/* The header's actions sit over the end of the sources' first line, collapsed (captions) and
+   expanded (source controls) alike, so the grid keeps the table's full width. */
+.header {
   position: relative;
 }
 
 /* The line is at least as tall as the actions' small icon buttons. */
 .sources[data-collapsed] {
-  margin-top: 0;
   min-height: 1.75rem;
 }
 
-/* The last caption ends before the two small icon buttons and the gap between them. */
-.sources[data-collapsed][data-overlay-actions="true"] > [data-explorer-source]:last-child {
-  padding-inline-end: 3.5rem;
+/* The last source ends before the icons shown; `--explorer-actions-reserve` is set from their
+   count (`headerActionsReserveRem`). */
+.sources[data-overlay-actions="true"] > [data-explorer-source]:last-child {
+  padding-inline-end: var(--explorer-actions-reserve);
 }
 
 .actions {
   position: absolute;
   top: 0;
   inset-inline-end: 0;
+}
+
+/* Expanded, the icons are centred on the source selects' line: a size "sm" select is 2.25rem. */
+.actions:not([data-collapsed]) {
+  height: 2.25rem;
+}
+
+/* A source column too narrow for the icons beside it: they take their own line above. */
+.actionsLine {
+  margin-bottom: var(--mantine-spacing-xs);
 }
 
 .body {
