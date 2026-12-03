@@ -31908,7 +31908,7 @@ Fixed in 2c5255356. Cause: the spec checked the "Downloaded 19 online games." no
 
 ### verify:app NG1 times out waiting for the New game button after selecting the new-game database in the Library
 
-* **ID:** f-20261203-06 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261203-06 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** d7d2b3a9-2757-4b3b-a6d7-32220aecb406
 * **Impact class:** tooling
 * **Spotted outside diff:** yes (found while proving f-20261202-06, whose verify:app step runs earlier and passes)
@@ -31918,6 +31918,8 @@ Fixed in 2c5255356. Cause: the spec checked the "Downloaded 19 online games." no
 * **Open question:** is this verifier drift behind the Library database-folders / version-history changes (the click lands but the detail with the Actions group is not shown), or does selecting a freshly converted database in the Library really no longer show its New game action?
 * **Related:** f-20261121 NG1/AO1–AO3 finding (handled 2026-11-24; NG1's naming dialog) — a different cause, named here because its Root is `-`.
 * **Found by:** Claude Code drain session d7d2b3a9 (Opus 5.5) while working f-20261202-06
+* **Entry revalidated 2026-12-03 (drain, build → inline):** the open question is answered by measurement, so no plan is needed. A diagnostic verify:app run on the release binary (window 800×696) showed the Library row click does select the database (`aria-selected="true"`) and the detail renders an enabled "New game" button. The button is not reachable through the verifier's pointer helper: `reachableStableCoordinates` scrolls with `scrollIntoView({ block: 'nearest' })`, which parks the button flush against the detail pane's bottom edge (button bottom 679 = pane client bottom 679). The pane also overflows sideways (scrollWidth 383 > clientWidth 374), so WebKitGTK keeps an overlay horizontal scrollbar there, and the bottom ~21 px hit-test as the pane (probe: y 643–657 hit the button, y 659–679 hit the pane). The button's centre (y 661) therefore never hit-tests as the button, on every retry. With `block: 'center'` the hit test reaches the button. Verifier drift: the detail pane grew (database folders 68d1baec5, version history bdba358b0) and pushed Actions below the fold. One-file verifier fix, inline.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"b6a9c68186659d66a23c9b6a7f5d2d442cc3b316ddc9ff3fd0d712e1abf308f9","header_sha256":"6920cd787ab3af039fe162b646534148cdf94a878b081a0a966408d9b089e76f","header_status":"open","input_sha256":"35d0659694443aaf9e5c27bf85b010e372b4bdf084b271e841a4978f0b5edc0e","kind":"mutation-receipt","operation":"657e6d916a3745d7d6579362a014a5de49ade842f71f3d1785403dfb12af54d4","options":{"headers":{"Entry":"inline"},"section":null},"request_id_sha256":null,"results":["f-20261203-06"],"target":"f-20261203-06","v":1} -->
 
 ---
 
