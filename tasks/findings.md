@@ -31864,7 +31864,7 @@ Handled 2026-12-03: dd182517e. Every scroll loop of the notation (page turn and 
 ## 2026-12-03 — filed through the inbox spool
 
 ### Remote CI repair: Test
-* **ID:** f-20261203-05 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261203-05 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** c5f81a02-537e-4e42-8c4c-ed074106a637
 
 * **Impact class:** tooling
@@ -31875,3 +31875,6 @@ Handled 2026-12-03: dd182517e. Every scroll loop of the notation (page turn and 
 * **Proof:** `gh run view 47038599533 --log-failed`
 * **CI run:** 47038599533
 * **Repair owner:** 656ef3f6-7fd1-4363-8968-71bcd0ec8b74 on tuxedo-atlas, 2026-12-03T05:20:52Z
+
+Fixed in 2c5255356. Cause: the spec checked the "Downloaded 19 online games." notice's count, then clicked its close button; the notice uses Mantine's default 4 s autoClose, so on a slow CI runner it was already in its exit transition and the click timed out on an unstable, then detached element. The spec now parks the pointer (hover pauses autoClose) and waits for the notice to leave. Proof: `node scripts/run-e2e-container.mjs --grep "imports an online-only opponent" --repeat-each=3 e2e/online-opponent.spec.ts` 6/6 passed, screenshot unchanged; review-correctness and review-root-cause approved. Rejected: keeping the click behind a guard (still check-then-act). Other specs click close buttons right after asserting a toast visible (narrow window, not observed failing) and were left as is.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"432e398f8f2f561897a8c8d2fb413c78f3f0b8b509a1cb290337e05ef2cf9e9e","header_sha256":"1478945fd05e0002e42d9e4347b527327ee6d799161ec01dc2ddc260e46e052b","header_status":"handled","input_sha256":"42b3bef3fcfc6647bd06314b9d48cc358766210e7ed3427a9099688ded03b456","kind":"mutation-receipt","operation":"83fbf054641c393aea84f8616588328292717a6f3b5b2e2e06b3104cae59e444","options":{"section":null},"request_id_sha256":null,"results":["f-20261203-05"],"target":"f-20261203-05","v":1} -->
