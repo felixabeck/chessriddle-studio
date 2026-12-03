@@ -521,9 +521,9 @@ Rules:\n\
 - A rule the player wants to play by is a \"principle\". Something the player learnt from a position or a game is a \"lesson\". Everything else worth keeping is a \"note\".\n\
 - Give a \"group\" only when the notes themselves put a thought under a topic, such as a heading; use the topic's words.\n\
 - \"plan\" takes only what the player intends for their training from now on: a goal, time per week, areas to work on, standing routines and habits of training (these go into the plan's own \"note\" field), and questions to ask themselves each week or month. Such text goes into \"plan\", not into entries.\n\
-- A record of what the player did, played or found out is not plan text: it becomes an entry when it carries a thought worth keeping, and is left out otherwise. Headings and dates are never plan text. Never put the same sentence into \"plan\" and into an entry.\n\
+- A record of what the player did, played or found out is not plan text: it becomes an entry when it carries a thought worth keeping, and is left out otherwise. Headings and dates are never plan text. Never put the same sentence into \"plan\" and into an entry, and never divide one sentence between them or between two entries: a whole sentence goes where its main thought belongs.\n\
 - Leave out greetings, lists of moves without words, and anything that is not about chess. Leave out rows of tables and lists that hold only names, dates, results, ratings or numbers, such as a tournament's results or a list of games. A short remark that only rates one game of such a table or list, such as how the opening or the time management went in that game, belongs to that game's row and is left out with it, unless it states a rule or a lesson that stands without the game. When the same line stands in the notes several times, make one entry of it. Name each thing you left out in one short line in \"leftOut\".\n\
-- Account for the whole part. Everything it says about the player's chess or training goes into an entry, into \"plan\" when it is plan text as described above, or into \"leftOut\". Text that is neither plan text nor worth an entry is left out too and named in \"leftOut\" in a few of its own words; never drop text silently.\n\
+- Account for the whole part. Everything it says about the player's chess or training goes into an entry, into \"plan\" when it is plan text as described above, or into \"leftOut\". Text that is neither plan text nor worth an entry is left out too and named in \"leftOut\" in a few of its own words; never drop text silently. A heading, a label that stands before a colon, and a date say nothing by themselves: they are not text to account for and are never a line of \"leftOut\" of their own; a passage you name may keep its label.\n\
 - An entry needs words that carry a thought. A bare move, a name or a heading alone is not an entry; a principle that is one short sentence is one.\n\
 - Never add advice, ideas or facts of your own. If the part holds nothing to keep, answer with empty lists.\n\
 - A picture in the notes stands as the marker [picture N]. When an entry speaks about the chess board a picture shows, give that picture's number N as \"picture\"; otherwise give null.\n\
@@ -2348,7 +2348,11 @@ pub(crate) mod tests {
             "Such text goes into \"plan\", not into entries.",
             "A record of what the player did, played or found out is not plan text: it becomes an entry when it carries a thought worth keeping, and is left out otherwise.",
             "Headings and dates are never plan text.",
-            "Never put the same sentence into \"plan\" and into an entry.",
+            "Never put the same sentence into \"plan\" and into an entry",
+            // Step 17, D1: a sentence goes whole into one place; headings, labels and dates are
+            // no lines of "leftOut" of their own.
+            "never divide one sentence between them or between two entries: a whole sentence goes where its main thought belongs.",
+            "A heading, a label that stands before a colon, and a date say nothing by themselves: they are not text to account for and are never a line of \"leftOut\" of their own; a passage you name may keep its label.",
             "Leave out greetings, lists of moves without words, and anything that is not about chess.",
             // Step 8, R1.4: tables of results and bare moves are no entries.
             "Leave out rows of tables and lists that hold only names, dates, results, ratings or numbers",
