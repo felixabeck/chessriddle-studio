@@ -1454,8 +1454,19 @@ mod tests {
                 .expect("session dir")
         }
 
-        fn register_external_pgn(&self, name: &str, content: &[u8]) -> PathBuf {
-            let path = self.external_path.join(name);
+        /// `relative` may name a subfolder as `folder/file`; it is joined per component so the
+        /// path stays native on Windows, and the file name alone is the display name.
+        fn external_file(&self, relative: &str) -> (PathBuf, String) {
+            let path = relative
+                .split('/')
+                .fold(self.external_path.clone(), |path, part| path.join(part));
+            let name = relative.rsplit('/').next().unwrap_or(relative).to_owned();
+            (path, name)
+        }
+
+        fn register_external_pgn(&self, relative: &str, content: &[u8]) -> PathBuf {
+            let (path, name) = self.external_file(relative);
+            let name = name.as_str();
             fs::write(&path, content).expect("write external pgn");
             self.authority
                 .with_mut(|auth| {
@@ -1493,8 +1504,9 @@ mod tests {
             path
         }
 
-        fn register_external_db(&self, name: &str, photo_tag: Option<&str>) -> PathBuf {
-            let path = self.external_path.join(name);
+        fn register_external_db(&self, relative: &str, photo_tag: Option<&str>) -> PathBuf {
+            let (path, name) = self.external_file(relative);
+            let name = name.as_str();
             create_sqlite_db(&path, photo_tag);
             self.authority
                 .with_mut(|auth| {
