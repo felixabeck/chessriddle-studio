@@ -17,6 +17,10 @@
 //!
 //! [`ask_until_parsed`] is the one bounded loop "ask until the reply parses" for callers whose
 //! reply is a single JSON object.
+//!
+//! Every call that reached the provider writes one log line of numbers after it ends: its command
+//! name, how it ended, the rounds and the token counts the provider reported (plan 13, T6,
+//! [`run_counted_call`]). A call refused before that writes none.
 
 use std::{sync::Arc, time::Duration};
 
@@ -29,6 +33,7 @@ use super::{
     driver::TURN_DEADLINE,
     error::CoachError,
     model_loop::ModelRounds,
+    turn_usage::{self, MeteredBackend, TurnCounts, TurnEnding, TurnUsage},
     Coach, TurnSlot, TurnSlots,
 };
 use crate::credentials::CoachConnectionHandle;
@@ -86,24 +91,31 @@ pub(crate) fn first_message(text: String, images: Vec<String>) -> Message {
     }
 }
 
-/// Runs `body` with the first message under `deadline`, independent of Tauri state so tests drive
-/// it with a scripted backend. `body` drives the rounds: it receives the round settings and the
-/// conversation so far (the first message) and answers the call's result. The deadline answers
-/// `LimitExceeded`, or `Cancelled` when the call was cancelled meanwhile.
-pub(crate) async fn run_call_under_deadline<'a, T, B>(
-    backend: &'a dyn ModelBackend,
-    model: &'a str,
-    effort: Option<&'a str>,
+/// Runs `body` with the first message under `deadline` with every round counted, independent of
+/// Tauri state so tests drive it with a scripted backend. `body` drives the rounds: it receives the
+/// round settings and the conversation so far (the first message) and answers the call's result.
+/// The deadline answers `LimitExceeded`, or `Cancelled` when the call was cancelled meanwhile.
+/// Besides the result it answers how the call ended and what it cost; the counts are owned outside
+/// the deadline, so a call dropped at its deadline is counted up to the round that was running.
+pub(crate) async fn run_counted_call<T, B>(
+    backend: &dyn ModelBackend,
+    model: &str,
+    effort: Option<&str>,
     prompt: CallPrompt,
-    cancellation: &'a CancellationToken,
+    cancellation: &CancellationToken,
     deadline: Duration,
     body: B,
-) -> Result<T, CoachError>
+) -> (Result<T, CoachError>, TurnEnding, TurnCounts)
 where
-    B: FnOnce(ModelRounds<'a>, Vec<Message>) -> BoxFuture<'a, Result<T, CoachError>>,
+    B: for<'a> FnOnce(ModelRounds<'a>, Vec<Message>) -> BoxFuture<'a, Result<T, CoachError>>,
 {
+    let usage = TurnUsage::default();
+    let metered = MeteredBackend {
+        inner: backend,
+        usage: &usage,
+    };
     let rounds = ModelRounds {
-        backend,
+        backend: &metered,
         model,
         effort,
         system: prompt.system,
@@ -113,16 +125,33 @@ where
         cancellation,
     };
     let messages = vec![first_message(prompt.user_text, prompt.images)];
-    match tokio::time::timeout(deadline, body(rounds, messages)).await {
-        Ok(result) => result,
-        Err(_) => {
-            if cancellation.is_cancelled() {
-                Err(CoachError::Cancelled)
-            } else {
-                Err(CoachError::LimitExceeded)
-            }
-        }
-    }
+    let (result, deadline_passed) =
+        match tokio::time::timeout(deadline, body(rounds, messages)).await {
+            Ok(result) => (result, false),
+            Err(_) if cancellation.is_cancelled() => (Err(CoachError::Cancelled), true),
+            Err(_) => (Err(CoachError::LimitExceeded), true),
+        };
+    let ending = TurnEnding::of(result.as_ref().err().copied(), deadline_passed);
+    (result, ending, usage.counts())
+}
+
+/// [`run_counted_call`]'s result alone, for the callers' tests.
+#[cfg(test)]
+pub(crate) async fn run_call_under_deadline<T, B>(
+    backend: &dyn ModelBackend,
+    model: &str,
+    effort: Option<&str>,
+    prompt: CallPrompt,
+    cancellation: &CancellationToken,
+    deadline: Duration,
+    body: B,
+) -> Result<T, CoachError>
+where
+    B: for<'a> FnOnce(ModelRounds<'a>, Vec<Message>) -> BoxFuture<'a, Result<T, CoachError>>,
+{
+    run_counted_call(backend, model, effort, prompt, cancellation, deadline, body)
+        .await
+        .0
 }
 
 /// One round with `messages`: its text, or the code of the failure that ends the call.
@@ -211,7 +240,8 @@ impl<P: CallSlots> ClaimedModelCall<P> {
 
     /// The second part of [`run_model_call`]: the backend of the connection, then the call under
     /// `run_native_operation` and the deadline (`LimitExceeded`, or `Cancelled` when the call was
-    /// cancelled). The slot and the lease are released when the call has ended.
+    /// cancelled), and its log line of numbers. The slot and the lease are released when the call
+    /// has ended.
     pub(crate) async fn run<T, B>(
         self,
         state: &crate::AppState,
@@ -237,7 +267,7 @@ impl<P: CallSlots> ClaimedModelCall<P> {
 
         let workflow = async move {
             let _slot = slot;
-            Ok(run_call_under_deadline(
+            let (result, ending, counts) = run_counted_call(
                 backend.as_ref(),
                 &model,
                 effort.as_deref(),
@@ -246,7 +276,11 @@ impl<P: CallSlots> ClaimedModelCall<P> {
                 TURN_DEADLINE,
                 body,
             )
-            .await)
+            .await;
+            if let Some(line) = turn_usage::format_call_line(command, ending, counts) {
+                log::info!("{line}");
+            }
+            Ok(result)
         };
         crate::infra::operations::run_native_operation(operation, command, workflow)
             .await
@@ -566,6 +600,217 @@ mod tests {
         ]);
         assert_eq!(bounded(&backend, 3).await, Err(CoachError::ProviderTimeout));
         assert_eq!(backend.rounds(), 2);
+    }
+
+    /// A round that answers `text` and reports its token counts.
+    fn counted(
+        text: &str,
+        input: u64,
+        cached: u64,
+        output: u64,
+    ) -> crate::coach::turn::tests::Script {
+        Ok(Round {
+            text: text.into(),
+            usage: Some(crate::coach::backend::Usage {
+                input: Some(input),
+                cached_input: Some(cached),
+                output: Some(output),
+            }),
+            ..Round::default()
+        })
+    }
+
+    async fn counted_call(
+        backend: &dyn ModelBackend,
+        cancellation: &CancellationToken,
+        deadline: Duration,
+    ) -> (
+        Result<ParseOutcome<i64>, CoachError>,
+        TurnEnding,
+        TurnCounts,
+    ) {
+        run_counted_call(
+            backend,
+            "m",
+            None,
+            prompt(vec![]),
+            cancellation,
+            deadline,
+            |rounds, messages| {
+                Box::pin(async move { ask_until_parsed(&rounds, messages, 3, accept_number).await })
+            },
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_counted_call_sums_its_rounds_and_tokens_and_names_its_ending() {
+        let backend = ScriptedBackend::new(vec![
+            counted("{}", 1200, 1000, 30),
+            counted("{\"n\": 4}", 1300, 1100, 26),
+        ]);
+        let (result, ending, counts) =
+            counted_call(&backend, &CancellationToken::new(), Duration::from_secs(10)).await;
+        assert_eq!(result, Ok(ParseOutcome::Accepted(4)));
+        assert_eq!(ending, TurnEnding::Answered);
+        assert_eq!(counts.rounds, 2);
+        assert_eq!(counts.input_tokens, Some(2500));
+        assert_eq!(counts.cached_input_tokens, Some(2100));
+        assert_eq!(counts.output_tokens, Some(56));
+        assert_eq!(
+            turn_usage::format_call_line("coach_read_position", ending, counts).as_deref(),
+            Some(
+                "coach: model_call kind=coach_read_position outcome=answered rounds=2 \
+                 input_tokens=2500 cached_input_tokens=2100 output_tokens=56"
+            )
+        );
+
+        // A round without counts leaves the sums unknown.
+        let backend = ScriptedBackend::new(vec![text("{\"n\": 1}")]);
+        let (_, ending, counts) =
+            counted_call(&backend, &CancellationToken::new(), Duration::from_secs(10)).await;
+        assert_eq!(
+            turn_usage::format_call_line("scoresheet_read", ending, counts).as_deref(),
+            Some(
+                "coach: model_call kind=scoresheet_read outcome=answered rounds=1 \
+                 input_tokens=unknown cached_input_tokens=unknown output_tokens=unknown"
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_call_that_fails_is_cancelled_or_passes_its_deadline_keeps_the_counted_rounds() {
+        // Fails in its second round.
+        let backend = ScriptedBackend::new(vec![
+            counted("{}", 500, 0, 9),
+            Err(RoundFailure::new(CoachError::RateLimited)),
+        ]);
+        let (result, ending, counts) =
+            counted_call(&backend, &CancellationToken::new(), Duration::from_secs(10)).await;
+        assert_eq!(result, Err(CoachError::RateLimited));
+        assert_eq!(ending, TurnEnding::Failed);
+        assert_eq!((counts.rounds, counts.input_tokens), (2, Some(500)));
+
+        // Cancelled after the first round: the second is never asked.
+        let cancellation = CancellationToken::new();
+        let mut backend = ScriptedBackend::new(vec![counted("{}", 600, 100, 8)]);
+        backend.cancel_on_round = Some((0, cancellation.clone()));
+        let (result, ending, counts) =
+            counted_call(&backend, &cancellation, Duration::from_secs(10)).await;
+        assert_eq!(result, Err(CoachError::Cancelled));
+        assert_eq!(ending, TurnEnding::Cancelled);
+        assert_eq!((counts.rounds, counts.output_tokens), (1, Some(8)));
+
+        // The deadline passes in the second round, which never answers.
+        struct SecondRoundHangs(ScriptedBackend);
+        #[async_trait]
+        impl ModelBackend for SecondRoundHangs {
+            async fn round(
+                &self,
+                request: RoundRequest<'_>,
+                on_text: &mut TextSink<'_>,
+                cancellation: &CancellationToken,
+            ) -> Result<Round, RoundFailure> {
+                if self.0.rounds() == 1 {
+                    return std::future::pending().await;
+                }
+                self.0.round(request, on_text, cancellation).await
+            }
+        }
+        let backend = SecondRoundHangs(ScriptedBackend::new(vec![counted("{}", 700, 0, 5)]));
+        let (result, ending, counts) = counted_call(
+            &backend,
+            &CancellationToken::new(),
+            Duration::from_millis(50),
+        )
+        .await;
+        assert_eq!(result, Err(CoachError::LimitExceeded));
+        assert_eq!(ending, TurnEnding::PastDeadline);
+        assert_eq!((counts.rounds, counts.input_tokens), (2, Some(700)));
+        assert_eq!(
+            turn_usage::format_call_line("coach_import_part", ending, counts).as_deref(),
+            Some(
+                "coach: model_call kind=coach_import_part outcome=past_deadline rounds=2 \
+                 input_tokens=700 cached_input_tokens=0 output_tokens=5"
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_call_that_never_asked_the_model_writes_no_line() {
+        let backend = ScriptedBackend::new(vec![]);
+        let (result, ending, counts) = run_counted_call(
+            &backend,
+            "m",
+            None,
+            prompt(vec![]),
+            &CancellationToken::new(),
+            Duration::from_secs(10),
+            |_rounds, _messages| Box::pin(async { Ok::<u8, CoachError>(1) }),
+        )
+        .await;
+        assert_eq!(result, Ok(1));
+        assert_eq!(counts, TurnCounts::default());
+        assert_eq!(
+            turn_usage::format_call_line("coach_import_compare", ending, counts),
+            None
+        );
+    }
+
+    /// The line is a closed grammar: fixed keys in a fixed order, a kind from the callers' fixed
+    /// command names, an ending, and numbers or `unknown`. No text, name or diagnostic fits it.
+    #[test]
+    fn the_call_line_has_a_closed_grammar() {
+        const KINDS: [&str; 5] = [
+            "coach_import_part",
+            "coach_import_compare",
+            "coach_read_game_note",
+            "coach_read_position",
+            "scoresheet_read",
+        ];
+        const ENDINGS: [&str; 4] = ["answered", "failed", "cancelled", "past_deadline"];
+        const KEYS: [&str; 6] = [
+            "kind",
+            "outcome",
+            "rounds",
+            "input_tokens",
+            "cached_input_tokens",
+            "output_tokens",
+        ];
+        let some = TurnCounts {
+            rounds: 3,
+            tool_calls: 0,
+            input_tokens: Some(12),
+            cached_input_tokens: None,
+            output_tokens: Some(0),
+            first_request_bytes: Some(99),
+        };
+        for kind in KINDS {
+            for ending in [
+                TurnEnding::Answered,
+                TurnEnding::Failed,
+                TurnEnding::Cancelled,
+                TurnEnding::PastDeadline,
+            ] {
+                let line = turn_usage::format_call_line(kind, ending, some).unwrap();
+                let words: Vec<&str> = line.split(' ').collect();
+                assert_eq!(words[..2], ["coach:", "model_call"], "{line}");
+                assert_eq!(words.len(), 2 + KEYS.len(), "{line}");
+                for (word, key) in words[2..].iter().zip(KEYS) {
+                    let (name, value) = word.split_once('=').expect("name=value");
+                    assert_eq!(name, key, "{line}");
+                    let fits = match key {
+                        "kind" => KINDS.contains(&value),
+                        "outcome" => ENDINGS.contains(&value),
+                        _ => {
+                            value == "unknown"
+                                || (!value.is_empty() && value.chars().all(|c| c.is_ascii_digit()))
+                        }
+                    };
+                    assert!(fits, "{line}");
+                }
+            }
+        }
     }
 
     #[test]

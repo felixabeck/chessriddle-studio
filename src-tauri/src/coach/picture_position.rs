@@ -37,9 +37,9 @@ const COMMAND: &str = "coach_read_position";
 const SYSTEM_PROMPT: &str = "\
 You read one picture of a chess board and answer with the position it shows, as JSON.\n\
 Rules:\n\
-- Read only the pieces and the squares they stand on. Ignore arrows, square highlights, move lists and captions.\n\
+- Read only the pieces and the squares they stand on. Ignore arrows, move lists and captions, and never read a square highlight as a piece.\n\
 - \"bottom\" is the side whose first rank is at the bottom edge of the picture: \"white\" when a1 is at the bottom left, \"black\" when the board is seen from Black's side. Use printed coordinates when there are any.\n\
-- Give the side to move only when the picture shows it. Otherwise it is White, unless only Black's king is in check; then it is Black.\n\
+- The side to move: when the picture says it (such as \"White to move\" or a turn marker), use that. Otherwise, when exactly two squares are highlighted in the same way, one empty and one with a piece on it, that piece has just moved, so the other side is to move. Otherwise it is White, unless only Black's king is in check; then it is Black.\n\
 - Give no castling rights and no en-passant square unless you are certain of them; otherwise write \"-\".\n\
 - Use status \"no_board\" when the picture is not exactly one chess board.\n\
 - Use status \"no_image\" if you cannot see any attached image.\n\
@@ -351,6 +351,23 @@ pub(crate) mod tests {
             backend.seen_round(2).messages.last(),
             Some(&Message::User(RETRY_FORMAT.into()))
         );
+    }
+
+    #[test]
+    fn the_instructions_take_a_marked_last_move_for_the_side_to_move() {
+        // Highlights are no pieces, but a marked last move decides the side to move; a printed
+        // side keeps priority and the fallback stays for pictures that mark nothing (plan 13, T4).
+        assert!(SYSTEM_PROMPT.contains(
+            "Ignore arrows, move lists and captions, and never read a square highlight as a piece."
+        ));
+        assert!(SYSTEM_PROMPT.contains(
+            "- The side to move: when the picture says it (such as \"White to move\" or a turn \
+             marker), use that. Otherwise, when exactly two squares are highlighted in the same \
+             way, one empty and one with a piece on it, that piece has just moved, so the other \
+             side is to move. Otherwise it is White, unless only Black's king is in check; then \
+             it is Black.\n"
+        ));
+        assert!(!SYSTEM_PROMPT.contains("square highlights,"));
     }
 
     #[test]

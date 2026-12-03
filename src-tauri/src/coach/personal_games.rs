@@ -20,9 +20,9 @@ use super::{
     personal::{read_game_note_text, GameNoteRead, PersonalActivity, NO_GAME_NOTE_LINE},
     personal_tools::{bound_tool_result, error_result},
     review_cache::{
-        normalized_game_id, GameSheetFilter, GameSheetQuery, OpeningGroup, ReviewCache,
+        normalized_game_id, GameSheetFilter, GameSheetQuery, OpeningCounts, ReviewCache,
         ReviewCacheError, ReviewTimeClass, ReviewUserSide, SheetUserResult, GAME_ID_LENGTH,
-        MAX_FOUND_GAMES,
+        MAX_FOUND_GAMES, MAX_NEWEST_COUNTED,
     },
 };
 
@@ -37,7 +37,8 @@ const DEFAULT_FOUND_GAMES: u32 = 10;
 /// line.
 const MAX_OPENING_GROUPS: usize = 40;
 const INVALID_FIND_GAMES_ARGUMENTS: &str = "Invalid arguments: expected { start_date?, \
-end_date?, opponent?, color?, result?, time_classes?, opening?, limit?, group_by?: \"opening\" }.";
+end_date?, opponent?, color?, result?, time_classes?, opening?, limit?, group_by?: \"opening\", \
+newest? }.";
 
 const NOTHING_FOUND_LINE: &str = "No reviewed game matches. Only reviewed games can be found: \
 the player's own games from the chosen sources that are long enough, not too long and inside the \
@@ -53,9 +54,10 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             description: "Search the player's own reviewed games. Every argument is optional. \
                           Returns up to 20 games, newest first, one line each with the game's \
                           identifier in brackets, and how many matched in all. With group_by \
-                          set to opening it counts all matching games instead, by opening (the \
-                          name before the first colon, in lower case) and the player's colour, \
-                          with their wins, draws and losses.",
+                          set to opening it counts the matching games instead, all of them or \
+                          with newest only the newest of them, by opening (the name before the \
+                          first colon, in lower case) and the player's colour, with their wins, \
+                          draws and losses.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -100,8 +102,16 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     "group_by": {
                         "type": "string",
                         "enum": ["opening"],
-                        "description": "Count the results of all matching games by opening and \
+                        "description": "Count the results of the matching games by opening and \
                                         colour instead of listing games."
+                    },
+                    "newest": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": MAX_NEWEST_COUNTED,
+                        "description": "Only with group_by: count only the newest this many of \
+                                        the matching games (1 to 500), for a question about the \
+                                        player's last games."
                     }
                 },
                 "additionalProperties": false
@@ -150,14 +160,17 @@ struct FindGamesArgs {
     limit: Option<u32>,
     #[serde(default)]
     group_by: Option<String>,
+    #[serde(default)]
+    newest: Option<u32>,
 }
 
 /// What a valid `find_games` call asks for.
 #[derive(Debug, PartialEq)]
 enum FindGames {
     List(GameSheetQuery),
-    /// `group_by` set to `opening`: the counts by opening and colour (step 7b, T4).
-    ByOpening(GameSheetFilter),
+    /// `group_by` set to `opening`: the counts by opening and colour (step 7b, T4), of the
+    /// newest that many games when `newest` is set (plan 13, T5).
+    ByOpening(GameSheetFilter, Option<u32>),
 }
 
 #[derive(Deserialize)]
@@ -189,7 +202,7 @@ fn eco_prefix(raw: &str) -> Option<String> {
 }
 
 /// Checks `find_games`' arguments; an error result names what was wrong. With `group_by`,
-/// `limit` is neither checked nor used.
+/// `limit` is neither checked nor used; `newest` is valid only with `group_by`.
 fn parse_find_games(arguments: &str, rules_version: u32) -> Result<FindGames, String> {
     let args: FindGamesArgs =
         serde_json::from_str(arguments).map_err(|_| error_result(INVALID_FIND_GAMES_ARGUMENTS))?;
@@ -198,6 +211,19 @@ fn parse_find_games(arguments: &str, rules_version: u32) -> Result<FindGames, St
         Some("opening") => true,
         Some(_) => return Err(error_result(INVALID_FIND_GAMES_ARGUMENTS)),
     };
+    if let Some(newest) = args.newest {
+        if !by_opening {
+            return Err(error_result(
+                "Invalid arguments: newest counts the newest games by opening and needs group_by \
+                 set to opening; a list of games takes limit.",
+            ));
+        }
+        if !(1..=MAX_NEWEST_COUNTED).contains(&newest) {
+            return Err(error_result(&format!(
+                "Invalid arguments: newest must be between 1 and {MAX_NEWEST_COUNTED}."
+            )));
+        }
+    }
     let start_date_key = match args.start_date.as_deref() {
         None => None,
         Some(raw) => Some(date_key(raw).ok_or_else(|| {
@@ -279,7 +305,7 @@ fn parse_find_games(arguments: &str, rules_version: u32) -> Result<FindGames, St
         eco_prefix: eco,
     };
     if by_opening {
-        return Ok(FindGames::ByOpening(filter));
+        return Ok(FindGames::ByOpening(filter, args.newest));
     }
     let limit = args.limit.unwrap_or(DEFAULT_FOUND_GAMES);
     if !(1..=MAX_FOUND_GAMES).contains(&limit) {
@@ -298,10 +324,14 @@ fn counted(count: u32, one: &str, many: &str) -> String {
     }
 }
 
-/// The answer of `find_games` with `group_by`: the number of games counted, then one line per
-/// opening and colour, the most games first, at most [`MAX_OPENING_GROUPS`] lines and one line for
-/// the rest.
-fn opening_lines(mut groups: Vec<OpeningGroup>) -> String {
+/// The answer of `find_games` with `group_by`: the number of games counted (and how many matched
+/// when `newest` counted fewer), then one line per opening and colour, the most games first, at
+/// most [`MAX_OPENING_GROUPS`] lines and one line for the rest.
+fn opening_lines(counts: OpeningCounts) -> String {
+    let OpeningCounts {
+        mut groups,
+        matched,
+    } = counts;
     let side_order = |side: Option<ReviewUserSide>| match side {
         Some(ReviewUserSide::White) => 0,
         Some(ReviewUserSide::Black) => 1,
@@ -315,7 +345,14 @@ fn opening_lines(mut groups: Vec<OpeningGroup>) -> String {
             .then_with(|| side_order(a.side).cmp(&side_order(b.side)))
     });
     let total: u32 = groups.iter().map(|group| group.games).sum();
-    let mut lines = vec![format!("{} counted.", counted(total, "game", "games"))];
+    let mut lines = vec![if matched > total {
+        format!(
+            "{} counted, the newest of {matched} that matched.",
+            counted(total, "game", "games")
+        )
+    } else {
+        format!("{} counted.", counted(total, "game", "games"))
+    }];
     for group in groups.iter().take(MAX_OPENING_GROUPS) {
         let side = match group.side {
             Some(ReviewUserSide::White) => "as white",
@@ -404,15 +441,19 @@ impl GameTools {
     ) -> Result<String, CoachError> {
         let query = match parse_find_games(arguments, self.rules_version) {
             Ok(FindGames::List(query)) => query,
-            Ok(FindGames::ByOpening(filter)) => {
+            Ok(FindGames::ByOpening(filter, newest)) => {
                 on_activity(PersonalActivity::finding_games());
-                return match self.cache.count_game_sheets_by_opening(filter).await {
-                    Ok(groups) if groups.is_empty() => {
+                return match self
+                    .cache
+                    .count_game_sheets_by_opening(filter, newest)
+                    .await
+                {
+                    Ok(counts) if counts.groups.is_empty() => {
                         Ok(bound_tool_result("find_games_result", NOTHING_FOUND_LINE))
                     }
-                    Ok(groups) => Ok(bound_tool_result(
+                    Ok(counts) => Ok(bound_tool_result(
                         "find_games_result",
-                        &opening_lines(groups),
+                        &opening_lines(counts),
                     )),
                     Err(err) => map_cache_error(err, &self.turn_id, FIND_GAMES),
                 };
@@ -906,7 +947,7 @@ mod tests {
             };
             let mut grouped = filter.clone();
             grouped["group_by"] = json!("opening");
-            let FindGames::ByOpening(by_opening) =
+            let FindGames::ByOpening(by_opening, None) =
                 parse_find_games(&grouped.to_string(), RULES).unwrap()
             else {
                 panic!("counts");
@@ -914,9 +955,10 @@ mod tests {
             assert_eq!(query.filter, by_opening);
             let listed_total = cache.find_game_sheets(query).await.unwrap().total;
             let counted_total: u32 = cache
-                .count_game_sheets_by_opening(by_opening)
+                .count_game_sheets_by_opening(by_opening, None)
                 .await
                 .unwrap()
+                .groups
                 .iter()
                 .map(|group| group.games)
                 .sum();
@@ -982,14 +1024,141 @@ mod tests {
         let specs = tool_specs();
         let find = specs.iter().find(|spec| spec.name == FIND_GAMES).unwrap();
         assert!(find.description.contains(
-            "With group_by set to opening it counts all matching games instead, by opening (the \
-             name before the first colon, in lower case) and the player's colour, with their \
-             wins, draws and losses."
+            "With group_by set to opening it counts the matching games instead, all of them or \
+             with newest only the newest of them, by opening (the name before the first colon, \
+             in lower case) and the player's colour, with their wins, draws and losses."
         ));
         assert_eq!(
             find.parameters["properties"]["group_by"]["enum"],
             json!(["opening"])
         );
+        let newest = &find.parameters["properties"]["newest"];
+        assert_eq!(newest["type"], json!("integer"));
+        assert_eq!(newest["minimum"], json!(1));
+        assert_eq!(newest["maximum"], json!(MAX_NEWEST_COUNTED));
+        assert!(newest["description"]
+            .as_str()
+            .unwrap()
+            .contains("Only with group_by"));
+        assert!(INVALID_FIND_GAMES_ARGUMENTS.contains("newest?"));
+    }
+
+    #[tokio::test]
+    async fn find_games_counts_the_newest_games_by_opening() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test_default(AppDataDir::for_test(dir.path()));
+        let (nb, _nb_dir) = notebook();
+        // Six games, newest first: three Sicilians (a win, a loss, a win), then a French, a
+        // Caro-Kann and a Sicilian as black.
+        let mut games = vec![
+            game('1', "20261120", "Anna"),
+            game('2', "20261119", "Bert"),
+            game('3', "20261118", "Carl"),
+            game('4', "20261117", "Dora"),
+            game('5', "20261116", "Emil"),
+            game('6', "20261115", "Fritz"),
+        ];
+        games[1].result = SheetUserResult::Loss;
+        games[3].opening = Some("French Defense".into());
+        games[4].opening = Some("Caro-Kann Defense".into());
+        games[5].side = ReviewUserSide::Black;
+        for g in &games {
+            put(&cache, g).await;
+        }
+        // The newest game is in two sources: a row limit before the one-per-content step would
+        // count it twice and count fewer than the newest three games.
+        let mut copy = game('1', "20261120", "Anna");
+        copy.source = "src2";
+        put(&cache, &copy).await;
+        let tools = tools_for(&cache, &nb);
+
+        let res = call(
+            &tools,
+            FIND_GAMES,
+            json!({ "group_by": "opening", "newest": 3 }),
+        )
+        .await
+        .0
+        .unwrap();
+        assert_eq!(
+            res,
+            "<find_games_result>\n\
+             3 games counted, the newest of 6 that matched.\n\
+             - sicilian defense (as white): 3 games, 2 wins, 0 draws, 1 loss\n\
+             </find_games_result>"
+        );
+
+        // With a filter: the newest of the games the filter takes.
+        let res = call(
+            &tools,
+            FIND_GAMES,
+            json!({ "group_by": "opening", "newest": 2, "start_date": "2026-11-15",
+                    "end_date": "2026-11-18" }),
+        )
+        .await
+        .0
+        .unwrap();
+        assert_eq!(
+            res,
+            "<find_games_result>\n\
+             2 games counted, the newest of 4 that matched.\n\
+             - french defense (as white): 1 game, 1 win, 0 draws, 0 losses\n\
+             - sicilian defense (as white): 1 game, 1 win, 0 draws, 0 losses\n\
+             </find_games_result>"
+        );
+
+        // More than matched counts them all, said as without `newest`; `limit` is still ignored.
+        for args in [
+            json!({ "group_by": "opening", "newest": 500 }),
+            json!({ "group_by": "opening", "newest": 6, "limit": 0 }),
+        ] {
+            let res = call(&tools, FIND_GAMES, args.clone()).await.0.unwrap();
+            assert!(
+                res.starts_with("<find_games_result>\n6 games counted.\n"),
+                "{args}: {res}"
+            );
+        }
+
+        // `newest` without `group_by`, out of range or not a number is the invalid-arguments
+        // answer naming it, with no activity.
+        for (args, names) in [
+            (
+                json!({ "newest": 5 }),
+                "newest counts the newest games by opening",
+            ),
+            (json!({ "newest": 5, "limit": 5 }), "needs group_by"),
+            (
+                json!({ "group_by": "opening", "newest": 0 }),
+                "newest must be between 1 and 500",
+            ),
+            (
+                json!({ "group_by": "opening", "newest": 501 }),
+                "newest must be between 1 and 500",
+            ),
+            (json!({ "group_by": "opening", "newest": "30" }), "newest?"),
+            (json!({ "group_by": "opening", "newest": -1 }), "newest?"),
+        ] {
+            let (res, activities) = call(&tools, FIND_GAMES, args.clone()).await;
+            let res = res.unwrap();
+            assert!(res.contains("\"error\""), "{args}: {res}");
+            assert!(res.contains(names), "{args}: {res}");
+            assert!(activities.is_empty(), "{args}");
+        }
+
+        // The cache refuses a bound outside 1 to 500 itself.
+        let FindGames::ByOpening(filter, None) =
+            parse_find_games(&json!({ "group_by": "opening" }).to_string(), RULES).unwrap()
+        else {
+            panic!("counts");
+        };
+        for newest in [0, MAX_NEWEST_COUNTED + 1] {
+            assert_eq!(
+                cache
+                    .count_game_sheets_by_opening(filter.clone(), Some(newest))
+                    .await,
+                Err(ReviewCacheError::InvalidInput)
+            );
+        }
     }
 
     #[tokio::test]

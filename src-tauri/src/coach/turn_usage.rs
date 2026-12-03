@@ -1,7 +1,9 @@
 //! What one personal Coach turn cost, as the provider reported it (step 7, S5): the model rounds,
 //! the executed tool calls and the token sums, written as one log line of numbers after the turn.
+//! The one-shot model calls outside a conversation (notes import, picture and scoresheet readings)
+//! are counted the same way and write their own line (plan 13, T6, [`format_call_line`]).
 //!
-//! The counts are owned outside the turn's deadline, so a turn dropped at its deadline is counted
+//! The counts are owned outside the deadline, so a turn or call dropped at its deadline is counted
 //! up to the round that was running. Nothing of this reaches the renderer or the interface.
 
 use std::sync::{Mutex, PoisonError};
@@ -174,6 +176,27 @@ pub(crate) fn format_line(
         count_text(counts.output_tokens),
         counts.first_request_bytes.unwrap_or(0),
     )
+}
+
+/// The log line of one model call outside a conversation: its fixed command name, the ending and
+/// numbers, no text, file name, model output or connection. `None` when no round was asked: the
+/// call ended before it reached the provider.
+pub(crate) fn format_call_line(
+    kind: &'static str,
+    ending: TurnEnding,
+    counts: TurnCounts,
+) -> Option<String> {
+    (counts.rounds > 0).then(|| {
+        format!(
+            "coach: model_call kind={kind} outcome={} rounds={} input_tokens={} \
+             cached_input_tokens={} output_tokens={}",
+            ending.as_str(),
+            counts.rounds,
+            count_text(counts.input_tokens),
+            count_text(counts.cached_input_tokens),
+            count_text(counts.output_tokens),
+        )
+    })
 }
 
 #[cfg(test)]

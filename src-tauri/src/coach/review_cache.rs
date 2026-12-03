@@ -463,6 +463,8 @@ pub(crate) struct ReviewedWindowResult {
 pub(crate) const GAME_ID_LENGTH: usize = 12;
 /// The most games one `find_games` call answers.
 pub(crate) const MAX_FOUND_GAMES: u32 = 20;
+/// The most of the newest matching games one `find_games` call counts by opening (plan 13, T5).
+pub(crate) const MAX_NEWEST_COUNTED: u32 = 500;
 
 /// Which of the games the Coach's tools may see a search takes (step 4b L5), shared by the game
 /// list and the counts by opening (step 7b). Every text is already folded to lower case with
@@ -491,6 +493,13 @@ pub(crate) struct GameSheetQuery {
     pub(crate) filter: GameSheetFilter,
     /// 1 to [`MAX_FOUND_GAMES`].
     pub(crate) limit: u32,
+}
+
+/// The counts by opening of a search, and how many games the search matched in all (plan 13, T5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OpeningCounts {
+    pub(crate) groups: Vec<OpeningGroup>,
+    pub(crate) matched: u32,
 }
 
 /// The games of one opening and colour among the games a filter takes (step 7b, T4).
@@ -1314,18 +1323,27 @@ impl ReviewCache {
 
     /// The games the Coach's tools see that match `filter`, one per content as
     /// [`Self::find_game_sheets`] counts them, counted by opening and the player's colour (step
-    /// 7b, T4), in no particular order. A result that is not a win, a draw or a loss counts in
-    /// `games` only.
+    /// 7b, T4), in no particular order. With `newest` (1 to [`MAX_NEWEST_COUNTED`]) only the
+    /// newest that many games are counted, in the list's order (plan 13, T5); `matched` is how many
+    /// matched in all. A result that is not a win, a draw or a loss counts in `games` only.
     pub(crate) async fn count_game_sheets_by_opening(
         self: &Arc<Self>,
         filter: GameSheetFilter,
-    ) -> Result<Vec<OpeningGroup>, ReviewCacheError> {
+        newest: Option<u32>,
+    ) -> Result<OpeningCounts, ReviewCacheError> {
         validate_sheet_filter(&filter)?;
+        if newest.is_some_and(|newest| !(1..=MAX_NEWEST_COUNTED).contains(&newest)) {
+            return Err(ReviewCacheError::InvalidInput);
+        }
         self.run_db(
             "count_game_sheets_by_opening",
             move |open, _bounds, cancel| {
                 let mut groups: Vec<OpeningGroup> = Vec::new();
-                for_each_filtered_sheet(
+                // The walk yields one row per content, newest first, so the first `newest`
+                // contents are the newest games; it goes on to the end to count the matches. A
+                // row limit in SQL would cut before the one-per-content step.
+                let mut counted: u32 = 0;
+                let matched = for_each_filtered_sheet(
                     &open.connection,
                     &filter,
                     "g.UserSide, s.UserResult, s.OpeningLower",
@@ -1338,6 +1356,10 @@ impl ReviewCache {
                     },
                     cancel,
                     |_content_id, (side, result, opening)| {
+                        if newest.is_some_and(|newest| counted >= newest) {
+                            return;
+                        }
+                        counted += 1;
                         let opening = opening_family(opening.as_deref());
                         let side = side.as_deref().and_then(ReviewUserSide::from_stored);
                         let index = match groups
@@ -1367,7 +1389,10 @@ impl ReviewCache {
                         }
                     },
                 )?;
-                Ok(groups)
+                Ok(OpeningCounts {
+                    groups,
+                    matched: u32::try_from(matched).unwrap_or(u32::MAX),
+                })
             },
         )
         .await
