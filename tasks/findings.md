@@ -32024,7 +32024,7 @@ Repaired by the test commit "test(release): allow an intro paragraph before a ve
 
 ### Header-actions e2e check measures once while the settings panel still moves
 
-* **ID:** f-20261203-12 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261203-12 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Spotted outside diff:** yes (CI red on a push that changed only native code, `35211046a`)
 * **CI run:** 47205294123
@@ -32036,3 +32036,6 @@ Repaired by the test commit "test(release): allow an intro paragraph before a ve
   1. **Recommended:** retry the whole geometric check until it holds (`expect(async () => …).toPass()` around measure + assertions), so the check waits for a settled layout instead of only the placement.
   2. Wait for the settings transition to end before measuring. Weaker: it couples the helper to one animation instead of to the layout it checks.
 * **Found by:** push CI wait for `35211046a`, 2026-12-03. Verified by reading the job log, the helper and the test, and by the local 5/5 container rerun.
+
+Handled by bc015bc47: `expectHeaderActionsClear` now retries measure and every geometry assertion with `expect(...).toPass()`. The failing call was the one after `setViewportSize({ width: 360 })` (pushed file line 4542), and the CI failure screenshot shows the settled 360 px layout meeting every condition, so the red was a mid-reflow measurement, not a product layout state. Proof: full `e2e/database-files.spec.ts` 97/97 and the affected test 5/5 (`--repeat-each=5`) in the e2e container; agy correctness, root-cause (after evidence round) and tests lenses approved.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ec0946546c8d6fe3246ba42bf72ea20e2ee62b29bdc5c05eeec35d4041a8f2a1","header_sha256":"44a7ab9b74362e2cfe54e97bf6bf39e2bb02749d6c9a644004c44129adf2f11c","header_status":"handled","input_sha256":"ac96b019e41fb24b28d4d6b0d23159e77de11081e7392fa63966c15d8a5675fe","kind":"mutation-receipt","operation":"cc410917b811089318d79e20f8b1631a8f6d6e998e80e24699dbb02efe98ce66","options":{"section":null},"request_id_sha256":null,"results":["f-20261203-12"],"target":"f-20261203-12","v":1} -->
