@@ -127,6 +127,13 @@ pub(crate) struct PickedFile {
 /// expire it and a cancel while it is open skips the work; the picker runs outside the blocking
 /// gateway; a dismissed picker is `Cancelled`. `work` gets the picked path and the read's
 /// cancellation and runs inside the claimed operation.
+///
+/// Cancellation outranks every picker outcome. An operation already cancelled opens no picker; a
+/// cancellation while the picker is open (shutdown's seal, a renderer cancel, the window closing)
+/// ends the wait at once, so the claimed operation is released and shutdown's drain never waits
+/// for the player to answer the dialog. The picker's thread is then left behind: no platform
+/// dialog can be closed from here, and the dialog ends with the process or when answered, its
+/// late answer discarded unread.
 pub(crate) async fn pick_and_run<T, F, E, W, Fut>(
     state: &crate::AppState,
     window: &str,
@@ -160,17 +167,26 @@ where
         .map_or_else(CancellationToken::new, |lease| lease.token());
     let authority = state.pgn_path_authority.clone();
     let flow = async move {
+        if cancellation.is_cancelled() {
+            return Err(CoachError::Cancelled);
+        }
         // The picker runs outside the blocking gateway so an open dialog never holds a permit.
-        let picked = tokio::task::spawn_blocking(pick).await.map_err(|error| {
+        let picker = tokio::task::spawn_blocking(pick);
+        let picked = tokio::select! {
+            biased;
+            () = cancellation.cancelled() => return Err(CoachError::Cancelled),
+            picked = picker => picked,
+        };
+        if cancellation.is_cancelled() {
+            return Err(CoachError::Cancelled);
+        }
+        let picked = picked.map_err(|error| {
             log::error!("document picker task failed: {error}");
             CoachError::DocumentUnreadable
         })?;
         let path = picked
             .ok_or(CoachError::Cancelled)?
             .map_err(|_| CoachError::DocumentUnreadable)?;
-        if cancellation.is_cancelled() {
-            return Err(CoachError::Cancelled);
-        }
         work(authority, path, cancellation).await
     };
     let Some(lease) = lease else {

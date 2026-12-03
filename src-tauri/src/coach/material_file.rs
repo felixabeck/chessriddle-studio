@@ -2950,17 +2950,123 @@ mod tests {
         })
         .await;
         assert_eq!(answer, Err(CoachError::Cancelled));
+        assert_nothing_stored_and_guard_free(&f, &id).await;
+    }
+
+    /// A fake picker that stays open until the test answers it (or drops `answer`, which dismisses
+    /// it), and says through `opened` when it has opened.
+    struct HeldPicker {
+        opened: tokio::sync::oneshot::Receiver<()>,
+        answer: std::sync::mpsc::Sender<std::path::PathBuf>,
+    }
+
+    type FakePicker = Box<dyn FnOnce() -> Option<Result<std::path::PathBuf, ()>> + Send>;
+
+    fn held_picker() -> (FakePicker, HeldPicker) {
+        let (opened_tx, opened) = tokio::sync::oneshot::channel();
+        let (answer, answer_rx) = std::sync::mpsc::channel();
+        let picker: FakePicker = Box::new(move || {
+            let _ = opened_tx.send(());
+            answer_rx.recv().ok().map(Ok)
+        });
+        (picker, HeldPicker { opened, answer })
+    }
+
+    async fn assert_nothing_stored_and_guard_free(f: &Fixture, id: &str) {
         assert_eq!(
             f.files
-                .summary(id.clone(), &CancellationToken::new())
+                .summary(id.to_owned(), &CancellationToken::new())
                 .await
                 .unwrap(),
             None
         );
         assert!(
-            f.files.begin_attach(&id).is_ok(),
+            f.files.begin_attach(id).is_ok(),
             "the busy guard was released"
         );
+    }
+
+    #[tokio::test]
+    async fn shutdown_with_the_picker_open_drains_at_once_and_discards_the_late_pick() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let id = material(&f.notebook, "Book").await;
+        let path = file_in(&f.dir, "a.txt", b"some text");
+        let ticket = state.operations.prepare_read("main").expect("ticket");
+        let (picker, HeldPicker { opened, answer }) = held_picker();
+        let attach = attach_material_file(&state, "main", id.clone(), Some(ticket), picker);
+        let shutdown = async {
+            opened.await.expect("the picker opened");
+            crate::shutdown_backend_with_attachments(
+                &crate::engine::EngineSupervisor::default(),
+                &crate::game::GameManager::new(),
+                None,
+                &state.operations,
+                std::future::ready(Ok(())),
+                std::future::ready(Ok(())),
+                crate::SHUTDOWN_BUDGET,
+            )
+            .await
+        };
+        // The picker never returns on its own; the drain must not wait for it.
+        let (answer_now, clean) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            tokio::join!(attach, shutdown)
+        })
+        .await
+        .expect("shutdown ends well inside the budget with the picker still open");
+        assert_eq!(answer_now, Err(CoachError::Cancelled));
+        assert!(clean, "the shutdown cleanup finished without a failure");
+        // The player answers the orphaned dialog afterwards: the pick is discarded unread.
+        answer.send(path).expect("the picker still waits");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert_nothing_stored_and_guard_free(&f, &id).await;
+    }
+
+    #[tokio::test]
+    async fn a_renderer_cancel_while_the_picker_is_open_answers_at_once() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let id = material(&f.notebook, "Book").await;
+        let path = file_in(&f.dir, "a.txt", b"some text");
+        let ticket = state.operations.prepare_read("main").expect("ticket");
+        let (picker, HeldPicker { opened, answer }) = held_picker();
+        let attach = attach_material_file(&state, "main", id.clone(), Some(ticket.clone()), picker);
+        let cancel = async {
+            opened.await.expect("the picker opened");
+            state
+                .operations
+                .cancel_read(&ticket, "main")
+                .expect("cancel");
+        };
+        let (answer_now, ()) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            tokio::join!(attach, cancel)
+        })
+        .await
+        .expect("the cancel answers without the picker");
+        assert_eq!(answer_now, Err(CoachError::Cancelled));
+        answer.send(path).expect("the picker still waits");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert_nothing_stored_and_guard_free(&f, &id).await;
+    }
+
+    #[tokio::test]
+    async fn a_cancellation_outranks_a_picker_failure() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let id = material(&f.notebook, "Book").await;
+        let ticket = state.operations.prepare_read("main").expect("ticket");
+        let operations = state.operations.clone();
+        let cancel_ticket = ticket.clone();
+        let answer = attach_material_file(&state, "main", id.clone(), Some(ticket), move || {
+            // The cancellation and the picker's failure are both present when the flow resumes.
+            operations
+                .cancel_read(&cancel_ticket, "main")
+                .expect("cancel");
+            Some(Err::<std::path::PathBuf, ()>(()))
+        })
+        .await;
+        assert_eq!(answer, Err(CoachError::Cancelled));
+        assert_nothing_stored_and_guard_free(&f, &id).await;
     }
 
     #[tokio::test]
