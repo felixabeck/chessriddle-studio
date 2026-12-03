@@ -89,15 +89,24 @@ export function startBlockerText(t: ReturnType<typeof useTranslation>["t"], bloc
 
 export type StartAnswer = "new" | "continue" | "notNow";
 
-/** What a start's line says: what blocks it (cleared once nothing blocks) or a failed preparation. */
-type NoticeKind = "blocker" | "failure";
+/**
+ * How long a start's line stays: the line before preparation, while the player pressed although
+ * something blocks, clears once nothing blocks (the composer shows that state anyway); every other
+ * line (a start that was taken and then stopped for a reason the player did not cause) stays until
+ * the next start (plan 13, T2).
+ */
+type NoticeKind = "untilUnblocked" | "untilNextStart";
 
 /** One piece of work that begins with a fixed first message (debrief, pattern review, review). */
 export type StartWork = {
   /** Whether the work is still the request's: checked after every wait and the question. */
   stillValid: () => boolean;
-  /** Gets what the request needs; `"failed"` shows `failedNotice` and sends nothing. */
-  prepare: () => Promise<"ready" | "failed" | "dropped">;
+  /**
+   * Gets what the request needs; `"failed"` shows `failedNotice` and sends nothing, `"movesChanged"`
+   * says that the game's moves changed since the review, `"dropped"` stops without a line (a stop
+   * the player caused).
+   */
+  prepare: () => Promise<"ready" | "failed" | "movesChanged" | "dropped">;
   failedNotice: string;
   /** Sends the fixed first message into the conversation that is current then. */
   send: () => void;
@@ -120,17 +129,16 @@ export function useStartProcedure({
   const { t } = useTranslation();
   const atoms = useAtomStore();
   const [starting, setStarting] = useState(false);
-  // A line that names what blocks a start clears once nothing blocks any more; a line about a
-  // failed preparation stays until the next start.
+  // The start's line and how long it stays (`NoticeKind`).
   const [notice, setNoticeState] = useState<{ text: string; kind: NoticeKind } | null>(null);
   const setNotice = useCallback(
-    (text: string | null, kind: NoticeKind = "failure") =>
+    (text: string | null, kind: NoticeKind = "untilNextStart") =>
       setNoticeState(text === null ? null : { text, kind }),
     [],
   );
   useEffect(() => {
     if (blocker === null) {
-      setNoticeState((current) => (current?.kind === "blocker" ? null : current));
+      setNoticeState((current) => (current?.kind === "untilUnblocked" ? null : current));
     }
   }, [blocker]);
   const [question, setQuestion] = useState<((answer: StartAnswer) => void) | null>(null);
@@ -164,7 +172,9 @@ export function useStartProcedure({
       setNotice(null);
       const blocked = blockerRef.current;
       if (blocked) {
-        setNotice(startBlockerText(t, blocked), "blocker");
+        // An older start that is still preparing is superseded and cannot release the composer.
+        setStarting(false);
+        setNotice(startBlockerText(t, blocked), "untilUnblocked");
         return;
       }
       setStarting(true);
@@ -182,9 +192,11 @@ export function useStartProcedure({
         release();
         return;
       }
-      if (prepared === "failed") {
+      if (prepared === "failed" || prepared === "movesChanged") {
         release();
-        setNotice(work.failedNotice);
+        setNotice(
+          prepared === "failed" ? work.failedNotice : t("PersonalCoach.Debrief.MovesChanged"),
+        );
         return;
       }
       let answer: StartAnswer = "continue";
@@ -209,8 +221,10 @@ export function useStartProcedure({
       const stillBlocked =
         blockerRef.current ?? (atoms.get(personalRunningTurnAtom) ? "running" : null);
       if (stillBlocked) {
+        // The request was taken: a line that cleared itself here could vanish before it was
+        // read, and the player would see nothing at all (plan 13, defect 1).
         release();
-        setNotice(startBlockerText(t, stillBlocked), "blocker");
+        setNotice(startBlockerText(t, stillBlocked));
         return;
       }
       if (answer === "new") startNewPersonalConversation(atoms);
@@ -220,7 +234,13 @@ export function useStartProcedure({
     [atoms, setNotice, t],
   );
 
-  return { starting, notice: notice?.text ?? null, question, begin };
+  /** A request whose lifetime ran out while the lists were not settled: says so until the next start. */
+  const reportNotReadyInTime = useCallback(
+    () => setNotice(t("PersonalCoach.Start.NotReadyInTime")),
+    [setNotice, t],
+  );
+
+  return { starting, notice: notice?.text ?? null, question, begin, reportNotReadyInTime };
 }
 
 /** The question with three answers before a piece of work replaces or joins a conversation. */
@@ -259,8 +279,9 @@ export function StartQuestionModal({ onAnswer }: { onAnswer: (answer: StartAnswe
 /**
  * Takes a request once the body's lists have settled (step 4, K3 and K5): a request older than
  * `maxAgeMs`, or one `isStale` rejects, is dropped; while the lists are not settled it waits at
- * most until its lifetime ends. Each request is taken at most once, and only while it is still
- * the current one. `staleKey` names what `isStale` reads, so a change checks the request again.
+ * most until its lifetime ends, and `onExpired` then says that it did not start. Each request is
+ * taken at most once, and only while it is still the current one. `staleKey` names what `isStale`
+ * reads, so a change checks the request again.
  */
 function useTakeRequest<R extends { id: string; clickedAt: number }>({
   requestAtom,
@@ -269,6 +290,7 @@ function useTakeRequest<R extends { id: string; clickedAt: number }>({
   isStale,
   staleKey,
   take,
+  onExpired,
 }: {
   requestAtom: PrimitiveAtom<R | null>;
   settled: boolean;
@@ -276,6 +298,7 @@ function useTakeRequest<R extends { id: string; clickedAt: number }>({
   isStale: (request: R) => boolean;
   staleKey: string;
   take: (request: R) => void;
+  onExpired: () => void;
 }) {
   const atoms = useAtomStore();
   const request = useAtomValue(requestAtom);
@@ -283,6 +306,11 @@ function useTakeRequest<R extends { id: string; clickedAt: number }>({
   isStaleRef.current = isStale;
   const takeRef = useRef(take);
   takeRef.current = take;
+  const onExpiredRef = useRef(onExpired);
+  onExpiredRef.current = onExpired;
+  // The request that waited for the lists: its lifetime may end in the same moment the lists
+  // settle, before the timer fires, and it still says that it did not start.
+  const waitedFor = useRef<string | null>(null);
 
   useEffect(() => {
     if (!request) return undefined;
@@ -294,12 +322,19 @@ function useTakeRequest<R extends { id: string; clickedAt: number }>({
       return false;
     };
     const ageMs = Date.now() - request.clickedAt;
-    if (ageMs > maxAgeMs || isStaleRef.current(request)) {
-      clearIfCurrent();
+    const stale = isStaleRef.current(request);
+    if (ageMs > maxAgeMs || stale) {
+      if (clearIfCurrent() && !stale && waitedFor.current === request.id) onExpiredRef.current();
       return undefined;
     }
     if (!settled) {
-      const timer = setTimeout(clearIfCurrent, Math.max(0, maxAgeMs - ageMs) + 1);
+      waitedFor.current = request.id;
+      const timer = setTimeout(
+        () => {
+          if (clearIfCurrent()) onExpiredRef.current();
+        },
+        Math.max(0, maxAgeMs - ageMs) + 1,
+      );
       return () => clearTimeout(timer);
     }
     if (clearIfCurrent()) takeRef.current(request);
@@ -321,6 +356,7 @@ export function BoardCoachRequests({
   send,
   setDraft,
   begin,
+  reportNotReadyInTime,
 }: {
   board: PersonalCoachBoardContext;
   settled: boolean;
@@ -328,6 +364,7 @@ export function BoardCoachRequests({
   send: (text: string, options?: PersonalSendOptions) => void;
   setDraft: (text: string) => void;
   begin: (work: StartWork) => Promise<void>;
+  reportNotReadyInTime: () => void;
 }) {
   const { t } = useTranslation();
   const atoms = useAtomStore();
@@ -340,6 +377,7 @@ export function BoardCoachRequests({
     maxAgeMs: COACH_EXPLAIN_REQUEST_MAX_AGE_MS,
     isStale: (request) => request.documentId !== documentId || request.fen !== currentFen,
     staleKey: `${documentId}:${currentFen}`,
+    onExpired: reportNotReadyInTime,
     take: (request) => {
       const text = request.question.trim();
       if (text === "") return;
@@ -368,7 +406,7 @@ export function BoardCoachRequests({
           );
           if (input === null) return "dropped";
           if (!input.analysisKey) return "failed";
-          if (input.analysisKey !== requestKey) return "dropped";
+          if (input.analysisKey !== requestKey) return "movesChanged";
           boardSend.prepared = input;
           boardSend.analysisKey = input.analysisKey;
           prepared = boardSend;
@@ -459,18 +497,21 @@ export function BoardGameNoteProposal({
  * review through and planning with the Coach need nothing first, and a plan's question waits in an
  * empty composer while the Coach cannot send yet. All three start through the start procedure,
  * whose token drops a result silently when the body was left, the connection changed or a newer request came. A
- * request older than its lifetime is dropped.
+ * request that was already older than its lifetime is dropped silently; one whose lifetime ends
+ * while it waits for the lists says that the Coach was not ready in time.
  */
 export function CoachPageStartRequests({
   settled,
   blocker,
   send,
   begin,
+  reportNotReadyInTime,
 }: {
   settled: boolean;
   blocker: StartBlocker | null;
   send: (text: string, options?: PersonalSendOptions) => void;
   begin: (work: StartWork) => Promise<void>;
+  reportNotReadyInTime: () => void;
 }) {
   const { t } = useTranslation();
   const atoms = useAtomStore();
@@ -481,6 +522,7 @@ export function CoachPageStartRequests({
     maxAgeMs: PERSONAL_START_REQUEST_MAX_AGE_MS,
     isStale: () => false,
     staleKey: "",
+    onExpired: reportNotReadyInTime,
     take: (request) => {
       if (request.kind === "planWithCoach") {
         // While the Coach cannot send yet, the question waits in an empty composer, never over a

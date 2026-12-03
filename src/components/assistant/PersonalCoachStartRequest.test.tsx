@@ -5,14 +5,14 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ConnectionSummary, TrainingPlanState } from "@/bindings";
 import { resetPlanProposalRequestTimerForTests } from "@/components/coach/coachPageState";
-import { coachConnectionsAtom, coachSelectionAtom } from "@/state/coach";
+import { coachConnectionsAtom, coachModelsAtom, coachSelectionAtom } from "@/state/coach";
 import {
   personalCoachNoticeAcceptedAtom,
   personalConversationAtom,
   personalDraftAtom,
 } from "@/state/personalCoach";
 import { resetPersonalTurnForTests } from "@/state/personalCoachTurns";
-import { personalStartRequestAtom } from "@/state/personalCoach";
+import { PERSONAL_START_REQUEST_MAX_AGE_MS, personalStartRequestAtom } from "@/state/personalCoach";
 import type { PersonalTurnInput } from "@/bindings";
 import enUS from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -195,10 +195,12 @@ async function readyStore() {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (cause: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 const SUMMARY = {
@@ -387,10 +389,11 @@ describe("the Coach page's start request in the dock (step 4, K5)", () => {
   test("a request older than its lifetime is dropped", async () => {
     const store = await readyStore();
     store.set(personalStartRequestAtom, patternRequest({ clickedAt: 0 }));
-    await mount(dock(), store);
+    const el = await mount(dock(), store);
     await vi.waitFor(() => expect(store.get(personalStartRequestAtom)).toBeNull());
     expect(mocks.reviewCacheQueryReviewedWindow).not.toHaveBeenCalled();
     expect(mocks.personalTurn).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-testid="personal-coach-start-status"]')).toBeNull();
   });
 
   test("a request that cannot start says what is missing and sends nothing", async () => {
@@ -578,5 +581,164 @@ describe("Plan it with the Coach through the start procedure (step 8, R3.3)", ()
     );
     expect(store.get(personalDraftAtom)).toBe("My own words");
     expect(mocks.personalTurn).not.toHaveBeenCalled();
+  });
+});
+
+const MODEL_LIST = {
+  models: [{ id: "gpt-test", name: "GPT Test", effortLevels: [], defaultEffort: null }],
+  truncated: false,
+};
+
+function status() {
+  return document.querySelector('[data-testid="personal-coach-start-status"]')?.textContent ?? null;
+}
+
+/**
+ * The model list was read earlier in the window: `before` is what that read left, `reread` how
+ * the dock's own read on mount answers. Returns a function that lets a slow read answer.
+ */
+async function listReadBefore(
+  store: ReturnType<typeof createStore>,
+  before: "ready" | "failed",
+  reread: "slow" | "instant" | "failing",
+) {
+  if (before === "ready") mocks.coachModels.mockResolvedValueOnce(MODEL_LIST);
+  else mocks.coachModels.mockRejectedValueOnce(new Error("network"));
+  await store.set(coachModelsAtom, "conn-1");
+  expect(store.get(coachModelsAtom).status).toBe(before);
+  const later = deferred<typeof MODEL_LIST>();
+  if (reread === "instant") mocks.coachModels.mockResolvedValueOnce(MODEL_LIST);
+  else if (reread === "failing") mocks.coachModels.mockRejectedValueOnce(new Error("network"));
+  else mocks.coachModels.mockReturnValueOnce(later.promise);
+  return async () => {
+    await act(async () => {
+      later.resolve(MODEL_LIST);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+}
+
+const DOCK_REQUESTS = {
+  patternReview: () => patternRequest(),
+  reviewTalk: () => ({
+    id: `review-${Math.random()}`,
+    clickedAt: Date.now(),
+    question: "Let's talk through my weekly review.",
+    kind: "reviewTalk" as const,
+  }),
+  planWithCoach: () => ({
+    id: `plan-${Math.random()}`,
+    clickedAt: Date.now(),
+    question: "Help me make a training plan.",
+    kind: "planWithCoach" as const,
+  }),
+};
+
+describe("the dock's start requests with a model list read before (plan 13, T1 and T2)", () => {
+  for (const [kind, request] of Object.entries(DOCK_REQUESTS)) {
+    for (const reread of ["slow", "instant", "failing"] as const) {
+      test(`${kind} from an empty conversation is sent once with a known list (${reread} re-read)`, async () => {
+        const store = await readyStore();
+        mocks.reviewCacheQueryReviewedWindow.mockResolvedValue(windowRows());
+        const answer = await listReadBefore(store, "ready", reread);
+        store.set(personalStartRequestAtom, request());
+        await mount(dock(), store);
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+        await answer();
+        expect(mocks.personalTurn).toHaveBeenCalledTimes(1);
+        expect(status()).toBeNull();
+      });
+    }
+  }
+
+  test("a list that failed before the mount waits for the dock's own read, then the request is sent", async () => {
+    const store = await readyStore();
+    const answer = await listReadBefore(store, "failed", "slow");
+    store.set(personalStartRequestAtom, DOCK_REQUESTS.reviewTalk());
+    await mount(dock(), store);
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+    await answer();
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    expect(status()).toBeNull();
+  });
+
+  test("a list that fails again on the dock's own read sends nothing and says so", async () => {
+    const store = await readyStore();
+    await listReadBefore(store, "failed", "failing");
+    store.set(personalStartRequestAtom, DOCK_REQUESTS.reviewTalk());
+    await mount(dock(), store);
+    await vi.waitFor(() => expect(status()).toBe(translations["PersonalCoach.Start.ModelsFailed"]));
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+  });
+
+  test("a newer request that is blocked while an older one prepares frees the composer once nothing blocks", async () => {
+    const store = await readyStore();
+    const slow = deferred<ReturnType<typeof windowRows>>();
+    mocks.reviewCacheQueryReviewedWindow.mockReturnValueOnce(slow.promise);
+    store.set(personalStartRequestAtom, DOCK_REQUESTS.patternReview());
+    await mount(dock(), store);
+    await vi.waitFor(() => expect(status()).toBe(translations["PersonalCoach.Start.Preparing"]));
+    // While the older request prepares, the model is taken away and a newer request comes.
+    await act(async () =>
+      store.set(coachSelectionAtom, { connection: "conn-1", model: null, effort: null }),
+    );
+    await act(async () => store.set(personalStartRequestAtom, DOCK_REQUESTS.reviewTalk()));
+    await vi.waitFor(() => expect(status()).toBe(translations["PersonalCoach.Start.NoModel"]));
+    // The model is chosen again and the older read answers: nothing is left preparing.
+    await act(async () =>
+      store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null }),
+    );
+    await act(async () => slow.resolve(windowRows()));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(status()).toBeNull();
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+  });
+
+  test("a request whose lifetime runs out before the lists settle says the Coach was not ready", async () => {
+    const store = await readyStore();
+    const late = deferred<typeof MODEL_LIST>();
+    mocks.coachModels.mockReturnValue(late.promise);
+    store.set(personalStartRequestAtom, {
+      ...DOCK_REQUESTS.reviewTalk(),
+      clickedAt: Date.now() - PERSONAL_START_REQUEST_MAX_AGE_MS + 40,
+    });
+    await mount(dock(), store);
+    expect(status()).toBeNull();
+    await vi.waitFor(() =>
+      expect(status()).toBe(translations["PersonalCoach.Start.NotReadyInTime"]),
+    );
+    expect(store.get(personalStartRequestAtom)).toBeNull();
+    // The list arrives afterwards and nothing blocks any more: the line stays until the next start.
+    await act(async () => late.resolve(MODEL_LIST));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(status()).toBe(translations["PersonalCoach.Start.NotReadyInTime"]);
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+  });
+
+  test("lists that settle in the moment the lifetime ends still say the Coach was not ready", async () => {
+    const store = await readyStore();
+    const late = deferred<typeof MODEL_LIST>();
+    mocks.coachModels.mockReturnValue(late.promise);
+    const clickedAt = Date.now();
+    store.set(personalStartRequestAtom, { ...DOCK_REQUESTS.reviewTalk(), clickedAt });
+    await mount(dock(), store);
+    expect(store.get(personalStartRequestAtom)).not.toBeNull();
+    // The lifetime has passed, but its timer has not fired yet when the list answers.
+    const now = vi
+      .spyOn(Date, "now")
+      .mockReturnValue(clickedAt + PERSONAL_START_REQUEST_MAX_AGE_MS + 1);
+    try {
+      await act(async () => late.resolve(MODEL_LIST));
+      await act(async () => {});
+      expect(store.get(personalStartRequestAtom)).toBeNull();
+      expect(status()).toBe(translations["PersonalCoach.Start.NotReadyInTime"]);
+      expect(mocks.personalTurn).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+    }
   });
 });

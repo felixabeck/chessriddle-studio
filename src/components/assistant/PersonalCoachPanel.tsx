@@ -424,8 +424,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const [noticeOpen, setNoticeOpen] = useState(false);
 
   const modelSelection = useAiModelSelection();
-  const { connectionsState, reloadConnections, connections, chosen, modelsState, connection } =
-    modelSelection;
+  const { connectionsState, reloadConnections, connections, chosen, connection } = modelSelection;
 
   const { messages } = conversation;
   const shownTurn = running && !running.orphaned ? running : null;
@@ -500,9 +499,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const requestsSettled =
     (!board || board.engine !== undefined) &&
     connectionsState.status !== "loading" &&
-    (connection === null ||
-      (modelsState.connection === connection &&
-        (modelsState.status === "ready" || modelsState.status === "failed")));
+    modelSelection.modelsSettled;
 
   const question = draft.trim();
   const missingChoice = aiSelectionHint(modelSelection, errors, t);
@@ -588,7 +585,8 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
             {(start.starting || start.notice) && (
               <Text
                 size="xs"
-                c={start.notice ? "danger" : "dimmed"}
+                c={start.notice ? undefined : "dimmed"}
+                className={start.notice ? coachClasses.startNotice : undefined}
                 px="sm"
                 pt={4}
                 role="status"
@@ -671,6 +669,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
             send={sendMessageText}
             setDraft={setDraft}
             begin={start.begin}
+            reportNotReadyInTime={start.reportNotReadyInTime}
           />
         )}
         {!board && (
@@ -679,6 +678,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
             blocker={blocker}
             send={sendMessageText}
             begin={start.begin}
+            reportNotReadyInTime={start.reportNotReadyInTime}
           />
         )}
         {start.question && <StartQuestionModal onAnswer={start.question} />}

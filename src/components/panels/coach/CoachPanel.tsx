@@ -52,8 +52,7 @@ function CoachPanel() {
   const explainRequest = useAtomValue(explainRequestAtom);
 
   const modelSelection = useAiModelSelection();
-  const { connectionsState, reloadConnections, connections, connection, modelsState, chosen } =
-    modelSelection;
+  const { connectionsState, reloadConnections, connections, chosen } = modelSelection;
   const engines = useAtomValue(enginesAtom);
   const engine = effectiveCoachEngine(engines, useAtomValue(coachEngineAtom));
   const [accepted, setAccepted] = useAtom(coachNoticeAcceptedAtom);
@@ -121,12 +120,7 @@ function CoachPanel() {
   // A Game Review "Explain" request waits until connections and the effective connection's model
   // list have settled (never waiting for the engine list), drops on document/position/age mismatch,
   // and then routes once through the same typed-question path (O7, D6, D8, P-01, P-12, P-13).
-  const connectionsSettled = connectionsState.status !== "loading";
-  const modelsSettled =
-    connection === null ||
-    (modelsState.connection === connection &&
-      (modelsState.status === "ready" || modelsState.status === "failed"));
-  const coachSettled = connectionsSettled && modelsSettled;
+  const coachSettled = connectionsState.status !== "loading" && modelSelection.modelsSettled;
 
   useEffect(() => {
     if (!explainRequest) return undefined;

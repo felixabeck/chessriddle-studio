@@ -145,6 +145,85 @@ test("only the newest model list request is accepted, also for the same connecti
     expect(atoms.get(coachModelsAtom)).toEqual({ connection: null, status: "idle" });
 });
 
+test("a ready list of the same connection stays in place while it is read again (plan 13, T1)", async () => {
+    const atoms = createStore();
+    mocks.coachModels.mockResolvedValueOnce({ models: [model("known")], truncated: false });
+    await atoms.set(coachModelsAtom, "a");
+    const again = deferred<{ models: ModelInfo[]; truncated: boolean }>();
+    mocks.coachModels.mockReturnValueOnce(again.promise);
+    const reread = atoms.set(coachModelsAtom, "a");
+    // The known list stays while the new read runs: no "loading" in between.
+    expect(atoms.get(coachModelsAtom)).toMatchObject({
+        connection: "a",
+        status: "ready",
+        models: [model("known")],
+    });
+    again.resolve({ models: [model("fresh")], truncated: false });
+    await reread;
+    expect(atoms.get(coachModelsAtom)).toMatchObject({ status: "ready", models: [model("fresh")] });
+});
+
+test("a failed re-read keeps the known list and logs the failure (plan 13, T1)", async () => {
+    const atoms = createStore();
+    mocks.coachModels.mockResolvedValueOnce({ models: [model("known")], truncated: false });
+    await atoms.set(coachModelsAtom, "a");
+    mocks.coachModels.mockRejectedValueOnce(new CoachCommandError("network"));
+    await atoms.set(coachModelsAtom, "a");
+    expect(atoms.get(coachModelsAtom)).toMatchObject({
+        connection: "a",
+        status: "ready",
+        models: [model("known")],
+    });
+    expect(mocks.warn).toHaveBeenCalledWith(expect.stringContaining("(network)"));
+});
+
+test("another connection, idle and a failed list still pass through loading (plan 13, T1)", async () => {
+    const atoms = createStore();
+    // Idle → loading.
+    const first = deferred<{ models: ModelInfo[]; truncated: boolean }>();
+    mocks.coachModels.mockReturnValueOnce(first.promise);
+    const read = atoms.set(coachModelsAtom, "a");
+    expect(atoms.get(coachModelsAtom)).toEqual({ connection: "a", status: "loading" });
+    first.resolve({ models: [model("a-model")], truncated: false });
+    await read;
+    // A ready list of another connection → loading.
+    const other = deferred<{ models: ModelInfo[]; truncated: boolean }>();
+    mocks.coachModels.mockReturnValueOnce(other.promise);
+    const readOther = atoms.set(coachModelsAtom, "b");
+    expect(atoms.get(coachModelsAtom)).toEqual({ connection: "b", status: "loading" });
+    other.reject(new CoachCommandError("keyRejected"));
+    await readOther;
+    expect(atoms.get(coachModelsAtom)).toEqual({
+        connection: "b",
+        status: "failed",
+        error: "keyRejected",
+    });
+    // A failed list → loading; with no list to keep, a failure shows.
+    const retry = deferred<{ models: ModelInfo[]; truncated: boolean }>();
+    mocks.coachModels.mockReturnValueOnce(retry.promise);
+    const readRetry = atoms.set(coachModelsAtom, "b");
+    expect(atoms.get(coachModelsAtom)).toEqual({ connection: "b", status: "loading" });
+    retry.reject(new CoachCommandError("network"));
+    await readRetry;
+    expect(atoms.get(coachModelsAtom)).toMatchObject({ connection: "b", status: "failed" });
+});
+
+test("an older re-read's late answer is ignored while a known list is kept (plan 13, T1)", async () => {
+    const atoms = createStore();
+    mocks.coachModels.mockResolvedValueOnce({ models: [model("known")], truncated: false });
+    await atoms.set(coachModelsAtom, "a");
+    const older = deferred<{ models: ModelInfo[]; truncated: boolean }>();
+    const newer = deferred<{ models: ModelInfo[]; truncated: boolean }>();
+    mocks.coachModels.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    const first = atoms.set(coachModelsAtom, "a");
+    const second = atoms.set(coachModelsAtom, "a");
+    newer.resolve({ models: [model("newer")], truncated: false });
+    await second;
+    older.resolve({ models: [model("older")], truncated: false });
+    await first;
+    expect(atoms.get(coachModelsAtom)).toMatchObject({ models: [model("newer")] });
+});
+
 test("a failed connection read carries the native error code", async () => {
     mocks.coachConnections.mockRejectedValue(new CoachCommandError("storage"));
     const store = createStore();

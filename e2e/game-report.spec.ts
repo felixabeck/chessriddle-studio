@@ -1050,13 +1050,7 @@ test("game report: Debrief with the Coach starts the debrief in the board's Coac
     // before it timed out at 48-53 s on slower ones (f-20261202-08).
     test.setTimeout(120_000);
     const projectName = test.info().project.name;
-    await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v9", JSON.stringify(["conn-1"]));
-        localStorage.setItem(
-            "coach-selection",
-            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
-        );
-    });
+    await acceptCoachBefore(page);
     const panel = await openReportTab(page, mockScenario, {
         engine: true,
         storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
@@ -1258,12 +1252,7 @@ test("game report: Debrief with the Coach starts the debrief in the board's Coac
     await question.getByTestId("personal-coach-start-not-now").click();
     await expect(question).toBeHidden();
     await expect(body.getByTestId("personal-coach-question")).toHaveCount(1);
-    const turns = await page.evaluate(
-        () =>
-            window.__E2E_TAURI__.invocations().filter(({ command }) => command === "personal_turn")
-                .length,
-    );
-    expect(turns).toBe(1);
+    expect(await personalTurnCount(page)).toBe(1);
 
     // The same conversation in the dock on the Coach page: the card has no actions there and
     // says that its note was saved instead of where it can be reviewed (step 11b, T6).
@@ -1286,4 +1275,105 @@ test("game report: Debrief with the Coach starts the debrief in the board's Coac
             stylePath: scrollbarFreeScreenshot,
         });
     }
+});
+
+/** The notice and the chosen connection and model of a Coach that was set up before. */
+async function acceptCoachBefore(page: Page) {
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted-v9", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    });
+}
+
+function personalTurnCount(page: Page) {
+    return page.evaluate(
+        () =>
+            window.__E2E_TAURI__.invocations().filter(({ command }) => command === "personal_turn")
+                .length,
+    );
+}
+
+test("game report: Debrief with the Coach is sent from an empty Coach tab whose model list was loaded before (plan 13, T1)", async ({
+    page,
+    mockScenario,
+}) => {
+    // The behaviour, not a picture: one project is enough.
+    test.skip(test.info().project.name !== "game-report", "the behaviour is proven once");
+    await acceptCoachBefore(page);
+    const commands = debriefCoachCommands();
+    const panel = await openReportTab(page, mockScenario, {
+        engine: true,
+        storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
+        ownNames: ["Schwarz"],
+        extraCommands: {
+            ...commands,
+            // A provider's model list takes a moment over the network.
+            coach_models: { ...commands.coach_models, delay: 1500 },
+        },
+    });
+    // The board's own Coach tab was opened once before, so the window knows the model list; its
+    // conversation stays empty.
+    await page.getByRole("tab", { name: "Coach", exact: true }).click();
+    const body = page.getByTestId("personal-coach-body");
+    await expect(body).toBeVisible();
+    await expect(body.getByRole("button", { name: /GPT Test/ })).toBeVisible();
+    await page.getByRole("tab", { name: "Report", exact: true }).click();
+    await panel
+        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
+        .click();
+    await panel.getByTestId("report-debrief").click();
+
+    // The strip mounts the Coach panel again and reads the list again: the debrief is sent anyway.
+    await expect(body).toBeVisible();
+    await expect.poll(() => personalTurnCount(page), { timeout: 10_000 }).toBe(1);
+    // The panel's own re-read has answered, and nothing was sent a second time.
+    await page.waitForTimeout(2000);
+    expect(await personalTurnCount(page)).toBe(1);
+    await expect(body.getByTestId("personal-coach-start-status")).toHaveCount(0);
+});
+
+test("game report: a debrief whose Coach was not ready in time says so until the next start (plan 13, T2)", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    const projectName = test.info().project.name;
+    // The request's lifetime (30 s) passes in real time: light and dark carry the picture, Dim
+    // checks the line's contrast on its lighter card.
+    test.skip(
+        !["game-report", "game-report-dark", "game-report-dim"].includes(projectName),
+        "light, dark and Dim are enough",
+    );
+    test.setTimeout(120_000);
+    await acceptCoachBefore(page);
+    const commands = debriefCoachCommands();
+    const panel = await openReportTab(page, mockScenario, {
+        engine: true,
+        storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
+        ownNames: ["Schwarz"],
+        // The provider's model list never answers.
+        extraCommands: { ...commands, coach_models: { ...commands.coach_models, hold: true } },
+    });
+    await panel
+        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
+        .click();
+    await panel.getByTestId("report-debrief").click();
+    const body = page.getByTestId("personal-coach-body");
+    await expect(body).toBeVisible();
+    const line = body.getByTestId("personal-coach-start-status");
+    await expect(line).toHaveText(
+        "Not started: the Coach was not ready in time. Please try again.",
+        { timeout: 45_000 },
+    );
+    expect(await personalTurnCount(page)).toBe(0);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    if (projectName === "game-report-dim") return;
+    await expect(line).toHaveScreenshot("coach-debrief-not-ready-in-time.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
 });

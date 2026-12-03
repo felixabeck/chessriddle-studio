@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ConnectionSummary, TrainingPlanState } from "@/bindings";
 import { resetPlanProposalRequestTimerForTests } from "@/components/coach/coachPageState";
-import { coachConnectionsAtom, coachSelectionAtom } from "@/state/coach";
+import { coachConnectionsAtom, coachModelsAtom, coachSelectionAtom } from "@/state/coach";
 import {
   markGameNoteProposalSaved,
   personalCoachNoticeAcceptedAtom,
@@ -14,7 +14,11 @@ import {
   personalRunningTurnAtom,
 } from "@/state/personalCoach";
 import { resetPersonalTurnForTests } from "@/state/personalCoachTurns";
-import { coachExplainRequestFamily, gameNoteRequestFamily } from "@/state/atoms";
+import {
+  COACH_EXPLAIN_REQUEST_MAX_AGE_MS,
+  coachExplainRequestFamily,
+  gameNoteRequestFamily,
+} from "@/state/atoms";
 import type { PersonalTurnInput } from "@/bindings";
 import enUS from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -381,16 +385,16 @@ describe("the debrief and Explain at the board (step 4, K3 and K5)", () => {
     expect(store.get(personalConversationAtom)).toBe(before);
   });
 
-  test("moves that no longer have the request's analysis key drop the debrief", async () => {
+  test("moves that no longer have the request's analysis key start nothing and say so (plan 13, T2)", async () => {
     const store = await readyStore();
     const { tab, tree } = boardTab();
     mocks.computeAnalysisKeyFromRoot.mockResolvedValue("o".repeat(64));
     store.set(coachExplainRequestFamily(tab), debriefRequest(tree));
-    await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
-    await vi.waitFor(() => expect(store.get(coachExplainRequestFamily(tab))).toBeNull());
-    await act(async () => {
-      await Promise.resolve();
-    });
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    await vi.waitFor(() =>
+      expect(status(el)).toBe(translations["PersonalCoach.Debrief.MovesChanged"]),
+    );
+    expect(store.get(coachExplainRequestFamily(tab))).toBeNull();
     expect(mocks.personalTurn).not.toHaveBeenCalled();
   });
 
@@ -475,16 +479,181 @@ describe("the debrief and Explain at the board (step 4, K3 and K5)", () => {
     expect(mocks.personalTurn).toHaveBeenCalledTimes(1);
   });
 
-  test("a request for another position or an old one is dropped", async () => {
+  test("a request for another position or an old one is dropped without a line", async () => {
     const store = await readyStore();
     const { tab, tree } = boardTab();
     store.set(coachExplainRequestFamily(tab), debriefRequest(tree, { fen: "other" }));
-    await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
     await vi.waitFor(() => expect(store.get(coachExplainRequestFamily(tab))).toBeNull());
     await act(async () =>
       store.set(coachExplainRequestFamily(tab), debriefRequest(tree, { clickedAt: 0 })),
     );
     await vi.waitFor(() => expect(store.get(coachExplainRequestFamily(tab))).toBeNull());
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+    expect(status(el)).toBeNull();
+  });
+});
+
+const MODEL_LIST = {
+  models: [{ id: "gpt-test", name: "GPT Test", effortLevels: [], defaultEffort: null }],
+  truncated: false,
+};
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (cause: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function status(el: HTMLElement) {
+  return el.querySelector('[data-testid="personal-coach-start-status"]')?.textContent ?? null;
+}
+
+/** How the panel's own read of the model list answers after it mounted. */
+type Reread = "slow" | "instant" | "failing" | "slowFailing";
+
+/**
+ * The model list was read earlier in the window (another panel, the dock, this tab's Coach tab):
+ * `before` is what that read left, `reread` how the panel's own read on mount answers. Returns a
+ * function that lets a slow read answer.
+ */
+async function listReadBefore(
+  store: ReturnType<typeof createStore>,
+  before: "ready" | "failed",
+  reread: Reread,
+) {
+  if (before === "ready") mocks.coachModels.mockResolvedValueOnce(MODEL_LIST);
+  else mocks.coachModels.mockRejectedValueOnce(new Error("network"));
+  await store.set(coachModelsAtom, "conn-1");
+  expect(store.get(coachModelsAtom).status).toBe(before);
+  const later = deferred<typeof MODEL_LIST>();
+  if (reread === "instant") mocks.coachModels.mockResolvedValueOnce(MODEL_LIST);
+  else if (reread === "failing") mocks.coachModels.mockRejectedValueOnce(new Error("network"));
+  else mocks.coachModels.mockReturnValueOnce(later.promise);
+  return async () => {
+    await act(async () => {
+      if (reread === "slow") later.resolve(MODEL_LIST);
+      if (reread === "slowFailing") later.reject(new Error("network"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+}
+
+async function settleFor(ms: number) {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+}
+
+describe("a model list read before the panel mounts (plan 13, T1 and T2)", () => {
+  for (const reread of ["slow", "instant", "failing"] as const) {
+    test(`a debrief from an empty conversation is sent once with a known list (${reread} re-read)`, async () => {
+      const store = await readyStore();
+      const answer = await listReadBefore(store, "ready", reread);
+      const { tab, tree } = boardTab();
+      store.set(coachExplainRequestFamily(tab), debriefRequest(tree));
+      const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+      await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+      await answer();
+      await settleFor(20);
+      expect(mocks.personalTurn).toHaveBeenCalledTimes(1);
+      const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+      expect(input.board?.debrief).toBe(true);
+      expect(status(el)).toBeNull();
+    });
+  }
+
+  for (const reread of ["slow", "instant"] as const) {
+    test(`a list that failed before the mount waits for the panel's own read (${reread}), then the debrief is sent`, async () => {
+      const store = await readyStore();
+      const answer = await listReadBefore(store, "failed", reread);
+      const { tab, tree } = boardTab();
+      store.set(coachExplainRequestFamily(tab), debriefRequest(tree));
+      const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+      await answer();
+      await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+      await settleFor(20);
+      expect(mocks.personalTurn).toHaveBeenCalledTimes(1);
+      expect(status(el)).toBeNull();
+    });
+  }
+
+  test("a list that fails again on the panel's slow own read waits for it, then sends nothing and says so", async () => {
+    const store = await readyStore();
+    const answer = await listReadBefore(store, "failed", "slowFailing");
+    const { tab, tree } = boardTab();
+    store.set(coachExplainRequestFamily(tab), debriefRequest(tree));
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    // The failure from before the mount settles nothing: the request still waits, silently.
+    expect(store.get(coachExplainRequestFamily(tab))).not.toBeNull();
+    expect(status(el)).toBeNull();
+    await answer();
+    await vi.waitFor(() =>
+      expect(status(el)).toBe(translations["PersonalCoach.Start.ModelsFailed"]),
+    );
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+  });
+
+  test("a list that fails again at once on the panel's own read sends nothing and says so", async () => {
+    const store = await readyStore();
+    const answer = await listReadBefore(store, "failed", "failing");
+    const { tab, tree } = boardTab();
+    store.set(coachExplainRequestFamily(tab), debriefRequest(tree));
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    await answer();
+    await vi.waitFor(() =>
+      expect(status(el)).toBe(translations["PersonalCoach.Start.ModelsFailed"]),
+    );
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+  });
+
+  test("a stop after preparation leaves its line after the blocker has cleared", async () => {
+    const store = await readyStore();
+    const key = deferred<string>();
+    mocks.computeAnalysisKeyFromRoot.mockReturnValueOnce(key.promise);
+    const { tab, tree } = boardTab();
+    store.set(coachExplainRequestFamily(tab), debriefRequest(tree));
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    await vi.waitFor(() => expect(mocks.computeAnalysisKeyFromRoot).toHaveBeenCalled());
+    // While the board part is built, the model is taken away.
+    await act(async () =>
+      store.set(coachSelectionAtom, { connection: "conn-1", model: null, effort: null }),
+    );
+    await act(async () => key.resolve(KEY));
+    await vi.waitFor(() => expect(status(el)).toBe(translations["PersonalCoach.Start.NoModel"]));
+    // The model is chosen again: the line stays until the next start.
+    await act(async () =>
+      store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null }),
+    );
+    await settleFor(20);
+    expect(status(el)).toBe(translations["PersonalCoach.Start.NoModel"]);
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+  });
+
+  test("a request whose lifetime runs out before the lists settle says the Coach was not ready", async () => {
+    const store = await readyStore();
+    // The model list answers only after the request's lifetime, so the request cannot be taken.
+    const late = deferred<typeof MODEL_LIST>();
+    mocks.coachModels.mockReturnValue(late.promise);
+    const { tab, tree } = boardTab();
+    store.set(
+      coachExplainRequestFamily(tab),
+      debriefRequest(tree, { clickedAt: Date.now() - COACH_EXPLAIN_REQUEST_MAX_AGE_MS + 40 }),
+    );
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    expect(status(el)).toBeNull();
+    await vi.waitFor(() =>
+      expect(status(el)).toBe(translations["PersonalCoach.Start.NotReadyInTime"]),
+    );
+    expect(store.get(coachExplainRequestFamily(tab))).toBeNull();
+    // The list arrives afterwards and nothing blocks any more: the line stays until the next start.
+    await act(async () => late.resolve(MODEL_LIST));
+    await settleFor(20);
+    expect(status(el)).toBe(translations["PersonalCoach.Start.NotReadyInTime"]);
     expect(mocks.personalTurn).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 import { Anchor, Button, Group, Select, Stack, Text } from "@mantine/core";
 import { useAtom } from "jotai";
 import { ChevronDown, MessageSquarePlus } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { CoachError, ConnectionSummary, ModelInfo } from "@/bindings";
 import AppPopover from "@/components/common/AppPopover";
@@ -34,6 +34,13 @@ export type AiModelSelectionState = {
   modelsState: CoachModelsState;
   /** Set only while the chosen connection's model list failed: reads that list again. */
   retryModels: (() => void) | undefined;
+  /**
+   * Whether the chosen connection's model list is settled enough to take a start request: no
+   * connection is chosen, its list is ready, or it failed and a read this hook started has
+   * answered since. A failure from before this panel mounted is not settled: the panel's own read
+   * may still bring the list (plan 13, T1).
+   */
+  modelsSettled: boolean;
   models: ModelInfo[] | null;
   chosen: EffectiveCoachSelection;
   selection: CoachSelection;
@@ -66,10 +73,38 @@ export function useAiModelSelection(): AiModelSelectionState {
     modelsState.status === "failed" &&
     modelsState.connection === connection;
 
+  // The connection for which the newest model list read this hook started has answered. Only the
+  // newest read counts: an older one that answers late must not name its connection.
+  const [answeredFor, setAnsweredFor] = useState<string | null>(null);
+  const mounted = useRef(true);
+  const newestRead = useRef(0);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const readModels = useCallback(
+    (handle: string | null) => {
+      const read = ++newestRead.current;
+      return loadModels(handle).then(() => {
+        if (mounted.current && read === newestRead.current) setAnsweredFor(handle);
+      });
+    },
+    [loadModels],
+  );
+  // A read that was superseded answers without writing the state, so the state's connection and
+  // status decide as well, not the answer alone.
+  const modelsSettled =
+    connection === null ||
+    (modelsState.connection === connection &&
+      (modelsState.status === "ready" ||
+        (modelsState.status === "failed" && answeredFor === connection)));
+
   // The model list belongs to the chosen connection; it is read when that changes.
   useEffect(() => {
-    void loadModels(connection);
-  }, [connection, loadModels]);
+    void readModels(connection);
+  }, [connection, readModels]);
 
   return {
     connectionsState,
@@ -77,7 +112,8 @@ export function useAiModelSelection(): AiModelSelectionState {
     connections,
     connection,
     modelsState,
-    retryModels: modelsFailed ? () => void loadModels(connection) : undefined,
+    retryModels: modelsFailed ? () => void readModels(connection) : undefined,
+    modelsSettled,
     models,
     chosen,
     selection,

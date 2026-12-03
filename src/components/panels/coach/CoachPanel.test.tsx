@@ -66,7 +66,7 @@ const {
   fileWorkspaceAtom,
   referenceDbAtom,
 } = await import("@/state/atoms");
-const { coachConnectionsAtom, coachNoticeAcceptedAtom, coachSelectionAtom } =
+const { coachConnectionsAtom, coachModelsAtom, coachNoticeAcceptedAtom, coachSelectionAtom } =
   await import("@/state/coach");
 const { applyCoachTurnEvent } = await import("@/state/coachTurns");
 const { closeTreeStore, createTreeStore } = await import("@/state/store/tree");
@@ -113,10 +113,12 @@ let tree: ReturnType<typeof createTreeStore>;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (cause: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 beforeEach(() => {
@@ -883,6 +885,72 @@ test("O7 CoachPanel puts the explain request into the draft when models fail to 
   expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Coach.Ask"]')?.value).toBe(
     req.question,
   );
+});
+
+/**
+ * Plan 13, T1: the model list failed earlier in the window, before this panel mounted; the panel's
+ * own read then succeeds or fails again. Returns the request and the composer's draft.
+ */
+async function explainAfterStaleFailure(reread: "succeeds" | "fails") {
+  const { CoachCommandError } = await import("@/platform/coach");
+  await atoms.set(coachConnectionsAtom);
+  mocks.coachModels.mockRejectedValueOnce(new CoachCommandError("network"));
+  await atoms.set(coachModelsAtom, "conn-1");
+  const again = deferred<{
+    models: {
+      id: string;
+      name: string;
+      effortLevels: string[];
+      defaultEffort: null;
+      supportsTools: null;
+    }[];
+    truncated: boolean;
+  }>();
+  mocks.coachModels.mockReturnValueOnce(again.promise);
+  mocks.coachTurn.mockResolvedValue(answer);
+  const req = makeExplainRequest({ id: `req-stale-failure-${reread}` });
+  atoms.set(coachExplainRequestFamily(TAB), req);
+  await render();
+  const draft = () =>
+    host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Coach.Ask"]')?.value;
+
+  // The stale failure settles nothing: the request waits for the panel's own read.
+  expect(atoms.get(coachExplainRequestFamily(TAB))).toEqual(req);
+  expect(draft()).toBe("");
+
+  await act(async () => {
+    if (reread === "succeeds") {
+      again.resolve({
+        models: [
+          {
+            id: "plain",
+            name: "Plain",
+            effortLevels: [],
+            defaultEffort: null,
+            supportsTools: null,
+          },
+        ],
+        truncated: false,
+      });
+    } else {
+      again.reject(new CoachCommandError("network"));
+    }
+  });
+  await act(async () => {});
+  expect(atoms.get(coachExplainRequestFamily(TAB))).toBeNull();
+  return { req, draft: draft() };
+}
+
+test("plan 13 T1: a model list that failed before the mount waits for the panel's own read, then sends", async () => {
+  const { draft } = await explainAfterStaleFailure("succeeds");
+  expect(mocks.coachTurn).toHaveBeenCalledOnce();
+  expect(draft).toBe("");
+});
+
+test("plan 13 T1: a model list that fails again on the panel's own read puts the request into the draft", async () => {
+  const { req, draft } = await explainAfterStaleFailure("fails");
+  expect(mocks.coachTurn).not.toHaveBeenCalled();
+  expect(draft).toBe(req.question);
 });
 
 test("O7 CoachPanel puts the explain request into the draft when no effective connection is chosen", async () => {

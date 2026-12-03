@@ -3,6 +3,7 @@ import { atomWithStorage } from "jotai/utils";
 import { z } from "zod";
 import type { CoachError, ConnectionSummary, ModelInfo } from "@/bindings";
 import { coachErrorCode } from "@/platform/coach";
+import { warnSafely } from "@/platform/errors";
 import { warn } from "@/platform/native";
 import { tauri } from "@/platform/tauri";
 import type { Engine, LocalEngine } from "@/utils/engines";
@@ -61,7 +62,12 @@ const modelsRequestAtom = atom(0);
 /**
  * The model list of one connection, as the provider reports it now. Writing a connection handle
  * loads its list (again); only the answer to the newest request is accepted, also when an older
- * request for the same connection answers later.
+ * request for the same connection answers later. A list that is ready for the same connection
+ * stays in place while it is read again, and a failed re-read keeps it (the failure is logged):
+ * every panel mounts with a re-read, and a known list that vanished for that moment made a start
+ * request read "no model" (plan 13, T1). `"loading"` is set only when there is no ready list for
+ * that connection. The returned promise settles once this request has answered, also when a newer
+ * request made its answer irrelevant.
  */
 export const coachModelsAtom = atom(
     (get) => get(modelsStateAtom),
@@ -72,7 +78,9 @@ export const coachModelsAtom = atom(
             set(modelsStateAtom, { connection: null, status: "idle" });
             return;
         }
-        set(modelsStateAtom, { connection, status: "loading" });
+        const current = get(modelsStateAtom);
+        const known = current.status === "ready" && current.connection === connection;
+        if (!known) set(modelsStateAtom, { connection, status: "loading" });
         let next: CoachModelsState;
         try {
             const list = await tauri.coachModels(connection);
@@ -80,7 +88,16 @@ export const coachModelsAtom = atom(
         } catch (cause) {
             next = { connection, status: "failed", error: coachErrorCode(cause) };
         }
-        if (get(modelsRequestAtom) === request) set(modelsStateAtom, next);
+        if (get(modelsRequestAtom) !== request) return;
+        // Nothing else writes the state, so while this is the newest request the known list is
+        // still the one shown.
+        if (next.status === "failed" && known) {
+            warnSafely(
+                `Coach: reading the model list again failed; the known list stays (${next.error})`,
+            );
+            return;
+        }
+        set(modelsStateAtom, next);
     },
 );
 
