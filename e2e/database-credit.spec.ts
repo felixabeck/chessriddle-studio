@@ -99,3 +99,32 @@ test("database-credit: the Lumbra card offers an update over an older installed 
     await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(confirm).toHaveCount(0);
 });
+
+// WebKitGTK at the desktop app's default 800×696 window: the stats row's uppercase labels once
+// pushed the detail pane 9 px wider than itself, and its overlay scrollbar then covered the
+// controls along the pane's bottom edge (f-20261203-08).
+test("database-credit: the Library detail pane has no horizontal overflow at 800 px", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({
+        commands: {
+            ...databaseCommands("lumbra", "Lumbra's Gigabase.db3", lumbraInfo),
+            verify_signed_bytes: { result: null },
+        },
+    });
+    await page.goto("/library");
+    await page.getByText("LumbrasGigaBase", { exact: true }).first().click();
+    const pane = page
+        .locator(".mantine-Paper-root")
+        .filter({ has: page.getByTestId("database-credit") });
+    await expect(pane.getByText("Tournaments", { exact: true })).toBeVisible();
+    const { scrollWidth, clientWidth } = await pane.evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+    }));
+    expect(
+        scrollWidth,
+        `detail pane overflow: ${scrollWidth}px > ${clientWidth}px`,
+    ).toBeLessThanOrEqual(clientWidth);
+});

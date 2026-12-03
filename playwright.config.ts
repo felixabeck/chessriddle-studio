@@ -273,6 +273,7 @@ export default defineConfig({
         {
             name: "database-credit",
             testMatch: /database-credit\.spec\.ts/,
+            grepInvert: /Library detail pane has no horizontal overflow/,
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },
         },
         {
@@ -290,6 +291,17 @@ export default defineConfig({
             use: {
                 ...devices["Desktop Safari"],
                 viewport: { width: 1280, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
+            // WebKitGTK at the desktop app's default window: the Library detail pane's width.
+            name: "database-credit-webkit",
+            testMatch: /database-credit\.spec\.ts/,
+            grep: /Library detail pane has no horizontal overflow/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 800, height: 696 },
                 colorScheme: "light",
             },
         },

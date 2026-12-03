@@ -119,7 +119,7 @@ export function DatabaseLibraryDetail({
           <Divider variant="dashed" label={t("Common.Data")} />
           <Group grow>
             <Stack gap={0} justify="center" ta="center">
-              <Text size="md" tt="uppercase" fw="bold" c="dimmed">
+              <Text size="xs" tt="uppercase" fw={700} c="dimmed" className="wrap-anywhere">
                 {t("Databases.Card.Games")}
               </Text>
               <Text fw={700} size="lg">
@@ -127,7 +127,7 @@ export function DatabaseLibraryDetail({
               </Text>
             </Stack>
             <Stack gap={0} justify="center" ta="center">
-              <Text size="md" tt="uppercase" fw="bold" c="dimmed">
+              <Text size="xs" tt="uppercase" fw={700} c="dimmed" className="wrap-anywhere">
                 {t("Databases.Card.Players")}
               </Text>
               <Text fw={700} size="lg">
@@ -135,7 +135,7 @@ export function DatabaseLibraryDetail({
               </Text>
             </Stack>
             <Stack gap={0} justify="center" ta="center">
-              <Text size="md" tt="uppercase" fw="bold" c="dimmed">
+              <Text size="xs" tt="uppercase" fw={700} c="dimmed" className="wrap-anywhere">
                 {t("Databases.Settings.Events")}
               </Text>
               <Text fw={700} size="lg">
