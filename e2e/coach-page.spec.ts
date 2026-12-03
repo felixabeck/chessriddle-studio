@@ -5474,6 +5474,8 @@ test("Coach Notebook imports pictures of a Word document: a proposal shows the b
     await page.keyboard.press("Escape");
     await expect(large).toHaveCount(0);
     await expect(review).toBeVisible();
+    // Focus goes back to the thumbnail the picture was opened from.
+    await expect(pictured.getByTestId("note-import-picture-thumbnail")).toBeFocused();
     expect(await positionCommands(page)).toEqual([]);
 
     await page.mouse.move(10, 10);
@@ -5481,9 +5483,7 @@ test("Coach Notebook imports pictures of a Word document: a proposal shows the b
     await assertNoHorizontalOverflow();
     await assertAccessible();
     await page.locator(".mantine-Modal-content").evaluate((element) => element.scrollTo(0, 0));
-    // Whether focus returns to the thumbnail after the large picture closes varies from run to
-    // run (the focus-return finding in tasks/findings.md), and its ring then varies the picture.
-    // The picture pins the layout, so it is taken without focus.
+    // The picture pins the layout, so it is taken without the thumbnail's focus ring.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await waitForTransitionsSettled(page);
     await expect(page).toHaveScreenshot("note-import-picture-review.png");

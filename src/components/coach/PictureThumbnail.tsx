@@ -35,16 +35,16 @@ export function PictureThumbnail({
       >
         <img src={src} alt={alt} />
       </UnstyledButton>
-      {open && (
-        <AppModal opened onClose={() => onOpenChange(false)} title={alt} size="xl" centered>
-          <img
-            src={src}
-            alt={alt}
-            className={classes.notebookDialogPictureLarge}
-            data-testid={largeTestId}
-          />
-        </AppModal>
-      )}
+      {/* Mounted while closed: Mantine records the focused thumbnail when `opened` turns true and
+          returns focus to it when it turns false, which a modal mounted already open never does. */}
+      <AppModal opened={open} onClose={() => onOpenChange(false)} title={alt} size="xl" centered>
+        <img
+          src={src}
+          alt={alt}
+          className={classes.notebookDialogPictureLarge}
+          data-testid={largeTestId}
+        />
+      </AppModal>
     </>
   );
 }
