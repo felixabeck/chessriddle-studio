@@ -57,7 +57,9 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                           set to opening it counts the matching games instead, all of them or \
                           with newest only the newest of them, by opening (the name before the \
                           first colon, in lower case) and the player's colour, with their wins, \
-                          draws and losses.",
+                          draws and losses. When you answer from such a count, say how many games \
+                          it covers, and that they are the newest games when the count's first \
+                          line says so.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -1026,7 +1028,9 @@ mod tests {
         assert!(find.description.contains(
             "With group_by set to opening it counts the matching games instead, all of them or \
              with newest only the newest of them, by opening (the name before the first colon, \
-             in lower case) and the player's colour, with their wins, draws and losses."
+             in lower case) and the player's colour, with their wins, draws and losses. When \
+             you answer from such a count, say how many games it covers, and that they are the \
+             newest games when the count's first line says so."
         ));
         assert_eq!(
             find.parameters["properties"]["group_by"]["enum"],

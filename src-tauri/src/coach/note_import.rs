@@ -517,7 +517,7 @@ You read one part of a chess player's own notes and propose entries for their no
 The notes are the player's. You sort them into entries; you do not add to them.\n\
 Rules:\n\
 - Keep the player's own words and their language. Do not translate, and do not rewrite in your own style.\n\
-- Make one entry per thought. The title is a short line in the player's words; the body holds the rest of that thought.\n\
+- Make one entry per thought. Its title is a short line in the player's words that can be read on its own and begins with a capital letter; its body gives the thought in the player's complete sentences and can be read on its own. Never divide a sentence between title and body. When the thought is one short sentence, that sentence is the title and the body is empty; otherwise the title names the thought in a few of the player's words and the body gives the whole thought, even when it repeats words of the title.\n\
 - A rule the player wants to play by is a \"principle\". Something the player learnt from a position or a game is a \"lesson\". Everything else worth keeping is a \"note\".\n\
 - Give a \"group\" only when the notes themselves put a thought under a topic, such as a heading; use the topic's words.\n\
 - Text about how the player trains (goals, time per week, areas to work on, questions to ask themselves each week or month) goes into \"plan\", not into entries.\n\
@@ -2333,6 +2333,10 @@ pub(crate) mod tests {
         for sentence in [
             "Keep the player's own words and their language.",
             "Make one entry per thought.",
+            // Step 14, D1: title and body each read alone; no sentence is divided between them.
+            "Its title is a short line in the player's words that can be read on its own and begins with a capital letter; its body gives the thought in the player's complete sentences and can be read on its own.",
+            "Never divide a sentence between title and body.",
+            "When the thought is one short sentence, that sentence is the title and the body is empty; otherwise the title names the thought in a few of the player's words and the body gives the whole thought, even when it repeats words of the title.",
             "A rule the player wants to play by is a \"principle\".",
             "Something the player learnt from a position or a game is a \"lesson\".",
             "Everything else worth keeping is a \"note\".",
@@ -2353,6 +2357,23 @@ pub(crate) mod tests {
             assert!(PART_SYSTEM_PROMPT.contains(sentence), "{sentence}");
         }
         assert!(!PART_SYSTEM_PROMPT.contains("At most 40 entries"));
+        assert!(!PART_SYSTEM_PROMPT.contains("the rest of that thought"));
+    }
+
+    #[test]
+    fn an_entry_with_an_empty_body_is_kept_with_an_empty_body() {
+        // Step 14, D1: a thought of one short sentence is the title alone.
+        let proposals = accept(json!({
+            "entries": [
+                {"kind": "principle", "title": "Castle before attacking.", "body": ""},
+                {"kind": "note", "title": "Openings were fine.", "body": "   "}
+            ]
+        }));
+        assert_eq!(proposals.entries.len(), 2);
+        assert_eq!(proposals.entries[0].title, "Castle before attacking.");
+        assert_eq!(proposals.entries[0].body, "");
+        assert!(!proposals.entries[0].shortened);
+        assert_eq!(proposals.entries[1].body, "");
     }
 
     #[test]
