@@ -258,6 +258,36 @@ function annotationFillForeground(
         : "var(--mantine-color-white)";
 }
 
+/** The semantic palettes and the token each one is built from. */
+const SEMANTIC_PALETTE_TOKENS = {
+    gold: "primary",
+    danger: "destructive",
+    success: "chart-2",
+    warning: "warning",
+    info: "chart-6",
+} as const;
+type SemanticPalette = keyof typeof SEMANTIC_PALETTE_TOKENS;
+
+/**
+ * How much of each semantic hue its text keeps (100 = the exact token), mixed with black in light
+ * and with white in dark and Dim. Text in these hues (`c="danger"`, light and outline variants,
+ * input errors) must read at WCAG AA 4.5:1 on the card, the page, a default button and the hue's
+ * own 10% light-variant tint over the card or the page. The exact tokens do not: dark destructive
+ * is 3.79:1 on the dark card (f-20261203-03), light warning 2.55:1 on white. Each share is the
+ * least change that clears all five, in steps of 5; `theme.test.ts` measures them.
+ */
+const SEMANTIC_TEXT_SHARE: Record<ChessRiddleScheme, Record<SemanticPalette, number>> = {
+    light: { gold: 100, danger: 95, success: 80, warning: 65, info: 85 },
+    dark: { gold: 100, danger: 75, success: 90, warning: 100, info: 90 },
+    dim: { gold: 90, danger: 60, success: 70, warning: 75, info: 70 },
+};
+
+function semanticTextColor(palette: SemanticPalette, color: string, scheme: ChessRiddleScheme) {
+    const share = SEMANTIC_TEXT_SHARE[scheme][palette];
+    if (share === 100) return color;
+    return `color-mix(in srgb, ${color} ${share}%, ${scheme === "light" ? "black" : "white"})`;
+}
+
 function schemeVariables(theme: MantineTheme, scheme: ChessRiddleScheme) {
     const tokens = chessRiddleTokens[scheme];
     const variables: Record<string, string> = Object.fromEntries(
@@ -276,29 +306,25 @@ function schemeVariables(theme: MantineTheme, scheme: ChessRiddleScheme) {
         "--mantine-color-default-hover": tokens["interactive-hover"],
         "--mantine-color-default-color": tokens.foreground,
         "--mantine-color-default-border": tokens.border,
-        "--mantine-color-error": tokens.destructive,
+        // Input error messages are text on the card: the readable danger shade, not the token.
+        "--mantine-color-error": semanticTextColor("danger", tokens.destructive, scheme),
         "--mantine-color-anchor": tokens.primary,
         "--mantine-color-disabled": tokens.muted,
         "--mantine-color-disabled-color": "var(--mantine-color-dimmed)",
         "--mantine-color-disabled-border": tokens.border,
     });
-    for (const [palette, token] of Object.entries({
-        gold: "primary",
-        danger: "destructive",
-        success: "chart-2",
-        warning: "warning",
-        info: "chart-6",
-    } as const)) {
-        const color = tokens[token];
+    for (const palette of Object.keys(SEMANTIC_PALETTE_TOKENS) as SemanticPalette[]) {
+        const color = tokens[SEMANTIC_PALETTE_TOKENS[palette]];
+        const text = semanticTextColor(palette, color, scheme);
         Object.assign(variables, {
             [`--mantine-color-${palette}-filled`]: color,
             [`--mantine-color-${palette}-filled-hover`]: `color-mix(in srgb, ${color} 90%, transparent)`,
             [`--mantine-color-${palette}-light`]: `color-mix(in srgb, ${color} 10%, transparent)`,
             [`--mantine-color-${palette}-light-hover`]: `color-mix(in srgb, ${color} 20%, transparent)`,
-            [`--mantine-color-${palette}-light-color`]: color,
-            [`--mantine-color-${palette}-outline`]: color,
+            [`--mantine-color-${palette}-light-color`]: text,
+            [`--mantine-color-${palette}-outline`]: text,
             [`--mantine-color-${palette}-outline-hover`]: `color-mix(in srgb, ${color} 10%, transparent)`,
-            [`--mantine-color-${palette}-text`]: color,
+            [`--mantine-color-${palette}-text`]: text,
         });
     }
     for (const hue of ANNOTATION_HUES) {

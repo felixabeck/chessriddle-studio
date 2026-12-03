@@ -17,9 +17,9 @@
 }
 
 .error {
-  color: var(--cf-destructive);
+  color: var(--mantine-color-danger-text);
 }
 
 .discardButton {
-  --button-color: var(--cf-destructive);
+  --button-color: var(--mantine-color-danger-text);
 }

@@ -145,7 +145,7 @@ function TournamentGames({ record }: { record: TournamentRecord }) {
 
   if (failure !== undefined) {
     return (
-      <Text fz="sm" c="red" p="xs" data-player-tournament-games-error>
+      <Text fz="sm" c="danger" p="xs" data-player-tournament-games-error>
         {failure}
       </Text>
     );
@@ -256,12 +256,12 @@ export function PlayerTournamentsTable({
         <SourceLoader key={id} source={source} sourceId={id} onState={onState} />
       ))}
       {notices.map((notice) => (
-        <Text key={notice} fz="sm" c="red" data-player-tournaments-failed>
+        <Text key={notice} fz="sm" c="danger" data-player-tournaments-failed>
           {notice}
         </Text>
       ))}
       {failed.map(({ source, message }) => (
-        <Text key={sourceKey(source)} fz="sm" c="red" data-player-tournaments-failed>
+        <Text key={sourceKey(source)} fz="sm" c="danger" data-player-tournaments-failed>
           {several && source.databaseTitle ? `${source.databaseTitle}: ${message}` : message}
         </Text>
       ))}

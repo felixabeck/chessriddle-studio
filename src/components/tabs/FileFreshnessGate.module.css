@@ -9,5 +9,5 @@
 }
 
 [data-mantine-color-scheme] .error {
-  color: var(--cf-destructive);
+  color: var(--mantine-color-danger-text);
 }

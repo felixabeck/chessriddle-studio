@@ -3022,6 +3022,53 @@ test("Personal Coach: a scripted turn finds and reads one of the player's games,
     await expect(running).toHaveCount(0);
 });
 
+test("Personal Coach: a failed answer's error line reads at AA contrast on the card in every theme (f-20261203-03)", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}, testInfo) => {
+    const projectName = testInfo.project.name;
+    test.skip(
+        !["coach-page", "coach-page-dark", "coach-page-dim"].includes(projectName),
+        "light, dark and Dim carry the colour",
+    );
+    await page.addInitScript(
+        ({ isDim }) => {
+            if (isDim) {
+                localStorage.setItem("mantine-color-scheme-value", "dark");
+                localStorage.setItem("theme-variant", JSON.stringify("dim"));
+            }
+            localStorage.setItem("personal-coach-notice-accepted-v9", JSON.stringify(["conn-1"]));
+            localStorage.setItem(
+                "coach-selection",
+                JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+            );
+        },
+        { isDim: projectName === "coach-page-dim" },
+    );
+    await mockScenario({
+        commands: { ...personalCoachMockCommands(), personal_turn: { error: "network" } },
+    });
+
+    await page.goto("/coach");
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
+    const panel = page.getByTestId("assistant-panel");
+    await expect(panel).toHaveAttribute("data-mode", "coach");
+    const composer = panel.getByRole("textbox", {
+        name: "Ask your Coach about your training, games or plan",
+    });
+    await composer.fill("What should I train this week?");
+    await composer.press("Enter");
+
+    await expect(panel.getByRole("alert")).toHaveText(
+        "The service could not be reached. Check the address and your connection.",
+    );
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    // axe's colour-contrast rule measured this line at 3.79:1 in dark before the theme fix.
+    await assertAccessible();
+});
+
 test("Personal Coach: an answer links one of the player's games, never shows the mark, and opens the game with its review (step 9)", async ({
     page,
     mockScenario,

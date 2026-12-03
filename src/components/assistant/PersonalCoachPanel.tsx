@@ -585,8 +585,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
             {(start.starting || start.notice) && (
               <Text
                 size="xs"
-                c={start.notice ? undefined : "dimmed"}
-                className={start.notice ? coachClasses.startNotice : undefined}
+                c={start.notice ? "danger" : "dimmed"}
                 px="sm"
                 pt={4}
                 role="status"

@@ -424,6 +424,64 @@ describe("notation mark colours", () => {
         expect(below).toEqual([]);
     });
 
+    test.each(["light", "dark", "dim"] as const)(
+        "semantic text, light and outline variants and input errors reach 4.5:1 on the card, the page, a default button and their hue's light tint in %s",
+        (scheme) => {
+            const tokens = chessRiddleTokens[scheme];
+            const resolved = resolvedScheme(theme, scheme);
+            // A semantic text colour is its token, or the token mixed with black or white.
+            const text = (value: string): Rgb => {
+                if (/^hsl\([^)]+\)$/.test(value)) return hsl(value);
+                const mixed = value.match(
+                    /^color-mix\(in srgb, (hsl\([^)]+\)) (\d+)%, (black|white)\)$/,
+                );
+                if (!mixed) throw new Error(`unparsed ${value}`);
+                return mix(
+                    hsl(mixed[1]),
+                    mixed[3] === "black" ? [0, 0, 0] : [255, 255, 255],
+                    +mixed[2] / 100,
+                );
+            };
+            const card = hsl(tokens.card);
+            const page = hsl(tokens.background);
+            const palettes = {
+                gold: tokens.primary,
+                danger: tokens.destructive,
+                success: tokens["chart-2"],
+                warning: tokens.warning,
+                info: tokens["chart-6"],
+            } as const;
+            const below: string[] = [];
+            const measure = (variable: string, color: Rgb, token: Rgb) => {
+                // A light variant sits on its own hue at 10% (`-light`) over the card or the page.
+                const backgrounds = {
+                    card,
+                    page,
+                    // A default button (`--mantine-color-default`) labelled in the hue.
+                    interactive: hsl(tokens.interactive),
+                    tintOnCard: mix(token, card, 0.1),
+                    tintOnPage: mix(token, page, 0.1),
+                };
+                for (const [name, background] of Object.entries(backgrounds)) {
+                    const ratio = contrast(color, background);
+                    if (ratio < 4.5) below.push(`${variable} on ${name}: ${ratio.toFixed(2)}`);
+                }
+            };
+            for (const [palette, token] of Object.entries(palettes)) {
+                for (const suffix of ["text", "light-color", "outline"] as const) {
+                    const variable = `--mantine-color-${palette}-${suffix}` as const;
+                    measure(variable, text(resolved[variable]), hsl(token));
+                }
+            }
+            measure(
+                "--mantine-color-error",
+                text(resolved["--mantine-color-error"]),
+                hsl(tokens.destructive),
+            );
+            expect(below).toEqual([]);
+        },
+    );
+
     test("every hue a mark carries has a published text colour", () => {
         const hues = new Set(
             Object.values(ANNOTATION_INFO)

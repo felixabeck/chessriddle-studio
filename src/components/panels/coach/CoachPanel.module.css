@@ -199,19 +199,3 @@ button.proposalTakeaway:focus-visible {
   flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
 }
-
-/* A start's line that says why it did not start. The danger text colour is the destructive token
-   itself in the dark schemes and reads at only 3.79:1 on the dark card, so dark takes the lighter
-   shade 3 (5.2:1) and Dim, whose card is lighter still, the token mixed 65% with white (4.8:1)
-   (plan 13, T2). */
-.startNotice {
-  color: var(--mantine-color-danger-text);
-}
-
-[data-mantine-color-scheme="dark"] .startNotice {
-  color: var(--mantine-color-danger-3);
-}
-
-[data-mantine-color-scheme="dark"][data-cf-theme-variant="dim"] .startNotice {
-  color: color-mix(in srgb, var(--mantine-color-danger-4) 65%, white);
-}

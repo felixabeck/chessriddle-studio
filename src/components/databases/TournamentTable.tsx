@@ -82,7 +82,7 @@ function TournamentTable() {
       search={
         <Stack gap={4}>
           {own.kind === "failed" && (
-            <Text fz="sm" c="red" data-own-results-failed>
+            <Text fz="sm" c="danger" data-own-results-failed>
               {t("Databases.PlayerTournaments.OwnResultsFailed", { message: own.message })}
             </Text>
           )}
