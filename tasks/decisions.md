@@ -19015,3 +19015,60 @@ Former private decision identifier: d-20261029-14
 * **Reason:** One derivation for both tables (rule 11), counts that match what a click shows, and no line in two rows. Reversal path: drop the occurrence loop in `repertoireMovesAt` for children only.
 * **Decided by:** Claude Code (Opus 5.5), build session plan 2026-12-02-repertoire-overview (agy plan review r1–r2) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7b736d48194f6bb62795cbe28bba06278077a6e74244bd076456b2aed9bd00ca","input_sha256":"85464d34d46b2822b36fd967af3f724514718061077d9a347f82bfaa20faaae9","kind":"mutation-receipt","operation":"76a3648d4666cdd27d116827bf7e5e68f79a40438884ecc8916c011bf370c94b","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-87"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-03 — recorded through the decisions lock
+
+### d-20261203-01 — Does a re-read of the Coach's model list keep a list that is already known?
+
+* **Question:** Every Coach panel reads the model list again when it mounts. Should a re-read of a connection whose list is already loaded show "loading" (and take the chosen model away for that moment), and what does a failed re-read do to the known list?
+* **Governs:** src/state/coach.ts, src/components/panels/coach/AiModelSelection.tsx
+* **Chosen:** `coachModelsAtom` keeps a ready list of the same connection in place while it is read again; the newest request's answer replaces it, and a failed re-read keeps it (the failure is logged through `warnSafely`, by its error code). `"loading"` is set only when there is no ready list for that connection (another connection, idle, failed). `useAiModelSelection` gives one `modelsSettled` for both Coach panels: settled when no connection is chosen, when the list is ready, or when it failed and the newest read this hook started has answered since.
+* **Rejected:** a `refreshing` flag beside the kept list (there is no refresh control; the only reader of `"loading"` is the model placeholder, which shows only while no list is shown); keeping today's `"loading"` on every read (the cause of the silently dropped debrief in real check 5).
+* **Reason:** The start requests (debrief, pattern review, review talk, plan with the Coach) are taken in the panel's first commit; a known list that vanished for that moment made the check after preparation read "no model" and drop the start. Plan 13 D1. Reversal path: set `"loading"` on every read again in `coachModelsAtom`.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-13-real-check-5-repairs (agy-reviewed, delegated by Felix 2026-12-01); built by Claude Code (Opus 5.5) · **Superseded-by:** -
+
+### d-20261203-02 — Does a Coach start that was taken and then stops leave a line?
+
+* **Question:** A start request (debrief, pattern review, review talk, plan with the Coach) can be taken and then stop before anything is sent. Which stops say so on the screen, and how long does the line stay?
+* **Governs:** src/components/assistant/personalCoachStart.tsx
+* **Chosen:** A start that was taken and then stops for a reason the player did not cause leaves a line that stays until the next start: blocked after preparation, not ready in time (the request's 30-second lifetime ended while the lists were not settled, also when they settle in the moment it ends), and the game's moves changed since the review (its own `prepare()` outcome `"movesChanged"`). The line before preparation (pressed while something blocks) keeps clearing itself once nothing blocks. Stops the player caused stay silent (panel left, connection changed, newer request, tab closing, document or position changed before the take). The notice kinds are named by how long the line stays (`untilUnblocked`, `untilNextStart`).
+* **Rejected:** keeping the self-clearing kind after preparation (the line vanished before it could be read: nothing sent, nothing on the screen); a line for the stops the player caused (step 4 decided they stay silent); waiting or retrying by itself beyond the request's lifetime.
+* **Reason:** A pressed button must never end in nothing sent and no line. Plan 13 D2. Reversal path: remove the three lines and set the stop after preparation back to the self-clearing kind.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-13-real-check-5-repairs (agy-reviewed, delegated by Felix 2026-12-01); built by Claude Code (Opus 5.5) · **Superseded-by:** -
+
+### d-20261203-03 — What does a Coach game button do for a game that is already open?
+
+* **Question:** The Coach page's Games list and the game buttons in Coach answers (`openReviewedGame`) always opened a new tab, so a game already open got a second editor. What should they do when an open tab holds the game?
+* **Governs:** src/components/coach/openReviewedGame.ts, src/utils/tabs.ts
+* **Chosen:** Before opening, `openReviewedGame` takes the origin a fresh open would give the matched game (`storedGameOrigin`, the step taken out of `seedDatabaseGame` that both use: the linked file chapter `resolveLinkedGame` answers for a game of a linked collection, otherwise the database origin) and looks for an open tab, not one that is closing, with the same origin (`sameOrigin`). If there is one, that tab becomes active (a refused switch answers declined, as `openFile.ts` does), the board is shown, and the tab's panels, position and unsaved changes stay as they are. A cancelled lookup answers cancelled; any other lookup failure opens as before.
+* **Rejected:** a database-only identity (misses a game of an account collection open as its file chapter); bringing the Review panel to the front of the found tab (it overrides what the player arranged); closing or replacing the existing tab.
+* **Reason:** Two editors of one stored game risk conflicting saves. Plan 13 D3. Reversal path: drop the lookup in `openReviewedGame` so it always opens.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-13-real-check-5-repairs (agy-reviewed, delegated by Felix 2026-12-01); built by Claude Code (Opus 5.5) · **Superseded-by:** -
+
+### d-20261203-04 — What tells the picture reading which side is to move when the picture marks the last move?
+
+* **Question:** A picture reading chose the wrong side to move although the picture marked the last move (two highlighted squares, the moved knight on one of them), because the instructions said to ignore square highlights and to answer White unless only Black's king is in check. Should a marked last move decide the side to move?
+* **Governs:** src-tauri/src/coach/picture_position.rs
+* **Chosen:** One rule of `SYSTEM_PROMPT` changes: when the picture says the side to move (a caption such as "White to move" or a turn marker), that is used; otherwise, when exactly two squares are highlighted in the same way, one empty and one with a piece on it, that piece has just moved and the other side is to move; otherwise White, unless only Black's king is in check. Highlights are still never read as pieces. The repair prompt and the dialog's White/Black switch stay.
+* **Rejected:** asking the model a second time for the side to move (a second call per picture); keeping "ignore square highlights" for the side to move (the observed wrong reading).
+* **Reason:** Board screenshots from playing sites mark the last move far more often than they print the side to move. Whether a model follows the sentence is measured on real pictures by the orchestrating session afterwards. Plan 13 D4. Reversal path: restore "Ignore arrows, square highlights, move lists and captions" and the earlier side-to-move sentence.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-13-real-check-5-repairs (agy-reviewed, delegated by Felix 2026-12-01); built by Claude Code (Opus 5.5) · **Superseded-by:** -
+
+### d-20261203-05 — How does the Coach count openings over the player's last N games?
+
+* **Question:** "Which of my openings did worst over my last 30 reviewed games?" could not be answered: `find_games` with `group_by` counted all matching games, and `limit` is deliberately not used there. How does a window of the newest games reach the counts?
+* **Governs:** src-tauri/src/coach/personal_games.rs, src-tauri/src/coach/review_cache.rs
+* **Chosen:** A new optional `find_games` argument `newest` (1 to 500, `MAX_NEWEST_COUNTED` beside `MAX_FOUND_GAMES`, used by the schema, the parser and the cache), valid only with `group_by: "opening"`: the counts cover only the newest that many of the games the other arguments match, one per content in the list's newest-first order, and the first line names both numbers ("30 games counted, the newest of 318 that matched."). `newest` without `group_by`, out of range or not a number is the invalid-arguments answer naming it; `limit` with `group_by` stays neither checked nor used. The count streams the existing walk; no SQL `LIMIT`, which would cut before the one-per-content step.
+* **Rejected:** giving `limit` a meaning with `group_by` (models send it by habit, step 7b pinned it as ignored); a `LIMIT` in SQL (counts fewer than N games when one game is in two sources).
+* **Reason:** The question is about a window of the player's last games; the tool description changes once for every turn, so the provider's cache of the tool list stays stable from turn to turn. Plan 13 D5. Reversal path: remove the `newest` argument and `MAX_NEWEST_COUNTED`.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-13-real-check-5-repairs (agy-reviewed, delegated by Felix 2026-12-01); built by Claude Code (Opus 5.5) · **Superseded-by:** -
+
+### d-20261203-06 — Do one-shot Coach model calls log what they cost?
+
+* **Question:** Only a personal Coach turn logged its token counts; the notes import, the game note import, the picture and scoresheet readings logged nothing, so their cost on the player's plan was unknown. What do they log, and where?
+* **Governs:** src-tauri/src/coach/model_call.rs, src-tauri/src/coach/turn_usage.rs
+* **Chosen:** `ClaimedModelCall::run`, the one place every one-shot call passes through, runs the call through `run_counted_call` (the backend wrapped in `MeteredBackend` with a `TurnUsage` owned outside the deadline) and writes one info line after it ends: `coach: model_call kind=<the call's fixed command name> outcome=answered|failed|cancelled|past_deadline rounds=<n> input_tokens=<n|unknown> cached_input_tokens=<n|unknown> output_tokens=<n|unknown>`. A call that fails, is cancelled or passes its deadline logs what was counted up to then; a call that never asked the model writes no line, and the claim's refusals and a backend that cannot be built return before it.
+* **Rejected:** a token display in the interface (not part of this step); a per-caller line (five copies); the personal turn's `personal_coach:` prefix (the scoresheet and picture readings run outside the personal Coach).
+* **Reason:** Felix (2026-12-01): "I just suspect that it uses much more quota." The line carries numbers and a fixed label only: no text, file name, model output or connection name. Plan 13 D6. Reversal path: drop the line in `ClaimedModelCall::run` and `format_call_line`.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-13-real-check-5-repairs (agy-reviewed, delegated by Felix 2026-12-01); built by Claude Code (Opus 5.5) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":53,"effect_sha256":"ffda77942ba86f6b85c04e3032ff40ef455d8b997c2a5701bd2da71b810927f5","input_sha256":"f9e7ec133aed3740a2e79de62c3a917e8f7e4b01755089905690a0fd583156f6","kind":"mutation-receipt","operation":"48272b128337f0660163ee07fb6a237072b09251d7466bbaac7bd9810af97f4c","options":{"section":null},"request_id_sha256":null,"results":["d-20261203-01","d-20261203-02","d-20261203-03","d-20261203-04","d-20261203-05","d-20261203-06"],"target":"decisions-ledger","v":1} -->
