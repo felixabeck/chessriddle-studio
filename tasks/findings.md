@@ -31523,7 +31523,7 @@ Floor that remains (about 80-120 ms): React rendering of the board, the notation
 
 ### The Word-picture review e2e screenshot fails intermittently: the picture is drawn with its focus or hover frame
 
-* **ID:** f-20261201-09 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261201-09 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Spotted outside diff:** yes (Coach step 6 build, phase 3 e2e run of `e2e/coach-page.spec.ts` in the container, 2026-12-01; reproduced on origin/master `f99a7a9e7` in a separate worktree)
 * **Where:** `e2e/coach-page.spec.ts`, test "Coach Notebook imports pictures of a Word document: a proposal shows the board picture it speaks about", `toHaveScreenshot("note-import-picture-review.png")` (line 4622 on the step-6 branch, 4335 on origin/master); the picture on the lesson proposal of the import review.
@@ -31531,6 +31531,9 @@ Floor that remains (about 80-120 ms): React rendering of the board, the notation
 * **Failure scenario:** run `node scripts/run-e2e-container.mjs --grep "imports pictures of a Word document" e2e/coach-page.spec.ts`. On the step-6 branch, the first run failed in coach-page-dark and coach-page-320, and the second in three projects. On origin/master `f99a7a9e7` (no step-6 change), the same command failed in coach-page and passed in the other five projects. The diff image shows only the frame around the picture.
 * **Fix:** before the screenshot, move the mouse away and blur the active element (or wait until the picture has no `:focus-visible` or `:hover`), as the other Coach screenshots do with `page.mouse.move(10, 10)` and `waitForTransitionsSettled`; if the frame is a focus ring the dialog sets on purpose, give the picture a stable focus state before the screenshot instead.
 * **Found by:** Coach step 6 build (Opus session), 2026-12-01; verified by reading the actual, expected and diff images, and by running the test on origin/master. Related handled findings (not the same defect): f-20261128-17 and f-20261128-18 (other intermittent Coach page screenshots).
+
+Handled 2026-12-03 as already fixed on master before pickup: a6f56f149 moves the mouse away and blurs the active element before `note-import-picture-review.png` (and restored the three baselines without the ring), and 7b0fcae44 (f-20261203-07) made the focus return to the thumbnail deterministic, asserted by the spec with `toBeFocused()`. No further change. Proof at pickup: `node scripts/run-e2e-container.mjs --repeat-each=3 --grep "imports pictures of a Word document" e2e/coach-page.spec.ts` on 0bde0fc24 passed 18 of 18 (the coach-page projects that run it, 3 repeats each; coach-page-scaled skips it by design).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"0a102382f806b4bb2bb9f7f9eda29e1f2bd3d6b2dd35ba3e390752fe3cf10a38","header_sha256":"5750d2f95e4c9a632886e942ce44980402c8826f6922b703c399674ddacfee9d","header_status":"handled","input_sha256":"01974cd73b1c7045a054f4aa6647288b1b1baccb9d43c43a8c7dcd9597151082","kind":"mutation-receipt","operation":"bfb914c4707c7043c27c48cbf833212660803b31bfbe03349fc64b01b0ffea50","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-09"],"target":"f-20261201-09","v":1} -->
 
 ---
 
