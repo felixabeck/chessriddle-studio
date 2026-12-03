@@ -1957,6 +1957,10 @@ fn get_db_info_blocking(
     };
     let db = &mut *database_connection;
     publish_pending_content_stamp(repository, &target, authority, &file);
+    let linked_title = match authority.collections()? {
+        Some(collections) => collections.linked_database_title(&file)?,
+        None => None,
+    };
     let result = linked_collections::read_snapshot(db, authority, &file, |db| {
         let info_records: Vec<Info> = info::table.load(db)?;
 
@@ -1967,7 +1971,9 @@ fn get_db_info_blocking(
                 .and_then(|i| i.value.clone())
         };
 
-        let title = get_info_value("Title").unwrap_or_else(|| "Untitled".to_string());
+        let title = linked_title
+            .or_else(|| get_info_value("Title"))
+            .unwrap_or_else(|| "Untitled".to_string());
         let description = get_info_value("Description").unwrap_or_default();
         let player_count = get_info_value("PlayerCount")
             .and_then(|v| v.parse::<i32>().ok())

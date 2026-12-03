@@ -8206,6 +8206,65 @@ mod native_tests {
     }
 
     #[test]
+    fn get_db_info_titles_a_linked_database_by_its_source_file_current_name() {
+        let fixture = Fixture::new();
+        let file = fixture.create(
+            "lichess-player",
+            &game(Some("123"), "e4 e5", "first"),
+            WorkspaceFileType::Game,
+        );
+        let database = fixture.list().pop().unwrap().database.unwrap();
+        let title = |database: &DatabaseHandle| {
+            let metadata = crate::db::get_db_info_blocking(
+                &fixture.state.pgn_path_authority,
+                &fixture.state.database_repository,
+                database.clone(),
+            )
+            .unwrap();
+            let crate::db::DatabaseInfoResult::Ready(info) = metadata.info else {
+                panic!("database metadata must be ready");
+            };
+            info.title
+        };
+        assert_eq!(title(&database), "lichess-player");
+        crate::file_workspace::rename_workspace_file_blocking(
+            fixture.workspace.clone(),
+            file,
+            "Player (Lichess)".into(),
+            WorkspaceMetadata {
+                file_type: WorkspaceFileType::Game,
+                tags: vec![],
+            },
+            &fixture.state.pgn_path_authority,
+            &fixture.state.workspace_mutation,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let renamed = fixture.list().pop().unwrap();
+        assert_eq!(renamed.name, "Player (Lichess).pgn");
+        assert_eq!(
+            title(renamed.database.as_ref().unwrap()),
+            "Player (Lichess)",
+            "the title stored when the index was built outlived a rename"
+        );
+
+        // A database that is not a linked collection keeps the title stored in it, also while
+        // linked collections exist.
+        let independent = fixture.reference("independent", &game(None, "c4 c5", "database"));
+        crate::db::edit_db_info_blocking(
+            &fixture.state.pgn_path_authority,
+            &fixture.state.database_repository,
+            &fixture.state.search_cache,
+            independent.clone(),
+            Some("Stored title".into()),
+            None,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(title(&independent), "Stored title");
+    }
+
+    #[test]
     fn get_db_info_maps_busy_from_linked_refresh_to_busy_status() {
         let fixture = Fixture::new();
         let first = game(Some("123"), "e4 e5", "first");

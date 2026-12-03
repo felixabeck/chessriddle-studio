@@ -4063,6 +4063,26 @@ async function verifyLinkedCollections(session, filesWorkspace, profileDirectory
     }
   }
   console.log(`  .. linked collection disposable artifacts: ${JSON.stringify(artifacts)}`);
+  // A linked file's database has no title of its own: it carries the file's current name, so an
+  // app rename shows at once instead of the name the index was built under.
+  const renamedSource = `${prefix} renamed (Chess.com)`;
+  await invoke("rename_workspace_file", {
+    workspace,
+    entry: source.handle,
+    name: renamedSource,
+    metadata: { type: "game", tags: [] },
+  });
+  const renamedCollection = (
+    await invoke("list_linked_collections", { workspace, ticket: null })
+  ).find((entry) => entry.id === collection.id);
+  const renamedInfo = renamedCollection?.database
+    ? await invoke("get_db_info", { file: renamedCollection.database })
+    : null;
+  check(
+    renamedInfo?.status === "ready" && renamedInfo.title === renamedSource,
+    "linked database title follows its renamed source file",
+    JSON.stringify({ name: renamedCollection?.name, title: renamedInfo?.title }),
+  );
   // Leave the existing Library, explorer, opening and file-freshness acceptance paths active.
   // The fixture uses the same native migration/append boundary as the account action.
   await showLibraryOverview(session);

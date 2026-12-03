@@ -185,6 +185,24 @@ impl SourceBinding {
 }
 
 impl Record {
+    /// The source file's current workspace name, e.g. `GGalileo (Lichess).pgn`.
+    fn source_name(&self) -> String {
+        self.locator
+            .last()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    /// The name the collection's database is shown under: the source file's current name
+    /// without its extension. A linked database has no title of its own, so a renamed source
+    /// is shown under its new name and the `Title` stored when the index was built is never read.
+    fn database_title(&self) -> String {
+        let name = self.source_name();
+        std::path::Path::new(&name)
+            .file_stem()
+            .map_or(name.clone(), |stem| stem.to_string_lossy().into_owned())
+    }
+
     fn is_trashed(&self) -> bool {
         !self.trash_locator.is_empty()
     }
@@ -2029,11 +2047,7 @@ impl CollectionService {
                 &self.root,
                 record.id,
                 record.database.as_ref(),
-                record
-                    .locator
-                    .last()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
+                record.source_name(),
             )
         })??;
         record.database = Some(database);
@@ -2303,11 +2317,7 @@ impl CollectionService {
     fn descriptor(record: &Record) -> CollectionDescriptor {
         CollectionDescriptor {
             id: record.id.to_string(),
-            name: record
-                .locator
-                .last()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default(),
+            name: record.source_name(),
             file: record.file.clone(),
             database: record.database.clone(),
             account: record.account.clone(),
@@ -2555,7 +2565,7 @@ impl CollectionService {
                 let mut source = snapshot.file.try_clone()?;
                 let (_, ranges) = pgn::scan_current_blocking(snapshot, &self.pgn_repository, cancellation)?;
                 let result = db.transaction::<_, Error, _>(|db| {
-                    migrations::prepare_database_with_validation(db, &record.locator.last().map(|name| name.to_string_lossy()).unwrap_or_default(), "")?;
+                    migrations::prepare_database_with_validation(db, &record.database_title(), "")?;
                     db.batch_execute("DROP TABLE IF EXISTS LinkedSource; CREATE TABLE LinkedSource (GameID INTEGER PRIMARY KEY, Ordinal INTEGER NOT NULL, Stamp TEXT NOT NULL); DELETE FROM Games;")?;
                     let mut omitted = 0;
                     for (ordinal, range) in ranges.iter().enumerate() {
@@ -2674,6 +2684,18 @@ impl CollectionService {
                 coverage_cursor_current: false,
                 coverage_cursor_clocks: false,
             });
+    }
+
+    /// The title of a linked collection's database, `None` for any other database.
+    pub(crate) fn linked_database_title(
+        &self,
+        file: &DatabaseHandle,
+    ) -> Result<Option<String>, Error> {
+        Ok(Self::state(&mut *self.lock(&CancellationToken::new())?)?
+            .records
+            .iter()
+            .find(|record| record.database.as_ref() == Some(file))
+            .map(Record::database_title))
     }
 
     pub(crate) fn is_linked(&self, file: &DatabaseHandle) -> Result<bool, Error> {
@@ -3926,11 +3948,7 @@ impl CollectionService {
                 stamp: row.stamp.clone(),
             },
             file: record.file.clone(),
-            name: record
-                .locator
-                .last()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default(),
+            name: record.source_name(),
             ordinal: row.ordinal,
             purpose: record.purpose.clone(),
             num_games: i32::try_from(ranges.len())
