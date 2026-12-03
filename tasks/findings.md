@@ -31850,3 +31850,5 @@ Handled 2026-12-03: dd182517e. Every scroll loop of the notation (page turn and 
 * **Fix:** pin each surviving condition of the worker flush and the cache bound with a test that fails under its mutant, or remove a condition that is provably redundant; read the job logs (job ids 143908173321 and 143908173425) for the exact mutants.
 * **Proof:** each mutant applied by hand turns its test red; the next scheduled Mutation run is green.
 * **Found by:** Claude Code (Opus 5.5), Coach step-14 build, 2026-12-03
+* **Repair owner:** Claude Code session (Coach step-14 build, taken over on the orchestrator's order) on tuxedo-atlas, 2026-12-03T02:54:25Z
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"4860f9f2546831abd2f14756e153f9325b821233409b20e4f74c2ae820b5146c","input_sha256":"b760f1fd17cc219ac6f1aed37f91921bb03e685d90892bfdd119fc7b7aac0c31","kind":"mutation-receipt","operation":"10914c3c6caeea45fa542df8a69199697720cd53aba280130bea53357134b63e","options":{"section":null},"request_id_sha256":null,"results":["f-20261203-04"],"target":"f-20261203-04","v":1} -->
