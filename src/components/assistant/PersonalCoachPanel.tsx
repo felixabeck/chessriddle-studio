@@ -437,6 +437,12 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
 
   const handleOpenChange = useCallback(
     (change: CoachChangeRecord) => {
+      if (change.entryKind === "profile") {
+        atoms.set(coachSectionAtom, "profile");
+        atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
+        void navigate({ to: "/coach", search: coachRouteSearch("profile") });
+        return;
+      }
       atoms.set(coachSectionAtom, "notebook");
       atoms.set(coachNotebookKindAtom, change.entryKind);
       if (change.action === "archived" && !change.undone) {

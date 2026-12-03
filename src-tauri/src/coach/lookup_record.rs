@@ -14,7 +14,7 @@ use super::{
     backend::ToolCall,
     game_note_proposal::PROPOSE_GAME_NOTE,
     personal_materials::{MATERIAL_CONTENTS, READ_MATERIAL, SEARCH_MATERIALS},
-    personal_tools::{ARCHIVE_NOTE, CHANGE_NOTE, PROPOSE_PLAN, WRITE_NOTE},
+    personal_tools::{ARCHIVE_NOTE, CHANGE_NOTE, PROPOSE_PLAN, UPDATE_PROFILE, WRITE_NOTE},
     prompt,
     tools::{ANALYSE, OPENING_STATS},
 };
@@ -200,7 +200,8 @@ impl LookupRecord {
             },
             // What was noted or proposed, by its status: the arguments may be long and are in the
             // answer's own words anyway.
-            WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | PROPOSE_PLAN | PROPOSE_GAME_NOTE => Noted {
+            WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | UPDATE_PROFILE | PROPOSE_PLAN
+            | PROPOSE_GAME_NOTE => Noted {
                 call: name,
                 result: None,
                 line: one_line(result),
@@ -321,6 +322,13 @@ mod tests {
             r#"{"status":"written","id":"n1"}"#,
         );
         record.note(
+            &call(
+                UPDATE_PROFILE,
+                r#"{"field": "style", "text": "BODY-MARKER"}"#,
+            ),
+            r#"{"status":"changed","field":"style"}"#,
+        );
+        record.note(
             &call(SEARCH_NOTEBOOK, "{\"kind\": 3}"),
             r#"{"error":"Invalid arguments."}"#,
         );
@@ -337,6 +345,7 @@ mod tests {
                  read_material {{\"material\": \"m1\"}}\n\
                  search_materials {{\"material\": \"m1\"}}\n\
                  write_note → {{\"status\":\"written\",\"id\":\"n1\"}}\n\
+                 update_profile → {{\"status\":\"changed\",\"field\":\"style\"}}\n\
                  search_notebook {{\"kind\": 3}} → {{\"error\":\"Invalid arguments.\"}}"
             )
         );

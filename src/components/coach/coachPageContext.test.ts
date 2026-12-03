@@ -366,6 +366,9 @@ describe("formatTrainingPageContext (C3b)", () => {
         expect(formatCoachPageContext({ ...common, section: "notebook" })).toContain(
             "Tab: Coach's notes",
         );
+        expect(formatCoachPageContext({ ...common, section: "profile" })).toContain(
+            "section Profile",
+        );
         expect(formatCoachPageContext({ ...common, section: "training" })).toContain(
             "Period: 2026-11-23 to 2026-11-29 (current week)",
         );

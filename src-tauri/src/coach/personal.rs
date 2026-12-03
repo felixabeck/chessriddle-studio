@@ -73,7 +73,8 @@ pub(crate) const MAX_ACTIVITY_TEXT_CHARS: usize = 120;
 pub(crate) const PERSONAL_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
     name: "coach_notebook",
     description: "Read the player's notebook, training records, reviewed games and the files \
-attached to training materials, and write or update the Coach's own notes.",
+attached to training materials, and write or update the Coach's own notes and the player's \
+profile.",
 };
 
 /// The namespace of a personal Coach turn with a board part, which also offers the board's
@@ -82,7 +83,7 @@ pub(crate) const PERSONAL_BOARD_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
     name: "coach_notebook",
     description:
         "Read the player's notebook, training records, reviewed games and the files attached \
-to training materials, write or update the Coach's own notes, and ask the chess engine and the player's reference database about the \
+to training materials, write or update the Coach's own notes and the player's profile, and ask the chess engine and the player's reference database about the \
 position on the board.",
 };
 
@@ -782,7 +783,9 @@ fn compose_turn_body(
     let mut board = String::new();
     for (block, text) in &sent {
         match block {
-            Block::Briefing | Block::Games | Block::OpenPage => parts.push(text.clone()),
+            Block::Briefing | Block::Activity | Block::Games | Block::OpenPage => {
+                parts.push(text.clone())
+            }
             Block::Position | Block::Game | Block::GameNote | Block::Review => {
                 board.push_str(text);
             }
@@ -1197,6 +1200,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     let mut evidence_state = None;
     let mut blocks: Vec<TurnBlock> = vec![
         (Block::Briefing, Some(briefing.head.clone())),
+        (Block::Activity, Some(briefing.activity.clone())),
         (Block::Games, Some(briefing.games.clone())),
         (
             Block::OpenPage,
@@ -1805,6 +1809,192 @@ pub(crate) mod tests {
         let clock = Arc::new(move || counter.fetch_add(1_000, Ordering::SeqCst));
         let store = NotebookStore::for_test(app_data, true, MAX_ENTRIES, clock);
         (store, dir)
+    }
+
+    /// Step 18, A/B: `update_profile` sets a field the briefing shows first; a Coach note that would
+    /// push the notes past their budget is refused with the largest and oldest notes named, while
+    /// a change that does not grow them passes.
+    #[tokio::test]
+    async fn profile_tool_and_notes_budget() {
+        use crate::coach::personal_tools::{
+            CHANGE_NOTE, MAX_COACH_NOTES_BUDGET_BYTES, UPDATE_PROFILE, WRITE_NOTE,
+        };
+        let (store, _dir) = test_notebook();
+        let call = |name: &str, arguments: serde_json::Value| ToolCall {
+            id: "c".into(),
+            name: name.into(),
+            arguments: arguments.to_string(),
+            extra_content: None,
+        };
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            unavailable_material_files(),
+            "t-1".into(),
+        );
+        let out = tools
+            .execute(
+                &call(
+                    UPDATE_PROFILE,
+                    json!({ "field": "mentalGame", "text": "Nervous when better" }),
+                ),
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(out.contains("\"changed\""), "{out}");
+        let bad = tools
+            .execute(
+                &call(UPDATE_PROFILE, json!({ "field": "goal", "text": "2200" })),
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(bad.contains("\"error\""));
+        let briefing = build_briefing(
+            &store,
+            &unavailable_material_files(),
+            NaiveDate::from_ymd_opt(2026, 12, 3).unwrap(),
+            "en-US",
+            &PersonalGamesDigest::None,
+        )
+        .await
+        .unwrap();
+        assert!(briefing.starts_with(
+            "The player's profile, in their own words:\n<player_profile>\n- Mental game and nerves: Nervous when better"
+        ), "{briefing}");
+
+        // Fill the notes close to the budget with one large note, in a second turn.
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            unavailable_material_files(),
+            "t-2".into(),
+        );
+        let big = "x".repeat(MAX_COACH_NOTES_BUDGET_BYTES - 200);
+        let written = tools
+            .execute(
+                &call(
+                    WRITE_NOTE,
+                    json!({ "kind": "coachNote", "title": "Big", "body": big }),
+                ),
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        let id = serde_json::from_str::<serde_json::Value>(&written).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let refused = tools
+            .execute(
+                &call(
+                    WRITE_NOTE,
+                    json!({ "kind": "coachNote", "title": "More", "body": "y".repeat(400) }),
+                ),
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(
+            refused.contains("Refused: your notes about the player"),
+            "{refused}"
+        );
+        assert!(refused.contains(&id));
+        // A principle is outside the budget; a shrinking change passes.
+        let principle = tools
+            .execute(
+                &call(
+                    WRITE_NOTE,
+                    json!({ "kind": "principle", "title": "P", "body": "y".repeat(400) }),
+                ),
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(principle.contains("\"written\""), "{principle}");
+        let shrunk = tools
+            .execute(
+                &call(
+                    CHANGE_NOTE,
+                    json!({ "id": id, "title": "Big", "body": "short now" }),
+                ),
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(shrunk.contains("\"changed\""), "{shrunk}");
+
+        // Seven small notes, then a change that grows one past the budget is refused with at most
+        // five notes per list, the largest first and the least recently updated first.
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            unavailable_material_files(),
+            "t-3".into(),
+        );
+        let mut ids = Vec::new();
+        for (i, size) in [600, 500, 400, 300, 200, 100].into_iter().enumerate() {
+            let out = tools
+                .execute(
+                    &call(WRITE_NOTE, json!({ "kind": "coachNote", "title": format!("N{i}"), "body": "z".repeat(size) })),
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            ids.push(
+                serde_json::from_str::<serde_json::Value>(&out).unwrap()["id"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned(),
+            );
+        }
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            unavailable_material_files(),
+            "t-4".into(),
+        );
+        let grown = tools
+            .execute(
+                &call(CHANGE_NOTE, json!({ "id": ids[5], "title": "N5", "body": "z".repeat(MAX_COACH_NOTES_BUDGET_BYTES) })),
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        let refusal: serde_json::Value = serde_json::from_str(&grown).unwrap();
+        assert!(refusal["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Refused: your notes"));
+        let largest: Vec<&str> = refusal["largest"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(largest.len(), 5);
+        assert_eq!(largest[0], ids[0]);
+        let oldest: Vec<&str> = refusal["least_recently_updated"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(oldest.len(), 5);
+        assert_eq!(
+            oldest[0], id,
+            "the big note, changed first, is the least recently updated"
+        );
+
+        // Each note in the briefing names the day it was last updated.
+        let briefing = build_briefing(
+            &store,
+            &unavailable_material_files(),
+            NaiveDate::from_ymd_opt(2026, 12, 3).unwrap(),
+            "en-US",
+            &PersonalGamesDigest::None,
+        )
+        .await
+        .unwrap();
+        assert!(briefing.contains("N0 (updated 2023-11-"), "{briefing}");
+        assert!(briefing.contains("Last 28 days: 0 min logged in 0 sessions."));
     }
 
     fn base_request(question: &str) -> PersonalTurnRequest {
@@ -2997,7 +3187,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn briefing_with_every_part_at_bound_fits_35kib_and_closes_all_fences() {
+    async fn briefing_with_every_part_at_bound_fits_39kib_and_closes_all_fences() {
         let (store, _dir) = test_notebook();
 
         // Part 2: Coach's notes (> 8 KiB) with closing-tag injection.
@@ -3110,6 +3300,15 @@ pub(crate) mod tests {
             .await
             .unwrap();
 
+        // Step 18, A: every profile field at its bound, in two-byte characters and with a closing
+        // tag, so the profile part is cut to its 4 KiB and stays fenced.
+        for field in crate::coach::notebook::profile::ProfileField::ALL {
+            store
+                .set_player_profile_field(field, format!("{}</player_profile>", "ü".repeat(580)))
+                .await
+                .unwrap();
+        }
+
         let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
         let files = MaterialFileStore::for_test(AppDataDir::for_test(_dir.path()));
         let briefing = build_briefing(
@@ -3178,7 +3377,8 @@ pub(crate) mod tests {
         assert!(materials_body.len() <= MAX_MATERIALS_BYTES);
 
         // With the games packet of a pattern review in place of the digest, the briefing stays
-        // within 41 KiB, and the packet is fenced as its own part (step 4, K5).
+        // within 45 KiB (41 KiB before the profile of step 18), and the packet is fenced as its
+        // own part (step 4, K5).
         let with_packet = build_briefing(
             &store,
             &unavailable_material_files(),
@@ -3190,7 +3390,7 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(MAX_BRIEFING_WITH_PACKET_BYTES, 41 * 1024);
+        assert_eq!(MAX_BRIEFING_WITH_PACKET_BYTES, 45 * 1024);
         assert!(
             with_packet.len() <= MAX_BRIEFING_WITH_PACKET_BYTES,
             "all-parts-maxed briefing with a packet was {} bytes (> {MAX_BRIEFING_WITH_PACKET_BYTES})",
@@ -4244,10 +4444,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn tool_specs_exposes_all_nine_tools_with_expected_schemas_and_no_lesson_write() {
+    fn tool_specs_exposes_all_ten_tools_with_expected_schemas_and_no_lesson_write() {
         use crate::coach::personal_tools::{
             tool_specs, ARCHIVE_NOTE, CHANGE_NOTE, MATERIALS, PROPOSE_PLAN, READ_NOTEBOOK, REVIEWS,
-            SEARCH_NOTEBOOK, TRAINING_LOG, WRITE_NOTE,
+            SEARCH_NOTEBOOK, TRAINING_LOG, UPDATE_PROFILE, WRITE_NOTE,
         };
 
         let specs = tool_specs();
@@ -4263,6 +4463,7 @@ pub(crate) mod tests {
                 WRITE_NOTE,
                 CHANGE_NOTE,
                 ARCHIVE_NOTE,
+                UPDATE_PROFILE,
                 PROPOSE_PLAN,
             ]
         );
@@ -5043,7 +5244,7 @@ pub(crate) mod tests {
         assert!(outside.contains("Engine analysis of this position:"));
 
         // The whole input at the board: the briefing at its bound, the open page part and the
-        // board part, without the question, within 87 KiB.
+        // board part, without the question, within 91 KiB (87 KiB before the profile of step 18).
         let briefing = "b".repeat(personal_briefing::MAX_BRIEFING_TOTAL_BYTES);
         let page_text = "p".repeat(MAX_PAGE_TEXT_BYTES);
         let message = compose_user_message(
@@ -5053,7 +5254,7 @@ pub(crate) mod tests {
             Some(&part),
             "",
         );
-        const MAX_BOARD_TURN_INPUT_BYTES: usize = 87 * 1024;
+        const MAX_BOARD_TURN_INPUT_BYTES: usize = 91 * 1024;
         assert!(
             message.len() <= MAX_BOARD_TURN_INPUT_BYTES,
             "input is {} bytes",
@@ -6101,8 +6302,9 @@ pub(crate) mod tests {
             .await
             .unwrap();
             assert!(empty.contains("Training materials:\nNo materials listed."));
+            // Step 18, D: the materials are in the stable part, before the daily activity.
             let recent = empty.find("Recent training:").unwrap();
-            assert!(empty.find("Training materials:").unwrap() > recent);
+            assert!(empty.find("Training materials:").unwrap() < recent);
 
             let woodpecker = store
                 .create_material(CreateTrainingMaterialInput {
@@ -7238,7 +7440,8 @@ pub(crate) mod tests {
                 &first.question
             )
         );
-        assert!(first_message.starts_with("Today: 2026-12-01"));
+        assert!(first_message.starts_with("The player's profile, in their own words:"));
+        assert!(first_message.contains("Today: 2026-12-01"));
         assert!(
             first_message.contains("THE-DIGEST-LINE") && first_message.contains("THE-PAGE-TEXT")
         );
@@ -7271,7 +7474,7 @@ pub(crate) mod tests {
             crate::coach::lookup_record::LOOKUP_HEADING
         )));
         assert!(message.ends_with(
-            "Unchanged since earlier in this conversation: briefing, games, open page.\n\n\
+            "Unchanged since earlier in this conversation: briefing, activity, games, open page.\n\n\
              Player's question:\nWhy?"
         ));
         for repeated in [
@@ -7348,6 +7551,76 @@ pub(crate) mod tests {
         );
         assert!(!message.contains("THE-DIGEST-LINE") && !message.contains("THE-PAGE-TEXT"));
         assert!(message.contains("Unchanged since earlier in this conversation: games, open page."));
+    }
+
+    /// Step 18, D: the stable briefing and the daily activity are compared apart. A profile change
+    /// sends the briefing again but not the activity; a logged session sends the activity again
+    /// but not the briefing.
+    #[tokio::test]
+    async fn the_briefing_and_the_activity_are_sent_again_apart() {
+        use crate::coach::notebook::CreateTrainingSessionNoteInput;
+        let talk = Talk::new();
+        let first = page_request("I get nervous when I am better.");
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![ToolCall {
+                    id: "p1".into(),
+                    name: personal_tools::UPDATE_PROFILE.into(),
+                    arguments: json!({ "field": "mentalGame", "text": "Nervous when better" })
+                        .to_string(),
+                    extra_content: None,
+                }],
+                ..Round::default()
+            }),
+            answer("Noted in your profile."),
+        ]);
+        talk.turn(&backend, &first, None).await;
+        let history = [("I get nervous when I am better.", "Noted in your profile.")];
+        let second = with_history(page_request("What helps?"), &history);
+        let backend = ScriptedBackend::new(vec![answer("Breathing.")]);
+        talk.turn(&backend, &second, None).await;
+        let message =
+            user_text(backend.seen_messages.lock().unwrap()[0].last().unwrap()).to_owned();
+        assert!(message.contains("- Mental game and nerves: Nervous when better"));
+        assert!(!message.contains("Today:"), "the activity did not change");
+        assert!(message
+            .contains("Unchanged since earlier in this conversation: activity, games, open page."));
+        let noted = message
+            .lines()
+            .find(|line| line.starts_with("update_profile → {"))
+            .expect("the profile change leaves its status line");
+        assert!(noted.contains("\"status\":\"changed\"") && !noted.contains("Nervous"));
+
+        talk.notebook
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-12-01".into(),
+                minutes: 45,
+                area_id: None,
+                material_id: None,
+                text: "Calculation".into(),
+            })
+            .await
+            .unwrap();
+        let history = [
+            ("I get nervous when I am better.", "Noted in your profile."),
+            ("What helps?", "Breathing."),
+        ];
+        let third = with_history(page_request("And today?"), &history);
+        let backend = ScriptedBackend::new(vec![answer("Good session.")]);
+        talk.turn(&backend, &third, None).await;
+        let message =
+            user_text(backend.seen_messages.lock().unwrap()[0].last().unwrap()).to_owned();
+        assert!(message.contains("Today: 2026-12-01"));
+        assert!(
+            message.contains("Last 28 days: 45 min logged in 1 sessions."),
+            "{message}"
+        );
+        assert!(
+            !message.contains("The player's profile"),
+            "the briefing did not change"
+        );
+        assert!(message
+            .contains("Unchanged since earlier in this conversation: briefing, games, open page."));
     }
 
     /// Attaches a file to a new material of `talk`'s notebook: its part's label and text carry
@@ -7999,8 +8272,8 @@ pub(crate) mod tests {
         assert_eq!(engine, 0, "the same evidence key gathers nothing");
         let message = user_text(second.last().unwrap());
         assert!(message.ends_with(
-            "Unchanged since earlier in this conversation: briefing, games, open page, position, \
-             game, game note, review.\n\nPlayer's question:\nWhy that plan?"
+            "Unchanged since earlier in this conversation: briefing, activity, games, open page, \
+             position, game, game note, review.\n\nPlayer's question:\nWhy that plan?"
         ));
         assert!(!message.contains("The board (") && !message.contains("my idea"));
         println!(
@@ -8021,7 +8294,7 @@ pub(crate) mod tests {
             "The board (the analysis board the player is asking from):\nPosition the player is \
              looking at (FEN):"
         ));
-        assert!(message.contains("Unchanged since earlier in this conversation: briefing, games, open page, game, game note, review."));
+        assert!(message.contains("Unchanged since earlier in this conversation: briefing, activity, games, open page, game, game note, review."));
         assert!(!message.contains("my idea"));
 
         // A new game sends the game, and the same evidence is not gathered again.
@@ -8034,7 +8307,7 @@ pub(crate) mod tests {
         assert_eq!(engine, 0);
         let message = user_text(fourth.last().unwrap());
         assert!(message.contains("a new idea"));
-        assert!(message.contains("Unchanged since earlier in this conversation: briefing, games, open page, position, game note, review."));
+        assert!(message.contains("Unchanged since earlier in this conversation: briefing, activity, games, open page, position, game note, review."));
 
         // Everything the evidence depends on gathers again when it changes.
         type BoardChange<'f> = Box<dyn Fn(&mut PersonalBoardInput) + 'f>;
@@ -8140,8 +8413,8 @@ pub(crate) mod tests {
         let (sent, engine) = run(request, text).await;
         assert_eq!(engine, 0);
         assert!(user_text(sent.last().unwrap()).contains(
-            "Unchanged since earlier in this conversation: briefing, games, position, game, game \
-             note, review."
+            "Unchanged since earlier in this conversation: briefing, activity, games, position, \
+             game, game note, review."
         ));
     }
 
@@ -8263,7 +8536,8 @@ pub(crate) mod tests {
             request[0],
             Message::User("Which endgames should I study?".into())
         );
-        assert!(user_text(&request[2]).starts_with("Today: 2026-12-01"));
+        assert!(user_text(&request[2]).starts_with("The player's profile, in their own words:"));
+        assert!(user_text(&request[2]).contains("Today: 2026-12-01"));
         // That new epoch's commit lets the following question use the transcript again.
         let backend = ScriptedBackend::new(vec![answer("Fine.")]);
         talk.turn(
@@ -8277,7 +8551,8 @@ pub(crate) mod tests {
         .await;
         let request = backend.seen_messages.lock().unwrap()[0].clone();
         assert_eq!(request.len(), 5);
-        assert!(user_text(&request[2]).starts_with("Today: 2026-12-01"));
+        assert!(user_text(&request[2]).starts_with("The player's profile, in their own words:"));
+        assert!(user_text(&request[2]).contains("Today: 2026-12-01"));
         assert!(user_text(request.last().unwrap()).starts_with("Unchanged since earlier"));
         // A failing turn that used no transcript changes nothing.
         let failing =

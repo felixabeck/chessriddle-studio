@@ -15,7 +15,7 @@ use super::{
     material_file::{MaterialFileInfo, MaterialFileStore},
     notebook::{
         list_materials_with_files, truncate_chars, MaterialTime, MaterialTotals, NotebookEntry,
-        NotebookError, NotebookKindCounts, NotebookStore, TrainingMaterial,
+        NotebookError, NotebookKindCounts, NotebookStore, PlayerProfile, TrainingMaterial,
         TrainingMaterialListQuery, TrainingMaterialListResult, TrainingMinutesSummary,
         TrainingMinutesSummaryQuery, TrainingPlan, TrainingPlanState, TrainingReview,
         TrainingReviewPeriodKind, TrainingSessionNote, TrainingSessionNoteListQuery,
@@ -27,6 +27,10 @@ use super::{
 
 /// Combined byte budget for parts 1 (date/language) and 7 (notebook counts): 0.5 KiB.
 pub(crate) const MAX_META_AND_COUNTS_BYTES: usize = 512;
+/// Byte budget for the player's profile, the briefing's first part (step 18, A): 4 KiB.
+pub(crate) const MAX_PROFILE_BYTES: usize = 4 * 1024;
+/// Days of logged training the activity part sums up beside this week and last week (step 18, A).
+pub(crate) const ACTUAL_TRAINING_DAYS: u64 = 28;
 /// Byte budget for part 2 (non-archived Coach's notes): 8 KiB.
 pub(crate) const MAX_COACH_NOTES_BYTES: usize = 8 * 1024;
 /// Byte budget for part 3 (training plan): 4 KiB.
@@ -47,15 +51,16 @@ pub(crate) const MAX_SINGLE_REVIEW_BYTES: usize = 1536;
 pub(crate) const MAX_GAMES_DIGEST_BYTES: usize = 10 * 1024;
 /// Byte budget for the games packet of a pattern review, in place of part 8 (step 4, K5): 16 KiB.
 pub(crate) const MAX_GAMES_PACKET_BYTES: usize = 16 * 1024;
-/// Byte budget for the training materials part (after part 5), its counts line included: 3 KiB.
+/// Byte budget for the training materials part (in the stable part), its counts line included: 3 KiB.
 pub(crate) const MAX_MATERIALS_BYTES: usize = 3 * 1024;
 /// Maximum characters of a material's note in the briefing's materials part.
 pub(crate) const MAX_BRIEFING_MATERIAL_NOTE_CHARS: usize = 160;
 /// Maximum characters of a material's title in a session note line.
 pub(crate) const MAX_SESSION_MATERIAL_TITLE_CHARS: usize = 80;
-/// Total ceiling for the entire briefing including headings and fences: 35 KiB.
+/// Total ceiling for the entire briefing including headings and fences: 39 KiB (35 KiB before the
+/// profile of step 18).
 #[cfg(test)]
-pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize = 35 * 1024;
+pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize = 39 * 1024;
 /// The same ceiling with the games packet in place of the digest: 6 KiB more (step 4, K5).
 #[cfg(test)]
 pub(crate) const MAX_BRIEFING_WITH_PACKET_BYTES: usize =
@@ -240,19 +245,85 @@ pub(crate) fn handle_store_read<T>(
     }
 }
 
+/// The player's profile part (step 18, A): each field with text, in field order, fenced as data.
+fn format_profile_part(profile: Option<&PlayerProfile>) -> String {
+    const HEADING: &str = "The player's profile, in their own words:";
+    match profile {
+        None => format!("{HEADING}\n{STORE_UNREADABLE_LINE}"),
+        Some(profile) if profile.fields.is_empty() => {
+            format!("{HEADING}\nThe player has not described themselves yet.")
+        }
+        Some(profile) => {
+            let lines: Vec<String> = profile
+                .fields
+                .iter()
+                .map(|value| format!("- {}: {}", value.field.label(), value.text.trim()))
+                .collect();
+            let cut = truncate_for_fence(
+                Some("player_profile"),
+                &lines.join("\n"),
+                MAX_PROFILE_BYTES,
+                "…",
+            );
+            format!("{HEADING}\n{}", prompt::fenced("player_profile", &cut))
+        }
+    }
+}
+
+/// The last four weeks' logged training against the plan's weekly targets (step 18, A).
+fn format_actual_training_line(
+    summary: &TrainingMinutesSummary,
+    plan: Option<&TrainingPlan>,
+) -> String {
+    let planned: u32 = plan
+        .map(|plan| {
+            plan.areas
+                .iter()
+                .filter_map(|area| area.weekly_target_minutes)
+                .sum()
+        })
+        .unwrap_or(0);
+    let planned_part = if planned > 0 {
+        format!(
+            " The plan's weekly targets add up to {}.",
+            format_minutes(planned)
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "Last {ACTUAL_TRAINING_DAYS} days: {} logged in {} sessions.{planned_part}",
+        format_minutes(summary.total_minutes),
+        summary.session_count
+    )
+}
+
+fn format_minutes(minutes: u32) -> String {
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m} min"),
+    }
+}
+
 fn format_coach_note_item(entry: &NotebookEntry) -> String {
     let group_part = match &entry.group {
         Some(group) if !group.is_empty() => format!(" [group: {group}]"),
         _ => String::new(),
     };
+    // Step 18, B: the date the note was last updated, so the Coach can judge what is stale.
+    let suffix = match chrono::DateTime::from_timestamp_millis(entry.updated_at as i64) {
+        Some(updated) => format!("{group_part} (updated {})", updated.date_naive()),
+        None => group_part,
+    };
     if entry.body.trim().is_empty() {
-        format!("- [{}] {}{}", entry.id, entry.title, group_part)
+        format!("- [{}] {}{}", entry.id, entry.title, suffix)
     } else {
         format!(
             "- [{}] {}{}: {}",
             entry.id,
             entry.title,
-            group_part,
+            suffix,
             entry.body.trim()
         )
     }
@@ -648,11 +719,15 @@ pub(crate) async fn build_briefing(
     )
 }
 
-/// The briefing in its two context blocks (step 7, S4): everything up to the reviews, and the
-/// games section, which comes last.
+/// The briefing in its three context blocks (step 7, S4; step 18, D): the stable part, the daily
+/// activity, and the games section, which comes last.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct BriefingParts {
+    /// What changes rarely: the profile, the Coach's notes, the plan, the principles in focus and
+    /// the materials (step 18, D: first, for the provider's cache).
     pub head: String,
+    /// What changes daily: the date and counts, recent training, the newest reviews.
+    pub activity: String,
     pub games: String,
 }
 
@@ -660,13 +735,14 @@ impl BriefingParts {
     /// The briefing as one text, as the first message of a conversation carries it.
     #[cfg(test)]
     pub(crate) fn text(&self) -> String {
-        format!("{}\n\n{}", self.head, self.games)
+        format!("{}\n\n{}\n\n{}", self.head, self.activity, self.games)
     }
 }
 
 /// Builds the complete native briefing for one personal turn (C3).
 ///
-/// Parts and bounds (sum = 33.5 KiB, plus headings/fences <= 1.5 KiB -> <= 35 KiB total):
+/// Parts and bounds (sum = 37.5 KiB, plus headings/fences <= 1.5 KiB -> <= 39 KiB total):
+/// 0. The player's profile in their own words (<= 4 KiB, step 18)
 /// 1. Today's date, weekday, interface language + 7. Notebook counts (<= 0.5 KiB combined)
 /// 2. Non-archived Coach's notes, newest first (<= 8 KiB)
 /// 3. Training plan (<= 4 KiB)
@@ -675,10 +751,11 @@ impl BriefingParts {
 /// 6. Newest weekly review (<= 1.5 KiB) and newest monthly review (<= 1.5 KiB)
 /// 8. Games digest (<= 10 KiB)
 ///
-/// Step 3c adds the training materials part, with counts and the time logged per material, after
-/// part 5 (<= 3 KiB).
+/// Step 3c adds the training materials part, with counts and the time logged per material
+/// (<= 3 KiB); since step 18 it closes the stable part.
 ///
-/// Returned in two parts, the games section (part 8) apart from the rest (step 7, S4).
+/// Returned in three parts (step 7, S4; step 18, D): the stable part (0, 2, 3, 4 and the materials),
+/// the activity (1 and 7, 5 with the last four weeks' total, 6), and the games section (8).
 pub(crate) async fn build_briefing_parts(
     notebook: &Arc<NotebookStore>,
     files: &MaterialFileStore,
@@ -688,6 +765,8 @@ pub(crate) async fn build_briefing_parts(
 ) -> Result<BriefingParts, CoachError> {
     // Read all needed parts from the notebook store. A cancelled read ends the turn as Cancelled;
     // any other store failure replaces only that part with an unreadable-part line.
+    let profile: Option<PlayerProfile> =
+        handle_store_read("profile", notebook.get_player_profile().await)?;
     let counts: Option<NotebookKindCounts> =
         handle_store_read("counts", notebook.count_all_kinds().await)?;
     let coach_notes: Option<Vec<NotebookEntry>> = handle_store_read(
@@ -748,6 +827,19 @@ pub(crate) async fn build_briefing_parts(
             .await,
     )?;
 
+    let actual_start = today
+        .checked_sub_days(chrono::Days::new(ACTUAL_TRAINING_DAYS - 1))
+        .unwrap_or(today);
+    let actual_summary = handle_store_read(
+        "actual_training",
+        notebook
+            .training_minutes_summary(TrainingMinutesSummaryQuery {
+                start_date: format_date(actual_start),
+                end_date: format_date(today),
+            })
+            .await,
+    )?;
+
     let newest_weekly = handle_store_read(
         "newest_weekly_review",
         notebook
@@ -776,9 +868,13 @@ pub(crate) async fn build_briefing_parts(
     )?;
     let material_totals = handle_store_read("material_totals", notebook.material_totals().await)?;
 
-    let mut sections = Vec::with_capacity(9);
+    let mut sections = Vec::with_capacity(6);
+    let mut activity = Vec::with_capacity(4);
 
-    // Part 1 + Part 7 (<= 0.5 KiB combined).
+    // The player's profile, in their own words (step 18, A; <= 4 KiB), first of all.
+    sections.push(format_profile_part(profile.as_ref()));
+
+    // Part 1 + Part 7 (<= 0.5 KiB combined), in the activity part.
     let counts_line = match counts {
         Some(c) => format!(
             "Notebook counts: {} principles, {} lessons, {} notes, {} Coach's notes, {} game notes.",
@@ -793,7 +889,7 @@ pub(crate) async fn build_briefing_parts(
         language,
         counts_line
     );
-    sections.push(truncate_for_fence(
+    activity.push(truncate_for_fence(
         None,
         &meta,
         MAX_META_AND_COUNTS_BYTES,
@@ -858,12 +954,23 @@ pub(crate) async fn build_briefing_parts(
     };
     sections.push(focus_section);
 
-    // Part 5: Training of this week and last week (<= 2 KiB).
+    // Part 5: Training of this week and last week (<= 2 KiB), with the last four weeks' total.
+    let plan_ref = plan_state.as_ref().and_then(|s| s.plan.as_ref());
+    let actual_line = Some(match actual_summary.as_ref() {
+        Some(summary) => format_actual_training_line(summary, plan_ref),
+        None => format!("Last {ACTUAL_TRAINING_DAYS} days: {STORE_UNREADABLE_LINE}"),
+    });
     let training_weeks_section = match (this_summary, this_sessions, prev_summary, prev_sessions) {
         (Some(ts), Some(tn), Some(ps), Some(pn)) => {
-            let plan_ref = plan_state.as_ref().and_then(|s| s.plan.as_ref());
-            let mut items =
-                format_week_section("This week", this_start, this_end, &ts, &tn.notes, plan_ref);
+            let mut items: Vec<String> = actual_line.into_iter().collect();
+            items.extend(format_week_section(
+                "This week",
+                this_start,
+                this_end,
+                &ts,
+                &tn.notes,
+                plan_ref,
+            ));
             items.extend(format_week_section(
                 "Last week",
                 prev_start,
@@ -886,21 +993,22 @@ pub(crate) async fn build_briefing_parts(
         }
         _ => format!("Recent training:\n{STORE_UNREADABLE_LINE}"),
     };
-    sections.push(training_weeks_section);
+    activity.push(training_weeks_section);
 
-    // Training materials, after part 5 (<= 3 KiB); either read failing makes the part unreadable.
+    // Training materials, the stable part's last (<= 3 KiB); either read failing makes the part
+    // unreadable.
     sections.push(match (materials, material_totals) {
         (Some(list), Some(totals)) => format_materials_part(&list, &totals),
         _ => format!("Training materials:\n{STORE_UNREADABLE_LINE}"),
     });
 
     // Part 6: Newest weekly and newest monthly review (<= 1.5 KiB each).
-    sections.push(format_review_section(
+    activity.push(format_review_section(
         "Newest weekly review",
         "weekly_review",
         newest_weekly,
     ));
-    sections.push(format_review_section(
+    activity.push(format_review_section(
         "Newest monthly review",
         "monthly_review",
         newest_monthly,
@@ -936,6 +1044,56 @@ pub(crate) async fn build_briefing_parts(
     };
     Ok(BriefingParts {
         head: sections.join("\n\n"),
+        activity: activity.join("\n\n"),
         games: digest_section,
     })
+}
+
+#[cfg(test)]
+mod actual_training_tests {
+    use super::*;
+    use crate::coach::notebook::TrainingArea;
+
+    fn area(name: &str, minutes: Option<u32>) -> TrainingArea {
+        TrainingArea {
+            id: name.into(),
+            name: name.into(),
+            weekly_target_minutes: minutes,
+            sort_order: 0,
+        }
+    }
+
+    #[test]
+    fn the_four_weeks_line_sums_the_plans_weekly_targets_and_writes_hours() {
+        let summary = TrainingMinutesSummary {
+            by_area: Vec::new(),
+            without_area_minutes: 0,
+            total_minutes: 605,
+            session_count: 9,
+        };
+        let plan = TrainingPlan {
+            goal: String::new(),
+            note: String::new(),
+            first_weekday: 1,
+            areas: vec![
+                area("Tactics", Some(120)),
+                area("Openings", None),
+                area("Endgames", Some(60)),
+            ],
+            weekly_questions: Vec::new(),
+            monthly_questions: Vec::new(),
+            created_at: 0.0,
+            updated_at: 0.0,
+        };
+        assert_eq!(
+            format_actual_training_line(&summary, Some(&plan)),
+            "Last 28 days: 10 h 5 min logged in 9 sessions. The plan's weekly targets add up to 3 h."
+        );
+        assert_eq!(
+            format_actual_training_line(&summary, None),
+            "Last 28 days: 10 h 5 min logged in 9 sessions."
+        );
+        assert_eq!(format_minutes(45), "45 min");
+        assert_eq!(format_minutes(120), "2 h");
+    }
 }

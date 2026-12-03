@@ -20,14 +20,16 @@ use super::{
     material_file::MaterialFileStore,
     model_loop::ToolExecutor,
     notebook::{
-        list_materials_with_files, parse_calendar_date, CoachChangeEntryInput,
-        CoachWriteEntryInput, GameNote, NotebookEntry, NotebookEntryKind, NotebookError,
-        NotebookStore, PersonalReadItem, PersonalSearchKind, TrainingMaterialListQuery,
-        TrainingMinutesSummaryQuery, TrainingReviewPeriodKind, TrainingSessionNoteListQuery,
-        MAX_BODY_BYTES, MAX_COACH_READ_IDS, MAX_GROUP_CHARS, MAX_ID_CHARS, MAX_PLAN_GOAL_BYTES,
-        MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD, MAX_REVIEW_QUESTION_CHARS,
-        MAX_SEARCH_CHARS, MAX_TITLE_CHARS, MAX_TRAINING_AREAS, MAX_TRAINING_AREA_NAME_CHARS,
-        MAX_TRAINING_MATERIALS, MAX_WEEKLY_TARGET_MINUTES,
+        list_materials_with_files, parse_calendar_date,
+        profile::{validate_profile_text, ProfileField, MAX_PROFILE_FIELD_CHARS},
+        CoachChangeEntryInput, CoachWriteEntryInput, GameNote, NotebookEntry, NotebookEntryKind,
+        NotebookError, NotebookStore, PersonalReadItem, PersonalSearchKind,
+        TrainingMaterialListQuery, TrainingMinutesSummaryQuery, TrainingReviewPeriodKind,
+        TrainingSessionNoteListQuery, MAX_BODY_BYTES, MAX_COACH_READ_IDS, MAX_GROUP_CHARS,
+        MAX_ID_CHARS, MAX_PAGE_LIMIT, MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES,
+        MAX_REVIEW_QUESTIONS_PER_PERIOD, MAX_REVIEW_QUESTION_CHARS, MAX_SEARCH_CHARS,
+        MAX_TITLE_CHARS, MAX_TRAINING_AREAS, MAX_TRAINING_AREA_NAME_CHARS, MAX_TRAINING_MATERIALS,
+        MAX_WEEKLY_TARGET_MINUTES,
     },
     personal::{PersonalActivity, PersonalPlanProposal, ProposedTrainingArea},
     personal_briefing::{
@@ -46,6 +48,14 @@ pub(crate) const WRITE_NOTE: &str = "write_note";
 pub(crate) const CHANGE_NOTE: &str = "change_note";
 pub(crate) const ARCHIVE_NOTE: &str = "archive_note";
 pub(crate) const PROPOSE_PLAN: &str = "propose_plan";
+pub(crate) const UPDATE_PROFILE: &str = "update_profile";
+
+/// The bytes all active Coach notes (title and body) may hold together (step 18, B): the
+/// briefing's bound for the notes part, so every note the Coach keeps is in every briefing.
+pub(crate) const MAX_COACH_NOTES_BUDGET_BYTES: usize =
+    super::personal_briefing::MAX_COACH_NOTES_BYTES;
+/// How many notes a budget refusal names in each of its two lists.
+const BUDGET_REFUSAL_NOTES: usize = 5;
 
 /// Maximum UTF-8 byte length of any single tool result returned to the model (24 KiB, C4).
 pub(crate) const MAX_TOOL_RESULT_BYTES: usize = 24 * 1024;
@@ -255,6 +265,31 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             }),
         },
         ToolSpec {
+            name: UPDATE_PROFILE,
+            description: "Set one field of the player's profile, in the player's own words: what \
+                          they say about their playing style, their mental game and nerves, their \
+                          time management, their strengths, their weaknesses, or anything else \
+                          that matters for coaching them. Replaces the field's text; an empty text \
+                          clears it. Use it when the player tells you something new about \
+                          themselves; what you measured in their games belongs in a note of yours.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "field": {
+                        "type": "string",
+                        "enum": ["style", "mentalGame", "timeManagement", "strengths", "weaknesses", "other"],
+                        "description": "The profile field to set."
+                    },
+                    "text": {
+                        "type": "string",
+                        "description": "The field's new text in the player's words (up to 600 characters; empty clears it)."
+                    }
+                },
+                "required": ["field", "text"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
             name: PROPOSE_PLAN,
             // Step 10, U6: the proposal is a card under the answer, not something already in
             // the plan editor or saved.
@@ -375,6 +410,13 @@ struct ChangeNoteArgs {
     body: String,
     #[serde(default)]
     group: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateProfileArgs {
+    field: String,
+    text: String,
 }
 
 #[derive(Deserialize)]
@@ -1155,6 +1197,14 @@ impl PersonalTools {
                 Ok(title) => title,
                 Err(err_json) => return Ok(err_json),
             };
+        if kind == NotebookEntryKind::CoachNote {
+            if let Some(refusal) = self
+                .notes_budget_refusal(None, args.title.trim().len() + args.body.len())
+                .await?
+            {
+                return Ok(refusal);
+            }
+        }
         on_activity(PersonalActivity::noting(Some(&trimmed_title)));
         match self
             .notebook
@@ -1193,6 +1243,12 @@ impl PersonalTools {
                 Ok(title) => title,
                 Err(err_json) => return Ok(err_json),
             };
+        if let Some(refusal) = self
+            .notes_budget_refusal(Some(&args.id), args.title.trim().len() + args.body.len())
+            .await?
+        {
+            return Ok(refusal);
+        }
         on_activity(PersonalActivity::noting(Some(&trimmed_title)));
         match self
             .notebook
@@ -1232,6 +1288,94 @@ impl PersonalTools {
         {
             Ok(entry) => Ok(write_result("archived", &entry)),
             Err(err) => map_write_store_error(err, WriteOp::Modify, &self.turn_id, ARCHIVE_NOTE),
+        }
+    }
+
+    /// The refusal a write of `new_bytes` (title and body) gets when it would push the active Coach
+    /// notes past [`MAX_COACH_NOTES_BUDGET_BYTES`] (step 18, B); `replacing` names the note a
+    /// change replaces. A change that does not grow the total is never refused, and a change of
+    /// an entry that is not a Coach note is outside the budget.
+    async fn notes_budget_refusal(
+        &self,
+        replacing: Option<&str>,
+        new_bytes: usize,
+    ) -> Result<Option<String>, CoachError> {
+        let notes = match self
+            .notebook
+            .list_coach_notes_by_recency(MAX_PAGE_LIMIT)
+            .await
+        {
+            Ok(notes) => notes,
+            Err(err) => return map_store_error(err, &self.turn_id, "notes_budget").map(Some),
+        };
+        let bytes = |entry: &NotebookEntry| entry.title.len() + entry.body.len();
+        let used: usize = notes.iter().map(bytes).sum();
+        let replaced = match replacing {
+            None => 0,
+            Some(id) => match notes.iter().find(|entry| entry.id == id) {
+                Some(entry) => bytes(entry),
+                None => return Ok(None),
+            },
+        };
+        let total = used - replaced + new_bytes;
+        if total <= MAX_COACH_NOTES_BUDGET_BYTES || total <= used {
+            return Ok(None);
+        }
+        let item = |entry: &NotebookEntry| json!({ "id": entry.id, "title": entry.title, "bytes": bytes(entry) });
+        let mut largest: Vec<&NotebookEntry> = notes.iter().collect();
+        largest.sort_by_key(|entry| std::cmp::Reverse(bytes(entry)));
+        // Newest updated first, so the least recently updated are at the end.
+        let oldest: Vec<_> = notes
+            .iter()
+            .rev()
+            .take(BUDGET_REFUSAL_NOTES)
+            .map(item)
+            .collect();
+        Ok(Some(
+            json!({
+                "error": format!(
+                    "Refused: your notes about the player may hold {MAX_COACH_NOTES_BUDGET_BYTES} \
+                     bytes together and would hold {total}. Merge notes about the same topic with \
+                     change_note, shorten them, or archive notes that no longer hold, then try again."
+                ),
+                "used_bytes": used,
+                "largest": largest.into_iter().take(BUDGET_REFUSAL_NOTES).map(item).collect::<Vec<_>>(),
+                "least_recently_updated": oldest,
+            })
+            .to_string(),
+        ))
+    }
+
+    async fn run_update_profile(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let invalid = || {
+            error_result(&format!(
+                "Invalid arguments: expected {{ field: 'style' | 'mentalGame' | 'timeManagement' | \
+                 'strengths' | 'weaknesses' | 'other', text: string of up to \
+                 {MAX_PROFILE_FIELD_CHARS} characters without control characters other than line \
+                 breaks and tabs }}."
+            ))
+        };
+        let Ok(args) = serde_json::from_str::<UpdateProfileArgs>(arguments) else {
+            return Ok(invalid());
+        };
+        let Some(field) = ProfileField::parse(&args.field) else {
+            return Ok(invalid());
+        };
+        if validate_profile_text(&args.text).is_err() {
+            return Ok(invalid());
+        }
+        on_activity(PersonalActivity::noting(Some(field.label())));
+        match self
+            .notebook
+            .coach_update_profile(self.turn_id.clone(), field, args.text)
+            .await
+        {
+            Ok(()) => Ok(json!({ "status": "changed", "field": field.as_str() }).to_string()),
+            Err(err) => map_write_store_error(err, WriteOp::Modify, &self.turn_id, UPDATE_PROFILE),
         }
     }
 
@@ -1278,6 +1422,7 @@ impl ToolExecutor<PersonalActivity> for PersonalTools {
             WRITE_NOTE => self.run_write_note(&call.arguments, on_activity).await,
             CHANGE_NOTE => self.run_change_note(&call.arguments, on_activity).await,
             ARCHIVE_NOTE => self.run_archive_note(&call.arguments, on_activity).await,
+            UPDATE_PROFILE => self.run_update_profile(&call.arguments, on_activity).await,
             PROPOSE_PLAN => self.run_propose_plan(&call.arguments),
             _ => Ok(error_result("Unknown tool.")),
         }

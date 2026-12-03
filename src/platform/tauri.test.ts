@@ -103,6 +103,8 @@ const mocks = vi.hoisted(() => ({
     notebookGameNoteFactsSummary: vi.fn(),
     notebookListCoachChanges: vi.fn(),
     notebookUndoCoachChange: vi.fn(),
+    notebookGetPlayerProfile: vi.fn(),
+    notebookSetPlayerProfileField: vi.fn(),
     closeSplashscreen: vi.fn(),
     releasePreviousDocumentOperations: vi.fn(),
     startGame: vi.fn(),
@@ -537,6 +539,8 @@ test.each([
     "notebookGameNoteFactsSummary",
     "notebookListCoachChanges",
     "notebookUndoCoachChange",
+    "notebookGetPlayerProfile",
+    "notebookSetPlayerProfileField",
 ] as const)("%s surfaces only the notebook's closed error vocabulary", async (command) => {
     const key = "a".repeat(64);
     const invoke = () => {
@@ -761,6 +765,10 @@ test.each([
                 return tauri.notebookListCoachChanges(null);
             case "notebookUndoCoachChange":
                 return tauri.notebookUndoCoachChange("change-1");
+            case "notebookGetPlayerProfile":
+                return tauri.notebookGetPlayerProfile();
+            case "notebookSetPlayerProfileField":
+                return tauri.notebookSetPlayerProfileField("style", "Solid");
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -994,6 +1002,8 @@ vi.mock("@/bindings/generated", () => ({
         notebookGameNoteFactsSummary: mocks.notebookGameNoteFactsSummary,
         notebookListCoachChanges: mocks.notebookListCoachChanges,
         notebookUndoCoachChange: mocks.notebookUndoCoachChange,
+        notebookGetPlayerProfile: mocks.notebookGetPlayerProfile,
+        notebookSetPlayerProfileField: mocks.notebookSetPlayerProfileField,
         closeSplashscreen: mocks.closeSplashscreen,
         releasePreviousDocumentOperations: mocks.releasePreviousDocumentOperations,
         startGame: mocks.startGame,

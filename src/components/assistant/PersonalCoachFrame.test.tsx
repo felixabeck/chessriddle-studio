@@ -1231,6 +1231,49 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
     expect(store.get(assistantDockModeAtom)).toBe("coach");
   });
 
+  test("a profile change names its field and Open goes to the Profile section", async () => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    const profileChange = makeChange({
+      id: "chg-profile",
+      action: "changed",
+      entryKind: "profile",
+      entryId: "mentalGame",
+      entryTitle: "raw-stored-title",
+    });
+    store.set(personalConversationAtom, {
+      id: "conv-profile",
+      messages: [
+        { id: "u1", role: "user", text: "I get nervous when I am better" },
+        {
+          id: "a1",
+          role: "assistant",
+          text: "Noted in your profile.",
+          state: "completed",
+          turnId: "turn-profile",
+          changes: { status: "loaded", changes: [profileChange] },
+        },
+      ],
+    });
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    expect(
+      el.querySelector('[data-testid="coach-change-line-chg-profile"]')?.textContent,
+    ).toContain("Mental game and nerves");
+    expect(
+      el.querySelector('[data-testid="coach-change-line-chg-profile"]')?.textContent,
+    ).not.toContain("raw-stored-title");
+    const revBefore = store.get(coachNotebookRevisionAtom);
+    await click(el.querySelector('[data-testid="coach-change-open-chg-profile"]'));
+    expect(store.get(coachSectionAtom)).toBe("profile");
+    expect(store.get(coachNotebookRevisionAtom)).toBe(revBefore + 1);
+    expect(mocks.navigate).toHaveBeenCalledWith({
+      to: "/coach",
+      search: { section: "profile", kind: undefined, view: undefined },
+    });
+  });
+
   test("undoing a later change of the same entry in one turn re-reads the log and restores Undo on the earlier write", async () => {
     const store = createStore();
     await store.set(coachConnectionsAtom);

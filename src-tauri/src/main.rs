@@ -2117,7 +2117,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_earlier_monthly_ratings,
             coach::notebook::notebook_game_note_facts_summary,
             coach::notebook::notebook_list_coach_changes,
-            coach::notebook::notebook_undo_coach_change
+            coach::notebook::notebook_undo_coach_change,
+            coach::notebook::profile::notebook_get_player_profile,
+            coach::notebook::profile::notebook_set_player_profile_field
         ))
         .events(tauri_specta::collect_events!(
             chessbase::ChessBaseSelected,
@@ -7124,6 +7126,14 @@ mod blocking_offload_scans {
             (
                 "notebook_undo_coach_change",
                 "undoes one Coach change log record in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_get_player_profile",
+                "reads the player's profile in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_set_player_profile_field",
+                "writes one profile field in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             // db/mod.rs
             (

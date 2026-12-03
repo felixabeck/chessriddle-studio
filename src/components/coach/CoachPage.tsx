@@ -50,6 +50,7 @@ import {
   coachInsightsFiltersAtom,
   coachInsightsSnapshotAtom,
   coachNotebookKindAtom,
+  coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
   coachNotebookSnapshotAtom,
   coachSectionAtom,
@@ -72,6 +73,7 @@ import {
   type SkippingOfferState,
   TrainingReviewOfferList,
 } from "./TrainingReviewOfferList";
+import { ProfileSection } from "./ProfileSection";
 import { TrainingSection } from "./TrainingSection";
 import { useOpenReviewedGame } from "./useOpenReviewedGame";
 import { YourGamesCard } from "./YourGamesCard";
@@ -84,6 +86,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   const today = useMemo(() => todayProp ?? localTodayCalendarDate(), [todayProp]);
   const { section: urlSection, kind: urlKind, view: urlView } = Route.useSearch();
   const coachEnabled = useAtomValue(coachEnabledAtom);
+  const notebookRevision = useAtomValue(coachNotebookRevisionAtom);
   const [rememberedSection, setRememberedSection] = useAtom(coachSectionAtom);
   const [rememberedKind, setRememberedKind] = useAtom(coachNotebookKindAtom);
   const [rememberedTrainingView, setRememberedTrainingView] = useAtom(coachTrainingViewAtom);
@@ -458,12 +461,18 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
             <SegmentedControl
               value={activeSection}
               onChange={(value) => {
-                if (value === "games" || value === "notebook" || value === "training") {
+                if (
+                  value === "games" ||
+                  value === "profile" ||
+                  value === "notebook" ||
+                  value === "training"
+                ) {
                   handleSelectSection(value);
                 }
               }}
               data={[
                 { value: "games", label: t("Coach.Section.MyGames") },
+                { value: "profile", label: t("Coach.Section.Profile") },
                 { value: "notebook", label: t("Coach.Section.Notebook") },
                 { value: "training", label: t("Coach.Section.Training") },
               ]}
@@ -495,7 +504,9 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
               </div>
             )}
 
-          {activeSection === "notebook" ? (
+          {activeSection === "profile" ? (
+            <ProfileSection revision={notebookRevision} />
+          ) : activeSection === "notebook" ? (
             <NotebookSection
               activeKind={activeNotebookKind}
               onKindChange={handleSelectNotebookKind}

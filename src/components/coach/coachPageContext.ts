@@ -216,6 +216,9 @@ export function formatCoachPageContext(input: CoachPageContextInput): string {
     switch (input.section) {
         case "games":
             return formatMyGamesPageContext(input.games);
+        case "profile":
+            // The profile itself is the briefing's first part (step 18, A).
+            return "Coach page, section Profile: the player's profile in their own words, as in the briefing.";
         case "notebook":
             return formatNotebookPageContext(input.notebook);
         case "training":

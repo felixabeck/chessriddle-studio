@@ -7,6 +7,7 @@ import { tauri } from "@/platform/tauri";
 import classes from "./CoachPage.module.css";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
+import { PROFILE_FIELDS, useProfileFieldLabel } from "./ProfileSection";
 
 type UndoState =
   | { status: "idle" }
@@ -54,6 +55,12 @@ export function CoachChangeLine({
   onStoreFatal,
 }: CoachChangeLineProps) {
   const { t } = useTranslation();
+  const profileLabel = useProfileFieldLabel();
+  // A profile change names its field (step 18, A); the stored title is the English label.
+  const profileField =
+    change.entryKind === "profile"
+      ? PROFILE_FIELDS.find((field) => field === change.entryId)
+      : undefined;
   const [undoState, setUndoState] = useState<UndoState>({ status: "idle" });
   const mountedRef = useRef(true);
   const requestTokenRef = useRef(0);
@@ -127,7 +134,7 @@ export function CoachChangeLine({
             {formatChangeAction(t, change.action)}
           </Badge>
           <Text size="sm" fw={500} className={classes.coachChangeLineTitle}>
-            {change.entryTitle}
+            {profileField ? profileLabel(profileField) : change.entryTitle}
           </Text>
           {timestamp && (
             <Text size="xs" c="dimmed" className={classes.tabular}>

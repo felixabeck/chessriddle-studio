@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
-export const COACH_SECTIONS = ["games", "notebook", "training"] as const;
+export const COACH_SECTIONS = ["games", "profile", "notebook", "training"] as const;
 export type CoachSection = (typeof COACH_SECTIONS)[number];
 
 export const COACH_NOTEBOOK_KINDS = [

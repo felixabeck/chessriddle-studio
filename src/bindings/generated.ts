@@ -2625,6 +2625,22 @@ async notebookUndoCoachChange(changeId: string) : Promise<Result<null, NotebookE
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async notebookGetPlayerProfile() : Promise<Result<PlayerProfile, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_get_player_profile") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookSetPlayerProfileField(field: ProfileField, text: string) : Promise<Result<PlayerProfile, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_set_player_profile_field", { field, text }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -2838,9 +2854,14 @@ export type ClockUpdateEvent = { gameId: string; session: bigint; revision: bigi
  */
 export type CoachChangeAction = "written" | "changed" | "archived"
 /**
+ * What a Coach change log record changed (C2; step 18 adds the profile, whose `entry_id` is the
+ * field's name).
+ */
+export type CoachChangeKind = "principle" | "note" | "coachNote" | "profile"
+/**
  * One record from the Coach's change log (C2, C7).
  */
-export type CoachChangeRecord = { id: string; changedAt: number; turnId: string; action: CoachChangeAction; entryId: string; entryKind: NotebookEntryKind; entryTitle: string; undone: boolean; canUndo: boolean }
+export type CoachChangeRecord = { id: string; changedAt: number; turnId: string; action: CoachChangeAction; entryId: string; entryKind: CoachChangeKind; entryTitle: string; undone: boolean; canUndo: boolean }
 /**
  * Names one Coach connection. Like the ChessRiddle handle it never converts into another
  * provider's handle.
@@ -3943,6 +3964,10 @@ export type Player = { id: number; name: string | null; elo: number | null; game
 export type PlayerConfig = { type: "human"; name: string } | { type: "engine"; name: string; engineId: string; handle: EngineHandle; options?: EngineOption[]; go: GoMode | null }
 export type PlayerGameInfo = { site_stats_data: SiteStatsData[] }
 export type PlayerNameMatch = "contains" | "exact"
+/**
+ * The player's profile: the fields that hold text, in [`ProfileField::ALL`] order.
+ */
+export type PlayerProfile = { fields: ProfileFieldValue[] }
 export type PlayerQuery = { options: QueryOptions<PlayerSort>; name?: string | null; nameMatch?: PlayerNameMatch | null; range?: [number, number] | null }
 export type PlayerSort = "id" | "name" | "elo" | "games"
 export type PlayerTournament = { id: number; name: string; start_date: string | null; end_date: string | null; site: string | null; 
@@ -4035,6 +4060,14 @@ entryId: string }
 export type PracticeStoreAnomaly = { kind: PracticeStoreAnomalyKind; leaf: string; fileId: string | null; game: number | null; epoch?: string | null }
 export type PracticeStoreAnomalyKind = "OrphanShard" | "DamagedDeck" | "IdentityMismatch" | "Unreadable" | "NotARegularFile" | "StrandedMigration"
 export type PrincipleFocusCount = { principleId: string; kept: number; rated: number }
+/**
+ * One field of the player's profile. Goal and weekly time live in the training plan.
+ */
+export type ProfileField = "style" | "mentalGame" | "timeManagement" | "strengths" | "weaknesses" | "other"
+/**
+ * A field that holds text, with who wrote it last and when.
+ */
+export type ProfileFieldValue = { field: ProfileField; text: string; writer: NotebookEntryWriter; updatedAt: number }
 export type ProgressEvent = { id: string; generation: string; progress: number; finished: boolean; state: ProgressState; cleared: boolean; count?: number | null; failure?: ErrorPayload | null }
 export type ProgressItem = { id: string; generation: string; progress: number; finished: boolean; state: ProgressState; count?: number | null; failure?: ErrorPayload | null }
 export type ProgressState = "running" | "succeeded" | "failed" | "cancelled"

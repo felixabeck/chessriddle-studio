@@ -95,8 +95,10 @@ pub(crate) fn exchanges_of(history: &[Message]) -> Option<Vec<Exchange>> {
 /// A context block of a personal turn's message (S4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Block {
-    /// The briefing without its games section.
+    /// The briefing's stable part: profile, the Coach's notes, plan, focus principles, materials.
     Briefing,
+    /// The briefing's daily part: date and counts, recent training, the newest reviews (step 18).
+    Activity,
     /// The games digest, or a pattern review's packet.
     Games,
     OpenPage,
@@ -114,6 +116,7 @@ impl Block {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Briefing => "briefing",
+            Self::Activity => "activity",
             Self::Games => "games",
             Self::OpenPage => "open page",
             Self::Game => "game",
