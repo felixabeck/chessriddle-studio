@@ -19199,3 +19199,15 @@ Former private decision identifier: d-20261029-14
 * **Reason:** the feature-growth route of docs/bundle-budgets.md; the profile is Felix's MANDATE item 4. Reversal path: revert phase 1 and restore 3,480,000 B.
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-03-coach-wide-access phase 1 (agy-reviewed) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"d5045310bd4781b49749367e93fbbd89f67b166389cb40b62c4e725af21880cd","input_sha256":"66f799a36ede29acaa6eb0c912664ed11b393b4d3f953fbeb3e35d16b80cd7e4","kind":"mutation-receipt","operation":"c94de11b11ba82ad8160e21533df01b483c8bf62f1e74fc01c59de32fa8b13e5","options":{"section":null},"request_id_sha256":null,"results":["d-20261203-19"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-04 — recorded through the decisions lock
+
+### d-20261204-01 — What total bundle ceiling holds the Coach's look-up databases (step 18, phase 2)?
+
+* **Question:** Phase 2 of plan 2026-12-03-coach-wide-access (the look-up preference, the Look-ups card on the Coach page, the switch in the Library's database detail, the look-up list sent with each personal turn, 12 strings in all 16 catalogues) makes the production total exceed the 3,490,000 B ceiling of `d-20261203-19`. What ceiling, on which measurement?
+* **Governs:** bundle-budgets.json
+* **Chosen:** total 3,500,000 B; Entry 700,000 B and largest lazy 670,000 B kept. Base `7d861efca` (phase 1), built in a detached worktree, measured 695,178 B Entry, 665,002 B largest lazy and 3,484,597 B total; the candidate (phase 2 in the build worktree) measured 695,405 B Entry, 665,071 B largest lazy and 3,493,166 B total, all gzip, `vite build` as `pnpm build-vite` runs it and production `buildBundleReport`, byte-identical `package.json`, `pnpm-lock.yaml` and `vite.config.ts`, same installed dependencies. Deltas +227 B Entry, +69 B largest lazy, +8,569 B total (the strings in 16 catalogues, the look-up preference and its schema, the Look-ups card). No library added. 3,500,000 B is the next multiple of 10,000 B leaving at least 5,000 B of margin (6,834 B).
+* **Rejected:** keeping 3,490,000 B (the candidate exceeds it); a ceiling sized for phases 3 and 4 before they are measured.
+* **Reason:** the feature-growth route of docs/bundle-budgets.md; the look-up databases are Felix's MANDATE item 5. Reversal path: revert phase 2 and restore 3,490,000 B.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-03-coach-wide-access phase 2 (agy-reviewed) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"f8f3c891acd0e6392f13a956f05cd91128be2bd5853becfd9b85107fb8eeb99e","input_sha256":"e173c4e1f57117c73d21b9b87c1043c3809763aa940f200ba1112417629355cc","kind":"mutation-receipt","operation":"1380738f00d75c22f2023a8a2467e7154a76c1496acf2a4b19a897e4249c1192","options":{"section":null},"request_id_sha256":null,"results":["d-20261204-01"],"target":"decisions-ledger","v":1} -->
