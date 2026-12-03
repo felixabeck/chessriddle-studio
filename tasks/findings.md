@@ -31858,3 +31858,20 @@ Handled 2026-12-03: dd182517e. Every scroll loop of the notation (page turn and 
 * **Handled (2026-12-03, Claude Code (Opus 5.5), Coach step-14 build, on the orchestrator's order):** commit `a757b5cd1`, tests only, no behaviour change. All 13 survivors of run 47005128679 are pinned by new tests in `src/state/store/tabStorage.background.test.ts` and `src/utils/tests/treeReducer.test.ts`: `tabStorage.ts` 1288 (both) by "without a worker an invalid tree is recorded as a failed write once, on the main thread"; 1301 by "limit failures of two tabs in one flush are each reported once, the second on a later flush"; 1310, 1314 `{}` and `notify: false` by "a worker failing during a flush with nothing claimed lets the main-thread flush report"; 1314 `notify: true` by "… after a claimed failure gives the main-thread flush no second notice"; 1314 `!==` by both; 1323 by "a compression superseded by a removal starts no other tab's flush before its debounce"; 1327 (all three) by "a compressed tree written on the reply path reports nothing"; `treeReducer.ts` 662 by "the board-state cache holds exactly BOARD_STATE_CACHE_LIMIT FENs and drops the oldest past it" (independent of the cache's earlier content).
   * **Proof:** each of the 13 mutants applied by hand turns exactly its test red (script and the two job logs in `tasks/plans/.reviews-2026-11-28-coach-platform-14/repair/`); the 114 tests of both files pass on the real code; `pnpm checks:pre-review` green; agy lenses tests, persisted-state, correctness and root-cause APPROVED (one nit adopted: the reported errors are asserted to be the quota failure). No local Stryker run (local timeouts count as killed). The Mutation workflow cannot be dispatched for these two groups alone (its `workflow_dispatch` runs every frontend group and the backend sweep), so the next scheduled run confirms.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"7cb8774bafc10a9e99df78d87721a32f2897713317b0e9ff9ead3fc6240954d2","header_sha256":"220a3a0b553f1fd3886a204e93c73cc816fa0c03b8daf82e3584438f053c5625","header_status":"handled","input_sha256":"538c75939edf7f9ead6515b1f5cbd0d25301238cbebcca0beeb3adaf76ced77d","kind":"mutation-receipt","operation":"23494c6baec6e67d8e1946447178ea25a4b1302ec172e60a00803bdba0622a04","options":{"section":null},"request_id_sha256":null,"results":["f-20261203-04"],"target":"f-20261203-04","v":1} -->
+
+---
+
+## 2026-12-03 — filed through the inbox spool
+
+### Remote CI repair: Test
+* **ID:** f-20261203-05 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** c5f81a02-537e-4e42-8c4c-ed074106a637
+
+* **Impact class:** tooling
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `e2e (3/3)`.
+* **Defect:** failed jobs: `e2e (3/3)` (first red run undetermined (older run 47038565792 is not completed)).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/47038599533
+* **Proof:** `gh run view 47038599533 --log-failed`
+* **CI run:** 47038599533
+* **Repair owner:** 656ef3f6-7fd1-4363-8968-71bcd0ec8b74 on tuxedo-atlas, 2026-12-03T05:20:52Z
