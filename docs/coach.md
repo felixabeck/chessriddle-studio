@@ -441,7 +441,7 @@ Plan `tasks/plans/2026-12-02-coach-13-real-check-5-repairs.md`, decisions D1–D
 
 ### Wording from the sixth real check (step 14)
 
-Plan `tasks/plans/2026-12-03-coach-14-real-check-6-wording.md`. Real check 6 confirmed step 13 on the installed build and left two wording points, both changes of fixed text only; nothing of a new kind is sent.
+Plan `tasks/plans/2026-12-03-coach-14-real-check-6-wording.md`, decisions D1 and D2 as `d-20261203-07` and `d-20261203-08`. Real check 6 confirmed step 13 on the installed build and left two wording points, both changes of fixed text only; nothing of a new kind is sent.
 
 - **Title and body of an imported entry** (`PART_SYSTEM_PROMPT`, `note_import.rs`): the rule "the title is a short line …; the body holds the rest of that thought" made the model cut prose sentences in two (five of nine proposals). The rule now asks for a title and a body that each read alone, never a sentence divided between them, a title that begins with a capital letter, and a thought of one short sentence as the title with an empty body. The parser already keeps an empty body; a title over `MAX_TITLE_CHARS` still drops its entry.
 - **The size of an opening count** (`find_games`' description, `personal_games.rs`): one sentence asks an answer from a count by opening to say how many games it covers, and that they are the newest when the result's first line says so. The description stays the same for every turn.

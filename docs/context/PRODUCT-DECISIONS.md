@@ -1423,3 +1423,14 @@ finding ids and date.
 - **Felix's reason (verbatim):** the quotes are recorded under step 3 and step 7 above (2026-11-28: "the coach should really know my playing style. He should know my last games, he should know my mistakes, he should know my training plan"; 2026-12-01: "I just suspect that it uses much more quota. […] this could be quite a waste of tokens." and "I think it's the easiest from now on that you decide those things completely on your own […] always review them with anti-gravity the plan review with model neon effort medium and then when you both approve i'm fine with your decision"). Felix said nothing about step 13 itself.
 - **The design is the orchestrating session's, not Felix's wording:** plan `tasks/plans/2026-12-02-coach-13-real-check-5-repairs.md` (agy-reviewed in two rounds, gemini-4-neon at effort medium), its agent decisions D1–D6 as `d-20261203-01` to `d-20261203-06`, the texts the player reads, the instruction sentence and the description of `newest` (by the build session).
 - **Date:** 2026-12-03.
+
+## 2026-12-03 — Coach platform step 14 — wording from the sixth real check
+
+- **Question:** Real check 6 confirmed step 13 and left two wording points: the notes import cut prose sentences in two between title and body (five of nine proposals, two titles in lower case), and an answer from an opening count ("worst over my last 30 reviewed games") did not say how many games it covered. What changes?
+- **Choice:**
+  - An imported entry's title and body each read alone: a sentence is never divided between them, a title begins with a capital letter, a thought of one short sentence is the title with an empty body, and a longer thought gets a title of a few of the player's words and the whole thought, in the player's complete sentences, as its body.
+  - An answer from a count by opening says how many games the count covers, and that they are the newest when the count was limited to the newest.
+  - Two fixed texts change; nothing of a new kind is sent; the notice and its acceptance key stay as they were.
+- **Felix's reason (verbatim):** the quotes are recorded under the Coach platform and step 7 above (2026-11-28: "he should maintain this memory system by himself"; 2026-12-01: "I think it's the easiest from now on that you decide those things completely on your own […] always review them with anti-gravity the plan review with model neon effort medium and then when you both approve i'm fine with your decision"). Felix said nothing about step 14 itself.
+- **The design is the orchestrating session's, not Felix's wording:** plan `tasks/plans/2026-12-03-coach-14-real-check-6-wording.md` (agy-reviewed in two rounds, gemini-4-neon at effort medium), its agent decisions D1 and D2 as `d-20261203-07` and `d-20261203-08`, the rule line and the description sentence (by the build session).
+- **Date:** 2026-12-03.
