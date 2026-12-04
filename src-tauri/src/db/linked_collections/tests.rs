@@ -8205,6 +8205,302 @@ mod native_tests {
         );
     }
 
+    /// f-20261204-03: a linked account file renamed in the file manager keeps its collection,
+    /// account and index instead of getting a second, account-less record; a second outside
+    /// rename after a restart still follows, and a new file created at the old name stays apart.
+    #[test]
+    fn outside_rename_keeps_the_linked_collection_and_its_account() {
+        let mut fixture = Fixture::new();
+        let body = game(Some("123"), "e4 e5", "outside rename");
+        let file = fixture.create("lichess-player", &body, WorkspaceFileType::Game);
+        let collection = fixture.list().pop().unwrap();
+        let account = AccountIdentity {
+            provider: "lichess".into(),
+            account: "player".into(),
+        };
+        fixture
+            .service
+            .set_test_record_account(&fixture.workspace, &file, account.clone())
+            .unwrap();
+        let library = fixture.directory.path().join("library");
+        let rename_outside = |from: &str, to: &str| {
+            for extension in ["pgn", "info"] {
+                std::fs::rename(
+                    library.join(format!("{from}.{extension}")),
+                    library.join(format!("{to}.{extension}")),
+                )
+                .unwrap();
+            }
+        };
+        let only_collection = |fixture: &Fixture, name: &str| {
+            let collections = fixture.list();
+            assert_eq!(
+                collections.len(),
+                1,
+                "an outside rename left a second record beside the linked one"
+            );
+            let current = collections.into_iter().next().unwrap();
+            assert_eq!(
+                current.id, collection.id,
+                "outside rename lost the collection"
+            );
+            assert_eq!(current.name, format!("{name}.pgn"));
+            assert_eq!(current.account.as_ref(), Some(&account));
+            assert!(matches!(current.status, CollectionStatus::Ready));
+            assert_eq!(fixture.rows(&current).len(), 1);
+        };
+
+        rename_outside("lichess-player", "Player (Lichess)");
+        only_collection(&fixture, "Player (Lichess)");
+
+        // The record's own handle is now the renamed file's fresh one; only the persisted
+        // storage key still names the original, so this also proves the key survives a restart.
+        fixture.restart();
+        rename_outside("Player (Lichess)", "Player renamed");
+        only_collection(&fixture, "Player renamed");
+
+        // The new name sorts after the old one, so the copy at the old name is listed first and
+        // must not take the collection by its name; nor may a refresh before the next listing.
+        rename_outside("Player renamed", "Player z moved");
+        for extension in ["pgn", "info"] {
+            std::fs::copy(
+                library.join(format!("Player z moved.{extension}")),
+                library.join(format!("Player renamed.{extension}")),
+            )
+            .unwrap();
+        }
+        assert!(
+            matches!(
+                fixture.service.refresh(
+                    &fixture.state.pgn_path_authority,
+                    Uuid::parse_str(&collection.id).unwrap(),
+                    &CancellationToken::new()
+                ),
+                Err(Error::StaleGame)
+            ),
+            "a refresh bound the collection to the new file at its old name"
+        );
+        let collections = fixture.list();
+        assert_eq!(collections.len(), 2);
+        let moved = collections
+            .iter()
+            .find(|current| current.name == "Player z moved.pgn")
+            .unwrap();
+        assert_eq!(
+            moved.id, collection.id,
+            "a new file at the old name took the renamed file's collection"
+        );
+        assert_eq!(moved.account.as_ref(), Some(&account));
+        let copy = collections
+            .iter()
+            .find(|current| current.name == "Player renamed.pgn")
+            .unwrap();
+        assert_ne!(copy.id, collection.id);
+        assert_eq!(copy.account, None);
+    }
+
+    /// A linked file moved outside Studio onto another linked file's name: the record still
+    /// named like the file keeps it, so the registry never holds two live records with one
+    /// name and loads again after a restart.
+    #[test]
+    fn outside_move_onto_another_linked_file_keeps_the_registry_loadable() {
+        let mut fixture = Fixture::new();
+        fixture.create(
+            "first",
+            &game(Some("1"), "e4 e5", "first"),
+            WorkspaceFileType::Game,
+        );
+        fixture.create(
+            "second",
+            &game(Some("2"), "d4 d5", "second"),
+            WorkspaceFileType::Game,
+        );
+        let before = fixture.list();
+        assert_eq!(before.len(), 2);
+        let second = before
+            .iter()
+            .find(|current| current.name == "second.pgn")
+            .unwrap()
+            .id
+            .clone();
+        let library = fixture.directory.path().join("library");
+        for extension in ["pgn", "info"] {
+            std::fs::rename(
+                library.join(format!("first.{extension}")),
+                library.join(format!("second.{extension}")),
+            )
+            .unwrap();
+        }
+        let named = |collections: &[CollectionDescriptor]| {
+            collections
+                .iter()
+                .filter(|current| current.name == "second.pgn")
+                .map(|current| current.id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(named(&fixture.list()), vec![second.clone()]);
+        fixture.restart();
+        assert_eq!(named(&fixture.list()), vec![second]);
+    }
+
+    /// Outside renames that reuse another linked file's name are matched over the whole listing,
+    /// whatever order it lists the files in: a swap and a chain of renames keep every collection
+    /// with its file, and a later rename follows the record the move left in place. Every state
+    /// survives a restart, so the registry never holds two live records with one name.
+    #[test]
+    fn outside_swaps_and_chained_renames_keep_every_collection() {
+        let mut fixture = Fixture::new();
+        for (name, id) in [
+            ("a", "1"),
+            ("b", "2"),
+            ("x", "3"),
+            ("y", "4"),
+            ("p", "5"),
+            ("q", "6"),
+        ] {
+            fixture.create(
+                name,
+                &game(Some(id), "e4 e5", name),
+                WorkspaceFileType::Game,
+            );
+        }
+        let ids = |fixture: &Fixture| {
+            fixture
+                .list()
+                .into_iter()
+                .map(|current| (current.name, current.id))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let before = ids(&fixture);
+        assert_eq!(before.len(), 6);
+        let library = fixture.directory.path().join("library");
+        let mv = |from: &str, to: &str| {
+            for extension in ["pgn", "info"] {
+                std::fs::rename(
+                    library.join(format!("{from}.{extension}")),
+                    library.join(format!("{to}.{extension}")),
+                )
+                .unwrap();
+            }
+        };
+        mv("a", "swap");
+        mv("b", "a");
+        mv("swap", "b");
+        mv("y", "z");
+        mv("x", "y");
+        // `p` moved onto `q`: the record named `q` keeps the file, the record of `p` is missing.
+        mv("p", "q");
+        let after = ids(&fixture);
+        assert_eq!(after["a.pgn"], before["b.pgn"], "swap lost b's collection");
+        assert_eq!(after["b.pgn"], before["a.pgn"], "swap lost a's collection");
+        assert_eq!(after["y.pgn"], before["x.pgn"], "chain lost x's collection");
+        assert_eq!(after["z.pgn"], before["y.pgn"], "chain lost y's collection");
+        assert_eq!(after["q.pgn"], before["q.pgn"]);
+        assert_eq!(
+            after["p.pgn"], before["p.pgn"],
+            "the moved file's record left its name"
+        );
+        assert_eq!(after.len(), 6, "a rename left an extra record: {after:?}");
+        fixture.restart();
+        assert_eq!(ids(&fixture), after);
+        mv("q", "r");
+        let renamed = ids(&fixture);
+        assert_eq!(
+            renamed["r.pgn"], before["q.pgn"],
+            "the rename did not follow the record the move left in place"
+        );
+        fixture.restart();
+        assert_eq!(ids(&fixture), renamed);
+    }
+
+    /// A chain that moves one linked file onto another's name and the next onto the first's
+    /// drops both renames (the second only once the first is dropped), so every name keeps its
+    /// record; and a file renamed outside Studio, then moved onto another linked file, leaves
+    /// that file's record as the only one a later rename follows.
+    #[test]
+    fn outside_chains_onto_linked_names_keep_one_record_per_name() {
+        let mut fixture = Fixture::new();
+        for (name, id) in [("a", "1"), ("b", "2"), ("c", "3"), ("p0", "4"), ("q", "5")] {
+            fixture.create(
+                name,
+                &game(Some(id), "e4 e5", name),
+                WorkspaceFileType::Game,
+            );
+        }
+        let ids = |fixture: &Fixture| {
+            fixture
+                .list()
+                .into_iter()
+                .map(|current| (current.name, current.id))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let before = ids(&fixture);
+        let library = fixture.directory.path().join("library");
+        let mv = |from: &str, to: &str| {
+            for extension in ["pgn", "info"] {
+                std::fs::rename(
+                    library.join(format!("{from}.{extension}")),
+                    library.join(format!("{to}.{extension}")),
+                )
+                .unwrap();
+            }
+        };
+        mv("b", "c");
+        mv("a", "b");
+        mv("p0", "p");
+        let after = ids(&fixture);
+        assert_eq!(after["b.pgn"], before["b.pgn"]);
+        assert_eq!(after["c.pgn"], before["c.pgn"]);
+        assert_eq!(
+            after["a.pgn"], before["a.pgn"],
+            "a's record is kept, missing"
+        );
+        assert_eq!(after["p.pgn"], before["p0.pgn"]);
+        assert_eq!(after.len(), 5, "a rename left an extra record: {after:?}");
+        fixture.restart();
+        assert_eq!(ids(&fixture), after);
+        mv("p", "q");
+        let moved = ids(&fixture);
+        assert_eq!(moved["q.pgn"], before["q.pgn"]);
+        fixture.restart();
+        mv("q", "r");
+        let renamed = ids(&fixture);
+        assert_eq!(
+            renamed["r.pgn"], before["q.pgn"],
+            "the rename did not follow the record the move left in place"
+        );
+        assert_eq!(
+            renamed.len(),
+            5,
+            "a rename left an extra record: {renamed:?}"
+        );
+        fixture.restart();
+        assert_eq!(ids(&fixture), renamed);
+        // p0's record gave its key to q's record. Moving r (q's file) to p0's record's name and
+        // refreshing that record binds it to r's file and takes the key back from q's record, so
+        // a later outside rename has exactly one record to follow.
+        mv("r", "p");
+        fixture
+            .service
+            .refresh(
+                &fixture.state.pgn_path_authority,
+                Uuid::parse_str(&before["p0.pgn"]).unwrap(),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        mv("p", "p2");
+        let relinked = ids(&fixture);
+        assert_eq!(
+            relinked["p2.pgn"], before["p0.pgn"],
+            "a record bound again did not follow its new file's rename"
+        );
+        assert_eq!(
+            relinked.len(),
+            5,
+            "a rename left an extra record: {relinked:?}"
+        );
+    }
+
     #[test]
     fn get_db_info_titles_a_linked_database_by_its_source_file_current_name() {
         let fixture = Fixture::new();
@@ -8618,6 +8914,8 @@ mod native_tests {
             locator: vec![filename.clone()],
             trash_locator: vec![],
             file,
+            source_key: None,
+            key_released: false,
             identity: snapshot.identity.pair(),
             source_epoch: 0,
             purpose: WorkspaceFileType::Game,

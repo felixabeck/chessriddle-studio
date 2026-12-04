@@ -4083,6 +4083,29 @@ async function verifyLinkedCollections(session, filesWorkspace, profileDirectory
     "linked database title follows its renamed source file",
     JSON.stringify({ name: renamedCollection?.name, title: renamedInfo?.title }),
   );
+  // A rename outside Studio (file manager, mv) keeps the link: the record follows the file's
+  // stable storage key instead of starting a second, account-less index (f-20261204-03).
+  const outsideName = `${prefix} moved outside`;
+  for (const extension of ["pgn", "info"]) {
+    await rename(
+      join(filesWorkspace, `${renamedSource}.${extension}`),
+      join(filesWorkspace, `${outsideName}.${extension}`),
+    );
+  }
+  const afterOutside = (
+    await invoke("list_linked_collections", { workspace, ticket: null })
+  ).filter((entry) => entry.name === `${outsideName}.pgn` || entry.name === `${renamedSource}.pgn`);
+  check(
+    afterOutside.length === 1 &&
+      afterOutside[0].id === collection.id &&
+      afterOutside[0].name === `${outsideName}.pgn` &&
+      afterOutside[0].status === "ready" &&
+      JSON.stringify(afterOutside[0].account) === JSON.stringify(renamedCollection?.account),
+    "linked collection keeps its record and account across a rename outside Studio",
+    JSON.stringify(
+      afterOutside.map(({ id, name, account, status }) => ({ id, name, account, status })),
+    ),
+  );
   // Leave the existing Library, explorer, opening and file-freshness acceptance paths active.
   // The fixture uses the same native migration/append boundary as the account action.
   await showLibraryOverview(session);

@@ -1342,6 +1342,39 @@ mod tests {
             .map(|c| c.normalized_name.as_str())
             .collect();
         assert_eq!(names, vec!["mine"]);
+
+        // Renamed outside Studio and scanned before the collections list it again: the account
+        // file is still excluded through the storage key its fresh handle inherited
+        // (f-20261204-03).
+        let library = temp.path().join("library");
+        for extension in ["pgn", "info"] {
+            std::fs::rename(
+                library.join(format!("history.{extension}")),
+                library.join(format!("history renamed.{extension}")),
+            )
+            .unwrap();
+        }
+        let renamed = scan_workspace_blocking(
+            &authority,
+            &workspace_mutation,
+            &workspace,
+            &db_repo,
+            true,
+            DatabaseExportPolicy::CheapInfoOnly,
+            &HashMap::new(),
+            &token,
+        )
+        .unwrap();
+        let names: Vec<&str> = renamed
+            .candidates
+            .iter()
+            .map(|c| c.normalized_name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["mine"],
+            "a renamed account file was offered for sync"
+        );
     }
 
     #[test]
