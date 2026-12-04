@@ -1844,7 +1844,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_turn,
             coach::assistant_turn,
             coach::personal_turn,
-            coach::personal_tool_answer,
+            coach::personal_tool_answer::<tauri::Wry>,
             coach::coach_sign_in_chatgpt,
             coach::coach_begin_grok_sign_in,
             coach::coach_finish_grok_sign_in,

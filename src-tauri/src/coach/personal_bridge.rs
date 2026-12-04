@@ -147,7 +147,7 @@ pub(crate) struct ToolRequests {
 }
 
 /// Removes its entry when dropped, on every exit of a waiting call.
-struct PendingGuard<'a> {
+pub(super) struct PendingGuard<'a> {
     requests: &'a ToolRequests,
     key: (String, String),
 }
@@ -164,7 +164,7 @@ impl ToolRequests {
     }
 
     /// A new pending call of `turn` for `window`, or `None` at the bound.
-    fn register(
+    pub(super) fn register(
         &self,
         window: &str,
         turn: &str,

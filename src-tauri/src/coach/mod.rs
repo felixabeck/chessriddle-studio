@@ -1014,11 +1014,11 @@ pub(crate) async fn scoresheet_paste_photo(
 /// Refused for a call that is not waiting, of another window, or with a text over 24 KiB.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn personal_tool_answer(
+pub(crate) async fn personal_tool_answer<R: tauri::Runtime>(
     turn: String,
     call: String,
     outcome: personal_bridge::PersonalToolOutcome,
-    window: tauri::WebviewWindow,
+    window: tauri::WebviewWindow<R>,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<(), CoachError> {
     coach(&state)?
@@ -1595,6 +1595,47 @@ mod tests {
     };
     use std::sync::Mutex;
     use tauri::Manager;
+
+    /// The command answers only its own window's waiting call, by turn and call (step 18, G).
+    #[tokio::test]
+    async fn personal_tool_answer_delivers_the_window_answer_to_its_waiting_call() {
+        use tauri::Manager;
+        let (coach, _dir) = test_coach(true);
+        let app = tauri::test::mock_app();
+        let state = crate::AppState::default();
+        assert!(state.coach.set(coach).is_ok());
+        app.manage(state);
+        let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let other = tauri::WebviewWindowBuilder::new(&app, "other", Default::default())
+            .build()
+            .unwrap();
+        let requests = Arc::clone(&the_coach(&app.state::<crate::AppState>()).tool_requests);
+        let (call, receiver, _guard) = requests.register("main", "turn-1").unwrap();
+        let ok = || personal_bridge::PersonalToolOutcome::Ok {
+            text: "due 2".into(),
+        };
+        let answer = |turn: &str, call: &str, window: &tauri::WebviewWindow<_>| {
+            personal_tool_answer(
+                turn.to_owned(),
+                call.to_owned(),
+                ok(),
+                window.clone(),
+                app.state::<crate::AppState>(),
+            )
+        };
+        assert_eq!(
+            answer("turn-1", &call, &other).await,
+            Err(CoachError::InvalidInput)
+        );
+        assert_eq!(
+            answer(&call, "turn-1", &main).await,
+            Err(CoachError::InvalidInput)
+        );
+        assert_eq!(answer("turn-1", &call, &main).await, Ok(()));
+        assert_eq!(receiver.await.unwrap(), ok());
+    }
 
     fn test_coach(available: bool) -> (Coach, tempfile::TempDir) {
         let (credentials, directory) =

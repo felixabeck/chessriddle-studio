@@ -128,3 +128,44 @@ test("database-credit: the Library detail pane has no horizontal overflow at 800
         `detail pane overflow: ${scrollWidth}px > ${clientWidth}px`,
     ).toBeLessThanOrEqual(clientWidth);
 });
+
+// Step 18: with the Coach in this build, the Library detail carries the switch that lets the Coach
+// look things up in the database. It starts on, switching it off is stored by file name, and the
+// detail pane does not overflow with the switch in it.
+test("database-credit: the Library detail offers the Coach's look-up switch without overflow", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await mockScenario({
+        commands: {
+            ...databaseCommands("lumbra", "Lumbra's Gigabase.db3", lumbraInfo),
+            verify_signed_bytes: { result: null },
+            coach_available: { result: true },
+        },
+    });
+    await page.goto("/library");
+    await page.getByText("LumbrasGigaBase", { exact: true }).first().click();
+    const lookup = page.getByTestId("database-coach-lookup");
+    await expect(lookup).toBeChecked();
+    await expect(
+        page.getByText("The Coach can look up this database", { exact: true }),
+    ).toBeVisible();
+    await lookup.uncheck();
+    await expect(lookup).not.toBeChecked();
+    expect(await page.evaluate(() => localStorage.getItem("coach-lookup-off"))).toBe(
+        JSON.stringify({ off: [{ kind: "database", fileName: "Lumbra's Gigabase.db3" }] }),
+    );
+    const pane = page
+        .locator(".mantine-Paper-root")
+        .filter({ has: page.getByTestId("database-credit") });
+    const { scrollWidth, clientWidth } = await pane.evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+    await assertNoHorizontalOverflow();
+    await expect(
+        lookup.locator("xpath=ancestor::div[contains(@class,'mantine-Stack-root')][1]"),
+    ).toHaveScreenshot("database-coach-lookup-switch.png");
+});

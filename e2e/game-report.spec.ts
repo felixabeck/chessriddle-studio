@@ -1280,7 +1280,7 @@ test("game report: Debrief with the Coach starts the debrief in the board's Coac
 /** The notice and the chosen connection and model of a Coach that was set up before. */
 async function acceptCoachBefore(page: Page) {
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v9", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v10", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),

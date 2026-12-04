@@ -46,10 +46,12 @@ export function PersonalCoachNoticeModal({
             title={t("PersonalCoach.Notice.EveryQuestion.Title")}
             items={[
               t("PersonalCoach.Notice.EveryQuestion.Conversation"),
+              t("PersonalCoach.Notice.EveryQuestion.Profile"),
               t("PersonalCoach.Notice.EveryQuestion.Notes"),
               t("PersonalCoach.Notice.EveryQuestion.Log"),
               t("PersonalCoach.Notice.EveryQuestion.Materials"),
               t("PersonalCoach.Notice.EveryQuestion.Games"),
+              t("PersonalCoach.Notice.EveryQuestion.Overview"),
               t("PersonalCoach.Notice.EveryQuestion.Page"),
             ]}
           />
@@ -59,6 +61,8 @@ export function PersonalCoachNoticeModal({
             items={[
               t("PersonalCoach.Notice.LookUp.Notebook"),
               t("PersonalCoach.Notice.LookUp.Games"),
+              t("PersonalCoach.Notice.LookUp.Repertoire"),
+              t("PersonalCoach.Notice.LookUp.Databases"),
               t("PersonalCoach.Notice.LookUp.File"),
             ]}
           />
