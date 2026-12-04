@@ -64,6 +64,8 @@ test("de-DE catalogue never says Spiel or Position for a chess game or position"
         "Engines.Options.UCI_LimitStrength.Label": "Spielstärke auf eine Elo-Zahl begrenzen",
         "Training.Settings.Categories.Phases": "Spielphase",
         "Coach.Profile.Field.Style": "Spielstil",
+        "PersonalCoach.Notice.EveryQuestion.Profile":
+            "Dein Profil in deinen eigenen Worten: Spielstil, Stärken, Schwächen, Zeiteinteilung, mentale Seite und alles andere, was du geschrieben hast",
     };
     const offenders = Object.entries(de).filter(
         ([key, value]) => suspectTerm.test(value) && legitimateSpielUses[key] !== value,
