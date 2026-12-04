@@ -95,6 +95,7 @@ import {
 } from "@/state/lastMoveHighlight";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { ensureFileWorkspace, usePlatform, writeDefaultFileWorkspace } from "@/utils/files";
+import { withKeyboardOwnership } from "@/utils/keyboardOwnership";
 import type { FileWorkspaceHandle, FolderStatus, WorkspaceChoice } from "@/bindings";
 import type { RootFailureDomain } from "@/components/files/listingFailure";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
@@ -680,7 +681,7 @@ export default function Page() {
     ],
   );
 
-  useHotkeys([["mod+f", () => searchInputRef.current?.focus()]]);
+  useHotkeys(withKeyboardOwnership([["mod+f", () => searchInputRef.current?.focus()]]));
 
   const categoryInfo: Record<
     SettingCategory,

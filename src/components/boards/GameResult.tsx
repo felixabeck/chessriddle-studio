@@ -28,17 +28,17 @@ export function GameEndRow({
   hasAnalysis: boolean;
 }) {
   const { t } = useTranslation();
-  const resultText = getResultText(result, t);
+  // "*" means "no result", so it shows no token, like ResultFallback.
+  const line = [
+    result !== "*" && result,
+    getResultText(result, t),
+    termination !== "Normal" && termination !== "Unterminated" && termination,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <Box data-notation-game-end className={styles.gameEnd}>
-      <Text size="sm">
-        {result}
-        {resultText && ` · ${resultText}`}
-        {termination &&
-          termination !== "Normal" &&
-          termination !== "Unterminated" &&
-          ` · ${termination}`}
-      </Text>
+      {line && <Text size="sm">{line}</Text>}
       {hasAnalysis && (
         <Text size="xs" c="dimmed">
           {t("Notation.AnalysisAfterGame")}

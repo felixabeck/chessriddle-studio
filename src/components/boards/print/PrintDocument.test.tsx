@@ -188,6 +188,18 @@ test("the game end line carries the termination and notes analysis after the gam
   expect(end).toContain("Notation.AnalysisAfterGame");
 });
 
+test("a game end on an unfinished game prints no stray result token", async () => {
+  play("e4", "e5");
+  tree.getState().setGameEnd([0, 0]);
+  await render(
+    snapshot({ headers: { ...HEADERS, result: "*", other: { Termination: "Time forfeit" } } }),
+  );
+  const end = host.querySelector("[data-notation-game-end]")?.textContent;
+  expect(end).not.toContain("*");
+  expect(end).toContain("Time forfeit");
+  expect(end).not.toMatch(/^ ·/);
+});
+
 test("an unknown player prints the side's name instead of a question mark", async () => {
   await render(snapshot({ headers: { ...HEADERS, white: "?", white_elo: null } }));
   expect(host.querySelector("h1")?.textContent).toBe("Common.WHITE – Ben");

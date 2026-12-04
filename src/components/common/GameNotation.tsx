@@ -74,6 +74,7 @@ import { keyMapAtom } from "@/state/keybinds";
 import { nagGlyphs } from "@/utils/annotation";
 import { formatScore } from "@/utils/score";
 import { subtreeCountsFor } from "@/utils/repertoireCounts";
+import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import {
   displayedScore,
   getEffectiveGameEnd,
@@ -960,7 +961,10 @@ function GameNotation({
     return undefined;
   }, [currentNode, model, rowVirtualizer, invisible, collapseAllRequest]);
 
-  useHotkeys(keyMap.TOGGLE_BLUR.keys, () => setInvisible((value) => !value));
+  useHotkeys(keyMap.TOGGLE_BLUR.keys, () => setInvisible((value) => !value), {
+    ...backgroundHotkeyOptions,
+    preventDefault: true,
+  });
 
   const preparationHeader: PreparationHeaderState | null =
     preparationInChapter && activePreparation && preparationView

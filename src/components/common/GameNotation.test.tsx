@@ -542,7 +542,8 @@ test.each([
       ),
     );
     const boundary = host.querySelector("[data-notation-game-end]")!;
-    expect(boundary.textContent).toBe(resultText ? `${result} · ${resultText}` : result);
+    // "*" means "no result": the row stays as the boundary but shows no token.
+    expect(boundary.textContent).toBe(resultText ? `${result} · ${resultText}` : "");
     expect(host.textContent).not.toContain("Notation.AnalysisAfterGame");
   },
 );
@@ -582,6 +583,48 @@ test("the notation binds no Copy PGN key: boards and previews own it, puzzle sur
   const boundKeys = bindHotkeys.mock.calls.map(([keys]) => keys);
   expect(boundKeys).toContain("ctrl+b");
   expect(boundKeys).not.toContain("ctrl+k");
+});
+
+test("the hide-moves key is left alone while a dialog owns the keyboard", async () => {
+  const bindHotkeys = useHotkeys as unknown as Mock;
+  bindHotkeys.mockClear();
+  await act(async () =>
+    root.render(
+      <TreeStateContext.Provider value={store}>
+        <WorkspaceTabScope tabId="notation-test">
+          <GameNotation />
+        </WorkspaceTabScope>
+      </TreeStateContext.Provider>,
+    ),
+  );
+  const call = bindHotkeys.mock.calls.find(([keys]) => keys === "ctrl+b");
+  const options = call?.[2] as
+    | { ignoreEventWhen?: (event: KeyboardEvent) => boolean; preventDefault?: boolean }
+    | undefined;
+  expect(options?.preventDefault).toBe(true);
+
+  const press = () => {
+    let ignored: boolean | undefined;
+    const listener = (event: KeyboardEvent) => {
+      ignored = options?.ignoreEventWhen?.(event);
+    };
+    document.addEventListener("keydown", listener);
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true }),
+    );
+    document.removeEventListener("keydown", listener);
+    return ignored;
+  };
+  expect(press()).toBe(false);
+
+  const dialog = document.createElement("div");
+  dialog.setAttribute("aria-modal", "true");
+  document.body.append(dialog);
+  try {
+    expect(press()).toBe(true);
+  } finally {
+    dialog.remove();
+  }
 });
 
 afterEach(async () => {

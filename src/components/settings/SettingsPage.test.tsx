@@ -491,6 +491,33 @@ async function searchSettings(host: HTMLElement, query: string) {
   });
 }
 
+test("Ctrl+F focuses the settings search unless a dialog owns the keyboard", async () => {
+  const { host } = await renderSettingsPage();
+  const search = host.querySelector<HTMLInputElement>('input[placeholder="Common.Search"]')!;
+  const dialog = document.createElement("div");
+  dialog.setAttribute("aria-modal", "true");
+  const button = document.createElement("button");
+  dialog.append(button);
+  document.body.append(dialog);
+  try {
+    button.focus();
+    await act(async () => {
+      button.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "f", code: "KeyF", ctrlKey: true, bubbles: true }),
+      );
+    });
+    expect(document.activeElement).toBe(button);
+  } finally {
+    dialog.remove();
+  }
+  await act(async () => {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "f", code: "KeyF", ctrlKey: true, bubbles: true }),
+    );
+  });
+  expect(document.activeElement).toBe(search);
+});
+
 test("Advanced is the eighth and last settings category", async () => {
   const { host } = await renderSettingsPage();
   const tabs = tabIds(host);
