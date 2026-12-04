@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: dein Notizbuch
 summary: Eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen mit Fehlerzählung direkt in Studio führen, mit täglichen Sicherungen und Markdown-Export.
-source: 76ad3d5c9d698c99
+source: 7de41c91e4795f11
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) und wechsle zu [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), um eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen an einem Ort zu sammeln. Das Notizbuch startet leer, bleibt auf diesem Computer und funktioniert ohne KI-Verbindung.
@@ -21,11 +21,11 @@ Klicke auf {{label:Coach.Notebook.Action.New}}, um ein Prinzip, eine Lektion ode
 
 Um eine Stellung direkt vom Analysebrett zu speichern, öffne {{label:Board.Action.More}} in der oberen Leiste und wähle {{label:Board.Action.SavePositionToNotebook}}. Studio übernimmt die gewählte Stellung, die Brettausrichtung, bis zu zehn folgende Züge und eine Quelle aus den Partiedaten, ohne die Partie zu verändern.
 
-Mit einer KI-Verbindung kann eine Lektion ihre Stellung aus einem Bild übernehmen, etwa aus einem Screenshot aus einem Buch oder einem Onlinekurs:
-- Klicke im Lektionsdialog auf {{label:Coach.Notebook.Picture.Paste}} (oder drücke Strg/Cmd+V außerhalb eines Textfelds) oder auf {{label:Coach.Notebook.Picture.Choose}}, um eine JPEG-, PNG- oder WebP-Datei auszuwählen. Das Bild erscheint im Dialog, und sobald eine Stellung gelesen ist, erscheint das kleine Brett daneben.
-- Klicke auf den Knopf mit dem Namen deiner Verbindung, um die Stellung zu lesen. Bevor das erste Bild an eine Verbindung geht, fragt Studio einmal nach ({{label:Coach.Notebook.Picture.Notice.Title}}).
-- Die Stellung erscheint in {{label:Coach.Notebook.Dialog.PositionLabel}}, und {{label:Common.Undo}} holt zurück, was vorher im Feld stand. Korrigiere eine falsch gelesene Figur in diesem Feld; {{label:Coach.Notebook.Dialog.SideToMove}}, das jede Lektion hat, legt fest, wer am Zug ist.
-- Studio speichert das Bild nie: Es ist weg, wenn du es entfernst, eine andere Art wählst oder den Dialog schließt.
+Eine Lektion kann ein Bild ihrer Stellung behalten, etwa einen Screenshot aus einem Buch oder einem Onlinekurs:
+- Klicke im Lektionsdialog auf {{label:Coach.Notebook.Picture.Paste}} (oder drücke Strg/Cmd+V außerhalb eines Textfelds) oder auf {{label:Coach.Notebook.Picture.Choose}}, um eine JPEG-, PNG- oder WebP-Datei auszuwählen. Studio speichert das Bild mit der Lektion auf diesem Computer, auch ohne KI-Verbindung, und die Karte der Lektion zeigt es, bis die Lektion eine Stellung hat. {{label:Coach.Notebook.Picture.Remove}} nimmt es von der Lektion.
+- Um die Stellung selbst aufs Brett zu bringen, klicke auf {{label:Coach.Notebook.Dialog.SetUpPosition}}: Zieh Figuren von der Seite aufs Brett, zieh eine Figur vom Brett, um sie zu entfernen, wähle {{label:Coach.Notebook.Dialog.SideToMove}} und klicke auf {{label:Coach.Notebook.SetUp.Apply}}. Das Bild steht neben dem Brett, während du es abbaust.
+- Mit einer KI-Verbindung klickst du auf den Knopf mit dem Namen deiner Verbindung, um die Stellung zu lesen. Zeigt das Bild nicht, wer am Zug ist, stell zuerst {{label:Coach.Notebook.Dialog.SideToMove}} ein; das Lesen nutzt deine Wahl. Bevor das erste Bild an eine Verbindung geht, fragt Studio einmal nach ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- Die Stellung erscheint in {{label:Coach.Notebook.Dialog.PositionLabel}}, und {{label:Common.Undo}} holt zurück, was vorher im Feld stand. Korrigiere eine falsch gelesene Figur in diesem Feld oder mit {{label:Coach.Notebook.Dialog.SetUpPosition}}.
 
 Mit einer KI-Verbindung holst du Notizen, die du anderswo führst, etwa ein Trainingsdokument, ins Notizbuch:
 - Öffne das Menü {{label:Coach.Notebook.Menu.Label}} und wähle {{label:Coach.Notebook.Menu.Import}}. Wähle ein Word-Dokument (.docx), eine Textdatei (.txt) oder eine Markdown-Datei (.md), oder füge Text ein. PDF-Dateien lassen sich nicht importieren. Ein Bild in einem Word-Dokument wird im Text zu `[picture 1]`, `[picture 2]` und so weiter und wird nicht mit dem Text gesendet; Studio behält beim Import bis zu 200 Bilder eines Dokuments als kleine Kopien.

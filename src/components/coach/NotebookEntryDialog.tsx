@@ -10,6 +10,7 @@ import {
   Textarea,
   TextInput,
 } from "@mantine/core";
+import type { Color } from "chessops";
 import { AlertCircle, X } from "lucide-react";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
@@ -20,6 +21,8 @@ import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { coachEnabledAtom } from "@/state/coachAvailability";
+import { cacheStoredScoresheetPhotos } from "@/state/scoresheetPhotos";
+import { turnFromFen } from "@/utils/chessops";
 import {
   formatLessonLine,
   hasNotebookDraftErrors,
@@ -34,9 +37,12 @@ import {
   prepareNotebookDraft,
   validateLessonPosition,
 } from "@/utils/coach/notebook";
+import { boardPresetFen } from "@/components/boards/freeBoardEdits";
 import { LessonBoardPreview } from "./LessonBoardPreview";
-import { LessonPicture } from "./LessonPicture";
+import { LessonPicture, type LessonPictureView } from "./LessonPicture";
+import { LessonPositionSetup } from "./LessonPositionSetup";
 import { NotebookKindDescription, notebookKindDescriptionId } from "./NotebookKindDescription";
+import { useStoredPicture } from "./useStoredPicture";
 
 const CHOOSABLE_KINDS: readonly NotebookEntryKind[] = ["principle", "lesson", "note"];
 
@@ -167,7 +173,15 @@ export function NotebookEntryDialog({
   const [lineText, setLineText] = useState("");
   const [fieldErrors, setFieldErrors] = useState<NotebookDraftErrors>({});
   const [submitError, setSubmitError] = useState<NotebookError | null>(null);
+  const [pictureSaveFailed, setPictureSaveFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // The lesson's picture: `pictureId` is the reference that is saved and changes only on Remove or
+  // when a new picture is stored on Save; `newPicture` is one pasted or chosen and not stored yet.
+  const [pictureId, setPictureId] = useState<string | null>(null);
+  const [newPicture, setNewPicture] = useState<string | null>(null);
+  // The side to move the player chose while the field holds no FEN (see `SideToMoveControl`).
+  const [chosenSide, setChosenSide] = useState<Color>("white");
+  const [setUpOpen, setSetUpOpen] = useState(false);
 
   useEffect(() => {
     if (!opened) return;
@@ -180,6 +194,8 @@ export function NotebookEntryDialog({
       setInFocus(entry.inFocus);
       setPositionFen(entry.positionFen ?? "");
       setOrientation(entry.orientation ?? "white");
+      setPictureId(entry.pictureId);
+      setChosenSide(turnFromFen(entry.positionFen ?? "") ?? "white");
       setLineText(
         entry.lineSan.length > 0
           ? entry.positionFen
@@ -197,9 +213,14 @@ export function NotebookEntryDialog({
       setPositionFen(initialDraft?.positionFen ?? "");
       setOrientation(initialDraft?.orientation ?? "white");
       setLineText(initialDraft?.lineText ?? "");
+      setPictureId(null);
+      setChosenSide(turnFromFen(initialDraft?.positionFen ?? "") ?? "white");
     }
+    setNewPicture(null);
+    setSetUpOpen(false);
     setFieldErrors({});
     setSubmitError(null);
+    setPictureSaveFailed(false);
     setSubmitting(false);
   }, [opened, mode, entry, initialKind, initialDraft]);
 
@@ -211,6 +232,22 @@ export function NotebookEntryDialog({
     () => (isLesson ? validateLessonPosition(positionFen) : null),
     [isLesson, positionFen],
   );
+
+  const storedPicture = useStoredPicture(
+    isLesson && newPicture === null ? pictureId : null,
+    opened,
+  );
+  const pictureView: LessonPictureView =
+    newPicture !== null
+      ? { status: "new", dataUrl: newPicture }
+      : pictureId === null
+        ? { status: "none" }
+        : storedPicture.state.status === "idle"
+          ? { status: "loading" }
+          : storedPicture.state;
+  const pictureDataUrl =
+    pictureView.status === "new" || pictureView.status === "ok" ? pictureView.dataUrl : null;
+  const sideToMove: Color = turnFromFen(positionFen) ?? chosenSide;
 
   /**
    * Writes the position field from outside its text input (side to move, a reading, Undo), with
@@ -226,6 +263,11 @@ export function NotebookEntryDialog({
     );
   }, []);
 
+  const removePicture = useCallback(() => {
+    setPictureId(null);
+    setNewPicture(null);
+  }, []);
+
   const handleSubmit = async () => {
     const prepared = prepareNotebookDraft({
       kind: effectiveKind,
@@ -238,6 +280,7 @@ export function NotebookEntryDialog({
     });
     setFieldErrors(prepared.errors);
     setSubmitError(null);
+    setPictureSaveFailed(false);
     if (hasNotebookDraftErrors(prepared.errors)) {
       return;
     }
@@ -248,6 +291,23 @@ export function NotebookEntryDialog({
     const normalizedLineSan = normalizedPositionFen !== null ? prepared.lineSan : [];
 
     setSubmitting(true);
+    // A new picture is stored first; its id is kept even if the notebook write fails, so Save
+    // again does not store it twice. Every store failure saves nothing and says so.
+    let savedPictureId = isLesson ? pictureId : null;
+    if (isLesson && newPicture !== null) {
+      try {
+        const [storedId] = await tauri.scoresheetStorePhotos([newPicture]);
+        if (!storedId) throw new Error("the photo store answered no id");
+        cacheStoredScoresheetPhotos([storedId], [newPicture]);
+        setPictureId(storedId);
+        setNewPicture(null);
+        savedPictureId = storedId;
+      } catch {
+        setPictureSaveFailed(true);
+        setSubmitting(false);
+        return;
+      }
+    }
     try {
       const payload = {
         title: title.trim(),
@@ -261,12 +321,12 @@ export function NotebookEntryDialog({
       };
       const saved =
         mode === "edit" && entry
-          ? await tauri.notebookUpdateEntry({
-              id: entry.id,
+          ? await tauri.notebookUpdateEntry({ id: entry.id, ...payload, pictureId: savedPictureId })
+          : await tauri.notebookCreateEntry({
+              kind: effectiveKind,
               ...payload,
-              pictureId: entry.pictureId,
-            })
-          : await tauri.notebookCreateEntry({ kind: effectiveKind, ...payload, pictureId: null });
+              pictureId: savedPictureId,
+            });
       onSaved(saved);
     } catch (error) {
       const code = notebookErrorCode(error);
@@ -294,6 +354,12 @@ export function NotebookEntryDialog({
           : null
       }
       sideToMoveDisabled={submitting}
+      sideChoice={{
+        side: chosenSide,
+        onChange: setChosenSide,
+        withoutFen: pictureView.status !== "none",
+      }}
+      setUp={{ onOpen: () => setSetUpOpen(true), disabled: submitting }}
       testIdPrefix="notebook-dialog"
     />
   );
@@ -315,6 +381,16 @@ export function NotebookEntryDialog({
       centered
     >
       <Stack gap="sm" data-testid="notebook-entry-dialog">
+        {pictureSaveFailed && (
+          <Alert
+            color="danger"
+            variant="light"
+            icon={<AlertCircle size="1rem" />}
+            data-testid="notebook-dialog-picture-save-error"
+          >
+            <Text size="sm">{t("Coach.Notebook.Picture.SaveFailed")}</Text>
+          </Alert>
+        )}
         {submitError && (
           <Alert
             color="danger"
@@ -384,12 +460,20 @@ export function NotebookEntryDialog({
 
         {isLesson && (
           <Stack gap="xs">
-            {opened && coachEnabled ? (
+            {opened ? (
               <LessonPicture
                 board={boardBlock}
+                picture={pictureView}
+                coachEnabled={coachEnabled}
+                hasPosition={positionPreview?.status === "ok"}
                 positionFen={positionFen}
                 orientation={orientation}
+                sideToMove={sideToMove}
                 saving={submitting}
+                pasteBlocked={setUpOpen}
+                onPictureTaken={setNewPicture}
+                onRemovePicture={removePicture}
+                onRetryPicture={storedPicture.retry}
                 onRead={writePositionField}
                 onRestore={writePositionField}
                 onCloseDialog={onClose}
@@ -397,6 +481,22 @@ export function NotebookEntryDialog({
             ) : (
               boardBlock
             )}
+            <LessonPositionSetup
+              opened={setUpOpen}
+              initialFen={
+                positionPreview?.status === "ok"
+                  ? positionPreview.fen
+                  : boardPresetFen("start", sideToMove)
+              }
+              initialOrientation={orientation}
+              picture={pictureDataUrl}
+              onApply={(fen, nextOrientation) => {
+                writePositionField(fen, nextOrientation);
+                setChosenSide(turnFromFen(fen) ?? chosenSide);
+                setSetUpOpen(false);
+              }}
+              onClose={() => setSetUpOpen(false)}
+            />
 
             <TextInput
               label={t("Coach.Notebook.Dialog.PositionLabel")}

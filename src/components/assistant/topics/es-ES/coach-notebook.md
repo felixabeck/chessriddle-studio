@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Entrenador: tu cuaderno
 summary: Guarda tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida con recuento de errores en Studio, con copias de seguridad diarias y exportación a Markdown.
-source: 76ad3d5c9d698c99
+source: 7de41c91e4795f11
 ---
 
 Abre [[page:coach]] ({{label:SideBar.Coach}}) y cambia a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir en un solo lugar tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida. El cuaderno empieza vacío, permanece en este ordenador y funciona sin conexión de IA.
@@ -21,11 +21,11 @@ Pulsa {{label:Coach.Notebook.Action.New}} para crear un principio, una lección 
 
 Para guardar una posición directamente desde un tablero de análisis, abre {{label:Board.Action.More}} en la barra superior y elige {{label:Board.Action.SavePositionToNotebook}}. Studio rellena la posición seleccionada, la orientación del tablero, hasta diez jugadas siguientes y una fuente a partir de los datos de la partida sin modificarla.
 
-Con una conexión de IA, una lección puede tomar su posición de una imagen, como una captura de pantalla de un libro o de un curso en línea:
-- En el diálogo de la lección, haz clic en {{label:Coach.Notebook.Picture.Paste}} (o pulsa Ctrl/Cmd+V fuera de un campo de texto) o en {{label:Coach.Notebook.Picture.Choose}} para elegir un archivo JPEG, PNG o WebP. La imagen aparece en el diálogo y, en cuanto se lee una posición, el tablero pequeño aparece a su lado.
-- Haz clic en el botón que nombra tu conexión para leer la posición. Antes de que la primera imagen vaya a una conexión, Studio pregunta una vez ({{label:Coach.Notebook.Picture.Notice.Title}}).
-- La posición aparece en {{label:Coach.Notebook.Dialog.PositionLabel}}, y {{label:Common.Undo}} devuelve lo que había antes en el campo. Corrige en ese campo una pieza mal leída; {{label:Coach.Notebook.Dialog.SideToMove}}, que tiene cada lección, fija a quién le toca mover.
-- Studio nunca guarda la imagen: desaparece cuando la quitas, eliges otro tipo o cierras el diálogo.
+Una lección puede guardar una imagen de su posición, como una captura de un libro o de un curso en línea:
+- En el diálogo de la lección, haz clic en {{label:Coach.Notebook.Picture.Paste}} (o pulsa Ctrl/Cmd+V fuera de un campo de texto) o en {{label:Coach.Notebook.Picture.Choose}} para elegir un archivo JPEG, PNG o WebP. Studio guarda la imagen con la lección en este ordenador, también sin conexión de IA, y la tarjeta de la lección la muestra hasta que la lección tiene una posición. {{label:Coach.Notebook.Picture.Remove}} la quita de la lección.
+- Para poner tú mismo la posición en el tablero, haz clic en {{label:Coach.Notebook.Dialog.SetUpPosition}}: arrastra piezas al tablero desde el lado, arrastra una pieza fuera del tablero para quitarla, elige {{label:Coach.Notebook.Dialog.SideToMove}} y haz clic en {{label:Coach.Notebook.SetUp.Apply}}. La imagen está junto al tablero mientras la copias.
+- Con una conexión de IA, haz clic en el botón con el nombre de tu conexión para leer la posición. Si la imagen no muestra a quién le toca mover, elige antes {{label:Coach.Notebook.Dialog.SideToMove}}; la lectura usa tu elección. Antes de que la primera imagen vaya a una conexión, Studio pregunta una vez ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- La posición aparece en {{label:Coach.Notebook.Dialog.PositionLabel}}, y {{label:Common.Undo}} recupera lo que había antes en el campo. Corrige una pieza mal leída en ese campo o con {{label:Coach.Notebook.Dialog.SetUpPosition}}.
 
 Con una conexión de IA puedes traer al cuaderno las notas que guardas en otro sitio, como un documento de entrenamiento:
 - Abre el menú {{label:Coach.Notebook.Menu.Label}} y elige {{label:Coach.Notebook.Menu.Import}}. Elige un documento de Word (.docx), un archivo de texto (.txt) o un archivo Markdown (.md), o pega texto. Los archivos PDF no se pueden importar. Una imagen de un documento de Word se convierte en `[picture 1]`, `[picture 2]`, etc. en el texto y no se envía con él; Studio guarda hasta 200 imágenes de un documento como copias pequeñas mientras importas.

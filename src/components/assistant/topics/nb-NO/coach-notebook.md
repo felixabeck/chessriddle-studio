@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: din notatbok
 summary: Hold styr på egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater med feiltelling i Studio, med daglige sikkerhetskopier og Markdown-eksport.
-source: 76ad3d5c9d698c99
+source: 7de41c91e4795f11
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) for å samle egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater på ett sted. Notatboken starter tom, blir på denne datamaskinen og fungerer uten KI-tilkobling.
@@ -21,11 +21,11 @@ Klikk {{label:Coach.Notebook.Action.New}} for å opprette et prinsipp, en leksjo
 
 For å lagre en stilling direkte fra et analysebrett åpner du {{label:Board.Action.More}} i topplinjen og velger {{label:Board.Action.SavePositionToNotebook}}. Studio fyller ut den valgte stillingen, brettretningen, opptil ti etterfølgende trekk og en kilde fra partidataene uten å endre partiet.
 
-Med en KI-tilkobling kan en leksjon hente stillingen sin fra et bilde, for eksempel en skjermdump fra en bok eller et nettkurs:
-- Klikk {{label:Coach.Notebook.Picture.Paste}} i leksjonsdialogen (eller trykk Ctrl/Cmd+V utenfor et tekstfelt), eller {{label:Coach.Notebook.Picture.Choose}} for å velge en JPEG-, PNG- eller WebP-fil. Bildet vises i dialogen, og når en stilling er lest, vises det lille brettet ved siden av.
-- Klikk knappen som har navnet på tilkoblingen din, for å lese stillingen. Før det første bildet går til en tilkobling, spør Studio én gang ({{label:Coach.Notebook.Picture.Notice.Title}}).
-- Stillingen vises i {{label:Coach.Notebook.Dialog.PositionLabel}}, og {{label:Common.Undo}} henter tilbake det som stod i feltet før. Rett en feillest brikke i det feltet; {{label:Coach.Notebook.Dialog.SideToMove}}, som hver leksjon har, bestemmer hvem som er i trekket.
-- Studio lagrer aldri bildet: det forsvinner når du fjerner det, velger en annen type eller lukker dialogen.
+En leksjon kan beholde et bilde av stillingen sin, for eksempel et skjermbilde fra en bok eller et nettkurs:
+- I leksjonsdialogen klikker du {{label:Coach.Notebook.Picture.Paste}} (eller trykker Ctrl/Cmd+V utenfor et tekstfelt) eller {{label:Coach.Notebook.Picture.Choose}} for å velge en JPEG-, PNG- eller WebP-fil. Studio lagrer bildet med leksjonen på denne datamaskinen, også uten KI-tilkobling, og leksjonens kort viser det til leksjonen har en stilling. {{label:Coach.Notebook.Picture.Remove}} tar det bort fra leksjonen.
+- For å sette stillingen på brettet selv klikker du {{label:Coach.Notebook.Dialog.SetUpPosition}}: dra brikker inn på brettet fra siden, dra en brikke av brettet for å fjerne den, velg {{label:Coach.Notebook.Dialog.SideToMove}} og klikk {{label:Coach.Notebook.SetUp.Apply}}. Bildet står ved siden av brettet mens du kopierer det.
+- Med en KI-tilkobling klikker du knappen med navnet på tilkoblingen din for å lese stillingen. Når bildet ikke viser hvem som er i trekket, velger du først {{label:Coach.Notebook.Dialog.SideToMove}}; lesingen bruker valget ditt. Før det første bildet går til en tilkobling, spør Studio én gang ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- Stillingen vises i {{label:Coach.Notebook.Dialog.PositionLabel}}, og {{label:Common.Undo}} henter tilbake det feltet inneholdt før. Rett en feillest brikke i det feltet eller med {{label:Coach.Notebook.Dialog.SetUpPosition}}.
 
 Med en KI-tilkobling kan du hente notater du fører andre steder, for eksempel et treningsdokument, inn i notatboken:
 - Åpne menyen {{label:Coach.Notebook.Menu.Label}} og velg {{label:Coach.Notebook.Menu.Import}}. Velg et Word-dokument (.docx), en tekstfil (.txt) eller en Markdown-fil (.md), eller lim inn tekst. PDF-filer kan ikke importeres. Et bilde i et Word-dokument blir `[picture 1]`, `[picture 2]` og så videre i teksten og sendes ikke med den; Studio beholder opptil 200 bilder fra et dokument som små kopier mens du importerer.

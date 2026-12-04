@@ -62,3 +62,11 @@ test("dropping a piece clears a stale en-passant square", async () => {
   expect(onPut).toHaveBeenCalledOnce();
   expect(onPut.mock.calls[0][0].split(" ")[3]).toBe("-");
 });
+
+test("a piece put while the FEN does not parse is ignored instead of thrown", async () => {
+  const onPut = await renderGrid("not a fen");
+  await act(async () => {
+    mocks.putPiece!(parseSquare("e4")!, { role: "queen", color: "white" });
+  });
+  expect(onPut).not.toHaveBeenCalled();
+});

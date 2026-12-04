@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Treinador: o seu caderno
 summary: Guarde os seus princípios de xadrez, lições ligadas a uma posição, notas de estudo e notas de partida com contagem de erros no Studio, com cópias de segurança diárias e exportação em Markdown.
-source: 76ad3d5c9d698c99
+source: 7de41c91e4795f11
 ---
 
 Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir num só lugar os seus princípios de xadrez, lições com posição, notas de estudo e notas de partida. O caderno começa vazio, permanece neste computador e funciona sem ligação de IA.
@@ -21,11 +21,11 @@ Clique em {{label:Coach.Notebook.Action.New}} para criar um princípio, lição 
 
 Para guardar uma posição diretamente a partir de um tabuleiro de análise, abra {{label:Board.Action.More}} na barra superior e escolha {{label:Board.Action.SavePositionToNotebook}}. O Studio pré-preenche a posição selecionada, a orientação do tabuleiro, até dez lances seguintes e uma fonte dos cabeçalhos da partida sem a alterar.
 
-Com uma ligação de IA, uma lição pode tirar a sua posição de uma imagem, como uma captura de ecrã de um livro ou de um curso online:
-- No diálogo da lição, clique em {{label:Coach.Notebook.Picture.Paste}} (ou prima Ctrl/Cmd+V fora de um campo de texto) ou em {{label:Coach.Notebook.Picture.Choose}} para escolher um ficheiro JPEG, PNG ou WebP. A imagem aparece no diálogo e, assim que uma posição é lida, o tabuleiro pequeno aparece ao lado.
-- Clique no botão com o nome da sua ligação para ler a posição. Antes de a primeira imagem ir para uma ligação, o Studio pergunta uma vez ({{label:Coach.Notebook.Picture.Notice.Title}}).
-- A posição aparece em {{label:Coach.Notebook.Dialog.PositionLabel}}, e {{label:Common.Undo}} repõe o que o campo tinha antes. Corrija nesse campo uma peça mal lida; {{label:Coach.Notebook.Dialog.SideToMove}}, que todas as lições têm, define de quem é a vez de jogar.
-- O Studio nunca guarda a imagem: desaparece quando a remove, escolhe outro tipo ou fecha o diálogo.
+Uma lição pode guardar uma imagem da sua posição, como uma captura de ecrã de um livro ou de um curso online:
+- No diálogo da lição, clique em {{label:Coach.Notebook.Picture.Paste}} (ou prima Ctrl/Cmd+V fora de um campo de texto) ou em {{label:Coach.Notebook.Picture.Choose}} para escolher um ficheiro JPEG, PNG ou WebP. O Studio guarda a imagem com a lição neste computador, também sem ligação de IA, e o cartão da lição mostra-a até a lição ter uma posição. {{label:Coach.Notebook.Picture.Remove}} retira-a da lição.
+- Para colocar a posição no tabuleiro por si, clique em {{label:Coach.Notebook.Dialog.SetUpPosition}}: arraste peças do lado para o tabuleiro, arraste uma peça para fora do tabuleiro para a retirar, escolha {{label:Coach.Notebook.Dialog.SideToMove}} e clique em {{label:Coach.Notebook.SetUp.Apply}}. A imagem fica ao lado do tabuleiro enquanto a copia.
+- Com uma ligação de IA, clique no botão com o nome da sua ligação para ler a posição. Se a imagem não mostrar quem joga, escolha primeiro {{label:Coach.Notebook.Dialog.SideToMove}}; a leitura usa a sua escolha. Antes de a primeira imagem ir para uma ligação, o Studio pergunta uma vez ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- A posição aparece em {{label:Coach.Notebook.Dialog.PositionLabel}}, e {{label:Common.Undo}} repõe o que o campo tinha antes. Corrija uma peça mal lida nesse campo ou com {{label:Coach.Notebook.Dialog.SetUpPosition}}.
 
 Com uma ligação de IA, pode trazer para o caderno as notas que guarda noutro sítio, como um documento de treino:
 - Abra o menu {{label:Coach.Notebook.Menu.Label}} e escolha {{label:Coach.Notebook.Menu.Import}}. Escolha um documento Word (.docx), um ficheiro de texto (.txt) ou um ficheiro Markdown (.md), ou cole texto. Os ficheiros PDF não podem ser importados. Uma imagem num documento Word passa a ser `[picture 1]`, `[picture 2]` e assim por diante no texto e não é enviada com ele; durante a importação, o Studio guarda até 200 imagens de um documento como pequenas cópias.

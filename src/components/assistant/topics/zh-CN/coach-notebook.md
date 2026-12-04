@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 教练：你的笔记本
 summary: 在 Studio 中记录你自己的国际象棋原则、局面课程、学习笔记和带有错误统计的对局笔记，支持每日自动备份与 Markdown 导出。
-source: 76ad3d5c9d698c99
+source: 7de41c91e4795f11
 ---
 
 打开 [[page:coach]] ({{label:SideBar.Coach}}) 并切换到 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可集中记录你自己的国际象棋原则、局面课程、学习笔记和对局笔记。笔记本初始为空，所有内容都保留在这台电脑上，无需 AI 连接即可使用。
@@ -21,11 +21,11 @@ source: 76ad3d5c9d698c99
 
 要直接从分析棋盘保存局面，请打开顶部栏中的 {{label:Board.Action.More}} 并选择 {{label:Board.Action.SavePositionToNotebook}}。Studio 会自动填入所选局面、棋盘朝向、最多十步后续着法以及来自对局信息头的来源，不会修改原对局。
 
-有了 AI 连接，课程可以从图片中获取局面，例如书籍或网络课程的截图：
-- 在课程对话框中点击 {{label:Coach.Notebook.Picture.Paste}}（或在文本框外按 Ctrl/Cmd+V），或点击 {{label:Coach.Notebook.Picture.Choose}} 选择 JPEG、PNG 或 WebP 文件。图片会显示在对话框中，读出局面后，小棋盘会出现在它旁边。
-- 点击带有你连接名称的按钮读出局面。第一张图片发给某个连接之前，Studio 会询问一次（{{label:Coach.Notebook.Picture.Notice.Title}}）。
-- 局面会出现在 {{label:Coach.Notebook.Dialog.PositionLabel}} 中，{{label:Common.Undo}} 可以恢复该字段之前的内容。读错的棋子请在该字段中更正；每个课程都有的 {{label:Coach.Notebook.Dialog.SideToMove}} 用来设定轮到哪一方走棋。
-- Studio 从不保存图片：移除图片、选择其他类型或关闭对话框后，图片就会消失。
+课程可以保存其局面的图片，例如书籍或在线课程的截图：
+- 在课程对话框中，点击 {{label:Coach.Notebook.Picture.Paste}}（或在文本框外按 Ctrl/Cmd+V）或 {{label:Coach.Notebook.Picture.Choose}} 来选择 JPEG、PNG 或 WebP 文件。Studio 会把图片随课程保存在这台电脑上，没有 AI 连接也可以；在课程有局面之前，课程卡片会显示这张图片。{{label:Coach.Notebook.Picture.Remove}} 会把图片从课程中移除。
+- 要自己把局面摆到棋盘上，点击 {{label:Coach.Notebook.Dialog.SetUpPosition}}：从旁边把棋子拖到棋盘上，把棋子拖出棋盘即可移除，选择 {{label:Coach.Notebook.Dialog.SideToMove}}，然后点击 {{label:Coach.Notebook.SetUp.Apply}}。照着摆时，图片就在棋盘旁边。
+- 有 AI 连接时，点击带有连接名称的按钮来读取局面。如果图片看不出轮到哪方走，先设置 {{label:Coach.Notebook.Dialog.SideToMove}}；读取会按你的选择进行。第一张图片发送给某个连接之前，Studio 会询问一次（{{label:Coach.Notebook.Picture.Notice.Title}}）。
+- 局面会出现在 {{label:Coach.Notebook.Dialog.PositionLabel}} 中，{{label:Common.Undo}} 会恢复该字段之前的内容。读错的棋子可以在该字段中或用 {{label:Coach.Notebook.Dialog.SetUpPosition}} 更正。
 
 有了 AI 连接，你可以把在别处记下的笔记（例如训练文档）导入笔记本：
 - 打开 {{label:Coach.Notebook.Menu.Label}} 菜单并选择 {{label:Coach.Notebook.Menu.Import}}。选择 Word 文档（.docx）、文本文件（.txt）或 Markdown 文件（.md），或粘贴文本。PDF 文件无法导入。Word 文档中的图片在文本中会变成 `[picture 1]`、`[picture 2]` 等，不会随文本发送；导入期间，Studio 会把一个文档中最多 200 张图片保存为小副本。

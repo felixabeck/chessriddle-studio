@@ -21,6 +21,11 @@ const mocks = vi.hoisted(() => ({
   searchPosition: vi.fn(),
   getPlayer: vi.fn(),
   getPlayers: vi.fn(),
+  board: null as null | {
+    draggable?: { deleteOnDropOff?: boolean };
+    setBoardFen?: (fen: string) => void;
+  },
+  grid: null as null | { onPut: (fen: string) => void },
 }));
 
 function translate(key: string, options?: { count?: number }) {
@@ -34,9 +39,19 @@ function translate(key: string, options?: { count?: number }) {
 }
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: translate }) }));
 
-// The board widgets are irrelevant to the filter controls and need a real layout engine.
-vi.mock("@/chessground/Chessground", () => ({ Chessground: () => null }));
-vi.mock("@/components/boards/PiecesGrid", () => ({ default: () => null }));
+// The board widgets need a real layout engine; the stubs keep the props the editor wires.
+vi.mock("@/chessground/Chessground", () => ({
+  Chessground: (props: NonNullable<typeof mocks.board>) => {
+    mocks.board = props;
+    return null;
+  },
+}));
+vi.mock("@/components/boards/PiecesGrid", () => ({
+  default: (props: NonNullable<typeof mocks.grid>) => {
+    mocks.grid = props;
+    return null;
+  },
+}));
 
 vi.mock("@/platform/tauri", async () => {
   const actual = await vi.importActual<typeof import("@/platform/tauri")>("@/platform/tauri");
@@ -171,6 +186,50 @@ describe("local explorer filters and position", () => {
     if (originalScroll) Object.defineProperty(Element.prototype, "scrollIntoView", originalScroll);
     else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
     vi.useRealTimers();
+  });
+
+  test("the position editor's buttons and board edits change the searched position", async () => {
+    const searched = () => store.get(localOptionsFamily(tabId));
+    // A piece dragged off the board is removed (CR-6): the editor asks for it and reports it.
+    expect(mocks.board?.draggable?.deleteOnDropOff).toBe(true);
+    await act(async () => mocks.board?.setBoardFen?.("4k3/8/8/8/8/8/8/4K3"));
+    expect(searched().fen).toBe("4k3/8/8/8/8/8/8/4K3 w - - 0 1");
+    await act(async () => mocks.grid?.onPut("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"));
+    expect(searched().fen).toBe("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1");
+
+    const buttonNamed = (name: string) =>
+      Array.from(container.querySelectorAll("button")).find(
+        (element) => element.textContent === name,
+      )!;
+    await act(async () => buttonNamed("Fen.Empty").click());
+    expect(searched()).toMatchObject({ type: "partial", fen: "8/8/8/8/8/8/8/8" });
+    await act(async () => buttonNamed("Board.Database.Local.CurrentPosition").click());
+    expect(searched()).toMatchObject({ type: "exact", fen: "8/8/8/8/8/8/8/8 w - - 0 1" });
+  });
+
+  test("Similar structure searches the board's pawns only", async () => {
+    await act(async () => {
+      root.render(
+        <JotaiProvider store={store}>
+          <WorkspaceTabScope tabId={tabId}>
+            <MantineProvider>
+              <LocalOptionsPanel
+                boardFen="4k3/pp6/8/8/8/8/PP3Q2/4K3 w - - 0 1"
+                database={databaseA}
+              />
+            </MantineProvider>
+          </WorkspaceTabScope>
+        </JotaiProvider>,
+      );
+    });
+    const similar = Array.from(container.querySelectorAll("button")).find(
+      (element) => element.textContent === "Board.Database.Local.SimilarStructure",
+    )!;
+    await act(async () => similar.click());
+    expect(store.get(localOptionsFamily(tabId))).toMatchObject({
+      type: "partial",
+      fen: "8/pp6/8/8/8/8/PP6/8 w - - 0 1",
+    });
   });
 
   test("captions the Elo band as applying to both players", () => {

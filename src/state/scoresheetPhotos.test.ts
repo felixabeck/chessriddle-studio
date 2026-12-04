@@ -27,7 +27,9 @@ import {
     getScoresheetStoreError,
     getUnsavedScoresheetPhotos,
     MAX_CACHED_SCORESHEET_PHOTOS,
+    MAX_CONCURRENT_STORED_PHOTO_READS,
     MAX_SCORESHEET_PHOTO_TABS,
+    readStoredPhoto,
     type ResolvedScoresheetPhotosState,
     scoresheetNoticeAcceptedAtom,
     setUnsavedScoresheetPhotos,
@@ -350,4 +352,77 @@ test("scoresheetNoticeAcceptedAtom persists per-connection acceptance under scor
     expect(jotai.get(scoresheetNoticeAcceptedAtom)).toEqual([]);
     jotai.set(scoresheetNoticeAcceptedAtom, ["conn-1"]);
     expect(JSON.parse(localStorage.getItem("scoresheet-notice-accepted")!)).toEqual(["conn-1"]);
+});
+
+test("readStoredPhoto answers from the cache, caches ok and missing, and never caches unreadable", async () => {
+    cacheStoredScoresheetPhotos([ID_1], [PHOTO_A]);
+    const signal = new AbortController().signal;
+    expect(await readStoredPhoto(ID_1, signal)).toEqual({ status: "ok", dataUrl: PHOTO_A });
+    expect(mocks.scoresheetReadPhotos).not.toHaveBeenCalled();
+
+    mocks.scoresheetReadPhotos.mockResolvedValueOnce([{ status: "ok", dataUrl: PHOTO_B }]);
+    expect(await readStoredPhoto(ID_2, signal)).toEqual({ status: "ok", dataUrl: PHOTO_B });
+    expect(getCachedScoresheetPhoto(ID_2)).toEqual({ status: "ok", dataUrl: PHOTO_B });
+
+    mocks.scoresheetReadPhotos.mockResolvedValueOnce([{ status: "missing" }]);
+    expect(await readStoredPhoto(ID_MISSING, signal)).toEqual({ status: "missing" });
+    expect(getCachedScoresheetPhoto(ID_MISSING)).toEqual({ status: "missing" });
+
+    const unreadable = "4".repeat(64);
+    mocks.scoresheetReadPhotos.mockResolvedValueOnce([{ status: "unreadable" }]);
+    expect(await readStoredPhoto(unreadable, signal)).toEqual({ status: "unreadable" });
+    // A data URL that is no JPEG counts as unreadable too.
+    mocks.scoresheetReadPhotos.mockResolvedValueOnce([
+        { status: "ok", dataUrl: "data:text/html,x" },
+    ]);
+    expect(await readStoredPhoto(unreadable, signal)).toEqual({ status: "unreadable" });
+    expect(getCachedScoresheetPhoto(unreadable)).toBeUndefined();
+});
+
+test("readStoredPhoto answers failed with the code, and a stray native cancelled as photoStorage", async () => {
+    const signal = new AbortController().signal;
+    mocks.scoresheetReadPhotos.mockRejectedValueOnce(new CoachCommandError("busy"));
+    expect(await readStoredPhoto(ID_1, signal)).toEqual({ status: "failed", error: "busy" });
+    mocks.scoresheetReadPhotos.mockRejectedValueOnce(new CoachCommandError("cancelled"));
+    expect(await readStoredPhoto(ID_1, signal)).toEqual({
+        status: "failed",
+        error: "photoStorage",
+    });
+
+    // The holder's own abort rejects.
+    const controller = new AbortController();
+    mocks.scoresheetReadPhotos.mockImplementationOnce(async () => {
+        controller.abort();
+        throw new CoachCommandError("cancelled");
+    });
+    await expect(readStoredPhoto(ID_1, controller.signal)).rejects.toThrow(
+        "The photo read was aborted.",
+    );
+});
+
+test("readStoredPhoto runs at most four reads at once; an aborted waiter leaves the queue", async () => {
+    const pending: Array<() => void> = [];
+    mocks.scoresheetReadPhotos.mockImplementation(
+        () =>
+            new Promise((resolve) => {
+                pending.push(() => resolve([{ status: "missing" }]));
+            }),
+    );
+    const ids = Array.from({ length: 6 }, (_, index) => String(index + 5).padStart(64, "f"));
+    const signal = new AbortController().signal;
+    const waiting = new AbortController();
+    const reads = ids.slice(0, 5).map((id) => readStoredPhoto(id, signal));
+    const abandoned = readStoredPhoto(ids[5], waiting.signal);
+    await Promise.resolve();
+    expect(mocks.scoresheetReadPhotos).toHaveBeenCalledTimes(MAX_CONCURRENT_STORED_PHOTO_READS);
+
+    waiting.abort();
+    await expect(abandoned).rejects.toThrow("The photo read was aborted.");
+    pending[0]();
+    await reads[0];
+    await vi.waitFor(() => expect(mocks.scoresheetReadPhotos).toHaveBeenCalledTimes(5));
+    for (const finish of pending.slice(1)) finish();
+    await Promise.all(reads);
+    // The aborted waiter never read.
+    expect(mocks.scoresheetReadPhotos).toHaveBeenCalledTimes(5);
 });

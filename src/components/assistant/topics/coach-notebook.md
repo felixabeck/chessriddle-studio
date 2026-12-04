@@ -20,11 +20,11 @@ Click {{label:Coach.Notebook.Action.New}} to create a principle, lesson, or note
 
 To save a position from an analysis board, open {{label:Board.Action.More}} in the top bar and choose {{label:Board.Action.SavePositionToNotebook}}. Studio prefills the selected position, board orientation, up to ten following moves, and a source from the game headers without changing the game.
 
-With an AI connection, a lesson can take its position from a picture, such as a screenshot from a book or an online course:
-- In the lesson dialog, click {{label:Coach.Notebook.Picture.Paste}} (or press Ctrl/Cmd+V outside a text field) or {{label:Coach.Notebook.Picture.Choose}} to pick a JPEG, PNG, or WebP file. The picture appears in the dialog, and once a position is read, the small board appears beside it.
-- Click the button that names your connection to read the position. Before the first picture goes to a connection, Studio asks once ({{label:Coach.Notebook.Picture.Notice.Title}}).
-- The position appears in {{label:Coach.Notebook.Dialog.PositionLabel}}, and {{label:Common.Undo}} brings back what the field held before. Correct a misread piece in that field; {{label:Coach.Notebook.Dialog.SideToMove}}, which every lesson has, sets whose move it is.
-- Studio never saves the picture: it is gone when you remove it, choose another kind, or close the dialog.
+A lesson can keep a picture of its position, such as a screenshot from a book or an online course:
+- In the lesson dialog, click {{label:Coach.Notebook.Picture.Paste}} (or press Ctrl/Cmd+V outside a text field) or {{label:Coach.Notebook.Picture.Choose}} to pick a JPEG, PNG, or WebP file. Studio saves the picture with the lesson on this computer, also without an AI connection, and the lesson's card shows it until the lesson has a position. {{label:Coach.Notebook.Picture.Remove}} takes it off the lesson.
+- To put the position on the board yourself, click {{label:Coach.Notebook.Dialog.SetUpPosition}}: drag pieces onto the board from beside it, drag a piece off the board to remove it, choose {{label:Coach.Notebook.Dialog.SideToMove}}, and click {{label:Coach.Notebook.SetUp.Apply}}. The picture stands beside the board while you copy it.
+- With an AI connection, click the button that names your connection to read the position. When the picture does not show whose move it is, set {{label:Coach.Notebook.Dialog.SideToMove}} first; the reading uses your choice. Before the first picture goes to a connection, Studio asks once ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- The position appears in {{label:Coach.Notebook.Dialog.PositionLabel}}, and {{label:Common.Undo}} brings back what the field held before. Correct a misread piece in that field or with {{label:Coach.Notebook.Dialog.SetUpPosition}}.
 
 With an AI connection, you can bring notes you keep elsewhere, such as a training document, into the notebook:
 - Open the {{label:Coach.Notebook.Menu.Label}} menu and choose {{label:Coach.Notebook.Menu.Import}}. Choose a Word document (.docx), a text file (.txt), or a Markdown file (.md), or paste text. PDF files cannot be imported. A picture in a Word document becomes `[picture 1]`, `[picture 2]`, and so on in the text and is not sent with it; Studio keeps up to 200 pictures of a document as small copies while you import.

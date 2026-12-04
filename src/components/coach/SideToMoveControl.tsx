@@ -5,24 +5,37 @@ import { useTranslation } from "react-i18next";
 import { swapMove, turnFromFen } from "@/utils/chessops";
 
 /**
- * "Side to move" for a position typed or read into a FEN field. It rewrites only the side to move
- * (and drops the en-passant square when the turn changes) through `swapMove`, and is disabled only
- * while the text is no FEN at all, so a position that parses but is refused can be changed back.
+ * "Side to move" for a position typed or read into a FEN field. While the text is a FEN it rewrites
+ * only the side to move (and drops the en-passant square when the turn changes) through
+ * `swapMove`, so a position that parses but is refused can be changed back. While it is no FEN at
+ * all, the control is disabled, unless its holder keeps a chosen side of its own and allows it
+ * (`chosenSide`, `onChosenSideChange` and `choiceWithoutFen`: the lesson dialog while it holds a
+ * picture that is not read yet): then it shows and changes that choice. A change while the text is
+ * a FEN updates the chosen side too, so clearing the field keeps the side the player last chose.
  */
 export function SideToMoveControl({
   fen,
   onChange,
   disabled = false,
+  chosenSide,
+  onChosenSideChange,
+  choiceWithoutFen = false,
   testId,
 }: {
   fen: string;
   onChange: (fen: string) => void;
   disabled?: boolean;
+  chosenSide?: Color;
+  onChosenSideChange?: (side: Color) => void;
+  /** Whether the chosen side can be changed while the text is no FEN. */
+  choiceWithoutFen?: boolean;
   testId?: string;
 }) {
   const { t } = useTranslation();
   const labelId = useId();
   const side = turnFromFen(fen);
+  const keepsChoice =
+    choiceWithoutFen && chosenSide !== undefined && onChosenSideChange !== undefined;
   return (
     <Stack gap={4}>
       <Text id={labelId} size="sm" fw={500}>
@@ -30,9 +43,10 @@ export function SideToMoveControl({
       </Text>
       <SegmentedControl
         size="xs"
-        value={side ?? "white"}
+        value={side ?? chosenSide ?? "white"}
         onChange={(value) => {
           const color: Color = value === "black" ? "black" : "white";
+          onChosenSideChange?.(color);
           // Only text that parses reaches swapMove, which throws on anything else.
           if (side === undefined || color === side) return;
           onChange(swapMove(fen.trim(), color));
@@ -41,7 +55,7 @@ export function SideToMoveControl({
           { value: "white", label: t("Fen.White") },
           { value: "black", label: t("Fen.Black") },
         ]}
-        disabled={disabled || side === undefined}
+        disabled={disabled || (side === undefined && !keepsChoice)}
         aria-labelledby={labelId}
         data-testid={testId}
       />

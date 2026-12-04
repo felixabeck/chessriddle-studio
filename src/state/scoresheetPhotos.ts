@@ -3,7 +3,7 @@ import "./atoms";
 import { atomWithStorage } from "jotai/utils";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
-import type { CoachError } from "@/bindings";
+import type { CoachError, StoredPhotoRead } from "@/bindings";
 import { coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { parseTimeControl } from "@/utils/clock";
@@ -105,6 +105,28 @@ function putCachedPhoto(id: string, entry: CachedScoresheetPhoto): void {
         if (oldest === undefined) break;
         cachedPhotosById.delete(oldest);
     }
+}
+
+/**
+ * Puts one native read answer into the id-keyed cache when it is `ok` with a JPEG data URL or
+ * `missing`, and answers what was cached; anything else (unreadable, a non-JPEG data URL) is
+ * never cached and answers `null`. Callers emit once after their batch.
+ */
+function cacheReadAnswer(
+    id: string,
+    item: StoredPhotoRead | undefined,
+): CachedScoresheetPhoto | null {
+    if (item?.status === "ok" && item.dataUrl.startsWith(JPEG_DATA_URL_PREFIX)) {
+        const entry: CachedScoresheetPhoto = { status: "ok", dataUrl: item.dataUrl };
+        putCachedPhoto(id, entry);
+        return entry;
+    }
+    if (item?.status === "missing") {
+        const entry: CachedScoresheetPhoto = { status: "missing" };
+        putCachedPhoto(id, entry);
+        return entry;
+    }
+    return null;
 }
 
 /** Returns the globally cached entry for `id` (`ok` or `missing`), if present. */
@@ -217,7 +239,80 @@ export function clearAllScoresheetPhotosForTests(): void {
     const hadEntries = unsavedByTab.size > 0 || cachedPhotosById.size > 0;
     unsavedByTab.clear();
     cachedPhotosById.clear();
+    storedPhotoReadWaiters.length = 0;
+    storedPhotoReadsRunning = 0;
     if (hadEntries) emit();
+}
+
+/** One stored photo as `readStoredPhoto` answers it. */
+export type StoredPhotoAnswer =
+    | { status: "ok"; dataUrl: string }
+    | { status: "missing" }
+    | { status: "unreadable" }
+    | { status: "failed"; error: CoachError };
+
+/** Single-photo reads (`readStoredPhoto`) running at once; far below the native read limit. */
+export const MAX_CONCURRENT_STORED_PHOTO_READS = 4;
+let storedPhotoReadsRunning = 0;
+const storedPhotoReadWaiters: Array<() => void> = [];
+
+function abortError(): DOMException {
+    return new DOMException("The photo read was aborted.", "AbortError");
+}
+
+/** Waits for a free read slot; rejects at once, leaving the queue, when `signal` aborts. */
+function acquireStoredPhotoRead(signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return Promise.reject(abortError());
+    if (storedPhotoReadsRunning < MAX_CONCURRENT_STORED_PHOTO_READS) {
+        storedPhotoReadsRunning += 1;
+        return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+        const start = () => {
+            signal.removeEventListener("abort", onAbort);
+            storedPhotoReadsRunning += 1;
+            resolve();
+        };
+        const onAbort = () => {
+            const index = storedPhotoReadWaiters.indexOf(start);
+            if (index >= 0) storedPhotoReadWaiters.splice(index, 1);
+            reject(abortError());
+        };
+        storedPhotoReadWaiters.push(start);
+        signal.addEventListener("abort", onAbort, { once: true });
+    });
+}
+
+function releaseStoredPhotoRead(): void {
+    storedPhotoReadsRunning -= 1;
+    storedPhotoReadWaiters.shift()?.();
+}
+
+/**
+ * One stored photo by id, for a holder that keeps the answer in its own state (a lesson's picture
+ * in the notebook dialog and on its card): answered from the id-keyed cache when present,
+ * otherwise read natively and put into that cache. At most `MAX_CONCURRENT_STORED_PHOTO_READS`
+ * run at once; the others wait in order. A failed read answers `failed` with its code (a native
+ * `cancelled` the holder did not ask for counts as `photoStorage`); only the holder's own abort
+ * rejects. An eviction from the cache never makes a holder read again.
+ */
+export async function readStoredPhoto(id: string, signal: AbortSignal): Promise<StoredPhotoAnswer> {
+    const cached = cachedPhotosById.get(id);
+    if (cached) return cached;
+    await acquireStoredPhotoRead(signal);
+    try {
+        const [item] = await tauri.scoresheetReadPhotos([id], { signal });
+        const cachedAnswer = cacheReadAnswer(id, item);
+        if (!cachedAnswer) return { status: "unreadable" };
+        emit();
+        return cachedAnswer;
+    } catch (cause) {
+        if (signal.aborted) throw abortError();
+        const code = coachErrorCode(cause);
+        return { status: "failed", error: code === "cancelled" ? "photoStorage" : code };
+    } finally {
+        releaseStoredPhotoRead();
+    }
 }
 
 type LocalPhotoReadState = {
@@ -311,12 +406,7 @@ export function useResolvedScoresheetPhotos(
                 let cacheChanged = false;
                 for (let i = 0; i < uncachedIds.length; i += 1) {
                     const id = uncachedIds[i];
-                    const item = results[i];
-                    if (item?.status === "ok" && item.dataUrl.startsWith(JPEG_DATA_URL_PREFIX)) {
-                        putCachedPhoto(id, { status: "ok", dataUrl: item.dataUrl });
-                        cacheChanged = true;
-                    } else if (item?.status === "missing") {
-                        putCachedPhoto(id, { status: "missing" });
+                    if (cacheReadAnswer(id, results[i])) {
                         cacheChanged = true;
                     } else {
                         unreadable.add(id);

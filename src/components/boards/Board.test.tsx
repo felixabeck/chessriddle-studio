@@ -736,3 +736,18 @@ test("renders board clocks when any node (including a variation-only move) carri
 
   expect(host.querySelectorAll("[data-clock]")).toHaveLength(2);
 });
+
+test("editing mode puts the selected piece on any selected square, a1 included", async () => {
+  await render({ editingMode: true, selectedPiece: { role: "queen", color: "white" } });
+  await act(async () => boardConfig.current.events.select("a1"));
+  expect(tree.getState().currentNode().fen).toBe(
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/QNBQKBNR w Kkq - 0 1",
+  );
+});
+
+test("editing mode ignores a selected square while the position does not parse", async () => {
+  tree.setState({ root: { ...tree.getState().root, fen: "not a fen" } });
+  await render({ editingMode: true, selectedPiece: { role: "queen", color: "white" } });
+  await act(async () => boardConfig.current.events.select("e4"));
+  expect(tree.getState().currentNode().fen).toBe("not a fen");
+});

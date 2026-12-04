@@ -1,6 +1,6 @@
-import { Badge, Card, Group, Stack, Text, Title } from "@mantine/core";
+import { Badge, Button, Card, Group, Stack, Text, Title } from "@mantine/core";
 import { Archive, ArchiveRestore, Pencil, ScanSearch, Target, Trash2 } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import type { NotebookEntry } from "@/bindings";
@@ -10,6 +10,8 @@ import { MiniBoard } from "@/components/common/MiniBoard";
 import { formatLessonLine, replayLessonLine, validateLessonPosition } from "@/utils/coach/notebook";
 import { ProportionBar } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
+import { PictureThumbnail } from "./PictureThumbnail";
+import { useStoredPicture } from "./useStoredPicture";
 
 export function NotebookEntryCard({
   entry,
@@ -237,10 +239,83 @@ export function NotebookEntryCard({
               {entryDetails}
             </Stack>
           </div>
+        ) : entry.kind === "lesson" && entry.pictureId ? (
+          <div className={classes.notebookLessonLayout}>
+            <LessonCardPicture entryId={entry.id} pictureId={entry.pictureId} />
+            <Stack gap="xs" className={classes.notebookLessonContent}>
+              {entryDetails}
+            </Stack>
+          </div>
         ) : (
           entryDetails
         )}
       </Stack>
     </Card>
+  );
+}
+
+/**
+ * The picture of a lesson without a position, where its board would stand. It is read only once
+ * the card is in view (at mount where `IntersectionObserver` is missing), through the shared
+ * single-photo read, and kept while the card is mounted.
+ */
+function LessonCardPicture({ entryId, pictureId }: { entryId: string; pictureId: string }) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLDivElement | null>(null);
+  // The picture id the card has been in view for: a changed id waits until it is in view again.
+  const [visibleFor, setVisibleFor] = useState<string | null>(null);
+  const [largeOpen, setLargeOpen] = useState(false);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || typeof IntersectionObserver === "undefined") {
+      setVisibleFor(pictureId);
+      return;
+    }
+    const observer = new IntersectionObserver((records) => {
+      if (records.some((record) => record.isIntersecting)) {
+        setVisibleFor(pictureId);
+        observer.disconnect();
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [pictureId]);
+
+  const { state, retry } = useStoredPicture(pictureId, visibleFor === pictureId);
+
+  return (
+    <div ref={ref} data-testid={`notebook-lesson-picture-${entryId}`}>
+      {state.status === "ok" ? (
+        <PictureThumbnail
+          src={state.dataUrl}
+          alt={t("Coach.Notebook.Picture.Alt")}
+          showLargerLabel={t("Coach.Notebook.Picture.ShowLarger")}
+          open={largeOpen}
+          onOpenChange={setLargeOpen}
+          thumbnailTestId={`notebook-lesson-picture-thumbnail-${entryId}`}
+          largeTestId={`notebook-lesson-picture-large-${entryId}`}
+        />
+      ) : state.status === "missing" ? (
+        <Text size="sm" c="dimmed">
+          {t("Coach.Notebook.Picture.Missing")}
+        </Text>
+      ) : state.status === "unreadable" || state.status === "failed" ? (
+        <Group gap="xs" wrap="wrap">
+          <Text size="sm" c="danger">
+            {t("Coach.Notebook.Picture.LoadFailed")}
+          </Text>
+          <Button size="compact-sm" variant="subtle" onClick={retry}>
+            {t("Coach.Notebook.Picture.TryAgain")}
+          </Button>
+        </Group>
+      ) : (
+        <div
+          className={classes.notebookPicturePlaceholder}
+          role="status"
+          aria-label={t("Coach.Notebook.Picture.Loading")}
+        />
+      )}
+    </div>
   );
 }

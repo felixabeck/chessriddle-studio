@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Antrenör: defteriniz
 summary: Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve hata dökümü içeren oyun notlarınızı günlük yedeklemeler ve Markdown dışa aktarımıyla Studio'da tutun.
-source: 76ad3d5c9d698c99
+source: 7de41c91e4795f11
 ---
 
 Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve oyun notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır.
@@ -21,11 +21,11 @@ Yeni ilke, ders veya not eklemek için {{label:Coach.Notebook.Action.New}} düğ
 
 Bir konumu doğrudan analiz tahtasından kaydetmek için üst çubukta {{label:Board.Action.More}} menüsünü açın ve {{label:Board.Action.SavePositionToNotebook}} seçeneğini seçin. Studio oyunu değiştirmeden seçili konumu, tahta yönünü, en fazla on sonraki hamleyi ve oyun başlıklarından bir kaynağı önceden doldurur.
 
-Bir yapay zekâ bağlantısıyla bir ders konumunu bir resimden alabilir; örneğin bir kitaptan veya çevrim içi bir kurstan alınmış bir ekran görüntüsünden:
-- Ders iletişim kutusunda {{label:Coach.Notebook.Picture.Paste}} düğmesine tıklayın (veya bir metin alanının dışında Ctrl/Cmd+V tuşlarına basın) ya da bir JPEG, PNG veya WebP dosyası seçmek için {{label:Coach.Notebook.Picture.Choose}} düğmesine tıklayın. Resim iletişim kutusunda görünür; bir konum okunduğunda küçük tahta yanında belirir.
-- Konumu okumak için bağlantınızın adını taşıyan düğmeye tıklayın. İlk resim bir bağlantıya gitmeden önce Studio bir kez sorar ({{label:Coach.Notebook.Picture.Notice.Title}}).
-- Konum {{label:Coach.Notebook.Dialog.PositionLabel}} alanında görünür ve {{label:Common.Undo}} alanın önceki içeriğini geri getirir. Yanlış okunan bir taşı bu alanda düzeltin; her derste bulunan {{label:Coach.Notebook.Dialog.SideToMove}}, hamle sırasının kimde olduğunu belirler.
-- Studio resmi hiçbir zaman kaydetmez: resmi kaldırdığınızda, başka bir tür seçtiğinizde veya iletişim kutusunu kapattığınızda resim gider.
+Bir ders, konumunun bir resmini saklayabilir; örneğin bir kitaptan veya çevrim içi bir kurstan bir ekran görüntüsü:
+- Ders penceresinde {{label:Coach.Notebook.Picture.Paste}} düğmesine tıklayın (veya bir metin alanının dışında Ctrl/Cmd+V'ye basın) ya da bir JPEG, PNG veya WebP dosyası seçmek için {{label:Coach.Notebook.Picture.Choose}} düğmesine tıklayın. Studio resmi dersle birlikte bu bilgisayarda kaydeder, AI bağlantısı olmadan da; dersin kartı, ders bir konuma sahip olana kadar resmi gösterir. {{label:Coach.Notebook.Picture.Remove}} resmi dersten kaldırır.
+- Konumu tahtaya kendiniz koymak için {{label:Coach.Notebook.Dialog.SetUpPosition}} düğmesine tıklayın: taşları yandan tahtaya sürükleyin, kaldırmak için bir taşı tahtanın dışına sürükleyin, {{label:Coach.Notebook.Dialog.SideToMove}} seçin ve {{label:Coach.Notebook.SetUp.Apply}} düğmesine tıklayın. Siz kopyalarken resim tahtanın yanında durur.
+- Bir AI bağlantısıyla, konumu okumak için bağlantınızın adını taşıyan düğmeye tıklayın. Resim hamle sırasının kimde olduğunu göstermiyorsa önce {{label:Coach.Notebook.Dialog.SideToMove}} ayarlayın; okuma sizin seçiminizi kullanır. İlk resim bir bağlantıya gitmeden önce Studio bir kez sorar ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- Konum {{label:Coach.Notebook.Dialog.PositionLabel}} alanında görünür ve {{label:Common.Undo}} alanda önceden olanı geri getirir. Yanlış okunan bir taşı o alanda veya {{label:Coach.Notebook.Dialog.SetUpPosition}} ile düzeltin.
 
 Bir yapay zekâ bağlantısıyla, başka bir yerde tuttuğunuz notları, örneğin bir antrenman belgesini, deftere aktarabilirsiniz:
 - {{label:Coach.Notebook.Menu.Label}} menüsünü açın ve {{label:Coach.Notebook.Menu.Import}} seçeneğini seçin. Bir Word belgesi (.docx), bir metin dosyası (.txt) ya da bir Markdown dosyası (.md) seçin veya metin yapıştırın. PDF dosyaları içe aktarılamaz. Bir Word belgesindeki resim metinde `[picture 1]`, `[picture 2]` vb. olur ve metinle birlikte gönderilmez; içe aktarma sırasında Studio bir belgenin en çok 200 resmini küçük kopyalar olarak tutar.

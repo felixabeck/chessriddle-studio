@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: Twój notatnik
 summary: Zbieraj własne zasady szachowe, lekcje powiązane z pozycją, notatki z nauki i notatki z partii ze zliczaniem błędów w Studio, z codziennymi kopiami zapasowymi i eksportem do Markdown.
-source: 76ad3d5c9d698c99
+source: 7de41c91e4795f11
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne, notatki z nauki i notatki z partii. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI.
@@ -21,11 +21,11 @@ Kliknij {{label:Coach.Notebook.Action.New}}, aby dodać zasadę, lekcję lub not
 
 Aby zapisać pozycję bezpośrednio z szachownicy analizy, otwórz {{label:Board.Action.More}} na górnym pasku i wybierz {{label:Board.Action.SavePositionToNotebook}}. Studio wstępnie wypełni wybraną pozycję, orientację szachownicy, do dziesięciu kolejnych posunięć oraz źródło z nagłówków partii bez jej modyfikowania.
 
-Z połączeniem AI lekcja może wziąć pozycję z obrazu, na przykład ze zrzutu ekranu z książki lub kursu online:
-- W oknie lekcji kliknij {{label:Coach.Notebook.Picture.Paste}} (albo naciśnij Ctrl/Cmd+V poza polem tekstowym) lub {{label:Coach.Notebook.Picture.Choose}}, aby wybrać plik JPEG, PNG lub WebP. Obraz pojawia się w oknie, a gdy pozycja zostanie odczytana, obok pojawia się mała szachownica.
-- Kliknij przycisk z nazwą swojego połączenia, aby odczytać pozycję. Zanim pierwszy obraz trafi do połączenia, Studio pyta raz ({{label:Coach.Notebook.Picture.Notice.Title}}).
-- Pozycja pojawia się w {{label:Coach.Notebook.Dialog.PositionLabel}}, a {{label:Common.Undo}} przywraca to, co było wcześniej w polu. Popraw w tym polu źle odczytaną bierkę; {{label:Coach.Notebook.Dialog.SideToMove}}, które ma każda lekcja, ustala, kto jest na posunięciu.
-- Studio nigdy nie zapisuje obrazu: znika, gdy go usuniesz, wybierzesz inny rodzaj lub zamkniesz okno.
+Lekcja może zachować obraz swojej pozycji, na przykład zrzut ekranu z książki lub kursu online:
+- W oknie lekcji kliknij {{label:Coach.Notebook.Picture.Paste}} (albo naciśnij Ctrl/Cmd+V poza polem tekstowym) lub {{label:Coach.Notebook.Picture.Choose}}, aby wybrać plik JPEG, PNG lub WebP. Studio zapisuje obraz razem z lekcją na tym komputerze, także bez połączenia z AI, a karta lekcji pokazuje go, dopóki lekcja nie ma pozycji. {{label:Coach.Notebook.Picture.Remove}} usuwa go z lekcji.
+- Aby samodzielnie ustawić pozycję na szachownicy, kliknij {{label:Coach.Notebook.Dialog.SetUpPosition}}: przeciągaj bierki z boku na szachownicę, przeciągnij bierkę poza szachownicę, aby ją usunąć, wybierz {{label:Coach.Notebook.Dialog.SideToMove}} i kliknij {{label:Coach.Notebook.SetUp.Apply}}. Obraz stoi obok szachownicy, gdy go przepisujesz.
+- Z połączeniem z AI kliknij przycisk z nazwą swojego połączenia, aby odczytać pozycję. Jeśli obraz nie pokazuje, kto ma ruch, najpierw wybierz {{label:Coach.Notebook.Dialog.SideToMove}}; odczyt użyje Twojego wyboru. Zanim pierwszy obraz trafi do połączenia, Studio zapyta raz ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- Pozycja pojawia się w {{label:Coach.Notebook.Dialog.PositionLabel}}, a {{label:Common.Undo}} przywraca to, co było wcześniej w polu. Popraw źle odczytaną bierkę w tym polu lub za pomocą {{label:Coach.Notebook.Dialog.SetUpPosition}}.
 
 Dzięki połączeniu z AI możesz przenieść do notatnika notatki prowadzone gdzie indziej, na przykład dokument treningowy:
 - Otwórz menu {{label:Coach.Notebook.Menu.Label}} i wybierz {{label:Coach.Notebook.Menu.Import}}. Wybierz dokument Word (.docx), plik tekstowy (.txt) lub plik Markdown (.md) albo wklej tekst. Plików PDF nie można importować. Obraz w dokumencie Word staje się w tekście znacznikiem `[picture 1]`, `[picture 2]` itd. i nie jest wysyłany razem z tekstem; podczas importu Studio przechowuje do 200 obrazów z dokumentu jako małe kopie.

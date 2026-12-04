@@ -369,6 +369,25 @@
   object-fit: contain;
 }
 
+/* The lesson's picture beside the board of "Set up position", to copy the position from. */
+.notebookSetupPicture {
+  display: block;
+  max-width: 24rem;
+  max-height: 24rem;
+  object-fit: contain;
+  border: 1px solid var(--cf-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+/* A lesson's stored picture while it loads: in the lesson dialog, and on the card where the
+   board would stand while the lesson has no position. */
+.notebookPicturePlaceholder {
+  width: 11rem;
+  height: 11rem;
+  border-radius: var(--mantine-radius-md);
+  background: var(--cf-surface-inset);
+}
+
 .notebookDialogPreviewBoard {
   padding: 0.375rem;
   border: 1px solid var(--cf-border);

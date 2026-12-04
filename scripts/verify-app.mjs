@@ -14365,6 +14365,105 @@ async function verifyScoresheetPaste(profileDirectory, appEnvironment, screensho
             console.log(`  .. lesson-picture-paste screenshot: ${path}`);
           });
         }
+
+        // SP-L4..L7: the pasted picture is saved with the lesson (2026-12-04, d-20261204-04),
+        // shown on its card while it has no position, and still there after a restart.
+        const lessonPictureCard = `document.querySelector('[data-testid^="notebook-lesson-picture-thumbnail-"] img')`;
+        const waitForRenderedImage = (label, selector) =>
+          waitFor(label, () =>
+            session.execute(`
+              const img = ${selector};
+              return !!img && img.complete && img.naturalWidth > 0
+                && (img.getAttribute('src') || '').startsWith('data:image/jpeg;base64,');
+            `),
+          );
+        const spLSaved = await assertion(
+          "SP-L4 Save stores the picture with the lesson and its card shows the picture",
+          async () => {
+            if (!spLPasted) throw new Error("SP-L2 the lesson picture did not render");
+            await fillInput(
+              session,
+              '[data-testid="notebook-dialog-title"]',
+              "verify-app lesson picture",
+            );
+            const save = await reachableStableCoordinates(
+              session,
+              "Save",
+              "document.querySelector('[data-testid=\"notebook-dialog-save\"]')",
+            );
+            await clickAt(session, save.x, save.y);
+            await waitFor("the lesson dialog closed", () =>
+              session.execute(
+                `return !document.querySelector('[data-testid="notebook-entry-dialog"]')`,
+              ),
+            );
+            await waitForRenderedImage("the lesson card's picture", lessonPictureCard);
+          },
+        );
+
+        let spLRestarted = false;
+        if (spLSaved) {
+          spLRestarted = await assertion(
+            "SP-L5 the application closes cleanly and restarts on the same profile",
+            async () => {
+              const closed = await closeApplicationThroughTitlebar(
+                session,
+                "lesson-picture-pre-restart",
+              );
+              if (!closed.gone || closed.survivors.length > 0) {
+                throw new Error(
+                  `lesson-picture session survived close: ${closed.survivors.join(", ")}`,
+                );
+              }
+              const previous = session;
+              session = null;
+              const released = await previous.quit();
+              if (!released.released) {
+                throw new Error(`could not release the lesson-picture session: ${released.error}`);
+              }
+              session = await Session.open(APP_BINARY);
+              await waitForRendererIpcReady(session, "lesson-picture restarted");
+            },
+          );
+        }
+
+        if (spLRestarted) {
+          await assertion(
+            "SP-L6 after the restart the lesson card and the lesson dialog show the stored picture",
+            async () => {
+              await openCoachNotebookSection(session);
+              const lessonTab = await reachableStableCoordinates(
+                session,
+                "Lessons tab",
+                `document.querySelector('[data-testid="notebook-tab-lesson"]')`,
+              );
+              await clickAt(session, lessonTab.x, lessonTab.y);
+              await waitForRenderedImage(
+                "the lesson card's picture after the restart",
+                lessonPictureCard,
+              );
+              const edit = await reachableStableCoordinates(
+                session,
+                "the lesson's edit button",
+                `document.querySelector('[data-testid^="notebook-edit-"]')`,
+              );
+              await clickAt(session, edit.x, edit.y);
+              await waitForDialogShown(session, "the lesson dialog after the restart");
+              await waitForRenderedImage(
+                "the stored picture in the lesson dialog",
+                `document.querySelector('[data-testid="notebook-dialog-picture-thumbnail"] img')`,
+              );
+            },
+          );
+          if (screenshotDirectory) {
+            await assertion("SP-L7 lesson-picture-stored screenshot is written", async () => {
+              await mkdir(screenshotDirectory, { recursive: true });
+              const path = join(screenshotDirectory, "lesson-picture-stored.png");
+              await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
+              console.log(`  .. lesson-picture-stored screenshot: ${path}`);
+            });
+          }
+        }
       }
     }
 

@@ -1002,15 +1002,33 @@ test("Coach Notebook lessons tab renders board preview with move-numbered line a
             createdAt: 1700000011000,
             updatedAt: 1700000012000,
         },
+        {
+            // A picture kept with the lesson before any position: the card shows the picture.
+            id: "l-3",
+            kind: "lesson",
+            title: "Rook ending from the course",
+            body: "Set this up later.",
+            group: "Endgame",
+            source: null,
+            inFocus: false,
+            archived: false,
+            positionFen: null,
+            orientation: null,
+            lineSan: [],
+            createdAt: 1700000009000,
+            updatedAt: 1700000009000,
+            pictureId: "c".repeat(64),
+        },
     ];
 
     await mockScenario({
         commands: {
+            scoresheet_read_photos: { result: [{ status: "ok", dataUrl: BOARD_PICTURE }] },
             notebook_list_entries: {
                 result: {
                     entries: lessons,
                     total: lessons.length,
-                    counts: { principles: 3, lessons: 2, notes: 1, coachNotes: 0, gameNotes: 0 },
+                    counts: { principles: 3, lessons: 3, notes: 1, coachNotes: 0, gameNotes: 0 },
                     focusCount: 1,
                     groups: ["Endgame", "Middlegame"],
                     latestBackupDate: "2026-11-28",
@@ -1035,6 +1053,20 @@ test("Coach Notebook lessons tab renders board preview with move-numbered line a
     await expect(page.getByTestId("notebook-entry-card-l-1")).toBeVisible();
     await expect(page.getByTestId("notebook-lesson-line-l-1")).toHaveText("42. ♖d1+ ♔e7 43. ♖d4");
     await expect(page.getByTestId("notebook-lesson-line-l-2")).toHaveText("15... ♗d7 16. a3 ♖c8");
+    // The card reads its picture once it is in view (below the fold on narrow windows).
+    await page.getByTestId("notebook-lesson-picture-l-3").scrollIntoViewIfNeeded();
+    const cardPicture = page.getByTestId("notebook-lesson-picture-thumbnail-l-3").locator("img");
+    await expect(cardPicture).toBeVisible();
+    expect(
+        await cardPicture.evaluate((image: HTMLImageElement) => image.naturalWidth),
+    ).toBeGreaterThan(0);
+    // Back to the top for the page capture; the card keeps its read picture while mounted.
+    await page.getByTestId("coach-notebook-section").evaluate((element) => {
+        for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+            node.scrollTop = 0;
+        }
+        window.scrollTo(0, 0);
+    });
 
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
@@ -4639,7 +4671,7 @@ test("Coach Notebook lesson dialog reads a position from a pasted picture", asyn
     await expect(dialog).toBeVisible();
     await dialog.getByTestId("notebook-dialog-title").fill("King and pawn from the course");
 
-    // Without a position the side to move cannot be chosen yet.
+    // Without a position or a picture the side to move cannot be chosen yet.
     await expect(
         dialog.getByTestId("notebook-dialog-side-to-move").getByRole("radio", { name: "Black" }),
     ).toBeDisabled();
@@ -4647,6 +4679,13 @@ test("Coach Notebook lesson dialog reads a position from a pasted picture", asyn
     await dialog.getByTestId("notebook-dialog-picture-paste").click();
     const thumbnail = dialog.getByTestId("notebook-dialog-picture-thumbnail").locator("img");
     await expect(thumbnail).toBeVisible();
+    // With a picture the side to move can be chosen before the reading, and a line says what next.
+    await expect(
+        dialog.getByTestId("notebook-dialog-side-to-move").getByRole("radio", { name: "Black" }),
+    ).toBeEnabled();
+    await expect(dialog.getByTestId("notebook-dialog-picture-guide")).toHaveText(
+        "Read the position to put it on the board and practice it.",
+    );
     // The re-encoded picture renders under the real CSP.
     expect(
         await thumbnail.evaluate((image: HTMLImageElement) => image.naturalWidth),
@@ -4707,6 +4746,125 @@ test("Coach Notebook lesson dialog reads a position from a pasted picture", asyn
     await expect(dialog.getByTestId("notebook-dialog-position")).toHaveValue(
         "4k3/8/8/8/8/8/4P3/4K3 b - - 0 1",
     );
+});
+
+test("Coach Notebook lesson keeps a pasted picture without an AI connection, and Set up position puts its position on the board", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+    await mockScenario({
+        commands: {
+            coach_available: { result: true },
+            coach_connection_handles: { result: [] },
+            coach_paste_picture: { result: { dataUrl: BOARD_PICTURE } },
+        },
+    });
+    await page.goto("/coach?section=notebook&kind=lesson");
+    await page.getByTestId("notebook-new-button").click();
+    const dialog = page.getByTestId("notebook-entry-dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("notebook-dialog-title").fill("Rook ending from the course");
+
+    await dialog.getByTestId("notebook-dialog-picture-paste").click();
+    await expect(
+        dialog.getByTestId("notebook-dialog-picture-thumbnail").locator("img"),
+    ).toBeVisible();
+    await expect(dialog.getByTestId("notebook-dialog-picture-guide")).toHaveText(
+        "Set up the position on the board or paste a FEN.",
+    );
+    await expect(dialog.getByTestId("notebook-dialog-picture-read")).toHaveCount(0);
+    await dialog
+        .getByTestId("notebook-dialog-side-to-move")
+        .getByText("Black", { exact: true })
+        .click();
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    const modal = page.getByRole("dialog", { name: "New notebook entry", exact: true });
+    await dialog.getByTestId("notebook-dialog-picture").evaluate((element) => {
+        const content = element.closest(".mantine-Modal-content");
+        const header = content?.querySelector(".mantine-Modal-header");
+        if (!content || !header) throw new Error("the dialog's scroll area was not found");
+        content.scrollTop +=
+            element.getBoundingClientRect().top - header.getBoundingClientRect().bottom - 12;
+    });
+    await waitForTransitionsSettled(page);
+    await expect(modal).toHaveScreenshot("notebook-lesson-picture-no-connection.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Set up position starts from the starting position with Black to move, beside the picture.
+    await dialog.getByTestId("notebook-dialog-set-up").click();
+    const setUp = page.getByTestId("notebook-setup");
+    await expect(setUp).toBeVisible();
+    await expect(setUp.getByTestId("notebook-setup-picture")).toBeVisible();
+    await expect(
+        setUp.getByTestId("notebook-setup-side-to-move").getByRole("radio", { name: "Black" }),
+    ).toBeChecked();
+    await expect(setUp.locator("cg-board piece")).toHaveCount(32);
+    // Empty board keeps Black to move and cannot be used; the starting position can.
+    await setUp.getByTestId("notebook-setup-empty").click();
+    await expect(setUp.locator("cg-board piece")).toHaveCount(0);
+    await expect(setUp.getByTestId("notebook-setup-apply")).toBeDisabled();
+    await setUp.getByTestId("notebook-setup-start").click();
+    await expect(setUp.locator("cg-board piece")).toHaveCount(32);
+    // A piece dragged off the board leaves it (the real chessground, CR-6).
+    await setUp.locator("cg-board").scrollIntoViewIfNeeded();
+    const board = await setUp.locator("cg-board").boundingBox();
+    if (!board) throw new Error("the set-up board has no box");
+    const square = board.width / 8;
+    // From h1 (the white rook; the bottom row stays in view at every scale) to just right of the
+    // board, still inside the window.
+    const rank1 = board.y + board.height - square / 2;
+    await page.mouse.move(board.x + board.width - square / 2, rank1);
+    await page.mouse.down();
+    await page.mouse.move(board.x + board.width + square / 2, rank1, { steps: 8 });
+    await page.mouse.up();
+    await expect(setUp.locator("cg-board piece")).toHaveCount(31);
+    await setUp.getByTestId("notebook-setup-start").click();
+    await expect(setUp.locator("cg-board piece")).toHaveCount(32);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    const setUpModal = page.getByRole("dialog", { name: "Set up position", exact: true });
+    await expect(setUpModal).toHaveScreenshot("notebook-lesson-setup.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+    await setUp.getByTestId("notebook-setup-apply").click();
+    await expect(setUp).toHaveCount(0);
+    await expect(dialog.getByTestId("notebook-dialog-position")).toHaveValue(
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1",
+    );
+
+    // Save stores the picture first and the lesson keeps its id.
+    await dialog.getByTestId("notebook-dialog-save").click();
+    await expect(dialog).toHaveCount(0);
+    const calls = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter((call) =>
+                ["scoresheet_store_photos", "notebook_create_entry"].includes(call.command),
+            )
+            .map((call) => ({ command: call.command, args: call.args })),
+    );
+    expect(calls.map((call) => call.command)).toEqual([
+        "scoresheet_store_photos",
+        "notebook_create_entry",
+    ]);
+    const created = calls[1].args.input as { kind: string; pictureId: string | null };
+    expect(created.kind).toBe("lesson");
+    expect(created.pictureId).toMatch(/^[0-9a-f]{64}$/);
 });
 
 test("Personal Coach: Ask the Coach about these games starts a pattern review in the dock, and Discuss with the Coach asks first in a conversation", async ({

@@ -1,18 +1,14 @@
 import { useTabAtom } from "@/state/tabScope";
-import { Box, Button, Group, SegmentedControl, Stack, Text } from "@mantine/core";
-import { type Piece, parseSquare } from "chessops";
+import { Button, Group, SegmentedControl, Stack, Text } from "@mantine/core";
 import { EMPTY_BOARD_FEN, makeFen, parseFen } from "chessops/fen";
 import { useAtom } from "jotai";
-import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Chessground } from "@/chessground/Chessground";
-import PiecesGrid from "@/components/boards/PiecesGrid";
+import { FreeBoardEditor } from "@/components/boards/FreeBoardEditor";
 import { localOptionsFamily } from "@/state/atoms";
 
 /** The tab's searched position and its exact or partial match mode, for every local source. */
 function PositionSearchEditor({ boardFen }: { boardFen: string }) {
   const { t } = useTranslation();
-  const boardRef = useRef(null);
   const [options, setOptions] = useAtom(useTabAtom(localOptionsFamily));
 
   const setSimilarStructure = async (fen: string) => {
@@ -23,8 +19,6 @@ function PositionSearchEditor({ boardFen }: { boardFen: string }) {
     const fenResult = makeFen(setup);
     setOptions((q) => ({ ...q, type: "partial", fen: fenResult }));
   };
-
-  const [selectedPiece, setSelectedPiece] = useState<Piece | null>(null);
 
   return (
     <Stack pt="sm">
@@ -45,38 +39,11 @@ function PositionSearchEditor({ boardFen }: { boardFen: string }) {
         </Text>
       </Stack>
 
-      <Group>
-        <Stack>
-          <Box ref={boardRef}>
-            <Chessground
-              fen={options.fen}
-              coordinates={false}
-              lastMove={[]}
-              movable={{
-                free: true,
-                color: "both",
-                events: {
-                  after: (orig, dest) => {
-                    const setup = parseFen(options.fen).unwrap();
-                    const p = setup.board.take(parseSquare(orig)!)!;
-                    setup.board.set(parseSquare(dest)!, p);
-                    setOptions((q) => ({ ...q, fen: makeFen(setup) }));
-                  },
-                },
-              }}
-              events={{
-                select: (key) => {
-                  const square = parseSquare(key);
-                  if (square && selectedPiece) {
-                    const setup = parseFen(options.fen).unwrap();
-                    setup.board.set(square, selectedPiece);
-                    setOptions((q) => ({ ...q, fen: makeFen(setup) }));
-                  }
-                },
-              }}
-            />
-          </Box>
-
+      <FreeBoardEditor
+        fen={options.fen}
+        onChange={(fen) => setOptions((q) => ({ ...q, fen }))}
+        piecesHeight="30rem"
+        belowBoard={
           <Group>
             <Button
               variant="default"
@@ -107,21 +74,8 @@ function PositionSearchEditor({ boardFen }: { boardFen: string }) {
               {t("Fen.Empty")}
             </Button>
           </Group>
-        </Stack>
-
-        <Box flex={1} style={{ display: "flex", flexDirection: "column" }} h="30rem">
-          <PiecesGrid
-            boardRef={boardRef}
-            fen={options.fen}
-            vertical
-            onPut={(newFen) => {
-              setOptions((q) => ({ ...q, fen: newFen }));
-            }}
-            onSelectPiece={setSelectedPiece}
-            selectedPiece={selectedPiece}
-          />
-        </Box>
-      </Group>
+        }
+      />
     </Stack>
   );
 }

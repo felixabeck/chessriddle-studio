@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 教練：你的筆記本
 summary: 在 Studio 中整理你自己的西洋棋原則、局面課程、學習筆記與附帶失誤統計的對局筆記，提供每日自動備份與 Markdown 匯出。
-source: 76ad3d5c9d698c99
+source: 7de41c91e4795f11
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可在同一個地方記錄你的西洋棋原則、局面課程、學習筆記與對局筆記。筆記本初始為空，所有資料都保留在這台電腦上，且無需 AI 連線即可使用。
@@ -21,11 +21,11 @@ source: 76ad3d5c9d698c99
 
 若要直接從分析棋盤儲存局面，請開啟頂部列中的 {{label:Board.Action.More}} 並選擇 {{label:Board.Action.SavePositionToNotebook}}。Studio 會自動填入目前選取的局面、棋盤方向、最多十步後續著法，以及來自對局標頭的來源，且不會更動原對局。
 
-有了 AI 連線，課程可以從圖片中取得局面，例如書籍或線上課程的截圖：
-- 在課程對話框中按一下 {{label:Coach.Notebook.Picture.Paste}}（或在文字欄位外按 Ctrl/Cmd+V），或按一下 {{label:Coach.Notebook.Picture.Choose}} 選擇 JPEG、PNG 或 WebP 檔案。圖片會顯示在對話框中，讀出局面後，小棋盤會出現在它旁邊。
-- 按一下帶有你連線名稱的按鈕讀出局面。第一張圖片傳給某個連線之前，Studio 會詢問一次（{{label:Coach.Notebook.Picture.Notice.Title}}）。
-- 局面會出現在 {{label:Coach.Notebook.Dialog.PositionLabel}} 中，{{label:Common.Undo}} 可以還原該欄位之前的內容。讀錯的棋子請在該欄位中更正；每個課程都有的 {{label:Coach.Notebook.Dialog.SideToMove}} 用來設定輪到哪一方走棋。
-- Studio 從不儲存圖片：移除圖片、選擇其他類型或關閉對話框後，圖片就會消失。
+課程可以保存其局面的圖片，例如書籍或線上課程的截圖：
+- 在課程對話框中，點選 {{label:Coach.Notebook.Picture.Paste}}（或在文字欄位外按 Ctrl/Cmd+V）或 {{label:Coach.Notebook.Picture.Choose}} 來選擇 JPEG、PNG 或 WebP 檔案。Studio 會把圖片隨課程儲存在這台電腦上，沒有 AI 連線也可以；在課程有局面之前，課程卡片會顯示這張圖片。{{label:Coach.Notebook.Picture.Remove}} 會把圖片從課程中移除。
+- 要自己把局面擺到棋盤上，點選 {{label:Coach.Notebook.Dialog.SetUpPosition}}：從旁邊把棋子拖到棋盤上，把棋子拖出棋盤即可移除，選擇 {{label:Coach.Notebook.Dialog.SideToMove}}，然後點選 {{label:Coach.Notebook.SetUp.Apply}}。照著擺時，圖片就在棋盤旁邊。
+- 有 AI 連線時，點選帶有連線名稱的按鈕來讀取局面。如果圖片看不出輪到哪方走，先設定 {{label:Coach.Notebook.Dialog.SideToMove}}；讀取會依你的選擇進行。第一張圖片傳送給某個連線之前，Studio 會詢問一次（{{label:Coach.Notebook.Picture.Notice.Title}}）。
+- 局面會出現在 {{label:Coach.Notebook.Dialog.PositionLabel}} 中，{{label:Common.Undo}} 會恢復該欄位之前的內容。讀錯的棋子可以在該欄位中或用 {{label:Coach.Notebook.Dialog.SetUpPosition}} 更正。
 
 有了 AI 連線，你可以把在別處記下的筆記（例如訓練文件）匯入筆記本：
 - 開啟 {{label:Coach.Notebook.Menu.Label}} 選單並選擇 {{label:Coach.Notebook.Menu.Import}}。選擇 Word 文件（.docx）、文字檔（.txt）或 Markdown 檔（.md），或貼上文字。PDF 檔無法匯入。Word 文件中的圖片在文字中會變成 `[picture 1]`、`[picture 2]` 等，不會隨文字傳送；匯入期間，Studio 會把一份文件中最多 200 張圖片保存為小型副本。

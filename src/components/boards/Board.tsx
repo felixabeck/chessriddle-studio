@@ -14,8 +14,8 @@ import {
   type SquareName,
 } from "chessops";
 import { chessgroundDests, chessgroundMove } from "chessops/compat";
-import { makeFen, parseFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
+import { withPlacedPiece } from "@/components/boards/freeBoardEdits";
 import { atom, useAtom, useAtomValue } from "jotai";
 import {
   memo,
@@ -735,11 +735,9 @@ function Board({
                     select: (key) => {
                       if (editingMode && selectedPiece) {
                         const square = parseSquare(key);
-                        if (square) {
-                          const setup = parseFen(currentNode.fen).unwrap();
-                          setup.board.set(square, selectedPiece);
-                          const normalized = normalizeEditedFen(makeFen(setup));
-                          if (normalized) setFen(normalized);
+                        if (square !== undefined) {
+                          const edited = withPlacedPiece(currentNode.fen, square, selectedPiece);
+                          if (edited) setFen(edited);
                         }
                       }
                     },

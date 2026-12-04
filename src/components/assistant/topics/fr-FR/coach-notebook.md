@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach : votre carnet
 summary: Conservez vos principes d'échecs, vos leçons liées à une position, vos notes d'étude et vos notes de partie avec un décompte des erreurs dans Studio, avec sauvegardes quotidiennes et export Markdown.
-source: 76ad3d5c9d698c99
+source: 7de41c91e4795f11
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position, notes d'étude et notes de partie. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA.
@@ -21,11 +21,11 @@ Cliquez sur {{label:Coach.Notebook.Action.New}} pour créer un principe, une le�
 
 Pour enregistrer une position directement depuis un échiquier d'analyse, ouvrez {{label:Board.Action.More}} dans la barre supérieure et choisissez {{label:Board.Action.SavePositionToNotebook}}. Studio préremplit la position sélectionnée, l'orientation de l'échiquier, jusqu'à dix coups suivants et une source issue des en-têtes de la partie sans modifier celle-ci.
 
-Avec une connexion d’IA, une leçon peut prendre sa position dans une image, par exemple une capture d’écran d’un livre ou d’un cours en ligne :
-- Dans la boîte de dialogue de la leçon, cliquez sur {{label:Coach.Notebook.Picture.Paste}} (ou appuyez sur Ctrl/Cmd+V hors d’un champ de texte) ou sur {{label:Coach.Notebook.Picture.Choose}} pour choisir un fichier JPEG, PNG ou WebP. L’image apparaît dans la boîte de dialogue et, dès qu’une position est lue, le petit échiquier apparaît à côté.
-- Cliquez sur le bouton qui nomme votre connexion pour lire la position. Avant que la première image parte vers une connexion, Studio demande une fois ({{label:Coach.Notebook.Picture.Notice.Title}}).
-- La position apparaît dans {{label:Coach.Notebook.Dialog.PositionLabel}}, et {{label:Common.Undo}} rétablit ce que contenait le champ auparavant. Corrigez dans ce champ une pièce mal lue ; {{label:Coach.Notebook.Dialog.SideToMove}}, que possède chaque leçon, indique qui a le trait.
-- Studio n’enregistre jamais l’image : elle disparaît quand vous la retirez, choisissez un autre type ou fermez la boîte de dialogue.
+Une leçon peut garder une image de sa position, par exemple une capture d’écran d’un livre ou d’un cours en ligne :
+- Dans la boîte de dialogue de la leçon, cliquez sur {{label:Coach.Notebook.Picture.Paste}} (ou appuyez sur Ctrl/Cmd+V hors d’un champ de texte) ou sur {{label:Coach.Notebook.Picture.Choose}} pour choisir un fichier JPEG, PNG ou WebP. Studio enregistre l’image avec la leçon sur cet ordinateur, aussi sans connexion IA, et la carte de la leçon l’affiche tant que la leçon n’a pas de position. {{label:Coach.Notebook.Picture.Remove}} la retire de la leçon.
+- Pour placer vous-même la position sur l’échiquier, cliquez sur {{label:Coach.Notebook.Dialog.SetUpPosition}} : faites glisser des pièces depuis le côté sur l’échiquier, faites glisser une pièce hors de l’échiquier pour la retirer, choisissez {{label:Coach.Notebook.Dialog.SideToMove}} et cliquez sur {{label:Coach.Notebook.SetUp.Apply}}. L’image reste à côté de l’échiquier pendant que vous la recopiez.
+- Avec une connexion IA, cliquez sur le bouton qui porte le nom de votre connexion pour lire la position. Si l’image ne montre pas qui a le trait, choisissez d’abord {{label:Coach.Notebook.Dialog.SideToMove}} ; la lecture utilise votre choix. Avant que la première image parte vers une connexion, Studio demande une fois ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- La position apparaît dans {{label:Coach.Notebook.Dialog.PositionLabel}}, et {{label:Common.Undo}} rétablit ce que contenait le champ auparavant. Corrigez une pièce mal lue dans ce champ ou avec {{label:Coach.Notebook.Dialog.SetUpPosition}}.
 
 Avec une connexion d’IA, vous pouvez faire entrer dans le carnet les notes que vous tenez ailleurs, comme un document d’entraînement :
 - Ouvrez le menu {{label:Coach.Notebook.Menu.Label}} et choisissez {{label:Coach.Notebook.Menu.Import}}. Choisissez un document Word (.docx), un fichier texte (.txt) ou un fichier Markdown (.md), ou collez du texte. Les fichiers PDF ne peuvent pas être importés. Une image d’un document Word devient `[picture 1]`, `[picture 2]`, etc. dans le texte et n’est pas envoyée avec lui ; Studio garde jusqu’à 200 images d’un document sous forme de petites copies pendant l’importation.

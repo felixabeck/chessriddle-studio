@@ -3,7 +3,7 @@ import { createStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { NotebookEntryKind, PositionReading } from "@/bindings";
+import type { NotebookEntry, NotebookEntryKind, PositionReading } from "@/bindings";
 import { CoachCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 
@@ -11,6 +11,7 @@ const CONNECTION = { handle: "conn-1", label: "Local vision" };
 const OTHER_CONNECTION = { handle: "conn-2", label: "Other" };
 const PICTURE = "data:image/jpeg;base64,AAAA";
 const SECOND_PICTURE = "data:image/jpeg;base64,BBBB";
+const STORED_ID = "c".repeat(64);
 
 const mocks = vi.hoisted(() => ({
   coachAvailable: vi.fn(),
@@ -19,6 +20,9 @@ const mocks = vi.hoisted(() => ({
   coachChoosePicture: vi.fn(),
   coachReadPosition: vi.fn(),
   notebookCreateEntry: vi.fn(),
+  notebookUpdateEntry: vi.fn(),
+  scoresheetStorePhotos: vi.fn(),
+  scoresheetReadPhotos: vi.fn(),
   showPageTab: vi.fn(),
   chosenConnection: { current: null as { handle: string; label: string } | null },
 }));
@@ -68,11 +72,38 @@ vi.mock("@/platform/tauri", () => ({
     coachChoosePicture: mocks.coachChoosePicture,
     coachReadPosition: mocks.coachReadPosition,
     notebookCreateEntry: mocks.notebookCreateEntry,
+    notebookUpdateEntry: mocks.notebookUpdateEntry,
+    scoresheetStorePhotos: mocks.scoresheetStorePhotos,
+    scoresheetReadPhotos: mocks.scoresheetReadPhotos,
   },
+}));
+
+// Chessground cannot run in jsdom: the editor's edits are tested in `freeBoardEdits.test.ts` and
+// `FreeBoardEditor.test.tsx`; here a stub puts a chosen FEN into the editor.
+vi.mock("@/components/boards/FreeBoardEditor", () => ({
+  FreeBoardEditor: ({
+    fen,
+    onChange,
+    belowBoard,
+  }: {
+    fen: string;
+    onChange: (fen: string) => void;
+    belowBoard?: React.ReactNode;
+  }) => (
+    <div data-testid="mock-free-board" data-fen={fen}>
+      <input
+        data-testid="mock-free-board-fen"
+        value={fen}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      />
+      {belowBoard}
+    </div>
+  ),
 }));
 
 const { NotebookEntryDialog } = await import("./NotebookEntryDialog");
 const { pictureNoticeAcceptedAtom } = await import("@/state/coach");
+const { clearAllScoresheetPhotosForTests } = await import("@/state/scoresheetPhotos");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -100,17 +131,24 @@ function render(props: {
   initialKind?: NotebookEntryKind;
   positionFen?: string;
   lockKind?: boolean;
+  entry?: NotebookEntry | null;
 }) {
-  const { opened = true, initialKind = "lesson", positionFen = "", lockKind = false } = props;
+  const {
+    opened = true,
+    initialKind = "lesson",
+    positionFen = "",
+    lockKind = false,
+    entry = null,
+  } = props;
   root.render(
     <Provider store={store}>
       <MantineProvider env="test">
         <NotebookEntryDialog
           opened={opened}
-          mode="create"
+          mode={entry ? "edit" : "create"}
           initialKind={initialKind}
           lockKind={lockKind}
-          entry={null}
+          entry={entry}
           initialDraft={{ positionFen, orientation: "white", lineText: "", source: "" }}
           groups={[]}
           onClose={() => {}}
@@ -181,6 +219,10 @@ beforeEach(() => {
       }),
   );
   mocks.notebookCreateEntry.mockReset();
+  mocks.notebookUpdateEntry.mockReset();
+  mocks.scoresheetStorePhotos.mockReset().mockResolvedValue([STORED_ID]);
+  mocks.scoresheetReadPhotos.mockReset().mockResolvedValue([{ status: "ok", dataUrl: PICTURE }]);
+  clearAllScoresheetPhotosForTests();
   mocks.showPageTab.mockReset();
   mocks.chosenConnection.current = null;
 });
@@ -197,7 +239,8 @@ afterEach(async () => {
 describe("what the lesson dialog shows of the picture reading", () => {
   test("with the Coach off: no controls, no line and no Coach call, but Side to move", async () => {
     await show({ initialKind: "lesson" });
-    expect(query("notebook-dialog-picture")).toBeNull();
+    expect(query("notebook-dialog-picture-paste")).toBeNull();
+    expect(query("notebook-dialog-picture-choose")).toBeNull();
     expect(query("notebook-dialog-picture-needs-connection")).toBeNull();
     expect(mocks.coachConnectionHandles).not.toHaveBeenCalled();
     expect(mocks.coachPastePicture).not.toHaveBeenCalled();
@@ -207,14 +250,16 @@ describe("what the lesson dialog shows of the picture reading", () => {
     expect(mocks.coachPastePicture).not.toHaveBeenCalled();
   });
 
-  test("with the Coach on and no connection: only the quiet line with the way to the AI settings", async () => {
+  test("with the Coach on and no connection: Paste and Choose, and the line with the way to the AI settings", async () => {
     mocks.coachAvailable.mockResolvedValue(true);
     mocks.coachConnectionHandles.mockResolvedValue([]);
     await show();
     expect(query("notebook-dialog-picture-needs-connection")?.textContent).toContain(
       "Coach.Notebook.Picture.NeedsConnection",
     );
-    expect(query("notebook-dialog-picture-paste")).toBeNull();
+    expect(query("notebook-dialog-picture-paste")).not.toBeNull();
+    expect(query("notebook-dialog-picture-choose")).not.toBeNull();
+    expect(query("notebook-dialog-picture-read")).toBeNull();
     const open = Array.from(
       query("notebook-dialog-picture-needs-connection")!.querySelectorAll("button"),
     ).find((element) => element.textContent === "Scoresheet.Intake.OpenAiSettings");
@@ -228,7 +273,8 @@ describe("what the lesson dialog shows of the picture reading", () => {
     await show();
     expect(mocks.coachConnectionHandles).toHaveBeenCalled();
     expect(query("notebook-dialog-picture-needs-connection")).toBeNull();
-    expect(query("notebook-dialog-picture-paste")).toBeNull();
+    expect(query("notebook-dialog-picture-paste")).not.toBeNull();
+    expect(query("notebook-dialog-picture-read")).toBeNull();
     expect(query("notebook-dialog-side-to-move")).not.toBeNull();
   });
 
@@ -346,6 +392,7 @@ describe("reading the position", () => {
       model: "vision-1",
       effort: undefined,
       picture: PICTURE,
+      sideToMove: "white",
     });
     expect(store.get(pictureNoticeAcceptedAtom)).toEqual([CONNECTION.handle]);
     expect(JSON.parse(localStorage.getItem("picture-notice-accepted")!)).toEqual([
@@ -526,11 +573,13 @@ describe("reading the position", () => {
     expect(pendingReads[1].signal.aborted).toBe(true);
     const lesson = document.querySelector('input[type="radio"][value="lesson"]');
     await click(lesson);
-    expect(query("notebook-dialog-picture-thumbnail")).toBeNull();
+    // The picture belongs to the dialog until it closes; only its reading ended.
+    expect(query("notebook-dialog-picture-thumbnail")).not.toBeNull();
     await act(async () => pendingReads[1].reject(new CoachCommandError("cancelled")));
     await act(async () => {});
 
     // A close, then a reopened dialog shows no picture.
+    await click(button("notebook-dialog-picture-remove"));
     await click(button("notebook-dialog-picture-paste"));
     await click(button("notebook-dialog-picture-read"));
     await show({ opened: false });
@@ -606,4 +655,356 @@ describe("Side to move", () => {
     expect(positionField().value).toBe(blackToMove);
     expect(query("mock-mini-board")).not.toBeNull();
   });
+});
+
+function makeLesson(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
+  return {
+    id: "l-1",
+    kind: "lesson",
+    writer: "user",
+    title: "From a book",
+    body: "",
+    group: null,
+    source: null,
+    inFocus: false,
+    archived: false,
+    positionFen: null,
+    orientation: null,
+    lineSan: [],
+    createdAt: 1000,
+    updatedAt: 1000,
+    pictureId: STORED_ID,
+    ...overrides,
+  };
+}
+
+async function setTitle(value: string) {
+  const title = query("notebook-dialog-title") as HTMLInputElement;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(title, value);
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+describe("the picture is kept with the lesson", () => {
+  test("without a connection: a pasted picture, the set-up line, and Save stores it before the lesson", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    mocks.coachConnectionHandles.mockResolvedValue([]);
+    mocks.notebookCreateEntry.mockResolvedValue(makeLesson());
+    await show();
+    await click(button("notebook-dialog-picture-paste"));
+    expect(query("notebook-dialog-picture-thumbnail")).not.toBeNull();
+    expect(query("notebook-dialog-picture-guide")?.textContent).toBe(
+      "Coach.Notebook.Picture.GuideSetUp",
+    );
+    await setTitle("From a book");
+    await click(button("notebook-dialog-save"));
+    expect(mocks.scoresheetStorePhotos).toHaveBeenCalledWith([PICTURE]);
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "lesson", pictureId: STORED_ID }),
+    );
+    expect(mocks.scoresheetStorePhotos.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.notebookCreateEntry.mock.invocationCallOrder[0],
+    );
+  });
+
+  test("with a connection the line says to read the position, and it goes once the position is valid", async () => {
+    withConnection();
+    store.set(pictureNoticeAcceptedAtom, [CONNECTION.handle]);
+    await show();
+    await click(button("notebook-dialog-picture-paste"));
+    expect(query("notebook-dialog-picture-guide")?.textContent).toBe(
+      "Coach.Notebook.Picture.GuideRead",
+    );
+    await typePosition("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1");
+    expect(query("notebook-dialog-picture-guide")).toBeNull();
+  });
+
+  test("a failed store saves nothing and says so; a failed notebook write keeps the stored id", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    await show();
+    await click(button("notebook-dialog-picture-paste"));
+    await setTitle("From a book");
+
+    mocks.scoresheetStorePhotos.mockRejectedValueOnce(new CoachCommandError("cancelled"));
+    await click(button("notebook-dialog-save"));
+    expect(query("notebook-dialog-picture-save-error")?.textContent).toBe(
+      "Coach.Notebook.Picture.SaveFailed",
+    );
+    expect(mocks.notebookCreateEntry).not.toHaveBeenCalled();
+
+    mocks.notebookCreateEntry.mockRejectedValueOnce(new Error("disk full"));
+    await click(button("notebook-dialog-save"));
+    expect(query("notebook-dialog-picture-save-error")).toBeNull();
+    expect(mocks.scoresheetStorePhotos).toHaveBeenCalledTimes(2);
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledTimes(1);
+
+    mocks.notebookCreateEntry.mockResolvedValueOnce(makeLesson());
+    await click(button("notebook-dialog-save"));
+    expect(mocks.scoresheetStorePhotos).toHaveBeenCalledTimes(2);
+    expect(mocks.notebookCreateEntry).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pictureId: STORED_ID }),
+    );
+  });
+
+  test("another kind saves no picture and stores nothing", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    mocks.notebookCreateEntry.mockResolvedValue(makeLesson({ kind: "note", pictureId: null }));
+    await show();
+    await click(button("notebook-dialog-picture-paste"));
+    await click(document.querySelector('input[type="radio"][value="note"]'));
+    await setTitle("A note");
+    await click(button("notebook-dialog-save"));
+    expect(mocks.scoresheetStorePhotos).not.toHaveBeenCalled();
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "note", pictureId: null }),
+    );
+  });
+
+  test("an edited lesson shows its stored picture, and Remove saves no picture", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    mocks.notebookUpdateEntry.mockResolvedValue(makeLesson({ pictureId: null }));
+    await show({ entry: makeLesson() });
+    expect(mocks.scoresheetReadPhotos).toHaveBeenCalledWith([STORED_ID], expect.anything());
+    expect(
+      query("notebook-dialog-picture-thumbnail")?.querySelector("img")?.getAttribute("src"),
+    ).toBe(PICTURE);
+    await click(button("notebook-dialog-picture-remove"));
+    await click(button("notebook-dialog-save"));
+    expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "l-1", pictureId: null }),
+    );
+    expect(mocks.scoresheetStorePhotos).not.toHaveBeenCalled();
+  });
+
+  test("a save keeps the stored reference while the picture loads, is unreadable, failed or missing", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    mocks.notebookUpdateEntry.mockResolvedValue(makeLesson());
+    const outcomes: Array<[string, () => void, string | null]> = [
+      [
+        "loading",
+        () => mocks.scoresheetReadPhotos.mockReturnValueOnce(new Promise(() => {})),
+        "notebook-dialog-picture-loading",
+      ],
+      [
+        "unreadable",
+        () => mocks.scoresheetReadPhotos.mockResolvedValueOnce([{ status: "unreadable" }]),
+        "notebook-dialog-picture-load-failed",
+      ],
+      [
+        "failed",
+        () =>
+          mocks.scoresheetReadPhotos.mockRejectedValueOnce(new CoachCommandError("photoStorage")),
+        "notebook-dialog-picture-load-failed",
+      ],
+      [
+        "missing",
+        () => mocks.scoresheetReadPhotos.mockResolvedValueOnce([{ status: "missing" }]),
+        "notebook-dialog-picture-missing",
+      ],
+    ];
+    for (const [, arrange, shown] of outcomes) {
+      clearAllScoresheetPhotosForTests();
+      mocks.notebookUpdateEntry.mockClear();
+      arrange();
+      await show({ opened: false, entry: makeLesson() });
+      await show({ entry: makeLesson() });
+      expect(shown ? query(shown) : null).not.toBeNull();
+      expect(query("notebook-dialog-picture-remove")).not.toBeNull();
+      await click(button("notebook-dialog-save"));
+      expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ pictureId: STORED_ID }),
+      );
+    }
+    expect(mocks.scoresheetStorePhotos).not.toHaveBeenCalled();
+  });
+
+  test("Try again reads an unreadable picture once more", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    mocks.scoresheetReadPhotos.mockResolvedValueOnce([{ status: "unreadable" }]);
+    await show({ entry: makeLesson() });
+    const retry = query("notebook-dialog-picture-load-failed")?.querySelector("button");
+    await click(retry ?? null);
+    expect(mocks.scoresheetReadPhotos).toHaveBeenCalledTimes(2);
+    expect(query("notebook-dialog-picture-thumbnail")).not.toBeNull();
+  });
+
+  test("with the Coach off a stored picture still shows and can be removed, but no new one is taken", async () => {
+    mocks.notebookUpdateEntry.mockResolvedValue(makeLesson({ pictureId: null }));
+    await show({ entry: makeLesson() });
+    expect(query("notebook-dialog-picture-thumbnail")).not.toBeNull();
+    expect(query("notebook-dialog-picture-paste")).toBeNull();
+    expect(query("notebook-dialog-picture-choose")).toBeNull();
+    await pressPaste();
+    expect(mocks.coachPastePicture).not.toHaveBeenCalled();
+    await click(button("notebook-dialog-picture-remove"));
+    await click(button("notebook-dialog-save"));
+    expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ pictureId: null }),
+    );
+  });
+});
+
+describe("the side to move before a reading", () => {
+  test("is enabled with a picture on an empty field, and the reading sends the side shown", async () => {
+    withConnection();
+    store.set(pictureNoticeAcceptedAtom, [CONNECTION.handle]);
+    await show();
+    expect(sideRadio("black").disabled).toBe(true);
+    await click(button("notebook-dialog-picture-paste"));
+    expect(sideRadio("black").disabled).toBe(false);
+    await click(sideRadio("black"));
+    expect(sideRadio("black").checked).toBe(true);
+    expect(positionField().value).toBe("");
+    await click(button("notebook-dialog-picture-read"));
+    expect(mocks.coachReadPosition.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ sideToMove: "black" }),
+    );
+  });
+
+  test("follows a FEN's side, keeps the last choice when the field is cleared, and sends the FEN's side", async () => {
+    withConnection();
+    store.set(pictureNoticeAcceptedAtom, [CONNECTION.handle]);
+    await show({ positionFen: "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1" });
+    await click(button("notebook-dialog-picture-paste"));
+    await click(sideRadio("black"));
+    expect(positionField().value).toBe("4k3/8/8/8/8/8/4P3/4K3 b - - 0 1");
+    await typePosition("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1");
+    await click(button("notebook-dialog-picture-read"));
+    expect(mocks.coachReadPosition.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ sideToMove: "white" }),
+    );
+    await act(async () => pendingReads[0].resolve({ status: "noBoard" }));
+    await act(async () => {});
+    await typePosition("");
+    expect(sideRadio("black").checked).toBe(true);
+    await click(button("notebook-dialog-picture-read"));
+    expect(mocks.coachReadPosition.mock.calls[1][0]).toEqual(
+      expect.objectContaining({ sideToMove: "black" }),
+    );
+  });
+});
+
+describe("Set up position", () => {
+  const setUpFen = () => query("mock-free-board-fen") as HTMLInputElement;
+  async function editBoard(value: string) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setter.call(setUpFen(), value);
+      setUpFen().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  test("starts from the starting position with the chosen side, keeps the side on Empty board, and applies a legal position", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    await show();
+    await click(button("notebook-dialog-picture-paste"));
+    await click(sideRadio("black"));
+    await click(button("notebook-dialog-set-up"));
+    expect(setUpFen().value).toBe("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1");
+    expect(query("notebook-setup-picture")?.getAttribute("src")).toBe(PICTURE);
+    await click(button("notebook-setup-empty"));
+    expect(setUpFen().value).toBe("8/8/8/8/8/8/8/8 b - - 0 1");
+    expect(button("notebook-setup-apply")?.disabled).toBe(true);
+    expect(query("notebook-setup-error")).not.toBeNull();
+
+    await editBoard("4k3/8/8/8/8/8/4P3/4K3 b - - 0 1");
+    await click(button("notebook-setup-flip"));
+    expect(button("notebook-setup-apply")?.disabled).toBe(false);
+    await click(button("notebook-setup-apply"));
+    expect(positionField().value).toBe("4k3/8/8/8/8/8/4P3/4K3 b - - 0 1");
+    expect(query("mock-mini-board")?.getAttribute("data-orientation")).toBe("black");
+    expect(query("notebook-setup")).toBeNull();
+  });
+
+  test("is there without a picture, a connection or the Coach, and starts from the field's position", async () => {
+    await show({ positionFen: "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1" });
+    await click(button("notebook-dialog-set-up"));
+    expect(setUpFen().value).toBe("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1");
+    expect(query("notebook-setup-picture")).toBeNull();
+    await click(button("notebook-setup-start"));
+    expect(setUpFen().value).toBe("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+  });
+});
+
+describe("a new picture and the reading of the one before", () => {
+  test("a new picture clears the last reading's failure, its no-board line and its Undo line", async () => {
+    withConnection();
+    store.set(pictureNoticeAcceptedAtom, [CONNECTION.handle]);
+    await show({ positionFen: "4k3/8/8/8/8/8/8/4K3 w - - 0 1" });
+    await click(button("notebook-dialog-picture-paste"));
+    await click(button("notebook-dialog-picture-read"));
+    await act(async () => pendingReads[0].resolve({ status: "noBoard" }));
+    await act(async () => {});
+    expect(query("notebook-dialog-picture-no-board")).not.toBeNull();
+    await click(button("notebook-dialog-picture-choose"));
+    expect(query("notebook-dialog-picture-no-board")).toBeNull();
+    pendingReads.shift();
+    await click(button("notebook-dialog-picture-read"));
+    await act(async () => pendingReads[0].reject(new CoachCommandError("positionUnreadable")));
+    await act(async () => {});
+    expect(query("notebook-dialog-picture-read-error")).not.toBeNull();
+    // Another picture (the first one again; choosing the shown picture changes nothing).
+    await click(button("notebook-dialog-picture-paste"));
+    expect(query("notebook-dialog-picture-read-error")).toBeNull();
+
+    await click(button("notebook-dialog-picture-read"));
+    await act(async () =>
+      pendingReads[1].resolve({
+        status: "position",
+        fen: "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+        orientation: "white",
+      }),
+    );
+    await act(async () => {});
+    expect(query("notebook-dialog-picture-undo")).not.toBeNull();
+    await click(button("notebook-dialog-picture-choose"));
+    expect(query("notebook-dialog-picture-undo")).toBeNull();
+  });
+
+  test("Ctrl/Cmd+V pastes nothing while the dialog saves or Set up position is open", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    await show();
+    await click(button("notebook-dialog-set-up"));
+    await pressPaste();
+    expect(mocks.coachPastePicture).not.toHaveBeenCalled();
+    const cancel = Array.from(
+      document.querySelectorAll('[data-testid="notebook-setup"] button'),
+    ).find((element) => element.textContent === "Common.Cancel");
+    await click(cancel ?? null);
+    await pressPaste();
+    expect(mocks.coachPastePicture).toHaveBeenCalledTimes(1);
+
+    await setTitle("From a book");
+    mocks.scoresheetStorePhotos.mockReturnValueOnce(new Promise(() => {}));
+    await click(button("notebook-dialog-save"));
+    await pressPaste();
+    expect(mocks.coachPastePicture).toHaveBeenCalledTimes(1);
+  });
+});
+
+test("a reading that ends while Set up position is open leaves the edits there alone", async () => {
+  withConnection();
+  store.set(pictureNoticeAcceptedAtom, [CONNECTION.handle]);
+  await show();
+  await click(button("notebook-dialog-picture-paste"));
+  await click(button("notebook-dialog-picture-read"));
+  await click(button("notebook-dialog-set-up"));
+  const setUpFen = () => query("mock-free-board-fen") as HTMLInputElement;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(setUpFen(), "4k3/8/8/8/8/8/8/4K3 w - - 0 1");
+    setUpFen().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () =>
+    pendingReads[0].resolve({
+      status: "position",
+      fen: "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+      orientation: "black",
+    }),
+  );
+  await act(async () => {});
+  expect(positionField().value).toBe("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1");
+  expect(setUpFen().value).toBe("4k3/8/8/8/8/8/8/4K3 w - - 0 1");
 });

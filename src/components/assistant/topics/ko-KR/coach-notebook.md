@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 코치: 내 노트북
 summary: 일일 백업과 Markdown 내보내기를 지원하며 나만의 체스 원칙, 포지션 레슨, 학습 메모, 실수 집계가 포함된 대국 노트를 Studio에 정리합니다.
-source: 76ad3d5c9d698c99
+source: 7de41c91e4795f11
 ---
 
 [[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})으로 전환하면 나만의 체스 원칙, 포지션 레슨, 학습 메모, 대국 노트를 한곳에 보관할 수 있습니다. 노트북은 빈 상태로 시작하며 이 컴퓨터에만 저장되고 AI 연결 없이도 동작합니다.
@@ -21,11 +21,11 @@ source: 76ad3d5c9d698c99
 
 분석 보드에서 바로 포지션을 저장하려면 상단 바에서 {{label:Board.Action.More}}를 열고 {{label:Board.Action.SavePositionToNotebook}}를 선택하세요. Studio가 대국을 변경하지 않고 선택한 포지션, 보드 방향, 이어지는 최대 열 수, 대국 헤더의 출처를 미리 채워 줍니다.
 
-AI 연결이 있으면 책이나 온라인 강좌의 스크린샷 같은 그림에서 레슨의 포지션을 가져올 수 있습니다:
-- 레슨 대화 상자에서 {{label:Coach.Notebook.Picture.Paste}}을(를) 클릭하거나(텍스트 필드 밖에서 Ctrl/Cmd+V를 눌러도 됩니다) {{label:Coach.Notebook.Picture.Choose}}을(를) 클릭해 JPEG, PNG 또는 WebP 파일을 고르세요. 그림이 대화 상자에 나타나고, 포지션을 읽으면 그 옆에 작은 보드가 나타납니다.
-- 연결 이름이 적힌 버튼을 클릭해 포지션을 읽으세요. 첫 그림을 어떤 연결로 보내기 전에 Studio가 한 번 묻습니다({{label:Coach.Notebook.Picture.Notice.Title}}).
-- 포지션이 {{label:Coach.Notebook.Dialog.PositionLabel}}에 나타나고, {{label:Common.Undo}}을(를) 누르면 필드에 있던 이전 내용이 돌아옵니다. 잘못 읽힌 기물은 그 필드에서 고치세요. 모든 레슨에 있는 {{label:Coach.Notebook.Dialog.SideToMove}}(으)로 누구 차례인지 정합니다.
-- Studio는 그림을 저장하지 않습니다. 그림을 제거하거나 다른 종류를 고르거나 대화 상자를 닫으면 그림은 사라집니다.
+레슨은 책이나 온라인 강의의 스크린샷처럼 포지션의 그림을 보관할 수 있습니다:
+- 레슨 대화 상자에서 {{label:Coach.Notebook.Picture.Paste}}를 클릭하거나(텍스트 필드 밖에서 Ctrl/Cmd+V) {{label:Coach.Notebook.Picture.Choose}}를 클릭해 JPEG, PNG 또는 WebP 파일을 고르세요. Studio는 AI 연결이 없어도 그림을 레슨과 함께 이 컴퓨터에 저장하고, 레슨에 포지션이 생길 때까지 레슨 카드에 그림을 보여 줍니다. {{label:Coach.Notebook.Picture.Remove}}는 레슨에서 그림을 뺍니다.
+- 포지션을 직접 보드에 놓으려면 {{label:Coach.Notebook.Dialog.SetUpPosition}}를 클릭하세요. 옆에서 기물을 보드로 끌어오고, 기물을 보드 밖으로 끌어 지우고, {{label:Coach.Notebook.Dialog.SideToMove}}를 고른 뒤 {{label:Coach.Notebook.SetUp.Apply}}를 클릭합니다. 옮겨 놓는 동안 그림이 보드 옆에 있습니다.
+- AI 연결이 있으면 연결 이름이 적힌 버튼을 클릭해 포지션을 읽으세요. 그림에 누구 차례인지 나와 있지 않으면 먼저 {{label:Coach.Notebook.Dialog.SideToMove}}를 정하세요. 읽기는 이 선택을 따릅니다. 첫 그림을 연결로 보내기 전에 Studio가 한 번 묻습니다({{label:Coach.Notebook.Picture.Notice.Title}}).
+- 포지션은 {{label:Coach.Notebook.Dialog.PositionLabel}}에 나타나고, {{label:Common.Undo}}는 그 필드에 있던 내용을 되돌립니다. 잘못 읽힌 기물은 그 필드나 {{label:Coach.Notebook.Dialog.SetUpPosition}}로 고치세요.
 
 AI 연결이 있으면 훈련 문서처럼 다른 곳에 적어 둔 메모를 노트북으로 가져올 수 있습니다.
 - {{label:Coach.Notebook.Menu.Label}} 메뉴를 열고 {{label:Coach.Notebook.Menu.Import}}을(를) 선택합니다. Word 문서(.docx), 텍스트 파일(.txt), Markdown 파일(.md)을 고르거나 텍스트를 붙여 넣습니다. PDF 파일은 가져올 수 없습니다. Word 문서 속 그림은 본문에서 `[picture 1]`, `[picture 2]`처럼 바뀌며 본문과 함께 전송되지 않습니다. 가져오는 동안 Studio는 문서의 그림을 최대 200개까지 작은 사본으로 보관합니다.

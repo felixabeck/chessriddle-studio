@@ -1,9 +1,8 @@
 import { SimpleGrid } from "@mantine/core";
 import type { Piece as PieceT } from "chessops";
 import { COLORS, ROLES } from "chessops";
-import { makeFen, parseFen } from "chessops/fen";
 import type { RefObject } from "react";
-import { normalizeEditedFen } from "@/utils/chessops";
+import { withPlacedPiece } from "@/components/boards/freeBoardEdits";
 import Piece from "../common/Piece";
 
 function PiecesGrid({
@@ -33,10 +32,8 @@ function PiecesGrid({
             <Piece
               key={role + color}
               putPiece={(to, piece) => {
-                const setup = parseFen(fen).unwrap();
-                setup.board.set(to, piece);
-                const normalized = normalizeEditedFen(makeFen(setup));
-                if (normalized) onPut(normalized);
+                const edited = withPlacedPiece(fen, to, piece);
+                if (edited) onPut(edited);
               }}
               boardRef={boardRef}
               piece={piece}

@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: il tuo taccuino
 summary: Conserva i tuoi principi scacchistici, le lezioni con posizione, gli appunti di studio e le note di partita con il conteggio degli errori in Studio, con backup giornalieri ed esportazione in Markdown.
-source: 76ad3d5c9d698c99
+source: 7de41c91e4795f11
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) e passa a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) per tenere in un solo posto i tuoi principi scacchistici, le lezioni su posizione, gli appunti di studio e le note di partita. Il taccuino parte vuoto, resta su questo computer e funziona senza alcuna connessione AI.
@@ -21,11 +21,11 @@ Fai clic su {{label:Coach.Notebook.Action.New}} per creare un principio, una lez
 
 Per salvare una posizione direttamente da una scacchiera di analisi, apri {{label:Board.Action.More}} nella barra superiore e scegli {{label:Board.Action.SavePositionToNotebook}}. Studio precompila la posizione selezionata, l'orientamento della scacchiera, fino a dieci mosse successive e una fonte tratta dalle intestazioni della partita senza modificare la partita.
 
-Con una connessione IA, una lezione può prendere la sua posizione da un’immagine, per esempio uno screenshot di un libro o di un corso online:
-- Nella finestra della lezione, fai clic su {{label:Coach.Notebook.Picture.Paste}} (o premi Ctrl/Cmd+V fuori da un campo di testo) oppure su {{label:Coach.Notebook.Picture.Choose}} per scegliere un file JPEG, PNG o WebP. L’immagine appare nella finestra e, appena una posizione viene letta, la scacchiera piccola compare accanto.
-- Fai clic sul pulsante con il nome della tua connessione per leggere la posizione. Prima che la prima immagine vada a una connessione, Studio chiede una volta ({{label:Coach.Notebook.Picture.Notice.Title}}).
-- La posizione compare in {{label:Coach.Notebook.Dialog.PositionLabel}}, e {{label:Common.Undo}} riporta ciò che il campo conteneva prima. Correggi in quel campo un pezzo letto male; {{label:Coach.Notebook.Dialog.SideToMove}}, presente in ogni lezione, stabilisce a chi tocca muovere.
-- Studio non salva mai l’immagine: sparisce quando la rimuovi, scegli un altro tipo o chiudi la finestra.
+Una lezione può conservare un’immagine della sua posizione, per esempio uno screenshot da un libro o da un corso online:
+- Nella finestra della lezione, fai clic su {{label:Coach.Notebook.Picture.Paste}} (o premi Ctrl/Cmd+V fuori da un campo di testo) o su {{label:Coach.Notebook.Picture.Choose}} per scegliere un file JPEG, PNG o WebP. Studio salva l’immagine con la lezione su questo computer, anche senza connessione IA, e la scheda della lezione la mostra finché la lezione non ha una posizione. {{label:Coach.Notebook.Picture.Remove}} la toglie dalla lezione.
+- Per mettere tu stesso la posizione sulla scacchiera, fai clic su {{label:Coach.Notebook.Dialog.SetUpPosition}}: trascina i pezzi sulla scacchiera dal lato, trascina un pezzo fuori dalla scacchiera per toglierlo, scegli {{label:Coach.Notebook.Dialog.SideToMove}} e fai clic su {{label:Coach.Notebook.SetUp.Apply}}. L’immagine resta accanto alla scacchiera mentre la copi.
+- Con una connessione IA, fai clic sul pulsante con il nome della tua connessione per leggere la posizione. Se l’immagine non mostra chi ha la mossa, scegli prima {{label:Coach.Notebook.Dialog.SideToMove}}; la lettura usa la tua scelta. Prima che la prima immagine vada a una connessione, Studio chiede una volta ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- La posizione compare in {{label:Coach.Notebook.Dialog.PositionLabel}}, e {{label:Common.Undo}} riporta ciò che il campo conteneva prima. Correggi un pezzo letto male in quel campo o con {{label:Coach.Notebook.Dialog.SetUpPosition}}.
 
 Con una connessione IA puoi portare nel taccuino gli appunti che tieni altrove, come un documento di allenamento:
 - Apri il menu {{label:Coach.Notebook.Menu.Label}} e scegli {{label:Coach.Notebook.Menu.Import}}. Scegli un documento Word (.docx), un file di testo (.txt) o un file Markdown (.md), oppure incolla del testo. I file PDF non si possono importare. Un’immagine in un documento Word diventa `[picture 1]`, `[picture 2]` e così via nel testo e non viene inviata con esso; durante l’importazione Studio conserva fino a 200 immagini di un documento come piccole copie.

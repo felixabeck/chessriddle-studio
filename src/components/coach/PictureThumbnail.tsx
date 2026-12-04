@@ -3,9 +3,9 @@ import { AppModal } from "@/components/common/AppModal";
 import classes from "./CoachPage.module.css";
 
 /**
- * A picture shown small beside a board for comparison, which opens larger on click: the lesson
- * dialog's picture (Coach P1) and a picture of an imported document on the import's review
- * (plan 5c). The picture is a data URL held in memory; nothing of it is stored.
+ * A picture shown small beside a board for comparison, which opens larger on click: a lesson's
+ * picture in the lesson dialog and on its card, and a picture of an imported document on the
+ * import's review (plan 5c). The picture is a data URL held by the caller.
  */
 export function PictureThumbnail({
   src,
