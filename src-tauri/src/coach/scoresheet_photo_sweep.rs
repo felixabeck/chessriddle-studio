@@ -13,7 +13,10 @@
 //! - Every PGN file, PGN workspace, database root, and database currently registered in
 //!   [`PathAuthority`], opened through the authority rather than by stored pathname;
 //! - Native workspace-session leaves (`<app_data>/workspace-session/`), decoded from
-//!   `LZString.compressToUTF16(JSON)` or legacy plain JSON, reading `headers.other`.
+//!   `LZString.compressToUTF16(JSON)` or legacy plain JSON, reading `headers.other`;
+//! - The Coach notebook's lesson pictures (`coach/notebook.db3`, `Entries.PictureId` since schema
+//!   6), read only through [`lesson_picture_ids_for_sweep`]. Its backups are not read: a restored
+//!   older backup can name a picture that was removed after its lesson was deleted.
 //!
 //! Fail-closed invariant: any unreadable or undecodable location, any skipped, quarantined, or
 //! omitted session leaf, any unresolved database folder-switch journal, or any exceeded scan bound
@@ -40,6 +43,7 @@ use rusqlite::{Connection, OpenFlags};
 use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::sync::CancellationToken;
 
+use super::notebook::lesson_picture_ids_for_sweep;
 use super::scoresheet_photo_store::{
     is_valid_photo_id, lock_store, validate_scoresheet_photos_tag, MAX_SCORESHEET_PHOTOS_TAG_LEN,
     SCORESHEET_PHOTOS_TAG,
@@ -129,6 +133,7 @@ enum SweepLocation {
     RegisteredPgn,
     RegisteredDatabase,
     WorkspaceSession,
+    Notebook,
     PhotoStore,
 }
 
@@ -142,6 +147,7 @@ impl fmt::Display for SweepLocation {
             Self::RegisteredPgn => f.write_str("registered_pgn"),
             Self::RegisteredDatabase => f.write_str("registered_database"),
             Self::WorkspaceSession => f.write_str("workspace_session"),
+            Self::Notebook => f.write_str("notebook"),
             Self::PhotoStore => f.write_str("photo_store"),
         }
     }
@@ -582,7 +588,13 @@ fn run_sweep(
     // 6. Native workspace-session leaves (open and restorable tabs).
     scan_workspace_session(app_data, &mut marked, cancellation)?;
 
-    // 7. Sweep phase: only reached when every mark source completed cleanly.
+    // 7. The Coach notebook's lesson pictures; any notebook that cannot be read aborts.
+    check_cancelled(SweepLocation::Notebook, cancellation)?;
+    let lesson_pictures = lesson_picture_ids_for_sweep(app_data, cancellation)
+        .map_err(|category| SweepAbort::new(SweepLocation::Notebook, category))?;
+    marked.extend(lesson_pictures);
+
+    // 8. Sweep phase: only reached when every mark source completed cleanly.
     let mut summary = sweep_photo_root(app_data, &marked, now, limits, cancellation)?;
     summary.missing_registered_files = missing_registered_files;
     Ok(summary)
@@ -1840,6 +1852,62 @@ mod tests {
                 "referenced or young photo must stay: {path:?}"
             );
         }
+    }
+
+    /// A notebook holding only what the sweep reads: `Entries.PictureId` at schema version 6.
+    fn write_notebook(harness: &SweepHarness, picture_ids: &[&str]) -> PathBuf {
+        let coach_dir = harness.app_data_path.join("coach");
+        fs::create_dir_all(&coach_dir).expect("coach dir");
+        let path = coach_dir.join("notebook.db3");
+        let conn = Connection::open(&path).expect("open notebook");
+        conn.execute_batch(
+            "CREATE TABLE Entries (Id TEXT, PictureId TEXT); PRAGMA user_version = 6;",
+        )
+        .expect("notebook schema");
+        for (index, id) in picture_ids.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO Entries (Id, PictureId) VALUES (?1, ?2)",
+                rusqlite::params![index.to_string(), id],
+            )
+            .expect("insert lesson");
+        }
+        path
+    }
+
+    #[test]
+    fn a_lesson_picture_in_the_notebook_is_kept_and_an_unreferenced_one_is_removed() {
+        let harness = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(25 * 60 * 60);
+        let lesson_picture = harness.write_photo(&make_id('c'), old);
+        let orphan = harness.write_photo(&make_id('d'), old);
+        write_notebook(&harness, &[&make_id('c')]);
+
+        let summary = harness
+            .run_with(now, &SweepLimits::default(), &CancellationToken::new())
+            .expect("sweep succeeds");
+        assert_eq!(summary.marked, 1);
+        assert_eq!(summary.deleted, 1);
+        assert!(lesson_picture.exists(), "a lesson's picture stays");
+        assert!(!orphan.exists(), "an unreferenced picture is removed");
+    }
+
+    #[test]
+    fn a_damaged_notebook_aborts_the_sweep_with_zero_deletions() {
+        let harness = SweepHarness::new();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(25 * 60 * 60);
+        let picture = harness.write_photo(&make_id('e'), old);
+        let notebook = write_notebook(&harness, &[]);
+        // A zero-byte file reads as user_version 0: never "no references".
+        fs::write(&notebook, b"").expect("truncate notebook");
+
+        let abort = harness
+            .run_with(now, &SweepLimits::default(), &CancellationToken::new())
+            .expect_err("a damaged notebook aborts");
+        assert_eq!(abort.location, SweepLocation::Notebook);
+        assert_eq!(abort.partial, None);
+        assert!(picture.exists(), "nothing is deleted");
     }
 
     #[test]

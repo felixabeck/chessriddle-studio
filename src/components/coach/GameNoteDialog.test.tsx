@@ -161,6 +161,7 @@ const FOCUSED_PRINCIPLE: NotebookEntry = {
   lineSan: [],
   createdAt: 1000,
   updatedAt: 1000,
+  pictureId: null,
 };
 
 function principlesList(entries: NotebookEntry[] = [FOCUSED_PRINCIPLE]): NotebookListResult {

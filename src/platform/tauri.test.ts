@@ -568,6 +568,7 @@ test.each([
                     positionFen: null,
                     orientation: null,
                     lineSan: [],
+                    pictureId: null,
                 });
             case "notebookImportCheck":
                 return tauri.notebookImportCheck([{ title: "Develop", body: "" }]);
@@ -587,6 +588,7 @@ test.each([
                     positionFen: null,
                     orientation: null,
                     lineSan: [],
+                    pictureId: null,
                 });
             case "notebookSetEntryArchived":
                 return tauri.notebookSetEntryArchived("entry-1", true);

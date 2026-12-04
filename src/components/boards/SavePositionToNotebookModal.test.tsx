@@ -221,6 +221,7 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
       lineSan: ["Nf3", "d6"],
       createdAt: 1700000000000,
       updatedAt: 1700000000000,
+      pictureId: null,
     };
     mocks.notebookCreateEntry.mockResolvedValueOnce(created);
     await act(async () => {

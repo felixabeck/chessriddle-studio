@@ -3122,7 +3122,13 @@ export type ConvertProgress = { id: string; imported_games: number; elapsed_ms: 
  * Where "Restore as copy" creates the new file.
  */
 export type CopyDestination = { kind: "file"; workspace: FileWorkspaceHandle; parent: FileWorkspaceHandle; name: string; metadata: WorkspaceMetadata } | { kind: "database"; root: DatabaseRootHandle; target: DatabaseCreateTarget; filename: string; title: string }
-export type CreateNotebookEntryInput = { kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[] }
+export type CreateNotebookEntryInput = { kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[]; 
+/**
+ * A lesson's board picture (a photo store id); `None` for every other kind. Required on the
+ * wire like the TypeScript type says (`deserialize_with` keeps serde from defaulting an absent
+ * `Option` to `None`).
+ */
+pictureId: string | null }
 export type CreateTrainingMaterialInput = { title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
 export type CreateTrainingReviewInput = { periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null }
 export type CreateTrainingSessionNoteInput = { date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }
@@ -3692,7 +3698,11 @@ export type NormalizedGame = { orientation?: BoardOrientation; scoresheet_photos
  * Recovery options inspected when the notebook store is in the `Damaged` state (N5).
  */
 export type NotebookDamagedStatus = { restorableBackupDate: string | null }
-export type NotebookEntry = { id: string; kind: NotebookEntryKind; writer: NotebookEntryWriter; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; archived: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[]; createdAt: number; updatedAt: number }
+export type NotebookEntry = { id: string; kind: NotebookEntryKind; writer: NotebookEntryWriter; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; archived: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[]; createdAt: number; updatedAt: number; 
+/**
+ * A lesson's board picture: the id of a photo in the content-addressed photo store.
+ */
+pictureId: string | null }
 export type NotebookEntryKind = "principle" | "lesson" | "note" | "coachNote"
 /**
  * Who currently owns an entry: `User` (the default; always for lessons and after any user action)
@@ -4120,7 +4130,12 @@ effort?: string | null;
 /**
  * The picture as the intake commands gave it: a re-encoded JPEG data URL.
  */
-picture: string }
+picture: string; 
+/**
+ * The side to move the player chose before the reading. Absent lets the model decide from
+ * the picture (the notes import sends none).
+ */
+sideToMove?: BoardOrientation | null }
 /**
  * The result of a reading: a position, or no chess board in the picture.
  */
@@ -4584,7 +4599,13 @@ default: string | null } }
 export type UnsavedGameInventory = { records: UnsavedGameRecord[]; skipped: UnsavedGameSkip[]; omitted: number }
 export type UnsavedGameRecord = { id: string; document: string }
 export type UnsavedGameSkip = { id: string; reason: string }
-export type UpdateNotebookEntryInput = { id: string; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[] }
+export type UpdateNotebookEntryInput = { id: string; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[]; 
+/**
+ * The lesson's board picture as it should be stored: `None` removes it. Required on the wire
+ * (`deserialize_with` keeps serde from defaulting an absent `Option` to `None`), so an absent
+ * field can never be read as "remove".
+ */
+pictureId: string | null }
 export type UpdateTrainingMaterialInput = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
 export type UpdateTrainingReviewInput = { id: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[] }
 export type UpdateTrainingSessionNoteInput = { id: string; date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }

@@ -443,7 +443,7 @@ pub(crate) fn remove_database_files(dir: &AuthorizedDir, leaves: &[&str]) -> Res
 }
 
 /// Opens a descriptor-bound SQLite connection to `file_name` inside `dir` in `mode`.
-fn open_bound_connection(
+pub(crate) fn open_bound_connection(
     dir: &AuthorizedDir,
     file_name: &str,
     mode: SqliteMode,

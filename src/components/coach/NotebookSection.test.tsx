@@ -137,6 +137,7 @@ function makeEntry(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
     lineSan: [],
     createdAt: 1700000000000,
     updatedAt: 1700000000000,
+    pictureId: null,
     ...overrides,
   };
 }
@@ -756,6 +757,7 @@ describe("NotebookSection states (N3, N7)", () => {
       positionFen: null,
       orientation: null,
       lineSan: [],
+      pictureId: null,
     });
     expect(document.querySelector('[data-testid="notebook-entry-dialog"]')).toBeNull();
 
@@ -791,6 +793,7 @@ describe("NotebookSection states (N3, N7)", () => {
       positionFen: null,
       orientation: null,
       lineSan: [],
+      pictureId: null,
     });
 
     // 3. Successful focus (in place, no reload that would reorder the list), archive, restore, and delete
@@ -901,6 +904,7 @@ describe("NotebookSection states (N3, N7)", () => {
       positionFen: null,
       orientation: null,
       lineSan: [],
+      pictureId: null,
     });
   });
 
@@ -1121,6 +1125,7 @@ describe("NotebookSection states (N3, N7)", () => {
       positionFen: startFen,
       orientation: "black",
       lineSan: ["e4", "e5"],
+      pictureId: null,
     });
   });
 
@@ -1174,6 +1179,39 @@ describe("NotebookSection states (N3, N7)", () => {
       }),
     );
     expect(openBtn.disabled).toBe(false);
+  });
+
+  test("saving an edited lesson keeps its stored picture", async () => {
+    const pictureId = "a".repeat(64);
+    const lesson = makeEntry({
+      id: "l-picture",
+      kind: "lesson",
+      title: "From a book",
+      pictureId,
+    });
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [lesson],
+        total: 1,
+        counts: { principles: 0, lessons: 1, notes: 0, coachNotes: 0, gameNotes: 0 },
+      }),
+    );
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "lesson");
+    await renderNotebook(store);
+
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-edit-l-picture"]') as HTMLButtonElement).click();
+    });
+    mocks.notebookUpdateEntry.mockResolvedValueOnce(lesson);
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+
+    expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "l-picture", pictureId }),
+    );
   });
 
   test("editing a lesson hydrates position, orientation and move-numbered line and sends them to notebookUpdateEntry", async () => {
@@ -1246,6 +1284,7 @@ describe("NotebookSection states (N3, N7)", () => {
       positionFen: blackAt15,
       orientation: "white",
       lineSan: ["Bd7", "a3", "Rc8"],
+      pictureId: null,
     });
   });
 });

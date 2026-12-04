@@ -3052,6 +3052,7 @@ pub(crate) mod tests {
                     position_fen: None,
                     orientation: None,
                     line_san: Vec::new(),
+                    picture_id: None,
                 })
                 .await
                 .unwrap();

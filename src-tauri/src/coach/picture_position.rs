@@ -39,7 +39,7 @@ You read one picture of a chess board and answer with the position it shows, as 
 Rules:\n\
 - Read only the pieces and the squares they stand on. Ignore arrows, move lists and captions, and never read a square highlight as a piece.\n\
 - \"bottom\" is the side whose first rank is at the bottom edge of the picture: \"white\" when a1 is at the bottom left, \"black\" when the board is seen from Black's side. Use printed coordinates when there are any.\n\
-- The side to move: when the picture says it (such as \"White to move\" or a turn marker), use that. Otherwise, when exactly two squares are highlighted in the same way, one empty and one with a piece on it, that piece has just moved, so the other side is to move. Otherwise it is White, unless only Black's king is in check; then it is Black.\n\
+- The side to move: when the message names it, use that. Otherwise, when the picture says it (such as \"White to move\" or a turn marker), use that. Otherwise, when exactly two squares are highlighted in the same way, one empty and one with a piece on it, that piece has just moved, so the other side is to move. Otherwise it is White, unless only Black's king is in check; then it is Black.\n\
 - Give no castling rights and no en-passant square unless you are certain of them; otherwise write \"-\".\n\
 - Use status \"no_board\" when the picture is not exactly one chess board.\n\
 - Use status \"no_image\" if you cannot see any attached image.\n\
@@ -49,6 +49,9 @@ Answer with exactly one JSON object and nothing else, one of:\n\
 {\"status\": \"no_image\"}";
 
 const USER_PROMPT: &str = "Read the chess position in this picture.";
+/// Added to [`USER_PROMPT`] when the player chose the side to move before the reading.
+const USER_PROMPT_WHITE_TO_MOVE: &str = " White is to move in this position.";
+const USER_PROMPT_BLACK_TO_MOVE: &str = " Black is to move in this position.";
 
 /// What the reading of one picture is asked with. Unknown fields are refused.
 #[derive(Deserialize, Type)]
@@ -61,6 +64,10 @@ pub(crate) struct PositionReadInput {
     pub effort: Option<String>,
     /// The picture as the intake commands gave it: a re-encoded JPEG data URL.
     pub picture: String,
+    /// The side to move the player chose before the reading. Absent lets the model decide from
+    /// the picture (the notes import sends none).
+    #[specta(optional)]
+    pub side_to_move: Option<BoardOrientation>,
 }
 
 impl PositionReadInput {
@@ -106,17 +113,30 @@ const RETRY_ILLEGAL: &str = "Your answer could not be used: the position is not 
 needs exactly one king, the side not to move must not be in check, and no pawn may stand on the \
 first or last rank. Look at the picture again, check every square and the side to move, and \
 answer as described.";
+const RETRY_WHITE_TO_MOVE: &str = "Your answer could not be used: White is to move in this \
+position, so the FEN's side to move must be \"w\". Look at the picture again and answer as \
+described.";
+const RETRY_BLACK_TO_MOVE: &str = "Your answer could not be used: Black is to move in this \
+position, so the FEN's side to move must be \"b\". Look at the picture again and answer as \
+described.";
 const RETRY_BOTTOM: &str = "Your answer could not be used: \"bottom\" must be \"white\" or \
 \"black\". Look at the picture again and answer as described.";
 
-/// Accepts a FEN only when the database import policy accepts the position, and answers its
-/// canonical form within the lesson bound.
-fn accepted_fen(fen: &str) -> Result<String, &'static str> {
+/// Accepts a FEN only when its side to move is the one the player chose (when one was) and the
+/// database import policy accepts the position, and answers its canonical form within the lesson
+/// bound. The side is checked first, so a reply with the wrong side gets the retry naming it even
+/// when that side makes the position illegal.
+fn accepted_fen(fen: &str, side_to_move: Option<BoardOrientation>) -> Result<String, &'static str> {
     let fen = fen.trim();
     if fen.chars().count() > MAX_POSITION_FEN_CHARS {
         return Err(RETRY_FEN);
     }
     let parsed = Fen::from_ascii(fen.as_bytes()).map_err(|_| RETRY_FEN)?;
+    match (side_to_move, parsed.as_setup().turn) {
+        (Some(BoardOrientation::White), shakmaty::Color::Black) => return Err(RETRY_WHITE_TO_MOVE),
+        (Some(BoardOrientation::Black), shakmaty::Color::White) => return Err(RETRY_BLACK_TO_MOVE),
+        _ => {}
+    }
     let position = database_setup_to_chess(parsed.into_setup()).map_err(|_| RETRY_ILLEGAL)?;
     let canonical = position_fen(&position);
     if canonical.chars().count() > MAX_POSITION_FEN_CHARS {
@@ -125,7 +145,7 @@ fn accepted_fen(fen: &str) -> Result<String, &'static str> {
     Ok(canonical)
 }
 
-fn parse_reply(json: Option<&str>) -> Attempt<Reply> {
+fn parse_reply(json: Option<&str>, side_to_move: Option<BoardOrientation>) -> Attempt<Reply> {
     let Some(object) = json
         .and_then(|text| serde_json::from_str::<Value>(text).ok())
         .and_then(|value| match value {
@@ -147,7 +167,7 @@ fn parse_reply(json: Option<&str>) -> Attempt<Reply> {
             let Some(fen) = object.get("fen").and_then(Value::as_str) else {
                 return Attempt::Refuse(RETRY_FEN.into());
             };
-            match accepted_fen(fen) {
+            match accepted_fen(fen, side_to_move) {
                 Ok(fen) => Attempt::Accept(Reply::Reading(PositionReading::Position {
                     fen,
                     orientation,
@@ -159,10 +179,15 @@ fn parse_reply(json: Option<&str>) -> Attempt<Reply> {
     }
 }
 
-fn reading_prompt(picture: String) -> CallPrompt {
+fn reading_prompt(picture: String, side_to_move: Option<BoardOrientation>) -> CallPrompt {
+    let side = match side_to_move {
+        None => "",
+        Some(BoardOrientation::White) => USER_PROMPT_WHITE_TO_MOVE,
+        Some(BoardOrientation::Black) => USER_PROMPT_BLACK_TO_MOVE,
+    };
     CallPrompt {
         system: SYSTEM_PROMPT,
-        user_text: USER_PROMPT.into(),
+        user_text: format!("{USER_PROMPT}{side}"),
         images: vec![picture],
     }
 }
@@ -197,6 +222,7 @@ pub(crate) async fn read_position(
         model,
         effort,
         picture,
+        side_to_move,
     } = read;
     run_model_call(
         state,
@@ -209,10 +235,15 @@ pub(crate) async fn read_position(
             model,
             effort,
         },
-        reading_prompt(picture),
-        |rounds, messages| {
+        reading_prompt(picture, side_to_move),
+        move |rounds, messages| {
             Box::pin(async move {
-                finish(ask_until_parsed(&rounds, messages, MAX_POSITION_ROUNDS, parse_reply).await?)
+                finish(
+                    ask_until_parsed(&rounds, messages, MAX_POSITION_ROUNDS, |json| {
+                        parse_reply(json, side_to_move)
+                    })
+                    .await?,
+                )
             })
         },
     )
@@ -240,18 +271,27 @@ pub(crate) mod tests {
     }
 
     async fn read_scripted(backend: &ScriptedBackend) -> Result<PositionReading, CoachError> {
+        read_scripted_with_side(backend, None).await
+    }
+
+    async fn read_scripted_with_side(
+        backend: &ScriptedBackend,
+        side_to_move: Option<BoardOrientation>,
+    ) -> Result<PositionReading, CoachError> {
         run_call_under_deadline(
             backend,
             "m",
             None,
-            reading_prompt(picture()),
+            reading_prompt(picture(), side_to_move),
             &CancellationToken::new(),
             Duration::from_secs(10),
-            |rounds, messages| {
+            move |rounds, messages| {
                 Box::pin(async move {
                     finish(
-                        ask_until_parsed(&rounds, messages, MAX_POSITION_ROUNDS, parse_reply)
-                            .await?,
+                        ask_until_parsed(&rounds, messages, MAX_POSITION_ROUNDS, |json| {
+                            parse_reply(json, side_to_move)
+                        })
+                        .await?,
                     )
                 })
             },
@@ -361,8 +401,8 @@ pub(crate) mod tests {
             "Ignore arrows, move lists and captions, and never read a square highlight as a piece."
         ));
         assert!(SYSTEM_PROMPT.contains(
-            "- The side to move: when the picture says it (such as \"White to move\" or a turn \
-             marker), use that. Otherwise, when exactly two squares are highlighted in the same \
+            "- The side to move: when the message names it, use that. Otherwise, when the picture \
+             says it (such as \"White to move\" or a turn marker), use that. Otherwise, when exactly two squares are highlighted in the same \
              way, one empty and one with a piece on it, that piece has just moved, so the other \
              side is to move. Otherwise it is White, unless only Black's king is in check; then \
              it is Black.\n"
@@ -393,7 +433,7 @@ pub(crate) mod tests {
                 "4k3/8/8/8/8/P7/PPPPPPPP/4K3 w - - 0 1",
             ),
         ] {
-            assert_eq!(accepted_fen(fen).as_deref(), Ok(canonical), "{fen}");
+            assert_eq!(accepted_fen(fen, None).as_deref(), Ok(canonical), "{fen}");
         }
         // Refused: the side not to move in check, a missing king, a pawn on the back rank, an
         // impossible check, text that is no FEN, and more than 128 characters.
@@ -408,8 +448,101 @@ pub(crate) mod tests {
                 RETRY_FEN,
             ),
         ] {
-            assert_eq!(accepted_fen(fen), Err(retry), "{fen}");
+            assert_eq!(accepted_fen(fen, None), Err(retry), "{fen}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_chosen_side_is_named_in_the_message_and_a_reply_with_the_other_side_is_repaired() {
+        // The player chose Black. The first reply gives White to move, which here is also
+        // illegal (Black's king is in check): the side's own retry text comes first.
+        let backend = ScriptedBackend::new(vec![
+            text(&position("4k2R/8/8/8/8/8/8/4K3 w - - 0 1", "white")),
+            text(&position("4k2R/8/8/8/8/8/8/4K3 b - - 0 1", "white")),
+        ]);
+        assert_eq!(
+            read_scripted_with_side(&backend, Some(BoardOrientation::Black)).await,
+            Ok(PositionReading::Position {
+                fen: "4k2R/8/8/8/8/8/8/4K3 b - - 0 1".into(),
+                orientation: BoardOrientation::White,
+            })
+        );
+        assert_eq!(backend.rounds(), 2);
+        assert_eq!(
+            backend.seen_round(0).messages,
+            vec![Message::UserWithImages {
+                text: "Read the chess position in this picture. Black is to move in this position."
+                    .into(),
+                images: vec![picture()],
+            }]
+        );
+        assert_eq!(
+            backend.seen_round(1).messages.last(),
+            Some(&Message::User(RETRY_BLACK_TO_MOVE.into()))
+        );
+
+        // White chosen and answered: accepted in one round.
+        let backend = ScriptedBackend::new(vec![text(&position(START, "white"))]);
+        assert_eq!(
+            read_scripted_with_side(&backend, Some(BoardOrientation::White)).await,
+            Ok(PositionReading::Position {
+                fen: START.into(),
+                orientation: BoardOrientation::White,
+            })
+        );
+        assert_eq!(backend.rounds(), 1);
+        assert_eq!(
+            backend.seen_round(0).messages,
+            vec![Message::UserWithImages {
+                text: "Read the chess position in this picture. White is to move in this position."
+                    .into(),
+                images: vec![picture()],
+            }]
+        );
+    }
+
+    #[test]
+    fn a_chosen_side_refuses_the_other_side_before_the_legality_check() {
+        let black_to_move = "4k3/8/8/8/8/8/8/4K3 b - - 0 1";
+        assert_eq!(
+            accepted_fen(START, Some(BoardOrientation::Black)),
+            Err(RETRY_BLACK_TO_MOVE)
+        );
+        assert_eq!(
+            accepted_fen(black_to_move, Some(BoardOrientation::White)),
+            Err(RETRY_WHITE_TO_MOVE)
+        );
+        assert_eq!(
+            accepted_fen(black_to_move, Some(BoardOrientation::Black)).as_deref(),
+            Ok(black_to_move)
+        );
+        // Illegal with White to move, but the wrong side is named first.
+        assert_eq!(
+            accepted_fen(
+                "4k2R/8/8/8/8/8/8/4K3 w - - 0 1",
+                Some(BoardOrientation::Black)
+            ),
+            Err(RETRY_BLACK_TO_MOVE)
+        );
+    }
+
+    #[test]
+    fn the_input_takes_an_optional_side_to_move() {
+        let connection = "0f8b8f3e-6d34-4c1e-9d7a-1c3c7a3d9f00";
+        let read = serde_json::from_value::<PositionReadInput>(json!({
+            "connection": connection, "model": "m", "picture": picture(), "sideToMove": "black"
+        }))
+        .expect("known fields");
+        assert_eq!(read.side_to_move, Some(BoardOrientation::Black));
+        let read = serde_json::from_value::<PositionReadInput>(json!({
+            "connection": connection, "model": "m", "picture": picture()
+        }))
+        .expect("known fields");
+        assert_eq!(read.side_to_move, None);
+        assert!(serde_json::from_value::<PositionReadInput>(json!({
+            "connection": connection, "model": "m", "picture": picture(), "sideToMove": "w"
+        }))
+        .is_err());
     }
 
     #[test]

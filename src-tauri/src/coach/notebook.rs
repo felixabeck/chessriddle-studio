@@ -38,20 +38,25 @@ use crate::{
             MaterialFileStore,
         },
         review_cache::{is_valid_date_key, is_valid_sha256_hex},
+        scoresheet_photo_store::is_valid_photo_id,
         sqlite_store::{
-            create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
-            validate_existing_readonly, CoachSqliteStore, OpenExistingError, OpenOutcome,
-            StoreLifecycle, StoreOpError, StoreRunError,
+            create_fresh_database, entry_exists, open_bound_connection, open_coach_dir,
+            open_existing_and_validate, validate_existing_readonly, CoachSqliteStore,
+            OpenExistingError, OpenOutcome, StoreLifecycle, StoreOpError, StoreRunError,
         },
     },
     db::{
-        bound_sqlite::{backup_bound_database, backup_connection_to_target, BoundConnection},
+        bound_sqlite::{
+            backup_bound_database, backup_connection_to_target, BoundConnection, SqliteMode,
+        },
         sqlite_cancellation, BoardOrientation,
     },
-    error::Error,
+    error::{Error, ErrorCategory},
     infra::{
         fs::{create_regular_at, entry_identity_at, AtomicFileOutcome},
-        path_authority::{AppDataDir, AuthorizedDir},
+        path_authority::{
+            open_existing_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot, AuthorizedDir,
+        },
     },
     workspace_commands, AppState,
 };
@@ -66,7 +71,8 @@ const SCHEMA_VERSION_V1: i32 = 1;
 const SCHEMA_VERSION_V2: i32 = 2;
 const SCHEMA_VERSION_V3: i32 = 3;
 const SCHEMA_VERSION_V4: i32 = 4;
-const SCHEMA_VERSION: i32 = 5;
+const SCHEMA_VERSION_V5: i32 = 5;
+const SCHEMA_VERSION: i32 = 6;
 const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -105,6 +111,8 @@ const NOTEBOOK_V4_REQUIRED_TABLES: &[&str] = &[
     "TrainingReviews",
     "CoachChanges",
 ];
+/// Schema 6 adds a column only, so version 5 requires the same tables.
+const NOTEBOOK_V5_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -129,6 +137,8 @@ const MIGRATION_V4_BACKUP_NAME: &str = "notebook-before-v4.db3";
 const MIGRATION_V4_TMP_NAME: &str = "notebook-before-v4.tmp";
 const MIGRATION_V5_BACKUP_NAME: &str = "notebook-before-v5.db3";
 const MIGRATION_V5_TMP_NAME: &str = "notebook-before-v5.tmp";
+const MIGRATION_V6_BACKUP_NAME: &str = "notebook-before-v6.db3";
+const MIGRATION_V6_TMP_NAME: &str = "notebook-before-v6.tmp";
 /// Maximum store changes the Coach may make in a single turn (C2).
 pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 6;
 /// Maximum number of Coach change log records retained; older records are pruned (C2).
@@ -382,6 +392,8 @@ pub(crate) struct NotebookEntry {
     pub(crate) line_san: Vec<String>,
     pub(crate) created_at: f64,
     pub(crate) updated_at: f64,
+    /// A lesson's board picture: the id of a photo in the content-addressed photo store.
+    pub(crate) picture_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -553,6 +565,11 @@ pub(crate) struct CreateNotebookEntryInput {
     pub(crate) position_fen: Option<String>,
     pub(crate) orientation: Option<BoardOrientation>,
     pub(crate) line_san: Vec<String>,
+    /// A lesson's board picture (a photo store id); `None` for every other kind. Required on the
+    /// wire like the TypeScript type says (`deserialize_with` keeps serde from defaulting an absent
+    /// `Option` to `None`).
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) picture_id: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -625,6 +642,11 @@ pub(crate) struct UpdateNotebookEntryInput {
     pub(crate) position_fen: Option<String>,
     pub(crate) orientation: Option<BoardOrientation>,
     pub(crate) line_san: Vec<String>,
+    /// The lesson's board picture as it should be stored: `None` removes it. Required on the wire
+    /// (`deserialize_with` keeps serde from defaulting an absent `Option` to `None`), so an absent
+    /// field can never be read as "remove".
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) picture_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -1457,7 +1479,7 @@ impl NotebookStore {
             {
                 let mut stmt = conn.prepare(
                     "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt \
+                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId \
                      FROM Entries \
                      WHERE Kind = ?1 \
                        AND (?2 = 1 OR Archived = 0) \
@@ -1531,6 +1553,7 @@ impl NotebookStore {
             input.orientation,
             &input.line_san,
         )?;
+        let picture_id = validate_picture_id(input.kind, input.picture_id)?;
         let position_fen = lesson.position_fen;
         let orientation = lesson.orientation;
         let line_san_db = if lesson.line_san.is_empty() {
@@ -1565,8 +1588,8 @@ impl NotebookStore {
             tx.execute(
                 "INSERT INTO Entries ( \
                     Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
-                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt \
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, ?10, ?11, ?12, ?13)",
+                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, PictureId \
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                 params![
                     &id,
                     kind.as_str(),
@@ -1581,6 +1604,7 @@ impl NotebookStore {
                     &search_text,
                     now,
                     now,
+                    picture_id.as_deref(),
                 ],
             )?;
             let entry = fetch_entry_by_id(&tx, &id)?
@@ -1738,6 +1762,7 @@ impl NotebookStore {
         let raw_position_fen = input.position_fen;
         let raw_orientation = input.orientation;
         let raw_line_san = input.line_san;
+        let raw_picture_id = input.picture_id;
 
         self.run_db("update_entry", move |open, _max_entries, cancel| {
             let existing = fetch_entry_by_id(&open.connection, &id)?
@@ -1753,6 +1778,8 @@ impl NotebookStore {
                 &raw_line_san,
             )
             .map_err(StoreOpError::Domain)?;
+            let picture_id =
+                validate_picture_id(existing.kind, raw_picture_id).map_err(StoreOpError::Domain)?;
             let position_fen = lesson.position_fen;
             let orientation = lesson.orientation;
             let line_san_db = if lesson.line_san.is_empty() {
@@ -1770,8 +1797,9 @@ impl NotebookStore {
             tx.execute(
                 "UPDATE Entries \
                  SET Writer = 'user', Title = ?1, Body = ?2, GroupName = ?3, Source = ?4, InFocus = ?5, \
-                     PositionFen = ?6, Orientation = ?7, LineSan = ?8, SearchText = ?9, UpdatedAt = ?10 \
-                 WHERE Id = ?11",
+                     PositionFen = ?6, Orientation = ?7, LineSan = ?8, SearchText = ?9, UpdatedAt = ?10, \
+                     PictureId = ?11 \
+                 WHERE Id = ?12",
                 params![
                     &title,
                     &body,
@@ -1783,6 +1811,7 @@ impl NotebookStore {
                     line_san_db.as_deref(),
                     &search_text,
                     now,
+                    picture_id.as_deref(),
                     &id,
                 ],
             )?;
@@ -1900,7 +1929,7 @@ impl NotebookStore {
             {
                 let mut stmt = open.connection.prepare(
                     "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt \
+                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId \
                      FROM Entries \
                      ORDER BY Archived ASC, InFocus DESC, (GroupName IS NOT NULL) ASC, \
                               LOWER(COALESCE(GroupName, '')) ASC, GroupName ASC, UpdatedAt DESC, Id ASC",
@@ -4609,7 +4638,7 @@ impl NotebookStore {
             move |open, _max_entries, cancel| {
                 let mut stmt = open.connection.prepare(
                     "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt \
+                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId \
                      FROM Entries \
                      WHERE Kind = 'coachNote' AND Archived = 0 \
                      ORDER BY UpdatedAt DESC, Id ASC \
@@ -4638,7 +4667,7 @@ impl NotebookStore {
             move |open, _max_entries, cancel| {
                 let mut stmt = open.connection.prepare(
                     "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                        PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt \
+                        PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId \
                  FROM Entries \
                  WHERE Kind = 'principle' AND Archived = 0 AND InFocus = 1 \
                  ORDER BY UpdatedAt DESC, Id ASC \
@@ -5227,6 +5256,10 @@ const V5_ADDITIONS_SQL: &str = "\
     CREATE INDEX CoachChangesByEntry \
         ON CoachChanges(EntryId, Seq DESC);";
 
+/// Schema 6: a lesson's board picture, as the id of a photo in the content-addressed photo store
+/// (`scoresheet_photo_store`). The photo sweep reads this column as a mark source.
+const V6_ADDITIONS_SQL: &str = "ALTER TABLE Entries ADD COLUMN PictureId TEXT;";
+
 fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
@@ -5238,6 +5271,7 @@ fn notebook_schema_sql() -> String {
          {V3_ADDITIONS_SQL} \
          {V4_ADDITIONS_SQL} \
          {V5_ADDITIONS_SQL} \
+         {V6_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
@@ -5282,6 +5316,23 @@ fn notebook_v4_schema_sql() -> String {
          {V3_ADDITIONS_SQL} \
          {V4_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION_V4}; \
+         COMMIT;"
+    )
+}
+
+#[cfg(test)]
+fn notebook_v5_schema_sql() -> String {
+    format!(
+        "PRAGMA journal_mode=DELETE; \
+         PRAGMA synchronous=NORMAL; \
+         PRAGMA temp_store=FILE; \
+         BEGIN IMMEDIATE; \
+         {V1_ENTRIES_SCHEMA_SQL} \
+         {V2_ADDITIONS_SQL} \
+         {V3_ADDITIONS_SQL} \
+         {V4_ADDITIONS_SQL} \
+         {V5_ADDITIONS_SQL} \
+         PRAGMA user_version = {SCHEMA_VERSION_V5}; \
          COMMIT;"
     )
 }
@@ -5337,11 +5388,19 @@ const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V4,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V5,
         from_required_tables: NOTEBOOK_V4_REQUIRED_TABLES,
         additions_sql: V5_ADDITIONS_SQL,
         backup_name: MIGRATION_V5_BACKUP_NAME,
         tmp_name: MIGRATION_V5_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V5,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V5_REQUIRED_TABLES,
+        additions_sql: V6_ADDITIONS_SQL,
+        backup_name: MIGRATION_V6_BACKUP_NAME,
+        tmp_name: MIGRATION_V6_TMP_NAME,
     },
 ];
 
@@ -5657,7 +5716,7 @@ fn open_notebook_store(
             Err(OpenExistingError::WrongVersion {
                 found:
                     found @ (SCHEMA_VERSION_V1 | SCHEMA_VERSION_V2 | SCHEMA_VERSION_V3
-                    | SCHEMA_VERSION_V4),
+                    | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5),
                 ..
             }) => migrate_notebook_from(
                 dir,
@@ -5765,6 +5824,60 @@ fn latest_backup_date_in(coach_dir: &AuthorizedDir, error_logged: &mut bool) -> 
         }
     };
     entries.first().map(|entry| format_iso_date(entry.date))
+}
+
+/// How long the photo sweep waits for the notebook store's own write before it gives up (and
+/// aborts with zero deletions).
+const SWEEP_READ_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The lesson picture ids of the live notebook, read for the scoresheet photo sweep (schema 6's
+/// `Entries.PictureId`). Opens nothing for writing and creates nothing: an absent `coach` root or
+/// `notebook.db3` holds no references, and a valid older notebook (versions 1 to 5, before the
+/// column existed) holds none either. Every other version (`0` for a zero-byte or truncated file,
+/// a newer one) and every open or read failure is an error, so the sweep aborts without deleting.
+/// Invalid stored ids are skipped: they cannot name a photo.
+pub(crate) fn lesson_picture_ids_for_sweep(
+    app_data: &AppDataDir,
+    cancellation: &CancellationToken,
+) -> Result<Vec<String>, ErrorCategory> {
+    let Some(coach_dir) =
+        open_existing_app_owned_default_dir(app_data, AppOwnedDefaultRoot::Coach, false)
+            .map_err(|error| error.category())?
+    else {
+        return Ok(Vec::new());
+    };
+    if !entry_exists(&coach_dir, NOTEBOOK_FILE_NAME).map_err(|_| ErrorCategory::Io)? {
+        return Ok(Vec::new());
+    }
+    let connection = open_bound_connection(&coach_dir, NOTEBOOK_FILE_NAME, SqliteMode::ReadOnly)
+        .map_err(|_| ErrorCategory::Database)?;
+    let db = |_: rusqlite::Error| ErrorCategory::Database;
+    connection
+        .busy_timeout(SWEEP_READ_BUSY_TIMEOUT)
+        .map_err(db)?;
+    let version: i32 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(db)?;
+    match version {
+        SCHEMA_VERSION_V1..=SCHEMA_VERSION_V5 => return Ok(Vec::new()),
+        SCHEMA_VERSION => {}
+        _ => return Err(ErrorCategory::Database),
+    }
+    let mut statement = connection
+        .prepare("SELECT PictureId FROM Entries WHERE PictureId IS NOT NULL")
+        .map_err(db)?;
+    let mut rows = statement.query([]).map_err(db)?;
+    let mut ids = Vec::new();
+    while let Some(row) = rows.next().map_err(db)? {
+        if cancellation.is_cancelled() {
+            return Err(ErrorCategory::Cancellation);
+        }
+        let id: String = row.get(0).map_err(db)?;
+        if is_valid_photo_id(&id) {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
 }
 
 fn validate_backup_version(dir: &AuthorizedDir, file_name: &str) -> Result<i32, OpenExistingError> {
@@ -6987,6 +7100,7 @@ fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<NotebookEntry> {
         line_san,
         created_at: created_at as f64,
         updated_at: updated_at as f64,
+        picture_id: row.get(14)?,
     })
 }
 
@@ -7127,7 +7241,7 @@ fn ensure_focus_capacity(tx: &Connection) -> Result<(), StoreOpError<NotebookErr
 fn fetch_entry_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<NotebookEntry>> {
     conn.query_row(
         "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt \
+                PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId \
          FROM Entries WHERE Id = ?1",
         params![id],
         row_to_entry,
@@ -7176,6 +7290,18 @@ fn validate_optional_short(
         return Err(NotebookError::InvalidInput);
     }
     Ok(Some(trimmed.to_owned()))
+}
+
+/// A lesson's picture reference: a content-addressed photo id (never a path), only on a lesson.
+fn validate_picture_id(
+    kind: NotebookEntryKind,
+    picture_id: Option<String>,
+) -> Result<Option<String>, NotebookError> {
+    match picture_id {
+        None => Ok(None),
+        Some(id) if kind == NotebookEntryKind::Lesson && is_valid_photo_id(&id) => Ok(Some(id)),
+        Some(_) => Err(NotebookError::InvalidInput),
+    }
 }
 
 struct ValidatedLessonFields {
@@ -8900,6 +9026,7 @@ mod tests {
             position_fen: None,
             orientation: None,
             line_san: Vec::new(),
+            picture_id: None,
         }
     }
 
@@ -8914,6 +9041,7 @@ mod tests {
             position_fen: None,
             orientation: None,
             line_san: Vec::new(),
+            picture_id: None,
         }
     }
 
@@ -8928,6 +9056,7 @@ mod tests {
             position_fen: Some("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1".into()),
             orientation: Some(BoardOrientation::Black),
             line_san: vec!["c5".into(), "Nf3".into()],
+            picture_id: None,
         }
     }
 
@@ -8942,6 +9071,7 @@ mod tests {
             position_fen: None,
             orientation: None,
             line_san: Vec::new(),
+            picture_id: None,
         }
     }
 
@@ -9132,6 +9262,7 @@ mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: Vec::new(),
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -9154,6 +9285,7 @@ mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: Vec::new(),
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -9254,6 +9386,7 @@ mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: Vec::new(),
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -9675,6 +9808,7 @@ mod tests {
                 position_fen: Some("   ".into()),
                 orientation: None,
                 line_san: Vec::new(),
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -9726,6 +9860,7 @@ mod tests {
                 ),
                 orientation: Some(BoardOrientation::White),
                 line_san: vec!["d6".into(), "d4".into(), "cxd4".into()],
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -9743,6 +9878,7 @@ mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: Vec::new(),
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -11898,6 +12034,7 @@ mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: vec![],
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -11913,6 +12050,7 @@ mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: vec![],
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -12031,6 +12169,7 @@ mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: vec![],
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -12088,6 +12227,7 @@ mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: vec![],
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -12102,6 +12242,7 @@ mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: vec![],
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -14895,6 +15036,7 @@ mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: Vec::new(),
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -14940,6 +15082,7 @@ mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: Vec::new(),
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -15280,6 +15423,7 @@ mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: Vec::new(),
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -15893,5 +16037,250 @@ mod tests {
         );
         assert_eq!(count().await, 3);
         assert_eq!(store.import_check(vec![]).await.unwrap().free, 0);
+    }
+
+    // -----------------------------------------------------------------------
+    // Schema 6: a lesson's picture (photo store id) and the photo sweep's read
+    // -----------------------------------------------------------------------
+
+    fn photo_id(hex: char) -> String {
+        std::iter::repeat_n(hex, crate::coach::scoresheet_photo_store::PHOTO_ID_HEX_LEN).collect()
+    }
+
+    #[tokio::test]
+    async fn v5_notebook_migrates_to_v6_and_its_lessons_have_no_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v5_schema_sql()).unwrap();
+            conn.execute(
+                "INSERT INTO Entries ( \
+                    Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt \
+                 ) VALUES ('l-v5-1', 'lesson', 'user', 'Old lesson', '', NULL, NULL, 0, 0, \
+                    NULL, NULL, NULL, 'old lesson', 1000, 1000)",
+                [],
+            )
+            .unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let listed = store
+            .list_entries(default_query(NotebookEntryKind::Lesson))
+            .await
+            .unwrap();
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        assert_eq!(listed.entries.len(), 1);
+        assert_eq!(listed.entries[0].title, "Old lesson");
+        assert_eq!(listed.entries[0].picture_id, None);
+        let backup = coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V6_BACKUP_NAME);
+        assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V5);
+    }
+
+    #[tokio::test]
+    async fn a_v1_notebook_migrates_through_every_step_to_v6() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(&notebook_v1_schema_sql())
+            .unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let mut input = lesson_input("After v1");
+        input.picture_id = Some(photo_id('a'));
+        let created = store.create_entry(input).await.unwrap();
+        assert_eq!(created.picture_id, Some(photo_id('a')));
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+    }
+
+    #[tokio::test]
+    async fn only_a_lesson_keeps_a_valid_picture_id_and_update_writes_it_as_given() {
+        let (store, _dir) = test_store().await;
+
+        let mut input = lesson_input("Pictured");
+        input.picture_id = Some(photo_id('b'));
+        let lesson = store.create_entry(input).await.unwrap();
+        assert_eq!(lesson.picture_id, Some(photo_id('b')));
+
+        // A picture without a position is allowed.
+        let mut input = lesson_input("Picture only");
+        input.position_fen = None;
+        input.orientation = None;
+        input.line_san = Vec::new();
+        input.picture_id = Some(photo_id('c'));
+        let picture_only = store.create_entry(input).await.unwrap();
+        assert_eq!(picture_only.position_fen, None);
+        assert_eq!(picture_only.picture_id, Some(photo_id('c')));
+
+        // Malformed ids (a path, upper case, too short) and an id on another kind are refused.
+        for bad in ["../notebook.db3".to_owned(), photo_id('B'), "ab".repeat(31)] {
+            let mut input = lesson_input("Bad");
+            input.picture_id = Some(bad.clone());
+            assert_eq!(
+                store.create_entry(input).await,
+                Err(NotebookError::InvalidInput),
+                "{bad}"
+            );
+        }
+        let mut principle = principle_input("No pictures");
+        principle.picture_id = Some(photo_id('d'));
+        assert_eq!(
+            store.create_entry(principle).await,
+            Err(NotebookError::InvalidInput)
+        );
+        let note = store.create_entry(note_input("A note")).await.unwrap();
+        let mut update = update_input(note.id.clone(), "A note");
+        update.picture_id = Some(photo_id('d'));
+        assert_eq!(
+            store.update_entry(update).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Archiving keeps the picture; update replaces it and `None` removes it.
+        let archived = store
+            .set_entry_archived(lesson.id.clone(), true)
+            .await
+            .unwrap();
+        assert_eq!(archived.picture_id, Some(photo_id('b')));
+        let mut update = update_input(lesson.id.clone(), "Pictured");
+        update.picture_id = Some(photo_id('e'));
+        let updated = store.update_entry(update).await.unwrap();
+        assert_eq!(updated.picture_id, Some(photo_id('e')));
+        let updated = store
+            .update_entry(update_input(lesson.id.clone(), "Pictured"))
+            .await
+            .unwrap();
+        assert_eq!(updated.picture_id, None);
+    }
+
+    #[tokio::test]
+    async fn the_sweep_reads_the_lesson_picture_ids_of_a_v6_notebook() {
+        let (store, dir) = test_store().await;
+        let app_data = AppDataDir::for_test(dir.path());
+        let token = CancellationToken::new();
+        // No coach root yet: no references.
+        assert_eq!(
+            lesson_picture_ids_for_sweep(&app_data, &token),
+            Ok(Vec::new())
+        );
+
+        let mut input = lesson_input("Pictured");
+        input.picture_id = Some(photo_id('a'));
+        store.create_entry(input).await.unwrap();
+        store.create_entry(lesson_input("Without")).await.unwrap();
+        // A lesson without a picture (NULL) stays in the notebook and is not read.
+        store
+            .create_entry(lesson_input("Still without"))
+            .await
+            .unwrap();
+        // A stored value that is no photo id names nothing and is skipped.
+        {
+            let conn = Connection::open(dir.path().join("coach").join(NOTEBOOK_FILE_NAME)).unwrap();
+            conn.execute(
+                "UPDATE Entries SET PictureId = '../x' WHERE Title = 'Without'",
+                [],
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            lesson_picture_ids_for_sweep(&app_data, &token),
+            Ok(vec![photo_id('a')])
+        );
+    }
+
+    #[test]
+    fn the_picture_id_must_be_sent_and_only_null_means_no_picture() {
+        let update =
+            |value: serde_json::Value| serde_json::from_value::<UpdateNotebookEntryInput>(value);
+        let fields = serde_json::json!({
+            "id": "e1", "title": "T", "body": "", "group": null, "source": null,
+            "inFocus": false, "positionFen": null, "orientation": null, "lineSan": []
+        });
+        assert!(
+            update(fields.clone()).is_err(),
+            "an absent pictureId is refused"
+        );
+        let mut with_null = fields.clone();
+        with_null["pictureId"] = serde_json::Value::Null;
+        assert_eq!(update(with_null).unwrap().picture_id, None);
+        let mut with_id = fields;
+        with_id["pictureId"] = serde_json::json!(photo_id('a'));
+        assert_eq!(update(with_id).unwrap().picture_id, Some(photo_id('a')));
+
+        let create = serde_json::json!({
+            "kind": "lesson", "title": "T", "body": "", "group": null, "source": null,
+            "inFocus": false, "positionFen": null, "orientation": null, "lineSan": []
+        });
+        assert!(serde_json::from_value::<CreateNotebookEntryInput>(create).is_err());
+    }
+
+    #[test]
+    fn the_sweep_read_treats_only_valid_older_notebooks_as_without_pictures() {
+        let dir = tempfile::tempdir().unwrap();
+        let app_data = AppDataDir::for_test(dir.path());
+        let token = CancellationToken::new();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        // Coach root without a notebook: no references.
+        assert_eq!(
+            lesson_picture_ids_for_sweep(&app_data, &token),
+            Ok(Vec::new())
+        );
+
+        // A valid version-5 notebook has no PictureId column yet: no references.
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(&notebook_v5_schema_sql())
+            .unwrap();
+        assert_eq!(
+            lesson_picture_ids_for_sweep(&app_data, &token),
+            Ok(Vec::new())
+        );
+
+        // A newer notebook may hold pictures this build cannot read: abort.
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(&format!("PRAGMA user_version = {};", SCHEMA_VERSION + 1))
+            .unwrap();
+        assert_eq!(
+            lesson_picture_ids_for_sweep(&app_data, &token),
+            Err(ErrorCategory::Database)
+        );
+
+        // A zero-byte file reads as version 0: damaged, abort.
+        fs::remove_file(&db_path).unwrap();
+        fs::write(&db_path, b"").unwrap();
+        assert_eq!(
+            lesson_picture_ids_for_sweep(&app_data, &token),
+            Err(ErrorCategory::Database)
+        );
+
+        // Bytes that are no SQLite file: abort.
+        fs::write(
+            &db_path,
+            b"not a sqlite database, only garbage bytes ......",
+        )
+        .unwrap();
+        assert!(lesson_picture_ids_for_sweep(&app_data, &token).is_err());
+
+        // A version-6 number without the column (a damaged schema): abort.
+        fs::remove_file(&db_path).unwrap();
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(&format!(
+                "CREATE TABLE Entries (Id TEXT); PRAGMA user_version = {SCHEMA_VERSION};"
+            ))
+            .unwrap();
+        assert_eq!(
+            lesson_picture_ids_for_sweep(&app_data, &token),
+            Err(ErrorCategory::Database)
+        );
     }
 }

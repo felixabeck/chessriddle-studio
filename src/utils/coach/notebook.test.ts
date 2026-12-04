@@ -62,6 +62,7 @@ function makeEntry(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
         lineSan: [],
         createdAt: 1000,
         updatedAt: 1000,
+        pictureId: null,
         ...overrides,
     };
 }

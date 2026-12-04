@@ -1899,6 +1899,7 @@ mod tests {
                         model: "m".into(),
                         effort: None,
                         picture: picture_position::tests::picture(),
+                        side_to_move: None,
                     },
                     Some(ticket),
                     &state,
@@ -4092,6 +4093,7 @@ mod tests {
             position_fen: None,
             orientation: None,
             line_san: Vec::new(),
+            picture_id: None,
         };
         let archived = notebook
             .create_entry(entry(notebook::NotebookEntryKind::Note, "Archived thought"))
@@ -4653,6 +4655,7 @@ mod tests {
             model: "vision".into(),
             effort: None,
             picture: picture.to_owned(),
+            side_to_move: None,
         };
         let reply = json!({
             "status": "position",
@@ -4723,6 +4726,25 @@ mod tests {
             assert_eq!(user["content"][1]["image_url"]["url"], json!(picture));
         }
 
+        // A chosen side reaches the provider and decides which replies are accepted: the reply
+        // keeps White to move, so every round is refused.
+        let mut black = input(&answers, &picture);
+        black.side_to_move = Some(crate::db::BoardOrientation::Black);
+        assert_eq!(
+            picture_position::read_position(black, ticket(), &state, "main").await,
+            Err(CoachError::PositionUnreadable)
+        );
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 1 + picture_position::MAX_POSITION_ROUNDS);
+            assert_eq!(
+                seen[1]["messages"][1]["content"][0]["text"],
+                json!(
+                    "Read the chess position in this picture. Black is to move in this position."
+                )
+            );
+        }
+
         assert_eq!(
             picture_position::read_position(input(&refuses, &picture), ticket(), &state, "main")
                 .await,
@@ -4755,6 +4777,9 @@ mod tests {
         );
         drop(held);
         // None of the refusals reached the provider.
-        assert_eq!(seen.lock().unwrap().len(), 1);
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            1 + picture_position::MAX_POSITION_ROUNDS
+        );
     }
 }

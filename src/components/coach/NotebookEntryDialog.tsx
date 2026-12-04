@@ -261,8 +261,12 @@ export function NotebookEntryDialog({
       };
       const saved =
         mode === "edit" && entry
-          ? await tauri.notebookUpdateEntry({ id: entry.id, ...payload })
-          : await tauri.notebookCreateEntry({ kind: effectiveKind, ...payload });
+          ? await tauri.notebookUpdateEntry({
+              id: entry.id,
+              ...payload,
+              pictureId: entry.pictureId,
+            })
+          : await tauri.notebookCreateEntry({ kind: effectiveKind, ...payload, pictureId: null });
       onSaved(saved);
     } catch (error) {
       const code = notebookErrorCode(error);

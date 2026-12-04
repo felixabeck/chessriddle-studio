@@ -241,6 +241,7 @@ function makePrincipleEntry(overrides: Partial<NotebookEntry> = {}): NotebookEnt
     lineSan: [],
     createdAt: 1700000000000,
     updatedAt: 1700000000000,
+    pictureId: null,
     ...overrides,
   };
 }

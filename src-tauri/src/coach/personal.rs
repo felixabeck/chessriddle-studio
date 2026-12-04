@@ -2578,6 +2578,7 @@ pub(crate) mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: vec![],
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -2786,6 +2787,7 @@ pub(crate) mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: vec![],
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -3417,6 +3419,7 @@ pub(crate) mod tests {
                     position_fen: None,
                     orientation: None,
                     line_san: vec![],
+                    picture_id: None,
                 })
                 .await
                 .unwrap();
@@ -3612,6 +3615,7 @@ pub(crate) mod tests {
                     position_fen: None,
                     orientation: None,
                     line_san: vec![],
+                    picture_id: None,
                 })
                 .await
                 .unwrap();
@@ -3890,6 +3894,7 @@ pub(crate) mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: vec![],
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -4029,6 +4034,7 @@ pub(crate) mod tests {
                 position_fen: None,
                 orientation: None,
                 line_san: vec![],
+                picture_id: None,
             })
             .await
             .unwrap();
@@ -8111,6 +8117,7 @@ pub(crate) mod tests {
                     position_fen: None,
                     orientation: None,
                     line_san: vec![],
+                    picture_id: None,
                 })
                 .await
                 .unwrap();
