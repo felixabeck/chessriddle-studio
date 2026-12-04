@@ -32052,7 +32052,7 @@ Handled by bc015bc47: `expectHeaderActionsClear` now retries measure and every g
 
 ### A file-lock test of the atomic temp-orphan cleanup failed once in a full Rust run and passed alone
 
-* **ID:** f-20261204-01 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261204-01 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 23354371-7f33-42f7-8c3b-731d1237dd38
 
 * **Impact class:** tooling
@@ -32061,6 +32061,8 @@ Handled by bc015bc47: `expectHeaderActionsClear` now retries measure and every g
 * **Defect:** in a full `agent-gate cargo test --manifest-path src-tauri/Cargo.toml --locked --bins` run (4,866 tests, other sessions' gates on the machine) the assertion `left: Kept, right: Removed` failed; run alone right after, it passed. The branch under test changes no file in `infra/fs.rs`.
 * **Proof:** `/tmp/build-coachwide-233011/p3-bins.log` (failure), rerun of the single test (pass).
 * **Next step:** find what in the test depends on timing or on another test's lock (the separately held lock on the temp file) and make the outcome independent of scheduling.
+* **Closed 2026-12-04 (drain):** fixed in 281806744 (test only). Cause: flock belongs to the open file description; a child forked by another test thread holds the holder's (CLOEXEC) descriptor until its exec, so the lock outlived `drop(holder)` and the sweep correctly answered Kept — the same mechanism 65dfe6626 fixed in three other tests. The post-drop sweep now retries through `retry_until_lock_released` (5 s bound, retries only on Kept); the held-lock Kept assertion is unchanged. Proof: a probe clearing CLOEXEC on the holder and spawning `sleep 0.3` before the drop reproduced `left: Kept, right: Removed` with the old assertion and passed with the new code; all 10 `remove_atomic_temp_orphan` tests green. Production sweep unchanged: keeping a temp while any lock copy lives is the safe direction of d-20261126-14. Reviewed by correctness, root-cause, tests and tauri-security lenses (all approved). Rejected: removing the fork window itself (not possible for flock in a multi-threaded process that spawns children).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"9c65be2e95ab9165c11d7bd4a53b4287bc5bef9ce8a6974c4a0684759c61b19e","header_sha256":"2552d8b09a8db74c32bcd936e912e581e8400e2a26d3b1a02ba9d3deea109ccc","header_status":"handled","input_sha256":"94fab210f0d9457abb9deee8efc267e141232aa6d714fef51b8e2f4e54423733","kind":"mutation-receipt","operation":"8dac8968e5cfeee769108fdfd16bbd13fa5f72d2c381c99a570673447a3eede7","options":{"section":null},"request_id_sha256":null,"results":["f-20261204-01"],"target":"f-20261204-01","v":1} -->
 
 ---
 
