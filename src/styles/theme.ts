@@ -70,6 +70,8 @@ const light = {
     "secondary-foreground": "hsl(30 18% 25%)",
     muted: "hsl(40 22% 93%)",
     "muted-foreground": "hsl(0 0% 53.3%)",
+    // Unchecked switch track: muted-foreground at 30% over whatever surface the switch sits on.
+    "switch-track": "hsl(0 0% 53.3% / 0.3)",
     accent: "hsl(40 20% 95.3%)",
     "accent-foreground": "hsl(30 18% 25%)",
     destructive: "hsl(0 55% 50%)",
@@ -132,6 +134,8 @@ const dark = {
     "secondary-foreground": "hsl(40 20.7% 88.6%)",
     muted: "hsl(30 10% 17%)",
     "muted-foreground": "hsl(0 0% 53.3%)",
+    // Unchecked switch track: muted-foreground at 30% over whatever surface the switch sits on.
+    "switch-track": "hsl(0 0% 53.3% / 0.3)",
     accent: "hsl(30 8.5% 13.5%)",
     "accent-foreground": "hsl(42 53.2% 54.7%)",
     destructive: "hsl(0 46.8% 56.5%)",
@@ -194,6 +198,9 @@ const dim = {
     "secondary-foreground": "hsl(30 6% 92%)",
     muted: "hsl(30 6% 20%)",
     "muted-foreground": "hsl(30 6% 75%)",
+    // Dim's light muted-foreground at 30% lifts the track over surface-inset (29%) to 4.3:1 under
+    // the foreground OFF label (f-20261204-02). 20% keeps it at >= 4.5:1 on every surface up to 33%.
+    "switch-track": "hsl(30 6% 75% / 0.2)",
     accent: "hsl(30 6% 22%)",
     "destructive-foreground": "hsl(30 6% 92%)",
     border: "hsl(30 6% 33%)",

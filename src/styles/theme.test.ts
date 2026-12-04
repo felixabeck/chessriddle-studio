@@ -425,6 +425,26 @@ describe("notation mark colours", () => {
     });
 
     test.each(["light", "dark", "dim"] as const)(
+        "an OFF switch label reaches 4.5:1 on the translucent track over the card, page, inset and a default button in %s",
+        (scheme) => {
+            // Switch.module.css: the unchecked track is --cf-switch-track, its label --cf-foreground.
+            const tokens = chessRiddleTokens[scheme];
+            const track = tokens["switch-track"].match(
+                /^(hsl\([\d.]+ [\d.]+% [\d.]+%) \/ ([\d.]+)\)$/,
+            );
+            if (!track) throw new Error(`unparsed ${tokens["switch-track"]}`);
+            const trackColor = hsl(`${track[1]})`);
+            const label = hsl(tokens.foreground);
+            const below: string[] = [];
+            for (const surface of ["card", "background", "surface-inset", "interactive"] as const) {
+                const ratio = contrast(label, mix(trackColor, hsl(tokens[surface]), +track[2]));
+                if (ratio < 4.5) below.push(`${surface}: ${ratio.toFixed(2)}`);
+            }
+            expect(below).toEqual([]);
+        },
+    );
+
+    test.each(["light", "dark", "dim"] as const)(
         "semantic text, light and outline variants and input errors reach 4.5:1 on the card, the page, a default button and their hue's light tint in %s",
         (scheme) => {
             const tokens = chessRiddleTokens[scheme];

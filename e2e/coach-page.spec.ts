@@ -2732,10 +2732,7 @@ test("Coach Look-ups card lists the Library's databases, each on until switched 
     mockScenario,
     assertAccessible,
     assertNoHorizontalOverflow,
-}, testInfo) => {
-    // The Game sources card beside it shows the same database with an OFF switch, whose label
-    // misses AA contrast in the Dim theme (f-20261204-02); run there again once that is fixed.
-    test.skip(testInfo.project.name === "coach-page-dim", "f-20261204-02");
+}) => {
     await mockScenario({
         commands: databaseCommands("mega", "mega-2024.db3", {
             title: "Mega Database 2024",

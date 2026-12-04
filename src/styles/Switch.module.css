@@ -1,6 +1,6 @@
 .track {
   border-radius: var(--cf-radius-full);
-  background: color-mix(in srgb, var(--cf-muted-foreground) 30%, transparent);
+  background: var(--cf-switch-track);
   border-color: transparent;
 }
 
