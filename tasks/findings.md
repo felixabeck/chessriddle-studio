@@ -31989,7 +31989,7 @@ Repaired by the test commit "test(release): allow an intro paragraph before a ve
 
 ### GameEndRow prints a stray "*" when an unfinished game has a game-end mark
 
-* **ID:** f-20261203-10 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261203-10 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Spotted outside diff:** yes (full-scope review of the newly landed print-game feature, Felix t101u/t102u, at origin/master `38d896154`)
 * **Where:** `src/components/boards/GameResult.tsx:21-48` (`GameEndRow` interpolates `result` at `:35`). Used from `src/components/boards/print/PrintDocument.tsx:174-176` for a printed game-end row, and from `src/components/common/GameNotation.tsx:1489` on screen. Contrasts with `PrintDocument.tsx:53` and `:197` (`PrintHeader` and `ResultFallback`), and with `ResultFallback` itself at `GameResult.tsx:55-66`.
@@ -31999,6 +31999,9 @@ Repaired by the test commit "test(release): allow an intro paragraph before a ve
   1. **Recommended:** in `GameEndRow`, omit the result token when `result === "*"`, the same way `ResultFallback` and `PrintHeader` do. Keep a non-`Normal`/`Unterminated` termination and the "analysis after the game" note. Add a `PrintDocument` test for `setGameEnd` plus result `"*"` that expects no `"*"` in `[data-notation-game-end]`.
   2. Special-case only the printed `GameEndRow` and leave the on-screen notation showing `"*"`. Weaker: the raw token is no more meaningful on screen (`getResultText` already returns nothing for it), and hiding `Unterminated` shows the same intent there.
 * **Found by:** full-scope review of newly landed non-coach work (print game), Felix t101u/t102u, 2026-12-03. Verified by reading `GameEndRow`, `ResultFallback`, `PrintHeader`, `PrintDocument`, `getEffectiveGameEnd` / `applyGameEndLoadDefault` in `treeReducer.ts`, and `PrintDocument.test.tsx` on `38d896154`.
+
+Handled by e5482b263 (co-located with f-20261203-11): `GameEndRow` builds its line from the result token (omitted for `"*"`), the result words and a non-Normal/Unterminated termination, joined with " · ", so `"*"` shows no token and a termination alone has no leading separator; the analysis-after-the-game note stays. Applies on screen and in print. Proof: new `PrintDocument.test.tsx` case (setGameEnd, result `"*"`, Termination "Time forfeit"), and the on-screen `GameNotation.test.tsx` leaf-end case now expects an empty line for `"*"`; both fail with the fix reverted. agy correctness and root-cause lenses approved.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"3dac641ae135da4fea2dc46b4cbfd4452b8fef9fcfe894066f5772fb17b77e7e","header_sha256":"83a4d38b7cf4c77d606997f586ad0b3d58ed8779ef4ff68e990a882173f82d4c","header_status":"handled","input_sha256":"f319975b53f7ccc924eacbe3647ffbae1d3c9aba31bea2b419f8988647167356","kind":"mutation-receipt","operation":"da907d6b761f702280843d368c626a64868029c047041b75280144074fd07423","options":{"section":null},"request_id_sha256":null,"results":["f-20261203-10"],"target":"f-20261203-10","v":1} -->
 
 ---
 
