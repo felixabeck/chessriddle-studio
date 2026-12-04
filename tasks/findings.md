@@ -32055,3 +32055,19 @@ Handled by bc015bc47: `expectHeaderActionsClear` now retries measure and every g
 * **Defect:** in a full `agent-gate cargo test --manifest-path src-tauri/Cargo.toml --locked --bins` run (4,866 tests, other sessions' gates on the machine) the assertion `left: Kept, right: Removed` failed; run alone right after, it passed. The branch under test changes no file in `infra/fs.rs`.
 * **Proof:** `/tmp/build-coachwide-233011/p3-bins.log` (failure), rerun of the single test (pass).
 * **Next step:** find what in the test depends on timing or on another test's lock (the separately held lock on the temp file) and make the outcome independent of scheduling.
+
+---
+
+## 2026-12-04 — filed through the inbox spool
+
+### In the Dim theme an OFF switch's label misses AA contrast (4.3:1) on the Coach's Game sources row
+
+* **ID:** f-20261204-02 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 23354371-7f33-42f7-8c3b-731d1237dd38
+
+* **Impact class:** ux
+* **Found by:** build coach-wide-access, new e2e test "Coach Look-ups card lists the Library's databases" in project `coach-page-dim` (Claude Code), 2026-12-04
+* **Where:** the Mantine Switch track label of an OFF `SwitchRow` in the Dim theme, here the Coach page's "Game sources" row of a Library database (`src/components/coach/CoachPage.tsx`, Your games card).
+* **Defect:** axe `color-contrast` fails on the OFF label: foreground `#ecebe9` on track `#716d69`, 4.3:1 at 9px, where AA needs 4.5:1. Seen in the Dim theme only; the light and dark projects of the same test pass. No earlier Dim test shows an OFF game-source switch under axe, so it went unseen. The ON label (dark text on the gold track) passes.
+* **Proof:** `/tmp/build-coachwide-233011/p4-e2e-new.log` (axe output), screenshot `artifacts/frontend-audit/test-results/coach-page-Coach-Look-ups--89f9e-until-switched-off-step-18--coach-page-dim/test-failed-1.png` in the coach-wide-access worktree.
+* **Next step:** darken the Dim theme's unchecked track (or its label colour) in the theme tokens so every OFF switch label reaches 4.5:1, then let the Look-ups e2e test run in `coach-page-dim` again and re-record the Dim snapshots that show an OFF switch.
