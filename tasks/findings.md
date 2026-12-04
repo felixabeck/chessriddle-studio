@@ -32006,7 +32006,7 @@ Repaired by the test commit "test(release): allow an intro paragraph before a ve
 
 ### Hide-moves shortcut (Ctrl+B) still runs while a modal owns the keyboard
 
-* **ID:** f-20261203-11 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261203-11 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Spotted outside diff:** yes (full-scope review of keyboard shortcuts, Felix t101u/t102u, on local master `8b890999c`, ahead of origin/master `38d896154`)
 * **Where:** `src/components/common/GameNotation.tsx:963`. `useHotkeys(keyMap.TOGGLE_BLUR.keys, () => setInvisible((value) => !value))` is registered on the document with no options. The default binding is `ctrl+b` (`src/state/keybinds.ts:329-333`). Neighbouring board and menu shortcuts pass `backgroundHotkeyOptions` from `src/utils/keyboardOwnership.ts` (`Board.tsx` swap/clear-shapes, `BoardControls.tsx` edit/snapshot/save, `FileChapterSwitch.tsx` next/previous game, `__root.tsx` File → Open, `useCommandShortcut`).
@@ -32017,6 +32017,9 @@ Repaired by the test commit "test(release): allow an intro paragraph before a ve
   1. **Recommended:** pass `backgroundHotkeyOptions` (and `preventDefault: true`, like Clear shapes) to this `useHotkeys` call, or route it through `useCommandShortcut`. Add a test that Ctrl+B does not toggle hide-moves while an `aria-modal` dialog is open.
   2. Leave it global so Hide moves can be toggled from any dialog. Weaker: every similar board shortcut was deliberately suspended, and revealing a practice answer from a dialog is not useful.
 * **Found by:** full-scope review of keyboard shortcuts and newly landed work, Felix t101u/t102u, 2026-12-03. Verified by reading `GameNotation.tsx:963`, `keybinds.ts`, `keyboardOwnership.ts`, the neighbouring `backgroundHotkeyOptions` call sites, and `GameNotation.test.tsx` on `8b890999c`.
+
+Handled by e5482b263: the Hide moves `useHotkeys` in `GameNotation.tsx` now passes `{ ...backgroundHotkeyOptions, preventDefault: true }`, as Clear shapes does (d-20261109-21). The round-1 root-cause lens found the same cause in `SettingsPage.tsx` (Mantine `mod+f` focusing the settings search from inside a Settings dialog), fixed in the same commit with `withKeyboardOwnership`. Proof: `GameNotation.test.tsx` checks that the Ctrl+B binding is ignored while an `aria-modal` dialog owns the key and runs otherwise; `SettingsPage.test.tsx` drives real Mantine hotkeys (Ctrl+F inside a dialog keeps focus, outside it focuses the search). Both tests fail with the fix reverted. agy correctness and root-cause lenses approved both rounds.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d9d44fb9a45df2f278df927d70713d53c905f5f10b0ebbf286ce18dad92c0ba0","header_sha256":"6bada89c55fd52ed38d2deffa9cf75bdacbf8c7e786d03cdca2e563db31ee1c5","header_status":"handled","input_sha256":"5e15dfc99549ff492570c865f005f3ac91f04b5b6a904f393d4eba8f732561a9","kind":"mutation-receipt","operation":"c9ac1f45b070d45c1fad39750aeb92ac19c84f657cdb6855dbfeef906e817ff6","options":{"section":null},"request_id_sha256":null,"results":["f-20261203-11"],"target":"f-20261203-11","v":1} -->
 
 ---
 
