@@ -426,56 +426,86 @@ impl OsCredentialStore {
 
 impl CredentialStore for OsCredentialStore {
     fn set(&self, key: &str, secret: &str) -> Result<(), Error> {
-        Entry::new(&self.service, key)
-            .and_then(|entry| entry.set_password(secret))
-            .map_err(|source| Error::CredentialFailure(source.to_string()))
+        write_secret(|| Entry::new(&self.service, key).and_then(|entry| entry.set_password(secret)))
     }
 
     fn get(&self, key: &str) -> Result<Option<String>, Error> {
-        read_with_session_retry(|| {
-            Entry::new(&self.service, key).and_then(|entry| entry.get_password())
-        })
+        read_secret(|| Entry::new(&self.service, key).and_then(|entry| entry.get_password()))
     }
 
     fn delete(&self, key: &str) -> Result<(), Error> {
-        match Entry::new(&self.service, key).and_then(|entry| entry.delete_credential()) {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(source) => Err(Error::CredentialFailure(source.to_string())),
-        }
+        delete_secret(|| Entry::new(&self.service, key).and_then(|entry| entry.delete_credential()))
     }
 }
 
-/// Runs one keyring read, and runs it once more when the Secret Service session could not decrypt
-/// the answer. The second read builds a new entry and with it a new session; if it fails too, that
-/// failure is returned. Every other failure is returned at once.
-fn read_with_session_retry(
-    mut read: impl FnMut() -> keyring::Result<String>,
-) -> Result<Option<String>, Error> {
-    let mut outcome = read();
-    if outcome
-        .as_ref()
-        .is_err_and(is_secret_session_decrypt_failure)
-    {
-        log::warn!("credentials: a keyring read could not be decrypted; reading it again");
-        outcome = read();
-    }
-    match outcome {
+/// One keyring write, retried on a failed session. A write replaces the item, so repeating it is
+/// safe.
+fn write_secret(call: impl FnMut() -> keyring::Result<()>) -> Result<(), Error> {
+    with_session_retry("write", call).map_err(keyring_failure)
+}
+
+/// One keyring read, retried on a failed session; an absent entry is `None`.
+fn read_secret(call: impl FnMut() -> keyring::Result<String>) -> Result<Option<String>, Error> {
+    match with_session_retry("read", call) {
         Ok(secret) => Ok(Some(secret)),
         Err(keyring::Error::NoEntry) => Ok(None),
-        Err(source) => Err(Error::CredentialFailure(source.to_string())),
+        Err(source) => Err(keyring_failure(source)),
     }
 }
 
-/// Whether a keyring failure is a crypto failure of the Secret Service session, such as the
-/// intermittent `Crypto error: Unpad Error` logged on 2026-11-25/26 against KWallet, after which a
-/// later read of the same entry succeeded.
-fn is_secret_session_decrypt_failure(error: &keyring::Error) -> bool {
+/// One keyring delete, retried on a failed session; an absent entry is already deleted, so
+/// repeating the delete is safe.
+fn delete_secret(call: impl FnMut() -> keyring::Result<()>) -> Result<(), Error> {
+    match with_session_retry("delete", call) {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(source) => Err(keyring_failure(source)),
+    }
+}
+
+fn keyring_failure(source: keyring::Error) -> Error {
+    Error::CredentialFailure(source.to_string())
+}
+
+/// Runs one keyring call, and runs it once more when its Secret Service session failed. Each call
+/// builds a new entry and with it a new session, so the second attempt negotiates new keys; if it
+/// fails too, that failure is returned. Every other outcome is returned at once. Callers make
+/// only calls that are safe to repeat.
+fn with_session_retry<T>(
+    operation: &'static str,
+    mut call: impl FnMut() -> keyring::Result<T>,
+) -> keyring::Result<T> {
+    match call() {
+        Err(error) if is_secret_session_failure(&error) => {
+            log::warn!(
+                "credentials: a keyring {operation} failed in its Secret Service session ({error}); trying once more"
+            );
+            call()
+        }
+        outcome => outcome,
+    }
+}
+
+/// The D-Bus error name KWallet answers when a session's client public key is not 128 bytes long.
+#[cfg(target_os = "linux")]
+const DBUS_INVALID_ARGS: &str = "org.freedesktop.DBus.Error.InvalidArgs";
+
+/// Whether a keyring failure is a failure of the call's own Secret Service session, which a new
+/// session can avoid:
+/// * `Crypto error: Unpad Error`, a session that could not decrypt the answer (logged against
+///   KWallet on 2026-11-25/26, a later read of the same entry succeeded);
+/// * `InvalidArgs: Client public key size is invalid` from opening the session. dbus-secret-service
+///   sends its Diffie-Hellman public key without leading zero bytes, so about 1 key in 256 is 127
+///   bytes long and KWallet refuses it (f-20261204-04).
+fn is_secret_session_failure(error: &keyring::Error) -> bool {
     #[cfg(target_os = "linux")]
     if let keyring::Error::PlatformFailure(source) = error {
-        return matches!(
-            source.downcast_ref::<dbus_secret_service::Error>(),
-            Some(dbus_secret_service::Error::Crypto(_))
-        );
+        return match source.downcast_ref::<dbus_secret_service::Error>() {
+            Some(dbus_secret_service::Error::Crypto(_)) => true,
+            Some(dbus_secret_service::Error::Dbus(error)) => {
+                error.name() == Some(DBUS_INVALID_ARGS)
+            }
+            _ => false,
+        };
     }
     let _ = error;
     false
@@ -2356,70 +2386,138 @@ mod tests {
         )))
     }
 
-    /// A read that answers with the given outcomes in turn and counts its calls.
-    fn scripted_read(
-        outcomes: Vec<keyring::Result<String>>,
+    /// What KWallet answered on 2026-12-04 when the session's public key was 127 bytes long.
+    #[cfg(target_os = "linux")]
+    fn session_key_refused() -> keyring::Error {
+        keyring::Error::PlatformFailure(Box::new(dbus_secret_service::Error::Dbus(
+            dbus::Error::new_custom(
+                "org.freedesktop.DBus.Error.InvalidArgs",
+                "Client public key size is invalid",
+            ),
+        )))
+    }
+
+    /// A keyring call that answers with the given outcomes in turn and counts its calls.
+    fn scripted_call<T>(
+        outcomes: Vec<keyring::Result<T>>,
     ) -> (
-        impl FnMut() -> keyring::Result<String>,
+        impl FnMut() -> keyring::Result<T>,
         Arc<std::sync::atomic::AtomicUsize>,
     ) {
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counter = calls.clone();
         let mut outcomes = outcomes.into_iter();
-        let read = move || {
+        let call = move || {
             counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             outcomes
                 .next()
-                .expect("the read was called more often than scripted")
+                .expect("the call was made more often than scripted")
         };
-        (read, calls)
+        (call, calls)
+    }
+
+    fn call_count(calls: &Arc<std::sync::atomic::AtomicUsize>) -> usize {
+        calls.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_read_the_session_could_not_decrypt_is_read_again() {
-        let (read, calls) =
-            scripted_read(vec![Err(session_decrypt_failure()), Ok("secret".into())]);
-        assert_eq!(
-            read_with_session_retry(read).unwrap().as_deref(),
-            Some("secret")
-        );
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    fn a_read_write_or_delete_whose_session_failed_is_made_again() {
+        for failure in [session_decrypt_failure, session_key_refused] {
+            let (read, calls) = scripted_call(vec![Err(failure()), Ok("secret".to_string())]);
+            assert_eq!(read_secret(read).unwrap().as_deref(), Some("secret"));
+            assert_eq!(call_count(&calls), 2);
+
+            let (write, calls) = scripted_call(vec![Err(failure()), Ok(())]);
+            write_secret(write).unwrap();
+            assert_eq!(call_count(&calls), 2);
+
+            let (delete, calls) = scripted_call(vec![Err(failure()), Ok(())]);
+            delete_secret(delete).unwrap();
+            assert_eq!(call_count(&calls), 2);
+        }
     }
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_second_decrypt_failure_is_reported_without_a_third_read() {
-        let (read, calls) = scripted_read(vec![
+    fn a_second_session_failure_is_reported_without_a_third_call() {
+        let (read, calls) = scripted_call::<String>(vec![
             Err(session_decrypt_failure()),
-            Err(session_decrypt_failure()),
+            Err(session_key_refused()),
         ]);
-        let error = read_with_session_retry(read).unwrap_err();
+        let error = read_secret(read).unwrap_err();
         assert!(
-            matches!(error, Error::CredentialFailure(ref text) if text.contains("Unpad Error"))
+            matches!(error, Error::CredentialFailure(ref text) if text.contains("Client public key size is invalid"))
         );
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(call_count(&calls), 2);
+
+        let (write, calls) =
+            scripted_call(vec![Err(session_key_refused()), Err(session_key_refused())]);
+        assert!(matches!(
+            write_secret(write),
+            Err(Error::CredentialFailure(_))
+        ));
+        assert_eq!(call_count(&calls), 2);
+
+        let (delete, calls) =
+            scripted_call(vec![Err(session_key_refused()), Err(session_key_refused())]);
+        assert!(matches!(
+            delete_secret(delete),
+            Err(Error::CredentialFailure(_))
+        ));
+        assert_eq!(call_count(&calls), 2);
     }
 
     #[test]
-    fn other_keyring_failures_and_absent_entries_are_read_once() {
+    fn successful_calls_and_absent_entries_are_made_once() {
+        let (read, calls) = scripted_call(vec![Ok("secret".to_string())]);
+        assert_eq!(read_secret(read).unwrap().as_deref(), Some("secret"));
+        assert_eq!(call_count(&calls), 1);
+
+        let (write, calls) = scripted_call(vec![Ok(())]);
+        write_secret(write).unwrap();
+        assert_eq!(call_count(&calls), 1);
+
+        let (delete, calls) = scripted_call(vec![Ok(())]);
+        delete_secret(delete).unwrap();
+        assert_eq!(call_count(&calls), 1);
+
+        let (read, calls) = scripted_call::<String>(vec![Err(keyring::Error::NoEntry)]);
+        assert_eq!(read_secret(read).unwrap(), None);
+        assert_eq!(call_count(&calls), 1);
+
+        let (delete, calls) = scripted_call(vec![Err(keyring::Error::NoEntry)]);
+        delete_secret(delete).unwrap();
+        assert_eq!(call_count(&calls), 1);
+    }
+
+    #[test]
+    fn other_keyring_failures_are_reported_after_one_call() {
         let (read, calls) =
-            scripted_read(vec![Err(keyring::Error::NoStorageAccess("locked".into()))]);
-        assert!(read_with_session_retry(read).is_err());
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+            scripted_call::<String>(vec![Err(keyring::Error::NoStorageAccess("locked".into()))]);
+        assert!(matches!(
+            read_secret(read),
+            Err(Error::CredentialFailure(_))
+        ));
+        assert_eq!(call_count(&calls), 1);
 
         #[cfg(target_os = "linux")]
-        {
-            let (read, calls) = scripted_read(vec![Err(keyring::Error::PlatformFailure(
-                Box::new(dbus_secret_service::Error::Unavailable),
+        for failure in [
+            dbus_secret_service::Error::Unavailable,
+            dbus_secret_service::Error::Dbus(dbus::Error::new_custom(
+                "org.freedesktop.DBus.Error.NoReply",
+                "Did not receive a reply",
+            )),
+        ] {
+            let (write, calls) = scripted_call(vec![Err(keyring::Error::PlatformFailure(
+                Box::new(failure),
             ))]);
-            assert!(read_with_session_retry(read).is_err());
-            assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+            assert!(matches!(
+                write_secret(write),
+                Err(Error::CredentialFailure(_))
+            ));
+            assert_eq!(call_count(&calls), 1);
         }
-
-        let (read, calls) = scripted_read(vec![Err(keyring::Error::NoEntry)]);
-        assert_eq!(read_with_session_retry(read).unwrap(), None);
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

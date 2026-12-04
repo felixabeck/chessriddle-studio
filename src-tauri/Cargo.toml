@@ -95,8 +95,8 @@ gtk = "0.18.1"
 # Same version as Tauri's Linux webview; `print_webview` hands its print operation a page setup.
 webkit2gtk = "2.0.2"
 arboard = { version = "3", features = ["wayland-data-control"] }
-# The keyring's Secret Service backend, named only to recognise its session decryption error
-# (`credentials::is_secret_session_decrypt_failure`). The version is the one keyring resolves.
+# The keyring's Secret Service backend, named only to recognise a failure of a call's own session
+# (`credentials::is_secret_session_failure`). The version is the one keyring resolves.
 dbus-secret-service = { version = "4.1.0", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
@@ -115,6 +115,11 @@ catalog-network-tests = []
 [dev-dependencies]
 tauri = { version = "2.10.2", features = ["test"] }
 tokio = { version = "1.33", features = ["test-util"] }
+
+# The keyring session tests build the D-Bus error KWallet answers; the version is the one
+# dbus-secret-service resolves.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+dbus = "0.9.12"
 
 # The DWM cloak round-trip test creates a real Win32 window.
 [target.'cfg(windows)'.dev-dependencies]

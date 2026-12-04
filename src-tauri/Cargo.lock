@@ -809,6 +809,7 @@ dependencies = [
  "csv",
  "ctor",
  "dashmap 6.0.1",
+ "dbus",
  "dbus-secret-service",
  "derivative",
  "diesel",
