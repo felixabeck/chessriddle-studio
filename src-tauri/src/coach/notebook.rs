@@ -28,7 +28,6 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-#[path = "notebook_profile.rs"]
 pub(crate) mod profile;
 pub(crate) use profile::PlayerProfile;
 

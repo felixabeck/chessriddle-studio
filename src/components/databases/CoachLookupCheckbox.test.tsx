@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { coachLookupAtom } from "@/state/atoms";
-import { MAX_LOOKUP_OFF } from "@/state/coachLookup";
+import { COACH_LOOKUP_STORAGE_KEY, MAX_LOOKUP_OFF } from "@/state/coachLookup";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { CoachLookupCheckbox } from "./DatabaseLibraryDetail";
 
@@ -41,6 +41,7 @@ describe("CoachLookupCheckbox", () => {
   afterEach(() => {
     act(() => root.unmount());
     host.remove();
+    localStorage.clear();
   });
 
   test("switches the database off and on by its name, or a collection by its id", async () => {
@@ -61,8 +62,9 @@ describe("CoachLookupCheckbox", () => {
   });
 
   test("is off and disabled while the switch list is unreadable, and a full list says so", async () => {
+    // Bytes that cannot be parsed, as a damaged or newer value leaves them.
+    localStorage.setItem(COACH_LOOKUP_STORAGE_KEY, "{");
     const store = createStore();
-    store.set(coachLookupAtom, { off: [], unreadable: true });
     await render(store);
     expect(box().checked).toBe(false);
     expect(box().disabled).toBe(true);

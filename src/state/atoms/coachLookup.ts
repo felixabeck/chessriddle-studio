@@ -13,8 +13,8 @@ import { documentPreferences } from "./rendererState";
 /**
  * The preference's storage, failing closed: a stored value that cannot be read, parsed or
  * validated reads as unreadable (every look-up off) and is left as it is, never repaired to
- * "nothing switched off". Only an absent value reads as the default. Writes go through
- * `createZodStorage`, which reports a failed save.
+ * "nothing switched off" nor overwritten by the unreadable sentinel. Only an absent value reads as
+ * the default. Writes go through `createZodStorage`, which reports a failed save.
  */
 export function createCoachLookupStorage(
     storage: SyncStringStorage,
@@ -35,7 +35,11 @@ export function createCoachLookupStorage(
                 return UNREADABLE_COACH_LOOKUP;
             }
         },
-        setItem: writer.setItem,
+        // The unreadable sentinel is never written: the stored bytes stay as they are until reset.
+        setItem(key, value) {
+            if (value.unreadable) return;
+            writer.setItem(key, value);
+        },
         removeItem: writer.removeItem,
     };
 }

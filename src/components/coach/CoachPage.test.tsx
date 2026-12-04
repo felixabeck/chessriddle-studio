@@ -136,7 +136,8 @@ vi.mock("@/platform/tauri", () => ({
   },
 }));
 
-vi.mock("@/utils/db", () => ({
+vi.mock("@/utils/db", async (importOriginal) => ({
+  databaseHandleKey: (await importOriginal<typeof import("@/utils/db")>()).databaseHandleKey,
   getDatabases: mocks.getDatabases,
 }));
 

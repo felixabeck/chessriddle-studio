@@ -235,6 +235,8 @@ export async function buildCoachOverview(
             }
         }
     }
+    // Repertoire files without a chapter: nothing to tell, as without files.
+    if (lines.length === 0) return { kind: "none" };
     const { text, cut } = within(lines, MAX_OVERVIEW_BYTES);
     return { kind: "text", text, partial: cut || snapshot.partial };
 }
@@ -350,15 +352,19 @@ function preparationText(
     ];
 }
 
+type OnlineSource = { file: DatabaseHandle; playerId: number };
+
 /**
  * The opponent's linked online database, when it is a look-up database other than the one asked
- * for: the opponent's own online database asked for directly is not counted twice.
+ * for: the opponent's own online database asked for directly is not counted twice. `failed` when
+ * the link exists but its database could not be listed or searched for the opponent's accounts;
+ * an abort is passed on.
  */
 async function linkedOnlineSource(
     atoms: Pick<Atoms, "get">,
     request: Extract<PersonalToolCall, { kind: "opponentPreparation" }>,
     signal: AbortSignal,
-): Promise<{ file: DatabaseHandle; playerId: number } | null> {
+): Promise<{ source: OnlineSource | null; failed: boolean }> {
     const link = atoms
         .get(opponentLinksAtom)
         .find(
@@ -366,7 +372,7 @@ async function linkedOnlineSource(
                 item.database &&
                 normalizeOpponentName(item.playerName) === normalizeOpponentName(request.player),
         );
-    if (!link?.database) return null;
+    if (!link?.database) return { source: null, failed: false };
     try {
         const listing = await getDatabases({ signal });
         const database = listing.databases.find((item) => item.filename === link.database);
@@ -375,16 +381,20 @@ async function linkedOnlineSource(
             databaseHandleKey(database.file) === databaseHandleKey(request.database) ||
             !isLookupOn(atoms.get(coachLookupAtom), lookupSourceOf(database))
         ) {
-            return null;
+            return { source: null, failed: false };
         }
         for (const account of link.accounts) {
             const id = await exactPlayer(database.file, account.username);
-            if (id !== null) return { file: database.file, playerId: id };
+            if (id !== null)
+                return { source: { file: database.file, playerId: id }, failed: false };
         }
-    } catch {
-        // The online games are an addition: without them the database's lines still answer.
+    } catch (cause) {
+        if (signal.aborted) throw cause;
+        // The online games are an addition: without them the database's lines still answer, and
+        // the answer says they could not be searched.
+        return { source: null, failed: true };
     }
-    return null;
+    return { source: null, failed: false };
 }
 
 async function opponentPreparation(
@@ -396,7 +406,11 @@ async function opponentPreparation(
     if (!workspace) return error("noRepertoire");
     const playerId = await exactPlayer(request.database, request.player);
     if (playerId === null) return error("notFound");
-    const online = await linkedOnlineSource(atoms, request, signal);
+    const { source: online, failed: onlineUnread } = await linkedOnlineSource(
+        atoms,
+        request,
+        signal,
+    );
     const result = await runOpponentPreparation({
         workspace,
         otb: { file: request.database, playerId },
@@ -429,7 +443,9 @@ async function opponentPreparation(
                 [
                     `Preparation for ${clean(request.player)} with ${request.opponentColor}, ${request.periodYears ? `last ${request.periodYears} year(s)` : "all games"}${online && result.views.both ? ", over-the-board and online games" : ""}:`,
                     ...preparationText(view, cards),
-                    ...(result.onlineFailed ? ["The online games could not be searched."] : []),
+                    ...(result.onlineFailed || onlineUnread
+                        ? ["The online games could not be searched."]
+                        : []),
                     ...(result.partial ? ["Partial: the repertoire was read in part."] : []),
                 ].join("\n"),
             );

@@ -15,7 +15,7 @@ import {
   missingLookupSources,
   withLookup,
 } from "@/state/coachLookup";
-import type { ManagedDatabaseInfo } from "@/utils/db";
+import { databaseHandleKey, type ManagedDatabaseInfo } from "@/utils/db";
 import classes from "./CoachPage.module.css";
 
 function missingTitle(source: LookupSource): string {
@@ -122,7 +122,7 @@ export function LookupsCard({
                   (database.type === "success" ? database.title : database.filename);
                 return (
                   <SwitchRow
-                    key={lookupSourceKey(source)}
+                    key={databaseHandleKey(database.file)}
                     className={classes.sourceRow}
                     data-testid="coach-lookup-row"
                     label={title}

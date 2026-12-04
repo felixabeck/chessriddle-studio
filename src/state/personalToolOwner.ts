@@ -1,4 +1,5 @@
 import { normalizeError, warnSafely } from "@/platform/errors";
+import type { PersonalToolOutcome } from "@/bindings";
 import { tauri, tauriSubscriptions } from "@/platform/tauri";
 import { answerPersonalTool } from "@/utils/coach/personalToolHandlers";
 import type { Atoms } from "./aiTurnController";
@@ -24,6 +25,13 @@ export async function servePersonalTools(
         const controller = new AbortController();
         running.set(payload.call, controller);
         void answerPersonalTool(atoms, payload.request, controller.signal)
+            .catch((cause: unknown): PersonalToolOutcome => {
+                // A handler that throws still answers, so native code does not wait its deadline.
+                warnSafely(
+                    `personal Coach: the ${payload.request.kind} handler of call ${payload.call} (turn ${turnId}) failed: ${normalizeError(cause).message}`,
+                );
+                return { kind: "error", code: "unavailable" };
+            })
             .then((outcome) =>
                 controller.signal.aborted
                     ? undefined

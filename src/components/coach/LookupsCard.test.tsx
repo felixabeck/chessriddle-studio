@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DatabaseHandle } from "@/bindings";
 import { coachLookupAtom } from "@/state/atoms";
-import { MAX_LOOKUP_OFF } from "@/state/coachLookup";
+import { COACH_LOOKUP_STORAGE_KEY, MAX_LOOKUP_OFF } from "@/state/coachLookup";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import type { ManagedDatabaseInfo } from "@/utils/db";
 import { LookupsCard } from "./LookupsCard";
@@ -63,13 +63,16 @@ describe("LookupsCard", () => {
   afterEach(() => {
     act(() => root.unmount());
     host.remove();
+    localStorage.clear();
   });
 
   test("an unreadable list switches every look-up off until it is reset", async () => {
+    // Bytes that cannot be parsed, as a damaged or newer value leaves them.
+    localStorage.setItem(COACH_LOOKUP_STORAGE_KEY, "{");
     const store = createStore();
-    store.set(coachLookupAtom, { off: [], unreadable: true });
     await render(store);
     expect(host.querySelector('[data-testid="coach-lookups-unreadable"]')).not.toBeNull();
+    expect(localStorage.getItem(COACH_LOOKUP_STORAGE_KEY)).toBe("{");
     expect(host.querySelector('[data-testid="coach-lookup-row"]')).toBeNull();
     await act(async () => button("Coach.Lookups.Reset").click());
     expect(store.get(coachLookupAtom)).toEqual({ off: [] });

@@ -123,6 +123,15 @@ describe("the stored bytes", () => {
             off({ kind: "database", fileName: "mega.db3" }),
         );
     });
+
+    test("the unreadable sentinel is never written over the stored bytes; a readable value is", () => {
+        const { storage, written } = storageOf("{");
+        const lookups = createCoachLookupStorage(storage);
+        lookups.setItem("k", { off: [], unreadable: true });
+        expect(written).toEqual([]);
+        lookups.setItem("k", off({ kind: "database", fileName: "mega.db3" }));
+        expect(written).toHaveLength(1);
+    });
 });
 
 describe("the switch", () => {

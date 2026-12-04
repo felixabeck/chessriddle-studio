@@ -235,6 +235,9 @@ describe("buildCoachOverview", () => {
             kind: "unavailable",
             reason: "repertoire",
         });
+        // Files without a chapter, read in full: nothing to tell, as without files.
+        mocks.readRepertoireIndex.mockReturnValue(snapshot([], false));
+        expect(await buildCoachOverview(workspace)).toEqual({ kind: "none" });
         // Files listed, none readable: unavailable, never "no repertoire".
         mocks.readRepertoireIndex.mockReturnValue(snapshot([], true));
         expect(await buildCoachOverview(workspace)).toEqual({
@@ -488,6 +491,32 @@ describe("answerPersonalTool", () => {
             mocks.getDatabases.mockRejectedValue(new Error("listing"));
             await answerPersonalTool(linked(), request(database), signal());
             expect(onlineOf()).toBeNull();
+        });
+
+        test("says the online games could not be searched when their database fails, and stops on an abort", async () => {
+            const view = { lines: [], gaps: [], total: 3 };
+            mocks.runOpponentPreparation.mockResolvedValue({
+                kind: "ready",
+                files: [],
+                partial: false,
+                otbStats: new Map(),
+                onlineStats: null,
+                onlineFailed: false,
+                views: { otb: view, online: null, both: null },
+            });
+            mocks.getDatabases.mockRejectedValue(new Error("listing"));
+            expect(
+                textOf(await answerPersonalTool(linked(), request(database), signal())),
+            ).toContain("The online games could not be searched.");
+
+            mocks.runOpponentPreparation.mockClear();
+            const stop = new AbortController();
+            mocks.getDatabases.mockImplementation(async () => {
+                stop.abort();
+                throw new Error("aborted");
+            });
+            await answerPersonalTool(linked(), request(database), stop.signal);
+            expect(mocks.runOpponentPreparation).not.toHaveBeenCalled();
         });
     });
 

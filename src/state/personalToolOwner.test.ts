@@ -137,13 +137,18 @@ describe("servePersonalTools", () => {
         cancelSubscription.mockRestore();
     });
 
-    test("a handler that throws sends nothing and is logged; the call can run again", async () => {
+    test("a handler that throws answers unavailable at once and is logged", async () => {
         mocks.answerPersonalTool.mockRejectedValueOnce(new Error("handler"));
         const owner = await servePersonalTools(createStore(), "turn-1");
         request("turn-1", "c1");
         await flush();
-        expect(mocks.personalToolAnswer).not.toHaveBeenCalled();
-        expect(mocks.warnSafely).toHaveBeenCalledOnce();
+        expect(mocks.personalToolAnswer).toHaveBeenCalledExactlyOnceWith("turn-1", "c1", {
+            kind: "error",
+            code: "unavailable",
+        });
+        expect(mocks.warnSafely).toHaveBeenCalledExactlyOnceWith(
+            expect.stringMatching(/practiceResults handler of call c1 \(turn turn-1\) failed/),
+        );
         owner.stop();
     });
 });
