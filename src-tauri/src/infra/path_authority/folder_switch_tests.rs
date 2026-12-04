@@ -4049,6 +4049,8 @@ async fn startup_migration_preserves_unrelated_active_read_while_interactive_mov
             "analysis:ref".into(),
             db_for_analysis,
             "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+            None,
+            crate::db::IndexBuild::Allowed,
             &token,
         )
         .await

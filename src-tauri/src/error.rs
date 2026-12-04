@@ -98,6 +98,7 @@ pub enum ErrorCategory {
     EngineFailure,
     Permission,
     PuzzleThemesUnavailable,
+    NotIndexed,
 }
 
 impl std::fmt::Display for ErrorCategory {
@@ -126,6 +127,7 @@ impl std::fmt::Display for ErrorCategory {
             Self::EngineFailure => "engine failure",
             Self::Permission => "permission denied",
             Self::PuzzleThemesUnavailable => "puzzle themes unavailable",
+            Self::NotIndexed => "not indexed",
         })
     }
 }
@@ -350,6 +352,10 @@ pub enum Error {
 
     #[error("Puzzle themes unavailable")]
     PuzzleThemesUnavailable,
+
+    /// A read-only search found no valid search index and built none (step 18, F).
+    #[error("The database has no search index")]
+    NotIndexed,
 
     #[error("These players cannot be merged because they have played against each other")]
     PlayersFacedEachOther,
@@ -729,6 +735,7 @@ impl Error {
             } => ErrorCategory::OperationAndCleanup,
             Self::EngineFailure { .. } => ErrorCategory::EngineFailure,
             Self::PuzzleThemesUnavailable => ErrorCategory::PuzzleThemesUnavailable,
+            Self::NotIndexed => ErrorCategory::NotIndexed,
             Self::FolderSwitch(failure) => match failure {
                 FolderSwitchFailure::TargetUnwritable | FolderSwitchFailure::SourceUnreadable => {
                     ErrorCategory::Permission

@@ -1,5 +1,6 @@
 import type {
     PersonalBoardInput,
+    PersonalLookupInput,
     PersonalPageKind,
     PersonalTurnEvent,
     PersonalTurnInput,
@@ -11,6 +12,7 @@ import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { type GamesDigestLoadResult, loadGamesDigest } from "@/utils/coach/gamesDigest";
+import { loadLookupInput } from "@/utils/coach/lookupDatabases";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import {
     type AiTurnReservation,
@@ -125,6 +127,8 @@ type PersonalTurnPrepared = {
     pageText: string | undefined;
     /** The board part, or `null` when the turn must not start (its tab began to close). */
     board?: PersonalBoardInput | null;
+    /** The databases the Coach may look up (step 18, E). */
+    lookup?: PersonalLookupInput;
 };
 
 let nextChangeRequestToken = 0;
@@ -291,11 +295,13 @@ const controller = createAiTurnController<
             boardSend.analysisKey = board.analysisKey ?? undefined;
         }
         // A pattern review's packet was read before its start question; it replaces the digest.
-        const digest =
+        const [digest, lookup] = await Promise.all([
             request.gamesPacket !== undefined
                 ? { kind: "packet" as const, text: request.gamesPacket }
-                : await loadGamesDigest(request.now);
-        return { digest, pageText, board };
+                : loadGamesDigest(request.now),
+            loadLookupInput(atoms),
+        ]);
+        return { digest, pageText, board, lookup };
     },
     isPrepareCancelled: (prepared) =>
         prepared.digest.kind === "cancelled" || prepared.board === null,
@@ -321,6 +327,7 @@ const controller = createAiTurnController<
             ...(request.work ? { work: request.work } : {}),
             // The games the Coach's look-ups see are reviewed under this version (step 4b, D11).
             rulesVersion: REVIEW_RULES_VERSION,
+            ...(prepared.lookup ? { lookup: prepared.lookup } : {}),
         };
         return tauri.personalTurn(turnId, ticket, input) as Promise<TerminalUpdate>;
     },

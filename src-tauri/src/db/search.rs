@@ -322,12 +322,38 @@ fn run_after_fast_identity_probe_hook() {
 /// change is seen by the next call. Its object, length, mtime and revision now come from
 /// the authority-bound file and its bound SQLite open, so one probe describes one object
 /// through an A-B-A leaf swap (`f-20260912-07`, `f-20260929-01`).
+/// Whether loading a search index may build or promote its sidecar (step 18, F): the Coach's
+/// look-ups never write next to a database, so they refuse with [`Error::NotIndexed`] instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IndexBuild {
+    Allowed,
+    Refused,
+}
+
 pub(crate) fn load_search_index_cancellable(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     repository: &DatabaseRepository,
     search_cache: &Arc<SearchCache>,
     handle: &DatabaseHandle,
     cancellation: &CancellationToken,
+) -> Result<(SearchIndexIdentity, MmapSearchIndex), Error> {
+    load_search_index_with_build(
+        authority,
+        repository,
+        search_cache,
+        handle,
+        cancellation,
+        IndexBuild::Allowed,
+    )
+}
+
+fn load_search_index_with_build(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    repository: &DatabaseRepository,
+    search_cache: &Arc<SearchCache>,
+    handle: &DatabaseHandle,
+    cancellation: &CancellationToken,
+    build: IndexBuild,
 ) -> Result<(SearchIndexIdentity, MmapSearchIndex), Error> {
     if let Some(service) = authority.collections()? {
         service.resolve_database(authority, handle, PathOperation::DatabaseRead, cancellation)?;
@@ -365,6 +391,11 @@ pub(crate) fn load_search_index_cancellable(
             invalidation_snapshot,
             cancellation,
         );
+    }
+
+    // A read-only caller stops here: no valid sidecar means no generation and no promotion.
+    if build == IndexBuild::Refused {
+        return Err(Error::NotIndexed);
     }
 
     // Different queries for the same database may arrive concurrently. One
@@ -1237,6 +1268,7 @@ pub async fn search_positions_stats(
                 file,
                 fens,
                 filter,
+                IndexBuild::Allowed,
                 token,
             )
         },
@@ -1260,6 +1292,7 @@ fn search_positions_stats_blocking<R: tauri::Runtime>(
     file: DatabaseHandle,
     fens: Vec<String>,
     filter: Option<PositionStatsFilter>,
+    build: IndexBuild,
     cancellation: &CancellationToken,
 ) -> Result<Vec<PositionStatsForFen>, Error> {
     if cancellation.is_cancelled() {
@@ -1299,6 +1332,7 @@ fn search_positions_stats_blocking<R: tauri::Runtime>(
         &target,
         &file,
         cancellation,
+        build,
         |_db, identity, index, validate| {
             let mut results: HashMap<ExactPositionIdentity, Vec<PositionStats>> = HashMap::new();
             let mut misses = Vec::new();
@@ -1570,13 +1604,20 @@ where
 /// The moves played from one position, for a native workflow that already runs inside its own
 /// operation (a Coach turn). It is the explorer's stats-only search: the same permit, the same
 /// position-statistics cache, no sample games. `progress_id` names the progress job, which no
-/// view has to listen to.
+/// view has to listen to. Callers: the board's reference database (`IndexBuild::Allowed`, no
+/// filter) and the personal Coach's `position_stats` look-up (`IndexBuild::Refused`, optionally
+/// one player's games, step 18).
+// The operation's app, progress id, file, position, filter, build mode and token are each a
+// caller's choice, and the two callers choose them differently.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn position_stats_for_operation<R: tauri::Runtime>(
     state: &AppState,
     app: tauri::AppHandle<R>,
     progress_id: String,
     file: DatabaseHandle,
     fen: String,
+    filter: Option<PositionStatsFilter>,
+    build: IndexBuild,
     cancellation: &CancellationToken,
 ) -> Result<Vec<PositionStats>, Error> {
     state
@@ -1602,7 +1643,8 @@ pub(crate) async fn position_stats_for_operation<R: tauri::Runtime>(
                 app,
                 file,
                 vec![fen],
-                None,
+                filter,
+                build,
                 token,
             )
         },
@@ -1638,6 +1680,8 @@ fn resolve_search_target(
     super::resolve_database(authority, database_handle, PathOperation::DatabaseRead)
 }
 
+// The search's resources, its target and its build mode are each needed separately here.
+#[allow(clippy::too_many_arguments)]
 fn with_search_index<T>(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     repository: &DatabaseRepository,
@@ -1645,6 +1689,7 @@ fn with_search_index<T>(
     target: &DatabaseFileTarget,
     database_handle: &DatabaseHandle,
     cancellation: &CancellationToken,
+    build: IndexBuild,
     search: impl FnOnce(
         &mut SqliteConnection,
         SearchIndexIdentity,
@@ -1662,12 +1707,13 @@ fn with_search_index<T>(
         authority,
         database_handle,
     )?;
-    let (identity, index) = load_search_index_cancellable(
+    let (identity, index) = load_search_index_with_build(
         authority,
         repository,
         search_cache,
         database_handle,
         cancellation,
+        build,
     )?;
     connection.transaction::<_, Error, _>(|db| {
         if super::repository::read_data_revision(db)? != index.source().revision {
@@ -1741,6 +1787,7 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
         &target,
         &database_handle,
         cancellation,
+        IndexBuild::Allowed,
         |db, identity, mmap_index, validate| {
             let cache_key = SearchResultKey::new(query.clone(), identity);
             if let Some(result) = search_cache.get_result(&cache_key) {
@@ -2669,7 +2716,7 @@ fn exact_position_query(fen: &str) -> GameQuery {
 }
 
 #[cfg(test)]
-mod imported_search_tests {
+pub(crate) mod imported_search_tests {
     use super::*;
 
     const NINE_PAWN_FEN: &str = "4k3/8/8/8/8/P7/PPPPPPPP/4K3 w - - 0 1";
@@ -2677,7 +2724,9 @@ mod imported_search_tests {
     const AFTER_E4_FEN: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
     const ABSENT_FEN: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
 
-    pub(super) fn imported_search_database(
+    /// A database imported from `pgn` into a fresh app, with its search index (also the
+    /// Coach's look-up tests, step 18).
+    pub(crate) fn imported_search_database(
         pgn: &str,
     ) -> (
         tempfile::TempDir,
@@ -2704,6 +2753,51 @@ mod imported_search_tests {
         let (handle, database) =
             super::super::import_pgn_into_app_database(&app, dir.path(), "imported-search", pgn);
         (dir, app, handle, database)
+    }
+
+    /// Step 18, F: a read-only caller never builds the index. Before the explorer built it the
+    /// caller is refused with `NotIndexed` and nothing is written beside the database; once it is
+    /// built, the same caller is answered from it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_read_only_caller_is_refused_until_the_index_exists_and_answered_after() {
+        use tauri::Manager;
+        let (dir, app, handle, _database) = imported_search_database(
+            "[Event \"A\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n\n[Event \"B\"]\n[Result \"0-1\"]\n\n1. d4 d5 0-1\n",
+        );
+        let state = app.state::<AppState>();
+        let token = CancellationToken::new();
+        let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".to_owned();
+        let listing = || {
+            let mut names: Vec<_> = std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            names.sort();
+            names
+        };
+        let before = listing();
+        let stats = |build| {
+            position_stats_for_operation(
+                &state,
+                app.clone(),
+                "stats".into(),
+                handle.clone(),
+                start.clone(),
+                None,
+                build,
+                &token,
+            )
+        };
+        assert!(matches!(
+            stats(IndexBuild::Refused).await,
+            Err(Error::NotIndexed)
+        ));
+        assert_eq!(listing(), before, "a refused caller writes nothing");
+        let built = stats(IndexBuild::Allowed).await.unwrap();
+        assert_eq!(built.len(), 2);
+        state.search_cache.clear();
+        let read = stats(IndexBuild::Refused).await.unwrap();
+        assert_eq!(read.len(), 2);
     }
 
     fn assert_imported_too_much_material_search(query_fen: &str, query_type: &str) {
@@ -3683,6 +3777,7 @@ mod batch_tests {
             handle.clone(),
             fens.to_vec(),
             filter,
+            IndexBuild::Allowed,
             token,
         );
         progress.complete(match &result {
@@ -4497,6 +4592,8 @@ mod batch_tests {
             "coach:turn".into(),
             handle.clone(),
             fens[0].clone(),
+            None,
+            IndexBuild::Allowed,
             &token,
         )
         .await
@@ -4517,6 +4614,8 @@ mod batch_tests {
             "coach:stopped".into(),
             handle.clone(),
             fens[0].clone(),
+            None,
+            IndexBuild::Allowed,
             &stopped,
         )
         .await;
@@ -4531,6 +4630,8 @@ mod batch_tests {
             "coach:invalid".into(),
             handle,
             "bad fen".into(),
+            None,
+            IndexBuild::Allowed,
             &token,
         )
         .await;

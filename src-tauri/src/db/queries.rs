@@ -292,6 +292,128 @@ pub async fn get_games(
     .await
 }
 
+/// The personal Coach's read-only look-ups (step 18, F): the same queries the Library runs, off
+/// the Tokio workers through the blocking gateway, after any database folder switch, under the
+/// caller's token (a per-call child token, so a deadline cancels one look-up, not the turn).
+async fn run_coach_db_query<T: Send + 'static>(
+    state: &AppState,
+    cancellation: &CancellationToken,
+    query: impl FnOnce(
+            &crate::infra::path_authority::SharedPathAuthority,
+            &Arc<DatabaseRepository>,
+            &CancellationToken,
+        ) -> Result<T, Error>
+        + Send
+        + 'static,
+) -> Result<T, Error> {
+    state
+        .folder_switch
+        .wait_for_migration(
+            crate::infra::path_authority::FolderSwitchKind::Database,
+            Some(cancellation),
+        )
+        .await?;
+    let authority = state.pgn_path_authority.clone();
+    let repository = Arc::clone(&state.database_repository);
+    BLOCKING_GATEWAY
+        .spawn_cancellable(cancellation.clone(), move |token| {
+            query(&authority, &repository, token)
+        })
+        .await
+}
+
+/// Players whose name matches `name` (exactly, or containing it), most games first.
+pub(crate) async fn coach_find_players(
+    state: &AppState,
+    file: DatabaseHandle,
+    name: String,
+    exact: bool,
+    limit: i32,
+    cancellation: &CancellationToken,
+) -> Result<Vec<Player>, Error> {
+    let query = PlayerQuery {
+        options: QueryOptions {
+            skip_count: true,
+            page: Some(1),
+            page_size: Some(limit.clamp(1, MAX_PAGE_SIZE)),
+            sort: PlayerSort::Games,
+            direction: SortDirection::Desc,
+        },
+        name: Some(name),
+        name_match: Some(if exact {
+            PlayerNameMatch::Exact
+        } else {
+            PlayerNameMatch::Contains
+        }),
+        range: None,
+    };
+    run_coach_db_query(state, cancellation, move |authority, repository, token| {
+        get_players_blocking(authority, repository, file, query, token)
+    })
+    .await
+    .map(|response| response.data)
+}
+
+/// Whether each of `files` resolves as a database to read, in order. A database that does not is
+/// logged and answers `false`; the turn leaves it out (step 18, E).
+pub(crate) async fn coach_readable_databases(
+    state: &AppState,
+    files: Vec<DatabaseHandle>,
+    cancellation: &CancellationToken,
+) -> Result<Vec<bool>, Error> {
+    run_coach_db_query(state, cancellation, move |authority, _, token| {
+        files
+            .iter()
+            .map(|file| {
+                if token.is_cancelled() {
+                    return Err(Error::Cancellation);
+                }
+                Ok(
+                    match resolve_database(authority, file, PathOperation::DatabaseRead) {
+                        Ok(_) => true,
+                        Err(error) => {
+                            log::warn!(
+                                "coach: look-up database {} cannot be read and is left out: {}",
+                                file.path_ref().id,
+                                error.diagnostic()
+                            );
+                            false
+                        }
+                    },
+                )
+            })
+            .collect()
+    })
+    .await
+}
+
+/// One player's games, as the game query asks for them.
+pub(crate) async fn coach_player_games(
+    state: &AppState,
+    file: DatabaseHandle,
+    query: GameQuery,
+    cancellation: &CancellationToken,
+) -> Result<Vec<NormalizedGame>, Error> {
+    run_coach_db_query(state, cancellation, move |authority, repository, token| {
+        get_games_blocking(authority, repository, file, query, token)
+    })
+    .await
+    .map(|response| response.data)
+}
+
+/// One game of a database by its id.
+pub(crate) async fn coach_read_game(
+    state: &AppState,
+    file: DatabaseHandle,
+    game_id: i32,
+    cancellation: &CancellationToken,
+) -> Result<DbGameLookup, Error> {
+    run_coach_db_query(state, cancellation, move |authority, repository, token| {
+        get_db_game_blocking(authority, repository, file, game_id, None, token)
+    })
+    .await
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GameSignature {
     pub white: Option<String>,

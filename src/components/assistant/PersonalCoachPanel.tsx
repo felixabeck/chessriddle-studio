@@ -313,6 +313,11 @@ function formatRunningActivity(
       return activity.text
         ? t("PersonalCoach.ReadingMaterialDetail", { title: activity.text })
         : t("PersonalCoach.ReadingMaterial");
+    case "searchingDatabase":
+      // A database's title comes from the Library; rendered as text, never as markup.
+      return activity.text
+        ? t("PersonalCoach.SearchingDatabaseDetail", { title: activity.text })
+        : t("PersonalCoach.SearchingDatabase");
   }
 }
 

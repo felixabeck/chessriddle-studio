@@ -3246,7 +3246,7 @@ export type EngineTerminalEntry = { type: "infoString"; value: string } | { type
  * An absent reason asks the renderer to localize the failure kind/status.
  */
 export type EngineTerminalSnapshot = { kind: EngineFailureKind; exitStatus: EngineExitStatus | null; reason: string | null; entries: EngineTerminalEntry[] }
-export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable"
+export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable" | "not-indexed"
 export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; chessBaseDatabase?: boolean | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null }
 export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switch"
 export type Event = { id: number; name: string | null; start_date: string | null; end_date: string | null; site: string | null; player_count: number; game_count: number; avg_elo: number | null; 
@@ -3610,6 +3610,15 @@ export type LichessExplorerEndpoint = "lichess" | "masters" | "player"
 export type LichessRevocationOutcome = "revoked" | "already_invalid" | "unreachable" | "rate_limited" | "rejected"
 export type LinkedGameIdentity = { locator: LinkedGameLocator; signature: GameSignature }
 export type LinkedGameLocator = { collection: string; generation: string; ordinal: number; stamp: string }
+export type LookupDatabaseInput = { handle: DatabaseHandle; title: string; games?: number | null; 
+/**
+ * The player's reference database.
+ */
+reference?: boolean; 
+/**
+ * One of the player's own-games sources.
+ */
+ownGames?: boolean }
 /**
  * The summary of a material's attached file: everything the renderer learns of it.
  */
@@ -3787,7 +3796,12 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
  * The Coach reads a material's file (`material_contents`, `read_material`); the text is the
  * material's title, when known.
  */
-"readingMaterial"
+"readingMaterial" | 
+/**
+ * The Coach looks something up in one of the player's databases (step 18, F); the text is
+ * the database's title when the look-up reads one database.
+ */
+"searchingDatabase"
 /**
  * What the check of a turn with a board part adds to its answer: how many bracketed lines were
  * not legal (K1). Its prose and legal lines are in the answer's segments (step 9, D8).
@@ -3859,6 +3873,18 @@ export type PersonalGamesDigest = { kind: "text"; text: string } | { kind: "none
 export type PersonalHistoryMessage = { role: PersonalHistoryRole; text: string }
 export type PersonalHistoryRole = "user" | "assistant"
 /**
+ * The look-up databases as the renderer sends them (step 18, E).
+ */
+export type PersonalLookupInput = 
+/**
+ * The databases the Coach may read, in the order the player sees them.
+ */
+{ kind: "list"; databases: LookupDatabaseInput[] } | 
+/**
+ * The database list could not be read: the Coach says so instead of "no databases".
+ */
+{ kind: "unavailable" }
+/**
  * Closed enum of page kinds matching the renderer's shared `pageKindOf` (C3b).
  */
 export type PersonalPageKind = "board" | "library" | "coach" | "engines" | "accounts" | "settings" | "guide" | "other"
@@ -3915,7 +3941,12 @@ work?: PersonalTurnWork | null;
  * The renderer's review rules version (`REVIEW_RULES_VERSION`, at least 1): the games the
  * look-ups see are reviewed under it (step 4b L5, D11).
  */
-rulesVersion: number }
+rulesVersion: number; 
+/**
+ * The databases the Coach may look up (step 18, E). An older renderer sends none, and then
+ * no database can be read.
+ */
+lookup?: PersonalLookupInput | null }
 /**
  * What a running personal Coach turn tells the renderer.
  */

@@ -1,4 +1,4 @@
-import { createStore } from "jotai";
+import { createStore, getDefaultStore } from "jotai";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type {
     DatabaseHandle,
@@ -7,6 +7,8 @@ import type {
     PersonalTurnUpdate,
 } from "@/bindings";
 import { CoachCommandError } from "@/platform/coach";
+import { coachLookupAtom } from "@/state/atoms";
+import type { CoachLookupPreference } from "@/state/coachLookup";
 import type { LocalEngine } from "@/utils/engines";
 import { defaultTree } from "@/utils/treeReducer";
 
@@ -23,8 +25,13 @@ const mocks = vi.hoisted(() => ({
     repertoireContext: vi.fn(),
     computeAnalysisKeyFromRoot: vi.fn(),
     reviewPacketFromGame: vi.fn(),
+    getDatabases: vi.fn(),
 }));
 vi.mock("@/platform/tauri", () => ({ tauri: mocks }));
+vi.mock("@/utils/db", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    getDatabases: mocks.getDatabases,
+}));
 vi.mock("./repertoireIndex", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     repertoireContext: mocks.repertoireContext,
@@ -150,6 +157,7 @@ beforeEach(() => {
     vi.resetAllMocks();
     localStorage.clear();
     resetPersonalTurnForTests();
+    mocks.getDatabases.mockRejectedValue(new Error("no Library here"));
     mocks.prepareAnalysis.mockResolvedValue("analysis-ticket");
     mocks.cancelAnalysis.mockResolvedValue(undefined);
     mocks.prepareNativeRead.mockResolvedValue("read-ticket");
@@ -241,6 +249,49 @@ describe("the board part of a personal turn (step 4, K1)", () => {
         await sendPersonalCoachMessage(atoms, request({ ...boardSend(tab, tree), referenceDb }));
         const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
         expect(input.board?.referenceDb).toEqual(referenceDb);
+    });
+
+    test("a reference database switched off for the Coach, or an unreadable switch list, is not sent", async () => {
+        const referenceDb: DatabaseHandle = { id: { id: "reference-db" }, kind: "database" };
+        mocks.personalTurn.mockResolvedValue(completedBoard);
+        mocks.getDatabases.mockResolvedValue({
+            databases: [
+                { type: "success", filename: "reference.db3", title: "Ref", file: referenceDb },
+            ],
+            unread: [],
+        });
+        const defaults = getDefaultStore();
+        try {
+            for (const [preference, sent] of [
+                [{ off: [{ kind: "database" as const, fileName: "reference.db3" }] }, false],
+                [{ off: [{ kind: "database" as const, fileName: "other.db3" }] }, true],
+                [{ off: [], unreadable: true as const }, false],
+            ] as [CoachLookupPreference, boolean][]) {
+                mocks.personalTurn.mockClear();
+                defaults.set(coachLookupAtom, preference);
+                const atoms = acceptedStore();
+                const { tab, tree } = openTab();
+                await sendPersonalCoachMessage(
+                    atoms,
+                    request({ ...boardSend(tab, tree), referenceDb }),
+                );
+                const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+                expect(input.board).toBeDefined();
+                expect(input.board?.referenceDb).toEqual(sent ? referenceDb : undefined);
+            }
+        } finally {
+            defaults.set(coachLookupAtom, { off: [] });
+        }
+    });
+
+    test("a turn whose Library cannot be listed says the look-up list is unavailable", async () => {
+        mocks.getDatabases.mockRejectedValueOnce(new Error("listing failed"));
+        const atoms = acceptedStore();
+        mocks.personalTurn.mockResolvedValue(completedBoard);
+        const { tab, tree } = openTab();
+        await sendPersonalCoachMessage(atoms, request(boardSend(tab, tree)));
+        const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+        expect(input.lookup).toEqual({ kind: "unavailable" });
     });
 
     test("a game whose analysis key cannot be computed is sent without it", async () => {

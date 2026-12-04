@@ -18,7 +18,8 @@ import type { AccountIdentity, CollectionDescriptor, FileWorkspaceHandle } from 
 import type { FileMetadata } from "@/components/files/file";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { tauri } from "@/platform/tauri";
-import { referenceDbAtom, replaceExplorerDatabaseAtom } from "@/state/atoms";
+import { coachLookupAtom, referenceDbAtom, replaceExplorerDatabaseAtom } from "@/state/atoms";
+import { carryLookupToCollection } from "@/state/coachLookup";
 import { isCollectionConsumer, useCollectionCurrency } from "@/state/linkedCollections";
 export { isCollectionConsumer } from "@/state/linkedCollections";
 import { databaseHandleKey, type SuccessDatabaseInfo } from "@/utils/db";
@@ -321,6 +322,7 @@ function CollectionMigrationForm({
 }: CollectionMigrationProps) {
   const { t } = useTranslation();
   const replaceExplorerDatabase = useSetAtom(replaceExplorerDatabaseAtom);
+  const setCoachLookup = useSetAtom(coachLookupAtom);
   const [source, setSource] = useState<string | null>(null);
   const [choice, setChoice] = useState<"pgn" | "database">("database");
   const [name, setName] = useState(`${database.title}-linked`);
@@ -356,6 +358,10 @@ function CollectionMigrationForm({
         if (collection.database) {
           replaceExplorerDatabase({ from: database.file, to: collection.database });
         }
+        // The database's Coach look-up switch now belongs to the collection (step 18, E).
+        setCoachLookup((preference) =>
+          carryLookupToCollection(preference, database.filename, collection.id),
+        );
         await onComplete(collection);
       }
       if (mounted.current) onClose();

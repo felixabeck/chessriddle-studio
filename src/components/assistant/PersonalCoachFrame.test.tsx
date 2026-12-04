@@ -314,6 +314,12 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
       { source: "readingMaterial" as const, text: "Endgame <i>Manual</i>" },
       "Reading “Endgame <i>Manual</i>”…",
     ],
+    // Step 18, F: the database look-ups.
+    [{ source: "searchingDatabase" as const, text: null }, "Looking through your databases…"],
+    [
+      { source: "searchingDatabase" as const, text: "Mega <b>2024</b>" },
+      "Looking up in “Mega <b>2024</b>”…",
+    ],
   ])(
     "the activity line of the games look-ups (step 4b) and the file tools (step 6): %o",
     async (activity, line) => {

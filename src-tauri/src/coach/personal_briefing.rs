@@ -737,6 +737,16 @@ impl BriefingParts {
     pub(crate) fn text(&self) -> String {
         format!("{}\n\n{}\n\n{}", self.head, self.activity, self.games)
     }
+
+    /// The briefing with the `databases` block between its stable and daily parts, as the first
+    /// message of a conversation carries it since step 18 (E).
+    #[cfg(test)]
+    pub(crate) fn text_with_databases(&self, databases: &str) -> String {
+        format!(
+            "{}\n\n{databases}\n\n{}\n\n{}",
+            self.head, self.activity, self.games
+        )
+    }
 }
 
 /// Builds the complete native briefing for one personal turn (C3).

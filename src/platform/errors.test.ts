@@ -632,6 +632,7 @@ describe("normalizeError", () => {
         ["authentication", "authentication failure", "permission"],
         ["credential", "credential failure", "permission"],
         ["puzzle-themes-unavailable", "Puzzle themes unavailable", "not-found"],
+        ["not-indexed", "I/O failure", "not-found"],
     ] as const)(
         "maps structured %s payload to %s even when the message disagrees",
         (backendCategory, message, category) => {

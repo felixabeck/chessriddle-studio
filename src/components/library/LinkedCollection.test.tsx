@@ -1,6 +1,7 @@
 import { MantineProvider } from "@mantine/core";
 import { Provider, createStore } from "jotai";
 import {
+  coachLookupAtom,
   comparisonDbAtom,
   explorerDatabaseFiltersAtom,
   referenceDbAtom,
@@ -304,6 +305,7 @@ test("migration exports an entire database without a PGN, retains its request on
     indexed: false,
   };
   mocks.migrateLinkedCollection.mockRejectedValueOnce(new Error("archive unavailable"));
+  jotai.set(coachLookupAtom, { off: [{ kind: "database", fileName: "old.db3" }] });
   jotai.set(referenceDbAtom, database.file);
   jotai.set(comparisonDbAtom, database.file);
   jotai.set(setExplorerFiltersAtom, {
@@ -334,6 +336,8 @@ test("migration exports an entire database without a PGN, retains its request on
     "Prior history-linked",
   ]);
   expect(complete).toHaveBeenCalledWith(collection);
+  // The database's Coach look-up switch now belongs to the collection (step 18, E).
+  expect(jotai.get(coachLookupAtom)).toEqual({ off: [{ kind: "collection", id: collection.id }] });
   expect(jotai.get(referenceDbAtom)).toEqual(collection.database);
   expect(jotai.get(comparisonDbAtom)).toEqual(collection.database);
   // The explorer's saved filters follow the database the migration replaced.

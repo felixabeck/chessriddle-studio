@@ -60,6 +60,7 @@ import {
 } from "./coachPageState";
 import { CoachIntroCard } from "./CoachIntroCard";
 import { InsightsCard } from "./InsightsCard";
+import { LookupsCard } from "./LookupsCard";
 import { fetchValidReviewedWindow } from "@/utils/coach/reviewedWindow";
 import { NotebookSection } from "./NotebookSection";
 import { ReviewedGamesCard, type ReviewedGameListItem } from "./ReviewedGamesCard";
@@ -551,6 +552,15 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
                     sourceStatuses={reviewState.sources}
                     sourcesLoadError={sourcesLoadError}
                     onRetrySources={() => setSourcesNonce((n) => n + 1)}
+                  />
+
+                  <LookupsCard
+                    databases={loadedSources?.databases ?? null}
+                    unreadFileNames={(loadedSources?.unread ?? []).flatMap((row) =>
+                      row.kind === "folder" ? [] : [row.filename],
+                    )}
+                    loadError={sourcesLoadError}
+                    onRetry={() => setSourcesNonce((n) => n + 1)}
                   />
 
                   <ReviewStatusCard

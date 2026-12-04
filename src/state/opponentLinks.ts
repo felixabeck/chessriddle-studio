@@ -46,7 +46,7 @@ export const OPPONENT_TIME_CONTROLS = [
 export const OPPONENT_PERIODS = [1, 3, 5, null] as const satisfies readonly OpponentPeriod[];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const DATABASE_FILE = /^opponent-[0-9a-f-]{36}-[0-9a-f]{8}\.db3$/;
+const DATABASE_FILE = /^opponent-([0-9a-f-]{36})-[0-9a-f]{8}\.db3$/;
 
 /** Three years without bullet. */
 export function defaultOpponentFilter(): OpponentFilter {
@@ -250,7 +250,12 @@ export function withoutOpponentLink(links: readonly OpponentLink[], id: string):
 
 /** Whether a workspace database file holds the downloaded online games of an opponent. */
 export function isOpponentDatabaseFile(fileName: string): boolean {
-    return DATABASE_FILE.test(fileName);
+    return opponentLinkIdOfFile(fileName) !== null;
+}
+
+/** The link whose online games a workspace database file holds, or `null` for any other file. */
+export function opponentLinkIdOfFile(fileName: string): string | null {
+    return DATABASE_FILE.exec(fileName)?.[1] ?? null;
 }
 
 /** Every database file of a link starts with this, whichever import wrote it. */

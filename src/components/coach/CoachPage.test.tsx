@@ -27,6 +27,7 @@ import {
   derivePreStartBackgroundReviewPhase,
   enginesAtom,
   INITIAL_BACKGROUND_REVIEW_STATE,
+  coachLookupAtom,
   ownGamesIdentityAtom,
   sessionsAtom,
 } from "@/state/atoms";
@@ -689,6 +690,7 @@ describe("CoachPage states (O9)", () => {
     expect(switchRows.map((row) => row.querySelector("input")!.getAttribute("aria-label"))).toEqual(
       [
         'Coach.YourGames.ToggleSource:{"name":"Local DB"}',
+        'Coach.Lookups.Toggle:{"name":"Local DB"}',
         "Settings.BackgroundReview.Enabled",
         "Settings.BackgroundReview.IncludeOlder",
       ],
@@ -703,6 +705,16 @@ describe("CoachPage states (O9)", () => {
     expect(store.get(ownGamesIdentityAtom).sources).toContainEqual(localDatabase);
     await act(async () => textNode("Local DB").click());
     expect(store.get(ownGamesIdentityAtom).sources).not.toContainEqual(localDatabase);
+
+    // The Look-ups card switches the same database off for the Coach's look-ups only (step 18, E).
+    const lookupTitle = [
+      ...host.querySelectorAll<HTMLElement>('[data-testid="coach-lookups-card"] p'),
+    ].find((node) => node.textContent === "Local DB")!;
+    await act(async () => lookupTitle.click());
+    expect(store.get(coachLookupAtom)).toEqual({ off: [localDatabase] });
+    expect(store.get(ownGamesIdentityAtom).sources).not.toContainEqual(localDatabase);
+    await act(async () => lookupTitle.click());
+    expect(store.get(coachLookupAtom)).toEqual({ off: [] });
 
     // A missing source has no switch: its row is no switch row, and Remove only removes it.
     const missingRow = [

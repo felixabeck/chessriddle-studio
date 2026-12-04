@@ -108,6 +108,8 @@ impl<R: tauri::Runtime> Statistics for DatabaseStatistics<R> {
             self.progress_id.clone(),
             self.database.clone(),
             fen.to_owned(),
+            None,
+            crate::db::IndexBuild::Allowed,
             &self.cancellation,
         )
         .await;

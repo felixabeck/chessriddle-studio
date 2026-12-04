@@ -97,6 +97,8 @@ pub(crate) fn exchanges_of(history: &[Message]) -> Option<Vec<Exchange>> {
 pub(crate) enum Block {
     /// The briefing's stable part: profile, the Coach's notes, plan, focus principles, materials.
     Briefing,
+    /// The databases the Coach may look up, by alias (step 18, E).
+    Databases,
     /// The briefing's daily part: date and counts, recent training, the newest reviews (step 18).
     Activity,
     /// The games digest, or a pattern review's packet.
@@ -116,6 +118,7 @@ impl Block {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Briefing => "briefing",
+            Self::Databases => "databases",
             Self::Activity => "activity",
             Self::Games => "games",
             Self::OpenPage => "open page",

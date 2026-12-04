@@ -39,6 +39,10 @@ use super::{
     personal_briefing::{
         self, MAX_GAMES_DIGEST_BYTES, MAX_GAMES_PACKET_BYTES, STORE_UNREADABLE_LINE,
     },
+    personal_databases::{
+        self, DatabaseTools, LookupDatabases, LookupList, NativeLookupDatabases,
+        PersonalLookupInput,
+    },
     personal_game_links::{self, PersonalSegment},
     personal_games::{self, GameTools},
     personal_materials::{self, MaterialTools},
@@ -73,8 +77,8 @@ pub(crate) const MAX_ACTIVITY_TEXT_CHARS: usize = 120;
 pub(crate) const PERSONAL_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
     name: "coach_notebook",
     description: "Read the player's notebook, training records, reviewed games and the files \
-attached to training materials, and write or update the Coach's own notes and the player's \
-profile.",
+attached to training materials, look up players, games and move statistics in the player's \
+databases, and write or update the Coach's own notes and the player's profile.",
 };
 
 /// The namespace of a personal Coach turn with a board part, which also offers the board's
@@ -83,8 +87,9 @@ pub(crate) const PERSONAL_BOARD_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
     name: "coach_notebook",
     description:
         "Read the player's notebook, training records, reviewed games and the files attached \
-to training materials, write or update the Coach's own notes and the player's profile, and ask the chess engine and the player's reference database about the \
-position on the board.",
+to training materials, look up players, games and move statistics in the player's databases, \
+write or update the Coach's own notes and the player's profile, and ask the chess engine and the \
+player's reference database about the position on the board.",
 };
 
 /// Maximum UTF-8 byte length of the review packet of a board part (step 4, K2).
@@ -218,6 +223,11 @@ pub(crate) struct PersonalTurnInput {
     /// The renderer's review rules version (`REVIEW_RULES_VERSION`, at least 1): the games the
     /// look-ups see are reviewed under it (step 4b L5, D11).
     pub rules_version: u32,
+    /// The databases the Coach may look up (step 18, E). An older renderer sends none, and then
+    /// no database can be read.
+    #[serde(default)]
+    #[specta(optional)]
+    pub lookup: Option<PersonalLookupInput>,
 }
 
 /// The board part of a personal turn (step 4, K1): the position, the game, the repertoire, the
@@ -276,6 +286,9 @@ pub(crate) enum PersonalActivitySource {
     /// The Coach reads a material's file (`material_contents`, `read_material`); the text is the
     /// material's title, when known.
     ReadingMaterial,
+    /// The Coach looks something up in one of the player's databases (step 18, F); the text is
+    /// the database's title when the look-up reads one database.
+    SearchingDatabase,
 }
 
 /// Progress activity carried from tools to the emitter.
@@ -323,6 +336,12 @@ impl PersonalActivity {
     /// The Coach reads one game (`read_game`); the text is the game's players, when known.
     pub(crate) fn reading_game(players: Option<&str>) -> Self {
         Self::with_text(PersonalActivitySource::ReadingGame, players)
+    }
+
+    /// The Coach looks something up in the player's databases; the text is the one database's
+    /// title, if any.
+    pub(crate) fn searching_database(title: Option<&str>) -> Self {
+        Self::with_text(PersonalActivitySource::SearchingDatabase, title)
     }
 
     /// The Coach looks through attached files; the text is the one material's title, if any.
@@ -485,6 +504,8 @@ pub(crate) struct PersonalTurnRequest {
     pub work: Option<PersonalTurnWork>,
     /// The review rules version the games look-ups filter by (step 4b L5).
     pub rules_version: u32,
+    /// The databases the Coach may look up, by their aliases (step 18, E).
+    pub lookup: LookupList,
 }
 
 /// The board part's text inputs, bounded and with the position resolved (K1).
@@ -685,6 +706,7 @@ impl PersonalTurnInput {
             None => (None, None),
         };
         let history = super::bounded_history(self.history);
+        let lookup = personal_databases::validate_lookup(self.lookup)?;
 
         Ok(PersonalTurnParts {
             connection: self.connection,
@@ -701,6 +723,7 @@ impl PersonalTurnInput {
                 board,
                 work: self.work,
                 rules_version: self.rules_version,
+                lookup,
             },
             board_claim,
         })
@@ -783,9 +806,11 @@ fn compose_turn_body(
     let mut board = String::new();
     for (block, text) in &sent {
         match block {
-            Block::Briefing | Block::Activity | Block::Games | Block::OpenPage => {
-                parts.push(text.clone())
-            }
+            Block::Briefing
+            | Block::Databases
+            | Block::Activity
+            | Block::Games
+            | Block::OpenPage => parts.push(text.clone()),
             Block::Position | Block::Game | Block::GameNote | Block::Review => {
                 board.push_str(text);
             }
@@ -973,6 +998,8 @@ struct PersonalExecutor<'a, 'b> {
     games: GameTools,
     /// The three file tools, in every personal turn (step 6 F8).
     materials: MaterialTools,
+    /// The look-ups in the player's databases, in every personal turn (step 18, F).
+    databases: DatabaseTools<'a>,
     board: Option<(&'a PersonalBoardRequest, PersonalBoardTools<'a, 'b>)>,
     /// `propose_game_note` is offered: the turn is a debrief (K4).
     debrief: bool,
@@ -1007,6 +1034,9 @@ impl PersonalExecutor<'_, '_> {
             return result;
         }
         if let Some(result) = self.materials.execute(call, on_activity).await {
+            return result;
+        }
+        if let Some(result) = self.databases.execute(call, on_activity).await {
             return result;
         }
         if let Some((request, board)) = self.board.as_mut() {
@@ -1051,6 +1081,9 @@ pub(crate) struct TurnContext {
     /// `None` starts a new epoch: today's bounded history and today's message.
     transcript: Option<Transcript>,
     commit: Mutex<Option<TurnCommit>>,
+    /// How the turn reads the player's databases; `None` answers every database look-up with
+    /// "no database" (step 18, F).
+    lookup_access: Option<Arc<dyn LookupDatabases>>,
 }
 
 impl TurnContext {
@@ -1059,6 +1092,12 @@ impl TurnContext {
             transcript,
             ..Self::default()
         }
+    }
+
+    /// The turn reads the player's databases through `access`.
+    pub(crate) fn with_lookup_access(mut self, access: Arc<dyn LookupDatabases>) -> Self {
+        self.lookup_access = Some(access);
+        self
     }
 
     /// An answered turn's commit, taken once.
@@ -1190,6 +1229,23 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         None => None,
     };
 
+    // The look-up databases the path authority does not resolve are left out (step 18, E).
+    let lookup = match personal_databases::keep_readable(
+        request.lookup.clone(),
+        context.lookup_access.as_ref(),
+        cancellation,
+    )
+    .await
+    {
+        Ok(lookup) => lookup,
+        Err(error) => {
+            return TurnOutcome::Failed {
+                error,
+                text: String::new(),
+            }
+        }
+    };
+
     // Check cancellation after the briefing and the board part's notebook reads are built and
     // before anything is sent to the provider or the engine is asked (C3, K1).
     if cancellation.is_cancelled() {
@@ -1200,6 +1256,10 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     let mut evidence_state = None;
     let mut blocks: Vec<TurnBlock> = vec![
         (Block::Briefing, Some(briefing.head.clone())),
+        (
+            Block::Databases,
+            Some(personal_databases::format_databases_block(&lookup)),
+        ),
         (Block::Activity, Some(briefing.activity.clone())),
         (Block::Games, Some(briefing.games.clone())),
         (
@@ -1279,6 +1339,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     let mut tool_list = personal_tools::tool_specs();
     tool_list.extend(personal_games::tool_specs());
     tool_list.extend(personal_materials::tool_specs());
+    tool_list.extend(personal_databases::tool_specs());
     if board.is_some() {
         tool_list.extend(tools::specs_with_game_moves(with_statistics));
     }
@@ -1329,6 +1390,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             turn_id.to_owned(),
             cancellation.clone(),
         ),
+        databases: DatabaseTools::new(&lookup, context.lookup_access.clone(), cancellation.clone()),
         board,
         debrief,
         game_note_proposal: None,
@@ -1462,7 +1524,8 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
                 | PersonalActivitySource::FindingGames
                 | PersonalActivitySource::ReadingGame
                 | PersonalActivitySource::SearchingMaterials
-                | PersonalActivitySource::ReadingMaterial => None,
+                | PersonalActivitySource::ReadingMaterial
+                | PersonalActivitySource::SearchingDatabase => None,
             },
         }
     }
@@ -1601,6 +1664,20 @@ struct DrivenPersonalTurn {
     counts: turn_usage::TurnCounts,
 }
 
+/// How a turn reads the player's databases: through the app's state, when it is managed. The
+/// look-ups report their progress under an id of the turn, which no view listens to.
+pub(crate) fn native_lookup_access<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    turn_id: &str,
+) -> Option<Arc<dyn LookupDatabases>> {
+    let state = tauri::Manager::try_state::<crate::AppState>(app)?;
+    Some(Arc::new(NativeLookupDatabases::new(
+        state.inner().clone(),
+        app.clone(),
+        format!("coach:{turn_id}"),
+    )))
+}
+
 /// [`drive_turn`] without the log line, returning what the line is made of; it takes the same
 /// arguments because it is that function's body.
 #[allow(clippy::too_many_arguments)]
@@ -1626,7 +1703,11 @@ async fn drive_counted_turn<'a, R: tauri::Runtime>(
         ConversationContext::NewEpoch
     };
     // Owned here, outside the deadline, so a turn dropped at its deadline is still counted.
-    let context = Arc::new(TurnContext::new(start.take_transcript()));
+    let mut context = TurnContext::new(start.take_transcript());
+    if let Some(access) = native_lookup_access(app, turn_id) {
+        context = context.with_lookup_access(access);
+    }
+    let context = Arc::new(context);
     let turn = PersonalTurn {
         turn_id,
         backend,
@@ -2011,6 +2092,7 @@ pub(crate) mod tests {
             digest: PersonalGamesDigest::None,
             page: PersonalPageKind::Coach,
             page_text: None,
+            lookup: Default::default(),
         }
     }
 
@@ -2060,6 +2142,7 @@ pub(crate) mod tests {
             },
             page: PersonalPageKind::Coach,
             page_text: None,
+            lookup: Default::default(),
         };
         assert_eq!(
             over_digest.into_parts().err(),
@@ -2083,6 +2166,7 @@ pub(crate) mod tests {
                 digest,
                 page: PersonalPageKind::Coach,
                 page_text: None,
+                lookup: Default::default(),
             };
         let packet = |bytes: usize| PersonalGamesDigest::Packet {
             text: "g".repeat(bytes),
@@ -2126,6 +2210,7 @@ pub(crate) mod tests {
             digest: PersonalGamesDigest::None,
             page: PersonalPageKind::Coach,
             page_text: None,
+            lookup: Default::default(),
         };
         assert_eq!(over_lang.into_parts().err(), Some(CoachError::InvalidInput));
 
@@ -2154,6 +2239,7 @@ pub(crate) mod tests {
             digest: PersonalGamesDigest::Unavailable,
             page: PersonalPageKind::Library,
             page_text: None,
+            lookup: Default::default(),
         };
         let parts = valid.into_parts().unwrap();
         assert_eq!(parts.request.history.len(), MAX_HISTORY_MESSAGES);
@@ -2175,6 +2261,7 @@ pub(crate) mod tests {
             digest: PersonalGamesDigest::None,
             page: PersonalPageKind::Coach,
             page_text,
+            lookup: Default::default(),
         };
 
         // Kind alone (no page text) is accepted.
@@ -4973,6 +5060,7 @@ pub(crate) mod tests {
             page: PersonalPageKind::Board,
             page_text: None,
             board,
+            lookup: Default::default(),
         }
     }
 
@@ -7304,6 +7392,8 @@ pub(crate) mod tests {
         notebook: Arc<NotebookStore>,
         files: Arc<MaterialFileStore>,
         cache: Arc<ReviewCache>,
+        /// How the turns read the player's databases (step 18, F), when set.
+        lookup_access: Option<Arc<dyn LookupDatabases>>,
         _dir: tempfile::TempDir,
     }
 
@@ -7319,6 +7409,7 @@ pub(crate) mod tests {
                 notebook,
                 files: unavailable_material_files(),
                 cache: unavailable_review_cache(),
+                lookup_access: None,
                 _dir: dir,
             }
         }
@@ -7333,7 +7424,10 @@ pub(crate) mod tests {
             let mut start =
                 self.store
                     .begin(&request.conversation, &talk_connection(), &request.history);
-            let context = TurnContext::new(start.take_transcript());
+            let mut context = TurnContext::new(start.take_transcript());
+            if let Some(access) = &self.lookup_access {
+                context = context.with_lookup_access(Arc::clone(access));
+            }
             let outcome = run_turn_with_board_tools(
                 "turn-talk",
                 backend,
@@ -7421,7 +7515,7 @@ pub(crate) mod tests {
         // The first message of a conversation is today's message.
         assert_eq!(first_request.len(), 1);
         let first_message = user_text(&first_request[0]).to_owned();
-        let briefing = build_briefing(
+        let briefing = personal_briefing::build_briefing_parts(
             &talk.notebook,
             &talk.files,
             NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
@@ -7430,6 +7524,9 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
+        let briefing = briefing.text_with_databases(&personal_databases::format_databases_block(
+            &LookupList::NotSent,
+        ));
         assert_eq!(
             first_message,
             compose_user_message(
@@ -7474,7 +7571,7 @@ pub(crate) mod tests {
             crate::coach::lookup_record::LOOKUP_HEADING
         )));
         assert!(message.ends_with(
-            "Unchanged since earlier in this conversation: briefing, activity, games, open page.\n\n\
+            "Unchanged since earlier in this conversation: briefing, databases, activity, games, open page.\n\n\
              Player's question:\nWhy?"
         ));
         for repeated in [
@@ -7550,7 +7647,97 @@ pub(crate) mod tests {
             "the note's body is not repeated"
         );
         assert!(!message.contains("THE-DIGEST-LINE") && !message.contains("THE-PAGE-TEXT"));
-        assert!(message.contains("Unchanged since earlier in this conversation: games, open page."));
+        assert!(message.contains(
+            "Unchanged since earlier in this conversation: databases, games, open page."
+        ));
+    }
+
+    /// Step 18, E and F: the turn lists the look-up databases by alias, leaves out one the path
+    /// authority does not resolve, runs a database tool through its access, declares the same
+    /// tools on the next question and does not send an unchanged databases block again.
+    #[tokio::test]
+    async fn a_turn_looks_up_a_player_in_a_database_by_its_alias() {
+        use crate::coach::personal_databases::{
+            tests::{handle, Fake},
+            validate_lookup, LookupDatabaseInput, FIND_PLAYER,
+        };
+        let mut talk = Talk::new();
+        let fake = Arc::new(Fake {
+            contains: vec![crate::db::Player {
+                id: 7,
+                name: Some("Doe, Jane".into()),
+                elo: Some(2010),
+                game_count: 42,
+            }],
+            ..Fake::default()
+        });
+        talk.lookup_access = Some(fake.clone());
+        let input = |id: &str, title: &str| LookupDatabaseInput {
+            handle: handle(id),
+            title: title.into(),
+            games: Some(3),
+            reference: false,
+            own_games: false,
+        };
+        let lookup = validate_lookup(Some(PersonalLookupInput::List {
+            databases: vec![input("club", "Club games"), input("gone-1", "Deleted file")],
+        }))
+        .unwrap();
+        let LookupList::Listed(databases) = &lookup else {
+            panic!("not listed");
+        };
+        let alias = databases[0].alias.clone();
+        let mut first = page_request("Who is Jane?");
+        first.lookup = lookup.clone();
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![ToolCall {
+                    id: "f1".into(),
+                    name: FIND_PLAYER.into(),
+                    arguments: json!({ "name": "Jane", "database": alias }).to_string(),
+                    extra_content: None,
+                }],
+                ..Round::default()
+            }),
+            answer("Jane Doe, 2010."),
+        ]);
+        assert!(matches!(
+            talk.turn(&backend, &first, None).await,
+            TurnOutcome::Completed(_)
+        ));
+        let seen = backend.seen_messages.lock().unwrap().clone();
+        let message = user_text(seen[0].last().unwrap()).to_owned();
+        assert!(message.contains(&format!(
+            "Databases you can look up, by alias:\n<databases>\n- {alias}: Club games, 3 games\n</databases>"
+        )));
+        assert!(!message.contains("Deleted file") && !message.contains("club"));
+        let result = seen[1]
+            .iter()
+            .find_map(|message| match message {
+                Message::ToolResult { content, .. } => Some(content.clone()),
+                _ => None,
+            })
+            .expect("the tool's result");
+        assert!(result.contains("Doe, Jane") && result.contains("\"id\": 7"));
+        assert!(fake
+            .asked
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|asked| asked == "find club Jane false"));
+        let first_tools = backend.seen_tools.lock().unwrap()[0].clone();
+        assert!(first_tools.contains(&FIND_PLAYER));
+
+        let history = [("Who is Jane?", "Jane Doe, 2010.")];
+        let mut second = with_history(page_request("And her openings?"), &history);
+        second.lookup = lookup;
+        let backend = ScriptedBackend::new(vec![answer("Sicilian.")]);
+        talk.turn(&backend, &second, None).await;
+        assert_eq!(backend.seen_tools.lock().unwrap()[0], first_tools);
+        let message =
+            user_text(backend.seen_messages.lock().unwrap()[0].last().unwrap()).to_owned();
+        assert!(!message.contains("Databases you can look up"));
+        assert!(message.contains("databases, activity, games, open page."));
     }
 
     /// Step 18, D: the stable briefing and the daily activity are compared apart. A profile change
@@ -7583,8 +7770,9 @@ pub(crate) mod tests {
             user_text(backend.seen_messages.lock().unwrap()[0].last().unwrap()).to_owned();
         assert!(message.contains("- Mental game and nerves: Nervous when better"));
         assert!(!message.contains("Today:"), "the activity did not change");
-        assert!(message
-            .contains("Unchanged since earlier in this conversation: activity, games, open page."));
+        assert!(message.contains(
+            "Unchanged since earlier in this conversation: databases, activity, games, open page."
+        ));
         let noted = message
             .lines()
             .find(|line| line.starts_with("update_profile → {"))
@@ -7619,8 +7807,9 @@ pub(crate) mod tests {
             !message.contains("The player's profile"),
             "the briefing did not change"
         );
-        assert!(message
-            .contains("Unchanged since earlier in this conversation: briefing, games, open page."));
+        assert!(message.contains(
+            "Unchanged since earlier in this conversation: briefing, databases, games, open page."
+        ));
     }
 
     /// Attaches a file to a new material of `talk`'s notebook: its part's label and text carry
@@ -8246,7 +8435,7 @@ pub(crate) mod tests {
             read_board_notebook_parts(&talk.notebook, board.analysis_key.as_deref(), "oracle")
                 .await
                 .unwrap();
-        let briefing = build_briefing(
+        let briefing = personal_briefing::build_briefing_parts(
             &talk.notebook,
             &talk.files,
             NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
@@ -8255,6 +8444,9 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
+        let briefing = briefing.text_with_databases(&personal_databases::format_databases_block(
+            &LookupList::NotSent,
+        ));
         assert_eq!(
             first_message,
             compose_user_message(
@@ -8272,7 +8464,7 @@ pub(crate) mod tests {
         assert_eq!(engine, 0, "the same evidence key gathers nothing");
         let message = user_text(second.last().unwrap());
         assert!(message.ends_with(
-            "Unchanged since earlier in this conversation: briefing, activity, games, open page, \
+            "Unchanged since earlier in this conversation: briefing, databases, activity, games, open page, \
              position, game, game note, review.\n\nPlayer's question:\nWhy that plan?"
         ));
         assert!(!message.contains("The board (") && !message.contains("my idea"));
@@ -8294,7 +8486,7 @@ pub(crate) mod tests {
             "The board (the analysis board the player is asking from):\nPosition the player is \
              looking at (FEN):"
         ));
-        assert!(message.contains("Unchanged since earlier in this conversation: briefing, activity, games, open page, game, game note, review."));
+        assert!(message.contains("Unchanged since earlier in this conversation: briefing, databases, activity, games, open page, game, game note, review."));
         assert!(!message.contains("my idea"));
 
         // A new game sends the game, and the same evidence is not gathered again.
@@ -8307,7 +8499,7 @@ pub(crate) mod tests {
         assert_eq!(engine, 0);
         let message = user_text(fourth.last().unwrap());
         assert!(message.contains("a new idea"));
-        assert!(message.contains("Unchanged since earlier in this conversation: briefing, activity, games, open page, position, game note, review."));
+        assert!(message.contains("Unchanged since earlier in this conversation: briefing, databases, activity, games, open page, position, game note, review."));
 
         // Everything the evidence depends on gathers again when it changes.
         type BoardChange<'f> = Box<dyn Fn(&mut PersonalBoardInput) + 'f>;
@@ -8413,7 +8605,7 @@ pub(crate) mod tests {
         let (sent, engine) = run(request, text).await;
         assert_eq!(engine, 0);
         assert!(user_text(sent.last().unwrap()).contains(
-            "Unchanged since earlier in this conversation: briefing, activity, games, position, \
+            "Unchanged since earlier in this conversation: briefing, databases, activity, games, position, \
              game, game note, review."
         ));
     }

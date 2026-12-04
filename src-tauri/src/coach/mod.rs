@@ -34,6 +34,7 @@ pub(crate) mod notebook;
 pub(crate) mod pdf_text;
 pub(crate) mod personal;
 pub(crate) mod personal_briefing;
+pub(crate) mod personal_databases;
 pub(crate) mod personal_game_links;
 pub(crate) mod personal_games;
 pub(crate) mod personal_materials;
@@ -3130,6 +3131,7 @@ mod tests {
                 review_packet: None,
                 debrief: false,
             }),
+            lookup: Default::default(),
         }
     }
 
@@ -3354,6 +3356,7 @@ mod tests {
             digest: personal::PersonalGamesDigest::None,
             page: personal::PersonalPageKind::Coach,
             page_text: None,
+            lookup: Default::default(),
         };
 
         // Switch off / uninitialized -> Unavailable.
@@ -3524,6 +3527,7 @@ mod tests {
             digest: personal::PersonalGamesDigest::None,
             page: personal::PersonalPageKind::Coach,
             page_text: None,
+            lookup: Default::default(),
         };
 
         // Case 1: Store write running when deadline ends start_personal_turn finishes before

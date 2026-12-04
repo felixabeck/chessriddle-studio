@@ -31,8 +31,45 @@ import { InstalledDatabaseCredit } from "./DatabaseCredit";
 import VersionHistoryModal from "@/components/library/VersionHistoryModal";
 import { databaseCopyDestination, hasVersionHistory } from "./databaseVersionHistory";
 
+import { useLookupSwitch } from "@/components/coach/LookupsCard";
+import { isLookupOn, lookupSourceOf, MAX_LOOKUP_OFF } from "@/state/coachLookup";
 import { databaseRouteTarget, type DatabaseRouteTarget } from "./databaseRoute";
 import type { DatabaseLibrary } from "./useDatabaseLibrary";
+
+/**
+ * Whether the Coach may look this database up (step 18, E), the same switch as on the Coach
+ * page's Look-ups card. It is independent of the Game sources that decide the player's own games.
+ */
+export function CoachLookupCheckbox({
+  database,
+}: {
+  database: { filename: string; collection?: { id: string } | null };
+}) {
+  const { t } = useTranslation();
+  const { preference, toggle, full } = useLookupSwitch();
+  const source = lookupSourceOf(database);
+  return (
+    <Stack gap={2}>
+      <Checkbox
+        label={t("Databases.Settings.CoachLookup")}
+        description={
+          preference.unreadable
+            ? t("Coach.Lookups.Unreadable")
+            : t("Databases.Settings.CoachLookupDesc")
+        }
+        checked={isLookupOn(preference, source)}
+        disabled={preference.unreadable === true}
+        onChange={(event) => toggle(source, event.currentTarget.checked)}
+        data-testid="database-coach-lookup"
+      />
+      {full && (
+        <Text size="xs" c="danger">
+          {t("Coach.Lookups.Full", { max: MAX_LOOKUP_OFF })}
+        </Text>
+      )}
+    </Stack>
+  );
+}
 
 export function DatabaseLibraryDetail({
   library,
@@ -110,6 +147,7 @@ export function DatabaseLibraryDetail({
               library.changeReferenceDatabase(selectedDatabase.file);
             }}
           />
+          {coachEnabled && <CoachLookupCheckbox database={selectedDatabase} />}
           <IndexInput
             indexed={selectedDatabase.indexed}
             file={selectedDatabase.file}

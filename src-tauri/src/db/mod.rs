@@ -37,6 +37,7 @@ pub(crate) mod linked_collections;
 mod migrations;
 mod models;
 pub(crate) use models::BoardOrientation;
+pub(crate) use models::{Outcome, Player};
 mod name_identity;
 mod ops;
 mod pgn_date;
@@ -50,6 +51,8 @@ pub(crate) use repository::cancel_snapshot_copy_after_chunks;
 pub(crate) use repository::test_target;
 mod schema;
 mod search;
+#[cfg(test)]
+pub(crate) use search::imported_search_tests::imported_search_database;
 #[cfg(test)]
 pub(crate) use search::open_valid_preferred;
 pub(crate) use search::{is_position_in_db_cancellable, ExcludedGame};
@@ -145,9 +148,9 @@ pub use self::models::Puzzle;
 pub use self::schema::puzzle_themes;
 pub use self::schema::puzzles;
 pub use self::schema::themes;
-pub(crate) use self::search::position_stats_for_operation;
 pub use self::search::search_positions_stats;
 pub(crate) use self::search::ExactPositionIdentity;
+pub(crate) use self::search::{position_stats_for_operation, IndexBuild, PositionStatsFilter};
 pub use self::search::{search_position, PositionQueryJs, PositionStats};
 
 const INDEXES_SQL: &str = include_str!("indexes.sql");
@@ -4199,9 +4202,9 @@ mod tests {
         // Includes the two collection-service admission checks, the authority door,
         // the insert and header-write commands' mutation resolutions, the deletion recovery
         // present-arm re-resolve, the single-game recent lookup's read resolution, and
-        // the owner-orientation inference's read resolution, and the rating fill's read and
-        // mutation resolutions.
-        assert_eq!(production.matches("resolve_database(").count(), 29);
+        // the owner-orientation inference's read resolution, the rating fill's read and
+        // mutation resolutions, and the Coach's check of its look-up databases (step 18).
+        assert_eq!(production.matches("resolve_database(").count(), 30);
         let resolver = production
             .split("pub(crate) fn resolve_database(")
             .nth(1)

@@ -20,6 +20,7 @@ export * from "./atoms/analysis";
 export * from "./atoms/practice";
 export * from "./atoms/preparation";
 export * from "./atoms/ownGamesIdentity";
+export * from "./atoms/coachLookup";
 export * from "./atoms/reportSettings";
 export * from "./atoms/backgroundReviewSettings";
 export * from "./atoms/backgroundReviewState";
