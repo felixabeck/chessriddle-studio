@@ -13405,10 +13405,15 @@ mod tests {
         assert!(dir.path().join(&name).is_file());
 
         drop(holder);
-        assert_eq!(
-            remove_atomic_temp_orphan_at(&parent, &entry, now, Duration::from_secs(60)),
-            AtomicTempSweepOutcome::Removed
-        );
+        // Another test's fork can hold the dropped holder's descriptor until its exec, so the
+        // sweep keeps the temporary until that transient copy of the lock is gone.
+        let after_release = retry_until_lock_released(|| {
+            match remove_atomic_temp_orphan_at(&parent, &entry, now, Duration::from_secs(60)) {
+                AtomicTempSweepOutcome::Kept => None,
+                other => Some(other),
+            }
+        });
+        assert_eq!(after_release, Some(AtomicTempSweepOutcome::Removed));
         assert!(!dir.path().join(&name).exists());
     }
 
