@@ -32093,3 +32093,18 @@ Handled by bc015bc47: `expectHeaderActionsClear` now retries measure and every g
 * **Next step:** darken the Dim theme's unchecked track (or its label colour) in the theme tokens so every OFF switch label reaches 4.5:1, then let the Look-ups e2e test run in `coach-page-dim` again and re-record the Dim snapshots that show an OFF switch.
 * **Closed 2026-12-04 (drain):** fixed in 5b83980b7. Cause: the unchecked Switch track was `--cf-muted-foreground` at 30% over the surface beneath; Dim's light muted-foreground over `surface-inset` (29%) gave #716d69, 4.3:1 under the foreground OFF label. The track is now a per-scheme token `--cf-switch-track` (`src/styles/theme.ts`, used by `src/styles/Switch.module.css`): light and dark keep the identical colour (no other e2e snapshot changed), Dim uses alpha 0.2 (>= 4.5:1 on every Dim surface up to 33%; inset 5.10:1). New theme test checks the OFF label on card, page, inset and interactive in all three schemes (red on the old 0.3 Dim value). The Coach Look-ups e2e test runs in `coach-page-dim` again, new snapshot `coach-lookups-coach-page-dim.png`; container run of coach-page, game-report and database-files specs green (374 passed). Rejected: whitening only the OFF label colour, since the track itself would still drift with the surface.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"b414a7c8f0b68a456f534cabe1c9f1b282e21aed1d216b165ba1fa5f8206a91a","header_sha256":"d8461a80f613bfe608cd472ba012a9ee7ecf505e8fb6f7b4547f6ba72051590a","header_status":"handled","input_sha256":"277264180ef7db02f106dc7e790cb38b9f7da598bac44c972f7abe1e800b3c8f","kind":"mutation-receipt","operation":"4995bdb97e56313309e2598f03a91c47003a8fbd92d074ee58e8cbc033c37f04","options":{"section":null},"request_id_sha256":null,"results":["f-20261204-02"],"target":"f-20261204-02","v":1} -->
+
+---
+
+## 2026-12-04 — filed through the inbox spool
+
+### A linked account file renamed outside Studio loses its link and gets a second, account-less index
+
+* **ID:** f-20261204-03 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Impact class:** behaviour
+* **Found by:** Felix's real profile (Claude Code session), 2026-12-04
+* **Where:** `src-tauri/src/db/linked_collections.rs`, `CollectionService::reconcile_owned` (record lookup for a listed Library entry).
+* **Defect:** Felix renamed `lichess-ggalileo.pgn` and `chesscom-ggalile0.pgn` to `GGalileo (Lichess)` / `GGalile0 (Chess.com)` in the file manager while Studio was closed. On the next Library listing the path authority gave the renamed files fresh handles that inherit the old storage key (d-20261201-08), but `reconcile_owned` matches a collection record only by handle or by locator. Both failed, so it created two new account-less records with new indexes, and the old records (account, fetch cursor) stayed bound to the vanished names: the Library showed both files twice, with "The search index is unavailable" warnings, and the log repeated `collection … refresh failed: The game changed on disk`.
+* **Proof:** registry.json held four records, two pairs with identical `identity` (64513/28449574, 64513/28443369); path-authority entries `5787d6db…` / `cd16f20b…` carry `practice_key` = the old records' file handles. Felix's data was repaired by hand (registry backup under `collections/registry-backup-20261204`).
+* **Next step:** match a record by the entry's stable storage key as well, and persist that key on the record so a second outside rename also follows.
