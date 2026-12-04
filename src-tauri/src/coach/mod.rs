@@ -33,11 +33,13 @@ pub(crate) mod note_import;
 pub(crate) mod notebook;
 pub(crate) mod pdf_text;
 pub(crate) mod personal;
+pub(crate) mod personal_bridge;
 pub(crate) mod personal_briefing;
 pub(crate) mod personal_databases;
 pub(crate) mod personal_game_links;
 pub(crate) mod personal_games;
 pub(crate) mod personal_materials;
+pub(crate) mod personal_overview;
 pub(crate) mod personal_tools;
 pub(crate) mod picture_position;
 pub(crate) mod prompt;
@@ -199,6 +201,8 @@ pub(crate) struct Coach {
     /// Set once the ChatGPT route refused the cached request shape and today's shape answered;
     /// shared the same way, so the shape is not tried again while Studio runs (step 12).
     chatgpt_shape_refused: Arc<AtomicBool>,
+    /// The renderer-served tool calls waiting for their window's answer (step 18, G).
+    tool_requests: Arc<personal_bridge::ToolRequests>,
     /// The personal Coach's conversations as the provider saw them, in memory only (step 7, S2).
     conversations: Arc<ConversationStore>,
 }
@@ -614,6 +618,7 @@ impl Coach {
             dropped_photos: DroppedPhotoSlots::default(),
             chatgpt_cache_key_refused: Arc::default(),
             chatgpt_shape_refused: Arc::default(),
+            tool_requests: Arc::default(),
             conversations: Arc::default(),
         }
     }
@@ -1003,6 +1008,22 @@ pub(crate) async fn scoresheet_paste_photo(
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<ScoresheetPhoto, CoachError> {
     scoresheet_photo::paste_photo(&state).await
+}
+
+/// The window's answer to one renderer-served tool call of its personal turn (step 18, G).
+/// Refused for a call that is not waiting, of another window, or with a text over 24 KiB.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn personal_tool_answer(
+    turn: String,
+    call: String,
+    outcome: personal_bridge::PersonalToolOutcome,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<(), CoachError> {
+    coach(&state)?
+        .tool_requests
+        .answer(window.label(), &turn, &call, outcome)
 }
 
 #[tauri::command]
@@ -1477,6 +1498,14 @@ async fn start_personal_turn<R: tauri::Runtime>(
     let review_cache = Arc::clone(&state.review_cache);
     let material_files = Arc::clone(&state.material_files);
     let conversations = Arc::clone(&coach.conversations);
+    // The repertoire, preparation and practice tools are served by the window that asked.
+    let tool_bridge: Arc<dyn personal_bridge::PersonalToolBridge> =
+        Arc::new(personal_bridge::WindowToolBridge::new(
+            app.clone(),
+            window.to_owned(),
+            id.clone(),
+            Arc::clone(&coach.tool_requests),
+        ));
     let cancellation = operation.token();
     let state = state.clone();
     let workflow = async move {
@@ -1536,6 +1565,7 @@ async fn start_personal_turn<R: tauri::Runtime>(
             board_tools,
             &conversations,
             &connection,
+            Some(tool_bridge),
             &cancellation,
             TURN_DEADLINE,
         )
@@ -3132,6 +3162,7 @@ mod tests {
                 debrief: false,
             }),
             lookup: Default::default(),
+            overview: Default::default(),
         }
     }
 
@@ -3357,6 +3388,7 @@ mod tests {
             page: personal::PersonalPageKind::Coach,
             page_text: None,
             lookup: Default::default(),
+            overview: Default::default(),
         };
 
         // Switch off / uninitialized -> Unavailable.
@@ -3528,6 +3560,7 @@ mod tests {
             page: personal::PersonalPageKind::Coach,
             page_text: None,
             lookup: Default::default(),
+            overview: Default::default(),
         };
 
         // Case 1: Store write running when deadline ends start_personal_turn finishes before

@@ -452,6 +452,11 @@ pub(crate) fn error_result(message: &str) -> String {
     json!({ "error": message }).to_string()
 }
 
+/// A failed tool call with a stable `code` the model can act on, beside its message.
+pub(crate) fn coded_error_result(code: &str, message: &str) -> String {
+    json!({ "error": message, "code": code }).to_string()
+}
+
 /// A tool result fenced as data under `tag` and cut to [`MAX_TOOL_RESULT_BYTES`] with a line.
 pub(crate) fn bound_tool_result(tag: &str, body: &str) -> String {
     bound_tool_result_with_tail(tag, body, None)

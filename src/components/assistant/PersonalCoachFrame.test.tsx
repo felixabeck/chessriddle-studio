@@ -65,6 +65,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/platform/tauri", () => ({
+  // The window serves no Coach tools in these tests (step 18, G).
+  tauriSubscriptions: {
+    personalToolRequest: async () => () => {},
+    personalToolCancel: async () => () => {},
+  },
   tauri: {
     coachAvailable: mocks.coachAvailable,
     coachConnectionHandles: mocks.coachConnectionHandles,
@@ -316,6 +321,13 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     ],
     // Step 18, F: the database look-ups.
     [{ source: "searchingDatabase" as const, text: null }, "Looking through your databases…"],
+    [{ source: "readingRepertoire" as const, text: null }, "Looking through your repertoire…"],
+    [{ source: "readingPractice" as const, text: null }, "Reading your practice results…"],
+    [{ source: "preparingOpponent" as const, text: null }, "Preparing for your opponent…"],
+    [
+      { source: "preparingOpponent" as const, text: "Doe, <b>Jane</b>" },
+      "Preparing for Doe, <b>Jane</b>…",
+    ],
     [
       { source: "searchingDatabase" as const, text: "Mega <b>2024</b>" },
       "Looking up in “Mega <b>2024</b>”…",

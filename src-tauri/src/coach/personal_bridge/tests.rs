@@ -1,0 +1,432 @@
+use std::sync::Mutex as StdMutex;
+
+use super::*;
+use crate::{
+    coach::personal_databases::{validate_lookup, LookupDatabaseInput, PersonalLookupInput},
+    infra::path_authority::PathRef,
+};
+
+fn handle(id: &str) -> DatabaseHandle {
+    DatabaseHandle::new(PathRef { id: id.into() })
+}
+
+fn call(name: &str, arguments: Value) -> ToolCall {
+    ToolCall {
+        id: "c".into(),
+        name: name.into(),
+        arguments: arguments.to_string(),
+        extra_content: None,
+    }
+}
+
+fn ok(text: &str) -> PersonalToolOutcome {
+    PersonalToolOutcome::Ok { text: text.into() }
+}
+
+#[test]
+fn an_answer_is_taken_only_from_the_asking_window_for_a_waiting_call() {
+    let requests = ToolRequests::default();
+    let (call, mut receiver, guard) = requests.register("main", "turn-1").unwrap();
+    assert_eq!(
+        requests.answer("other", "turn-1", &call, ok("x")),
+        Err(CoachError::InvalidInput)
+    );
+    assert_eq!(
+        requests.answer("main", "turn-2", &call, ok("x")),
+        Err(CoachError::InvalidInput)
+    );
+    assert!(receiver.try_recv().is_err());
+    assert_eq!(
+        requests.answer("main", "turn-1", &call, ok("lines")),
+        Ok(())
+    );
+    assert_eq!(receiver.try_recv().unwrap(), ok("lines"));
+    // Answered once: a second answer finds no waiting call.
+    assert_eq!(
+        requests.answer("main", "turn-1", &call, ok("again")),
+        Err(CoachError::InvalidInput)
+    );
+    drop(guard);
+    assert!(requests.pending_calls().is_empty());
+}
+
+#[test]
+fn an_oversized_answer_ends_the_call_as_unavailable_and_the_bound_refuses_more() {
+    let requests = ToolRequests::default();
+    let (call, mut receiver, _guard) = requests.register("main", "t").unwrap();
+    let big = "x".repeat(MAX_TOOL_ANSWER_BYTES + 1);
+    assert_eq!(
+        requests.answer("main", "t", &call, ok(&big)),
+        Err(CoachError::InvalidInput)
+    );
+    assert_eq!(
+        receiver.try_recv().unwrap(),
+        PersonalToolOutcome::Error {
+            code: PersonalToolErrorCode::Unavailable
+        }
+    );
+
+    let held: Vec<_> = (0..MAX_PENDING_REQUESTS)
+        .map(|_| requests.register("main", "t").unwrap())
+        .collect();
+    assert!(requests.register("main", "t").is_none());
+    drop(held);
+    assert!(requests.pending_calls().is_empty());
+    assert!(requests.register("main", "t").is_some());
+}
+
+fn bridge_app() -> tauri::AppHandle<tauri::test::MockRuntime> {
+    let app = tauri::test::mock_app();
+    tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+        .events(tauri_specta::collect_events!(
+            PersonalToolRequest,
+            PersonalToolCancel
+        ))
+        .mount_events(&app);
+    app.handle().clone()
+}
+
+fn request() -> PersonalToolCall {
+    PersonalToolCall::PracticeResults {
+        days: 30,
+        file: None,
+    }
+}
+
+#[tokio::test]
+async fn the_window_bridge_waits_for_the_answer_and_removes_the_call_on_every_exit() {
+    let requests = Arc::new(ToolRequests::default());
+    let bridge = WindowToolBridge::new(
+        bridge_app(),
+        "main".into(),
+        "turn-1".into(),
+        Arc::clone(&requests),
+    );
+    let token = CancellationToken::new();
+    let answering = {
+        let requests = Arc::clone(&requests);
+        async move {
+            loop {
+                if let Some((turn, call)) = requests.pending_calls().pop() {
+                    requests.answer("main", &turn, &call, ok("due: 3")).unwrap();
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        }
+    };
+    let (answer, ()) = tokio::join!(bridge.ask(request(), &token), answering);
+    assert_eq!(answer, Ok(ok("due: 3")));
+    assert!(requests.pending_calls().is_empty());
+
+    // No answer: the deadline answers tooSlow, tells the window to stop, and the call is gone.
+    let app = bridge_app();
+    let cancels = Arc::new(StdMutex::new(Vec::<(String, String)>::new()));
+    let requested = Arc::new(StdMutex::new(Vec::<(String, String)>::new()));
+    // The events as the window receives them: their JSON payload.
+    let record = |name: &'static str, into: &Arc<StdMutex<Vec<(String, String)>>>| {
+        let into = Arc::clone(into);
+        tauri::Listener::listen_any(&app, name, move |event| {
+            let payload: Value = serde_json::from_str(event.payload()).unwrap();
+            into.lock().unwrap().push((
+                payload["turn"].as_str().unwrap().to_owned(),
+                payload["call"].as_str().unwrap().to_owned(),
+            ));
+        });
+    };
+    record(PersonalToolCancel::NAME, &cancels);
+    record(PersonalToolRequest::NAME, &requested);
+    let slow = WindowToolBridge::new(
+        app.clone(),
+        "main".into(),
+        "turn-2".into(),
+        Arc::clone(&requests),
+    )
+    .with_deadline(Duration::from_millis(30));
+    assert_eq!(
+        slow.ask(request(), &token).await,
+        Err(BridgeFailure::TooSlow)
+    );
+    assert!(requests.pending_calls().is_empty());
+    let slow_call = requested
+        .lock()
+        .unwrap()
+        .pop()
+        .expect("the request was emitted");
+    assert_eq!(slow_call.0, "turn-2");
+    assert_eq!(cancels.lock().unwrap().as_slice(), [slow_call]);
+
+    // The turn's cancellation ends the call and tells the window to stop it.
+    let cancelled = CancellationToken::new();
+    let stop = cancelled.clone();
+    let (answer, ()) = tokio::join!(slow.ask(request(), &cancelled), async move {
+        tokio::task::yield_now().await;
+        stop.cancel();
+    });
+    assert_eq!(answer, Err(BridgeFailure::Cancelled));
+    assert!(requests.pending_calls().is_empty());
+    let cancelled_call = requested
+        .lock()
+        .unwrap()
+        .pop()
+        .expect("the request was emitted");
+    assert_eq!(cancels.lock().unwrap().last(), Some(&cancelled_call));
+}
+
+/// Records the requests and answers each with `answer`.
+struct FakeBridge {
+    answer: Result<PersonalToolOutcome, BridgeFailure>,
+    asked: StdMutex<Vec<PersonalToolCall>>,
+}
+
+#[async_trait]
+impl PersonalToolBridge for FakeBridge {
+    async fn ask(
+        &self,
+        call: PersonalToolCall,
+        _cancellation: &CancellationToken,
+    ) -> Result<PersonalToolOutcome, BridgeFailure> {
+        self.asked.lock().unwrap().push(call);
+        self.answer.clone()
+    }
+}
+
+fn tools_with(
+    list: &LookupList,
+    answer: Result<PersonalToolOutcome, BridgeFailure>,
+) -> (BridgeTools<'_>, Arc<FakeBridge>) {
+    let fake = Arc::new(FakeBridge {
+        answer,
+        asked: StdMutex::default(),
+    });
+    let bridge: Arc<dyn PersonalToolBridge> = fake.clone();
+    (
+        BridgeTools::new(list, Some(bridge), CancellationToken::new()),
+        fake,
+    )
+}
+
+async fn run(
+    tools: &BridgeTools<'_>,
+    call: ToolCall,
+) -> (Result<String, CoachError>, Vec<PersonalActivity>) {
+    let mut activities = Vec::new();
+    let result = tools
+        .execute(&call, &mut |activity| activities.push(activity))
+        .await
+        .expect("a renderer-served tool");
+    (result, activities)
+}
+
+fn list() -> LookupList {
+    validate_lookup(Some(PersonalLookupInput::List {
+        databases: vec![LookupDatabaseInput {
+            handle: handle("mega-handle"),
+            title: "Mega".into(),
+            games: None,
+            reference: false,
+            own_games: false,
+        }],
+    }))
+    .unwrap()
+}
+
+fn alias(list: &LookupList) -> String {
+    match list {
+        LookupList::Listed(databases) => databases[0].alias.clone(),
+        _ => unreachable!(),
+    }
+}
+
+#[tokio::test]
+async fn the_tools_validate_resolve_the_alias_and_fence_the_answer() {
+    let list = list();
+    let (tools, fake) = tools_with(&list, Ok(ok("Sicilian: due 2")));
+
+    let (result, activities) = run(
+        &tools,
+        call(
+            REPERTOIRE_LOOKUP,
+            json!({ "line": "e4 c5", "color": "white" }),
+        ),
+    )
+    .await;
+    assert!(result.unwrap().contains("<repertoire_result>"));
+    assert_eq!(activities[0], PersonalActivity::reading_repertoire());
+    assert_eq!(
+        fake.asked.lock().unwrap()[0],
+        PersonalToolCall::RepertoireLookup {
+            fen: "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2".into(),
+            color: Some(PersonalColor::White),
+        }
+    );
+
+    let (result, activities) = run(
+        &tools,
+        call(
+            OPPONENT_PREPARATION,
+            json!({ "database": alias(&list), "player": " Doe, Jane ", "opponent_color": "black",
+                    "period_years": 3, "min_games": 2 }),
+        ),
+    )
+    .await;
+    assert!(result.unwrap().contains("<preparation_result>"));
+    assert_eq!(
+        activities[0],
+        PersonalActivity::preparing_opponent(Some("Doe, Jane"))
+    );
+    assert_eq!(
+        fake.asked.lock().unwrap()[1],
+        PersonalToolCall::OpponentPreparation {
+            database: handle("mega-handle"),
+            player: "Doe, Jane".into(),
+            opponent_color: PersonalColor::Black,
+            period_years: Some(3),
+            min_games: Some(2),
+        }
+    );
+
+    let (result, _) = run(&tools, call(PRACTICE_RESULTS, json!({}))).await;
+    assert!(result.unwrap().contains("<practice_result>"));
+    assert_eq!(
+        fake.asked.lock().unwrap()[2],
+        PersonalToolCall::PracticeResults {
+            days: DEFAULT_PRACTICE_DAYS,
+            file: None
+        }
+    );
+    run(
+        &tools,
+        call(
+            PRACTICE_RESULTS,
+            json!({ "days": MAX_PRACTICE_DAYS, "file": " Sicilian.pgn " }),
+        ),
+    )
+    .await
+    .0
+    .unwrap();
+    assert_eq!(
+        fake.asked.lock().unwrap()[3],
+        PersonalToolCall::PracticeResults {
+            days: MAX_PRACTICE_DAYS,
+            file: Some("Sicilian.pgn".into())
+        }
+    );
+    // A FEN instead of a line, without a colour.
+    let fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+    run(&tools, call(REPERTOIRE_LOOKUP, json!({ "fen": fen })))
+        .await
+        .0
+        .unwrap();
+    assert_eq!(
+        fake.asked.lock().unwrap()[4],
+        PersonalToolCall::RepertoireLookup {
+            fen: fen.into(),
+            color: None,
+        }
+    );
+
+    for (name, bad) in [
+        (REPERTOIRE_LOOKUP, json!({ "line": "e5" })),
+        (REPERTOIRE_LOOKUP, json!({ "line": "e4", "fen": "x" })),
+        (REPERTOIRE_LOOKUP, json!({ "color": "green" })),
+        (
+            OPPONENT_PREPARATION,
+            json!({ "database": alias(&list), "player": "", "opponent_color": "white" }),
+        ),
+        (
+            OPPONENT_PREPARATION,
+            json!({ "database": alias(&list), "player": "A", "opponent_color": "white", "period_years": 2 }),
+        ),
+        (
+            OPPONENT_PREPARATION,
+            json!({ "database": alias(&list), "player": "A", "opponent_color": "white", "min_games": 0 }),
+        ),
+        (
+            OPPONENT_PREPARATION,
+            json!({ "database": alias(&list), "player": "A", "opponent_color": "white",
+                    "min_games": MAX_PREPARATION_MIN_GAMES + 1 }),
+        ),
+        (PRACTICE_RESULTS, json!({ "days": 0 })),
+        (PRACTICE_RESULTS, json!({ "days": MAX_PRACTICE_DAYS + 1 })),
+        (PRACTICE_RESULTS, json!({ "file": " " })),
+    ] {
+        let (result, activities) = run(&tools, call(name, bad.clone())).await;
+        assert!(
+            result.unwrap().contains("Invalid arguments"),
+            "{name} {bad}"
+        );
+        assert!(activities.is_empty());
+    }
+    let (result, _) = run(
+        &tools,
+        call(
+            OPPONENT_PREPARATION,
+            json!({ "database": "d1", "player": "A", "opponent_color": "white" }),
+        ),
+    )
+    .await;
+    assert!(result.unwrap().contains("unknownDatabase"));
+    assert_eq!(fake.asked.lock().unwrap().len(), 5);
+    // No handle in what the model reads.
+    assert!(!tool_specs()
+        .iter()
+        .any(|spec| spec.parameters.to_string().contains("handle")));
+}
+
+#[tokio::test]
+async fn failures_reach_the_model_as_codes_and_a_cancelled_turn_ends() {
+    let list = list();
+    for (answer, code) in [
+        (
+            Ok(PersonalToolOutcome::Error {
+                code: PersonalToolErrorCode::NotIndexed,
+            }),
+            "notIndexed",
+        ),
+        (
+            Ok(PersonalToolOutcome::Error {
+                code: PersonalToolErrorCode::NoRepertoire,
+            }),
+            "noRepertoire",
+        ),
+        (
+            Ok(PersonalToolOutcome::Error {
+                code: PersonalToolErrorCode::NotFound,
+            }),
+            "notFound",
+        ),
+        (
+            Ok(PersonalToolOutcome::Error {
+                code: PersonalToolErrorCode::Unavailable,
+            }),
+            "unavailable",
+        ),
+        (Err(BridgeFailure::TooSlow), "tooSlow"),
+        (Err(BridgeFailure::Unavailable), "unavailable"),
+    ] {
+        let (tools, _) = tools_with(&list, answer);
+        let result = run(&tools, call(PRACTICE_RESULTS, json!({})))
+            .await
+            .0
+            .unwrap();
+        assert!(result.contains(code), "{code}: {result}");
+    }
+    let (tools, _) = tools_with(&list, Err(BridgeFailure::Cancelled));
+    assert_eq!(
+        run(&tools, call(PRACTICE_RESULTS, json!({}))).await.0,
+        Err(CoachError::Cancelled)
+    );
+
+    let none = BridgeTools::new(&list, None, CancellationToken::new());
+    let result = run(&none, call(PRACTICE_RESULTS, json!({})))
+        .await
+        .0
+        .unwrap();
+    assert!(result.contains("unavailable"));
+    let mut ignore = |_: PersonalActivity| {};
+    assert!(none
+        .execute(&call("find_player", json!({})), &mut ignore)
+        .await
+        .is_none());
+}

@@ -1,6 +1,7 @@
 import type {
     PersonalBoardInput,
     PersonalLookupInput,
+    PersonalOverviewInput,
     PersonalPageKind,
     PersonalTurnEvent,
     PersonalTurnInput,
@@ -13,6 +14,7 @@ import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { type GamesDigestLoadResult, loadGamesDigest } from "@/utils/coach/gamesDigest";
 import { loadLookupInput } from "@/utils/coach/lookupDatabases";
+import { buildCoachOverview } from "@/utils/coach/personalToolHandlers";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import {
     type AiTurnReservation,
@@ -20,8 +22,10 @@ import {
     createAiTurnController,
     NATIVE_READ_RESERVATION,
 } from "./aiTurnController";
+import { fileWorkspaceAtom } from "./atoms/directories";
 import { closingTabsAtom } from "./atoms/tabs";
 import { readPageContext } from "./pageContext";
+import { servePersonalTools } from "./personalToolOwner";
 import type { PersonalBoardSend } from "./personalCoachBoard";
 import { getCachedTreeStore } from "./store/tree";
 import {
@@ -129,6 +133,8 @@ type PersonalTurnPrepared = {
     board?: PersonalBoardInput | null;
     /** The databases the Coach may look up (step 18, E). */
     lookup?: PersonalLookupInput;
+    /** The repertoire and practice overview (step 18, C). */
+    overview?: PersonalOverviewInput;
 };
 
 let nextChangeRequestToken = 0;
@@ -295,13 +301,16 @@ const controller = createAiTurnController<
             boardSend.analysisKey = board.analysisKey ?? undefined;
         }
         // A pattern review's packet was read before its start question; it replaces the digest.
-        const [digest, lookup] = await Promise.all([
+        const [digest, lookup, overview] = await Promise.all([
             request.gamesPacket !== undefined
                 ? { kind: "packet" as const, text: request.gamesPacket }
                 : loadGamesDigest(request.now),
             loadLookupInput(atoms),
+            buildCoachOverview(atoms.get(fileWorkspaceAtom)).catch(
+                (): PersonalOverviewInput => ({ kind: "unavailable", reason: "repertoire" }),
+            ),
         ]);
-        return { digest, pageText, board, lookup };
+        return { digest, pageText, board, lookup, overview };
     },
     isPrepareCancelled: (prepared) =>
         prepared.digest.kind === "cancelled" || prepared.board === null,
@@ -328,8 +337,15 @@ const controller = createAiTurnController<
             // The games the Coach's look-ups see are reviewed under this version (step 4b, D11).
             rulesVersion: REVIEW_RULES_VERSION,
             ...(prepared.lookup ? { lookup: prepared.lookup } : {}),
+            ...(prepared.overview ? { overview: prepared.overview } : {}),
         };
-        return tauri.personalTurn(turnId, ticket, input) as Promise<TerminalUpdate>;
+        // The window serves the repertoire, preparation and practice tools of this turn; the
+        // subscription starts before the turn and ends with it, whatever ends it (step 18, G).
+        return servePersonalTools(atoms, turnId).then((tools) =>
+            (tauri.personalTurn(turnId, ticket, input) as Promise<TerminalUpdate>).finally(
+                tools.stop,
+            ),
+        );
     },
     // C5: A personal turn ends ONLY when the command settles; terminal events end nothing.
     endOnTerminalEvent: false,

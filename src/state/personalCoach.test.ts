@@ -24,6 +24,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/platform/tauri", () => ({
+    // The window serves no Coach tools in these tests (step 18, G).
+    tauriSubscriptions: {
+        personalToolRequest: async () => () => {},
+        personalToolCancel: async () => () => {},
+    },
     tauri: {
         coachAvailable: mocks.coachAvailable,
         coachConnectionHandles: mocks.coachConnectionHandles,

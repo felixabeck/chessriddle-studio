@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     coachAvailable: vi.fn(),
     coachConnectionHandles: vi.fn(),
     personalTurn: vi.fn(),
+    personalToolAnswer: vi.fn(),
     coachConnections: vi.fn(),
     coachSaveApiConnection: vi.fn(),
     coachRemoveConnection: vi.fn(),
@@ -290,6 +291,7 @@ test.each([
     "coachTurn",
     "assistantTurn",
     "personalTurn",
+    "personalToolAnswer",
     "coachSignInChatgpt",
     "coachBeginGrokSignIn",
     "coachFinishGrokSignIn",
@@ -335,6 +337,8 @@ test.each([
                 return tauri.assistantTurn("turn-id", "ticket", {} as never);
             case "personalTurn":
                 return tauri.personalTurn("turn-id", "ticket", {} as never);
+            case "personalToolAnswer":
+                return tauri.personalToolAnswer("turn-id", "c1", { kind: "ok", text: "" });
             case "coachSignInChatgpt":
                 return tauri.coachSignInChatgpt("attempt");
             case "coachBeginGrokSignIn":
@@ -926,6 +930,7 @@ vi.mock("@/bindings/generated", () => ({
         coachTurn: mocks.coachTurn,
         assistantTurn: mocks.assistantTurn,
         personalTurn: mocks.personalTurn,
+        personalToolAnswer: mocks.personalToolAnswer,
         coachSignInChatgpt: mocks.coachSignInChatgpt,
         coachBeginGrokSignIn: mocks.coachBeginGrokSignIn,
         coachFinishGrokSignIn: mocks.coachFinishGrokSignIn,
@@ -1070,6 +1075,8 @@ vi.mock("@/bindings/generated", () => ({
             "coachTurnEvent",
             "assistantTurnEvent",
             "personalTurnEvent",
+            "personalToolRequest",
+            "personalToolCancel",
             "scoresheetPhotosDropped",
             "pgnFileDrag",
             "convertProgress",
@@ -1201,6 +1208,8 @@ describe("tauri command facade", () => {
         ["coachTurn", "coachTurnEvent"],
         ["assistantTurn", "assistantTurnEvent"],
         ["personalTurn", "personalTurnEvent"],
+        ["personalToolRequest", "personalToolRequest"],
+        ["personalToolCancel", "personalToolCancel"],
         ["scoresheetPhotosDropped", "scoresheetPhotosDropped"],
         ["pgnFileDrag", "pgnFileDrag"],
         ["convertProgress", "convertProgress"],
@@ -1864,14 +1873,22 @@ describe("tauri command facade", () => {
                 finishCommand = resolve;
             }),
         );
-        const result = tauri.searchPositionsStats(database, fens, filter, "coverage-calc:test", {
-            signal: controller.signal,
-        });
+        const result = tauri.searchPositionsStats(
+            database,
+            fens,
+            filter,
+            false,
+            "coverage-calc:test",
+            {
+                signal: controller.signal,
+            },
+        );
         await Promise.resolve();
         expect(mocks.searchPositionsStats).toHaveBeenCalledExactlyOnceWith(
             database,
             fens,
             filter,
+            false,
             "coverage-calc:test",
             "coverage-ticket",
         );

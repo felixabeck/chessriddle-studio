@@ -1,15 +1,24 @@
 import { INITIAL_FEN } from "chessops/fen";
-import type { PositionStats } from "@/bindings";
-import type { FileMetadata } from "@/components/files/file";
+import dayjs from "dayjs";
 import type {
-    IndexedRepertoireChapter,
-    IndexedRepertoireFile,
-    RepertoireChapterNode,
+    DatabaseHandle,
+    FileWorkspaceHandle,
+    PositionStats,
+    PositionStatsFilter,
+} from "@/bindings";
+import type { FileMetadata } from "@/components/files/file";
+import type { OpponentPeriod } from "@/state/opponentLinks";
+import {
+    type IndexedRepertoireChapter,
+    type IndexedRepertoireFile,
+    type RepertoireChapterNode,
+    readRepertoireIndex,
+    refreshRepertoireIndex,
 } from "@/state/repertoireIndex";
 import { type LineTitle, lineTitleOf } from "@/utils/lineTitle";
 import { dateOrderKey } from "@/utils/pgnDate";
 import { isUserToMove } from "@/utils/practiceScope";
-import { mergePositionStats } from "@/utils/repertoire";
+import { fetchBatchStatistics, mergePositionStats } from "@/utils/repertoire";
 import { isSingleTreeRepertoire, nearestPositionName } from "@/utils/repertoireLayout";
 import { getBoardState, type TreeNode } from "@/utils/treeReducer";
 
@@ -207,7 +216,10 @@ function occurrenceTitle(occ: NodeOccurrence): LineTitle {
 
 type MovesFromRoot = { moves: string[]; startHalfMoves: number };
 
-function movesToNode(nodes: readonly RepertoireChapterNode[], nodeIndex: number): MovesFromRoot {
+export function movesToNode(
+    nodes: readonly RepertoireChapterNode[],
+    nodeIndex: number,
+): MovesFromRoot {
     const reversed: string[] = [];
     let current = nodeIndex;
     let startHalfMoves = nodes[nodeIndex].halfMoves;
@@ -534,4 +546,171 @@ export function classifyTreeNodes(
         inPreparation,
         nodes,
     };
+}
+
+export type EmptyRepertoireReason = "no-workspace" | "no-files" | "no-color-chapters";
+
+/** One source of the opponent's games: a database and the opponent's player id in it. */
+export type PreparationRunSource = { file: DatabaseHandle; playerId: number };
+
+export type PreparationRunResult =
+    | {
+          kind: "empty-repertoire";
+          reason: EmptyRepertoireReason;
+          /** The indexed repertoire files, so chapters without a color can still be named. */
+          files?: readonly IndexedRepertoireFile[];
+      }
+    | { kind: "repertoire-failed" }
+    | { kind: "search-failed"; error: unknown }
+    | {
+          kind: "ready";
+          files: readonly IndexedRepertoireFile[];
+          partial: boolean;
+          otbStats: Map<string, PositionStats[]>;
+          onlineStats: Map<string, PositionStats[]> | null;
+          onlineFailed: boolean;
+          views: PreparationViews;
+      };
+
+/** Computes the start date string for a period preset, matching the Openings tab. */
+export function preparationStartDate(period: OpponentPeriod): string | null {
+    if (period === null) return null;
+    return dayjs().subtract(period, "year").format("YYYY.MM.DD");
+}
+
+function buildFilter(
+    playerId: number,
+    opponentColor: PreparationColor,
+    startDate: string | null,
+): PositionStatsFilter {
+    return {
+        player1: opponentColor === "white" ? playerId : null,
+        player2: opponentColor === "black" ? playerId : null,
+        startDate,
+        includeUnknownResults: true,
+    };
+}
+
+/**
+ * The opponent preparation as the Preparation tab computes it, headless: the repertoire index is
+ * brought up to date, the positions of the player's chapters for the colour are searched in the
+ * opponent's database (and the linked online database, when given), and the views are computed.
+ * Returns `null` once `signal` is aborted. A failed search of the first source aborts the
+ * second; a failed online search keeps the first source's lines and says so. `readOnly` never
+ * builds a search index (the Coach's preparation, step 18 G): an unindexed database then fails
+ * the search with the `not-indexed` category.
+ */
+export async function runOpponentPreparation({
+    workspace,
+    otb,
+    online,
+    opponentColor,
+    period,
+    minGames,
+    signal,
+    readOnly = false,
+    onSearching,
+}: {
+    workspace: FileWorkspaceHandle;
+    otb: PreparationRunSource;
+    online: PreparationRunSource | null;
+    opponentColor: PreparationColor;
+    period: OpponentPeriod;
+    minGames: PreparationMinGames;
+    signal: AbortSignal;
+    readOnly?: boolean;
+    /** Called once the searches start, with the first source's progress id. */
+    onSearching?: (progressId: string) => void;
+}): Promise<PreparationRunResult | null> {
+    await refreshRepertoireIndex(workspace);
+    if (signal.aborted) return null;
+
+    const snapshot = readRepertoireIndex(workspace);
+    if (!snapshot) return { kind: "repertoire-failed" };
+
+    const userColor = userColorForOpponent(opponentColor);
+    const hasMatchingChapter = snapshot.files.some((indexedFile) =>
+        indexedFile.chapters.some(
+            (chapter) => chapterOrientation(chapter.headers.orientation) === userColor,
+        ),
+    );
+    if (snapshot.partialReason === "listing-failed" || (snapshot.partial && !hasMatchingChapter)) {
+        return { kind: "repertoire-failed" };
+    }
+    if (snapshot.files.length === 0) return { kind: "empty-repertoire", reason: "no-files" };
+    if (!hasMatchingChapter) {
+        return { kind: "empty-repertoire", reason: "no-color-chapters", files: snapshot.files };
+    }
+
+    const fens = collectPreparationFens(snapshot.files, opponentColor);
+    const startDate = preparationStartDate(period);
+    const otbController = new AbortController();
+    const otbProgressId = `opponent-prep:${crypto.randomUUID()}`;
+    const onlineController = online ? new AbortController() : null;
+    const onAbort = () => {
+        otbController.abort();
+        onlineController?.abort();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    try {
+        onSearching?.(otbProgressId);
+        const otbPromise = fetchBatchStatistics(
+            fens,
+            otb.file,
+            buildFilter(otb.playerId, opponentColor, startDate),
+            otbController.signal,
+            otbProgressId,
+            readOnly,
+        );
+        const onlinePromise =
+            online && onlineController
+                ? fetchBatchStatistics(
+                      fens,
+                      online.file,
+                      buildFilter(online.playerId, opponentColor, startDate),
+                      onlineController.signal,
+                      `opponent-prep-online:${crypto.randomUUID()}`,
+                      readOnly,
+                  ).then(
+                      (stats) => ({ ok: true as const, stats }),
+                      (error: unknown) => ({ ok: false as const, error }),
+                  )
+                : null;
+
+        let otbStats: Map<string, PositionStats[]>;
+        try {
+            otbStats = await otbPromise;
+        } catch (error) {
+            // A failure of the first source aborts the same run's online search.
+            onlineController?.abort();
+            return signal.aborted ? null : { kind: "search-failed", error };
+        }
+        if (signal.aborted) return null;
+
+        let onlineStats: Map<string, PositionStats[]> | null = null;
+        let onlineFailed = false;
+        if (onlinePromise) {
+            const onlineResult = await onlinePromise;
+            if (signal.aborted) return null;
+            if (onlineResult.ok) onlineStats = onlineResult.stats;
+            else onlineFailed = true;
+        }
+        return {
+            kind: "ready",
+            files: snapshot.files,
+            partial: snapshot.partial,
+            otbStats,
+            onlineStats,
+            onlineFailed,
+            views: computePreparationViews(
+                snapshot.files,
+                opponentColor,
+                otbStats,
+                onlineStats,
+                minGames,
+            ),
+        };
+    } finally {
+        signal.removeEventListener("abort", onAbort);
+    }
 }

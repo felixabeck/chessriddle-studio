@@ -166,6 +166,8 @@ export async function fetchBatchStatistics(
     filter: PositionStatsFilter | null,
     signal?: AbortSignal,
     progressId?: string,
+    /** Never build a search index: an unindexed database is refused with `not-indexed`. */
+    readOnly = false,
 ): Promise<Map<string, PositionStats[]>> {
     const cache = new Map<string, PositionStats[]>();
     if (fenList.length > 0) {
@@ -173,6 +175,7 @@ export async function fetchBatchStatistics(
             dbPath,
             [...fenList],
             filter,
+            readOnly,
             progressId ?? `coverage-calc:${crypto.randomUUID()}`,
             { signal },
         );

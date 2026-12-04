@@ -312,6 +312,18 @@ async personalTurn(id: string, ticket: string, turn: PersonalTurnInput) : Promis
 }
 },
 /**
+ * The window's answer to one renderer-served tool call of its personal turn (step 18, G).
+ * Refused for a call that is not waiting, of another window, or with a text over 24 KiB.
+ */
+async personalToolAnswer(turn: string, call: string, outcome: PersonalToolOutcome) : Promise<Result<null, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("personal_tool_answer", { turn, call, outcome }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Signs in with ChatGPT in the system browser and returns the connection once the user is back.
  * `attempt` is the caller's own id for this sign-in, the one `coach_cancel_sign_in` takes.
  */
@@ -2007,9 +2019,9 @@ async searchPosition(file: DatabaseHandle, query: PositionSearchQuery, tabId: st
     else return { status: "error", error: e  as any };
 }
 },
-async searchPositionsStats(file: DatabaseHandle, fens: string[], filter: PositionStatsFilter | null, tabId: string, ticket: string | null) : Promise<Result<PositionStatsForFen[], ErrorPayload>> {
+async searchPositionsStats(file: DatabaseHandle, fens: string[], filter: PositionStatsFilter | null, readOnly: boolean | null, tabId: string, ticket: string | null) : Promise<Result<PositionStatsForFen[], ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("search_positions_stats", { file, fens, filter, tabId, ticket }) };
+    return { status: "ok", data: await TAURI_INVOKE("search_positions_stats", { file, fens, filter, readOnly, tabId, ticket }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2660,6 +2672,8 @@ gameLinkPending: GameLinkPending,
 gameMoveEvent: GameMoveEvent,
 gameOverEvent: GameOverEvent,
 librarySyncChanged: LibrarySyncChanged,
+personalToolCancel: PersonalToolCancel,
+personalToolRequest: PersonalToolRequest,
 personalTurnEvent: PersonalTurnEvent,
 pgnFileDrag: PgnFileDrag,
 progressEvent: ProgressEvent,
@@ -2677,6 +2691,8 @@ gameLinkPending: "game-link-pending",
 gameMoveEvent: "game-move-event",
 gameOverEvent: "game-over-event",
 librarySyncChanged: "library-sync-changed",
+personalToolCancel: "personal-tool-cancel",
+personalToolRequest: "personal-tool-request",
 personalTurnEvent: "personal-turn-event",
 pgnFileDrag: "pgn-file-drag",
 progressEvent: "progress-event",
@@ -3756,6 +3772,15 @@ export type OpponentProvider = "lichess" | "chesscom"
 export type OpponentTimeControl = "bullet" | "blitz" | "rapid" | "classical" | "correspondence"
 export type OutOpening = { name: string; fen: string; chess960: boolean }
 export type Outcome = "1-0" | "0-1" | "1/2-1/2" | "*"
+/**
+ * Why the renderer could not build the overview. A practice deck that cannot be read is named
+ * inside the overview's text instead, beside its file.
+ */
+export type OverviewUnavailable = 
+/**
+ * The repertoire files could not be listed or read.
+ */
+"repertoire"
 export type PathAvailability = "available" | "unavailable"
 export type PathOwnerFamily = "engines" | "downloadDestination" | "fileWorkspace" | "recentFiles" | "referenceDatabase" | "puzzleDatabase" | "openingBook" | "sessionWorkspace" | "expandedDirectories" | "expandedDatabaseFolders" | "databaseView" | "practiceDeck"
 /**
@@ -3801,7 +3826,19 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
  * The Coach looks something up in one of the player's databases (step 18, F); the text is
  * the database's title when the look-up reads one database.
  */
-"searchingDatabase"
+"searchingDatabase" | 
+/**
+ * The Coach looks a position up in the repertoire files (`repertoire_lookup`, step 18, G).
+ */
+"readingRepertoire" | 
+/**
+ * The Coach prepares for an opponent (`opponent_preparation`); the text is the opponent.
+ */
+"preparingOpponent" | 
+/**
+ * The Coach reads the practice results (`practice_results`).
+ */
+"readingPractice"
 /**
  * What the check of a turn with a board part adds to its answer: how many bracketed lines were
  * not legal (K1). Its prose and legal lines are in the answer's segments (step 9, D8).
@@ -3842,6 +3879,7 @@ reviewPacket?: string | null;
  * The turn is a debrief of the game (K3): only the debrief's first message is one.
  */
 debrief: boolean }
+export type PersonalColor = "white" | "black"
 /**
  * A game of the player's own source that an answer links to (step 9), as
  * [`ReviewCache::resolve_game_links`] reads it. Nothing is formatted here: the renderer labels it
@@ -3885,6 +3923,18 @@ export type PersonalLookupInput =
  */
 { kind: "unavailable" }
 /**
+ * The overview as the renderer sends it.
+ */
+export type PersonalOverviewInput = 
+/**
+ * The overview; `partial` when the repertoire index was cut or a file was read only in part.
+ */
+{ kind: "text"; text: string; partial: boolean } | 
+/**
+ * The player has no repertoire files.
+ */
+{ kind: "none" } | { kind: "unavailable"; reason: OverviewUnavailable }
+/**
  * Closed enum of page kinds matching the renderer's shared `pageKindOf` (C3b).
  */
 export type PersonalPageKind = "board" | "library" | "coach" | "engines" | "accounts" | "settings" | "guide" | "other"
@@ -3902,6 +3952,40 @@ export type PersonalSegment = { type: "text"; text: string } |
  * A line that is legal from the board's position, in the library's SAN with its engine moves.
  */
 { type: "line"; san: string[]; uci: string[] } | { type: "game"; game: PersonalGameLink }
+/**
+ * One renderer-served tool call, with its arguments validated natively and a database alias
+ * already resolved to its handle.
+ */
+export type PersonalToolCall = 
+/**
+ * What the player's repertoire holds at a position: its FEN and, optionally, only files
+ * for one colour.
+ */
+{ kind: "repertoireLookup"; fen: string; color?: PersonalColor | null } | 
+/**
+ * The opponent preparation of the Preparation tab for one player of a look-up database.
+ */
+{ kind: "opponentPreparation"; database: DatabaseHandle; player: string; opponentColor: PersonalColor; periodYears?: number | null; minGames?: number | null } | 
+/**
+ * The practice state and results per repertoire file over the last `days`.
+ */
+{ kind: "practiceResults"; days: number; file?: string | null }
+/**
+ * Emitted to the same window when native code stops waiting for a call.
+ */
+export type PersonalToolCancel = { turn: string; call: string }
+/**
+ * Why the renderer could not answer, as the model reads it.
+ */
+export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | "tooSlow" | "noRepertoire"
+/**
+ * The renderer's answer to one call.
+ */
+export type PersonalToolOutcome = { kind: "ok"; text: string } | { kind: "error"; code: PersonalToolErrorCode }
+/**
+ * Emitted to the window that started the turn.
+ */
+export type PersonalToolRequest = { turn: string; call: string; request: PersonalToolCall }
 /**
  * Broadcast to every window; the receiver keeps only the turn it is waiting for.
  */
@@ -3946,7 +4030,12 @@ rulesVersion: number;
  * The databases the Coach may look up (step 18, E). An older renderer sends none, and then
  * no database can be read.
  */
-lookup?: PersonalLookupInput | null }
+lookup?: PersonalLookupInput | null; 
+/**
+ * The player's repertoire and practice, as Studio computes them (step 18, C). An older
+ * renderer sends none.
+ */
+overview?: PersonalOverviewInput | null }
 /**
  * What a running personal Coach turn tells the renderer.
  */

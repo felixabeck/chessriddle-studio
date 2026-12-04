@@ -22,6 +22,7 @@ const {
     readRepertoireIndex,
     refreshRepertoireIndex,
     repertoireContext,
+    repertoireContextWith,
     resetRepertoireIndexForTests,
 } = await import("./repertoireIndex");
 
@@ -618,4 +619,39 @@ test("the index keeps each chapter's layout tag and its node names", async () =>
     ).toEqual(["King pawn", "Open"]);
     expect(chapters.chapters[0].layout).toBeUndefined();
     expect(chapters.chapters[0].nodes.some((node) => "name" in node)).toBe(false);
+});
+
+test("the Coach's look-up reads one colour, names chapters by title and where lines end", async () => {
+    games.Vienna = [
+        '[Event "Vienna main"]\n\n1. e4 e5 2. Nc3 Nf6 *',
+        '[White "Doe"]\n[Black "Roe"]\n\n1. e4 e5 2. Nc3 Nc6 *',
+    ];
+    games.Defence = ['[Event "Open game as Black"]\n[Orientation "black"]\n\n1. e4 e5 *'];
+    serve([file("Vienna", "repertoire", 2), file("Defence", "repertoire", 1)]);
+    await refreshRepertoireIndex(workspace);
+    const options = { maxGames: 6, budget: 4096 };
+
+    const white = await repertoireContextWith(AFTER_E4_E5, {
+        ...options,
+        color: "white",
+        chapterTitles: true,
+        lineEnds: true,
+    });
+    expect(white.text).toContain('Repertoire file "Vienna", Vienna main:\n2. Nc3 Nf6');
+    expect(white.text).toContain('Repertoire file "Vienna", Doe – Roe:\n2. Nc3 Nc6');
+    expect(white.text).not.toContain("Defence");
+
+    const black = await repertoireContextWith(AFTER_E4_E5, {
+        ...options,
+        color: "black",
+        chapterTitles: true,
+        lineEnds: true,
+    });
+    expect(black.text).toBe('Repertoire file "Defence", Open game as Black: the line ends here.');
+
+    // Without the options: both colours, games by number, no line ends.
+    const plain = await repertoireContextWith(AFTER_E4_E5, options);
+    expect(plain.text).toContain('Repertoire file "Vienna", game 2:');
+    expect(plain.text).not.toContain("the line ends here");
+    expect(plain.text).not.toContain("Vienna main");
 });

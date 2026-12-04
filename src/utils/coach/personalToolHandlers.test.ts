@@ -1,0 +1,651 @@
+import { Chess } from "chessops/chess";
+import { makeFen } from "chessops/fen";
+import { parseSan } from "chessops/san";
+import { createStore } from "jotai";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { DatabaseHandle, FileWorkspaceHandle, PersonalToolCall } from "@/bindings";
+import { coachLookupAtom, fileWorkspaceAtom, opponentLinksAtom } from "@/state/atoms";
+import type { IndexedRepertoireChapter, RepertoireSnapshot } from "@/state/repertoireIndex";
+import { getBoardState } from "@/utils/treeReducer";
+
+const mocks = vi.hoisted(() => ({
+    refreshRepertoireIndex: vi.fn(),
+    readRepertoireIndex: vi.fn(),
+    repertoireContextWith: vi.fn(),
+    readPracticeDeckPositions: vi.fn(),
+    readPracticeEpoch: vi.fn(),
+    loadPracticeReviews: vi.fn(),
+    getPlayers: vi.fn(),
+    runOpponentPreparation: vi.fn(),
+    getDatabases: vi.fn(),
+}));
+
+vi.mock("@/state/repertoireIndex", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    refreshRepertoireIndex: mocks.refreshRepertoireIndex,
+    readRepertoireIndex: mocks.readRepertoireIndex,
+    repertoireContextWith: mocks.repertoireContextWith,
+}));
+vi.mock("@/state/practiceStorage", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    readPracticeDeckPositions: mocks.readPracticeDeckPositions,
+    readPracticeEpoch: mocks.readPracticeEpoch,
+    loadPracticeReviews: mocks.loadPracticeReviews,
+}));
+vi.mock("@/platform/tauri", () => ({ tauri: { getPlayers: mocks.getPlayers } }));
+vi.mock("@/utils/opponentPreparation", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    runOpponentPreparation: mocks.runOpponentPreparation,
+}));
+vi.mock("@/utils/db", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    getDatabases: mocks.getDatabases,
+}));
+
+const { answerPersonalTool, buildCoachOverview, MAX_TOOL_ANSWER_BYTES, numberedLine } =
+    await import("./personalToolHandlers");
+
+const workspace = { id: { id: "ws" }, kind: "fileWorkspace" } as unknown as FileWorkspaceHandle;
+const database: DatabaseHandle = { id: "mega", kind: "database" } as unknown as DatabaseHandle;
+const onlineDatabase = { id: "online", kind: "database" } as unknown as DatabaseHandle;
+const LINK_ID = "0123abcd-0000-4000-8000-0123456789ab";
+const ONLINE_FILE = `opponent-${LINK_ID}-0123abcd.db3`;
+
+/** The FEN of the start position and after each of `san`, played from the start. */
+function fensAfter(san: string[]): string[] {
+    const position = Chess.default();
+    const fens = [makeFen(position.toSetup())];
+    for (const move of san) {
+        const parsed = parseSan(position, move);
+        if (!parsed) throw new Error(`illegal ${move}`);
+        position.play(parsed);
+        fens.push(makeFen(position.toSetup()));
+    }
+    return fens;
+}
+
+/**
+ * A chapter of `san` moves on the main line. From the start position its nodes carry the real
+ * board states; from a later root (`startHalfMoves > 0`) the states are placeholders.
+ */
+function chapter(
+    index: number,
+    san: string[],
+    extra: Partial<IndexedRepertoireChapter["headers"]> = {},
+    startHalfMoves = 0,
+    names: Record<number, string> = {},
+): IndexedRepertoireChapter {
+    const states =
+        startHalfMoves === 0
+            ? fensAfter(san).map(getBoardState)
+            : [`root-${index}`, ...san.map((_, ply) => `s${index}-${ply}`)];
+    const nodes = [
+        {
+            boardState: states[0],
+            parent: -1,
+            san: null,
+            path: [],
+            halfMoves: startHalfMoves,
+            hasContinuation: san.length > 0,
+        },
+    ];
+    san.forEach((move, ply) => {
+        nodes.push({
+            boardState: states[ply + 1],
+            parent: ply,
+            san: move,
+            path: Array(ply + 1).fill(0),
+            halfMoves: startHalfMoves + ply + 1,
+            hasContinuation: ply < san.length - 1,
+            ...(names[ply] ? { name: names[ply] } : {}),
+        } as never);
+    });
+    return {
+        chapter: index,
+        headers: { orientation: "white", ...extra },
+        nodes,
+    } as IndexedRepertoireChapter;
+}
+
+function snapshot(chapters: IndexedRepertoireChapter[], partial = false): RepertoireSnapshot {
+    return {
+        files: [
+            {
+                workspaceKey: "file-1",
+                file: { name: "Sicilian.pgn" } as never,
+                chapters,
+                partial,
+            },
+        ],
+        partial,
+        partialReason: partial ? "bound-reached" : null,
+    };
+}
+
+const card = (fen: string, reps: number, due: string, lapses = 0) => ({
+    fen,
+    answer: "x",
+    card: { reps, due, lapses, state: 2 } as never,
+});
+
+const review = (fen: string, rating: number, at: string) => ({
+    id: `${fen}-${rating}-${at}`,
+    entry: JSON.stringify({ fen, rating, review: at }),
+});
+
+const textOf = (outcome: Awaited<ReturnType<typeof answerPersonalTool>>) =>
+    outcome.kind === "ok" ? outcome.text : `error ${outcome.code}`;
+
+beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.refreshRepertoireIndex.mockResolvedValue(undefined);
+    mocks.readPracticeDeckPositions.mockResolvedValue([]);
+    mocks.readPracticeEpoch.mockResolvedValue({ epoch: "e1" });
+    mocks.loadPracticeReviews.mockResolvedValue({ entries: [], nextCursor: null });
+    mocks.getDatabases.mockResolvedValue({ databases: [] });
+});
+
+describe("numberedLine", () => {
+    test("numbers from the root's own ply, so a Black-to-move or middlegame root reads right", () => {
+        expect(numberedLine(["e4", "c5", "Nf3"], 0)).toBe("1. e4 c5 2. Nf3");
+        expect(numberedLine(["c5", "Nf3"], 1)).toBe("1... c5 2. Nf3");
+        expect(numberedLine(["Rd8", "Qe2"], 45)).toBe("23... Rd8 24. Qe2");
+        expect(numberedLine([], 10)).toBe("");
+    });
+});
+
+describe("buildCoachOverview", () => {
+    test("lists each colour's files with chapters' main lines, named positions and practice", async () => {
+        mocks.readRepertoireIndex.mockReturnValue(
+            snapshot([
+                chapter(0, ["e4", "c5", "Nf3", "d6"], { event: "Open Sicilian" }),
+                chapter(1, ["e4", "e5"], { orientation: "black" }, 0, { 1: "Open game" }),
+                chapter(2, ["Nf6"], { orientation: "black", event: "From the middlegame" }, 23),
+                chapter(3, ["d4"], {}),
+            ]),
+        );
+        const now = Date.now();
+        const fens = fensAfter(["e4", "c5", "Nf3"]);
+        mocks.readPracticeDeckPositions.mockImplementation(async (_file: string, game: number) =>
+            game === 0
+                ? [
+                      card(fens[1], 3, new Date(now - 1000).toISOString()),
+                      card(fens[3], 2, new Date(now + 86_400_000).toISOString()),
+                      card(fens[2], 0, new Date(now).toISOString()),
+                      { ...card(fens[0], 5, new Date(now).toISOString()), outOfScope: true },
+                  ]
+                : [],
+        );
+        const overview = await buildCoachOverview(workspace);
+        expect(overview.kind).toBe("text");
+        if (overview.kind !== "text") return;
+        expect(overview.partial).toBe(false);
+        expect(overview.text).toContain("White repertoire:");
+        expect(overview.text).toContain("Black repertoire:");
+        expect(overview.text).toContain("· Open Sicilian: 1. e4 c5 2. Nf3 d6");
+        expect(overview.text).toContain("· Open game: 1. e4 e5");
+        expect(overview.text).toContain("· From the middlegame: 12... Nf6");
+        // A chapter without event or players is named by its number.
+        expect(overview.text).toContain("· Chapter 4: 1. d4");
+        // The out-of-scope card is not counted; the due card counts as practised at least once.
+        expect(overview.text).toContain(
+            "practice: 1 due, 2 practised at least once, 1 never practised",
+        );
+    });
+
+    test("names chapters whose practice could not be read and strips control characters", async () => {
+        mocks.readRepertoireIndex.mockReturnValue({
+            ...snapshot([chapter(0, ["e4"], { event: "Line\u0007one\ntwo" })]),
+        });
+        mocks.readPracticeDeckPositions.mockRejectedValue(new Error("deck"));
+        const overview = await buildCoachOverview(workspace);
+        const text = overview.kind === "text" ? overview.text : "";
+        expect(text).toContain("1 chapter(s) whose practice could not be read");
+        expect(text).toContain("· Line one two: 1. e4");
+        expect([...text].some((char) => char !== "\n" && char.charCodeAt(0) < 0x20)).toBe(false);
+    });
+
+    test("stays within its bound and says when it was cut, and each failure has its state", async () => {
+        mocks.readRepertoireIndex.mockReturnValue(
+            snapshot(
+                Array.from({ length: 300 }, (_, index) =>
+                    chapter(index, ["e4", "c5"], { event: `Chapter title number ${index}` }),
+                ),
+            ),
+        );
+        const overview = await buildCoachOverview(workspace);
+        expect(overview.kind === "text" && overview.partial).toBe(true);
+        expect(
+            overview.kind === "text" && new TextEncoder().encode(overview.text).length,
+        ).toBeLessThanOrEqual(4096);
+
+        expect(await buildCoachOverview(null)).toEqual({ kind: "none" });
+        mocks.readRepertoireIndex.mockReturnValue({
+            files: [],
+            partial: false,
+            partialReason: null,
+        });
+        expect(await buildCoachOverview(workspace)).toEqual({ kind: "none" });
+        mocks.readRepertoireIndex.mockReturnValue({
+            files: [],
+            partial: true,
+            partialReason: "listing-failed",
+        });
+        expect(await buildCoachOverview(workspace)).toEqual({
+            kind: "unavailable",
+            reason: "repertoire",
+        });
+        // Files listed, none readable: unavailable, never "no repertoire".
+        mocks.readRepertoireIndex.mockReturnValue(snapshot([], true));
+        expect(await buildCoachOverview(workspace)).toEqual({
+            kind: "unavailable",
+            reason: "repertoire",
+        });
+        mocks.refreshRepertoireIndex.mockRejectedValue(new Error("listing"));
+        expect(await buildCoachOverview(workspace)).toEqual({
+            kind: "unavailable",
+            reason: "repertoire",
+        });
+    });
+});
+
+describe("answerPersonalTool", () => {
+    const atoms = () => {
+        const store = createStore();
+        store.set(fileWorkspaceAtom, workspace);
+        return store;
+    };
+    const signal = () => new AbortController().signal;
+
+    test("repertoire_lookup reads with colour, line ends and chapter titles, and adds the position's practice card", async () => {
+        const fens = fensAfter(["e4", "c5"]);
+        mocks.readRepertoireIndex.mockReturnValue(snapshot([chapter(0, ["e4", "c5"])]));
+        mocks.readPracticeDeckPositions.mockResolvedValue([
+            card(fens[1], 3, new Date(Date.now() - 1000).toISOString(), 1),
+        ]);
+        mocks.repertoireContextWith.mockResolvedValue({
+            text: 'Repertoire file "Sicilian.pgn", Open: 2. Nf3',
+            partial: false,
+        });
+        const outcome = await answerPersonalTool(
+            atoms(),
+            { kind: "repertoireLookup", fen: fens[1], color: "white" },
+            signal(),
+        );
+        expect(mocks.repertoireContextWith).toHaveBeenCalledWith(
+            fens[1],
+            expect.objectContaining({ color: "white", lineEnds: true, chapterTitles: true }),
+        );
+        expect(textOf(outcome)).toContain(
+            '"Sicilian.pgn": this position is a practice card (due, 3 reviews, 1 lapses)',
+        );
+
+        // Another colour's chapters are not read for practice.
+        const black = await answerPersonalTool(
+            atoms(),
+            { kind: "repertoireLookup", fen: fens[1], color: "black" },
+            signal(),
+        );
+        expect(textOf(black)).not.toContain("Practice:");
+
+        // An out-of-scope card (kept after its chapter's start changed) is no practice card.
+        mocks.readPracticeDeckPositions.mockResolvedValueOnce([
+            { ...card(fens[1], 3, new Date().toISOString()), outOfScope: true },
+        ]);
+        const outOfScope = await answerPersonalTool(
+            atoms(),
+            { kind: "repertoireLookup", fen: fens[1] },
+            signal(),
+        );
+        expect(textOf(outOfScope)).toContain("this position is no practice card");
+
+        // A position in the file without a card says so.
+        const other = await answerPersonalTool(
+            atoms(),
+            { kind: "repertoireLookup", fen: fens[2] },
+            signal(),
+        );
+        expect(textOf(other)).toContain("this position is no practice card");
+
+        mocks.repertoireContextWith.mockResolvedValue({ text: "", partial: true });
+        expect(
+            textOf(
+                await answerPersonalTool(
+                    atoms(),
+                    { kind: "repertoireLookup", fen: fens[1] },
+                    signal(),
+                ),
+            ),
+        ).toContain("not found in the part of the repertoire that could be read");
+
+        mocks.readRepertoireIndex.mockReturnValue({
+            files: [],
+            partial: false,
+            partialReason: null,
+        });
+        expect(
+            await answerPersonalTool(atoms(), { kind: "repertoireLookup", fen: "x" }, signal()),
+        ).toEqual({ kind: "error", code: "noRepertoire" });
+        mocks.readRepertoireIndex.mockReturnValue({
+            files: [],
+            partial: true,
+            partialReason: "listing-failed",
+        });
+        expect(
+            await answerPersonalTool(atoms(), { kind: "repertoireLookup", fen: "x" }, signal()),
+        ).toEqual({ kind: "error", code: "unavailable" });
+    });
+
+    test("an answer over its bound is cut to fit and says so", async () => {
+        mocks.readRepertoireIndex.mockReturnValue(snapshot([chapter(0, ["e4"])]));
+        mocks.repertoireContextWith.mockResolvedValue({
+            text: Array.from(
+                { length: 2000 },
+                (_, index) => `line ${index} ${"x".repeat(20)}`,
+            ).join("\n"),
+            partial: false,
+        });
+        const text = textOf(
+            await answerPersonalTool(
+                atoms(),
+                { kind: "repertoireLookup", fen: fensAfter([])[0] },
+                signal(),
+            ),
+        );
+        expect(text.endsWith("(cut to fit)")).toBe(true);
+        expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(MAX_TOOL_ANSWER_BYTES);
+    });
+
+    test("opponent_preparation finds the exact player, never builds an index, and maps the failures", async () => {
+        mocks.getPlayers.mockResolvedValue({ data: [{ id: 42 }] });
+        mocks.runOpponentPreparation.mockResolvedValue({
+            kind: "search-failed",
+            error: { tag: "backend-error", category: "not-indexed", message: "not indexed" },
+        });
+        const request = {
+            kind: "opponentPreparation" as const,
+            database,
+            player: "Doe, Jane",
+            opponentColor: "black" as const,
+            periodYears: 3,
+            minGames: 4,
+        };
+        expect(await answerPersonalTool(atoms(), request, signal())).toEqual({
+            kind: "error",
+            code: "notIndexed",
+        });
+        expect(mocks.getPlayers).toHaveBeenCalledWith(
+            database,
+            expect.objectContaining({ name: "Doe, Jane", nameMatch: "exact" }),
+        );
+        expect(mocks.runOpponentPreparation).toHaveBeenCalledWith(
+            expect.objectContaining({
+                otb: { file: database, playerId: 42 },
+                online: null,
+                readOnly: true,
+                period: 3,
+                minGames: 3,
+                opponentColor: "black",
+            }),
+        );
+
+        mocks.runOpponentPreparation.mockResolvedValue({
+            kind: "empty-repertoire",
+            reason: "no-files",
+        });
+        expect(await answerPersonalTool(atoms(), request, signal())).toEqual({
+            kind: "error",
+            code: "noRepertoire",
+        });
+        mocks.runOpponentPreparation.mockResolvedValue({ kind: "repertoire-failed" });
+        expect(await answerPersonalTool(atoms(), request, signal())).toEqual({
+            kind: "error",
+            code: "unavailable",
+        });
+        mocks.runOpponentPreparation.mockResolvedValue(null);
+        expect(await answerPersonalTool(atoms(), request, signal())).toEqual({
+            kind: "error",
+            code: "tooSlow",
+        });
+        mocks.getPlayers.mockResolvedValue({ data: [] });
+        expect(await answerPersonalTool(atoms(), request, signal())).toEqual({
+            kind: "error",
+            code: "notFound",
+        });
+    });
+
+    describe("opponent_preparation's online games", () => {
+        const request = (from: DatabaseHandle): PersonalToolCall => ({
+            kind: "opponentPreparation",
+            database: from,
+            player: "Doe, Jane",
+            opponentColor: "black",
+        });
+        const linked = () => {
+            const store = atoms();
+            store.set(opponentLinksAtom, [
+                {
+                    id: LINK_ID,
+                    playerName: "DOE, Jane",
+                    accounts: [{ provider: "lichess", username: "jdoe" }] as never,
+                    filter: { years: null, timeControls: [] },
+                    database: ONLINE_FILE,
+                },
+            ]);
+            return store;
+        };
+        beforeEach(() => {
+            mocks.getPlayers.mockImplementation(async (from: DatabaseHandle) => ({
+                data: [{ id: from === onlineDatabase ? 7 : 42 }],
+            }));
+            mocks.getDatabases.mockResolvedValue({
+                databases: [{ filename: ONLINE_FILE, file: onlineDatabase }],
+            });
+            mocks.runOpponentPreparation.mockResolvedValue({ kind: "repertoire-failed" });
+        });
+        const onlineOf = () => mocks.runOpponentPreparation.mock.calls.at(-1)?.[0].online;
+
+        test("answers from the combined view when the online games were added", async () => {
+            const view = (total: number) => ({ lines: [], gaps: [], total });
+            mocks.runOpponentPreparation.mockResolvedValue({
+                kind: "ready",
+                files: [],
+                partial: false,
+                otbStats: new Map(),
+                onlineStats: new Map(),
+                onlineFailed: false,
+                views: { otb: view(3), online: view(4), both: view(7) },
+            });
+            const text = textOf(await answerPersonalTool(linked(), request(database), signal()));
+            expect(text).toContain("over-the-board and online games");
+            expect(text).toContain("starting position: 7.");
+
+            const alone = textOf(await answerPersonalTool(atoms(), request(database), signal()));
+            expect(alone).not.toContain("online games");
+            expect(alone).toContain("starting position: 3.");
+        });
+
+        test("adds the linked opponent's online games", async () => {
+            await answerPersonalTool(linked(), request(database), signal());
+            expect(onlineOf()).toEqual({ file: onlineDatabase, playerId: 7 });
+            expect(mocks.getPlayers).toHaveBeenCalledWith(
+                onlineDatabase,
+                expect.objectContaining({ name: "jdoe", nameMatch: "exact" }),
+            );
+        });
+
+        test("never counts the online database twice when it was asked for itself", async () => {
+            await answerPersonalTool(linked(), request(onlineDatabase), signal());
+            expect(onlineOf()).toBeNull();
+        });
+
+        test("leaves out an online database switched off for the Coach, or one that cannot be listed", async () => {
+            const store = linked();
+            store.set(coachLookupAtom, { off: [{ kind: "opponent", linkId: LINK_ID }] });
+            await answerPersonalTool(store, request(database), signal());
+            expect(onlineOf()).toBeNull();
+
+            mocks.getDatabases.mockRejectedValue(new Error("listing"));
+            await answerPersonalTool(linked(), request(database), signal());
+            expect(onlineOf()).toBeNull();
+        });
+    });
+
+    test("opponent_preparation lists the likely lines and gaps", async () => {
+        mocks.getPlayers.mockResolvedValue({ data: [{ id: 42 }] });
+        const practised = fensAfter(["e4", "c5"]);
+        const line = {
+            workspaceKey: "file-1",
+            file: { name: "Sicilian.pgn" },
+            chapter: 0,
+            chapterTitle: { name: "Najdorf" },
+            path: [0, 0],
+            boardState: getBoardState(practised[2]),
+            moves: ["e4", "c5"],
+            startHalfMoves: 0,
+            games: 7,
+            lastPlayed: "2025",
+        };
+        mocks.readPracticeDeckPositions.mockResolvedValue([
+            card(practised[2], 0, new Date().toISOString()),
+        ]);
+        mocks.runOpponentPreparation.mockResolvedValue({
+            kind: "ready",
+            files: snapshot([chapter(0, ["e4", "c5"])]).files,
+            partial: false,
+            otbStats: new Map(),
+            onlineStats: null,
+            onlineFailed: true,
+            views: {
+                otb: { lines: [line], gaps: [{ ...line, move: "c3", games: 2 }], total: 9 },
+                online: null,
+                both: null,
+            },
+        });
+        const text = textOf(
+            await answerPersonalTool(
+                atoms(),
+                {
+                    kind: "opponentPreparation",
+                    database,
+                    player: "Doe, Jane",
+                    opponentColor: "black",
+                },
+                signal(),
+            ),
+        );
+        expect(text).toContain(
+            '"Sicilian.pgn", Najdorf: 1. e4 c5 — 7 games, last 2025; practice card: never practised',
+        );
+        expect(text).toContain("after 1. e4 c5: c3 — 2 games");
+        expect(text).toContain("starting position: 9");
+        expect(text).toContain("The online games could not be searched.");
+    });
+
+    describe("practice_results", () => {
+        const fens = fensAfter(["e4", "c5"]);
+        const recent = () => new Date().toISOString();
+        const old = () => new Date(Date.now() - 200 * 24 * 3600 * 1000).toISOString();
+        const run = (call: Partial<Extract<PersonalToolCall, { kind: "practiceResults" }>> = {}) =>
+            answerPersonalTool(atoms(), { kind: "practiceResults", days: 30, ...call }, signal());
+        beforeEach(() => {
+            mocks.readRepertoireIndex.mockReturnValue(snapshot([chapter(0, ["e4", "c5"])]));
+        });
+
+        test("counts the period's reviews and names the positions answered wrong by their line", async () => {
+            mocks.loadPracticeReviews.mockResolvedValue({
+                entries: [
+                    review(fens[1], 1, recent()),
+                    review(fens[1], 3, recent()),
+                    review(fens[1], 1, old()),
+                ],
+                nextCursor: "more",
+            });
+            const text = textOf(await run());
+            expect(text).toContain('"Sicilian.pgn"');
+            expect(text).toContain("2 reviews, 50% answered right");
+            expect(text).toContain("· wrong 1×: 1. e4");
+            // The older review ends the reading: one page only.
+            expect(mocks.loadPracticeReviews).toHaveBeenCalledTimes(1);
+            expect(mocks.loadPracticeReviews).toHaveBeenCalledWith("file-1", 0, null, 100, "e1");
+        });
+
+        test("pages through the log and stops at the newest 500 reviews of a chapter", async () => {
+            let page = 0;
+            mocks.loadPracticeReviews.mockImplementation(async () => {
+                page += 1;
+                return {
+                    entries: Array.from({ length: 100 }, () => review(fens[2], 3, recent())),
+                    nextCursor: `page-${page}`,
+                };
+            });
+            const text = textOf(await run());
+            expect(mocks.loadPracticeReviews).toHaveBeenCalledTimes(5);
+            expect(mocks.loadPracticeReviews).toHaveBeenNthCalledWith(
+                2,
+                "file-1",
+                0,
+                "page-1",
+                100,
+                "e1",
+            );
+            expect(text).toContain(
+                "500 reviews, 100% answered right (the newest 500 reviews per chapter)",
+            );
+        });
+
+        test("names a chapter whose reviews or deck could not be read, and a file not found", async () => {
+            mocks.readPracticeEpoch.mockRejectedValue(new Error("epoch"));
+            expect(textOf(await run())).toContain(
+                "0 reviews; the reviews of 1 chapter(s) could not be read",
+            );
+            mocks.readPracticeEpoch.mockResolvedValue({ epoch: "e1" });
+            mocks.loadPracticeReviews.mockRejectedValue(new Error("log"));
+            expect(textOf(await run())).toContain("the reviews of 1 chapter(s) could not be read");
+            mocks.readPracticeDeckPositions.mockRejectedValue(new Error("deck"));
+            expect(textOf(await run())).toContain("1 chapter(s) whose practice could not be read");
+
+            mocks.readRepertoireIndex.mockReturnValue({
+                files: [
+                    ...snapshot([chapter(0, ["e4", "c5"])]).files,
+                    {
+                        workspaceKey: "file-2",
+                        file: { name: "Broken.pgn" },
+                        chapters: [],
+                        partial: true,
+                    },
+                ],
+                partial: true,
+                partialReason: "read-failed",
+            });
+            expect(textOf(await run())).toContain('- "Broken.pgn": could not be read');
+
+            expect(await run({ file: "Other.pgn" })).toEqual({ kind: "error", code: "notFound" });
+            expect(textOf(await run({ file: "Sicilian.pgn" }))).toContain('"Sicilian.pgn"');
+        });
+    });
+
+    test("a handler past the deadline answers tooSlow and is aborted; a failure is unavailable", async () => {
+        let seen: AbortSignal | undefined;
+        mocks.getPlayers.mockResolvedValue({ data: [{ id: 1 }] });
+        mocks.runOpponentPreparation.mockImplementation(
+            ({ signal: running }: { signal: AbortSignal }) =>
+                new Promise(() => {
+                    seen = running;
+                }),
+        );
+        const outcome = await answerPersonalTool(
+            atoms(),
+            { kind: "opponentPreparation", database, player: "A", opponentColor: "white" },
+            signal(),
+            20,
+        );
+        expect(outcome).toEqual({ kind: "error", code: "tooSlow" });
+        expect(seen?.aborted).toBe(true);
+
+        mocks.refreshRepertoireIndex.mockRejectedValue(new Error("broken"));
+        expect(
+            await answerPersonalTool(atoms(), { kind: "practiceResults", days: 7 }, signal()),
+        ).toEqual({ kind: "error", code: "unavailable" });
+    });
+});

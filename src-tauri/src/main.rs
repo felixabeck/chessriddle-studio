@@ -1844,6 +1844,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_turn,
             coach::assistant_turn,
             coach::personal_turn,
+            coach::personal_tool_answer,
             coach::coach_sign_in_chatgpt,
             coach::coach_begin_grok_sign_in,
             coach::coach_finish_grok_sign_in,
@@ -2135,6 +2136,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::CoachTurnEvent,
             coach::AssistantTurnEvent,
             coach::PersonalTurnEvent,
+            coach::personal_bridge::PersonalToolRequest,
+            coach::personal_bridge::PersonalToolCancel,
             coach::ScoresheetPhotosDropped,
             library_sync::LibrarySyncChanged,
             pgn_drop::PgnFileDrag
@@ -6841,7 +6844,11 @@ mod blocking_offload_scans {
             ),
             (
                 "personal_turn",
-                "runs personal Coach turn reading the app-data notebook store over HTTPS; never opens Database/Puzzle/Engine roots",
+                "runs personal Coach turn reading the app-data notebook store over HTTPS and, read-only, the player's databases through their path-authority grants; never builds a search index or opens Puzzle/Engine roots",
+            ),
+            (
+                "personal_tool_answer",
+                "delivers the window's answer to a pending renderer-served Coach tool call in memory only; no filesystem access",
             ),
             (
                 "scoresheet_pick_photos",

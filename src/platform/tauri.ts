@@ -57,6 +57,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["coachTurn", CoachCommandError],
     ["assistantTurn", CoachCommandError],
     ["personalTurn", CoachCommandError],
+    ["personalToolAnswer", CoachCommandError],
     ["coachSignInChatgpt", CoachCommandError],
     ["coachBeginGrokSignIn", CoachCommandError],
     ["coachFinishGrokSignIn", CoachCommandError],
@@ -296,7 +297,7 @@ type TauriCommands = Omit<
 
 const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     searchPosition: 3,
-    searchPositionsStats: 4,
+    searchPositionsStats: 5,
     getPlayersGameInfo: 3,
     preloadReferenceDb: 1,
     getGames: 2,
@@ -728,6 +729,10 @@ export const tauriSubscriptions = {
         events.assistantTurnEvent.listen(callback),
     personalTurn: (callback: Parameters<typeof events.personalTurnEvent.listen>[0]) =>
         events.personalTurnEvent.listen(callback),
+    personalToolRequest: (callback: Parameters<typeof events.personalToolRequest.listen>[0]) =>
+        events.personalToolRequest.listen(callback),
+    personalToolCancel: (callback: Parameters<typeof events.personalToolCancel.listen>[0]) =>
+        events.personalToolCancel.listen(callback),
     scoresheetPhotosDropped: (
         callback: Parameters<typeof events.scoresheetPhotosDropped.listen>[0],
     ) => events.scoresheetPhotosDropped.listen(callback),

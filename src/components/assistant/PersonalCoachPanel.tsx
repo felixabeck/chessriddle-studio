@@ -318,6 +318,15 @@ function formatRunningActivity(
       return activity.text
         ? t("PersonalCoach.SearchingDatabaseDetail", { title: activity.text })
         : t("PersonalCoach.SearchingDatabase");
+    case "readingRepertoire":
+      return t("PersonalCoach.ReadingRepertoire");
+    case "preparingOpponent":
+      // The opponent's name comes from a database; rendered as text, never as markup.
+      return activity.text
+        ? t("PersonalCoach.PreparingOpponentDetail", { player: activity.text })
+        : t("PersonalCoach.PreparingOpponent");
+    case "readingPractice":
+      return t("PersonalCoach.ReadingPractice");
   }
 }
 

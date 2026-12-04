@@ -3706,10 +3706,14 @@ fn search_index_reader_opens_preferred_leaf_before_cancellable_mapping() {
 }
 
 /// All three loader attempts snapshot before probing; promotion reuses the second snapshot.
+/// The loader's body is `load_search_index_with_build` since the read-only mode (step 18, F);
+/// `load_search_index_cancellable` only passes `IndexBuild::Allowed`.
 #[test]
 fn search_index_loader_snapshots_only_in_the_attempt_probe() {
     let source = source_for("db/search.rs");
-    let body = compact(&source[braced_body(source, "fn load_search_index_cancellable(")]);
+    let wrapper = compact(&source[braced_body(source, "fn load_search_index_cancellable(")]);
+    assert!(wrapper.contains("IndexBuild::Allowed"), "{wrapper}");
+    let body = compact(&source[braced_body(source, "fn load_search_index_with_build(")]);
     let helper = compact(&source[braced_body(source, "let probe_attempt =")]);
     assert_in_order(
         &helper,

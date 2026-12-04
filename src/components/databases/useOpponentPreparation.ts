@@ -1,7 +1,6 @@
-import dayjs from "dayjs";
 import { useAtomValue, useStore } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { DatabaseHandle, Player, PositionStats, PositionStatsFilter } from "@/bindings";
+import type { DatabaseHandle, Player } from "@/bindings";
 import {
     fileWorkspaceAtom,
     opponentPreparationAtom,
@@ -9,27 +8,22 @@ import {
     type StoredOpponentPreparation,
 } from "@/state/atoms";
 import type { OpponentPeriod } from "@/state/opponentLinks";
-import {
-    type IndexedRepertoireFile,
-    readRepertoireIndex,
-    refreshRepertoireIndex,
-} from "@/state/repertoireIndex";
+import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
 import { databaseHandleKey } from "@/utils/db";
 import {
-    chapterOrientation,
-    collectPreparationFens,
     computePreparationViews,
     DEFAULT_PREPARATION_MIN_GAMES,
     type PreparationColor,
     type PreparationMinGames,
     type PreparationSource,
-    userColorForOpponent,
+    type EmptyRepertoireReason,
+    runOpponentPreparation,
 } from "@/utils/opponentPreparation";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { fetchBatchStatistics } from "@/utils/repertoire";
 import type { OnlineGames } from "./useOnlineGames";
 
-export type EmptyRepertoireReason = "no-workspace" | "no-files" | "no-color-chapters";
+export { preparationStartDate } from "@/utils/opponentPreparation";
+export type { EmptyRepertoireReason };
 
 export type PreparationJobState =
     | { kind: "loading"; stage: "repertoire" | "searching"; progressId: string }
@@ -44,25 +38,6 @@ export type PreparationJobState =
     | { kind: "ready"; preparation: StoredOpponentPreparation };
 
 type InternalJobState = Exclude<PreparationJobState, { kind: "ready" }> | { kind: "idle" };
-
-/** Computes the start date string for a period preset, matching the Openings tab. */
-export function preparationStartDate(period: OpponentPeriod): string | null {
-    if (period === null) return null;
-    return dayjs().subtract(period, "year").format("YYYY.MM.DD");
-}
-
-function buildFilter(
-    playerId: number,
-    opponentColor: PreparationColor,
-    startDate: string | null,
-): PositionStatsFilter {
-    return {
-        player1: opponentColor === "white" ? playerId : null,
-        player2: opponentColor === "black" ? playerId : null,
-        startDate,
-        includeUnknownResults: true,
-    };
-}
 
 /**
  * The stored preparation recomputed for another minimum from its kept statistics, under the same
@@ -204,137 +179,47 @@ export function useOpponentPreparation({
         setInternalState({ kind: "loading", stage: "repertoire", progressId: "" });
 
         void (async () => {
-            await refreshRepertoireIndex(currentWorkspace);
-            if (!isCurrent()) return;
-
-            const snapshot = readRepertoireIndex(currentWorkspace);
-            if (!snapshot) {
-                setInternalState({ kind: "repertoire-failed" });
-                return;
-            }
-
-            const userColor = userColorForOpponent(opponentColor);
-            const hasMatchingChapter = snapshot.files.some((indexedFile) =>
-                indexedFile.chapters.some(
-                    (chapter) => chapterOrientation(chapter.headers.orientation) === userColor,
-                ),
-            );
-
-            if (
-                snapshot.partialReason === "listing-failed" ||
-                (snapshot.partial && !hasMatchingChapter)
-            ) {
-                setInternalState({ kind: "repertoire-failed" });
-                return;
-            }
-
-            if (snapshot.files.length === 0) {
-                setInternalState({ kind: "empty-repertoire", reason: "no-files" });
-                return;
-            }
-
-            if (!hasMatchingChapter) {
-                setInternalState({
-                    kind: "empty-repertoire",
-                    reason: "no-color-chapters",
-                    files: snapshot.files,
-                });
-                return;
-            }
-
-            const fens = collectPreparationFens(snapshot.files, opponentColor);
-            const startDate = preparationStartDate(period);
-
-            const otbController = new AbortController();
-            const otbProgressId = `opponent-prep:${crypto.randomUUID()}`;
             const currentOnlineFile = onlineFileRef.current;
-            const hasOnline = currentOnlineFile !== null && onlinePlayerId !== null;
-            const onlineController = hasOnline ? new AbortController() : null;
-            const onlineProgressId = hasOnline
-                ? `opponent-prep-online:${crypto.randomUUID()}`
-                : null;
-
-            const onRunAbort = () => {
-                otbController.abort();
-                onlineController?.abort();
-            };
-            runController.signal.addEventListener("abort", onRunAbort, { once: true });
-
-            setInternalState({
-                kind: "loading",
-                stage: "searching",
-                progressId: otbProgressId,
-            });
-
-            const otbPromise = fetchBatchStatistics(
-                fens,
-                fileRef.current,
-                buildFilter(player.id, opponentColor, startDate),
-                otbController.signal,
-                otbProgressId,
-            );
-
-            const onlinePromise =
-                hasOnline && onlineController && onlineProgressId
-                    ? fetchBatchStatistics(
-                          fens,
-                          currentOnlineFile,
-                          buildFilter(onlinePlayerId, opponentColor, startDate),
-                          onlineController.signal,
-                          onlineProgressId,
-                      ).then(
-                          (stats) => ({ ok: true as const, stats }),
-                          (error: unknown) => ({ ok: false as const, error }),
-                      )
-                    : null;
-
-            let otbStats: Map<string, PositionStats[]>;
-            try {
-                otbStats = await otbPromise;
-            } catch (error) {
-                // A card-database search failure aborts the same run's online search.
-                onlineController?.abort();
-                runController.signal.removeEventListener("abort", onRunAbort);
-                // Caller-initiated aborts leave `isCurrent()` false and stay silent; a backend-
-                // initiated rejection while this run is still current must surface as a failure.
-                if (!isCurrent()) return;
-                setInternalState({ kind: "search-failed", error });
-                return;
-            }
-
-            if (!isCurrent()) {
-                runController.signal.removeEventListener("abort", onRunAbort);
-                return;
-            }
-
-            let onlineStats: Map<string, PositionStats[]> | null = null;
-            let onlineFailed = false;
-            if (onlinePromise) {
-                const onlineResult = await onlinePromise;
-                if (!isCurrent()) {
-                    runController.signal.removeEventListener("abort", onRunAbort);
-                    return;
-                }
-                if (onlineResult.ok) {
-                    onlineStats = onlineResult.stats;
-                } else {
-                    onlineFailed = true;
-                }
-            }
-
-            runController.signal.removeEventListener("abort", onRunAbort);
-            if (!isCurrent()) return;
-
-            const runMinGames = minGamesRef.current;
-            const views = computePreparationViews(
-                snapshot.files,
+            const startMinGames = minGamesRef.current;
+            const result = await runOpponentPreparation({
+                workspace: currentWorkspace,
+                otb: { file: fileRef.current, playerId: player.id },
+                online:
+                    currentOnlineFile !== null && onlinePlayerId !== null
+                        ? { file: currentOnlineFile, playerId: onlinePlayerId }
+                        : null,
                 opponentColor,
-                otbStats,
-                onlineStats,
-                runMinGames,
-            );
+                period,
+                minGames: startMinGames,
+                signal: runController.signal,
+                onSearching: (progressId) => {
+                    if (isCurrent()) {
+                        setInternalState({ kind: "loading", stage: "searching", progressId });
+                    }
+                },
+            });
+            // Caller-initiated aborts leave `isCurrent()` false and stay silent.
+            if (result === null || !isCurrent()) return;
+            if (result.kind !== "ready") {
+                setInternalState(result);
+                return;
+            }
+            // The minimum may have changed while the searches ran.
+            const runMinGames = minGamesRef.current;
+            const views =
+                runMinGames === startMinGames
+                    ? result.views
+                    : computePreparationViews(
+                          result.files,
+                          opponentColor,
+                          result.otbStats,
+                          result.onlineStats,
+                          runMinGames,
+                      );
             const nextSource: PreparationSource =
-                onlineStats !== null && !onlineFailed ? preferredSourceRef.current : "otb";
+                result.onlineStats !== null && !result.onlineFailed
+                    ? preferredSourceRef.current
+                    : "otb";
 
             atoms.set(opponentPreparationAtom, {
                 id: crypto.randomUUID(),
@@ -347,10 +232,10 @@ export function useOpponentPreparation({
                 source: nextSource,
                 minGames: runMinGames,
                 views,
-                stats: { otb: otbStats, online: onlineStats },
-                files: snapshot.files,
-                partial: snapshot.partial,
-                onlineFailed,
+                stats: { otb: result.otbStats, online: result.onlineStats },
+                files: result.files,
+                partial: result.partial,
+                onlineFailed: result.onlineFailed,
             });
             setInternalState({ kind: "idle" });
         })();

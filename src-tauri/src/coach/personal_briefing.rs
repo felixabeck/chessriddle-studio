@@ -738,14 +738,15 @@ impl BriefingParts {
         format!("{}\n\n{}\n\n{}", self.head, self.activity, self.games)
     }
 
-    /// The briefing with the `databases` block between its stable and daily parts, as the first
-    /// message of a conversation carries it since step 18 (E).
+    /// The briefing with `blocks` (the overview and the databases since step 18) between its
+    /// stable and daily parts, as the first message of a conversation carries it.
     #[cfg(test)]
-    pub(crate) fn text_with_databases(&self, databases: &str) -> String {
-        format!(
-            "{}\n\n{databases}\n\n{}\n\n{}",
-            self.head, self.activity, self.games
-        )
+    pub(crate) fn text_with_blocks(&self, blocks: &[String]) -> String {
+        let mut parts = vec![self.head.clone()];
+        parts.extend(blocks.iter().cloned());
+        parts.push(self.activity.clone());
+        parts.push(self.games.clone());
+        parts.join("\n\n")
     }
 }
 

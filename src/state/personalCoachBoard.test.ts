@@ -26,8 +26,22 @@ const mocks = vi.hoisted(() => ({
     computeAnalysisKeyFromRoot: vi.fn(),
     reviewPacketFromGame: vi.fn(),
     getDatabases: vi.fn(),
+    toolSubscriptions: [] as string[],
 }));
-vi.mock("@/platform/tauri", () => ({ tauri: mocks }));
+vi.mock("@/platform/tauri", () => ({
+    tauri: mocks,
+    // The window serves no Coach tools in these tests (step 18, G).
+    tauriSubscriptions: {
+        personalToolRequest: async () => {
+            mocks.toolSubscriptions.push("request");
+            return () => mocks.toolSubscriptions.push("request-stopped");
+        },
+        personalToolCancel: async () => {
+            mocks.toolSubscriptions.push("cancel");
+            return () => mocks.toolSubscriptions.push("cancel-stopped");
+        },
+    },
+}));
 vi.mock("@/utils/db", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     getDatabases: mocks.getDatabases,
@@ -282,6 +296,27 @@ describe("the board part of a personal turn (step 4, K1)", () => {
         } finally {
             defaults.set(coachLookupAtom, { off: [] });
         }
+    });
+
+    test("the turn serves its window's tools from before the command until it settles", async () => {
+        mocks.toolSubscriptions.length = 0;
+        const atoms = acceptedStore();
+        const { tab, tree } = openTab();
+        mocks.personalTurn.mockImplementation(async () => {
+            mocks.toolSubscriptions.push("turn");
+            return completedBoard;
+        });
+        await sendPersonalCoachMessage(atoms, request(boardSend(tab, tree)));
+        expect(mocks.toolSubscriptions).toEqual([
+            "request",
+            "cancel",
+            "turn",
+            "request-stopped",
+            "cancel-stopped",
+        ]);
+        const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+        // Without a repertoire workspace the overview says there is none.
+        expect(input.overview).toEqual({ kind: "none" });
     });
 
     test("a turn whose Library cannot be listed says the look-up list is unavailable", async () => {

@@ -317,6 +317,7 @@ test("a repetition line terminates coverage instead of recursing until the stack
         database,
         expect.arrayContaining([...nextSan.keys()]),
         null,
+        false,
         expect.stringMatching(/^coverage-calc:/),
         { signal },
     );
@@ -1220,6 +1221,7 @@ test("fetchBatchStatistics forwards the filter and keeps unknown, last_played an
         database,
         [startFen],
         filter,
+        false,
         "prep:test",
         { signal },
     );

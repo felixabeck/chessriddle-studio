@@ -492,30 +492,79 @@ export type RepertoireContext = {
     partial: boolean;
 };
 
+/** How much of the repertoire one look-up reads. */
+export type RepertoireContextOptions = {
+    /** Repertoire games read again for the position. */
+    maxGames: number;
+    /** UTF-8 bytes of the text. */
+    budget: number;
+    /** Only chapters played with this colour (the chapter's board orientation). */
+    color?: "white" | "black";
+    /** Also name where a line of the repertoire ends at the position. */
+    lineEnds?: boolean;
+    /** Name each game by its chapter's title instead of its number. */
+    chapterTitles?: boolean;
+};
+
+const BOARD_TURN_CONTEXT: RepertoireContextOptions = {
+    maxGames: MAX_CONTEXT_GAMES,
+    budget: MAX_COACH_REPERTOIRE_BYTES,
+};
+
+/** The chapter's title as a reader names it: its event, else its players, else its number. */
+export function chapterLabel(chapter: IndexedRepertoireChapter | undefined, game: number): string {
+    const event = chapter?.headers.event?.trim();
+    if (event && event !== "?") return event;
+    const players = [chapter?.headers.white, chapter?.headers.black]
+        .map((name) => name?.trim())
+        .filter((name) => name && name !== "?");
+    return players.length > 0 ? players.join(" – ") : `Chapter ${game + 1}`;
+}
+
 /**
- * What the user's repertoire plays from `fen`: for up to three games in which the position
- * occurs, the continuation below it as PGN with the file's name, within
- * `MAX_COACH_REPERTOIRE_BYTES`. The games are read again now, so the text is what the files
- * hold at this moment. The promise never rejects.
+ * What the user's repertoire plays from `fen`: for up to `maxGames` games in which the position
+ * occurs (only chapters of `color`, when given), the continuation below it as PGN with the file's
+ * name, within `budget` bytes, and with `lineEnds` where a chapter's line ends at the position.
+ * The games are read again now, so the text is what the files hold at this moment. The promise
+ * never rejects.
  */
-export async function repertoireContext(fen: string): Promise<RepertoireContext> {
+export async function repertoireContextWith(
+    fen: string,
+    options: RepertoireContextOptions,
+): Promise<RepertoireContext> {
     const index = state;
     if (!index) return { text: null, partial: false };
     let partial = index.partial || index.refreshing !== null;
     const position = getBoardState(fen);
+    const ofColor = (file: IndexedFile, game: number) =>
+        options.color === undefined ||
+        (file.chapters.find((chapter) => chapter.chapter === game)?.headers.orientation ??
+            "white") === options.color;
     const games: { file: IndexedFile; occurrence: Occurrence }[] = [];
+    const ends: string[] = [];
     for (const file of index.files.values()) {
         const seen = new Set<number>();
         for (const occurrence of file.positions.get(position) ?? []) {
-            if (seen.has(occurrence.game)) continue;
+            if (seen.has(occurrence.game) || !ofColor(file, occurrence.game)) continue;
             seen.add(occurrence.game);
             games.push({ file, occurrence });
         }
+        if (!options.lineEnds) continue;
+        for (const chapter of file.chapters) {
+            if (seen.has(chapter.chapter) || !ofColor(file, chapter.chapter)) continue;
+            if (
+                chapter.nodes.some((node) => node.boardState === position && !node.hasContinuation)
+            ) {
+                ends.push(
+                    `Repertoire file "${file.name}", ${chapterLabel(chapter, chapter.chapter)}: the line ends here.`,
+                );
+            }
+        }
     }
-    if (games.length > MAX_CONTEXT_GAMES) partial = true;
+    if (games.length > options.maxGames) partial = true;
     const parts: string[] = [];
-    let budget = MAX_COACH_REPERTOIRE_BYTES;
-    for (const { file, occurrence } of games.slice(0, MAX_CONTEXT_GAMES)) {
+    let budget = options.budget;
+    for (const { file, occurrence } of games.slice(0, options.maxGames)) {
         if (budget < MIN_ENTRY_BYTES) {
             partial = true;
             break;
@@ -538,7 +587,11 @@ export async function repertoireContext(fen: string): Promise<RepertoireContext>
             );
             if (!found) continue;
             const continuation = continuationText(found.node);
-            const entry = `Repertoire file "${file.name}", game ${occurrence.game + 1}:\n${continuation}`;
+            const chapter = file.chapters.find((item) => item.chapter === occurrence.game);
+            const label = options.chapterTitles
+                ? chapterLabel(chapter, occurrence.game)
+                : `game ${occurrence.game + 1}`;
+            const entry = `Repertoire file "${file.name}", ${label}:\n${continuation}`;
             const shown = cut(entry, budget);
             if (shown !== entry) partial = true;
             parts.push(shown);
@@ -547,7 +600,23 @@ export async function repertoireContext(fen: string): Promise<RepertoireContext>
             partial = true;
         }
     }
+    for (const end of ends) {
+        if (budget < encoder.encode(end).length + 2) {
+            partial = true;
+            break;
+        }
+        parts.push(end);
+        budget -= encoder.encode(end).length + 2;
+    }
     return { text: parts.length > 0 ? parts.join("\n\n") : null, partial };
+}
+
+/**
+ * What the user's repertoire plays from `fen` for a turn at the board: up to three games, within
+ * `MAX_COACH_REPERTOIRE_BYTES`. The promise never rejects.
+ */
+export function repertoireContext(fen: string): Promise<RepertoireContext> {
+    return repertoireContextWith(fen, BOARD_TURN_CONTEXT);
 }
 
 /** Test seam: forgets the index. */

@@ -247,6 +247,7 @@ test("a change of Start cancels the in-flight request and drops a late result", 
       _db,
       fens: string[],
       _filter: unknown,
+      _readOnly: boolean,
       _operation: string,
       { signal }: { signal: AbortSignal },
     ) => {

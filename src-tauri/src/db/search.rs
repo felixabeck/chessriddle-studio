@@ -313,6 +313,25 @@ fn run_after_fast_identity_probe_hook() {
     });
 }
 
+/// Whether loading a search index may build or promote its sidecar (step 18, F): the Coach's
+/// look-ups never write next to a database, so they refuse with [`Error::NotIndexed`] instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IndexBuild {
+    Allowed,
+    Refused,
+}
+
+/// The index policy of a position-search command: a read-only caller (the Coach's opponent
+/// preparation, step 18 G) never builds or promotes a search index and is refused with
+/// [`Error::NotIndexed`] instead.
+fn index_build_for(read_only: Option<bool>) -> IndexBuild {
+    if read_only == Some(true) {
+        IndexBuild::Refused
+    } else {
+        IndexBuild::Allowed
+    }
+}
+
 /// Loads the search index for `handle`, serving a sidecar only when its archived
 /// provenance equals the database identity probed by this call.
 ///
@@ -322,14 +341,6 @@ fn run_after_fast_identity_probe_hook() {
 /// change is seen by the next call. Its object, length, mtime and revision now come from
 /// the authority-bound file and its bound SQLite open, so one probe describes one object
 /// through an A-B-A leaf swap (`f-20260912-07`, `f-20260929-01`).
-/// Whether loading a search index may build or promote its sidecar (step 18, F): the Coach's
-/// look-ups never write next to a database, so they refuse with [`Error::NotIndexed`] instead.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum IndexBuild {
-    Allowed,
-    Refused,
-}
-
 pub(crate) fn load_search_index_cancellable(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     repository: &DatabaseRepository,
@@ -1244,6 +1255,7 @@ pub async fn search_positions_stats(
     file: DatabaseHandle,
     fens: Vec<String>,
     filter: Option<PositionStatsFilter>,
+    read_only: Option<bool>,
     app: tauri::AppHandle,
     tab_id: String,
     ticket: Option<String>,
@@ -1268,7 +1280,7 @@ pub async fn search_positions_stats(
                 file,
                 fens,
                 filter,
-                IndexBuild::Allowed,
+                index_build_for(read_only),
                 token,
             )
         },
@@ -2755,6 +2767,82 @@ pub(crate) mod imported_search_tests {
         (dir, app, handle, database)
     }
 
+    /// One batch search on the test thread under `build` (also the unix batch tests).
+    pub(crate) fn run_batch_built(
+        app: &tauri::AppHandle<tauri::test::MockRuntime>,
+        handle: &DatabaseHandle,
+        fens: &[String],
+        filter: Option<PositionStatsFilter>,
+        build: IndexBuild,
+        token: &CancellationToken,
+    ) -> Result<Vec<PositionStatsForFen>, Error> {
+        let state = app.state::<AppState>();
+        let progress = JobProgress::new(app.clone(), "batch-test".into()).unwrap();
+        let result = search_positions_stats_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &state.search_cache,
+            state.new_request.clone().try_acquire_owned().unwrap(),
+            progress.lease(),
+            app.clone(),
+            handle.clone(),
+            fens.to_vec(),
+            filter,
+            build,
+            token,
+        );
+        progress.complete(match &result {
+            Ok(_) => ProgressState::Succeeded,
+            Err(Error::Cancellation) => ProgressState::Cancelled,
+            Err(_) => ProgressState::Failed,
+        });
+        result
+    }
+
+    /// Only an explicit `read_only: true` refuses the index build; an older renderer sends none.
+    /// The command passes its argument through `index_build_for` to the batch search, which a
+    /// read-only caller leaves unindexed and unwritten.
+    #[test]
+    fn only_a_read_only_caller_refuses_the_index_build() {
+        assert_eq!(index_build_for(Some(true)), IndexBuild::Refused);
+        assert_eq!(index_build_for(Some(false)), IndexBuild::Allowed);
+        assert_eq!(index_build_for(None), IndexBuild::Allowed);
+
+        let source = include_str!("search.rs");
+        let command = &source[source
+            .find("pub async fn search_positions_stats(")
+            .expect("the command")..];
+        let command = &command[..command.find("\n}\n").expect("its end")];
+        assert!(command.contains("index_build_for(read_only)"), "{command}");
+
+        let (dir, app, handle, _database) =
+            imported_search_database("[Event \"A\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n");
+        let start = vec!["rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".to_owned()];
+        let token = CancellationToken::new();
+        let listing = || {
+            let mut names: Vec<_> = std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            names.sort();
+            names
+        };
+        let before = listing();
+        let refused = index_build_for(Some(true));
+        assert!(matches!(
+            run_batch_built(&app, &handle, &start, None, refused, &token),
+            Err(Error::NotIndexed)
+        ));
+        assert_eq!(listing(), before, "a read-only batch writes nothing");
+        let allowed = index_build_for(None);
+        assert_eq!(
+            run_batch_built(&app, &handle, &start, None, allowed, &token)
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
     /// Step 18, F: a read-only caller never builds the index. Before the explorer built it the
     /// caller is refused with `NotIndexed` and nothing is written beside the database; once it is
     /// built, the same caller is answered from it.
@@ -3765,27 +3853,14 @@ mod batch_tests {
         filter: Option<PositionStatsFilter>,
         token: &CancellationToken,
     ) -> Result<Vec<PositionStatsForFen>, Error> {
-        let state = app.state::<AppState>();
-        let progress = JobProgress::new(app.clone(), "batch-test".into()).unwrap();
-        let result = search_positions_stats_blocking(
-            &state.pgn_path_authority,
-            &state.database_repository,
-            &state.search_cache,
-            state.new_request.clone().try_acquire_owned().unwrap(),
-            progress.lease(),
-            app.clone(),
-            handle.clone(),
-            fens.to_vec(),
+        super::imported_search_tests::run_batch_built(
+            app,
+            handle,
+            fens,
             filter,
             IndexBuild::Allowed,
             token,
-        );
-        progress.complete(match &result {
-            Ok(_) => ProgressState::Succeeded,
-            Err(Error::Cancellation) => ProgressState::Cancelled,
-            Err(_) => ProgressState::Failed,
-        });
-        result
+        )
     }
 
     fn sorted(mut stats: Vec<PositionStats>) -> serde_json::Value {

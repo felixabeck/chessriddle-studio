@@ -228,6 +228,7 @@ async function realCoverageFixture() {
       _database,
       fens: string[],
       _filter: unknown,
+      _readOnly: boolean,
       _operation: string,
       { signal }: { signal: AbortSignal },
     ) => {

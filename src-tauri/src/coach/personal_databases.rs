@@ -25,7 +25,7 @@ use super::{
     error::CoachError,
     lines::{move_tokens, position_fen, TurnPosition},
     personal::PersonalActivity,
-    personal_tools::{bound_tool_result, error_result},
+    personal_tools::{bound_tool_result, coded_error_result, error_result},
     prompt,
     stats::{stats_document, MoveStats},
 };
@@ -108,6 +108,11 @@ pub(crate) enum LookupList {
 }
 
 impl LookupList {
+    /// The handle of the database with `alias`, for a renderer-served tool (step 18, G).
+    pub(crate) fn handle(&self, alias: &str) -> Option<DatabaseHandle> {
+        self.find(alias).map(|db| db.handle.clone())
+    }
+
     fn find(&self, alias: &str) -> Option<&LookupDatabase> {
         match self {
             Self::Listed(databases) => databases.iter().find(|db| db.alias == alias),
@@ -379,7 +384,7 @@ impl<R: tauri::Runtime> LookupDatabases for NativeLookupDatabases<R> {
 
 /// Why a look-up failed, as the model reads it: a closed set, never a diagnostic or a path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum LookupFailure {
+pub(crate) enum LookupFailure {
     UnknownDatabase,
     NotIndexed,
     NotFound,
@@ -396,7 +401,7 @@ impl LookupFailure {
         }
     }
 
-    fn result(self) -> String {
+    pub(crate) fn result(self) -> String {
         let (code, message) = match self {
             Self::UnknownDatabase => (
                 "unknownDatabase",
@@ -414,7 +419,7 @@ impl LookupFailure {
             ),
             Self::Unreadable => ("unreadable", "The database could not be read."),
         };
-        json!({ "error": message, "code": code }).to_string()
+        coded_error_result(code, message)
     }
 }
 
@@ -584,6 +589,37 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             }),
         },
     ]
+}
+
+/// The FEN of the position a tool call names: a line of SAN moves from the starting position, or
+/// a FEN read under the database's setup policy, as the databases stored their games. The error
+/// is the detail of an `Invalid arguments` answer.
+pub(crate) fn resolve_position(line: Option<&str>, fen: Option<&str>) -> Result<String, String> {
+    match (line, fen) {
+        (Some(_), Some(_)) => Err("give a line or a FEN, not both.".into()),
+        (_, Some(fen)) => fen
+            .trim()
+            .parse::<shakmaty::fen::Fen>()
+            .map_err(|_| ())
+            .and_then(|parsed| {
+                crate::db::database_fen_to_chess(parsed, fen.trim().to_owned()).map_err(|_| ())
+            })
+            .map(|(position, _)| position_fen(&position))
+            .map_err(|()| "the FEN is not a legal position.".into()),
+        (line, None) => {
+            // `resolve` holds the line to its bound (`lines::MAX_LINE_PLIES`).
+            let tokens = line.map(move_tokens).unwrap_or_default();
+            let start = TurnPosition::new(
+                "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                &[],
+            )
+            .map_err(|_| "the line could not be read.".to_owned())?;
+            start
+                .resolve(&tokens)
+                .map(|line| position_fen(&line.end))
+                .map_err(|error| error.explain())
+        }
+    }
 }
 
 /// A model date (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`) in the stored PGN form (`YYYY.MM.DD`), with the
@@ -928,34 +964,9 @@ impl<'a> DatabaseTools<'a> {
             Ok(db) => db,
             Err(error) => return Ok(error),
         };
-        let position = match (&args.line, &args.fen) {
-            (Some(_), Some(_)) => return Ok(invalid("give a line or a FEN, not both.")),
-            // A FEN is read under the database's setup policy, as the database stored its games.
-            (_, Some(fen)) => match fen
-                .trim()
-                .parse::<shakmaty::fen::Fen>()
-                .map_err(|_| ())
-                .and_then(|parsed| {
-                    crate::db::database_fen_to_chess(parsed, fen.trim().to_owned()).map_err(|_| ())
-                }) {
-                Ok((position, _)) => position_fen(&position),
-                Err(()) => return Ok(invalid("the FEN is not a legal position.")),
-            },
-            (line, None) => {
-                // `resolve` holds the line to its bound (`lines::MAX_LINE_PLIES`).
-                let tokens = line.as_deref().map(move_tokens).unwrap_or_default();
-                let start = match TurnPosition::new(
-                    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-                    &[],
-                ) {
-                    Ok(start) => start,
-                    Err(_) => return Ok(invalid("the line could not be read.")),
-                };
-                match start.resolve(&tokens) {
-                    Ok(line) => position_fen(&line.end),
-                    Err(error) => return Ok(invalid(&error.explain())),
-                }
-            }
+        let position = match resolve_position(args.line.as_deref(), args.fen.as_deref()) {
+            Ok(position) => position,
+            Err(detail) => return Ok(invalid(&detail)),
         };
         let filter = match (args.player_id, args.player_color.as_deref()) {
             (None, None) if args.since.is_none() => None,

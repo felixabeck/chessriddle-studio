@@ -36,6 +36,7 @@ use super::{
     material_file::MaterialFileStore,
     model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor},
     notebook::{NotebookError, NotebookStore, PersonalReadItem},
+    personal_bridge::{self, BridgeTools, PersonalToolBridge},
     personal_briefing::{
         self, MAX_GAMES_DIGEST_BYTES, MAX_GAMES_PACKET_BYTES, STORE_UNREADABLE_LINE,
     },
@@ -46,6 +47,7 @@ use super::{
     personal_game_links::{self, PersonalSegment},
     personal_games::{self, GameTools},
     personal_materials::{self, MaterialTools},
+    personal_overview::{self, PersonalOverviewInput},
     personal_tools::{self, PersonalTools},
     prompt,
     review_cache::ReviewCache,
@@ -78,7 +80,8 @@ pub(crate) const PERSONAL_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
     name: "coach_notebook",
     description: "Read the player's notebook, training records, reviewed games and the files \
 attached to training materials, look up players, games and move statistics in the player's \
-databases, and write or update the Coach's own notes and the player's profile.",
+databases, look positions up in the repertoire, prepare for an opponent, read the practice \
+results, and write or update the Coach's own notes and the player's profile.",
 };
 
 /// The namespace of a personal Coach turn with a board part, which also offers the board's
@@ -88,6 +91,7 @@ pub(crate) const PERSONAL_BOARD_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
     description:
         "Read the player's notebook, training records, reviewed games and the files attached \
 to training materials, look up players, games and move statistics in the player's databases, \
+look positions up in the repertoire, prepare for an opponent, read the practice results, \
 write or update the Coach's own notes and the player's profile, and ask the chess engine and the \
 player's reference database about the position on the board.",
 };
@@ -228,6 +232,11 @@ pub(crate) struct PersonalTurnInput {
     #[serde(default)]
     #[specta(optional)]
     pub lookup: Option<PersonalLookupInput>,
+    /// The player's repertoire and practice, as Studio computes them (step 18, C). An older
+    /// renderer sends none.
+    #[serde(default)]
+    #[specta(optional)]
+    pub overview: Option<PersonalOverviewInput>,
 }
 
 /// The board part of a personal turn (step 4, K1): the position, the game, the repertoire, the
@@ -289,6 +298,12 @@ pub(crate) enum PersonalActivitySource {
     /// The Coach looks something up in one of the player's databases (step 18, F); the text is
     /// the database's title when the look-up reads one database.
     SearchingDatabase,
+    /// The Coach looks a position up in the repertoire files (`repertoire_lookup`, step 18, G).
+    ReadingRepertoire,
+    /// The Coach prepares for an opponent (`opponent_preparation`); the text is the opponent.
+    PreparingOpponent,
+    /// The Coach reads the practice results (`practice_results`).
+    ReadingPractice,
 }
 
 /// Progress activity carried from tools to the emitter.
@@ -342,6 +357,21 @@ impl PersonalActivity {
     /// title, if any.
     pub(crate) fn searching_database(title: Option<&str>) -> Self {
         Self::with_text(PersonalActivitySource::SearchingDatabase, title)
+    }
+
+    /// The Coach looks a position up in the repertoire files.
+    pub(crate) fn reading_repertoire() -> Self {
+        Self::with_text(PersonalActivitySource::ReadingRepertoire, None)
+    }
+
+    /// The Coach prepares for an opponent; the text is the opponent's name.
+    pub(crate) fn preparing_opponent(player: Option<&str>) -> Self {
+        Self::with_text(PersonalActivitySource::PreparingOpponent, player)
+    }
+
+    /// The Coach reads the practice results.
+    pub(crate) fn reading_practice() -> Self {
+        Self::with_text(PersonalActivitySource::ReadingPractice, None)
     }
 
     /// The Coach looks through attached files; the text is the one material's title, if any.
@@ -506,6 +536,8 @@ pub(crate) struct PersonalTurnRequest {
     pub rules_version: u32,
     /// The databases the Coach may look up, by their aliases (step 18, E).
     pub lookup: LookupList,
+    /// The overview of the repertoire and practice (step 18, C).
+    pub overview: Option<PersonalOverviewInput>,
 }
 
 /// The board part's text inputs, bounded and with the position resolved (K1).
@@ -707,6 +739,7 @@ impl PersonalTurnInput {
         };
         let history = super::bounded_history(self.history);
         let lookup = personal_databases::validate_lookup(self.lookup)?;
+        let overview = personal_overview::validate_overview(self.overview)?;
 
         Ok(PersonalTurnParts {
             connection: self.connection,
@@ -724,6 +757,7 @@ impl PersonalTurnInput {
                 work: self.work,
                 rules_version: self.rules_version,
                 lookup,
+                overview,
             },
             board_claim,
         })
@@ -807,6 +841,7 @@ fn compose_turn_body(
     for (block, text) in &sent {
         match block {
             Block::Briefing
+            | Block::Overview
             | Block::Databases
             | Block::Activity
             | Block::Games
@@ -1000,6 +1035,8 @@ struct PersonalExecutor<'a, 'b> {
     materials: MaterialTools,
     /// The look-ups in the player's databases, in every personal turn (step 18, F).
     databases: DatabaseTools<'a>,
+    /// The repertoire, preparation and practice tools the window serves (step 18, G).
+    bridge: BridgeTools<'a>,
     board: Option<(&'a PersonalBoardRequest, PersonalBoardTools<'a, 'b>)>,
     /// `propose_game_note` is offered: the turn is a debrief (K4).
     debrief: bool,
@@ -1037,6 +1074,9 @@ impl PersonalExecutor<'_, '_> {
             return result;
         }
         if let Some(result) = self.databases.execute(call, on_activity).await {
+            return result;
+        }
+        if let Some(result) = self.bridge.execute(call, on_activity).await {
             return result;
         }
         if let Some((request, board)) = self.board.as_mut() {
@@ -1084,6 +1124,9 @@ pub(crate) struct TurnContext {
     /// How the turn reads the player's databases; `None` answers every database look-up with
     /// "no database" (step 18, F).
     lookup_access: Option<Arc<dyn LookupDatabases>>,
+    /// How the turn asks its window for the renderer-served tools; `None` answers them
+    /// unavailable (step 18, G).
+    tool_bridge: Option<Arc<dyn PersonalToolBridge>>,
 }
 
 impl TurnContext {
@@ -1097,6 +1140,12 @@ impl TurnContext {
     /// The turn reads the player's databases through `access`.
     pub(crate) fn with_lookup_access(mut self, access: Arc<dyn LookupDatabases>) -> Self {
         self.lookup_access = Some(access);
+        self
+    }
+
+    /// The turn asks its window for the renderer-served tools through `bridge`.
+    pub(crate) fn with_tool_bridge(mut self, bridge: Arc<dyn PersonalToolBridge>) -> Self {
+        self.tool_bridge = Some(bridge);
         self
     }
 
@@ -1257,6 +1306,12 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     let mut blocks: Vec<TurnBlock> = vec![
         (Block::Briefing, Some(briefing.head.clone())),
         (
+            Block::Overview,
+            Some(personal_overview::format_overview_block(
+                request.overview.as_ref(),
+            )),
+        ),
+        (
             Block::Databases,
             Some(personal_databases::format_databases_block(&lookup)),
         ),
@@ -1340,6 +1395,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     tool_list.extend(personal_games::tool_specs());
     tool_list.extend(personal_materials::tool_specs());
     tool_list.extend(personal_databases::tool_specs());
+    tool_list.extend(personal_bridge::tool_specs());
     if board.is_some() {
         tool_list.extend(tools::specs_with_game_moves(with_statistics));
     }
@@ -1391,6 +1447,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             cancellation.clone(),
         ),
         databases: DatabaseTools::new(&lookup, context.lookup_access.clone(), cancellation.clone()),
+        bridge: BridgeTools::new(&lookup, context.tool_bridge.clone(), cancellation.clone()),
         board,
         debrief,
         game_note_proposal: None,
@@ -1525,7 +1582,10 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
                 | PersonalActivitySource::ReadingGame
                 | PersonalActivitySource::SearchingMaterials
                 | PersonalActivitySource::ReadingMaterial
-                | PersonalActivitySource::SearchingDatabase => None,
+                | PersonalActivitySource::SearchingDatabase
+                | PersonalActivitySource::ReadingRepertoire
+                | PersonalActivitySource::PreparingOpponent
+                | PersonalActivitySource::ReadingPractice => None,
             },
         }
     }
@@ -1625,6 +1685,7 @@ pub(crate) async fn drive_turn<'a, R: tauri::Runtime>(
     board_tools: Option<PersonalBoardTools<'a, '_>>,
     conversations: &'a ConversationStore,
     connection: &'a CoachConnectionHandle,
+    tool_bridge: Option<Arc<dyn PersonalToolBridge>>,
     cancellation: &'a CancellationToken,
     deadline: Duration,
 ) -> PersonalTurnUpdate {
@@ -1639,6 +1700,7 @@ pub(crate) async fn drive_turn<'a, R: tauri::Runtime>(
         board_tools,
         conversations,
         connection,
+        tool_bridge,
         cancellation,
         deadline,
     )
@@ -1692,6 +1754,7 @@ async fn drive_counted_turn<'a, R: tauri::Runtime>(
     board_tools: Option<PersonalBoardTools<'a, '_>>,
     conversations: &'a ConversationStore,
     connection: &'a CoachConnectionHandle,
+    tool_bridge: Option<Arc<dyn PersonalToolBridge>>,
     cancellation: &'a CancellationToken,
     deadline: Duration,
 ) -> DrivenPersonalTurn {
@@ -1706,6 +1769,9 @@ async fn drive_counted_turn<'a, R: tauri::Runtime>(
     let mut context = TurnContext::new(start.take_transcript());
     if let Some(access) = native_lookup_access(app, turn_id) {
         context = context.with_lookup_access(access);
+    }
+    if let Some(bridge) = tool_bridge {
+        context = context.with_tool_bridge(bridge);
     }
     let context = Arc::new(context);
     let turn = PersonalTurn {
@@ -2093,6 +2159,7 @@ pub(crate) mod tests {
             page: PersonalPageKind::Coach,
             page_text: None,
             lookup: Default::default(),
+            overview: Default::default(),
         }
     }
 
@@ -2143,6 +2210,7 @@ pub(crate) mod tests {
             page: PersonalPageKind::Coach,
             page_text: None,
             lookup: Default::default(),
+            overview: Default::default(),
         };
         assert_eq!(
             over_digest.into_parts().err(),
@@ -2167,6 +2235,7 @@ pub(crate) mod tests {
                 page: PersonalPageKind::Coach,
                 page_text: None,
                 lookup: Default::default(),
+                overview: Default::default(),
             };
         let packet = |bytes: usize| PersonalGamesDigest::Packet {
             text: "g".repeat(bytes),
@@ -2211,6 +2280,7 @@ pub(crate) mod tests {
             page: PersonalPageKind::Coach,
             page_text: None,
             lookup: Default::default(),
+            overview: Default::default(),
         };
         assert_eq!(over_lang.into_parts().err(), Some(CoachError::InvalidInput));
 
@@ -2240,7 +2310,29 @@ pub(crate) mod tests {
             page: PersonalPageKind::Library,
             page_text: None,
             lookup: Default::default(),
+            overview: Default::default(),
         };
+        let overview = |text: &str| {
+            Some(PersonalOverviewInput::Text {
+                text: text.into(),
+                partial: false,
+            })
+        };
+        let with_overview = PersonalTurnInput {
+            overview: overview("White:\n\t1. e4"),
+            history: vec![],
+            ..valid.clone()
+        };
+        assert_eq!(
+            with_overview.into_parts().unwrap().request.overview,
+            overview("White:\n\t1. e4")
+        );
+        let control = PersonalTurnInput {
+            overview: overview("White\u{7}"),
+            history: vec![],
+            ..valid.clone()
+        };
+        assert_eq!(control.into_parts().err(), Some(CoachError::InvalidInput));
         let parts = valid.into_parts().unwrap();
         assert_eq!(parts.request.history.len(), MAX_HISTORY_MESSAGES);
     }
@@ -2262,6 +2354,7 @@ pub(crate) mod tests {
             page: PersonalPageKind::Coach,
             page_text,
             lookup: Default::default(),
+            overview: Default::default(),
         };
 
         // Kind alone (no page text) is accepted.
@@ -4960,6 +5053,7 @@ pub(crate) mod tests {
             None,
             &ConversationStore::default(),
             &CoachConnectionHandle("conn-1".into()),
+            None,
             &cancellation,
             Duration::from_secs(60),
         )
@@ -5061,6 +5155,7 @@ pub(crate) mod tests {
             page_text: None,
             board,
             lookup: Default::default(),
+            overview: Default::default(),
         }
     }
 
@@ -7064,6 +7159,7 @@ pub(crate) mod tests {
             board_tools,
             &ConversationStore::default(),
             &CoachConnectionHandle("conn-1".into()),
+            None,
             &cancellation,
             deadline,
         )
@@ -7359,6 +7455,7 @@ pub(crate) mod tests {
             None,
             &ConversationStore::default(),
             &CoachConnectionHandle("conn-1".into()),
+            None,
             &CancellationToken::new(),
             Duration::from_secs(60),
         )
@@ -7394,6 +7491,8 @@ pub(crate) mod tests {
         cache: Arc<ReviewCache>,
         /// How the turns read the player's databases (step 18, F), when set.
         lookup_access: Option<Arc<dyn LookupDatabases>>,
+        /// How the turns ask a window for the renderer-served tools (step 18, G), when set.
+        tool_bridge: Option<Arc<dyn PersonalToolBridge>>,
         _dir: tempfile::TempDir,
     }
 
@@ -7410,6 +7509,7 @@ pub(crate) mod tests {
                 files: unavailable_material_files(),
                 cache: unavailable_review_cache(),
                 lookup_access: None,
+                tool_bridge: None,
                 _dir: dir,
             }
         }
@@ -7427,6 +7527,9 @@ pub(crate) mod tests {
             let mut context = TurnContext::new(start.take_transcript());
             if let Some(access) = &self.lookup_access {
                 context = context.with_lookup_access(Arc::clone(access));
+            }
+            if let Some(bridge) = &self.tool_bridge {
+                context = context.with_tool_bridge(Arc::clone(bridge));
             }
             let outcome = run_turn_with_board_tools(
                 "turn-talk",
@@ -7524,9 +7627,10 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        let briefing = briefing.text_with_databases(&personal_databases::format_databases_block(
-            &LookupList::NotSent,
-        ));
+        let briefing = briefing.text_with_blocks(&[
+            personal_overview::format_overview_block(None),
+            personal_databases::format_databases_block(&LookupList::NotSent),
+        ]);
         assert_eq!(
             first_message,
             compose_user_message(
@@ -7571,7 +7675,7 @@ pub(crate) mod tests {
             crate::coach::lookup_record::LOOKUP_HEADING
         )));
         assert!(message.ends_with(
-            "Unchanged since earlier in this conversation: briefing, databases, activity, games, open page.\n\n\
+            "Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, open page.\n\n\
              Player's question:\nWhy?"
         ));
         for repeated in [
@@ -7648,7 +7752,7 @@ pub(crate) mod tests {
         );
         assert!(!message.contains("THE-DIGEST-LINE") && !message.contains("THE-PAGE-TEXT"));
         assert!(message.contains(
-            "Unchanged since earlier in this conversation: databases, games, open page."
+            "Unchanged since earlier in this conversation: overview, databases, games, open page."
         ));
     }
 
@@ -7740,6 +7844,79 @@ pub(crate) mod tests {
         assert!(message.contains("databases, activity, games, open page."));
     }
 
+    /// Step 18, G: a renderer-served tool goes to the window through the request registry the
+    /// `personal_tool_answer` command answers, and the window's text reaches the model fenced.
+    #[tokio::test]
+    async fn a_turn_asks_its_window_for_the_repertoire_and_reads_the_answer() {
+        use crate::coach::personal_bridge::{
+            PersonalToolCancel, PersonalToolOutcome, PersonalToolRequest, ToolRequests,
+            WindowToolBridge, REPERTOIRE_LOOKUP,
+        };
+        let app = tauri::test::mock_app();
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(tauri_specta::collect_events!(
+                PersonalToolRequest,
+                PersonalToolCancel
+            ))
+            .mount_events(&app);
+        let requests = Arc::new(ToolRequests::default());
+        let mut talk = Talk::new();
+        talk.tool_bridge = Some(Arc::new(WindowToolBridge::new(
+            app.handle().clone(),
+            "main".into(),
+            "turn-talk".into(),
+            Arc::clone(&requests),
+        )));
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![ToolCall {
+                    id: "r1".into(),
+                    name: REPERTOIRE_LOOKUP.into(),
+                    arguments: json!({ "line": "e4 c5" }).to_string(),
+                    extra_content: None,
+                }],
+                ..Round::default()
+            }),
+            answer("You play the Najdorf."),
+        ]);
+        let request = page_request("What do I play against the Sicilian?");
+        let window = {
+            let requests = Arc::clone(&requests);
+            async move {
+                loop {
+                    if let Some((turn, call)) = requests.pending_calls().pop() {
+                        requests
+                            .answer(
+                                "main",
+                                &turn,
+                                &call,
+                                PersonalToolOutcome::Ok {
+                                    text: "Sicilian.pgn: 2...d6 Najdorf, due 2".into(),
+                                },
+                            )
+                            .unwrap();
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }
+        };
+        let (outcome, ()) = tokio::join!(talk.turn(&backend, &request, None), window);
+        assert!(matches!(outcome, TurnOutcome::Completed(_)));
+        let seen = backend.seen_messages.lock().unwrap().clone();
+        let result = seen[1]
+            .iter()
+            .find_map(|message| match message {
+                Message::ToolResult { content, .. } => Some(content.clone()),
+                _ => None,
+            })
+            .expect("the tool's result");
+        assert!(result.contains("<repertoire_result>") && result.contains("Najdorf, due 2"));
+        assert!(requests.pending_calls().is_empty());
+        let first = user_text(seen[0].last().unwrap()).to_owned();
+        assert!(first.contains("Overview of the player's repertoire and practice: not available"));
+    }
+
     /// Step 18, D: the stable briefing and the daily activity are compared apart. A profile change
     /// sends the briefing again but not the activity; a logged session sends the activity again
     /// but not the briefing.
@@ -7771,7 +7948,7 @@ pub(crate) mod tests {
         assert!(message.contains("- Mental game and nerves: Nervous when better"));
         assert!(!message.contains("Today:"), "the activity did not change");
         assert!(message.contains(
-            "Unchanged since earlier in this conversation: databases, activity, games, open page."
+            "Unchanged since earlier in this conversation: overview, databases, activity, games, open page."
         ));
         let noted = message
             .lines()
@@ -7808,7 +7985,7 @@ pub(crate) mod tests {
             "the briefing did not change"
         );
         assert!(message.contains(
-            "Unchanged since earlier in this conversation: briefing, databases, games, open page."
+            "Unchanged since earlier in this conversation: briefing, overview, databases, games, open page."
         ));
     }
 
@@ -8444,9 +8621,10 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        let briefing = briefing.text_with_databases(&personal_databases::format_databases_block(
-            &LookupList::NotSent,
-        ));
+        let briefing = briefing.text_with_blocks(&[
+            personal_overview::format_overview_block(None),
+            personal_databases::format_databases_block(&LookupList::NotSent),
+        ]);
         assert_eq!(
             first_message,
             compose_user_message(
@@ -8464,7 +8642,7 @@ pub(crate) mod tests {
         assert_eq!(engine, 0, "the same evidence key gathers nothing");
         let message = user_text(second.last().unwrap());
         assert!(message.ends_with(
-            "Unchanged since earlier in this conversation: briefing, databases, activity, games, open page, \
+            "Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, open page, \
              position, game, game note, review.\n\nPlayer's question:\nWhy that plan?"
         ));
         assert!(!message.contains("The board (") && !message.contains("my idea"));
@@ -8486,7 +8664,7 @@ pub(crate) mod tests {
             "The board (the analysis board the player is asking from):\nPosition the player is \
              looking at (FEN):"
         ));
-        assert!(message.contains("Unchanged since earlier in this conversation: briefing, databases, activity, games, open page, game, game note, review."));
+        assert!(message.contains("Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, open page, game, game note, review."));
         assert!(!message.contains("my idea"));
 
         // A new game sends the game, and the same evidence is not gathered again.
@@ -8499,7 +8677,7 @@ pub(crate) mod tests {
         assert_eq!(engine, 0);
         let message = user_text(fourth.last().unwrap());
         assert!(message.contains("a new idea"));
-        assert!(message.contains("Unchanged since earlier in this conversation: briefing, databases, activity, games, open page, position, game note, review."));
+        assert!(message.contains("Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, open page, position, game note, review."));
 
         // Everything the evidence depends on gathers again when it changes.
         type BoardChange<'f> = Box<dyn Fn(&mut PersonalBoardInput) + 'f>;
@@ -8605,7 +8783,7 @@ pub(crate) mod tests {
         let (sent, engine) = run(request, text).await;
         assert_eq!(engine, 0);
         assert!(user_text(sent.last().unwrap()).contains(
-            "Unchanged since earlier in this conversation: briefing, databases, activity, games, position, \
+            "Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, position, \
              game, game note, review."
         ));
     }
@@ -8777,6 +8955,7 @@ pub(crate) mod tests {
             None,
             &talk.store,
             &connection,
+            None,
             &cancellation,
             Duration::from_secs(60),
         )
@@ -8801,6 +8980,7 @@ pub(crate) mod tests {
             None,
             &talk.store,
             &connection,
+            None,
             &stopped,
             Duration::from_secs(60),
         )
@@ -8823,6 +9003,7 @@ pub(crate) mod tests {
             None,
             &talk.store,
             &connection,
+            None,
             &cancellation,
             Duration::from_millis(300),
         )
