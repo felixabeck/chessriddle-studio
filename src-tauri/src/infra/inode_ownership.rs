@@ -403,8 +403,9 @@ impl Registry {
                         self.sidecar_counts.remove(&identity);
                     }
                 }
+                // A test thread's exiting repositories close their pools after this slot is gone.
                 #[cfg(all(test, target_os = "linux"))]
-                FINAL_RELEASE_COUNTS.with(|counts| {
+                let _ = FINAL_RELEASE_COUNTS.try_with(|counts| {
                     counts
                         .borrow_mut()
                         .push((identity, open_descriptor_count(identity)));

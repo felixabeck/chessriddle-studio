@@ -347,12 +347,14 @@ mod tests {
     impl Drop for LinkedFixtureOwner {
         fn drop(&mut self) {
             if let Some(linked_collections::tests::Fixture {
+                repositories,
                 directory,
                 state,
                 workspace,
                 service,
             }) = self.0.take()
             {
+                drop(repositories);
                 drop(state);
                 drop(service);
                 drop(workspace);

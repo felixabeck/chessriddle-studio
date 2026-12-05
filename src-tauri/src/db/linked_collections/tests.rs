@@ -750,10 +750,26 @@ mod native_tests {
     }
 
     pub(crate) struct Fixture {
+        // Declared first: fields drop in order, so the pools close before the directory goes.
+        pub repositories: RetireOnDrop,
         pub directory: tempfile::TempDir,
         pub state: AppState,
         pub workspace: FileWorkspaceHandle,
         pub service: Arc<CollectionService>,
+    }
+
+    /// `app()` leaves a fixture's state in a Tauri mock app, which never drops it, and one test
+    /// builds hundreds of fixtures: their repositories retire their idle pools when the fixture
+    /// drops (f-20261205-01). Names the state's repository and each one `restart` built without
+    /// keeping them: a restart drops the service's previous repository, as the app does.
+    pub(crate) struct RetireOnDrop(Vec<std::sync::Weak<DatabaseRepository>>);
+
+    impl Drop for RetireOnDrop {
+        fn drop(&mut self) {
+            for repository in self.0.iter().filter_map(std::sync::Weak::upgrade) {
+                repository.retire_idle_entries_for_test();
+            }
+        }
     }
 
     pub(crate) fn game(id: Option<&str>, moves: &str, note: &str) -> String {
@@ -1355,6 +1371,7 @@ mod native_tests {
                 .unwrap();
             let service = state.pgn_path_authority.collections().unwrap().unwrap();
             Self {
+                repositories: RetireOnDrop(vec![Arc::downgrade(&state.database_repository)]),
                 directory,
                 state,
                 workspace,
@@ -1454,12 +1471,14 @@ mod native_tests {
                 AppOwnedDefaultRoot::Collections,
             )
             .unwrap();
+            let repository = Arc::new(DatabaseRepository::default());
+            self.repositories.0.push(Arc::downgrade(&repository));
             self.state
                 .pgn_path_authority
                 .install_collections(CollectionService::open(
                     root,
                     Arc::clone(&self.state.workspace_mutation),
-                    Arc::new(DatabaseRepository::default()),
+                    repository,
                     Arc::clone(&self.state.search_cache),
                     PgnRepository::default(),
                 ))

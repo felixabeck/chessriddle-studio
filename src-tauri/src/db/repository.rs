@@ -1019,11 +1019,84 @@ pub struct DatabaseRepository {
     vanished_retirement_attempts: std::sync::atomic::AtomicUsize,
 }
 
+/// Tauri mock apps never drop their managed state, so without this every pool a test opened
+/// kept its r2d2 workers and SQLite files until the test binary exited, which pushed
+/// `rust-macos-test` over the macOS per-process thread ceiling (f-20261205-01). libtest runs each
+/// test on its own thread: when that thread exits, the repositories it built retire their idle
+/// entries.
+#[cfg(test)]
+struct TestThreadRepositories(std::cell::RefCell<Vec<std::sync::Weak<Mutex<RepositoryState>>>>);
+
+#[cfg(test)]
+impl Drop for TestThreadRepositories {
+    fn drop(&mut self) {
+        for state in self.0.get_mut().drain(..) {
+            if let Some(state) = state.upgrade() {
+                retire_idle_entries(&state);
+            }
+        }
+    }
+}
+
+/// Retires every idle entry exactly as an LRU eviction does (`entry_until`): the same idleness
+/// test, the same refusal while an admission waits on it, the same retirement capacity, and the
+/// retirement published before removal, so a connection still being established is fenced off.
+#[cfg(test)]
+fn retire_idle_entries(state: &Mutex<RepositoryState>) {
+    let mut retired = Vec::new();
+    {
+        let Ok(mut state) = state.lock() else {
+            return;
+        };
+        state.prune_retirements();
+        let idle: Vec<EntryKey> = state
+            .entries
+            .iter()
+            .filter(|(_, entry)| Arc::strong_count(entry) == 1 && entry.is_idle())
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in idle {
+            if state.retired.len() + state.retirement_reservations >= MAX_OPEN_DATABASES {
+                break;
+            }
+            let Some(entry) = state.entries.get(&key).cloned() else {
+                continue;
+            };
+            if state.retirement_reserved(&key, &entry.connections) {
+                continue;
+            }
+            let Ok(disposal) = state.publish_retirement(&key, &entry) else {
+                continue;
+            };
+            let removed = state.entries.remove(&key);
+            retired.push((entry, removed, disposal));
+        }
+    }
+    // Pools close after the lock is released, in the eviction's order: closing reaches back in.
+    for (entry, removed, disposal) in retired {
+        drop(entry);
+        drop(removed);
+        drop(disposal);
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_THREAD_REPOSITORIES: TestThreadRepositories =
+        const { TestThreadRepositories(std::cell::RefCell::new(Vec::new())) };
+}
+
 impl Default for DatabaseRepository {
     fn default() -> Self {
+        let state = Arc::new(Mutex::new(RepositoryState::default()));
+        // A repository built while its thread is already exiting is not released early.
+        #[cfg(test)]
+        let _ = TEST_THREAD_REPOSITORIES.try_with(|repositories| {
+            repositories.0.borrow_mut().push(Arc::downgrade(&state));
+        });
         Self {
             content_validation: Default::default(),
-            state: Arc::new(Mutex::new(RepositoryState::default())),
+            state,
             build_changed: Condvar::new(),
             retire_wait: RETIRE_WAIT_TIMEOUT,
             pool_connection_timeout: POOL_CONNECTION_TIMEOUT,
@@ -1373,6 +1446,13 @@ impl DatabaseRepository {
             retire_wait,
             ..Self::default()
         }
+    }
+
+    /// Retires this repository's idle entries, as its building test thread does when it exits;
+    /// for a fixture that builds many repositories in one test.
+    #[cfg(all(test, unix))]
+    pub(crate) fn retire_idle_entries_for_test(&self) {
+        retire_idle_entries(&self.state);
     }
 
     #[cfg(test)]
@@ -4893,6 +4973,62 @@ mod retirement_tests {
         assert!(state.retired.is_empty());
         assert_eq!(state.entries.len(), 1);
         assert!(Arc::ptr_eq(state.entries.get(&key).unwrap(), &entry));
+    }
+
+    #[test]
+    fn a_test_thread_retires_the_idle_entries_of_the_repositories_it_built() {
+        let root = tempfile::tempdir().unwrap();
+        let idle_path = root.path().join("thread-exit-idle.db3");
+        let busy_path = root.path().join("thread-exit-busy.db3");
+        let (thread_idle, thread_busy) = (idle_path.clone(), busy_path.clone());
+        let (repository, idle_workers, busy, busy_workers) = std::thread::spawn(move || {
+            let repository = DatabaseRepository::default();
+            let mut idle = repository
+                .initialization_connection(&test_target(&thread_idle), None)
+                .unwrap();
+            assert!(migrations::prepare_database(&mut idle, "Idle", "kept").unwrap());
+            // Returned to its pool: the pool keeps an open SQLite connection.
+            drop(idle);
+            let idle_workers = LAST_BUILT_POOL_WORKERS
+                .with(|slot| slot.borrow_mut().take())
+                .expect("repository pool builder did not use pool_worker_threads");
+            let busy = repository
+                .initialization_connection(&test_target(&thread_busy), None)
+                .unwrap();
+            let busy_workers = LAST_BUILT_POOL_WORKERS
+                .with(|slot| slot.borrow_mut().take())
+                .expect("repository pool builder did not use pool_worker_threads");
+            (
+                repository,
+                Arc::downgrade(&idle_workers),
+                busy,
+                Arc::downgrade(&busy_workers),
+            )
+        })
+        .join()
+        .unwrap();
+        let deadline = Instant::now() + SIGNAL_TIMEOUT;
+        while idle_workers.upgrade().is_some() {
+            assert!(
+                Instant::now() < deadline,
+                "an idle pool outlived the thread that built its repository"
+            );
+            std::thread::yield_now();
+        }
+        assert!(
+            busy_workers.upgrade().is_some(),
+            "a pool with a connection out was retired when the building thread exited"
+        );
+        assert_eq!(repository.state.lock().unwrap().entries.len(), 1);
+        drop(busy);
+        // The retired database opens again through the same repository.
+        let mut reopened = repository
+            .connection(&test_target(&idle_path), None)
+            .unwrap();
+        let title = sql_query("SELECT Value AS value FROM Info WHERE Name='Title'")
+            .get_result::<RevisionRow>(&mut *reopened)
+            .unwrap();
+        assert_eq!(title.value.as_deref(), Some("Idle"));
     }
 
     #[test]
