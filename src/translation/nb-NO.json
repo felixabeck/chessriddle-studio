@@ -2567,7 +2567,7 @@
     "PersonalCoach.Notice.Board.Review": "Gjennomgangen av partiet og partinotatet ditt",
     "PersonalCoach.Notice.Board.Title": "Når du spør fra et analysebrett, i tillegg",
     "PersonalCoach.Notice.Closing": "Treneren skriver egne notater i notatboken din. Du kan angre hver endring.",
-    "PersonalCoach.Notice.EveryQuestion.Calendar": "Kalenderdatoene dine med tittel, type, datoer, klokkeslett, sted og notat, og treningsoppgavene dine med tittel, minutter, område, om de er gjort og kommentaren din",
+    "PersonalCoach.Notice.EveryQuestion.Calendar": "Kalenderdatoene dine med tittel, type, datoer, klokkeslett og sted, og treningsoppgavene dine med dag, tittel, minutter, område, treningsmateriell, om de er gjort og kommentaren din",
     "PersonalCoach.Notice.EveryQuestion.Conversation": "Spørsmålet ditt og samtalen din med treneren så langt, også det treneren slo opp for det forrige spørsmålet ditt",
     "PersonalCoach.Notice.EveryQuestion.Games": "Et sammendrag av de gjennomgåtte partiene dine: datoer, resultater, navn på motstandere, begge spillernes rating og nettstedet, med din nyeste rating per nettsted og betenkningstid",
     "PersonalCoach.Notice.EveryQuestion.Log": "Treningsloggen og gjennomgangene dine, med materialet for hver økt",

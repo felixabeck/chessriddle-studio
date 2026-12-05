@@ -2654,7 +2654,7 @@
     "PersonalCoach.Notice.Board.Review": "La revisione della partita e la tua nota sulla partita",
     "PersonalCoach.Notice.Board.Title": "Quando chiedi da una scacchiera di analisi, inoltre",
     "PersonalCoach.Notice.Closing": "Il Coach scrive note proprie nel tuo quaderno. Puoi annullare ogni modifica.",
-    "PersonalCoach.Notice.EveryQuestion.Calendar": "Le date del tuo calendario con titolo, tipo, date, orari, luogo e nota, e le tue attività di allenamento con titolo, minuti, area, se completate e il tuo commento",
+    "PersonalCoach.Notice.EveryQuestion.Calendar": "Le date del tuo calendario con titolo, tipo, date, orari e luogo, e le tue attività di allenamento con giorno, titolo, minuti, area, materiale di allenamento, se completate e il tuo commento",
     "PersonalCoach.Notice.EveryQuestion.Conversation": "La tua domanda e la conversazione con il Coach finora, compreso ciò che il Coach ha consultato per la tua domanda precedente",
     "PersonalCoach.Notice.EveryQuestion.Games": "Un riepilogo delle tue partite analizzate: date, risultati, nomi degli avversari, punteggi di entrambi i giocatori e sito, con il tuo punteggio più recente per sito e cadenza",
     "PersonalCoach.Notice.EveryQuestion.Log": "Il registro di allenamento e le revisioni, con il materiale di ogni sessione",

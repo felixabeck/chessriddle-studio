@@ -2567,7 +2567,7 @@
     "PersonalCoach.Notice.Board.Review": "The review of the game and your game note for it",
     "PersonalCoach.Notice.Board.Title": "When you ask from an analysis board, also",
     "PersonalCoach.Notice.Closing": "The Coach writes notes of its own into your notebook. You can undo every change.",
-    "PersonalCoach.Notice.EveryQuestion.Calendar": "Your calendar dates with title, kind, dates, times, place and note, and your training tasks with title, minutes, area, whether done and your comment",
+    "PersonalCoach.Notice.EveryQuestion.Calendar": "Your calendar dates with title, kind, dates, times and place, and your training tasks with day, title, minutes, area, training material, whether done and your comment",
     "PersonalCoach.Notice.EveryQuestion.Conversation": "Your question and your conversation with the Coach so far, including what the Coach looked up for your previous question",
     "PersonalCoach.Notice.EveryQuestion.Games": "A summary of your reviewed games: dates, results, opponents' names, both players' ratings and the site, with your newest rating for each site and time control",
     "PersonalCoach.Notice.EveryQuestion.Log": "Your training log and reviews, with the material of each session",

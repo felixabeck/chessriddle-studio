@@ -2567,7 +2567,7 @@
     "PersonalCoach.Notice.Board.Review": "Die Auswertung der Partie und deine Partienotiz dazu",
     "PersonalCoach.Notice.Board.Title": "Wenn du an einem Analysebrett fragst, außerdem",
     "PersonalCoach.Notice.Closing": "Der Coach schreibt eigene Notizen in dein Notizbuch. Du kannst jede Änderung rückgängig machen.",
-    "PersonalCoach.Notice.EveryQuestion.Calendar": "Deine Kalendertermine mit Titel, Art, Daten, Uhrzeiten, Ort und Notiz sowie deine Trainingsaufgaben mit Titel, Minuten, Bereich, ob erledigt, und deinem Kommentar",
+    "PersonalCoach.Notice.EveryQuestion.Calendar": "Deine Kalendertermine mit Titel, Art, Daten, Uhrzeiten und Ort sowie deine Trainingsaufgaben mit Tag, Titel, Minuten, Bereich, Trainingsmaterial, ob erledigt, und deinem Kommentar",
     "PersonalCoach.Notice.EveryQuestion.Conversation": "Deine Frage und deine bisherige Unterhaltung mit dem Coach, einschließlich dessen, was der Coach für deine vorige Frage nachgeschlagen hat",
     "PersonalCoach.Notice.EveryQuestion.Games": "Eine Zusammenfassung deiner geprüften Partien: Daten, Ergebnisse, Namen der Gegner, die Wertungen beider Spieler und die Seite, mit deiner neuesten Wertung je Seite und Bedenkzeit",
     "PersonalCoach.Notice.EveryQuestion.Log": "Dein Trainingsprotokoll und deine Rückblicke, mit dem Material jeder Einheit",

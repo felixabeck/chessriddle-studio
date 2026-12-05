@@ -2480,7 +2480,7 @@
     "PersonalCoach.Notice.Board.Review": "對局的複盤和你為它寫的對局筆記",
     "PersonalCoach.Notice.Board.Title": "在分析棋盤上提問時，還會傳送",
     "PersonalCoach.Notice.Closing": "教練會在你的筆記本中寫下自己的筆記。每次變更你都可以復原。",
-    "PersonalCoach.Notice.EveryQuestion.Calendar": "你的行事曆日程（標題、類型、日期、時間、地點和備註），以及你的訓練任務（標題、分鐘數、領域、是否完成和你的評論）",
+    "PersonalCoach.Notice.EveryQuestion.Calendar": "你的行事曆日程（標題、類型、日期、時間和地點），以及你的訓練任務（日期、標題、分鐘數、領域、訓練資料、是否完成和你的評論）",
     "PersonalCoach.Notice.EveryQuestion.Conversation": "你的問題以及你與教練到目前為止的對話，包括教練為你上一個問題查閱的內容",
     "PersonalCoach.Notice.EveryQuestion.Games": "已分析對局的摘要：日期、結果、對手姓名、雙方等級分和網站，並附上你在每個網站和每種時限下的最新等級分",
     "PersonalCoach.Notice.EveryQuestion.Log": "你的訓練紀錄與回顧，以及每次訓練所用的教材",

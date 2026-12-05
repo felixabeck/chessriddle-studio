@@ -2741,7 +2741,7 @@
     "PersonalCoach.Notice.Board.Review": "Przegląd partii i Twoją notatkę do niej",
     "PersonalCoach.Notice.Board.Title": "Gdy pytasz z szachownicy analizy, dodatkowo",
     "PersonalCoach.Notice.Closing": "Trener zapisuje własne notatki w Twoim notatniku. Każdą zmianę możesz cofnąć.",
-    "PersonalCoach.Notice.EveryQuestion.Calendar": "Twoje terminy z kalendarza z tytułem, rodzajem, datami, godzinami, miejscem i notatką oraz twoje zadania treningowe z tytułem, minutami, obszarem, informacją, czy są wykonane, i twoim komentarzem",
+    "PersonalCoach.Notice.EveryQuestion.Calendar": "Twoje terminy z kalendarza z tytułem, rodzajem, datami, godzinami i miejscem oraz twoje zadania treningowe z dniem, tytułem, minutami, obszarem, materiałem treningowym, informacją, czy są wykonane, i twoim komentarzem",
     "PersonalCoach.Notice.EveryQuestion.Conversation": "Twoje pytanie i Twoją dotychczasową rozmowę z Trenerem, w tym to, co Trener sprawdził przy Twoim poprzednim pytaniu",
     "PersonalCoach.Notice.EveryQuestion.Games": "Zestawienie przeanalizowanych partii: daty, wyniki, nazwiska przeciwników, rankingi obu graczy i serwis, wraz z Twoim najnowszym rankingiem dla każdego serwisu i tempa",
     "PersonalCoach.Notice.EveryQuestion.Log": "Dziennik treningowy i podsumowania wraz z materiałem każdej sesji",

@@ -2654,7 +2654,7 @@
     "PersonalCoach.Notice.Board.Review": "L'analyse de la partie et votre note de partie",
     "PersonalCoach.Notice.Board.Title": "Lorsque vous posez une question depuis un échiquier d'analyse, en plus",
     "PersonalCoach.Notice.Closing": "Le Coach écrit ses propres notes dans votre carnet. Vous pouvez annuler chaque modification.",
-    "PersonalCoach.Notice.EveryQuestion.Calendar": "Vos dates du calendrier avec titre, type, dates, heures, lieu et note, et vos tâches d'entraînement avec titre, minutes, domaine, si elles sont faites et votre commentaire",
+    "PersonalCoach.Notice.EveryQuestion.Calendar": "Vos dates du calendrier avec titre, type, dates, heures et lieu, et vos tâches d'entraînement avec jour, titre, minutes, domaine, support d'entraînement, si elles sont faites et votre commentaire",
     "PersonalCoach.Notice.EveryQuestion.Conversation": "Votre question et votre conversation avec le Coach jusqu'ici, y compris ce que le Coach a consulté pour votre question précédente",
     "PersonalCoach.Notice.EveryQuestion.Games": "Un résumé de vos parties analysées : dates, résultats, noms des adversaires, classement des deux joueurs et site, avec votre classement le plus récent par site et par cadence",
     "PersonalCoach.Notice.EveryQuestion.Log": "Votre journal d'entraînement et vos bilans, avec le support de chaque séance",

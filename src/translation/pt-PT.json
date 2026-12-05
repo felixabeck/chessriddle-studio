@@ -2654,7 +2654,7 @@
     "PersonalCoach.Notice.Board.Review": "A revisão da partida e a sua nota da partida",
     "PersonalCoach.Notice.Board.Title": "Quando pergunta a partir de um tabuleiro de análise, também",
     "PersonalCoach.Notice.Closing": "O Coach escreve notas próprias no seu caderno. Pode desfazer cada alteração.",
-    "PersonalCoach.Notice.EveryQuestion.Calendar": "As tuas datas do calendário com título, tipo, datas, horas, local e nota, e as tuas tarefas de treino com título, minutos, área, se estão feitas e o teu comentário",
+    "PersonalCoach.Notice.EveryQuestion.Calendar": "As tuas datas do calendário com título, tipo, datas, horas e local, e as tuas tarefas de treino com dia, título, minutos, área, material de treino, se estão feitas e o teu comentário",
     "PersonalCoach.Notice.EveryQuestion.Conversation": "A sua pergunta e a sua conversa com o Coach até agora, incluindo o que o Coach consultou para a sua pergunta anterior",
     "PersonalCoach.Notice.EveryQuestion.Games": "Um resumo das suas partidas revistas: datas, resultados, nomes dos adversários, o rating de ambos os jogadores e o site, com o seu rating mais recente por site e ritmo",
     "PersonalCoach.Notice.EveryQuestion.Log": "O seu registo de treino e revisões, com o material de cada sessão",

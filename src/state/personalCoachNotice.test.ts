@@ -108,10 +108,10 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         expect(t["PersonalCoach.Notice.EveryQuestion.Profile"]).toContain("your chess background");
         // Step 20: the calendar's dates and the training tasks.
         expect(t["PersonalCoach.Notice.EveryQuestion.Calendar"]).toContain(
-            "Your calendar dates with title, kind, dates, times, place and note",
+            "Your calendar dates with title, kind, dates, times and place",
         );
         expect(t["PersonalCoach.Notice.EveryQuestion.Calendar"]).toContain(
-            "your training tasks with title, minutes, area, whether done and your comment",
+            "your training tasks with day, title, minutes, area, training material, whether done and your comment",
         );
         expect(t["PersonalCoach.Notice.EveryQuestion.Overview"]).toContain(
             "your practice state, and the names of your databases",

@@ -2480,7 +2480,7 @@
     "PersonalCoach.Notice.Board.Review": "对局的复盘和你为它写的对局笔记",
     "PersonalCoach.Notice.Board.Title": "在分析棋盘上提问时，还会发送",
     "PersonalCoach.Notice.Closing": "教练会在你的笔记本中写下自己的笔记。每次更改你都可以撤销。",
-    "PersonalCoach.Notice.EveryQuestion.Calendar": "你的日历日程（标题、类型、日期、时间、地点和备注），以及你的训练任务（标题、分钟数、领域、是否完成和你的评论）",
+    "PersonalCoach.Notice.EveryQuestion.Calendar": "你的日历日程（标题、类型、日期、时间和地点），以及你的训练任务（日期、标题、分钟数、领域、训练资料、是否完成和你的评论）",
     "PersonalCoach.Notice.EveryQuestion.Conversation": "你的问题以及你与教练到目前为止的对话，包括教练为你上一个问题查阅的内容",
     "PersonalCoach.Notice.EveryQuestion.Games": "已分析对局的摘要：日期、结果、对手姓名、双方等级分和网站，并附上你在每个网站和每种时限下的最新等级分",
     "PersonalCoach.Notice.EveryQuestion.Log": "你的训练记录与复盘，以及每次训练所用的资料",
