@@ -7870,7 +7870,20 @@ pub(crate) mod tests {
 
         let entries: Vec<serde_json::Value> = serde_json::from_str(document).unwrap();
         assert!(!entries.is_empty());
+        let mut downloads = 0;
         for entry in entries {
+            // A combined entry is built on the user's computer: it carries no download of its own.
+            if entry["kind"] == "combined" {
+                for field in ["downloadLink", "sha256", "signature"] {
+                    assert!(
+                        entry.get(field).is_none(),
+                        "a combined entry has no {field}"
+                    );
+                }
+                continue;
+            }
+            assert!(entry.get("kind").is_none() || entry["kind"] == "download");
+            downloads += 1;
             let integrity = ArtifactIntegrity {
                 sha256: entry["sha256"].as_str().unwrap().into(),
                 signature: entry["signature"].as_str().unwrap().into(),
@@ -7882,6 +7895,7 @@ pub(crate) mod tests {
             )
             .unwrap();
         }
+        assert!(downloads > 0);
     }
 
     #[test]

@@ -10,25 +10,48 @@ const lumbraInfo = {
     indexed: true,
 };
 
+async function openAddDatabase(page: import("@playwright/test").Page) {
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Import or download database", exact: true }).click();
+    return page.getByRole("dialog", { name: "Add Database", exact: true });
+}
+
+const noDatabases = {
+    list_workspace_databases: { result: { entries: [], unread: [] } },
+    verify_signed_bytes: { result: null },
+    get_progress: { result: null },
+};
+
+/** The catalog card whose title is `title` (each card's text starts with its kind and title). */
+function catalogCard(dialog: import("@playwright/test").Locator, title: string) {
+    const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return dialog
+        .locator(".mantine-Paper-root")
+        .filter({ hasText: new RegExp(`^Database${escaped}`) });
+}
+
+/** The Library detail pane is no wider than itself (f-20261203-08). */
+async function assertDetailPaneFits(page: import("@playwright/test").Page) {
+    const pane = page
+        .locator(".mantine-Paper-root")
+        .filter({ has: page.getByTestId("database-credit").first() });
+    const { scrollWidth, clientWidth } = await pane.evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+    }));
+    expect(
+        scrollWidth,
+        `detail pane overflow: ${scrollWidth}px > ${clientWidth}px`,
+    ).toBeLessThanOrEqual(clientWidth);
+}
+
 test("database-credit: the Lumbra card credits author, website, licence and release", async ({
     page,
     mockScenario,
     assertNoHorizontalOverflow,
 }) => {
-    await mockScenario({
-        commands: {
-            list_workspace_databases: { result: { entries: [], unread: [] } },
-            verify_signed_bytes: { result: null },
-            get_progress: { result: null },
-        },
-    });
-    await page.goto("/library");
-    await page.getByRole("button", { name: "Import or download database", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Add Database", exact: true });
-    const card = dialog
-        .locator(".mantine-Paper-root")
-        .filter({ hasText: "Lumbra's Gigabase" })
-        .first();
+    await mockScenario({ commands: noDatabases });
+    const card = catalogCard(await openAddDatabase(page), "Lumbra's Gigabase");
     await expect(card.getByText("By Michael Jansen")).toBeVisible();
     await expect(card.getByRole("link", { name: "lumbrasgigabase.com" })).toHaveAttribute(
         "href",
@@ -81,13 +104,7 @@ test("database-credit: the Lumbra card offers an update over an older installed 
             get_progress: { result: null },
         },
     });
-    await page.goto("/library");
-    await page.getByRole("button", { name: "Import or download database", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Add Database", exact: true });
-    const card = dialog
-        .locator(".mantine-Paper-root")
-        .filter({ hasText: "Lumbra's Gigabase" })
-        .first();
+    const card = catalogCard(await openAddDatabase(page), "Lumbra's Gigabase");
     await expect(card.getByText("An older release is installed.")).toBeVisible();
     await assertNoHorizontalOverflow();
     await expect(card).toHaveScreenshot("database-credit-card-update.png");
@@ -115,18 +132,8 @@ test("database-credit: the Library detail pane has no horizontal overflow at 800
     });
     await page.goto("/library");
     await page.getByText("LumbrasGigaBase", { exact: true }).first().click();
-    const pane = page
-        .locator(".mantine-Paper-root")
-        .filter({ has: page.getByTestId("database-credit") });
-    await expect(pane.getByText("Tournaments", { exact: true })).toBeVisible();
-    const { scrollWidth, clientWidth } = await pane.evaluate((el) => ({
-        scrollWidth: el.scrollWidth,
-        clientWidth: el.clientWidth,
-    }));
-    expect(
-        scrollWidth,
-        `detail pane overflow: ${scrollWidth}px > ${clientWidth}px`,
-    ).toBeLessThanOrEqual(clientWidth);
+    await expect(page.getByText("Tournaments", { exact: true })).toBeVisible();
+    await assertDetailPaneFits(page);
 });
 
 // Step 18: with the Coach in this build, the Library detail carries the switch that lets the Coach
@@ -156,16 +163,132 @@ test("database-credit: the Library detail offers the Coach's look-up switch with
     expect(await page.evaluate(() => localStorage.getItem("coach-lookup-off"))).toBe(
         JSON.stringify({ off: [{ kind: "database", fileName: "Lumbra's Gigabase.db3" }] }),
     );
-    const pane = page
-        .locator(".mantine-Paper-root")
-        .filter({ has: page.getByTestId("database-credit") });
-    const { scrollWidth, clientWidth } = await pane.evaluate((el) => ({
-        scrollWidth: el.scrollWidth,
-        clientWidth: el.clientWidth,
-    }));
-    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+    await assertDetailPaneFits(page);
     await assertNoHorizontalOverflow();
     await expect(
         lookup.locator("xpath=ancestor::div[contains(@class,'mantine-Stack-root')][1]"),
     ).toHaveScreenshot("database-coach-lookup-switch.png");
+});
+
+// Felix, 2026-12-05: five cards in this order; the reference database is built on the user's
+// computer from Lumbra and Lichess, never hosted, and credits both.
+test("database-credit: the catalog offers the Lichess, reference, correspondence and TCEC cards", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await mockScenario({ commands: noDatabases });
+    const dialog = await openAddDatabase(page);
+    await expect(dialog.getByText("TCEC Engine Games", { exact: true })).toBeVisible();
+    // Each card starts with its kind label and then its title.
+    const cards = await dialog
+        .locator(".mantine-Paper-root")
+        .evaluateAll((elements) => elements.map((element) => element.textContent ?? ""));
+    const order = [
+        "Lumbra's Gigabase",
+        "Lichess Broadcasts",
+        "Reference Database (Lumbra + Lichess)",
+        "Ajedrez Data Correspondence",
+        "TCEC Engine Games",
+    ];
+    expect(
+        order.map((title) => cards.findIndex((text) => text.startsWith(`Database${title}`))),
+    ).toEqual([0, 1, 2, 3, 4]);
+
+    const lichess = catalogCard(dialog, "Lichess Broadcasts");
+    await expect(lichess.getByRole("link", { name: "CC BY-SA 4.0" })).toHaveAttribute(
+        "href",
+        "https://creativecommons.org/licenses/by-sa/4.0/",
+    );
+    const correspondence = catalogCard(dialog, "Ajedrez Data Correspondence");
+    await expect(correspondence.getByText("Used with the author's permission")).toBeVisible();
+    await expect(correspondence.getByRole("link", { name: "ajedrezdata.com" })).toHaveAttribute(
+        "href",
+        "https://ajedrezdata.com",
+    );
+    const tcec = catalogCard(dialog, "TCEC Engine Games");
+    await expect(tcec.getByRole("link", { name: "CC BY-SA 3.0" })).toHaveAttribute(
+        "href",
+        "https://creativecommons.org/licenses/by-sa/3.0/",
+    );
+    await assertNoHorizontalOverflow();
+    await expect(correspondence).toHaveScreenshot("database-credit-permission-card.png");
+});
+
+test("database-credit: the reference card credits both sources and keeps the opt-ins unticked", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await mockScenario({ commands: noDatabases });
+    const dialog = await openAddDatabase(page);
+    const card = catalogCard(dialog, "Reference Database (Lumbra + Lichess)");
+    await expect(
+        card.getByText("Built on your computer from these sources, for your own use."),
+    ).toBeVisible();
+    await expect(card.getByText("By Michael Jansen")).toBeVisible();
+    await expect(card.getByText("By Lichess.org")).toBeVisible();
+    const correspondence = card.getByRole("checkbox", { name: /^Add Ajedrez Data Correspondence/ });
+    const engines = card.getByRole("checkbox", { name: /^Add TCEC Engine Games/ });
+    await expect(correspondence).not.toBeChecked();
+    await expect(engines).not.toBeChecked();
+    await expect(
+        card.getByRole("checkbox", { name: "Remove the source databases after building" }),
+    ).not.toBeChecked();
+    await assertNoHorizontalOverflow();
+    // The card is taller than the dialog's scroll area: its credits and its options separately.
+    await expect(card.getByTestId("combined-database-credit")).toHaveScreenshot(
+        "database-credit-reference-credits.png",
+    );
+    const options = card.getByTestId("reference-database-options");
+    await options.scrollIntoViewIfNeeded();
+    await expect(options).toHaveScreenshot("database-credit-reference-options.png");
+
+    // Ticking an opt-in adds its credit to the card.
+    await correspondence.check();
+    await expect(card.getByText("By Mario Lacunza (Ajedrez Data)")).toBeVisible();
+
+    await card.getByRole("button", { name: "Install", exact: true }).click();
+    const confirm = page.getByRole("dialog", {
+        name: "Build Reference Database (Lumbra + Lichess)",
+        exact: true,
+    });
+    await expect(
+        confirm.getByText(
+            /It first downloads Lumbra's Gigabase, Lichess Broadcasts, Ajedrez Data Correspondence\./,
+        ),
+    ).toBeVisible();
+    await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+});
+
+test("database-credit: an installed reference database credits the sources it was built from", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await mockScenario({
+        commands: {
+            ...databaseCommands("reference", "Reference Database (Lumbra + Lichess).db3", {
+                ...lumbraInfo,
+                title: "Reference Database (Lumbra + Lichess)",
+                catalog_sources: {
+                    "Lumbra's Gigabase": "2026-12",
+                    "Lichess Broadcasts": "2026-11",
+                },
+            }),
+            verify_signed_bytes: { result: null },
+        },
+    });
+    await page.goto("/library");
+    await page.getByText("Reference Database (Lumbra + Lichess)", { exact: true }).first().click();
+    const credits = page.getByTestId("database-credit");
+    await expect(credits).toHaveCount(2);
+    await expect(credits.first()).toContainText("By Michael Jansen");
+    await expect(credits.last()).toContainText("By Lichess.org");
+    await expect(
+        page.getByText("Built on your computer from these sources, for your own use."),
+    ).toBeVisible();
+    await assertDetailPaneFits(page);
+    await assertNoHorizontalOverflow();
 });

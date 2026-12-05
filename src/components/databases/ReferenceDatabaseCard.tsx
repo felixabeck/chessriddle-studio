@@ -152,7 +152,7 @@ export default function ReferenceDatabaseCard({
         />
       }
       extra={
-        <Stack gap="xs">
+        <Stack gap="xs" data-testid="reference-database-options">
           {optional.map((source) => (
             <Checkbox
               key={source.title}

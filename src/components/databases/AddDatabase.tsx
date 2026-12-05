@@ -170,7 +170,8 @@ function AddDatabase({
             </Center>
           )}
           <ScrollArea.Autosize h={500} offsetScrollbars>
-            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
+            {/* Cards keep their own height: the reference card is much taller than the others. */}
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} style={{ alignItems: "start" }}>
               {defaultDatabases?.map((db) => {
                 if (isCombinedCatalogEntry(db)) {
                   return (

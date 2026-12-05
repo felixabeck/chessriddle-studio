@@ -18,5 +18,75 @@
             "release": "2026-12",
             "convertedBy": "ChessRiddle Studio"
         }
+    },
+    {
+        "title": "Lichess Broadcasts",
+        "description": "Tournaments relayed on Lichess since 2020, mostly over the board, without clock and engine annotations.",
+        "player_count": 169617,
+        "game_count": 1334928,
+        "storage_size": 965709824,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-lichess-broadcast-2026-11/LichessBroadcasts-2026-11.db3.zst",
+        "sha256": "f76a4bc9c1efd9ad44869d28166d3bf2a51de2f101cc5fc90e608a49bbff3513",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjrD4PTakitp73NE/A4culq55ml8aF2hFW6uHTCeTst6SkytFMKXO7OnxmkNovVM3D6SUKFrc0kmff6DZoORHpQc=\ntrusted comment: timestamp:1796466587\tfile:payload-f76a4bc9c1efd9ad44869d28166d3bf2a51de2f101cc5fc90e608a49bbff3513.txt\nG4OfNXNAfn2Qn33c8eanSuSY4wM2GoftLptPS09FxCbQS6nExdGyO0lfkVApKW77sEP6Z7DEsRyTT7PsADB9Ag==\n",
+        "credit": {
+            "author": "Lichess.org",
+            "website": "https://database.lichess.org",
+            "license": {
+                "name": "CC BY-SA 4.0",
+                "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+            },
+            "release": "2026-11",
+            "convertedBy": "ChessRiddle Studio"
+        }
+    },
+    {
+        "kind": "combined",
+        "title": "Reference Database (Lumbra + Lichess)",
+        "description": "Lumbra's Gigabase and the Lichess broadcasts in one database for preparation, each game once.",
+        "sources": [
+            "Lumbra's Gigabase",
+            "Lichess Broadcasts"
+        ],
+        "optionalSources": [
+            "Ajedrez Data Correspondence",
+            "TCEC Engine Games"
+        ]
+    },
+    {
+        "title": "Ajedrez Data Correspondence",
+        "description": "Correspondence games (ICCF, IECG, LSS) up to August 2024: ideas from lines prepared with the computer.",
+        "player_count": 41658,
+        "game_count": 1660476,
+        "storage_size": 457379840,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-ajcorr-2024-08/AjedrezDataCorrespondence-2024-08.db3.zst",
+        "sha256": "28b0bd57c09dd063cb93e6f1ae2c7ed52111267f344be3455e0f0fc59be470ce",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjmg2EzEsK8P9m0igRw2yMbTGeN+5+2KnVyJYH/697CQX1CVEjxAaFCS10Y/AFbnc7EkZrqf6b84gcE++irce/gY=\ntrusted comment: timestamp:1796467205\tfile:payload-28b0bd57c09dd063cb93e6f1ae2c7ed52111267f344be3455e0f0fc59be470ce.txt\ngGp8wzKn/kAxuc/O62dYdAD1EJMW55aaQFsWTilw3f60zSu94Zn7EtNeVOxCRmZy+o94fXCrU3l5zwj65J0bCQ==\n",
+        "credit": {
+            "author": "Mario Lacunza (Ajedrez Data)",
+            "website": "https://ajedrezdata.com",
+            "permission": true,
+            "release": "2024-08",
+            "convertedBy": "ChessRiddle Studio"
+        }
+    },
+    {
+        "title": "TCEC Engine Games",
+        "description": "TCEC Superfinals and Premier Division games: the deepest engine play, standard chess.",
+        "player_count": 185,
+        "game_count": 6681,
+        "storage_size": 3383296,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-tcec-2026-06/TCECEngineGames-2026-06.db3.zst",
+        "sha256": "abfad2d3ff0094d699be30a110d665d81a8db4169b7a318452a714bf25e2693e",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjoBlYp6ny9LDoVU72ZmWgU/rkl3uaFW4ST7WgnD2R4oHYE2GYN/ogdzIduLjHNhGiXLJnW4ns8vaLoPS2r8aWwA=\ntrusted comment: timestamp:1796464843\tfile:payload-abfad2d3ff0094d699be30a110d665d81a8db4169b7a318452a714bf25e2693e.txt\nnXZB3fZgNIe3MjDk/RyL5mrUg5UfWII6rkn4HlP3Kged+cSpALP9zN5ER82jWetut1pGf1RpdKkn+hc7zVVWAw==\n",
+        "credit": {
+            "author": "TCEC (Top Chess Engine Championship)",
+            "website": "https://tcec-chess.com",
+            "license": {
+                "name": "CC BY-SA 3.0",
+                "url": "https://creativecommons.org/licenses/by-sa/3.0/"
+            },
+            "release": "2026-06",
+            "convertedBy": "ChessRiddle Studio"
+        }
     }
 ]

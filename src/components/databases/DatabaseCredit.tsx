@@ -84,7 +84,7 @@ export function CombinedDatabaseCredit({
 }) {
   const { t } = useTranslation();
   return (
-    <Stack gap={6}>
+    <Stack gap={6} data-testid="combined-database-credit">
       {credits.map(({ title, credit }) => (
         <Stack key={title} gap={0}>
           <Text size="xs" fw={600} c="dimmed">

@@ -1262,18 +1262,72 @@ describe("bundled default catalogs", () => {
         });
     });
 
-    it("offers Lumbra's Gigabase as the only catalog database", async () => {
+    it("offers the five catalog databases in the order Felix chose", async () => {
         mocks.verifySignedBytes.mockResolvedValue(null);
 
-        // Caissabase, Ajedrez Data and MillionBase left with the En Croissant server (2026-12-02).
-        expect((await getDefaultDatabases()).map((db) => db.title)).toEqual(["Lumbra's Gigabase"]);
+        // Felix, 2026-12-05 (D1 and the TCEC addendum).
+        expect((await getDefaultDatabases()).map((db) => db.title)).toEqual([
+            "Lumbra's Gigabase",
+            "Lichess Broadcasts",
+            "Reference Database (Lumbra + Lichess)",
+            "Ajedrez Data Correspondence",
+            "TCEC Engine Games",
+        ]);
+    });
+
+    it("builds the reference database from Lumbra and Lichess, with the opt-in sources apart", async () => {
+        mocks.verifySignedBytes.mockResolvedValue(null);
+
+        const reference = (await getDefaultDatabases()).find(isCombinedCatalogEntry);
+        expect(reference).toMatchObject({
+            title: "Reference Database (Lumbra + Lichess)",
+            sources: ["Lumbra's Gigabase", "Lichess Broadcasts"],
+            optionalSources: ["Ajedrez Data Correspondence", "TCEC Engine Games"],
+        });
+    });
+
+    it("credits each hosted source as its licence or its author's permission requires", async () => {
+        mocks.verifySignedBytes.mockResolvedValue(null);
+        const credit = async (title: string) =>
+            (await getDefaultDatabases()).find(
+                (db): db is DownloadableDatabaseInfo =>
+                    !isCombinedCatalogEntry(db) && db.title === title,
+            )?.credit;
+
+        expect(await credit("Lichess Broadcasts")).toMatchObject({
+            author: "Lichess.org",
+            website: "https://database.lichess.org",
+            license: {
+                name: "CC BY-SA 4.0",
+                url: "https://creativecommons.org/licenses/by-sa/4.0/",
+            },
+        });
+        // Mario Lacunza named no licence yet (permission by email, 2026-12-05).
+        expect(await credit("Ajedrez Data Correspondence")).toEqual({
+            author: "Mario Lacunza (Ajedrez Data)",
+            website: "https://ajedrezdata.com",
+            permission: true,
+            release: "2024-08",
+            convertedBy: "ChessRiddle Studio",
+        });
+        expect(await credit("TCEC Engine Games")).toMatchObject({
+            author: "TCEC (Top Chess Engine Championship)",
+            license: {
+                name: "CC BY-SA 3.0",
+                url: "https://creativecommons.org/licenses/by-sa/3.0/",
+            },
+        });
     });
 
     it("downloads no catalog artifact from the En Croissant server", () => {
         // Felix, 2026-12-02: catalog downloads come from our own data releases or the author's
         // official release, never from encroissant.org.
         const links = [databaseCatalogDocument, puzzleCatalogDocument, engineCatalogDocument]
-            .flatMap((document) => JSON.parse(document) as { downloadLink?: string }[])
+            .flatMap(
+                (document) => JSON.parse(document) as { downloadLink?: string; kind?: string }[],
+            )
+            // A combined entry downloads nothing itself; its sources are entries of their own.
+            .filter((entry) => entry.kind !== "combined")
             .map((entry) => entry.downloadLink);
         expect(links.length).toBeGreaterThan(0);
         const refused = links.filter((link) => {
