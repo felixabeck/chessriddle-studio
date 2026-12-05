@@ -12,6 +12,7 @@ pub use database_folders::{
 mod deletion;
 mod export;
 mod import;
+mod merge;
 mod player_elo_fill;
 mod player_statistics;
 mod player_tournaments;
@@ -19,6 +20,7 @@ mod queries;
 pub use self::deletion::*;
 pub use self::export::*;
 pub use self::import::*;
+pub use self::merge::*;
 pub use self::player_elo_fill::*;
 pub use self::player_statistics::*;
 pub use self::player_tournaments::*;
@@ -1395,6 +1397,48 @@ fn grant_pgn_file(
 }
 
 #[cfg(test)]
+fn setup_test_db() -> SqliteConnection {
+    let mut conn = SqliteConnection::establish(":memory:").unwrap();
+    conn.batch_execute("PRAGMA foreign_keys = ON;").unwrap();
+    conn.batch_execute(CREATE_TABLES_SQL).unwrap();
+    conn
+}
+
+#[cfg(test)]
+fn assert_info_counts_match_tables(db: &mut SqliteConnection) {
+    player_game_count_tests::assert_player_counts(db);
+    event_summary_tests::assert_event_summaries(db);
+    for (name, count) in [
+        (
+            "GameCount",
+            games::table.count().get_result::<i64>(db).unwrap(),
+        ),
+        (
+            "PlayerCount",
+            players::table.count().get_result::<i64>(db).unwrap(),
+        ),
+        (
+            "EventCount",
+            events::table.count().get_result::<i64>(db).unwrap(),
+        ),
+        (
+            "SiteCount",
+            sites::table.count().get_result::<i64>(db).unwrap(),
+        ),
+    ] {
+        assert_eq!(
+            info::table
+                .find(name)
+                .select(info::value)
+                .first::<Option<String>>(db)
+                .unwrap(),
+            Some(count.to_string()),
+            "{name} must match its table"
+        );
+    }
+}
+
+#[cfg(test)]
 mod acquisition_cancellation_tests;
 #[cfg(test)]
 pub(crate) mod catalog_conversion;
@@ -1402,6 +1446,8 @@ pub(crate) mod catalog_conversion;
 mod conversion_cancellation_tests;
 #[cfg(test)]
 mod game_cas_tests;
+#[cfg(test)]
+mod merge_tests;
 #[cfg(test)]
 use game_cas_tests::test_game_stamp;
 #[cfg(test)]
@@ -1658,6 +1704,11 @@ pub struct DatabaseInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     catalog_release: Option<String>,
+    // The catalog databases a merged database was built from, catalog title → release (`Info`
+    // row `CatalogSources`, JSON); absent for every other database and when the row is malformed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    catalog_sources: Option<std::collections::BTreeMap<String, String>>,
 }
 
 #[derive(Serialize, Type)]
@@ -2011,6 +2062,15 @@ fn get_db_info_blocking(
                 filename: filename.to_string(),
                 indexed: is_indexed,
                 catalog_release: get_info_value("CatalogRelease"),
+                catalog_sources: get_info_value(merge::CATALOG_SOURCES_INFO).and_then(|value| {
+                    serde_json::from_str(&value)
+                        .map_err(|error| {
+                            log::warn!(
+                                "ignoring a malformed CatalogSources row in {filename}: {error}"
+                            );
+                        })
+                        .ok()
+                }),
             }),
         })
     });
@@ -4660,13 +4720,6 @@ mod tests {
         assert_eq!(movetext, "1. e4! (1. d4?) 1... e5!");
     }
 
-    fn setup_test_db() -> SqliteConnection {
-        let mut conn = SqliteConnection::establish(":memory:").unwrap();
-        conn.batch_execute("PRAGMA foreign_keys = ON;").unwrap();
-        conn.batch_execute(CREATE_TABLES_SQL).unwrap();
-        conn
-    }
-
     #[test]
     fn required_indexes_have_an_exact_status_and_can_be_repaired_atomically() {
         let db = &mut setup_test_db();
@@ -5089,39 +5142,6 @@ mod tests {
                 .load(db)
                 .unwrap(),
         )
-    }
-
-    fn assert_info_counts_match_tables(db: &mut SqliteConnection) {
-        player_game_count_tests::assert_player_counts(db);
-        event_summary_tests::assert_event_summaries(db);
-        for (name, count) in [
-            (
-                "GameCount",
-                games::table.count().get_result::<i64>(db).unwrap(),
-            ),
-            (
-                "PlayerCount",
-                players::table.count().get_result::<i64>(db).unwrap(),
-            ),
-            (
-                "EventCount",
-                events::table.count().get_result::<i64>(db).unwrap(),
-            ),
-            (
-                "SiteCount",
-                sites::table.count().get_result::<i64>(db).unwrap(),
-            ),
-        ] {
-            assert_eq!(
-                info::table
-                    .find(name)
-                    .select(info::value)
-                    .first::<Option<String>>(db)
-                    .unwrap(),
-                Some(count.to_string()),
-                "{name} must match its table"
-            );
-        }
     }
 
     #[test]

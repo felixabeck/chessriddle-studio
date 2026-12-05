@@ -78,6 +78,19 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 inlineFailureMessage(
                     {
                         tag: "backend-error",
+                        category: "database",
+                        message: "database failure",
+                        databaseDiskFull: true,
+                    },
+                    "database",
+                    fallback,
+                ),
+            ).toBe(catalogue.t("Common.DiskFull"));
+            expect(catalogue.t("Common.DiskFull")).not.toBe("Common.DiskFull");
+            expect(
+                inlineFailureMessage(
+                    {
+                        tag: "backend-error",
                         category: "operation-and-cleanup",
                         message: rawMessage,
                         remoteHttpRejection: { status: 404, authorizationSent: false },

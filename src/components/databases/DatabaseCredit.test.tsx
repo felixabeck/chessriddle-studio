@@ -11,7 +11,10 @@ import { DatabaseCredit, formatCreditRelease, InstalledDatabaseCredit } from "./
 
 const mocks = vi.hoisted(() => ({
   catalog: undefined as
-    | Array<{ title: string; credit?: import("@/utils/db").DatabaseCredit }>
+    | Array<
+        | import("@/utils/db").DatabaseCatalogEntry
+        | { title: string; credit?: import("@/utils/db").DatabaseCredit }
+      >
     | undefined,
   useDefaultDatabases: vi.fn(),
 }));
@@ -92,6 +95,20 @@ test("names author, website, licence and the converted release with working link
     ["lumbrasgigabase.com", "https://lumbrasgigabase.com", "_blank"],
     ["CC BY-NC-SA 4.0", "https://creativecommons.org/licenses/by-nc-sa/4.0/", "_blank"],
   ]);
+});
+
+test("names the author's permission instead of a licence the author has not named", async () => {
+  const { license: _license, ...shared } = lumbra;
+  const permitted: Credit = { ...shared, permission: true };
+
+  await render(await catalogueI18n("en-GB"), <DatabaseCredit credit={permitted} />);
+  expect(host.textContent).toContain("By Michael Jansen · lumbrasgigabase.com");
+  expect(host.textContent).toContain("Used with the author's permission");
+  expect(host.textContent).not.toContain("Licence");
+  expect(links()).toEqual([["lumbrasgigabase.com", "https://lumbrasgigabase.com", "_blank"]]);
+
+  await render(await catalogueI18n("de-DE"), <DatabaseCredit credit={permitted} />);
+  expect(host.textContent).toContain("Mit Erlaubnis des Urhebers verwendet");
 });
 
 test("translates the credit with the shipped catalogue", async () => {
@@ -176,4 +193,68 @@ test("an installed copy of another release keeps author and licence but not the 
     />,
   );
   expect(credit()).toContain("December 2026 release, converted by the ChessRiddle Studio project");
+});
+
+test("an installed reference database credits each source it was built from", async () => {
+  const current: Credit = {
+    ...lumbra,
+    license: { name: "CC BY-NC 4.0", url: "https://creativecommons.org/licenses/by-nc/4.0/" },
+    release: "2026-12",
+    convertedBy: "ChessRiddle Studio",
+  };
+  const lichess: Credit = {
+    author: "Lichess.org",
+    website: "https://database.lichess.org",
+    license: { name: "CC BY-SA 4.0", url: "https://creativecommons.org/licenses/by-sa/4.0/" },
+    release: "2026-11",
+    convertedBy: "ChessRiddle Studio",
+  };
+  const download = (title: string, credit: Credit) => ({
+    title,
+    description: "",
+    player_count: 1,
+    game_count: 1,
+    storage_size: 1,
+    downloadLink: "https://example.org",
+    sha256: "a".repeat(64),
+    signature: "sig",
+    credit,
+  });
+  mocks.catalog = [
+    download("Lumbra's Gigabase", current),
+    download("Lichess Broadcasts", lichess),
+    {
+      kind: "combined",
+      title: "Reference Database (Lumbra + Lichess)",
+      description: "",
+      sources: ["Lumbra's Gigabase", "Lichess Broadcasts"],
+      optionalSources: [],
+    },
+  ];
+  const i18n = await catalogueI18n("en-GB");
+  const filename = "Reference Database (Lumbra + Lichess).db3";
+
+  await render(
+    i18n,
+    <InstalledDatabaseCredit
+      database={{
+        filename,
+        catalog_sources: { "Lumbra's Gigabase": "2026-12", "Lichess Broadcasts": "2026-10" },
+      }}
+    />,
+  );
+  expect(host.textContent).toContain("Lumbra's Gigabase");
+  expect(host.textContent).toContain("Licence: CC BY-NC 4.0");
+  expect(host.textContent).toContain("December 2026 release");
+  expect(host.textContent).toContain("Lichess Broadcasts");
+  expect(host.textContent).toContain("Licence: CC BY-SA 4.0");
+  // The Lichess file it was built from is older than the catalog's.
+  expect(host.textContent).not.toContain("November 2026");
+  expect(host.textContent).toContain(
+    "Built on your computer from these sources, for your own use.",
+  );
+
+  // Without recorded sources the default sources are still credited.
+  await render(i18n, <InstalledDatabaseCredit database={{ filename }} />);
+  expect(host.querySelectorAll('[data-testid="database-credit"]')).toHaveLength(2);
 });

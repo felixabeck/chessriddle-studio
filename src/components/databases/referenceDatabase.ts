@@ -1,0 +1,139 @@
+import type { DatabaseHandle } from "@/bindings";
+import {
+    catalogDatabaseFilename,
+    combinedSourceEntries,
+    expectedCatalogSources,
+    installedCatalogCopy,
+    type CombinedDatabaseInfo,
+    type DatabaseCatalogEntry,
+    type DownloadableDatabaseInfo,
+    type ManagedDatabaseInfo,
+} from "@/utils/db";
+
+/** What the install does with one source database. */
+export type SourceStep =
+    | { action: "reuse"; entry: DownloadableDatabaseInfo; file: DatabaseHandle }
+    | { action: "replace"; entry: DownloadableDatabaseInfo; file: DatabaseHandle }
+    | { action: "download"; entry: DownloadableDatabaseInfo };
+
+/** Why a source stops the install before anything is deleted or downloaded. */
+export type SourceBlock = { title: string; reason: "folder" | "unreadable" | "busy" };
+
+export type ReferencePlan =
+    | { blocked: SourceBlock }
+    | {
+          blocked?: undefined;
+          steps: SourceStep[];
+          catalogSources: Record<string, string>;
+          /** Bytes the downloads and the build need on disk, about twice the sources' size. */
+          requiredBytes: number;
+      };
+
+/**
+ * Plans an install of `combined` with the `selected` optional sources. A source
+ * copy in a folder, an unreadable copy at its leaf, or a source whose own card is
+ * downloading blocks the install; these checks need no download and run before
+ * anything is deleted.
+ */
+export function planReferenceInstall(
+    catalog: readonly DatabaseCatalogEntry[],
+    combined: CombinedDatabaseInfo,
+    selected: readonly string[],
+    databases: readonly ManagedDatabaseInfo[],
+    workspaceFilenames: readonly string[],
+    isDownloading: (entry: DownloadableDatabaseInfo) => boolean,
+): ReferencePlan {
+    const { required, optional } = combinedSourceEntries(catalog, combined);
+    const entries = [...required, ...optional.filter((entry) => selected.includes(entry.title))];
+    const steps: SourceStep[] = [];
+    for (const entry of entries) {
+        const leaf = catalogDatabaseFilename(entry.title);
+        if (isDownloading(entry)) return { blocked: { title: entry.title, reason: "busy" } };
+        const elsewhere = databases.find(
+            (database) =>
+                database.filename === leaf &&
+                (database.parent != null || database.collection != null),
+        );
+        if (elsewhere) return { blocked: { title: entry.title, reason: "folder" } };
+        const copy = installedCatalogCopy(databases, entry.title);
+        if (copy) {
+            steps.push({
+                action: copy.catalog_release === entry.credit?.release ? "reuse" : "replace",
+                entry,
+                file: copy.file,
+            });
+        } else if (workspaceFilenames.includes(leaf)) {
+            return { blocked: { title: entry.title, reason: "unreadable" } };
+        } else {
+            steps.push({ action: "download", entry });
+        }
+    }
+    return {
+        steps,
+        catalogSources: expectedCatalogSources(catalog, combined, selected),
+        requiredBytes: 2 * entries.reduce((sum, entry) => sum + entry.storage_size, 0),
+    };
+}
+
+/** A source the install downloaded or reused is not a readable root copy in the Library afterwards. */
+export class MissingSourceError extends Error {
+    constructor(readonly title: string) {
+        super(`${title} is not in the Library`);
+        this.name = "MissingSourceError";
+    }
+}
+
+export interface ReferenceInstallActions {
+    /** Library delete of one database (clears renderer state that names it). */
+    deleteDatabase: (file: DatabaseHandle) => Promise<void>;
+    /**
+     * Downloads a source through its own card's job, so that card shows the progress, and
+     * reloads the Library before it settles, so a later failure leaves it listed for a retry.
+     */
+    download: (entry: DownloadableDatabaseInfo) => Promise<void>;
+    /** Reloads the Library and returns its databases. */
+    reload: () => Promise<readonly ManagedDatabaseInfo[]>;
+    /** Builds the target from the base (first) and the further sources. */
+    build: (
+        base: DatabaseHandle,
+        sources: DatabaseHandle[],
+        catalogSources: Record<string, string>,
+    ) => Promise<void>;
+    /** Reports a failure to remove a source after a successful build. */
+    onRemoveFailure: (title: string, cause: unknown) => void;
+}
+
+/**
+ * Runs a planned install: removes the installed combined database (an update),
+ * replaces outdated sources, downloads missing ones, builds, and only after a
+ * successful build removes the sources when asked to. A failure stops the run;
+ * the sources installed so far stay, so a retry reuses them.
+ */
+export async function runReferenceInstall(
+    steps: readonly SourceStep[],
+    catalogSources: Record<string, string>,
+    options: { installed: DatabaseHandle | null; removeSources: boolean },
+    actions: ReferenceInstallActions,
+): Promise<void> {
+    if (options.installed) await actions.deleteDatabase(options.installed);
+    for (const step of steps) {
+        if (step.action === "replace") await actions.deleteDatabase(step.file);
+        if (step.action !== "reuse") await actions.download(step.entry);
+    }
+    const databases = await actions.reload();
+    const files = steps.map((step) => {
+        const copy = installedCatalogCopy(databases, step.entry.title);
+        if (!copy) throw new MissingSourceError(step.entry.title);
+        return copy.file;
+    });
+    const [base, ...sources] = files;
+    await actions.build(base, sources, catalogSources);
+    if (!options.removeSources) return;
+    for (const [index, step] of steps.entries()) {
+        try {
+            await actions.deleteDatabase(files[index]);
+        } catch (cause) {
+            actions.onRemoveFailure(step.entry.title, cause);
+        }
+    }
+}

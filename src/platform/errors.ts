@@ -31,6 +31,7 @@ export type AppError = {
     crossDevice?: true;
     databaseAdmission?: true;
     databaseBusy?: true;
+    databaseDiskFull?: true;
     chessBaseDatabase?: true;
     progress_generation?: string;
     folderSwitch?: FolderSwitchFailure;
@@ -256,6 +257,7 @@ export function normalizeError(error: unknown): AppError {
             ...(error.crossDevice === true ? { crossDevice: true } : {}),
             ...(error.databaseAdmission === true ? { databaseAdmission: true } : {}),
             ...(error.databaseBusy === true ? { databaseBusy: true } : {}),
+            ...(error.databaseDiskFull === true ? { databaseDiskFull: true } : {}),
             ...(error.chessBaseDatabase === true ? { chessBaseDatabase: true } : {}),
             ...(typeof error.progressGeneration === "string"
                 ? { progress_generation: error.progressGeneration }

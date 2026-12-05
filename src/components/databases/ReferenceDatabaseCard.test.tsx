@@ -1,0 +1,250 @@
+import { act, type ComponentProps } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { DatabaseHandle } from "@/bindings";
+import type CatalogDownloadCard from "../common/CatalogDownloadCard";
+import type {
+  CombinedDatabaseInfo,
+  DatabaseCatalogEntry,
+  DownloadableDatabaseInfo,
+  ManagedDatabaseInfo,
+} from "@/utils/db";
+import ReferenceDatabaseCard from "./ReferenceDatabaseCard";
+
+type CardProps = ComponentProps<typeof CatalogDownloadCard> & {
+  install: NonNullable<ComponentProps<typeof CatalogDownloadCard>["install"]>;
+};
+
+const mocks = vi.hoisted(() => ({
+  card: null as CardProps | null,
+  mergeDatabases: vi.fn(async () => null),
+  download: vi.fn(),
+  busy: new Set<string>(),
+}));
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: object) => (options ? `${key} ${JSON.stringify(options)}` : key),
+  }),
+}));
+vi.mock("@mantine/core", () => ({
+  Stack: ({ children }: any) => <div>{children}</div>,
+  Checkbox: (props: any) => (
+    <input
+      type="checkbox"
+      aria-label={props.label}
+      checked={props.checked}
+      onChange={props.onChange}
+    />
+  ),
+}));
+vi.mock("../common/CatalogDownloadCard", () => ({
+  default: (props: CardProps) => {
+    mocks.card = props;
+    return <div>{props.extra}</div>;
+  },
+  downloadCatalogItem: async (
+    progressId: string,
+    item: DownloadableDatabaseInfo,
+    _leaf: string,
+    _destination: unknown,
+    onInstalled: () => Promise<unknown>,
+  ) => {
+    mocks.download(progressId, item.title);
+    await onInstalled();
+  },
+}));
+vi.mock("./DatabaseCredit", () => ({ CombinedDatabaseCredit: () => null }));
+vi.mock("@/hooks/downloadJobs", () => ({
+  isDownloadJobRunning: (id: string) => mocks.busy.has(id),
+}));
+vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled: vi.fn() }));
+vi.mock("@/platform/tauri", () => ({
+  tauri: {
+    mergeDatabases: mocks.mergeDatabases,
+    getDatabaseWorkspace: vi.fn(async () => ({ root: { id: "root" } })),
+    databaseDownloadDestination: vi.fn(async () => ({ id: "dest" })),
+  },
+}));
+vi.mock("./newDatabase", () => ({
+  useLibraryConversion:
+    () =>
+    (
+      _target: unknown,
+      work: (operation: object, onSecondaryFailure: () => void) => Promise<unknown>,
+    ) =>
+      work({ id: "conversion:1", ticket: "ticket", setTarget: () => {} }, () => {}),
+  buildIntoNewDatabase: async (
+    _leaf: string,
+    _onCreated: unknown,
+    build: (target: DatabaseHandle) => Promise<unknown>,
+  ) => build(handle("target")),
+}));
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const handle = (name: string) => ({ id: { id: name }, kind: "database" }) as DatabaseHandle;
+const download = (title: string, release: string): DownloadableDatabaseInfo => ({
+  title,
+  description: "",
+  player_count: 1,
+  game_count: 10,
+  storage_size: 1000,
+  downloadLink: `https://example.org/${title}`,
+  sha256: "a".repeat(64),
+  signature: "sig",
+  credit: {
+    author: title,
+    website: "https://example.org",
+    license: { name: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
+    release,
+  },
+});
+const entry: CombinedDatabaseInfo = {
+  kind: "combined",
+  title: "Reference",
+  description: "Both",
+  sources: ["Base", "Broadcasts"],
+  optionalSources: ["Correspondence"],
+};
+const catalog: DatabaseCatalogEntry[] = [
+  download("Base", "2026-12"),
+  download("Broadcasts", "2026-11"),
+  entry,
+  download("Correspondence", "2024-08"),
+];
+function installed(title: string, extra: Partial<ManagedDatabaseInfo> = {}): ManagedDatabaseInfo {
+  return {
+    type: "success",
+    file: handle(title),
+    filename: `${title}.db3`,
+    title,
+    description: "",
+    player_count: 1,
+    event_count: 1,
+    game_count: 1,
+    storage_size: "1",
+    indexed: true,
+    ...extra,
+  } as ManagedDatabaseInfo;
+}
+const current = { Base: "2026-12", Broadcasts: "2026-11", Correspondence: "2024-08" };
+
+let root: Root;
+let host: HTMLDivElement;
+const deleteDatabase = vi.fn(async (_file: DatabaseHandle) => {});
+let libraryAfterReload: ManagedDatabaseInfo[] = [];
+const reloadDatabases = vi.fn(async () => ({ databases: libraryAfterReload }) as never);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.busy.clear();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+async function render(databases: ManagedDatabaseInfo[]) {
+  await act(async () =>
+    root.render(
+      <ReferenceDatabaseCard
+        entry={entry}
+        catalog={catalog}
+        databases={databases}
+        workspaceFilenames={databases.map((database) => database.filename)}
+        deleteDatabase={deleteDatabase}
+        reloadDatabases={reloadDatabases}
+      />,
+    ),
+  );
+}
+
+const optionalBox = () =>
+  host.querySelector<HTMLInputElement>('input[aria-label^="Databases.Reference.Optional"]')!;
+
+test("the opt-in starts as the installed copy was built and offers Update when it changes", async () => {
+  // The Library list arrives after the dialog opened.
+  await render([]);
+  expect(optionalBox().checked).toBe(false);
+  await render([installed("Reference", { catalog_sources: current })]);
+  expect(optionalBox().checked).toBe(true);
+  expect(mocks.card!.install.updateNote).toBeUndefined();
+
+  await act(async () => optionalBox().click());
+  expect(optionalBox().checked).toBe(false);
+  expect(mocks.card!.install.updateNote).toBe("Databases.Reference.Outdated");
+});
+
+test("a newer source release offers Update", async () => {
+  await render([
+    installed("Reference", { catalog_sources: { Base: "2026-11", Broadcasts: "2026-11" } }),
+  ]);
+  expect(mocks.card!.install.updateNote).toBe("Databases.Reference.Outdated");
+});
+
+test("the confirmation names downloads, replacements, the rebuild and the space", async () => {
+  await render([
+    installed("Base", { catalog_release: "2026-10" }),
+    installed("Reference", { catalog_sources: { Base: "2026-10", Broadcasts: "2026-11" } }),
+  ]);
+  const { title, message } = await mocks.card!.install.prepare();
+  expect(title).toContain("Databases.Reference.ConfirmTitle");
+  expect(message).toContain('Databases.Reference.ConfirmDownloads {"titles":"Broadcasts"}');
+  expect(message).toContain('Databases.Reference.ConfirmReplace {"titles":"Base"}');
+  expect(message).toContain("Databases.Reference.ConfirmRebuild");
+  expect(message).toContain("Databases.Reference.ConfirmSpace");
+});
+
+test.each([
+  ["folder", [installed("Base", { parent: { id: "folder" } } as never)], "BlockedFolder"],
+  ["busy", [], "BlockedBusy"],
+] as const)(
+  "a %s source stops Update before the installed copy is deleted",
+  async (_case, sources, key) => {
+    if (key === "BlockedBusy") mocks.busy.add("db:https://example.org/Broadcasts");
+    await render([installed("Reference", { catalog_sources: { Base: "2026-11" } }), ...sources]);
+    await expect(mocks.card!.install.prepare()).rejects.toThrow(`Databases.Reference.${key}`);
+    await expect(mocks.card!.install.run()).rejects.toThrow(`Databases.Reference.${key}`);
+    expect(deleteDatabase).not.toHaveBeenCalled();
+  },
+);
+
+test("Update deletes the installed copy, downloads, reloads after each download and builds", async () => {
+  libraryAfterReload = [installed("Base", { catalog_release: "2026-12" }), installed("Broadcasts")];
+  await render([
+    installed("Base", { catalog_release: "2026-12" }),
+    installed("Reference", { catalog_sources: { Base: "2026-12" } }),
+  ]);
+
+  await mocks.card!.install.run();
+
+  expect(deleteDatabase.mock.calls.map(([file]) => file.id.id)).toEqual(["Reference"]);
+  expect(mocks.download).toHaveBeenCalledWith("db:https://example.org/Broadcasts", "Broadcasts");
+  // Once after the download, once to find the sources.
+  expect(reloadDatabases).toHaveBeenCalledTimes(2);
+  expect(mocks.mergeDatabases).toHaveBeenCalledWith(
+    "conversion:1",
+    handle("target"),
+    {
+      base: handle("Base"),
+      sources: [handle("Broadcasts")],
+      title: "Reference",
+      description: "Both",
+      catalog_sources: { Base: "2026-12", Broadcasts: "2026-11" },
+    },
+    "ticket",
+  );
+});
+
+test("a source missing after its download is reported in the reader's language", async () => {
+  libraryAfterReload = [installed("Base", { catalog_release: "2026-12" })];
+  await render([installed("Base", { catalog_release: "2026-12" })]);
+  await expect(mocks.card!.install.run()).rejects.toThrow(
+    'Databases.Reference.SourceMissing {"title":"Broadcasts"}',
+  );
+  expect(mocks.mergeDatabases).not.toHaveBeenCalled();
+});

@@ -3,7 +3,9 @@ import { useTranslation } from "react-i18next";
 import ExternalLink from "@/components/common/ExternalLink";
 import {
   catalogEntryForInstalledDatabase,
+  combinedInstalledCredits,
   installedCatalogCredit,
+  isCombinedCatalogEntry,
   useDefaultDatabases,
   type DatabaseCredit as Credit,
   type ManagedDatabaseInfo,
@@ -25,7 +27,8 @@ function websiteLabel(url: string): string {
 
 /**
  * The attribution a catalog database's licence asks for: author, source
- * website, licence with its deed, and which release Studio's copy was made from.
+ * website, licence with its deed (or the author's permission, while the author
+ * names no licence), and which release Studio's copy was made from.
  */
 export function DatabaseCredit({ credit }: { credit: Credit }) {
   const { t, i18n } = useTranslation();
@@ -41,10 +44,16 @@ export function DatabaseCredit({ credit }: { credit: Credit }) {
         </ExternalLink>
       </Text>
       <Text size="xs" c="dimmed">
-        {t("Databases.Credit.License")}{" "}
-        <ExternalLink href={credit.license.url} inherit>
-          {credit.license.name}
-        </ExternalLink>
+        {credit.license ? (
+          <>
+            {t("Databases.Credit.License")}{" "}
+            <ExternalLink href={credit.license.url} inherit>
+              {credit.license.name}
+            </ExternalLink>
+          </>
+        ) : (
+          t("Databases.Credit.Permission")
+        )}
       </Text>
       {(credit.release || converter) && (
         <Text size="xs" c="dimmed">
@@ -65,6 +74,33 @@ export function DatabaseCredit({ credit }: { credit: Credit }) {
 }
 
 /**
+ * The credits of a database Studio builds from other catalog databases: each
+ * source's credit under its title, then the line saying where it was built.
+ */
+export function CombinedDatabaseCredit({
+  credits,
+}: {
+  credits: readonly { title: string; credit: Credit }[];
+}) {
+  const { t } = useTranslation();
+  return (
+    <Stack gap={6}>
+      {credits.map(({ title, credit }) => (
+        <Stack key={title} gap={0}>
+          <Text size="xs" fw={600} c="dimmed">
+            {title}
+          </Text>
+          <DatabaseCredit credit={credit} />
+        </Stack>
+      ))}
+      <Text size="xs" c="dimmed">
+        {t("Databases.Credit.BuiltLocally")}
+      </Text>
+    </Stack>
+  );
+}
+
+/**
  * The credit of the catalog entry an installed database was downloaded from;
  * nothing for databases the user imported or a catalog that fails verification.
  * A copy of another release than the catalog offers keeps author, website and
@@ -75,13 +111,25 @@ export function InstalledDatabaseCredit({
 }: {
   database: Pick<ManagedDatabaseInfo, "filename" | "collection"> & {
     catalog_release?: string | null;
+    catalog_sources?: Partial<Record<string, string>> | null;
   };
 }) {
   const { t } = useTranslation();
   const { defaultDatabases } = useDefaultDatabases(!database.collection);
-  const catalogCredit = defaultDatabases
-    ? catalogEntryForInstalledDatabase(defaultDatabases, database)?.credit
+  const entry = defaultDatabases
+    ? catalogEntryForInstalledDatabase(defaultDatabases, database)
     : undefined;
+  if (entry && defaultDatabases && isCombinedCatalogEntry(entry)) {
+    return (
+      <>
+        <Divider variant="dashed" label={t("Databases.Credit.Source")} />
+        <CombinedDatabaseCredit
+          credits={combinedInstalledCredits(defaultDatabases, entry, database.catalog_sources)}
+        />
+      </>
+    );
+  }
+  const catalogCredit = entry && !isCombinedCatalogEntry(entry) ? entry.credit : undefined;
   if (!catalogCredit) return null;
   const credit = installedCatalogCredit(catalogCredit, database.catalog_release);
   return (

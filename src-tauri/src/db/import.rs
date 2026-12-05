@@ -463,6 +463,111 @@ pub(crate) enum ImportSource {
     Staged { name: String, file: std::fs::File },
 }
 
+/// Games between two `ConvertProgress` frames.
+const CONVERSION_PROGRESS_INTERVAL: usize = 1000;
+
+/// The `ConvertProgress` frames of one conversion: one every `CONVERSION_PROGRESS_INTERVAL` games
+/// and a final one.
+pub(crate) struct ConversionProgress<R: tauri::Runtime> {
+    app: tauri::AppHandle<R>,
+    id: String,
+    start: Instant,
+    games: usize,
+}
+
+impl<R: tauri::Runtime> ConversionProgress<R> {
+    /// Counts one game from `source`, reporting before every thousandth.
+    pub(crate) fn record(&mut self, source: &Option<String>) {
+        if self.games.is_multiple_of(CONVERSION_PROGRESS_INTERVAL) {
+            self.emit(source.clone());
+        }
+        self.games += 1;
+    }
+
+    fn emit(&self, source_file_name: Option<String>) {
+        let _ = ConvertProgress {
+            id: self.id.clone(),
+            imported_games: self.games as u32,
+            elapsed_ms: self.start.elapsed().as_millis() as u32,
+            source_file_name,
+        }
+        .emit(&self.app);
+    }
+}
+
+/// Writes into `database` in one transaction under its write lock: resolves it for
+/// `DatabaseCreate`, captures the version history, prepares Title/Description, runs `write`, creates
+/// the required indexes on a newly created database unless `write` already did, refreshes derived
+/// data and finishes the search cache. `guard` runs under the write lock before the connection
+/// opens. PGN import and database merge both go through here.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn write_into_database<R: tauri::Runtime, T>(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    repository: &DatabaseRepository,
+    search_cache: &SearchCache,
+    database: &DatabaseHandle,
+    app: tauri::AppHandle<R>,
+    title: &str,
+    description: Option<String>,
+    progress_id: String,
+    cancellation: &CancellationToken,
+    guard: impl FnOnce() -> Result<(), Error>,
+    write: impl FnOnce(&mut SqliteConnection, &mut ConversionProgress<R>) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let target = resolve_database(authority, database, PathOperation::DatabaseCreate)?;
+    let description = description.unwrap_or_default();
+    let mut progress = ConversionProgress {
+        app,
+        id: progress_id,
+        start: Instant::now(),
+        games: 0,
+    };
+    let mut value = None;
+    let mut content_validated = false;
+    let result = repository.with_write_lock_cancellable(&target, cancellation, || {
+        guard_database_mutation(authority, database, PathOperation::DatabaseCreate)?;
+        // A brand-new empty database has no games table and is skipped by the capture.
+        crate::version_history::capture_database_before_mutation(
+            repository.version_store(),
+            authority,
+            database,
+            &target,
+            cancellation,
+        );
+        repository.ensure_schema_if_initialized(&target, cancellation)?;
+        guard()?;
+        let mut database_connection =
+            repository.initialization_connection(&target, Some(cancellation))?;
+        let db = &mut *database_connection;
+        db.transaction::<_, Error, _>(|db| {
+            bump_revision_in_transaction(db, target.path(), cancellation, |db| {
+                let (database_was_created, validated) =
+                    migrations::prepare_database_with_validation(db, title, &description)?;
+                content_validated = validated;
+                value = Some(write(db, &mut progress)?);
+                if database_was_created && !check_index_exists(db)? {
+                    create_required_indexes(db)?;
+                }
+                refresh_derived_database_data(db)?;
+                #[cfg(test)]
+                CONVERSION_BEFORE_REVISION.run(&progress.id);
+                Ok(())
+            })
+        })?;
+        if content_validated {
+            content_validation::publish_committed_pass(repository, authority, database, &target);
+        }
+        Ok(())
+    });
+    finish_search_cache_after_transaction(result, search_cache, &target)?;
+
+    #[cfg(test)]
+    CONVERSION_AFTER_COMMIT.run(&progress.id);
+
+    progress.emit(None);
+    value.ok_or_else(|| Error::InvalidInput("the conversion wrote nothing".into()))
+}
+
 /// Imports every source into `database` in one transaction. `after_import` runs inside that
 /// transaction once all games are in, so a failure there rolls the import back with it. Returns
 /// the games imported per source and `after_import`'s value, or `None` without sources.
@@ -483,147 +588,108 @@ pub(crate) fn convert_sources_blocking<R: tauri::Runtime, T>(
 ) -> Result<Option<(Vec<usize>, T)>, Error> {
     #[cfg(test)]
     database_command_checkpoint("convert_pgn", &database);
-    let target = resolve_database(authority, &database, PathOperation::DatabaseCreate)?;
+    resolve_database(authority, &database, PathOperation::DatabaseCreate)?;
 
     if files.is_empty() {
         return Ok(None);
     }
     let mut per_source = vec![0usize; files.len()];
-    let mut after_value = None;
+    let workspace_sources: Vec<FileWorkspaceHandle> = files
+        .iter()
+        .filter_map(|source| match source {
+            ImportSource::Workspace(handle) => Some(handle.clone()),
+            ImportSource::Staged { .. } => None,
+        })
+        .collect();
 
-    let description = description.unwrap_or_default();
-    let start = Instant::now();
-    let mut imported_games = 0usize;
-    let mut content_validated = false;
-    let result = repository.with_write_lock_cancellable(&target, cancellation, || {
-        guard_database_mutation(authority, &database, PathOperation::DatabaseCreate)?;
-        // A brand-new empty database has no games table and is skipped by the capture.
-        crate::version_history::capture_database_before_mutation(
-            repository.version_store(),
-            authority,
-            &database,
-            &target,
-            cancellation,
-        );
-        repository.ensure_schema_if_initialized(&target, cancellation)?;
-        if let Some(collections) = authority.collections()? {
-            for source in &files {
-                if let ImportSource::Workspace(source) = source {
+    let after_value = write_into_database(
+        authority,
+        repository,
+        search_cache,
+        &database,
+        app,
+        &title,
+        description,
+        progress_id,
+        cancellation,
+        || {
+            if let Some(collections) = authority.collections()? {
+                for source in &workspace_sources {
                     collections.guard_conversion_source(authority, source, cancellation)?;
                 }
             }
-        }
-        let mut database_connection =
-            repository.initialization_connection(&target, Some(cancellation))?;
-        let db = &mut *database_connection;
-        db.transaction::<_, Error, _>(|db| {
-            bump_revision_in_transaction(db, target.path(), cancellation, |db| {
-                let (database_was_created, validated) =
-                    migrations::prepare_database_with_validation(db, &title, &description)?;
-                content_validated = validated;
-                let mut account_import = account
-                    .map(|account| AccountImporter::new(db, account, cancellation))
-                    .transpose()?;
+            Ok(())
+        },
+        |db, progress| {
+            let mut account_import = account
+                .map(|account| AccountImporter::new(db, account, cancellation))
+                .transpose()?;
 
-                for (source_index, source) in files.into_iter().enumerate() {
-                    let mut context = ImportFileContext {
-                        capability_id: match &source {
-                            ImportSource::Workspace(handle) => Some(handle.path_ref().id.clone()),
-                            ImportSource::Staged { .. } => None,
-                        },
-                        ..Default::default()
+            for (source_index, source) in files.into_iter().enumerate() {
+                let mut context = ImportFileContext {
+                    capability_id: match &source {
+                        ImportSource::Workspace(handle) => Some(handle.path_ref().id.clone()),
+                        ImportSource::Staged { .. } => None,
+                    },
+                    ..Default::default()
+                };
+                context.run(|context| {
+                    cancellation_check(cancellation)?;
+                    let uncompressed: Box<dyn std::io::Read + Send> = match source {
+                        ImportSource::Workspace(file_handle) => {
+                            let file = authority.with_mut(|authority| {
+                                context.display_name =
+                                    Some(authority.display_name(file_handle.path_ref())?);
+                                let resolved = authority.resolve(
+                                    file_handle.path_ref(),
+                                    PathOperation::ReadPgn,
+                                    &[],
+                                )?;
+                                resolved.into_read_file()
+                            })??;
+                            decompressing_reader(context.display_name.as_deref(), file)?
+                        }
+                        ImportSource::Staged { name, file } => {
+                            context.display_name = Some(name);
+                            Box::new(file)
+                        }
                     };
-                    context.run(|context| {
-                        cancellation_check(cancellation)?;
-                        let uncompressed: Box<dyn std::io::Read + Send> = match source {
-                            ImportSource::Workspace(file_handle) => {
-                                let file = authority.with_mut(|authority| {
-                                    context.display_name =
-                                        Some(authority.display_name(file_handle.path_ref())?);
-                                    let resolved = authority.resolve(
-                                        file_handle.path_ref(),
-                                        PathOperation::ReadPgn,
-                                        &[],
-                                    )?;
-                                    resolved.into_read_file()
-                                })??;
-                                decompressing_reader(context.display_name.as_deref(), file)?
-                            }
-                            ImportSource::Staged { name, file } => {
-                                context.display_name = Some(name);
-                                Box::new(file)
-                            }
-                        };
-                        let current_file_name = context.display_name.clone();
+                    let current_file_name = context.display_name.clone();
 
-                        let identity = account_import
-                            .as_ref()
-                            .map(|importer| importer.context.identity.clone());
-                        read_import_games(
-                            uncompressed,
-                            context,
-                            identity.as_ref(),
-                            cancellation,
-                            |game| {
-                                let inserted = match account_import.as_mut() {
-                                    Some(importer) => importer.insert(db, game)?,
-                                    None => {
-                                        game.insert_to_db(db)?;
-                                        true
-                                    }
-                                };
-                                if !inserted {
-                                    return Ok(());
+                    let identity = account_import
+                        .as_ref()
+                        .map(|importer| importer.context.identity.clone());
+                    read_import_games(
+                        uncompressed,
+                        context,
+                        identity.as_ref(),
+                        cancellation,
+                        |game| {
+                            let inserted = match account_import.as_mut() {
+                                Some(importer) => importer.insert(db, game)?,
+                                None => {
+                                    game.insert_to_db(db)?;
+                                    true
                                 }
-                                if imported_games.is_multiple_of(1000) {
-                                    let _ = ConvertProgress {
-                                        id: progress_id.clone(),
-                                        imported_games: imported_games as u32,
-                                        elapsed_ms: start.elapsed().as_millis() as u32,
-                                        source_file_name: current_file_name.clone(),
-                                    }
-                                    .emit(&app);
-                                }
-                                imported_games += 1;
-                                per_source[source_index] += 1;
-                                Ok(())
-                            },
-                        )
-                    })?;
-                }
+                            };
+                            if !inserted {
+                                return Ok(());
+                            }
+                            progress.record(&current_file_name);
+                            per_source[source_index] += 1;
+                            Ok(())
+                        },
+                    )
+                })?;
+            }
 
-                if let Some(importer) = account_import {
-                    importer.finish(db)?;
-                }
-
-                if database_was_created {
-                    create_required_indexes(db)?;
-                }
-                after_value = Some(after_import(db)?);
-                refresh_derived_database_data(db)?;
-                #[cfg(test)]
-                CONVERSION_BEFORE_REVISION.run(&progress_id);
-                Ok(())
-            })
-        })?;
-        if content_validated {
-            content_validation::publish_committed_pass(repository, authority, &database, &target);
-        }
-        Ok(())
-    });
-    finish_search_cache_after_transaction(result, search_cache, &target)?;
-
-    #[cfg(test)]
-    CONVERSION_AFTER_COMMIT.run(&progress_id);
-
-    let _ = ConvertProgress {
-        id: progress_id,
-        imported_games: imported_games as u32,
-        elapsed_ms: start.elapsed().as_millis() as u32,
-        source_file_name: None,
-    }
-    .emit(&app);
-    Ok(after_value.map(|value| (per_source, value)))
+            if let Some(importer) = account_import {
+                importer.finish(db)?;
+            }
+            after_import(db)
+        },
+    )?;
+    Ok(Some((per_source, after_value)))
 }
 
 pub(super) fn decompressing_reader<R: std::io::Read + Send + 'static>(

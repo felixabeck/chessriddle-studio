@@ -365,6 +365,7 @@ const DATABASE_WRITE_ARGUMENTS: ReadonlyMap<PropertyKey, number> = new Map([
     ["deleteDatabase", 0],
     ["editDbInfo", 0],
     ["convertPgn", 2],
+    ["mergeDatabases", 1],
     ["restoreCollectionArchive", 1],
     ["migrateLinkedCollection", 2],
     ["restoreDatabaseVersion", 0],

@@ -1,10 +1,22 @@
-# Refreshing a catalog database (Lumbra's Gigabase, Lichess puzzles)
+# Refreshing a catalog database (Lumbra's Gigabase, Lichess broadcasts, TCEC, Ajedrez Data, Lichess puzzles)
 
 Every catalog download comes from our own GitHub data release or from the author's official
 release (Stockfish, RubiChess and Leela on GitHub), never from the En Croissant server (Felix,
-2026-12-02; a test in `src/utils/db.test.ts` refuses an `encroissant.org` link). A correspondence
-database is wanted; Ajedrez Data's has no stated licence, so it waits for Mario Lacunza's
-permission (asked 2026-12-02).
+2026-12-02; a test in `src/utils/db.test.ts` refuses an `encroissant.org` link).
+
+`scripts/refresh-catalog-database.sh <lumbra|lichess|tcec|ajcorr> <YYYY-MM> <work dir>` runs every
+step after the download — convert, finish and check, compress and size gate, sign the entry — and
+stops on the first failed check; for Lichess and TCEC it downloads too. It never publishes: it
+prints the `gh release create` command and writes `catalog-entry.json` and `release-notes.md` into
+the work directory, so a person starts each release. After merging the entry into
+`src/catalogs/databases.json`, `bash scripts/refresh-catalog-database.sh sign-catalog` signs the
+catalog. The numbered steps below are what the script does, for checking or doing by hand.
+
+The Add database → Web cards come in this order: Lumbra's Gigabase, Lichess Broadcasts, Reference
+Database (Lumbra + Lichess), Ajedrez Data Correspondence, TCEC Engine Games. The reference card
+has no hosted file: Studio builds it on the user's computer from the hosted sources (Lumbra's
+CC BY-NC and Lichess's CC BY-SA do not allow distributing a merged file, a local merge for the
+user's own use is allowed).
 
 ## Lumbra's Gigabase
 
@@ -30,7 +42,7 @@ the repository (e.g. `~/.cache/lumbra-catalog/$R`), `$W` the checkout.
    ```bash
    cd "$W/src-tauri"
    CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_OPT_LEVEL=3 agent-gate cargo test --bins catalog_conversion --no-run
-   CATALOG_PGN="$D/pgn/LumbrasGigabase_OTB_Complete.pgn" CATALOG_DB="$D/LumbrasGigabase-$R.db3" CATALOG_TITLE="Lumbra's Gigabase" CATALOG_RELEASE="$R" CATALOG_DESCRIPTION="…" CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_OPT_LEVEL=3 agent-gate cargo test --bins catalog_conversion -- --ignored --nocapture
+   CATALOG_PGN="$D/pgn/LumbrasGigabase_OTB_Complete.pgn" CATALOG_DB="$D/LumbrasGigabase-$R.db3" CATALOG_TITLE="Lumbra's Gigabase" CATALOG_RELEASE="$R" CATALOG_DESCRIPTION="…" CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_OPT_LEVEL=3 agent-gate cargo test --bins catalog_conversion -- --ignored --exact db::catalog_conversion::catalog_conversion --nocapture
    ```
 
    `CATALOG_RELEASE` is written to the `Info` row `CatalogRelease`; the Add database card compares it
@@ -78,6 +90,74 @@ the repository (e.g. `~/.cache/lumbra-catalog/$R`), `$W` the checkout.
    app. Add a CHANGELOG line, commit and push. A release of the app is separate and needs Felix.
 10. **Keep old data releases.** Every released app version bundles its catalog, so a data release
     stays as long as any released version points to it; deleting it breaks Install there.
+
+## Lichess broadcasts
+
+The Lichess broadcast archive (https://database.lichess.org/#broadcasts) is published under
+CC BY-SA 4.0: attribution required, a shared adaptation must stay CC BY-SA. The hosted
+"Lichess Broadcasts" file is such an adaptation and stays under CC BY-SA 4.0; its catalog credit
+names Lichess.org, the website and the licence. `$R` is the newest month in
+https://database.lichess.org/broadcast/list.txt; one release holds every month.
+
+1. **Download** without a browser (the script): read `list.txt`, fetch each
+   `lichess_db_broadcast_YYYY-MM.pgn.zst` **sequentially** with `curl --fail` through a `.part`
+   file, up to five attempts with back-off on failure (parallel downloads got HTTP 429 on
+   2026-12-05, and without `--fail` the 429 page is saved as the file), `zstd -t` each file, 2 s
+   between files. Complete files are kept, so a stopped run resumes.
+2. **Convert** all months directly, oldest first, as several `CATALOG_PGN` lines (no
+   concatenation), with `CATALOG_STRIP_COMMANDS=1`: the `[%clk]` and `[%eval]` on nearly every
+   move are removed from the stored comments, other comment text stays (`d-20261205-04`; with them
+   the file measured 5.1 GB for 1.33 million games, against 4.06 GB for Lumbra's 13.5 million).
+   The importer keeps a game that repeats its `[Event]` tag once; the script's cross-check counts
+   header blocks, not `[Event ` lines, for that reason (three such games on 2026-12-05).
+3. **Check** as Lumbra's step 4; the `[Event ` count runs over the decompressed files.
+   92,703 games without result (`*`) and the online events stay in (Felix, 2026-12-05).
+4. **Compress, host, sign and test** as Lumbra's steps 5–9, tag `data-lichess-broadcast-$R`,
+   asset `LichessBroadcasts-$R.db3.zst`, credit `Lichess.org`, `https://database.lichess.org`,
+   CC BY-SA 4.0, `release` `$R`, `convertedBy` `ChessRiddle Studio`.
+
+## TCEC engine games
+
+The TCEC games archive (github.com/TCEC-Chess/tcecgames) is released under CC BY-SA 3.0 (its
+README); the converted file stays under CC BY-SA 3.0. Studio offers only the top tier (Felix,
+2026-12-05): Superfinal and Premier Division games, standard chess. TCEC publishes per season,
+so refresh after each Superfinal; `$R` is the month the GitHub release was published (S29-final:
+2026-06).
+
+1. **Download** (the script): `TCEC-everything-compact.zip` of the latest release through the
+   GitHub API; only `TCEC-everything-compet-traditional.pgn` is used (bonus/test, FRC and DFRC
+   files are left out).
+2. **Convert** the whole file, with `CATALOG_KEEP_EVENTS` = `Superfinal` and `Division P` (one per
+   line): after the import the converter keeps the games whose event name contains one of them and
+   that start from the standard position, removes the rest with their unused players, events and
+   sites, refreshes the counts and vacuums.
+3. **Check:** the kept count equals the count of matching `Event` lines in the file (S29-final:
+   6,681). Then as Lumbra's step 4.
+4. **Compress, host, sign and test** as Lumbra's steps 5–9, tag `data-tcec-$R`, asset
+   `TCECEngineGames-$R.db3.zst`, credit `TCEC (Top Chess Engine Championship)`,
+   `https://tcec-chess.com`, CC BY-SA 3.0 (`https://creativecommons.org/licenses/by-sa/3.0/`).
+
+## Ajedrez Data correspondence
+
+Mario Lacunza (Ajedrez Data, ajedrezdata.com) gave permission by email (reply to Felix's request
+of 2026-12-02, received by 2026-12-05) to convert his correspondence database, host it on our
+GitHub and offer it in Studio: "claro que sí puedes usar mis bases para el mismo, te agradezco la
+mención y el link". Conditions: his name and a link to ajedrezdata.com. Felix answered on
+2026-12-05: Studio shows his name and a link to ajedrezdata.com, his next update will be offered
+too, and a licence is added once he names one. He has not named a
+licence yet, so the catalog credit carries `"permission": true` instead of a `license` ("Used with
+the author's permission"); when he names one, the next refresh switches the entry to `license`.
+This database is never a default source of the reference database (Felix, 2026-12-05).
+
+1. **Download** the base `AJ-CORR-PGN-000.7z` and every update (`AJ-CORR-PGN-001.7z`, …) from the
+   PGN buttons on https://ajedrezdata.com/databases/corr/ into `$D/src`. The buttons redirect to
+   plain files; the server drops long transfers, so resume with `curl -C -` until `7z t` passes.
+   `$R` is the month of the newest update included.
+2. **Convert** the base and the updates in order (the script extracts them and passes the PGNs as
+   several `CATALOG_PGN` lines). Then check as Lumbra's step 4.
+3. **Compress, host, sign and test** as Lumbra's steps 5–9, tag `data-ajcorr-$R`, asset
+   `AjedrezDataCorrespondence-$R.db3.zst`, credit author `Mario Lacunza (Ajedrez Data)`, website
+   `https://ajedrezdata.com`, `"permission": true`.
 
 ## Lichess puzzles
 

@@ -5,7 +5,12 @@ import { useTranslation } from "react-i18next";
 import type { PathRef } from "@/bindings";
 import { runUnlessCancelled } from "@/components/files/notifyError";
 import type { RootFailureDomain } from "@/components/files/listingFailure";
-import { cancelDownloadJob, runDownloadJob, useDownloadJob } from "@/hooks/downloadJobs";
+import {
+  cancelDownloadJob,
+  runDownloadJob,
+  runLocalJob,
+  useDownloadJob,
+} from "@/hooks/downloadJobs";
 import ConfirmModal from "./ConfirmModal";
 import ProgressButton from "./ProgressButton";
 
@@ -28,72 +33,145 @@ export interface CatalogUpdate {
 }
 
 /**
- * One signed-catalog entry with its install button. The card owns the download
- * job: it resolves the destination inside the job, downloads `leaf` there with
- * the catalog digest, and runs `onInstalled` before the job settles. With
- * `update`, an installed older release can be replaced after a confirmation:
- * the copy is removed first, then the normal download runs.
+ * An install the card runs instead of a download (a catalog database built
+ * from other entries): `prepare` checks and describes it for a confirmation,
+ * or throws to stop it; `run` performs it.
  */
-export default function CatalogDownloadCard({
-  item,
-  kindLabel,
-  stats,
-  credit,
-  update,
-  progressId,
-  initInstalled,
-  resolveDestination,
-  leaf,
-  onInstalled,
-  errorDomain,
-}: {
-  item: CatalogDownloadItem;
+export interface CatalogInstall {
+  prepare: () => Promise<{ title: string; message: string }>;
+  run: () => Promise<void>;
+  /** Shown under Installed when the installed copy differs; its Update reruns the install. */
+  updateNote?: string;
+  inProgressLabel: string;
+}
+
+/**
+ * Downloads one catalog item to `leaf` in the destination under the item's own
+ * job, verifying the catalog digest, and runs `onInstalled` before the job
+ * settles. A card for the same `progressId` shows its progress.
+ */
+export function downloadCatalogItem(
+  progressId: string,
+  item: CatalogDownloadItem,
+  leaf: string,
+  resolveDestination: () => Promise<PathRef>,
+  onInstalled: () => Promise<unknown>,
+): Promise<void> {
+  return runDownloadJob(progressId, async (ticket) => {
+    const destination = await resolveDestination();
+    await tauri.downloadFile(progressId, item.downloadLink, destination, leaf, null, ticket, {
+      sha256: item.sha256,
+      signature: item.signature,
+    });
+    await onInstalled();
+  });
+}
+
+type CardProps = {
   kindLabel: string;
   stats: readonly { label: string; value: string }[];
   /** Attribution the source's licence requires, shown under the description. */
   credit?: ReactNode;
-  update?: CatalogUpdate;
+  /** Controls shown under the stats, above the install button. */
+  extra?: ReactNode;
   progressId: string;
   initInstalled: boolean;
+  errorDomain: RootFailureDomain;
+};
+
+type DownloadProps = {
+  item: CatalogDownloadItem;
+  update?: CatalogUpdate;
   resolveDestination: () => Promise<PathRef>;
   leaf: string;
   onInstalled: () => Promise<unknown>;
-  errorDomain: RootFailureDomain;
-}) {
+  install?: never;
+};
+
+type InstallProps = {
+  item: Pick<CatalogDownloadItem, "title" | "description">;
+  install: CatalogInstall;
+  update?: never;
+  resolveDestination?: never;
+  leaf?: never;
+  onInstalled?: never;
+};
+
+/**
+ * One signed-catalog entry with its install button. The card owns the download
+ * job: it resolves the destination inside the job, downloads `leaf` there with
+ * the catalog digest, and runs `onInstalled` before the job settles. With
+ * `update`, an installed older release can be replaced after a confirmation:
+ * the copy is removed first, then the normal download runs. With `install`, the
+ * button confirms and runs that install instead of a download.
+ */
+export default function CatalogDownloadCard(props: CardProps & (DownloadProps | InstallProps)) {
+  const { item, kindLabel, stats, credit, extra, update, progressId, initInstalled, errorDomain } =
+    props;
+  const install = props.install;
   const { t } = useTranslation();
   const [inProgress, setInProgress] = useState<boolean>(false);
   // Held while the confirmation is open: removing the copy reloads the list, which drops `update`.
-  const [confirmingUpdate, setConfirmingUpdate] = useState<CatalogUpdate | null>(null);
+  const [confirming, setConfirming] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
   const hasJob = useDownloadJob(progressId);
 
-  async function download() {
+  /** Runs the card's action under its job: the catalog download, or the install. */
+  async function runAction() {
     setInProgress(true);
     try {
       await runUnlessCancelled(
         t("Common.Error"),
         () =>
-          runDownloadJob(progressId, async (ticket) => {
-            const destination = await resolveDestination();
-            await tauri.downloadFile(
-              progressId,
-              item.downloadLink,
-              destination,
-              leaf,
-              null,
-              ticket,
-              {
-                sha256: item.sha256,
-                signature: item.signature,
-              },
-            );
-            await onInstalled();
-          }),
+          props.install
+            ? runLocalJob(progressId, props.install.run)
+            : downloadCatalogItem(
+                progressId,
+                props.item,
+                props.leaf,
+                props.resolveDestination,
+                props.onInstalled,
+              ),
         errorDomain,
       );
     } finally {
       setInProgress(false);
     }
   }
+
+  /** Checks the install and asks for confirmation; a failed check is reported instead. */
+  function confirmInstall(current: CatalogInstall) {
+    void runUnlessCancelled(
+      t("Common.Error"),
+      async () => {
+        const { title, message } = await current.prepare();
+        setConfirming({
+          title,
+          message,
+          confirmLabel: t("Common.Install"),
+          onConfirm: async () => {},
+        });
+      },
+      errorDomain,
+    );
+  }
+
+  const updatePrompt = install
+    ? install.updateNote && { note: install.updateNote, open: () => confirmInstall(install) }
+    : update && {
+        note: update.note,
+        open: () =>
+          setConfirming({
+            title: update.confirmTitle,
+            message: update.confirmMessage,
+            confirmLabel: t("Common.Update"),
+            onConfirm: update.removeInstalled,
+          }),
+      };
 
   return (
     <Paper withBorder radius="md" p={0}>
@@ -121,44 +199,49 @@ export default function CatalogDownloadCard({
               </Stack>
             ))}
           </Group>
+          {extra && <Box mb="md">{extra}</Box>}
           <ProgressButton
             id={progressId}
             initInstalled={initInstalled}
             labels={{
               completed: t("Common.Installed"),
               action: t("Common.Install"),
-              inProgress: t("Common.Downloading"),
+              inProgress: install?.inProgressLabel ?? t("Common.Downloading"),
               finalizing: t("Common.Extracting"),
             }}
             onClick={() => {
-              void download();
+              if (install) confirmInstall(install);
+              else void runAction();
             }}
-            onCancel={() => cancelDownloadJob(progressId, t("Common.Error"))}
+            // A built install runs as a local job without a native download of its own: its downloads
+            // cancel on their source cards, its build in the Library.
+            onCancel={install ? undefined : () => cancelDownloadJob(progressId, t("Common.Error"))}
             clearOnCancel={false}
             inProgress={inProgress || hasJob}
             setInProgress={setInProgress}
           />
-          {update && initInstalled && !inProgress && !hasJob && (
+          {updatePrompt && initInstalled && !inProgress && !hasJob && (
             <Group justify="space-between" wrap="nowrap" mt="xs" gap="xs">
               <Text size="xs" c="dimmed">
-                {update.note}
+                {updatePrompt.note}
               </Text>
-              <Button size="compact-xs" variant="light" onClick={() => setConfirmingUpdate(update)}>
+              <Button size="compact-xs" variant="light" onClick={updatePrompt.open}>
                 {t("Common.Update")}
               </Button>
             </Group>
           )}
-          {confirmingUpdate && (
+          {confirming && (
             <ConfirmModal
-              title={confirmingUpdate.confirmTitle}
-              description={confirmingUpdate.confirmMessage}
-              confirmLabel={t("Common.Update")}
+              title={confirming.title}
+              description={confirming.message}
+              confirmLabel={confirming.confirmLabel}
               opened
-              onClose={() => setConfirmingUpdate(null)}
+              onClose={() => setConfirming(null)}
               onConfirm={async () => {
-                await confirmingUpdate.removeInstalled();
-                // Not awaited: the modal closes and the card shows the download with Cancel.
-                void download();
+                await confirming.onConfirm();
+                setConfirming(null);
+                // Not awaited: the modal closes and the card shows the running action.
+                void runAction();
               }}
             />
           )}

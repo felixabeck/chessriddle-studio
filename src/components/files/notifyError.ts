@@ -24,7 +24,9 @@ export function failureMessage(
             ? workspaceErrorMessage(visible, rootMessage)
             : visible.nameTaken === true
               ? i18n.t("Common.NameAlreadyUsed")
-              : rootMessage;
+              : visible.databaseDiskFull === true
+                ? i18n.t("Common.DiskFull")
+                : rootMessage;
     const remoteRejection =
         visible.rootFailure == null && visible.backendCategory !== "operation-and-cleanup"
             ? visible.remoteHttpRejection

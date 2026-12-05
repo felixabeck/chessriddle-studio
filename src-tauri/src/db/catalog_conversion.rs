@@ -6,9 +6,17 @@
 //! ```text
 //! CATALOG_PGN=/abs/source.pgn CATALOG_DB=/abs/out.db3 CATALOG_TITLE="Lumbra's Gigabase" \
 //! CATALOG_RELEASE=YYYY-MM CATALOG_DESCRIPTION="…" \
-//! cargo test --bins catalog_conversion -- --ignored --nocapture
+//! cargo test --bins catalog_conversion -- --ignored --exact db::catalog_conversion::catalog_conversion --nocapture
 //! ```
+//!
+//! `CATALOG_PGN` may name several files, one absolute path per line (`.pgn`, `.pgn.zst` or
+//! `.pgn.bz2`), imported in that order. With `CATALOG_KEEP_EVENTS` (one substring per line) only
+//! the games whose event name contains one of them and that start from the standard position are
+//! kept (`keep_catalog_events`). With `CATALOG_STRIP_COMMANDS=1` the `[%…]` commands (Lichess's
+//! `[%clk]` and `[%eval]` on every move) are removed from the stored comments
+//! (`strip_catalog_commands`); other comment text stays.
 
+use super::encoding::{COMMENT_MARKER, NAG_MARKER};
 use super::*;
 use tauri::Manager;
 
@@ -20,10 +28,160 @@ pub(crate) fn required_path(name: &str) -> std::path::PathBuf {
     path
 }
 
+/// The non-empty lines of the environment variable `name`.
+fn env_lines(name: &str) -> Vec<String> {
+    std::env::var(name)
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `comment` without its `[%…]` commands (clock, eval, arrows), whitespace collapsed; `None` when
+/// nothing else remains.
+fn comment_without_commands(comment: &str) -> Option<String> {
+    let mut text = String::with_capacity(comment.len());
+    let mut rest = comment;
+    while let Some(start) = rest.find("[%") {
+        text.push_str(&rest[..start]);
+        match rest[start..].find(']') {
+            Some(end) => rest = &rest[start + end + 1..],
+            None => {
+                // An unterminated command is not a command; keep it as text.
+                text.push_str(&rest[start..]);
+                rest = "";
+            }
+        }
+    }
+    text.push_str(rest);
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!text.is_empty()).then_some(text)
+}
+
+/// Rewrites a stored move stream with every comment passed through `comment_without_commands`;
+/// moves, NAGs and variations stay byte for byte.
+fn strip_moves_commands(moves: &[u8]) -> Result<Vec<u8>, Error> {
+    let invalid = || Error::InvalidInput("a stored move stream ends inside a marker".into());
+    let mut output = Vec::with_capacity(moves.len());
+    let mut index = 0;
+    while index < moves.len() {
+        match moves[index] {
+            COMMENT_MARKER => {
+                // One comment may span several chunks; a full chunk continues into the next.
+                let mut comment = Vec::new();
+                loop {
+                    let header = moves.get(index + 1..index + 3).ok_or_else(invalid)?;
+                    let length = usize::from(u16::from_le_bytes([header[0], header[1]]));
+                    let payload = moves
+                        .get(index + 3..index + 3 + length)
+                        .ok_or_else(invalid)?;
+                    comment.extend_from_slice(payload);
+                    index += 3 + length;
+                    if length != usize::from(u16::MAX) || moves.get(index) != Some(&COMMENT_MARKER)
+                    {
+                        break;
+                    }
+                }
+                if let Some(text) = comment_without_commands(&String::from_utf8_lossy(&comment)) {
+                    encode_comment(&text, &mut output);
+                }
+            }
+            NAG_MARKER => {
+                let header = moves.get(index + 1..index + 3).ok_or_else(invalid)?;
+                let length = usize::from(u16::from_le_bytes([header[0], header[1]]));
+                let end = index + 3 + length;
+                output.extend_from_slice(moves.get(index..end).ok_or_else(invalid)?);
+                index = end;
+            }
+            byte => {
+                output.push(byte);
+                index += 1;
+            }
+        }
+    }
+    Ok(output)
+}
+
+/// Games read and rewritten per step of `strip_catalog_commands`, so a 1.3-million-game file is
+/// never held in memory at once.
+const STRIP_BATCH: i64 = 10_000;
+
+/// Removes the `[%…]` commands from every stored comment, in one transaction, reading the games
+/// in id order a batch at a time. Returns the number of games changed.
+pub(crate) fn strip_catalog_commands(db: &mut SqliteConnection) -> Result<usize, Error> {
+    db.transaction::<_, Error, _>(|db| {
+        let mut changed = 0;
+        let mut after = i32::MIN;
+        loop {
+            let batch = games::table
+                .filter(games::id.gt(after))
+                .order(games::id.asc())
+                .limit(STRIP_BATCH)
+                .select((games::id, games::moves))
+                .load::<(i32, Vec<u8>)>(db)?;
+            let Some((last, _)) = batch.last() else {
+                return Ok(changed);
+            };
+            after = *last;
+            for (id, moves) in batch {
+                let stripped = strip_moves_commands(&moves)?;
+                if stripped != moves {
+                    diesel::update(games::table.find(id))
+                        .set(games::moves.eq(stripped))
+                        .execute(db)?;
+                    changed += 1;
+                }
+            }
+        }
+    })
+}
+
+/// Keeps the games whose event name contains one of `event_substrings` and whose start position
+/// is the standard one (`FEN` NULL; a chess960 game always carries its start FEN), deletes every
+/// other game, then removes the players, events and sites no game uses any more and refreshes
+/// event summaries and the `Info` counts. Returns the number of games kept.
+pub(crate) fn keep_catalog_events(
+    db: &mut SqliteConnection,
+    event_substrings: &[String],
+) -> Result<i64, Error> {
+    if event_substrings.is_empty() {
+        return Err(Error::InvalidInput(
+            "keep_catalog_events needs at least one event substring".into(),
+        ));
+    }
+    db.transaction::<_, Error, _>(|db| {
+        let matches_event = event_substrings
+            .iter()
+            .map(|_| "instr(e.Name, ?) > 0")
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        let mut delete = diesel::sql_query(format!(
+            "DELETE FROM Games WHERE FEN IS NOT NULL OR NOT EXISTS (
+                SELECT 1 FROM Events e WHERE e.ID = Games.EventID AND ({matches_event})
+            )"
+        ))
+        .into_boxed();
+        for substring in event_substrings {
+            delete = delete.bind::<diesel::sql_types::Text, _>(substring.clone());
+        }
+        delete.execute(db)?;
+        remove_orphans_and_refresh_derived_data(db)?;
+        Ok(games::table.count().get_result(db)?)
+    })
+}
+
 #[test]
 #[ignore = "catalog refresh tool; run by name, see docs/catalog-databases.md"]
 fn catalog_conversion() {
-    let pgn = required_path("CATALOG_PGN");
+    let pgns: Vec<std::path::PathBuf> = env_lines("CATALOG_PGN")
+        .into_iter()
+        .map(std::path::PathBuf::from)
+        .collect();
+    assert!(!pgns.is_empty(), "CATALOG_PGN must name at least one file");
+    let keep_events = env_lines("CATALOG_KEEP_EVENTS");
+    let strip_commands = std::env::var("CATALOG_STRIP_COMMANDS").as_deref() == Ok("1");
     let database = required_path("CATALOG_DB");
     let title = std::env::var("CATALOG_TITLE").expect("CATALOG_TITLE must be set");
     let release = std::env::var("CATALOG_RELEASE").expect("CATALOG_RELEASE must be set");
@@ -32,7 +190,10 @@ fn catalog_conversion() {
         "CATALOG_RELEASE must be YYYY-MM"
     );
     let description = std::env::var("CATALOG_DESCRIPTION").ok();
-    assert!(pgn.is_file(), "CATALOG_PGN is not a file");
+    for pgn in &pgns {
+        assert!(pgn.is_absolute(), "CATALOG_PGN paths must be absolute");
+        assert!(pgn.is_file(), "CATALOG_PGN {} is not a file", pgn.display());
+    }
     assert!(
         !database.exists(),
         "CATALOG_DB already exists; pick a new path"
@@ -50,12 +211,17 @@ fn catalog_conversion() {
     tauri_specta::Builder::<tauri::test::MockRuntime>::new()
         .events(tauri_specta::collect_events!(ConvertProgress))
         .mount_events(&app);
-    let pgn_handle = grant_pgn_file(
-        &app,
-        &pgn,
-        &pgn.file_name().unwrap().to_string_lossy(),
-        vec![PathOperation::ReadPgn],
-    );
+    let pgn_handles = pgns
+        .iter()
+        .map(|pgn| {
+            grant_pgn_file(
+                &app,
+                pgn,
+                &pgn.file_name().unwrap().to_string_lossy(),
+                vec![PathOperation::ReadPgn],
+            )
+        })
+        .collect();
     let start = std::time::Instant::now();
     {
         let state = app.state::<AppState>();
@@ -63,7 +229,7 @@ fn catalog_conversion() {
             &state.pgn_path_authority,
             &state.database_repository,
             &state.search_cache,
-            vec![pgn_handle],
+            pgn_handles,
             db_handle,
             None,
             app.clone(),
@@ -84,6 +250,19 @@ fn catalog_conversion() {
         .bind::<diesel::sql_types::Text, _>(&release)
         .execute(&mut connection)
         .expect("record the catalog release");
+    if !keep_events.is_empty() {
+        let kept = keep_catalog_events(&mut connection, &keep_events).expect("select the games");
+        eprintln!("kept {kept} games whose event matches {keep_events:?}");
+    }
+    if strip_commands {
+        let changed = strip_catalog_commands(&mut connection).expect("strip the commands");
+        eprintln!("removed [%…] commands from {changed} games");
+    }
+    if strip_commands || !keep_events.is_empty() {
+        connection
+            .batch_execute("VACUUM;")
+            .expect("compact after the selection");
+    }
     drop(connection);
     eprintln!(
         "converted into {} in {:?}; leftovers in {}: {:?}",
@@ -95,4 +274,142 @@ fn catalog_conversion() {
             .filter_map(|entry| entry.ok().map(|entry| entry.file_name()))
             .collect::<Vec<_>>()
     );
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+    use pgn_reader::BufferedReader;
+
+    fn import(db: &mut SqliteConnection, pgn: &str) {
+        let mut importer = Importer::new(None);
+        for game in BufferedReader::new(pgn.as_bytes()).into_iter(&mut importer) {
+            game.expect("PGN parses")
+                .expect("game retained")
+                .insert_to_db(db)
+                .expect("insert");
+        }
+    }
+
+    fn game(event: &str, white: &str, fen: Option<&str>) -> String {
+        let setup = fen
+            .map(|fen| format!("[SetUp \"1\"]\n[FEN \"{fen}\"]\n"))
+            .unwrap_or_default();
+        format!(
+            "[Event \"{event}\"]\n[Site \"?\"]\n[Date \"2024.01.01\"]\n[White \"{white}\"]\n[Black \"B\"]\n[Result \"1-0\"]\n{setup}\n1. e4 e5 1-0\n\n"
+        )
+    }
+
+    #[test]
+    fn keep_catalog_events_keeps_matching_standard_games_and_refreshes_counts() {
+        let db = &mut setup_test_db();
+        let chess960 = "bqnrkrnb/pppppppp/8/8/8/8/PPPPPPPP/BQNRKRNB w KQkq - 0 1";
+        import(
+            db,
+            &[
+                game("TCEC Season 28 - Superfinal", "Kept SF", None),
+                game("TCEC Season 28 - Division P", "Kept P", None),
+                game("TCEC Season 28 - Superfinal", "Dropped 960", Some(chess960)),
+                game("TCEC Season 28 - League 1", "Dropped League", None),
+                game("TCEC Bonus", "Dropped Bonus", None),
+            ]
+            .concat(),
+        );
+
+        let kept =
+            keep_catalog_events(db, &["Superfinal".to_owned(), "Division P".to_owned()]).unwrap();
+
+        assert_eq!(kept, 2);
+        let mut whites = players::table
+            .inner_join(games::table.on(games::white_id.eq(players::id)))
+            .select(players::name)
+            .load::<Option<String>>(db)
+            .unwrap()
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+        whites.sort();
+        assert_eq!(whites, ["Kept P", "Kept SF"]);
+        // The players of deleted games are gone; "B" plays in the kept ones.
+        let mut names = players::table
+            .filter(players::id.ne(0))
+            .select(players::name)
+            .load::<Option<String>>(db)
+            .unwrap()
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+        names.sort();
+        assert_eq!(names, ["B", "Kept P", "Kept SF"]);
+        assert_info_counts_match_tables(db);
+    }
+
+    #[test]
+    fn comments_keep_their_text_without_commands() {
+        assert_eq!(comment_without_commands(" [%clk 1:30:00] "), None);
+        assert_eq!(
+            comment_without_commands("[%eval 0.2] [%clk 1:29:50] Black resigns"),
+            Some("Black resigns".into())
+        );
+        assert_eq!(
+            comment_without_commands("A [%cal Ge2e4] good move"),
+            Some("A good move".into())
+        );
+        assert_eq!(
+            comment_without_commands("unterminated [%clk"),
+            Some("unterminated [%clk".into())
+        );
+    }
+
+    #[test]
+    fn strip_catalog_commands_removes_command_only_comments_and_keeps_the_rest() {
+        let db = &mut setup_test_db();
+        import(
+            db,
+            "[Event \"E\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 { [%clk 1:30:00] } e5 { [%eval 0.2] [%clk 1:30:00] Solid } 2. Nf3 $1 ( 2. Nc3 { [%clk 0:01:00] } ) Nc6 *\n\n",
+        );
+        let before = games::table
+            .select(games::moves)
+            .first::<Vec<u8>>(db)
+            .unwrap();
+
+        assert_eq!(strip_catalog_commands(db).unwrap(), 1);
+
+        let after = games::table
+            .select(games::moves)
+            .first::<Vec<u8>>(db)
+            .unwrap();
+        assert!(after.len() < before.len());
+        assert_eq!(
+            decode_game_to_movetext(&after, Fen::default()).unwrap(),
+            "1. e4 e5 {Solid} 2. Nf3! (2. Nc3) 2... Nc6"
+        );
+        assert_eq!(
+            strip_catalog_commands(db).unwrap(),
+            0,
+            "a second pass changes nothing"
+        );
+    }
+
+    #[test]
+    fn strip_moves_commands_keeps_a_comment_longer_than_one_chunk_and_refuses_a_cut_stream() {
+        let long = "x".repeat(usize::from(u16::MAX) + 10);
+        let mut moves = vec![12];
+        encode_comment(&format!("{long} [%clk 0:01]"), &mut moves);
+        moves.push(28);
+        let mut expected = vec![12];
+        encode_comment(&long, &mut expected);
+        expected.push(28);
+        assert_eq!(strip_moves_commands(&moves).unwrap(), expected);
+        assert!(strip_moves_commands(&[12, COMMENT_MARKER, 10]).is_err());
+    }
+
+    #[test]
+    fn keep_catalog_events_refuses_an_empty_selection() {
+        let db = &mut setup_test_db();
+        assert!(matches!(
+            keep_catalog_events(db, &[]),
+            Err(Error::InvalidInput(_))
+        ));
+    }
 }

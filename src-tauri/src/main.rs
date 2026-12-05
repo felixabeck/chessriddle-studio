@@ -86,9 +86,9 @@ use crate::db::{
     cancel_conversion, clear_games, convert_pgn, create_database_folder, create_indexes,
     delete_database, delete_database_folder, delete_db_game, delete_empty_games, delete_indexes,
     export_to_pgn, fill_player_elos, get_player, get_player_missing_elo_games,
-    get_player_tournaments, get_players_game_info, get_tournaments, move_database_entry,
-    preload_reference_db, prepare_conversion, release_conversion, rename_database_folder,
-    search_position, search_positions_stats, MmapSearchIndex,
+    get_player_tournaments, get_players_game_info, get_tournaments, merge_databases,
+    move_database_entry, preload_reference_db, prepare_conversion, release_conversion,
+    rename_database_folder, search_position, search_positions_stats, MmapSearchIndex,
 };
 use crate::error::Error;
 use crate::game::{
@@ -1964,6 +1964,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             file_exists,
             merge_players,
             convert_pgn,
+            merge_databases,
             prepare_conversion,
             cancel_conversion,
             release_conversion,

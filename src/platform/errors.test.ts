@@ -68,6 +68,34 @@ describe("database busy discriminator", () => {
     });
 });
 
+describe("database disk-full discriminator", () => {
+    test("preserves exact true through the command error and normalization", () => {
+        const payload = {
+            tag: "backend-error",
+            category: "database",
+            message: "database failure",
+            databaseDiskFull: true,
+        };
+        expect(normalizeError(payload)).toMatchObject({ databaseDiskFull: true });
+        expect(normalizeError(new TauriCommandError(payload))).toMatchObject({
+            databaseDiskFull: true,
+        });
+    });
+    test.each([undefined, false, null, 1, "true"])(
+        "omits non-true value %j",
+        (databaseDiskFull) => {
+            expect(
+                normalizeError({
+                    tag: "backend-error",
+                    category: "database",
+                    message: "database failure",
+                    databaseDiskFull,
+                }),
+            ).not.toHaveProperty("databaseDiskFull");
+        },
+    );
+});
+
 describe("database admission discriminator", () => {
     test("copies exact true without adding it to safe failure context", () => {
         const payload = {

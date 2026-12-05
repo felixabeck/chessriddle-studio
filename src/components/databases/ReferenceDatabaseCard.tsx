@@ -1,0 +1,248 @@
+import { Checkbox, Stack } from "@mantine/core";
+import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
+import type { DatabaseHandle } from "@/bindings";
+import { tauri } from "@/platform/tauri";
+import { notifyUnlessCancelled } from "@/components/files/notifyError";
+import { isDownloadJobRunning } from "@/hooks/downloadJobs";
+import {
+  catalogDatabaseFilename,
+  combinedDatabaseProgressId,
+  combinedSourceEntries,
+  combinedUpdateNeeded,
+  defaultDatabaseProgressId,
+  expectedCatalogSources,
+  installedCatalogCopy,
+  type CombinedDatabaseInfo,
+  type DatabaseCatalogEntry,
+  type DatabaseList,
+  type ManagedDatabaseInfo,
+} from "@/utils/db";
+import { formatBytes, formatNumber } from "@/utils/format";
+import CatalogDownloadCard, { downloadCatalogItem } from "../common/CatalogDownloadCard";
+import { buildIntoNewDatabase, useLibraryConversion } from "./newDatabase";
+import { CombinedDatabaseCredit } from "./DatabaseCredit";
+import {
+  MissingSourceError,
+  planReferenceInstall,
+  runReferenceInstall,
+  type SourceBlock,
+} from "./referenceDatabase";
+
+function blockMessage(t: TFunction, block: SourceBlock): string {
+  switch (block.reason) {
+    case "folder":
+      return t("Databases.Reference.BlockedFolder", { title: block.title });
+    case "unreadable":
+      return t("Databases.Reference.BlockedUnreadable", { title: block.title });
+    case "busy":
+      return t("Databases.Reference.BlockedBusy", { title: block.title });
+  }
+}
+
+/**
+ * The card of a catalog database Studio builds on the user's computer from
+ * other catalog entries (decided 2026-12-05: never hosted as one file). One
+ * click downloads or reuses the sources and builds the database in the Library.
+ */
+export default function ReferenceDatabaseCard({
+  entry,
+  catalog,
+  databases,
+  workspaceFilenames,
+  deleteDatabase,
+  reloadDatabases,
+}: {
+  entry: CombinedDatabaseInfo;
+  catalog: readonly DatabaseCatalogEntry[];
+  databases: readonly ManagedDatabaseInfo[];
+  workspaceFilenames: readonly string[];
+  deleteDatabase: (file: DatabaseHandle) => Promise<void>;
+  reloadDatabases: () => Promise<DatabaseList | undefined>;
+}) {
+  const { t } = useTranslation();
+  const runConversion = useLibraryConversion(reloadDatabases);
+  const { required, optional } = combinedSourceEntries(catalog, entry);
+  const installed = installedCatalogCopy(databases, entry.title);
+  // The optional sources the installed copy was built from, as a stable key.
+  const recordedOptional = optional
+    .filter((source) => installed?.catalog_sources?.[source.title] !== undefined)
+    .map((source) => source.title)
+    .join("\n");
+  const [selected, setSelected] = useState<string[]>(() =>
+    recordedOptional ? recordedOptional.split("\n") : [],
+  );
+  // The checkboxes start, and restart whenever the Library reports another installed copy, with
+  // the sources that copy was built from; the list may arrive after the dialog opened.
+  useEffect(() => {
+    setSelected(recordedOptional ? recordedOptional.split("\n") : []);
+  }, [recordedOptional]);
+  const [removeSources, setRemoveSources] = useState(false);
+  const expected = useMemo(
+    () => expectedCatalogSources(catalog, entry, selected),
+    [catalog, entry, selected],
+  );
+  const updateNeeded = combinedUpdateNeeded(installed, expected);
+  const leaf = catalogDatabaseFilename(entry.title);
+  const chosen = [...required, ...optional.filter((source) => selected.includes(source.title))];
+
+  async function build(
+    base: DatabaseHandle,
+    sources: DatabaseHandle[],
+    catalogSources: Record<string, string>,
+  ) {
+    await runConversion(
+      { title: entry.title, sourceFileName: required[0].title },
+      (operation, onSecondaryFailure) =>
+        buildIntoNewDatabase(
+          leaf,
+          operation.setTarget,
+          (target) =>
+            tauri.mergeDatabases(
+              operation.id,
+              target,
+              {
+                base,
+                sources,
+                title: entry.title,
+                description: entry.description,
+                catalog_sources: catalogSources,
+              },
+              operation.ticket ?? null,
+            ),
+          operation,
+          onSecondaryFailure,
+        ),
+    );
+  }
+
+  function plan() {
+    const result = planReferenceInstall(
+      catalog,
+      entry,
+      selected,
+      databases,
+      workspaceFilenames,
+      (source) => isDownloadJobRunning(defaultDatabaseProgressId(source.downloadLink)),
+    );
+    if (result.blocked) throw new Error(blockMessage(t, result.blocked));
+    return result;
+  }
+
+  return (
+    <CatalogDownloadCard
+      item={entry}
+      kindLabel={t("Board.Tabs.Database")}
+      stats={[
+        {
+          label: t("Common.Size"),
+          value: formatBytes(chosen.reduce((sum, source) => sum + source.storage_size, 0)),
+        },
+        {
+          label: t("Databases.Reference.GamesWithDuplicates"),
+          value: formatNumber(chosen.reduce((sum, source) => sum + source.game_count, 0)),
+        },
+      ]}
+      credit={
+        <CombinedDatabaseCredit
+          credits={chosen.flatMap((source) =>
+            source.credit ? [{ title: source.title, credit: source.credit }] : [],
+          )}
+        />
+      }
+      extra={
+        <Stack gap="xs">
+          {optional.map((source) => (
+            <Checkbox
+              key={source.title}
+              size="xs"
+              label={t("Databases.Reference.Optional", { title: source.title })}
+              checked={selected.includes(source.title)}
+              onChange={(event) => {
+                const checked = event.currentTarget.checked;
+                setSelected((previous) =>
+                  checked
+                    ? [...previous, source.title]
+                    : previous.filter((title) => title !== source.title),
+                );
+              }}
+            />
+          ))}
+          <Checkbox
+            size="xs"
+            label={t("Databases.Reference.RemoveSources")}
+            checked={removeSources}
+            onChange={(event) => setRemoveSources(event.currentTarget.checked)}
+          />
+        </Stack>
+      }
+      progressId={combinedDatabaseProgressId(entry.title)}
+      initInstalled={workspaceFilenames.includes(leaf)}
+      errorDomain="database"
+      install={{
+        inProgressLabel: t("Databases.Reference.Building"),
+        updateNote: updateNeeded ? t("Databases.Reference.Outdated") : undefined,
+        prepare: async () => {
+          const result = plan();
+          const titles = (action: string) =>
+            result.steps
+              .filter((step) => step.action === action)
+              .map((step) => step.entry.title)
+              .join(", ");
+          const lines = [
+            t("Databases.Reference.ConfirmSources", {
+              sources: chosen.map((source) => source.title).join(", "),
+            }),
+            titles("download") &&
+              t("Databases.Reference.ConfirmDownloads", { titles: titles("download") }),
+            titles("replace") &&
+              t("Databases.Reference.ConfirmReplace", { titles: titles("replace") }),
+            installed && t("Databases.Reference.ConfirmRebuild", { title: entry.title }),
+            t("Databases.Reference.ConfirmSpace", { size: formatBytes(result.requiredBytes) }),
+          ];
+          return {
+            title: t("Databases.Reference.ConfirmTitle", { title: entry.title }),
+            message: lines.filter(Boolean).join(" "),
+          };
+        },
+        run: async () => {
+          // Checked again: the Library may have changed while the confirmation was open.
+          const result = plan();
+          try {
+            await runReferenceInstall(
+              result.steps,
+              result.catalogSources,
+              { installed: installed?.file ?? null, removeSources },
+              {
+                deleteDatabase,
+                download: (source) =>
+                  downloadCatalogItem(
+                    defaultDatabaseProgressId(source.downloadLink),
+                    source,
+                    catalogDatabaseFilename(source.title),
+                    async () =>
+                      tauri.databaseDownloadDestination((await tauri.getDatabaseWorkspace()).root),
+                    reloadDatabases,
+                  ),
+                reload: async () => (await reloadDatabases())?.databases ?? [],
+                build,
+                onRemoveFailure: (title, cause) =>
+                  notifyUnlessCancelled(
+                    t("Databases.Reference.RemoveFailed", { title }),
+                    cause,
+                    "database",
+                  ),
+              },
+            );
+          } catch (cause) {
+            if (cause instanceof MissingSourceError) {
+              throw new Error(t("Databases.Reference.SourceMissing", { title: cause.title }));
+            }
+            throw cause;
+          }
+        },
+      }}
+    />
+  );
+}

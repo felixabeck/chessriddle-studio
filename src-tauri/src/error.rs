@@ -245,6 +245,9 @@ pub struct ErrorPayload {
     pub database_busy: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
+    pub database_disk_full: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
     pub chess_base_database: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
@@ -1247,6 +1250,7 @@ impl Error {
                     || message == DATABASE_OPEN_THROUGH_ANOTHER_NAME)
             .then_some(true),
             database_busy: self.is_database_busy().then_some(true),
+            database_disk_full: self.is_database_disk_full().then_some(true),
             chess_base_database: matches!(self.unlabelled(), Self::ChessBaseDatabase)
                 .then_some(true),
             progress_generation: None,
@@ -1498,6 +1502,10 @@ mod tests {
             ),
         ] {
             assert_eq!(error.is_database_disk_full(), expected);
+            assert_eq!(
+                error.renderer_payload().database_disk_full,
+                expected.then_some(true)
+            );
             let shared = Error::Shared(std::sync::Arc::new(error));
             assert_eq!(shared.is_database_disk_full(), expected);
             assert_eq!(

@@ -14,38 +14,28 @@ import {
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { AlertCircle } from "lucide-react";
-import { useSetAtom } from "jotai";
 import { useTranslation } from "react-i18next";
 import type { DatabaseHandle, FileWorkspaceHandle } from "@/bindings";
-import {
-  databaseConversionStateAtom,
-  databaseConversionRefreshFailedAtom,
-  runDatabaseConversion,
-  type DatabaseConversionOperation,
-} from "@/state/atoms";
+import type { DatabaseConversionOperation } from "@/state/atoms";
 import {
   catalogDatabaseFilename,
+  isCombinedCatalogEntry,
   manifestDatabaseInstallCard,
   outdatedCatalogInstall,
   useDefaultDatabases,
+  type DatabaseList,
   type ManagedDatabaseInfo,
 } from "@/utils/db";
 import { capitalize, formatBytes, formatNumber } from "@/utils/format";
-import {
-  errorUnlessCancelled,
-  logFailureSafely,
-  runWithAppliedRecovery,
-  safeFailureContext,
-} from "@/platform/errors";
 import { notifyUnlessCancelled, runUnlessCancelled } from "@/components/files/notifyError";
 import { CatalogVerificationError } from "@/utils/signedCatalog";
-import { refreshAfterDatabaseWrite } from "./databaseMutation";
 import AppModal from "../common/AppModal";
 import FileInput from "../common/FileInput";
 import CatalogDownloadCard from "../common/CatalogDownloadCard";
 import { DatabaseCredit } from "./DatabaseCredit";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { inDatabaseFolder } from "@/components/databases/databaseLookup";
+import { buildIntoNewDatabase, useLibraryConversion } from "./newDatabase";
+import ReferenceDatabaseCard from "./ReferenceDatabaseCard";
 
 interface AddDatabaseFormValues {
   title: string;
@@ -88,41 +78,21 @@ export async function convertLocalDatabase(
       return current.database;
     }
   }
-  const root = (await tauri.getDatabaseWorkspace()).root;
-  const filename = `${crypto.randomUUID()}.db3`;
-  const dbPath = await runWithAppliedRecovery(
-    () => tauri.createWorkspaceDatabase(root, filename, { kind: "root" }),
-    async () =>
-      (await tauri.listWorkspaceDatabases(root)).entries.find(
-        (candidate) => candidate.filename === filename && inDatabaseFolder(candidate, null),
-      )?.handle,
+  return buildIntoNewDatabase(
+    `${crypto.randomUUID()}.db3`,
+    onCreated,
+    (dbPath) =>
+      tauri.convertPgn(
+        progressId,
+        paths,
+        dbPath,
+        title,
+        description ?? null,
+        operation?.ticket ?? null,
+      ),
+    operation,
+    onSecondaryFailure,
   );
-  onCreated(dbPath);
-  try {
-    operation?.throwIfCancelled();
-    await tauri.convertPgn(
-      progressId,
-      paths,
-      dbPath,
-      title,
-      description ?? null,
-      operation?.ticket ?? null,
-    );
-  } catch (cause) {
-    try {
-      await tauri.deleteDatabase(dbPath);
-    } catch (cleanupCause) {
-      const primaryFailure = safeFailureContext(cleanupCause);
-      await logFailureSafely(
-        `Failed import database cleanup failed: ${primaryFailure.message}`,
-        { operation: "failed import database cleanup", primaryFailure },
-        "Import cleanup logging failed",
-      );
-      if (!errorUnlessCancelled(cause)) onSecondaryFailure?.(cleanupCause);
-    }
-    throw cause;
-  }
-  return dbPath;
 }
 
 function AddDatabase({
@@ -142,42 +112,25 @@ function AddDatabase({
   opened: boolean;
   setOpened: (opened: boolean) => void;
   disableLocalConversion: boolean;
-  reloadDatabases: () => Promise<unknown>;
+  reloadDatabases: () => Promise<DatabaseList | undefined>;
 }) {
   const { t } = useTranslation();
-  const setConversionState = useSetAtom(databaseConversionStateAtom);
-  const setRefreshFailed = useSetAtom(databaseConversionRefreshFailedAtom);
+  const runConversion = useLibraryConversion(reloadDatabases);
 
   const { defaultDatabases, error, isLoading } = useDefaultDatabases(opened);
 
   async function convertDB(paths: FileWorkspaceHandle[], title: string, description?: string) {
     if (paths.length === 0) return;
-    await runDatabaseConversion(
-      setConversionState,
-      {
-        targetDatabase: null,
-        targetDatabaseTitle: title,
-        sourceFileName: "PGN",
-      },
-      (operation) =>
-        refreshAfterDatabaseWrite(
-          () =>
-            convertLocalDatabase(
-              operation.id,
-              paths,
-              title,
-              description,
-              operation.setTarget,
-              operation,
-              (cause) => notifyUnlessCancelled(t("Common.Error"), cause, "database"),
-            ),
-          async () => {
-            await reloadDatabases();
-          },
-          setRefreshFailed,
-          t("Common.Error"),
-        ),
-      { onCancelError: (cause) => notifyUnlessCancelled(t("Common.Error"), cause, "database") },
+    await runConversion({ title, sourceFileName: "PGN" }, (operation, onSecondaryFailure) =>
+      convertLocalDatabase(
+        operation.id,
+        paths,
+        title,
+        description,
+        operation.setTarget,
+        operation,
+        onSecondaryFailure,
+      ),
     );
   }
 
@@ -219,6 +172,19 @@ function AddDatabase({
           <ScrollArea.Autosize h={500} offsetScrollbars>
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
               {defaultDatabases?.map((db) => {
+                if (isCombinedCatalogEntry(db)) {
+                  return (
+                    <ReferenceDatabaseCard
+                      key={db.title}
+                      entry={db}
+                      catalog={defaultDatabases}
+                      databases={databases}
+                      workspaceFilenames={workspaceFilenames}
+                      deleteDatabase={deleteDatabase}
+                      reloadDatabases={reloadDatabases}
+                    />
+                  );
+                }
                 const card = manifestDatabaseInstallCard(workspaceFilenames, db);
                 const outdated = outdatedCatalogInstall(databases, db);
                 return (

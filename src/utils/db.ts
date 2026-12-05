@@ -98,18 +98,24 @@ export async function collectSWRKeys(
 /** Error::InvalidInput from src-tauri/src/db/migrations.rs validate_existing_database. */
 export const DATABASE_NOT_INITIALIZED = "Invalid input: Database has not been initialized yet";
 
-/** Who made a catalog database and under which licence Studio redistributes it. */
+/**
+ * Who made a catalog database and on which terms Studio redistributes it: a
+ * licence, or the author's permission while the author names no licence.
+ */
 export type DatabaseCredit = {
     author: string;
     website: string;
-    license: { name: string; url: string };
     /** Release the hosted file was made from, as `YYYY-MM`. */
     release?: string;
     /** Project that converted the source into the hosted `.db3`. */
     convertedBy?: string;
-};
+} & (
+    | { license: { name: string; url: string }; permission?: never }
+    | { permission: true; license?: never }
+);
 
 export type DownloadableDatabaseInfo = {
+    kind?: "download";
     title: string;
     description: string;
     player_count: number;
@@ -120,6 +126,25 @@ export type DownloadableDatabaseInfo = {
     signature: string;
     credit?: DatabaseCredit;
 };
+
+/**
+ * A catalog database Studio builds on the user's computer from other catalog
+ * entries (never hosted as one file): `sources` always, each `optionalSources`
+ * entry when the user ticks it.
+ */
+export type CombinedDatabaseInfo = {
+    kind: "combined";
+    title: string;
+    description: string;
+    sources: string[];
+    optionalSources: string[];
+};
+
+export type DatabaseCatalogEntry = DownloadableDatabaseInfo | CombinedDatabaseInfo;
+
+export function isCombinedCatalogEntry(entry: DatabaseCatalogEntry): entry is CombinedDatabaseInfo {
+    return entry.kind === "combined";
+}
 
 /** A puzzle database advertised by the bundled signed catalog.
  *
@@ -143,18 +168,23 @@ const httpsUrlSchema = z
     .url()
     .refine((value) => value.startsWith("https://"), "credit links must be https");
 
-const databaseCreditSchema: z.ZodType<DatabaseCredit> = z
-    .object({
-        author: z.string().min(1),
-        website: httpsUrlSchema,
-        license: z.object({ name: z.string().min(1), url: httpsUrlSchema }).strict(),
-        release: z
-            .string()
-            .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
-            .optional(),
-        convertedBy: z.string().min(1).optional(),
-    })
-    .strict();
+const databaseCreditBase = z.object({
+    author: z.string().min(1),
+    website: httpsUrlSchema,
+    release: z
+        .string()
+        .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+        .optional(),
+    convertedBy: z.string().min(1).optional(),
+});
+
+/** Exactly one of `license` and `permission: true`; neither and both fail closed. */
+const databaseCreditSchema: z.ZodType<DatabaseCredit> = z.union([
+    databaseCreditBase
+        .extend({ license: z.object({ name: z.string().min(1), url: httpsUrlSchema }).strict() })
+        .strict(),
+    databaseCreditBase.extend({ permission: z.literal(true) }).strict(),
+]);
 
 const downloadableDatabaseSchema: z.ZodType<DownloadableDatabaseInfo, z.ZodTypeDef, unknown> = z
     .object({
@@ -167,13 +197,57 @@ const downloadableDatabaseSchema: z.ZodType<DownloadableDatabaseInfo, z.ZodTypeD
         sha256: z.string().regex(/^[a-fA-F0-9]{64}$/),
         signature: z.string().min(1),
         credit: databaseCreditSchema.optional(),
+        kind: z.literal("download").optional(),
     })
     .passthrough();
+
+const combinedDatabaseSchema: z.ZodType<CombinedDatabaseInfo, z.ZodTypeDef, unknown> = z
+    .object({
+        kind: z.literal("combined"),
+        title: z.string().min(1),
+        description: z.string().default(""),
+        sources: z.array(z.string().min(1)).min(1),
+        optionalSources: z.array(z.string().min(1)).default([]),
+    })
+    .strict();
+
+/**
+ * The bundled database catalog. Fails closed unless every title is unique and
+ * every source a combined entry names is a download entry of the same catalog.
+ */
 export const downloadableDatabaseManifestSchema: z.ZodType<
-    DownloadableDatabaseInfo[],
+    DatabaseCatalogEntry[],
     z.ZodTypeDef,
     unknown
-> = z.array(downloadableDatabaseSchema);
+> = z
+    .array(z.union([combinedDatabaseSchema, downloadableDatabaseSchema]))
+    .superRefine((entries, context) => {
+        const titles = new Set<string>();
+        for (const entry of entries) {
+            if (titles.has(entry.title)) {
+                context.addIssue({ code: "custom", message: `duplicate title ${entry.title}` });
+            }
+            titles.add(entry.title);
+        }
+        const downloads = new Set(
+            entries.filter((entry) => !isCombinedCatalogEntry(entry)).map((entry) => entry.title),
+        );
+        for (const entry of entries) {
+            if (!isCombinedCatalogEntry(entry)) continue;
+            const names = [...entry.sources, ...entry.optionalSources];
+            for (const name of names) {
+                if (!downloads.has(name)) {
+                    context.addIssue({
+                        code: "custom",
+                        message: `${entry.title} names ${name}, which is no download entry`,
+                    });
+                }
+            }
+            if (new Set(names).size !== names.length) {
+                context.addIssue({ code: "custom", message: `${entry.title} repeats a source` });
+            }
+        }
+    });
 
 const downloadablePuzzleDatabaseSchema: z.ZodType<DownloadablePuzzleDatabase> = z
     .object({
@@ -279,17 +353,8 @@ export function outdatedCatalogInstall(
 ): SuccessManagedDatabase | null {
     const release = manifest.credit?.release;
     if (!release) return null;
-    const leaf = catalogDatabaseFilename(manifest.title);
-    return (
-        databases.find(
-            (database): database is SuccessManagedDatabase =>
-                database.type === "success" &&
-                !database.collection &&
-                !database.parent &&
-                database.filename === leaf &&
-                database.catalog_release !== release,
-        ) ?? null
-    );
+    const copy = installedCatalogCopy(databases, manifest.title);
+    return copy && copy.catalog_release !== release ? copy : null;
 }
 
 /**
@@ -304,6 +369,108 @@ export function installedCatalogCredit(
     if (!credit.release || installedRelease === credit.release) return credit;
     const { release: _release, convertedBy: _convertedBy, ...shared } = credit;
     return shared;
+}
+
+/** Progress id of a combined card, distinct from every download id (`db:<link>`). */
+export function combinedDatabaseProgressId(title: string): string {
+    return `db-combined:${title}`;
+}
+
+/**
+ * The download entries a combined entry draws on, in the combined entry's order;
+ * the first required source is the base of the build.
+ */
+export function combinedSourceEntries(
+    catalog: readonly DatabaseCatalogEntry[],
+    combined: CombinedDatabaseInfo,
+): { required: DownloadableDatabaseInfo[]; optional: DownloadableDatabaseInfo[] } {
+    const byTitle = new Map(
+        catalog
+            .filter((entry): entry is DownloadableDatabaseInfo => !isCombinedCatalogEntry(entry))
+            .map((entry) => [entry.title, entry]),
+    );
+    const entries = (titles: readonly string[]) =>
+        titles.flatMap((title) => {
+            const entry = byTitle.get(title);
+            return entry ? [entry] : [];
+        });
+    return { required: entries(combined.sources), optional: entries(combined.optionalSources) };
+}
+
+/** Catalog title → release of the sources a build with the `selected` optional sources reads. */
+export function expectedCatalogSources(
+    catalog: readonly DatabaseCatalogEntry[],
+    combined: CombinedDatabaseInfo,
+    selected: readonly string[],
+): Record<string, string> {
+    const { required, optional } = combinedSourceEntries(catalog, combined);
+    return Object.fromEntries(
+        [...required, ...optional.filter((entry) => selected.includes(entry.title))].map(
+            (entry) => [entry.title, entry.credit?.release ?? ""],
+        ),
+    );
+}
+
+/** The readable root copy at a catalog entry's leaf, as the Lumbra update finds it. */
+export function installedCatalogCopy(
+    databases: readonly ManagedDatabaseInfo[],
+    title: string,
+): SuccessManagedDatabase | null {
+    const leaf = catalogDatabaseFilename(title);
+    return (
+        databases.find(
+            (database): database is SuccessManagedDatabase =>
+                database.type === "success" &&
+                !database.collection &&
+                !database.parent &&
+                database.filename === leaf,
+        ) ?? null
+    );
+}
+
+/**
+ * Whether an installed combined database differs from what the card would
+ * build now: no recorded sources, another release of one, or another set.
+ */
+export function combinedUpdateNeeded(
+    installed: { catalog_sources?: Partial<Record<string, string>> | null } | null,
+    expected: Record<string, string>,
+): boolean {
+    if (!installed) return false;
+    const recorded = installed.catalog_sources;
+    if (!recorded) return true;
+    const keys = Object.keys(expected);
+    return (
+        Object.keys(recorded).length !== keys.length ||
+        keys.some((title) => recorded[title] !== expected[title])
+    );
+}
+
+/**
+ * The credits an installed combined database shows: each recorded source's
+ * catalog credit (with release and converter only when the recorded release is
+ * the catalog's), or the default sources' credits without release when the
+ * database recorded none.
+ */
+export function combinedInstalledCredits(
+    catalog: readonly DatabaseCatalogEntry[],
+    combined: CombinedDatabaseInfo,
+    recorded: Partial<Record<string, string>> | null | undefined,
+): { title: string; credit: DatabaseCredit }[] {
+    const { required, optional } = combinedSourceEntries(catalog, combined);
+    const entries = recorded
+        ? [...required, ...optional].filter((entry) => entry.title in recorded)
+        : required;
+    return entries.flatMap((entry) =>
+        entry.credit
+            ? [
+                  {
+                      title: entry.title,
+                      credit: installedCatalogCredit(entry.credit, recorded?.[entry.title]),
+                  },
+              ]
+            : [],
+    );
 }
 
 export function manifestPuzzleDatabaseInstallCard(
@@ -544,7 +711,7 @@ export function useDefaultDatabases(opened: boolean) {
 }
 
 /** Bundled default database catalog; throws `CatalogVerificationError` when its signature fails. */
-export async function getDefaultDatabases(): Promise<DownloadableDatabaseInfo[]> {
+export async function getDefaultDatabases(): Promise<DatabaseCatalogEntry[]> {
     return await loadSignedCatalog(
         databaseCatalogDocument,
         databaseCatalogSignature,

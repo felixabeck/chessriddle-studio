@@ -47,11 +47,27 @@ vi.mock("@/platform/tauri", async (original) => {
 });
 vi.mock("@mantine/core", () => ({
   Box: ({ children }: any) => <div>{children}</div>,
+  Button: ({ children, onClick }: any) => (
+    <button type="button" data-update onClick={onClick}>
+      {children}
+    </button>
+  ),
   Divider: () => <hr />,
   Group: ({ children }: any) => <div>{children}</div>,
   Paper: ({ children }: any) => <div>{children}</div>,
   Stack: ({ children }: any) => <div data-stat>{children}</div>,
   Text: ({ children }: any) => <span>{children}</span>,
+}));
+vi.mock("./ConfirmModal", () => ({
+  default: (props: { title: string; description: string; onConfirm: () => void }) => (
+    <div data-confirm>
+      <span>{props.title}</span>
+      <span>{props.description}</span>
+      <button type="button" data-confirm-button onClick={() => props.onConfirm()}>
+        confirm
+      </button>
+    </div>
+  ),
 }));
 vi.mock("./ProgressButton", () => ({
   default: (props: ProgressButtonProps) => {
@@ -93,8 +109,8 @@ afterEach(() => {
   host.remove();
 });
 
-async function render(overrides: Partial<ComponentProps<typeof CatalogDownloadCard>> = {}) {
-  const props: ComponentProps<typeof CatalogDownloadCard> = {
+async function render(overrides: Record<string, unknown> = {}) {
+  const props = {
     item,
     kindLabel: "Kind.Label",
     stats: [
@@ -108,7 +124,7 @@ async function render(overrides: Partial<ComponentProps<typeof CatalogDownloadCa
     onInstalled: vi.fn(async () => {}),
     errorDomain: "database",
     ...overrides,
-  };
+  } as ComponentProps<typeof CatalogDownloadCard>;
   await act(async () => root.render(<CatalogDownloadCard {...props} />));
   return props;
 }
@@ -205,4 +221,95 @@ test("notifies a failed cancel request under the common error title", async () =
   });
   expect(mocks.cancelDownloadForProgress).toHaveBeenCalledExactlyOnceWith(progressId);
   expect(mocks.notify).toHaveBeenCalledExactlyOnceWith("Common.Error", failure);
+});
+
+function installProps(overrides: Record<string, unknown> = {}) {
+  return {
+    item: { title: "Reference", description: "Built here" },
+    resolveDestination: undefined,
+    leaf: undefined,
+    onInstalled: undefined,
+    install: {
+      prepare: vi.fn(async () => ({ title: "Build Reference", message: "Downloads Base first." })),
+      run: vi.fn(async () => {}),
+      inProgressLabel: "Building",
+      ...overrides,
+    },
+  };
+}
+
+async function click(selector: string) {
+  await act(async () => {
+    (host.querySelector(selector) as HTMLButtonElement).click();
+  });
+}
+
+test("an install confirms what it does, then runs instead of downloading", async () => {
+  const props = installProps();
+  await render(props);
+  expect(mocks.progressButtonProps?.labels.inProgress).toBe("Building");
+  expect(mocks.progressButtonProps?.onCancel).toBeUndefined();
+
+  await act(async () => mocks.progressButtonProps!.onClick(progressId));
+  expect(props.install.prepare).toHaveBeenCalledTimes(1);
+  expect(host.querySelector("[data-confirm]")?.textContent).toContain("Downloads Base first.");
+  expect(props.install.run).not.toHaveBeenCalled();
+
+  await click("[data-confirm-button]");
+  expect(props.install.run).toHaveBeenCalledTimes(1);
+  expect(mocks.downloadFile).not.toHaveBeenCalled();
+  expect(host.querySelector("[data-confirm]")).toBeNull();
+});
+
+test("an install whose checks fail reports why and runs nothing", async () => {
+  const refusal = new Error("Move Base out of its folder");
+  const props = installProps({
+    prepare: vi.fn(async () => {
+      throw refusal;
+    }),
+  });
+  await render(props);
+
+  await act(async () => mocks.progressButtonProps!.onClick(progressId));
+
+  expect(mocks.notify).toHaveBeenCalledWith("Common.Error", refusal, "database");
+  expect(host.querySelector("[data-confirm]")).toBeNull();
+  expect(props.install.run).not.toHaveBeenCalled();
+});
+
+test("an installed copy that differs offers Update, which runs the same checked install", async () => {
+  const props = installProps({ updateNote: "Built from other sources." });
+  await render({ ...props, initInstalled: true });
+  expect(host.textContent).toContain("Built from other sources.");
+
+  await click("[data-update]");
+  expect(props.install.prepare).toHaveBeenCalledTimes(1);
+  await click("[data-confirm-button]");
+  expect(props.install.run).toHaveBeenCalledTimes(1);
+});
+
+test("a running install keeps the card busy after it is mounted again and refuses a second start", async () => {
+  let finish: () => void = () => {};
+  const props = installProps({
+    run: vi.fn(() => new Promise<void>((resolve) => (finish = resolve))),
+  });
+  await render(props);
+  await act(async () => mocks.progressButtonProps!.onClick(progressId));
+  await click("[data-confirm-button]");
+  expect(props.install.run).toHaveBeenCalledTimes(1);
+
+  // The Add database dialog closes and opens again while the build runs.
+  act(() => root.unmount());
+  root = createRoot(host);
+  await render(props);
+  expect(mocks.progressButtonProps?.inProgress).toBe(true);
+
+  await act(async () => mocks.progressButtonProps!.onClick(progressId));
+  await click("[data-confirm-button]");
+  expect(props.install.run).toHaveBeenCalledTimes(1);
+  expect(mocks.notify).toHaveBeenCalled();
+
+  await act(async () => finish());
+  await render(props);
+  expect(mocks.progressButtonProps?.inProgress).toBe(false);
 });

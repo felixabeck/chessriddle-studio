@@ -1,0 +1,224 @@
+import { describe, expect, it, vi } from "vitest";
+import type { DatabaseHandle } from "@/bindings";
+import type {
+    CombinedDatabaseInfo,
+    DatabaseCatalogEntry,
+    DownloadableDatabaseInfo,
+    ManagedDatabaseInfo,
+} from "@/utils/db";
+import {
+    MissingSourceError,
+    planReferenceInstall,
+    runReferenceInstall,
+    type SourceStep,
+} from "./referenceDatabase";
+
+const download = (title: string, release: string): DownloadableDatabaseInfo => ({
+    title,
+    description: "",
+    player_count: 1,
+    game_count: 10,
+    storage_size: 1000,
+    downloadLink: `https://example.org/${title}.zst`,
+    sha256: "a".repeat(64),
+    signature: "sig",
+    credit: {
+        author: title,
+        website: "https://example.org",
+        license: { name: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
+        release,
+    },
+});
+const combined: CombinedDatabaseInfo = {
+    kind: "combined",
+    title: "Reference",
+    description: "",
+    sources: ["Base", "Broadcasts"],
+    optionalSources: ["Correspondence"],
+};
+const catalog: DatabaseCatalogEntry[] = [
+    download("Base", "2026-12"),
+    download("Broadcasts", "2026-11"),
+    combined,
+    download("Correspondence", "2024-08"),
+];
+
+const handle = (name: string) => ({ id: { id: name }, kind: "database" }) as DatabaseHandle;
+
+function installed(
+    title: string,
+    release: string | null,
+    extra: Partial<ManagedDatabaseInfo> = {},
+): ManagedDatabaseInfo {
+    return {
+        type: "success",
+        file: handle(title),
+        filename: `${title}.db3`,
+        title,
+        description: "",
+        player_count: 1,
+        event_count: 1,
+        game_count: 1,
+        storage_size: "1",
+        indexed: true,
+        catalog_release: release,
+        ...extra,
+    } as ManagedDatabaseInfo;
+}
+
+const plan = (
+    databases: ManagedDatabaseInfo[],
+    options: { selected?: string[]; filenames?: string[]; busy?: string } = {},
+) =>
+    planReferenceInstall(
+        catalog,
+        combined,
+        options.selected ?? [],
+        databases,
+        options.filenames ?? databases.map((database) => database.filename),
+        (entry) => entry.title === options.busy,
+    );
+
+describe("planReferenceInstall", () => {
+    it("reuses a current source, replaces an older release and downloads a missing one", () => {
+        const result = plan(
+            [installed("Base", "2026-12"), installed("Correspondence", "2024-01")],
+            {
+                selected: ["Correspondence"],
+            },
+        );
+        expect(result.blocked).toBeUndefined();
+        if (result.blocked) return;
+        expect(result.steps.map((step) => [step.action, step.entry.title])).toEqual([
+            ["reuse", "Base"],
+            ["download", "Broadcasts"],
+            ["replace", "Correspondence"],
+        ]);
+        expect(result.catalogSources).toEqual({
+            Base: "2026-12",
+            Broadcasts: "2026-11",
+            Correspondence: "2024-08",
+        });
+        expect(result.requiredBytes).toBe(6000);
+    });
+
+    it("leaves out an optional source that is not selected", () => {
+        const result = plan([]);
+        expect(result.blocked ? [] : result.steps.map((step) => step.entry.title)).toEqual([
+            "Base",
+            "Broadcasts",
+        ]);
+    });
+
+    it("stops before anything changes on a copy in a folder, an unreadable copy or a busy card", () => {
+        expect(
+            plan([installed("Base", "2026-12", { parent: { id: "folder" } } as never)]).blocked,
+        ).toEqual({
+            title: "Base",
+            reason: "folder",
+        });
+        expect(plan([], { filenames: ["Broadcasts.db3"] }).blocked).toEqual({
+            title: "Broadcasts",
+            reason: "unreadable",
+        });
+        expect(plan([], { busy: "Broadcasts" }).blocked).toEqual({
+            title: "Broadcasts",
+            reason: "busy",
+        });
+    });
+});
+
+describe("runReferenceInstall", () => {
+    const steps: SourceStep[] = [
+        { action: "reuse", entry: download("Base", "2026-12"), file: handle("Base") },
+        {
+            action: "replace",
+            entry: download("Broadcasts", "2026-11"),
+            file: handle("old Broadcasts"),
+        },
+    ];
+    const sources = { Base: "2026-12", Broadcasts: "2026-11" };
+
+    function actions(overrides: Partial<Parameters<typeof runReferenceInstall>[3]> = {}) {
+        const calls: string[] = [];
+        return {
+            calls,
+            actions: {
+                deleteDatabase: vi.fn(async (file: DatabaseHandle) => {
+                    calls.push(`delete ${file.id.id}`);
+                }),
+                download: vi.fn(async (entry: DownloadableDatabaseInfo) => {
+                    calls.push(`download ${entry.title}`);
+                }),
+                reload: vi.fn(async () => {
+                    calls.push("reload");
+                    return [installed("Base", "2026-12"), installed("Broadcasts", "2026-11")];
+                }),
+                build: vi.fn(async (base: DatabaseHandle, more: DatabaseHandle[]) => {
+                    calls.push(`build ${base.id.id} + ${more.map((file) => file.id.id).join(",")}`);
+                }),
+                onRemoveFailure: vi.fn(),
+                ...overrides,
+            },
+        };
+    }
+
+    it("deletes the installed copy, replaces, builds with the base first and keeps the sources", async () => {
+        const { calls, actions: run } = actions();
+        await runReferenceInstall(
+            steps,
+            sources,
+            { installed: handle("Reference"), removeSources: false },
+            run,
+        );
+        expect(calls).toEqual([
+            "delete Reference",
+            "delete old Broadcasts",
+            "download Broadcasts",
+            "reload",
+            "build Base + Broadcasts",
+        ]);
+        expect(run.build).toHaveBeenCalledWith(handle("Base"), [handle("Broadcasts")], sources);
+    });
+
+    it("removes the sources only after a successful build, and reports a failed removal on its own", async () => {
+        const failure = new Error("busy");
+        const { calls, actions: run } = actions({
+            deleteDatabase: vi.fn(async (file: DatabaseHandle) => {
+                if (file.id.id === "Base") throw failure;
+            }),
+        });
+        await runReferenceInstall(steps, sources, { installed: null, removeSources: true }, run);
+        expect(vi.mocked(run.deleteDatabase).mock.calls.map(([file]) => file.id.id)).toEqual([
+            "old Broadcasts",
+            "Base",
+            "Broadcasts",
+        ]);
+        expect(run.onRemoveFailure).toHaveBeenCalledWith("Base", failure);
+        expect(calls).toContain("build Base + Broadcasts");
+    });
+
+    it("keeps every source when the build fails", async () => {
+        const { actions: run } = actions({
+            build: vi.fn(async () => {
+                throw new Error("disk full");
+            }),
+        });
+        await expect(
+            runReferenceInstall(steps, sources, { installed: null, removeSources: true }, run),
+        ).rejects.toThrow("disk full");
+        expect(vi.mocked(run.deleteDatabase).mock.calls.map(([file]) => file.id.id)).toEqual([
+            "old Broadcasts",
+        ]);
+    });
+
+    it("stops when a downloaded source is not in the Library afterwards", async () => {
+        const { actions: run } = actions({
+            reload: vi.fn(async () => [installed("Base", "2026-12")]),
+        });
+        await expect(
+            runReferenceInstall(steps, sources, { installed: null, removeSources: false }, run),
+        ).rejects.toEqual(new MissingSourceError("Broadcasts"));
+        expect(run.build).not.toHaveBeenCalled();
+    });
+});

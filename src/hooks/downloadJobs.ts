@@ -35,6 +35,9 @@ type DownloadJobEntry = {
 };
 
 const jobs = new Map<string, DownloadJobEntry>();
+/** Jobs that run in this document without a native download of their own (a built install). */
+const localJobs = new Set<string>();
+const running = (progressId: string) => jobs.has(progressId) || localJobs.has(progressId);
 const subscribers = new Set<() => void>();
 const publish = () => subscribers.forEach((subscriber) => subscriber());
 
@@ -115,11 +118,27 @@ async function clearDownloadProgress(progressId: string): Promise<bigint | null>
     }
 }
 
+/**
+ * Runs `run` as the job of `progressId` without a native download: the card stays busy across
+ * remounts until it settles, and a second start throws `busy`.
+ */
+export async function runLocalJob<T>(progressId: string, run: () => Promise<T>): Promise<T> {
+    if (running(progressId)) throw downloadCancelError("busy");
+    localJobs.add(progressId);
+    publish();
+    try {
+        return await run();
+    } finally {
+        localJobs.delete(progressId);
+        publish();
+    }
+}
+
 export function runDownloadJob<T>(
     progressId: string,
     run: (ticket: string) => Promise<T>,
 ): Promise<T> {
-    if (jobs.has(progressId)) throw downloadCancelError("busy");
+    if (running(progressId)) throw downloadCancelError("busy");
 
     const entry: DownloadJobEntry = {
         cancelRequested: false,
@@ -217,13 +236,18 @@ export async function cancelDownloadJob(
     throw downloadCancelError("lost");
 }
 
+/** Whether a download job runs for `progressId` now (outside React, for a pre-flight check). */
+export function isDownloadJobRunning(progressId: string): boolean {
+    return running(progressId);
+}
+
 export function useDownloadJob(progressId: string): boolean {
     return useSyncExternalStore(
         (listener) => {
             subscribers.add(listener);
             return () => subscribers.delete(listener);
         },
-        () => jobs.has(progressId),
+        () => running(progressId),
     );
 }
 

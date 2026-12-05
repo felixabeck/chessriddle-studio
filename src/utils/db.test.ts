@@ -54,10 +54,17 @@ import {
     getDatabases,
     catalogDatabaseFilename,
     catalogEntryForInstalledDatabase,
+    combinedInstalledCredits,
+    combinedUpdateNeeded,
+    expectedCatalogSources,
     installedCatalogCredit,
+    isCombinedCatalogEntry,
     outdatedCatalogInstall,
     withoutDeletedDatabase,
+    type CombinedDatabaseInfo,
+    type DatabaseCatalogEntry,
     type DatabaseList,
+    type DownloadableDatabaseInfo,
     downloadableDatabaseManifestSchema,
     manifestDatabaseInstallCard,
     manifestPuzzleDatabaseInstallCard,
@@ -1215,12 +1222,15 @@ describe("bundled default catalogs", () => {
             databaseCatalogSignature,
         );
         expect(databases.map((db) => db.title)).toContain("Lumbra's Gigabase");
-        // Catalog databases come from this repository's data releases.
+        // Catalog databases come from this repository's data releases; a combined entry has no
+        // download of its own.
         expect(
-            databases.every((db) =>
-                db.downloadLink.startsWith(
-                    "https://github.com/felixabeck/chessriddle-studio/releases/download/data-",
-                ),
+            databases.every(
+                (db) =>
+                    isCombinedCatalogEntry(db) ||
+                    db.downloadLink.startsWith(
+                        "https://github.com/felixabeck/chessriddle-studio/releases/download/data-",
+                    ),
             ),
         ).toBe(true);
         expect(fetch).not.toHaveBeenCalled();
@@ -1230,7 +1240,10 @@ describe("bundled default catalogs", () => {
     it("credits Lumbra's Gigabase as its CC BY-NC licence and the author's permission require", async () => {
         mocks.verifySignedBytes.mockResolvedValue(null);
 
-        const lumbra = (await getDefaultDatabases()).find((db) => db.title === "Lumbra's Gigabase");
+        const lumbra = (await getDefaultDatabases()).find(
+            (db): db is DownloadableDatabaseInfo =>
+                !isCombinedCatalogEntry(db) && db.title === "Lumbra's Gigabase",
+        );
 
         // Converted and hosted by ChessRiddle Studio with Michael Jansen's permission, on
         // condition that Studio names him and links lumbrasgigabase.com.
@@ -1292,6 +1305,158 @@ describe("bundled default catalogs", () => {
         expect(parse({ note: "unexpected" })).toBe(false);
         const { credit: _credit, ...withoutCredit } = entry;
         expect(downloadableDatabaseManifestSchema.safeParse([withoutCredit]).success).toBe(true);
+    });
+
+    describe("combined catalog entries", () => {
+        const download = (title: string, release: string, extra: object = {}) => ({
+            title,
+            description: "",
+            player_count: 1,
+            game_count: 10,
+            storage_size: 100,
+            downloadLink: `https://github.com/felixabeck/chessriddle-studio/releases/download/data-x/${title}.db3.zst`,
+            sha256: "a".repeat(64),
+            signature: "sig",
+            credit: {
+                author: `${title} author`,
+                website: "https://example.org",
+                license: { name: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
+                release,
+                convertedBy: "ChessRiddle Studio",
+            },
+            ...extra,
+        });
+        const combined = {
+            kind: "combined",
+            title: "Reference",
+            description: "Both",
+            sources: ["Base", "Broadcasts"],
+            optionalSources: ["Correspondence"],
+        };
+        const catalog = [
+            download("Base", "2026-12"),
+            download("Broadcasts", "2026-11"),
+            combined,
+            download("Correspondence", "2024-08"),
+        ];
+        const parse = (entries: unknown[]) => downloadableDatabaseManifestSchema.safeParse(entries);
+        const parsed = (): DatabaseCatalogEntry[] =>
+            downloadableDatabaseManifestSchema.parse(catalog);
+        const reference = () => parsed()[2] as CombinedDatabaseInfo;
+
+        it("parses download entries without a kind and a strict combined entry", () => {
+            expect(parse(catalog).success).toBe(true);
+            expect(parsed().map((entry) => isCombinedCatalogEntry(entry))).toEqual([
+                false,
+                false,
+                true,
+                false,
+            ]);
+        });
+
+        it("fails closed on a combined entry that names an unknown source, carries a download or repeats a title", () => {
+            expect(
+                parse([...catalog.slice(0, 2), { ...combined, sources: ["Base", "Missing"] }])
+                    .success,
+            ).toBe(false);
+            expect(
+                parse([...catalog, { ...combined, title: "Other", sources: ["Reference"] }])
+                    .success,
+            ).toBe(false);
+            expect(
+                parse([
+                    catalog[0],
+                    catalog[1],
+                    { ...combined, optionalSources: [], downloadLink: "https://x.org" },
+                ]).success,
+            ).toBe(false);
+            expect(
+                parse([catalog[0], catalog[1], { ...combined, optionalSources: [], sources: [] }])
+                    .success,
+            ).toBe(false);
+            expect(
+                parse([
+                    catalog[0],
+                    catalog[1],
+                    { ...combined, optionalSources: [], sources: ["Base", "Base"] },
+                ]).success,
+            ).toBe(false);
+            expect(parse([...catalog, download("Base", "2026-12")]).success).toBe(false);
+            // A download entry cannot pass as another kind.
+            expect(parse([download("Base", "2026-12", { kind: "combined" })]).success).toBe(false);
+        });
+
+        it("expects each selected source at its catalog release", () => {
+            expect(expectedCatalogSources(parsed(), reference(), [])).toEqual({
+                Base: "2026-12",
+                Broadcasts: "2026-11",
+            });
+            expect(expectedCatalogSources(parsed(), reference(), ["Correspondence"])).toEqual({
+                Base: "2026-12",
+                Broadcasts: "2026-11",
+                Correspondence: "2024-08",
+            });
+        });
+
+        it("offers an update for a new source release, a changed selection or no recorded sources", () => {
+            const expected = { Base: "2026-12", Broadcasts: "2026-11" };
+            expect(combinedUpdateNeeded(null, expected)).toBe(false);
+            expect(combinedUpdateNeeded({ catalog_sources: { ...expected } }, expected)).toBe(
+                false,
+            );
+            expect(
+                combinedUpdateNeeded(
+                    { catalog_sources: { ...expected, Base: "2026-11" } },
+                    expected,
+                ),
+            ).toBe(true);
+            expect(
+                combinedUpdateNeeded(
+                    { catalog_sources: { ...expected, Correspondence: "2024-08" } },
+                    expected,
+                ),
+            ).toBe(true);
+            expect(combinedUpdateNeeded({ catalog_sources: { Base: "2026-12" } }, expected)).toBe(
+                true,
+            );
+            expect(combinedUpdateNeeded({ catalog_sources: null }, expected)).toBe(true);
+            expect(combinedUpdateNeeded({}, expected)).toBe(true);
+        });
+
+        it("credits the recorded sources, with release only where it is the catalog's", () => {
+            const credits = (recorded: Record<string, string> | null) =>
+                combinedInstalledCredits(parsed(), reference(), recorded).map(
+                    ({ title, credit }) => [title, credit.release ?? null],
+                );
+            expect(credits({ Base: "2026-12", Broadcasts: "2026-10" })).toEqual([
+                ["Base", "2026-12"],
+                ["Broadcasts", null],
+            ]);
+            expect(
+                credits({ Base: "2026-12", Broadcasts: "2026-11", Correspondence: "2024-08" }),
+            ).toEqual([
+                ["Base", "2026-12"],
+                ["Broadcasts", "2026-11"],
+                ["Correspondence", "2024-08"],
+            ]);
+            // Without a recorded map the default sources are credited, without release.
+            expect(credits(null)).toEqual([
+                ["Base", null],
+                ["Broadcasts", null],
+            ]);
+        });
+    });
+
+    it("accepts a credit with either a licence or the author's permission, never both or neither", () => {
+        const entry = JSON.parse(databaseCatalogDocument)[0];
+        const { license, ...withoutLicense } = entry.credit;
+        const parse = (credit: object) =>
+            downloadableDatabaseManifestSchema.safeParse([{ ...entry, credit }]).success;
+
+        expect(parse({ ...withoutLicense, permission: true })).toBe(true);
+        expect(parse({ ...withoutLicense, license, permission: true })).toBe(false);
+        expect(parse(withoutLicense)).toBe(false);
+        expect(parse({ ...withoutLicense, permission: false })).toBe(false);
     });
 
     it("verifies the exact bundled puzzle catalog bytes without any HTTP request", async () => {
