@@ -19292,3 +19292,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Felix's purpose for this database is the games of over-the-board opponents and what is played; the clock and engine annotations are not needed for that and Lumbra has none. Reversal path: convert without `CATALOG_STRIP_COMMANDS` in the next refresh.
 * **Decided by:** Claude Code autonomously under full auto, build run reference-database, on the measured conversion · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"d9fc5c0e09fcfcfb1258a2b782ed3291051b06c50e14331f2dc7d4a6631eef37","input_sha256":"c9210851cc4d2324205d100203bbd69a71d67502f145641dfbfff9de119b3514","kind":"mutation-receipt","operation":"db30cac97421c4b389778fcbbd52d108f6f35e2a1b3732499309d8427708560c","options":{"section":null},"request_id_sha256":null,"results":["d-20261205-04"],"target":"decisions-ledger","v":1} -->
+
+### d-20261205-05 — Does the reference card check free disk space before it builds?
+
+* **Question:** The reference database build needs about twice the sources' size on disk (the WAL grows to about the target's size before the checkpoint). Check free space before starting?
+* **Governs:** src/components/databases/ReferenceDatabaseCard.tsx, src-tauri/src/error.rs
+* **Chosen:** No pre-check: the confirmation names the space needed (2 × the sources' size); a disk-full failure rolls the build back, the empty target is deleted, and `ErrorPayload.database_disk_full` (from the existing `is_database_disk_full`) makes the message name a full disk.
+* **Rejected:** a cross-platform free-space query (no helper exists; mount-point matching is unreliable on Windows paths) for a failure path that is already clean.
+* **Reason:** one clean failure path instead of new platform code. Reversal path: add a free-space query before `merge_databases` starts.
+* **Decided by:** Claude Code autonomously under full auto, build run reference-database · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c46160fc61429213a1f9c31f43ce1df6c8d42b8ca871b0e69340e22c406ab2a9","input_sha256":"cb9862b1a1991e07b4d894489255904ca6a9242bd2a20d8ce8396cfe026f0d8e","kind":"mutation-receipt","operation":"ba04a513cd11e081ad675598497e39a1eac6167ffff8ac15027407682792e694","options":{"section":null},"request_id_sha256":null,"results":["d-20261205-05"],"target":"decisions-ledger","v":1} -->
