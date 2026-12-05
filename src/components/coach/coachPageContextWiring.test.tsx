@@ -24,6 +24,16 @@ const mocks = vi.hoisted(() => ({
   notebookListMaterials: vi.fn(),
   notebookListSessionNotes: vi.fn(),
   notebookTrainingMinutesSummary: vi.fn(),
+  notebookListCalendar: vi.fn(),
+  notebookCreateTasks: vi.fn(),
+  notebookUpdateTask: vi.fn(),
+  notebookSetTaskDone: vi.fn(),
+  notebookSetTaskComment: vi.fn(),
+  notebookDeleteTask: vi.fn(),
+  notebookCreateEvent: vi.fn(),
+  notebookUpdateEvent: vi.fn(),
+  notebookDeleteEvent: vi.fn(),
+  notebookExportCalendar: vi.fn(),
   notebookListTrainingReviews: vi.fn(),
 }));
 
@@ -56,6 +66,16 @@ vi.mock("@/platform/tauri", () => ({
     notebookListMaterials: mocks.notebookListMaterials,
     notebookListSessionNotes: mocks.notebookListSessionNotes,
     notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
+    notebookListCalendar: mocks.notebookListCalendar,
+    notebookCreateTasks: mocks.notebookCreateTasks,
+    notebookUpdateTask: mocks.notebookUpdateTask,
+    notebookSetTaskDone: mocks.notebookSetTaskDone,
+    notebookSetTaskComment: mocks.notebookSetTaskComment,
+    notebookDeleteTask: mocks.notebookDeleteTask,
+    notebookCreateEvent: mocks.notebookCreateEvent,
+    notebookUpdateEvent: mocks.notebookUpdateEvent,
+    notebookDeleteEvent: mocks.notebookDeleteEvent,
+    notebookExportCalendar: mocks.notebookExportCalendar,
     notebookListTrainingReviews: mocks.notebookListTrainingReviews,
   },
 }));
@@ -106,6 +126,12 @@ beforeEach(() => {
       updatedAt: 1,
     },
     setupDismissed: false,
+  });
+  mocks.notebookListCalendar.mockResolvedValue({
+    events: [],
+    occurrences: [],
+    tasks: [],
+    truncated: false,
   });
   mocks.notebookTrainingMinutesSummary.mockResolvedValue({
     byArea: [],
@@ -270,6 +296,8 @@ describe("Coach page-context snapshot wiring (C3b)", () => {
     expect(store.get(coachTrainingWeekOffsetAtom)).toBe(0);
     expect(store.get(coachTrainingSnapshotAtom)).toEqual({
       period: { startDate: "2026-11-23", endDate: "2026-11-29" },
+      periodKind: "week",
+      day: today,
       loading: false,
       error: null,
       storeFatal: null,
@@ -379,6 +407,8 @@ describe("Coach page-context snapshot wiring (C3b)", () => {
     expect(container.querySelector('[data-testid="training-setup-card"]')).not.toBeNull();
     expect(week.get(coachTrainingSnapshotAtom)).toEqual({
       period: { startDate: "2026-11-23", endDate: "2026-11-29" },
+      periodKind: "week",
+      day: today,
       loading: false,
       error: null,
       storeFatal: null,

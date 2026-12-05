@@ -5,12 +5,13 @@ import { useTranslation } from "react-i18next";
 import { AppModal } from "@/components/common/AppModal";
 import { notebookErrorCode } from "@/platform/coach";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
-import { formatTrainingErrorMessage } from "./trainingErrors";
+import { formatTrainingErrorMessage, type TrainingFullKind } from "./trainingErrors";
 
 /**
- * Shared single-confirmation delete modal for Training views (materials, session notes, reviews).
- * Owns deleting state, mounted guard, cancellation ignore, store-fatal routing after
- * clearing the target, and error notification formatting.
+ * Shared single-confirmation delete modal for Training views (materials, session notes, reviews,
+ * tasks, dates). Owns deleting state, mounted guard, cancellation ignore, store-fatal routing
+ * after clearing the target, and error notification formatting. `alternative` adds a second
+ * delete button (a task's "this and the following repeats").
  */
 export function TrainingDeleteConfirmModal<T>({
   target,
@@ -22,6 +23,8 @@ export function TrainingDeleteConfirmModal<T>({
   onDelete,
   onDeleted,
   onStoreFatal,
+  alternative,
+  fullKind,
 }: {
   target: T | null;
   onClearTarget: () => void;
@@ -32,6 +35,12 @@ export function TrainingDeleteConfirmModal<T>({
   onDelete: (item: T) => Promise<unknown>;
   onDeleted: () => void;
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
+  alternative?: {
+    label: string;
+    testId: string;
+    onDelete: (item: T) => Promise<unknown>;
+  } | null;
+  fullKind?: TrainingFullKind;
 }) {
   const { t } = useTranslation();
   const [deleting, setDeleting] = useState(false);
@@ -44,11 +53,11 @@ export function TrainingDeleteConfirmModal<T>({
     };
   }, []);
 
-  const handleConfirm = async () => {
+  const handleConfirm = async (remove: (item: T) => Promise<unknown>) => {
     if (target === null) return;
     setDeleting(true);
     try {
-      await onDelete(target);
+      await remove(target);
       if (!mountedRef.current) return;
       onClearTarget();
       onDeleted();
@@ -61,7 +70,7 @@ export function TrainingDeleteConfirmModal<T>({
         onStoreFatal(code);
         return;
       }
-      const message = formatTrainingErrorMessage(t, code);
+      const message = formatTrainingErrorMessage(t, code, fullKind);
       notifications.show({
         color: "danger",
         message,
@@ -88,10 +97,21 @@ export function TrainingDeleteConfirmModal<T>({
           <Button variant="default" onClick={onClearTarget} disabled={deleting}>
             {t("Common.Cancel")}
           </Button>
+          {alternative && (
+            <Button
+              color="danger"
+              variant="light"
+              disabled={deleting}
+              onClick={() => void handleConfirm(alternative.onDelete)}
+              data-testid={alternative.testId}
+            >
+              {alternative.label}
+            </Button>
+          )}
           <Button
             color="danger"
             loading={deleting}
-            onClick={() => void handleConfirm()}
+            onClick={() => void handleConfirm(onDelete)}
             data-testid={confirmTestId}
           >
             {t("Common.Delete")}

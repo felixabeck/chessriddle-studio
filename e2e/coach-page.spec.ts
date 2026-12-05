@@ -2098,7 +2098,80 @@ test("Coach Training Materials view shows attached files, the attach action, rea
     });
 });
 
-test("Coach Training This week view renders neutral marks, logged sessions, empty week, and session dialog across widths and themes", async ({
+/** A Sunday with a weekend tournament, the weekly club evening of that week and two tasks. */
+const calendarSunday = {
+    events: [
+        {
+            id: "club",
+            kind: "club",
+            title: "Club evening",
+            startDate: "2026-11-05",
+            endDate: "2026-11-05",
+            startTime: "19:30",
+            endTime: "23:00",
+            location: "Schachclub",
+            note: "",
+            repeatWeekly: true,
+            repeatUntil: null,
+            createdAt: 1700000001000,
+            updatedAt: 1700000001000,
+        },
+        {
+            id: "open",
+            kind: "tournament",
+            title: "Hamburg Open",
+            startDate: "2026-11-28",
+            endDate: "2026-11-29",
+            startTime: null,
+            endTime: null,
+            location: "Hamburg",
+            note: "Rounds 4 and 5 on Sunday",
+            repeatWeekly: false,
+            repeatUntil: null,
+            createdAt: 1700000001000,
+            updatedAt: 1700000001000,
+        },
+    ],
+    occurrences: [
+        { eventId: "club", startDate: "2026-11-26", endDate: "2026-11-26" },
+        { eventId: "open", startDate: "2026-11-28", endDate: "2026-11-29" },
+    ],
+    tasks: [
+        {
+            id: "task-1",
+            date: "2026-11-29",
+            title: "Opening check before round 4",
+            minutes: 20,
+            areaId: "area-3",
+            areaName: "Openings",
+            materialId: null,
+            materialTitle: null,
+            done: true,
+            comment: "Checked the Najdorf line, all fine.",
+            seriesId: null,
+            createdAt: 1700000001000,
+            updatedAt: 1700000001000,
+        },
+        {
+            id: "task-2",
+            date: "2026-11-29",
+            title: "Write down thoughts after round 5",
+            minutes: 15,
+            areaId: null,
+            areaName: null,
+            materialId: null,
+            materialTitle: null,
+            done: false,
+            comment: "",
+            seriesId: null,
+            createdAt: 1700000001000,
+            updatedAt: 1700000001000,
+        },
+    ],
+    truncated: false,
+};
+
+test("Coach Training Calendar view renders the day, the week rows, neutral marks, logged sessions, and the session dialog across widths and themes", async ({
     page,
     mockScenario,
     assertAccessible,
@@ -2140,6 +2213,7 @@ test("Coach Training This week view renders neutral marks, logged sessions, empt
     await mockScenario({
         commands: {
             notebook_get_training_plan: { result: { plan, setupDismissed: false } },
+            notebook_list_calendar: { result: calendarSunday },
             notebook_training_minutes_summary: {
                 result: {
                     byArea: [
@@ -2233,6 +2307,10 @@ test("Coach Training This week view renders neutral marks, logged sessions, empt
     await expect(page.getByTestId("training-week-summary")).toBeVisible();
     await expect(page.getByTestId("training-week-range")).toHaveText(/Nov 23.*29, 2026/);
     await expect(page.getByTestId("training-session-note-card")).toHaveCount(3);
+    await expect(page.getByTestId("training-day-card")).toBeVisible();
+    await expect(page.getByTestId("training-task-row")).toHaveCount(2);
+    await expect(page.getByTestId("training-event-line")).toHaveCount(1);
+    await expect(page.getByTestId("training-week-day")).toHaveCount(7);
     await expect(
         page.getByTestId("training-week-area-area-1").locator('[data-tone="neutral"]'),
     ).toBeVisible();
@@ -6306,3 +6384,116 @@ function historySavedCommands(saved: Record<string, unknown>[]) {
         },
     };
 }
+
+test("Coach Training Calendar: add, tick and comment a task, add a tournament, and see the month", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        testInfo.project.name !== "coach-page",
+        "The Calendar flow is pinned in the desktop light project",
+    );
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    await mockScenario({
+        commands: {
+            notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
+            notebook_list_calendar: { result: calendarSunday },
+            notebook_set_task_done: { result: { ...calendarSunday.tasks[1], done: true } },
+            notebook_set_task_comment: {
+                result: { ...calendarSunday.tasks[1], comment: "Lost on time in a won position." },
+            },
+        },
+    });
+    await page.goto("/coach?section=training");
+    await expect(page.getByTestId("training-task-row")).toHaveCount(2);
+
+    const invocations = (command: string) =>
+        page.evaluate(
+            (name) =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .filter((call) => call.command === name)
+                    .map((call) => call.args),
+            command,
+        );
+
+    // Add a task by typing its title and pressing Enter.
+    await page.getByTestId("training-day-add-input").fill("Replay round 5 with the engine");
+    await page.getByTestId("training-day-add-input").press("Enter");
+    await expect
+        .poll(() => invocations("notebook_create_tasks"))
+        .toEqual([
+            {
+                input: {
+                    date: "2026-11-29",
+                    title: "Replay round 5 with the engine",
+                    minutes: null,
+                    areaId: null,
+                    materialId: null,
+                    repeat: null,
+                },
+            },
+        ]);
+
+    // Tick the open task and write a comment beside it.
+    const open = page.getByTestId("training-task-row").nth(1);
+    await open.getByTestId("training-task-done").click();
+    await expect
+        .poll(() => invocations("notebook_set_task_done"))
+        .toEqual([{ id: "task-2", done: true }]);
+    await open.getByTestId("training-task-comment-open").click();
+    await page.getByTestId("training-task-comment-input").fill("Lost on time in a won position.");
+    await page.getByTestId("training-task-comment-input").press("Control+Enter");
+    await expect
+        .poll(() => invocations("notebook_set_task_comment"))
+        .toEqual([{ id: "task-2", comment: "Lost on time in a won position." }]);
+
+    // Add a tournament through the date dialog.
+    await page.getByTestId("training-day-add-event").click();
+    await expect(page.getByTestId("training-event-dialog")).toBeVisible();
+    await page.getByTestId("training-event-title-input").fill("Club championship, round 1");
+    await page.getByTestId("training-event-location-input").fill("Schachclub");
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-training-event-dialog.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+    await page.getByTestId("training-event-save-button").click();
+    await expect
+        .poll(() => invocations("notebook_create_event"))
+        .toEqual([
+            {
+                input: {
+                    kind: "tournament",
+                    title: "Club championship, round 1",
+                    startDate: "2026-11-29",
+                    endDate: "2026-11-29",
+                    startTime: null,
+                    endTime: null,
+                    location: "Schachclub",
+                    note: "",
+                    repeatWeekly: false,
+                    repeatUntil: null,
+                },
+            },
+        ]);
+    await expect(page.getByTestId("training-event-dialog")).toBeHidden();
+
+    // The month shows the dates in their days.
+    await page.getByTestId("training-period-switch").getByText("Month").click();
+    await expect(page.getByTestId("training-month-grid")).toBeVisible();
+    await expect(page.getByTestId("training-month-day")).toHaveCount(42);
+    await expect(
+        page.locator('[data-testid="training-month-day"][data-day="2026-11-28"]'),
+    ).toContainText("Hamburg Open");
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-training-month.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});

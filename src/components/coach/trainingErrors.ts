@@ -1,9 +1,20 @@
 import type { TFunction } from "i18next";
 import type { NotebookError } from "@/bindings";
+import {
+    CALENDAR_MAX_EVENTS,
+    CALENDAR_MAX_TASKS,
+    CALENDAR_MAX_TASKS_PER_DAY,
+} from "@/utils/coach/calendar";
 import { TRAINING_MAX_MATERIALS, TRAINING_MAX_SESSION_NOTES } from "@/utils/coach/training";
 import { TRAINING_MAX_REVIEWS } from "@/utils/coach/trainingReview";
 
-export type TrainingFullKind = "plan" | "materials" | "sessionNotes" | "reviews";
+export type TrainingFullKind =
+    | "plan"
+    | "materials"
+    | "sessionNotes"
+    | "reviews"
+    | "tasks"
+    | "events";
 
 /**
  * Training's own top-of-dialog / top-of-view error messages (Contract check difference 2).
@@ -11,7 +22,8 @@ export type TrainingFullKind = "plan" | "materials" | "sessionNotes" | "reviews"
  * - `invalidInput` never claims highlighted fields (the renderer checks every visible rule first;
  *   a native `invalidInput` is always shown at the top).
  * - `full` names the limit of what was being saved (500 materials, 20,000 session notes,
- *   1,000 reviews), never the notebook's 5,000-entry message.
+ *   1,000 reviews, 30 tasks per day and 20,000 in all, 2,000 dates), never the notebook's
+ *   5,000-entry message.
  */
 export function formatTrainingErrorMessage(
     t: TFunction,
@@ -42,6 +54,15 @@ export function formatTrainingErrorMessage(
                 return t("Coach.Training.Error.ReviewsFull", {
                     max: TRAINING_MAX_REVIEWS,
                 });
+            }
+            if (fullKind === "tasks") {
+                return t("Coach.Training.Error.TasksFull", {
+                    perDay: CALENDAR_MAX_TASKS_PER_DAY,
+                    max: CALENDAR_MAX_TASKS,
+                });
+            }
+            if (fullKind === "events") {
+                return t("Coach.Training.Error.EventsFull", { max: CALENDAR_MAX_EVENTS });
             }
             return t("Coach.Training.Error.InvalidInput");
         case "focusLimit":

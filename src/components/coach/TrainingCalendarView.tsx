@@ -1,0 +1,328 @@
+import { Button, Card, Group, SegmentedControl, Stack, Text } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
+import { useAtom, useSetAtom } from "jotai";
+import { ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type {
+  CalendarEvent,
+  NotebookError,
+  TrainingPlan,
+  TrainingSessionNote,
+  TrainingTask,
+} from "@/bindings";
+import { IconAction } from "@/components/common/IconAction";
+import { notebookErrorCode } from "@/platform/coach";
+import { tauri } from "@/platform/tauri";
+import { daysBetween } from "@/utils/coach/calendar";
+import { type CalendarDate, monthOfDate, shiftMonth, weekOfDate } from "@/utils/coach/week";
+import classes from "./CoachPage.module.css";
+import {
+  coachTrainingMonthOffsetAtom,
+  coachTrainingPeriodKindAtom,
+  coachTrainingSelectedDayAtom,
+  coachTrainingSnapshotAtom,
+  coachTrainingWeekOffsetAtom,
+  isNotebookStoreFatalError,
+  type NotebookStoreFatalState,
+} from "./coachPageState";
+import { TrainingDayCard } from "./TrainingDayCard";
+import { TrainingDeleteConfirmModal } from "./TrainingDeleteConfirmModal";
+import { type EventDialogTarget, TrainingEventDialog } from "./TrainingEventDialog";
+import { TrainingMonthGrid, TrainingWeekDays } from "./TrainingPeriodDays";
+import { type TaskDialogTarget, TrainingTaskDialog } from "./TrainingTaskDialog";
+import { TrainingThisWeekView } from "./TrainingThisWeekView";
+import { formatTrainingErrorMessage } from "./trainingErrors";
+
+function monthsBetween(from: CalendarDate, to: CalendarDate): number {
+  return (
+    (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 +
+    (Number(to.slice(5, 7)) - Number(from.slice(5, 7)))
+  );
+}
+
+function weeksBetween(from: CalendarDate, to: CalendarDate): number {
+  return Math.round(daysBetween(from, to) / 7);
+}
+
+/**
+ * Training's Calendar view (step 20, rows 43, 44, 46): one day on top with its dates and tasks,
+ * and below it the week (with its minutes against the plan and its session notes) or the month.
+ * Selecting a day in another week or month moves the period below to it.
+ */
+export function TrainingCalendarView({
+  plan,
+  planLoading,
+  planError,
+  onRetryPlan,
+  today,
+  reloadKey,
+  onChanged,
+  onStoreFatal,
+  onEditSession,
+  onSessionDeleted,
+}: {
+  plan: TrainingPlan | null;
+  planLoading: boolean;
+  planError: NotebookError | null;
+  onRetryPlan: () => void;
+  today: CalendarDate;
+  reloadKey: number;
+  /** A task or date changed: reload what shows them and the review offers. */
+  onChanged: () => void;
+  onStoreFatal: (fatal: NotebookStoreFatalState) => void;
+  onEditSession: (note: TrainingSessionNote) => void;
+  onSessionDeleted?: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const firstWeekday = plan?.firstWeekday ?? 1;
+  const [selected, setSelected] = useAtom(coachTrainingSelectedDayAtom);
+  const [periodKind, setPeriodKind] = useAtom(coachTrainingPeriodKindAtom);
+  const setWeekOffset = useSetAtom(coachTrainingWeekOffsetAtom);
+  const [monthOffset, setMonthOffset] = useAtom(coachTrainingMonthOffsetAtom);
+  const setTrainingSnapshot = useSetAtom(coachTrainingSnapshotAtom);
+  const day = selected ?? today;
+
+  const [taskDialog, setTaskDialog] = useState<TaskDialogTarget | null>(null);
+  const [eventDialog, setEventDialog] = useState<EventDialogTarget | null>(null);
+  const [deleteTask, setDeleteTask] = useState<TrainingTask | null>(null);
+  const [deleteEvent, setDeleteEvent] = useState<CalendarEvent | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const shownMonth = useMemo(
+    () => shiftMonth(monthOfDate(today), monthOffset),
+    [today, monthOffset],
+  );
+
+  const selectDay = useCallback(
+    (next: CalendarDate) => {
+      setSelected(next === today ? null : next);
+      setWeekOffset(
+        weeksBetween(
+          weekOfDate(today, firstWeekday).startDate,
+          weekOfDate(next, firstWeekday).startDate,
+        ),
+      );
+      setMonthOffset(monthsBetween(today, next));
+    },
+    [firstWeekday, setMonthOffset, setSelected, setWeekOffset, today],
+  );
+
+  // The month writes the Coach's page context while it shows; the week view writes its own.
+  const [monthState, setMonthState] = useState<{
+    loading: boolean;
+    error: NotebookError | null;
+  }>({ loading: true, error: null });
+  useEffect(() => {
+    if (periodKind !== "month") return;
+    setTrainingSnapshot({
+      period: { startDate: shownMonth.startDate, endDate: shownMonth.endDate },
+      periodKind: "month",
+      day,
+      loading: planLoading || monthState.loading,
+      error: planError ?? monthState.error,
+      storeFatal: null,
+    });
+  }, [
+    day,
+    monthState,
+    periodKind,
+    planError,
+    planLoading,
+    setTrainingSnapshot,
+    shownMonth.endDate,
+    shownMonth.startDate,
+  ]);
+
+  const exportCalendar = async () => {
+    setExporting(true);
+    try {
+      await tauri.notebookExportCalendar();
+    } catch (cause) {
+      const code = notebookErrorCode(cause);
+      if (code === "cancelled") return;
+      if (isNotebookStoreFatalError(code)) {
+        onStoreFatal(code);
+        return;
+      }
+      const text = formatTrainingErrorMessage(t, code, "events");
+      notifications.show({ color: "danger", message: text });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <Stack gap="md" data-testid="training-calendar-view">
+      <TrainingDayCard
+        day={day}
+        today={today}
+        onSelectDay={selectDay}
+        reloadKey={reloadKey}
+        onChanged={onChanged}
+        onStoreFatal={onStoreFatal}
+        onEditTask={(task) => setTaskDialog({ mode: "edit", task })}
+        onDeleteTask={setDeleteTask}
+        onMoreTask={(taskDay, title) => setTaskDialog({ mode: "create", day: taskDay, title })}
+        onAddEvent={(eventDay) => setEventDialog({ mode: "create", day: eventDay })}
+        onEditEvent={(event) => setEventDialog({ mode: "edit", event })}
+      />
+
+      <SegmentedControl
+        className={classes.periodSwitch}
+        value={periodKind}
+        onChange={(value) => setPeriodKind(value === "month" ? "month" : "week")}
+        data={[
+          { value: "week", label: t("Coach.Training.Period.Week") },
+          { value: "month", label: t("Coach.Training.Period.Month") },
+        ]}
+        data-testid="training-period-switch"
+      />
+
+      {periodKind === "week" ? (
+        <TrainingThisWeekView
+          plan={plan}
+          planLoading={planLoading}
+          planError={planError}
+          onRetryPlan={onRetryPlan}
+          today={today}
+          reloadKey={reloadKey}
+          onStoreFatal={onStoreFatal}
+          onEditSession={onEditSession}
+          onSessionDeleted={onSessionDeleted}
+          selectedDay={day}
+          renderDays={(week) => (
+            <Card withBorder radius="lg" padding="xs" className={classes.card}>
+              <TrainingWeekDays
+                week={week}
+                today={today}
+                selectedDay={day}
+                onSelectDay={selectDay}
+                reloadKey={reloadKey}
+                onStoreFatal={onStoreFatal}
+              />
+            </Card>
+          )}
+        />
+      ) : (
+        <Stack gap="md" data-testid="training-month-view">
+          <Group justify="space-between" wrap="wrap" gap="sm">
+            <div className={classes.weekNav}>
+              <IconAction
+                variant="default"
+                size="sm"
+                label={t("Coach.Training.Month.Previous")}
+                onClick={() => setMonthOffset((n) => n - 1)}
+                data-testid="training-month-prev"
+              >
+                <ChevronLeft size="1rem" strokeWidth={2} aria-hidden />
+              </IconAction>
+              <Text size="sm" fw={600} data-testid="training-month-title">
+                {new Intl.DateTimeFormat(i18n?.language, {
+                  month: "long",
+                  year: "numeric",
+                  timeZone: "UTC",
+                }).format(new Date(`${shownMonth.startDate}T00:00:00Z`))}
+              </Text>
+              <IconAction
+                variant="default"
+                size="sm"
+                label={t("Coach.Training.Month.Next")}
+                onClick={() => setMonthOffset((n) => n + 1)}
+                data-testid="training-month-next"
+              >
+                <ChevronRight size="1rem" strokeWidth={2} aria-hidden />
+              </IconAction>
+            </div>
+            <Button
+              variant="default"
+              size="xs"
+              leftSection={<Download size="0.875rem" strokeWidth={2} aria-hidden />}
+              loading={exporting}
+              onClick={() => void exportCalendar()}
+              data-testid="training-calendar-export"
+            >
+              {t("Coach.Training.Month.Export")}
+            </Button>
+          </Group>
+          <Card withBorder radius="lg" padding="xs" className={classes.card}>
+            <TrainingMonthGrid
+              month={shownMonth}
+              firstWeekday={firstWeekday}
+              today={today}
+              selectedDay={day}
+              onSelectDay={selectDay}
+              reloadKey={reloadKey}
+              onStoreFatal={onStoreFatal}
+              onStateChange={setMonthState}
+            />
+          </Card>
+        </Stack>
+      )}
+
+      <TrainingTaskDialog
+        target={taskDialog}
+        onClose={() => setTaskDialog(null)}
+        onSaved={() => {
+          setTaskDialog(null);
+          onChanged();
+        }}
+        onStoreFatal={onStoreFatal}
+      />
+      <TrainingEventDialog
+        target={eventDialog}
+        onClose={() => setEventDialog(null)}
+        onSaved={() => {
+          setEventDialog(null);
+          onChanged();
+        }}
+        onDelete={(event) => {
+          setEventDialog(null);
+          setDeleteEvent(event);
+        }}
+        onStoreFatal={onStoreFatal}
+      />
+      <TrainingDeleteConfirmModal
+        target={deleteTask}
+        onClearTarget={() => setDeleteTask(null)}
+        title={t("Coach.Training.Task.DeleteTitle")}
+        confirmMessage={
+          deleteTask?.seriesId
+            ? t("Coach.Training.Task.DeleteRepeatConfirm")
+            : t("Coach.Training.Task.DeleteConfirm")
+        }
+        dialogTestId="training-task-delete-dialog"
+        confirmTestId="training-task-confirm-delete"
+        onDelete={(task) => tauri.notebookDeleteTask(task.id, "one")}
+        alternative={
+          deleteTask?.seriesId
+            ? {
+                label: t("Coach.Training.Task.DeleteFollowing"),
+                testId: "training-task-confirm-delete-following",
+                onDelete: (task) => tauri.notebookDeleteTask(task.id, "thisAndLater"),
+              }
+            : null
+        }
+        fullKind="tasks"
+        onDeleted={onChanged}
+        onStoreFatal={onStoreFatal}
+      />
+      <TrainingDeleteConfirmModal
+        target={deleteEvent}
+        onClearTarget={() => setDeleteEvent(null)}
+        title={t("Coach.Training.Event.DeleteTitle")}
+        confirmMessage={
+          deleteEvent?.repeatWeekly
+            ? t("Coach.Training.Event.DeleteRepeatConfirm")
+            : t("Coach.Training.Event.DeleteConfirm")
+        }
+        dialogTestId="training-event-delete-dialog"
+        confirmTestId="training-event-confirm-delete"
+        onDelete={(event) => tauri.notebookDeleteEvent(event.id)}
+        fullKind="events"
+        onDeleted={onChanged}
+        onStoreFatal={onStoreFatal}
+      />
+    </Stack>
+  );
+}

@@ -295,8 +295,8 @@ describe("formatTrainingPageContext (C3b)", () => {
             storeFatal: null,
         });
         expect(weekText).toContain("Section: Training");
-        expect(weekText).toContain("View: This week");
-        expect(weekText).toContain("Period: 2026-11-16 to 2026-11-22 (1 week ago)");
+        expect(weekText).toContain("View: Calendar");
+        expect(weekText).toContain("Week shown: 2026-11-16 to 2026-11-22 (1 week ago)");
         expect(weekText).toContain("Status: ready.");
 
         const planLoading = formatTrainingPageContext({
@@ -370,7 +370,34 @@ describe("formatTrainingPageContext (C3b)", () => {
             "section Profile",
         );
         expect(formatCoachPageContext({ ...common, section: "training" })).toContain(
-            "Period: 2026-11-23 to 2026-11-29 (current week)",
+            "Week shown: 2026-11-23 to 2026-11-29 (current week)",
         );
+    });
+
+    test("the Calendar view names the day on top and a month without a week offset (step 20)", () => {
+        const monthText = formatTrainingPageContext({
+            view: "week",
+            weekOffset: 3,
+            period: { startDate: "2026-12-01", endDate: "2026-12-31" },
+            periodKind: "month",
+            day: "2026-12-12",
+            loading: false,
+            error: null,
+            storeFatal: null,
+        });
+        expect(monthText).toContain("View: Calendar");
+        expect(monthText).toContain("Day shown: 2026-12-12");
+        expect(monthText).toContain("Month shown: 2026-12-01 to 2026-12-31");
+        expect(monthText).not.toContain("week");
+        const planText = formatTrainingPageContext({
+            view: "plan",
+            weekOffset: 0,
+            period: null,
+            day: "2026-12-12",
+            loading: false,
+            error: null,
+            storeFatal: null,
+        });
+        expect(planText).not.toContain("Day shown");
     });
 });

@@ -99,8 +99,22 @@ export const coachNotebookSnapshotAtom = atom<CoachNotebookSnapshot>(
 /** Session-only week offset for the Coach Training "This week" view (C3b). */
 export const coachTrainingWeekOffsetAtom = atom<number>(0);
 
+/** Whether the Calendar view shows a week or a month below the day (step 20); session-only. */
+export type CoachTrainingPeriodKind = "week" | "month";
+export const coachTrainingPeriodKindAtom = atom<CoachTrainingPeriodKind>("week");
+
+/** Session-only month offset of the Calendar view's month (step 20). */
+export const coachTrainingMonthOffsetAtom = atom<number>(0);
+
+/** The day the Calendar view shows on top; `null` is today (step 20). Session-only. */
+export const coachTrainingSelectedDayAtom = atom<string | null>(null);
+
 type CoachTrainingSnapshot = {
     period: { startDate: string; endDate: string } | null;
+    /** The Calendar view's period kind; absent outside it (a week). */
+    periodKind?: CoachTrainingPeriodKind;
+    /** The day the Calendar view shows on top; absent outside it. */
+    day?: string | null;
     loading: boolean;
     error: NotebookError | null;
     storeFatal: NotebookStoreFatalState | null;

@@ -334,6 +334,8 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
         view: activeTrainingView,
         weekOffset: jotaiStore.get(coachTrainingWeekOffsetAtom),
         period: trainingSnapshot.period,
+        periodKind: trainingSnapshot.periodKind,
+        day: trainingSnapshot.day,
         loading: trainingSnapshot.loading,
         error: trainingSnapshot.error,
         storeFatal: trainingSnapshot.storeFatal,

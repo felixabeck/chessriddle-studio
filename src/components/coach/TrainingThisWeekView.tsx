@@ -1,7 +1,7 @@
 import { Alert, Badge, Button, Card, Group, Loader, Stack, Text, Title } from "@mantine/core";
 import { useAtom, useSetAtom } from "jotai";
 import { AlertCircle, ChevronLeft, ChevronRight, Pencil, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   NotebookError,
@@ -13,7 +13,12 @@ import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { TRAINING_LIST_PAGE_SIZE } from "@/utils/coach/training";
-import { type CalendarDate, shiftWeek, weekOfDate } from "@/utils/coach/week";
+import {
+  type CalendarDate,
+  type CalendarDateRange,
+  shiftWeek,
+  weekOfDate,
+} from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
 import {
   coachTrainingSnapshotAtom,
@@ -44,6 +49,8 @@ export function TrainingThisWeekView({
   onStoreFatal,
   onEditSession,
   onSessionDeleted,
+  renderDays,
+  selectedDay = null,
 }: {
   plan: TrainingPlan | null;
   planLoading: boolean;
@@ -54,6 +61,10 @@ export function TrainingThisWeekView({
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
   onEditSession: (note: TrainingSessionNote) => void;
   onSessionDeleted?: () => void;
+  /** The Calendar view's day rows for the shown week, drawn under the week's arrows (step 20). */
+  renderDays?: (week: CalendarDateRange) => ReactNode;
+  /** The day the Calendar view shows on top, for the Coach's page context. */
+  selectedDay?: CalendarDate | null;
 }) {
   const { t, i18n } = useTranslation();
   const [weekOffset, setWeekOffset] = useAtom(coachTrainingWeekOffsetAtom);
@@ -188,6 +199,8 @@ export function TrainingThisWeekView({
   useEffect(() => {
     setTrainingSnapshot({
       period: { startDate: weekRange.startDate, endDate: weekRange.endDate },
+      periodKind: "week",
+      day: selectedDay,
       loading: planLoading || (loading && !summary),
       error: activeError,
       storeFatal: null,
@@ -196,6 +209,7 @@ export function TrainingThisWeekView({
     activeError,
     loading,
     planLoading,
+    selectedDay,
     setTrainingSnapshot,
     summary,
     weekRange.endDate,
@@ -227,6 +241,8 @@ export function TrainingThisWeekView({
           <ChevronRight size="1rem" strokeWidth={2} aria-hidden />
         </IconAction>
       </div>
+
+      {renderDays?.(weekRange)}
 
       {activeErrorMessage && (
         <Alert

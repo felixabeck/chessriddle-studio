@@ -27,8 +27,8 @@ import { TrainingPlanSetupCard } from "./TrainingPlanSetupCard";
 import { TrainingPlanView } from "./TrainingPlanView";
 import { IDLE_SKIPPING_OFFERS, type SkippingOfferState } from "./TrainingReviewOfferList";
 import { TrainingReviewsView } from "./TrainingReviewsView";
+import { TrainingCalendarView } from "./TrainingCalendarView";
 import { TrainingSessionNoteDialog } from "./TrainingSessionNoteDialog";
-import { TrainingThisWeekView } from "./TrainingThisWeekView";
 
 const EMPTY_OFFERS: TrainingReviewOffers = { weekly: null, monthly: null };
 
@@ -258,7 +258,7 @@ export function TrainingSection({
         <div className={classes.trainingHeader}>
           <Tabs.List>
             <Tabs.Tab value="week" data-testid="training-tab-week">
-              {t("Coach.Training.Tab.Week")}
+              {t("Coach.Training.Tab.Calendar")}
             </Tabs.Tab>
             <Tabs.Tab value="plan" data-testid="training-tab-plan">
               {t("Coach.Training.Tab.Plan")}
@@ -284,13 +284,17 @@ export function TrainingSection({
           {activeView === "week" && (
             <Stack gap="md">
               {showInitialSetup && initialSetupCard}
-              <TrainingThisWeekView
+              <TrainingCalendarView
                 plan={plan}
                 planLoading={planLoading}
                 planError={planError}
                 onRetryPlan={() => setReloadNonce((n) => n + 1)}
                 today={today}
                 reloadKey={reloadNonce + sessionsReloadNonce}
+                onChanged={() => {
+                  setSessionsReloadNonce((n) => n + 1);
+                  onOfferInputsChanged?.();
+                }}
                 onStoreFatal={setStoreFatal}
                 onEditSession={(note) => setSessionDialog({ opened: true, mode: "edit", note })}
                 onSessionDeleted={() => onOfferInputsChanged?.()}

@@ -1,0 +1,585 @@
+import {
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  Group,
+  Stack,
+  Text,
+  Textarea,
+  TextInput,
+  Title,
+} from "@mantine/core";
+import { notifications } from "@mantine/notifications";
+import {
+  CalendarPlus,
+  ChevronLeft,
+  ChevronRight,
+  MessageSquare,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { CalendarEvent, NotebookError, TrainingTask } from "@/bindings";
+import { IconAction } from "@/components/common/IconAction";
+import { notebookErrorCode } from "@/platform/coach";
+import { tauri } from "@/platform/tauri";
+import {
+  CALENDAR_MAX_TITLE_CHARS,
+  eventsByDay,
+  isCommentTooLong,
+  summarizeTasks,
+} from "@/utils/coach/calendar";
+import { charCount } from "@/utils/coach/charCount";
+import { addCalendarDays, type CalendarDate } from "@/utils/coach/week";
+import classes from "./CoachPage.module.css";
+import {
+  formatCalendarDate,
+  isNotebookStoreFatalError,
+  type NotebookStoreFatalState,
+} from "./coachPageState";
+import { TrainingEventLine } from "./TrainingEventLine";
+import { RangeState } from "./TrainingPeriodDays";
+import { formatTrainingErrorMessage } from "./trainingErrors";
+import { useCalendarRange } from "./useCalendarRange";
+
+/**
+ * The selected day on top of the Calendar view (rows 43, 44): its dates, its tasks with a tick
+ * and a comment each, and one field to add a task by typing its title.
+ */
+export function TrainingDayCard({
+  day,
+  today,
+  onSelectDay,
+  reloadKey,
+  onChanged,
+  onStoreFatal,
+  onEditTask,
+  onDeleteTask,
+  onMoreTask,
+  onAddEvent,
+  onEditEvent,
+}: {
+  day: CalendarDate;
+  today: CalendarDate;
+  onSelectDay: (day: CalendarDate) => void;
+  reloadKey: number;
+  onChanged: () => void;
+  onStoreFatal: (fatal: NotebookStoreFatalState) => void;
+  onEditTask: (task: TrainingTask) => void;
+  onDeleteTask: (task: TrainingTask) => void;
+  onMoreTask: (day: CalendarDate, title: string) => void;
+  onAddEvent: (day: CalendarDate) => void;
+  onEditEvent: (event: CalendarEvent) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const handleError = useCallback(
+    (cause: unknown): NotebookError | null => {
+      const code = notebookErrorCode(cause);
+      if (code === "cancelled") return null;
+      if (isNotebookStoreFatalError(code)) {
+        onStoreFatal(code);
+        return null;
+      }
+      return code;
+    },
+    [onStoreFatal],
+  );
+
+  const {
+    range: current,
+    loading,
+    error,
+    retry,
+    update,
+  } = useCalendarRange({
+    start: day,
+    end: day,
+    reloadKey,
+    onStoreFatal,
+  });
+  const tasks = current?.tasks ?? [];
+  const dayEvents = current ? (eventsByDay(current, day, day).get(day) ?? []) : [];
+  const summary = summarizeTasks(tasks);
+
+  /** Puts a task the store answered into the list without reading the day again. */
+  const replaceTask = useCallback(
+    (next: TrainingTask) => {
+      update((range) => ({
+        ...range,
+        tasks: range.tasks.map((task) => (task.id === next.id ? next : task)),
+      }));
+    },
+    [update],
+  );
+
+  return (
+    <Card
+      withBorder
+      radius="lg"
+      padding="md"
+      className={classes.card}
+      data-testid="training-day-card"
+    >
+      <Stack gap="sm">
+        <div className={classes.sectionHeading}>
+          <Group gap="xs" wrap="nowrap">
+            <IconAction
+              variant="default"
+              size="sm"
+              label={t("Coach.Training.Day.Previous")}
+              onClick={() => onSelectDay(addCalendarDays(day, -1))}
+              data-testid="training-day-prev"
+            >
+              <ChevronLeft size="1rem" strokeWidth={2} aria-hidden />
+            </IconAction>
+            <Title order={2} size="h4" className={classes.tabular} data-testid="training-day-title">
+              {formatCalendarDate(day, i18n?.language)}
+            </Title>
+            <IconAction
+              variant="default"
+              size="sm"
+              label={t("Coach.Training.Day.Next")}
+              onClick={() => onSelectDay(addCalendarDays(day, 1))}
+              data-testid="training-day-next"
+            >
+              <ChevronRight size="1rem" strokeWidth={2} aria-hidden />
+            </IconAction>
+            {day !== today && (
+              <Button
+                size="xs"
+                variant="subtle"
+                onClick={() => onSelectDay(today)}
+                data-testid="training-day-today"
+              >
+                {t("Coach.Training.Day.Today")}
+              </Button>
+            )}
+          </Group>
+          {summary.total > 0 && (
+            <Text
+              size="xs"
+              c="dimmed"
+              className={classes.tabular}
+              data-testid="training-day-summary"
+            >
+              {summary.plannedMinutes > 0
+                ? t("Coach.Training.Day.SummaryWithMinutes", {
+                    done: summary.done,
+                    total: summary.total,
+                    doneMinutes: summary.doneMinutes,
+                    plannedMinutes: summary.plannedMinutes,
+                  })
+                : t("Coach.Training.Day.Summary", { done: summary.done, total: summary.total })}
+            </Text>
+          )}
+        </div>
+
+        <RangeState
+          error={error}
+          loading={loading && !current}
+          onRetry={retry}
+          testId="training-day"
+        />
+
+        {current && (
+          <>
+            {dayEvents.length > 0 && (
+              <Stack gap={6} data-testid="training-day-events">
+                {dayEvents.map(({ event, firstDay, lastDay }) => (
+                  <TrainingEventLine
+                    key={`${event.id}-${firstDay}`}
+                    event={event}
+                    firstDay={firstDay}
+                    lastDay={lastDay}
+                    onEdit={() => onEditEvent(event)}
+                  />
+                ))}
+              </Stack>
+            )}
+
+            {tasks.length === 0 && dayEvents.length === 0 && (
+              <Text size="sm" c="dimmed" data-testid="training-day-empty">
+                {t("Coach.Training.Day.Empty")}
+              </Text>
+            )}
+
+            {tasks.length > 0 && (
+              <Stack gap={4} data-testid="training-day-tasks">
+                {tasks.map((task) => (
+                  <TrainingTaskRow
+                    key={task.id}
+                    task={task}
+                    onStored={replaceTask}
+                    onChanged={onChanged}
+                    onError={handleError}
+                    onEdit={() => onEditTask(task)}
+                    onDelete={() => onDeleteTask(task)}
+                  />
+                ))}
+              </Stack>
+            )}
+
+            <QuickAddTask
+              day={day}
+              onAdded={onChanged}
+              onError={handleError}
+              onMore={(title) => onMoreTask(day, title)}
+              onAddEvent={() => onAddEvent(day)}
+            />
+          </>
+        )}
+      </Stack>
+    </Card>
+  );
+}
+
+/**
+ * One task: a tick that writes at once, the title with its minutes and area, and a comment that
+ * opens as a text field in place. A second click on the tick while the first is being written
+ * waits for it; the newest answer the store gives sets the box, and a failure puts back what is
+ * stored.
+ */
+function TrainingTaskRow({
+  task,
+  onStored,
+  onChanged,
+  onError,
+  onEdit,
+  onDelete,
+}: {
+  task: TrainingTask;
+  onStored: (task: TrainingTask) => void;
+  onChanged: () => void;
+  onError: (cause: unknown) => NotebookError | null;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const { t } = useTranslation();
+  const [shownDone, setShownDone] = useState(task.done);
+  const wantedRef = useRef(task.done);
+  const storedRef = useRef(task.done);
+  const writingRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (writingRef.current) return;
+    storedRef.current = task.done;
+    wantedRef.current = task.done;
+    setShownDone(task.done);
+  }, [task.done]);
+
+  /**
+   * Sends the newest wish once per round; a click during a round starts one more round after it.
+   * The store's answer is what is shown at the end, whatever was asked.
+   */
+  const writeTick = async () => {
+    writingRef.current = true;
+    try {
+      // The newest answer of a round that a later click overtook, so a failing later round
+      // still leaves the day and its views with what is stored.
+      let lastStored: TrainingTask | null = null;
+      for (;;) {
+        const wanted = wantedRef.current;
+        let stored: TrainingTask;
+        try {
+          stored = await tauri.notebookSetTaskDone(task.id, wanted);
+        } catch (cause) {
+          wantedRef.current = storedRef.current;
+          // The views around the day hear of an earlier stored round even when the row is gone.
+          if (lastStored) {
+            onStored(lastStored);
+            onChanged();
+          }
+          if (!mountedRef.current) return;
+          setShownDone(storedRef.current);
+          const code = onError(cause);
+          if (code) {
+            const text = formatTrainingErrorMessage(t, code, "tasks");
+            notifications.show({ color: "danger", message: text });
+          }
+          return;
+        }
+        storedRef.current = stored.done;
+        lastStored = stored;
+        if (wantedRef.current !== wanted) continue;
+        wantedRef.current = stored.done;
+        onStored(stored);
+        onChanged();
+        if (mountedRef.current) setShownDone(stored.done);
+        return;
+      }
+    } finally {
+      writingRef.current = false;
+    }
+  };
+
+  const toggle = (done: boolean) => {
+    wantedRef.current = done;
+    setShownDone(done);
+    if (!writingRef.current) void writeTick();
+  };
+
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(task.comment);
+  const [saving, setSaving] = useState(false);
+  const [commentError, setCommentError] = useState<string | null>(null);
+
+  const openComment = () => {
+    setDraft(task.comment);
+    setCommentError(null);
+    setEditing(true);
+  };
+
+  const saveComment = async () => {
+    if (saving) return;
+    if (draft === task.comment) {
+      setEditing(false);
+      return;
+    }
+    if (isCommentTooLong(draft)) {
+      setCommentError(t("Coach.Training.Validation.TextTooLong"));
+      return;
+    }
+    setSaving(true);
+    setCommentError(null);
+    try {
+      const stored = await tauri.notebookSetTaskComment(task.id, draft);
+      if (!mountedRef.current) return;
+      onStored(stored);
+      setEditing(false);
+    } catch (cause) {
+      if (!mountedRef.current) return;
+      const code = onError(cause);
+      if (code) setCommentError(formatTrainingErrorMessage(t, code, "tasks"));
+    } finally {
+      if (mountedRef.current) setSaving(false);
+    }
+  };
+
+  const details = [
+    task.minutes !== null ? t("Coach.Training.Week.Minutes", { minutes: task.minutes }) : null,
+    task.areaName,
+    task.materialTitle,
+  ].filter((item): item is string => Boolean(item));
+
+  return (
+    <div
+      className={classes.dayTaskRow}
+      data-testid="training-task-row"
+      data-done={shownDone ? "true" : "false"}
+    >
+      <Group gap="xs" wrap="nowrap" align="flex-start">
+        <Checkbox
+          checked={shownDone}
+          onChange={(event) => toggle(event.currentTarget.checked)}
+          aria-label={t("Coach.Training.Day.MarkDone", { title: task.title })}
+          mt={2}
+          data-testid="training-task-done"
+        />
+        <div className={classes.dayTaskBody}>
+          <Group gap={6} wrap="wrap">
+            <Text
+              size="sm"
+              fw={500}
+              td={shownDone ? "line-through" : undefined}
+              c={shownDone ? "dimmed" : undefined}
+            >
+              {task.title}
+            </Text>
+            {details.map((item, index) => (
+              <Badge key={`${index}-${item}`} size="sm" variant="light" color="gray">
+                {item}
+              </Badge>
+            ))}
+          </Group>
+          {editing ? (
+            <Stack gap={4} mt={4}>
+              <Textarea
+                value={draft}
+                onChange={(event) => setDraft(event.currentTarget.value)}
+                onBlur={() => void saveComment()}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setDraft(task.comment);
+                    setCommentError(null);
+                    setEditing(false);
+                  } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                    event.preventDefault();
+                    void saveComment();
+                  }
+                }}
+                placeholder={t("Coach.Training.Day.CommentPlaceholder")}
+                aria-label={t("Coach.Training.Day.Comment")}
+                autosize
+                minRows={1}
+                maxRows={6}
+                autoFocus
+                disabled={saving}
+                error={commentError ?? undefined}
+                data-testid="training-task-comment-input"
+              />
+            </Stack>
+          ) : (
+            task.comment.trim().length > 0 && (
+              <Text
+                size="sm"
+                c="dimmed"
+                className={classes.dayTaskComment}
+                onClick={openComment}
+                data-testid="training-task-comment"
+              >
+                {task.comment}
+              </Text>
+            )
+          )}
+        </div>
+        <div className={classes.notebookCardActions}>
+          {!editing && (
+            <IconAction
+              variant="subtle"
+              size="sm"
+              label={t("Coach.Training.Day.Comment")}
+              onClick={openComment}
+              data-testid="training-task-comment-open"
+            >
+              <MessageSquare size="0.875rem" strokeWidth={2} aria-hidden />
+            </IconAction>
+          )}
+          <IconAction
+            variant="subtle"
+            size="sm"
+            label={t("Coach.Notebook.Action.Edit")}
+            onClick={onEdit}
+            data-testid="training-task-edit"
+          >
+            <Pencil size="0.875rem" strokeWidth={2} aria-hidden />
+          </IconAction>
+          <IconAction
+            variant="subtle"
+            color="danger"
+            size="sm"
+            label={t("Common.Delete")}
+            onClick={onDelete}
+            data-testid="training-task-delete"
+          >
+            <Trash2 size="0.875rem" strokeWidth={2} aria-hidden />
+          </IconAction>
+        </div>
+      </Group>
+    </div>
+  );
+}
+
+/** Type a title and press Enter: the task is added to the day. "More" opens the full dialog. */
+function QuickAddTask({
+  day,
+  onAdded,
+  onError,
+  onMore,
+  onAddEvent,
+}: {
+  day: CalendarDate;
+  onAdded: () => void;
+  onError: (cause: unknown) => NotebookError | null;
+  onMore: (title: string) => void;
+  onAddEvent: () => void;
+}) {
+  const { t } = useTranslation();
+  const [title, setTitle] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const addingRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const add = async () => {
+    if (addingRef.current) return;
+    const trimmed = title.trim();
+    if (trimmed.length === 0) return;
+    if (charCount(trimmed) > CALENDAR_MAX_TITLE_CHARS) {
+      setMessage(t("Coach.Notebook.Validation.TitleTooLong", { max: CALENDAR_MAX_TITLE_CHARS }));
+      return;
+    }
+    addingRef.current = true;
+    setAdding(true);
+    setMessage(null);
+    try {
+      await tauri.notebookCreateTasks({
+        date: day,
+        title: trimmed,
+        minutes: null,
+        areaId: null,
+        materialId: null,
+        repeat: null,
+      });
+      if (!mountedRef.current) return;
+      setTitle("");
+      onAdded();
+    } catch (cause) {
+      if (!mountedRef.current) return;
+      const code = onError(cause);
+      if (code) setMessage(formatTrainingErrorMessage(t, code, "tasks"));
+    } finally {
+      addingRef.current = false;
+      if (mountedRef.current) setAdding(false);
+    }
+  };
+
+  return (
+    <Group gap="xs" wrap="nowrap" align="flex-start" data-testid="training-day-add">
+      <TextInput
+        className={classes.dayAddInput}
+        value={title}
+        onChange={(event) => {
+          setTitle(event.currentTarget.value);
+          if (message) setMessage(null);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            void add();
+          }
+        }}
+        placeholder={t("Coach.Training.Day.AddPlaceholder")}
+        aria-label={t("Coach.Training.Day.AddPlaceholder")}
+        leftSection={<Plus size="1rem" strokeWidth={2} aria-hidden />}
+        readOnly={adding}
+        error={message ?? undefined}
+        data-testid="training-day-add-input"
+      />
+      <Button
+        variant="default"
+        onClick={() => onMore(title.trim())}
+        disabled={adding}
+        data-testid="training-day-add-more"
+      >
+        {t("Coach.Training.Day.More")}
+      </Button>
+      <Button
+        variant="default"
+        leftSection={<CalendarPlus size="1rem" strokeWidth={2} aria-hidden />}
+        onClick={onAddEvent}
+        disabled={adding}
+        data-testid="training-day-add-event"
+      >
+        {t("Coach.Training.Action.AddEvent")}
+      </Button>
+    </Group>
+  );
+}

@@ -56,6 +56,16 @@ const mocks = vi.hoisted(() => ({
   notebookUpdateSessionNote: vi.fn(),
   notebookDeleteSessionNote: vi.fn(),
   notebookTrainingMinutesSummary: vi.fn(),
+  notebookListCalendar: vi.fn(),
+  notebookCreateTasks: vi.fn(),
+  notebookUpdateTask: vi.fn(),
+  notebookSetTaskDone: vi.fn(),
+  notebookSetTaskComment: vi.fn(),
+  notebookDeleteTask: vi.fn(),
+  notebookCreateEvent: vi.fn(),
+  notebookUpdateEvent: vi.fn(),
+  notebookDeleteEvent: vi.fn(),
+  notebookExportCalendar: vi.fn(),
   notebookDamagedStatus: vi.fn(),
   notebookRestoreBackup: vi.fn(),
   notebookStartEmpty: vi.fn(),
@@ -89,6 +99,16 @@ vi.mock("@/platform/tauri", () => ({
     notebookUpdateSessionNote: mocks.notebookUpdateSessionNote,
     notebookDeleteSessionNote: mocks.notebookDeleteSessionNote,
     notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
+    notebookListCalendar: mocks.notebookListCalendar,
+    notebookCreateTasks: mocks.notebookCreateTasks,
+    notebookUpdateTask: mocks.notebookUpdateTask,
+    notebookSetTaskDone: mocks.notebookSetTaskDone,
+    notebookSetTaskComment: mocks.notebookSetTaskComment,
+    notebookDeleteTask: mocks.notebookDeleteTask,
+    notebookCreateEvent: mocks.notebookCreateEvent,
+    notebookUpdateEvent: mocks.notebookUpdateEvent,
+    notebookDeleteEvent: mocks.notebookDeleteEvent,
+    notebookExportCalendar: mocks.notebookExportCalendar,
     notebookDamagedStatus: mocks.notebookDamagedStatus,
     notebookRestoreBackup: mocks.notebookRestoreBackup,
     notebookStartEmpty: mocks.notebookStartEmpty,
@@ -222,9 +242,19 @@ function setInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+/** What the Coach page hears when the review offers' inputs changed. */
+const offerInputsChanged = vi.fn<() => void>();
+
 function TrainingHarness({ today = "2026-11-29" }: { today?: string }) {
   const [view, setView] = useAtom(coachTrainingViewAtom);
-  return <TrainingSection activeView={view} onViewChange={setView} today={today} />;
+  return (
+    <TrainingSection
+      activeView={view}
+      onViewChange={setView}
+      today={today}
+      onOfferInputsChanged={offerInputsChanged}
+    />
+  );
 }
 
 describe("TrainingSection", () => {
@@ -253,6 +283,12 @@ describe("TrainingSection", () => {
     mocks.notebookCreateSessionNote.mockResolvedValue(makeSessionNote());
     mocks.notebookUpdateSessionNote.mockResolvedValue(makeSessionNote());
     mocks.notebookDeleteSessionNote.mockResolvedValue(null);
+    mocks.notebookListCalendar.mockResolvedValue({
+      events: [],
+      occurrences: [],
+      tasks: [],
+      truncated: false,
+    });
     mocks.notebookTrainingMinutesSummary.mockResolvedValue(makeMinutesSummary());
     mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
     mocks.notebookRestoreBackup.mockResolvedValue(null);
@@ -319,6 +355,29 @@ describe("TrainingSection", () => {
       startBtn.click();
     });
     expect(container.querySelector('[data-testid="training-setup-card"]')).not.toBeNull();
+  });
+
+  test("the calendar and the week read again after a task is added", async () => {
+    await renderTraining("week");
+    await act(async () => {
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    });
+    const reads = () => mocks.notebookListCalendar.mock.calls.length;
+    const sessionReads = () => mocks.notebookListSessionNotes.mock.calls.length;
+    const before = { calendar: reads(), sessions: sessionReads() };
+    expect(before.calendar).toBeGreaterThan(0);
+
+    mocks.notebookCreateTasks.mockResolvedValueOnce([]);
+    const input = container.querySelector(
+      '[data-testid="training-day-add-input"]',
+    ) as HTMLInputElement;
+    await act(async () => setInputValue(input, "Endgame drill"));
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await vi.waitFor(() => expect(reads()).toBeGreaterThan(before.calendar));
+    expect(sessionReads()).toBeGreaterThan(before.sessions);
+    expect(offerInputsChanged).toHaveBeenCalled();
   });
 
   describe("without a plan and before the setup was answered (step 8b, D6)", () => {

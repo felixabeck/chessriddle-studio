@@ -22,6 +22,16 @@ const mocks = vi.hoisted(() => ({
   notificationsShow: vi.fn(),
   notebookGetTrainingPlan: vi.fn(),
   notebookTrainingMinutesSummary: vi.fn(),
+  notebookListCalendar: vi.fn(),
+  notebookCreateTasks: vi.fn(),
+  notebookUpdateTask: vi.fn(),
+  notebookSetTaskDone: vi.fn(),
+  notebookSetTaskComment: vi.fn(),
+  notebookDeleteTask: vi.fn(),
+  notebookCreateEvent: vi.fn(),
+  notebookUpdateEvent: vi.fn(),
+  notebookDeleteEvent: vi.fn(),
+  notebookExportCalendar: vi.fn(),
   notebookGameNoteFactsSummary: vi.fn(),
   notebookEarlierMonthlyRatings: vi.fn(),
   notebookCreateTrainingReview: vi.fn(),
@@ -53,6 +63,16 @@ vi.mock("@/platform/tauri", () => ({
   tauri: {
     notebookGetTrainingPlan: mocks.notebookGetTrainingPlan,
     notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
+    notebookListCalendar: mocks.notebookListCalendar,
+    notebookCreateTasks: mocks.notebookCreateTasks,
+    notebookUpdateTask: mocks.notebookUpdateTask,
+    notebookSetTaskDone: mocks.notebookSetTaskDone,
+    notebookSetTaskComment: mocks.notebookSetTaskComment,
+    notebookDeleteTask: mocks.notebookDeleteTask,
+    notebookCreateEvent: mocks.notebookCreateEvent,
+    notebookUpdateEvent: mocks.notebookUpdateEvent,
+    notebookDeleteEvent: mocks.notebookDeleteEvent,
+    notebookExportCalendar: mocks.notebookExportCalendar,
     notebookGameNoteFactsSummary: mocks.notebookGameNoteFactsSummary,
     notebookEarlierMonthlyRatings: mocks.notebookEarlierMonthlyRatings,
     notebookCreateTrainingReview: mocks.notebookCreateTrainingReview,
@@ -155,6 +175,12 @@ beforeEach(() => {
   root = createRoot(host);
 
   mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+  mocks.notebookListCalendar.mockResolvedValue({
+    events: [],
+    occurrences: [],
+    tasks: [],
+    truncated: false,
+  });
   mocks.notebookTrainingMinutesSummary.mockResolvedValue({
     byArea: [
       { areaId: "a1", minutes: 90 },

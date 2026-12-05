@@ -42,6 +42,10 @@ export type TrainingPageContextInput = {
     view: CoachTrainingView;
     weekOffset: number;
     period: { startDate: string; endDate: string } | null;
+    /** The Calendar view's period below the day: a week (default) or a month. */
+    periodKind?: "week" | "month";
+    /** The day the Calendar view shows on top. */
+    day?: string | null;
     loading: boolean;
     error: NotebookError | null;
     storeFatal: NotebookStoreFatalState | null;
@@ -72,7 +76,7 @@ function formatNotebookTabLabel(kind: CoachNotebookKind): string {
 function formatTrainingViewLabel(view: CoachTrainingView): string {
     switch (view) {
         case "week":
-            return "This week";
+            return "Calendar";
         case "plan":
             return "Plan";
         case "materials":
@@ -190,9 +194,14 @@ export function formatNotebookPageContext(input: NotebookPageContextInput): stri
 export function formatTrainingPageContext(input: TrainingPageContextInput): string {
     const lines = ["Section: Training", `View: ${formatTrainingViewLabel(input.view)}`];
 
+    if (input.view === "week" && input.day) {
+        lines.push(`Day shown: ${input.day}`);
+    }
     if (input.period !== null) {
         lines.push(
-            `Period: ${input.period.startDate} to ${input.period.endDate} (${formatWeekOffsetNote(input.weekOffset)})`,
+            input.periodKind === "month"
+                ? `Month shown: ${input.period.startDate} to ${input.period.endDate}`
+                : `Week shown: ${input.period.startDate} to ${input.period.endDate} (${formatWeekOffsetNote(input.weekOffset)})`,
         );
     }
 
