@@ -49,6 +49,7 @@ export function PersonalCoachNoticeModal({
               t("PersonalCoach.Notice.EveryQuestion.Profile"),
               t("PersonalCoach.Notice.EveryQuestion.Notes"),
               t("PersonalCoach.Notice.EveryQuestion.Log"),
+              t("PersonalCoach.Notice.EveryQuestion.Calendar"),
               t("PersonalCoach.Notice.EveryQuestion.Materials"),
               t("PersonalCoach.Notice.EveryQuestion.Games"),
               t("PersonalCoach.Notice.EveryQuestion.Overview"),

@@ -13,6 +13,7 @@ import type { TrainingReviewOffer, TrainingReviewOffers } from "@/utils/coach/tr
 import { type CalendarDate, localTodayCalendarDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
 import {
+  coachNotebookRevisionAtom,
   coachTrainingSnapshotAtom,
   consumePlanProposalReviewRequest,
   isNotebookStoreFatalError,
@@ -68,6 +69,8 @@ export function TrainingSection({
   const [planError, setPlanError] = useState<NotebookError | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [sessionsReloadNonce, setSessionsReloadNonce] = useState(0);
+  // Tasks added from a Coach answer while the calendar shows (step 20, D).
+  const notebookRevision = useAtomValue(coachNotebookRevisionAtom);
 
   const [reopenedSetup, setReopenedSetup] = useState(false);
   const [dismissingSetup, setDismissingSetup] = useState(false);
@@ -290,7 +293,7 @@ export function TrainingSection({
                 planError={planError}
                 onRetryPlan={() => setReloadNonce((n) => n + 1)}
                 today={today}
-                reloadKey={reloadNonce + sessionsReloadNonce}
+                reloadKey={reloadNonce + sessionsReloadNonce + notebookRevision}
                 onChanged={() => {
                   setSessionsReloadNonce((n) => n + 1);
                   onOfferInputsChanged?.();

@@ -19,9 +19,11 @@ import {
   coachNotebookShowArchivedAtom,
   coachSectionAtom,
   openPlanProposalReview,
+  openTrainingCalendarDay,
 } from "@/components/coach/coachPageState";
 import { PersonalCoachNoticeModal } from "@/components/coach/PersonalCoachNoticeModal";
 import { PersonalPlanProposalCard } from "@/components/coach/PersonalPlanProposalCard";
+import { PersonalTasksProposalCard } from "@/components/coach/PersonalTasksProposalCard";
 import { reviewedGameKey, useOpenReviewedGame } from "@/components/coach/useOpenReviewedGame";
 import { AiComposer } from "@/components/panels/coach/AiComposer";
 import {
@@ -178,6 +180,7 @@ const Answer = memo(function Answer({
   onChangeUndone,
   onRetryChanges,
   onReviewProposal,
+  onShowCalendar,
 }: {
   message: PersonalAnswerMessage;
   /** The conversation the message belongs to. */
@@ -189,6 +192,7 @@ const Answer = memo(function Answer({
   onChangeUndone: (messageId: string, turnId: string | undefined) => void;
   onRetryChanges: (messageId: string, turnId: string) => void;
   onReviewProposal: (proposal: PersonalPlanProposal, loadedPlan: TrainingPlan | null) => void;
+  onShowCalendar: (day: string) => void;
 }) {
   const { t } = useTranslation();
   const errors = usePersonalCoachErrorMessages();
@@ -253,6 +257,14 @@ const Answer = memo(function Answer({
         <PersonalPlanProposalCard
           proposal={message.planProposal}
           onReviewReady={onReviewProposal}
+        />
+      )}
+      {message.tasksProposal && (
+        <PersonalTasksProposalCard
+          proposal={message.tasksProposal}
+          conversationId={conversationId}
+          messageId={message.id}
+          onShowCalendar={onShowCalendar}
         />
       )}
       {message.gameNoteProposal &&
@@ -361,6 +373,7 @@ function PersonalTranscript({
   onChangeUndone,
   onRetryChanges,
   onReviewProposal,
+  onShowCalendar,
 }: {
   conversationId: string;
   messages: readonly PersonalMessage[];
@@ -371,6 +384,7 @@ function PersonalTranscript({
   onChangeUndone: (messageId: string, turnId: string | undefined) => void;
   onRetryChanges: (messageId: string, turnId: string) => void;
   onReviewProposal: (proposal: PersonalPlanProposal, loadedPlan: TrainingPlan | null) => void;
+  onShowCalendar: (day: string) => void;
 }) {
   return (
     <>
@@ -394,6 +408,7 @@ function PersonalTranscript({
             onChangeUndone={onChangeUndone}
             onRetryChanges={onRetryChanges}
             onReviewProposal={onReviewProposal}
+            onShowCalendar={onShowCalendar}
           />
         ),
       )}
@@ -495,6 +510,11 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const handleReviewProposal = useCallback(
     (proposal: PersonalPlanProposal, loadedPlan: TrainingPlan | null) =>
       openPlanProposalReview(atoms, navigate, proposal, loadedPlan),
+    [atoms, navigate],
+  );
+
+  const handleShowCalendar = useCallback(
+    (day: string) => openTrainingCalendarDay(atoms, navigate, day),
     [atoms, navigate],
   );
 
@@ -603,6 +623,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                 onChangeUndone={handleChangeUndone}
                 onRetryChanges={handleRetryChanges}
                 onReviewProposal={handleReviewProposal}
+                onShowCalendar={handleShowCalendar}
               />
             </AiTranscriptFrame>
             {(start.starting || start.notice) && (

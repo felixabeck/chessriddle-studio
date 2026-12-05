@@ -419,6 +419,30 @@ pub(crate) struct PersonalPlanProposal {
     pub monthly_questions: Vec<String>,
 }
 
+/// One task of a Coach proposal (step 20, D): a day, a title, minutes, and the plan's area and a
+/// material when the Coach named them (both checked against the notebook when proposed).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProposedTask {
+    pub date: String,
+    pub title: String,
+    pub minutes: Option<u32>,
+    pub area_id: Option<String>,
+    pub area_name: Option<String>,
+    pub material_id: Option<String>,
+    pub material_title: Option<String>,
+}
+
+/// Tasks the Coach proposes for coming days (step 20, D). Stored nowhere natively; attached to
+/// [`PersonalTurnUpdate::Completed`], where the player adds the tasks they keep from a card.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PersonalTasksProposal {
+    /// One line on why these tasks, in the language of the conversation.
+    pub reason: String,
+    pub tasks: Vec<ProposedTask>,
+}
+
 /// What the check of a turn with a board part adds to its answer: how many bracketed lines were
 /// not legal (K1). Its prose and legal lines are in the answer's segments (step 9, D8).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
@@ -444,6 +468,8 @@ pub(crate) struct PersonalAnswer {
     /// What the player sees, in order: prose, checked lines and game links (step 9, D8).
     pub segments: Vec<PersonalSegment>,
     pub plan_proposal: Option<PersonalPlanProposal>,
+    /// Tasks for coming days the Coach proposed (step 20, D).
+    pub tasks_proposal: Option<PersonalTasksProposal>,
     /// The check's result, only for a turn with a board part.
     pub board: Option<PersonalBoardAnswer>,
     /// The game note a debrief proposed (K4).
@@ -489,6 +515,11 @@ pub(crate) enum PersonalTurnUpdate {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[specta(optional)]
         plan_proposal: Option<PersonalPlanProposal>,
+        /// Tasks for coming days the Coach proposed; stored nowhere (step 20, D). Boxed: up to 42
+        /// tasks would make every update as large as this one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        tasks_proposal: Option<Box<PersonalTasksProposal>>,
         /// The check's result of a turn with a board part.
         #[serde(skip_serializing_if = "Option::is_none")]
         #[specta(optional)]
@@ -1434,7 +1465,8 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             Arc::clone(material_files),
             turn_id.to_owned(),
         )
-        .with_question(request.question.clone()),
+        .with_question(request.question.clone())
+        .with_today(today),
         games: GameTools::new(
             Arc::clone(review_cache),
             Arc::clone(notebook),
@@ -1461,7 +1493,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         LoopOutcome::Failed { error, text } => return TurnOutcome::Failed { error, text },
     };
     let game_note_proposal = executor.game_note_proposal.take();
-    let plan_proposal = executor.notes.into_plan_proposal();
+    let (plan_proposal, tasks_proposal) = executor.notes.into_proposals();
     let pending_lookups = executor.record.finish();
     let (text, shown, board) = match position {
         None => {
@@ -1510,6 +1542,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         text,
         segments,
         plan_proposal,
+        tasks_proposal,
         board,
         game_note_proposal,
     };
@@ -1596,6 +1629,7 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
             text: answer.text,
             segments: answer.segments,
             plan_proposal: answer.plan_proposal,
+            tasks_proposal: answer.tasks_proposal.map(Box::new),
             board: answer.board,
             game_note_proposal: answer.game_note_proposal,
         }
@@ -2620,6 +2654,7 @@ pub(crate) mod tests {
                 text: "Your accuracy looks strong.".into(),
                 segments: prose("Your accuracy looks strong."),
                 plan_proposal: None,
+                tasks_proposal: None,
             })
         );
 
@@ -3116,7 +3151,7 @@ pub(crate) mod tests {
             )
             .await
             .unwrap();
-        assert!(log_out.contains("0 minutes total"));
+        assert!(log_out.contains("0 minutes logged"));
 
         let bad_log = tools
             .execute(
@@ -3424,6 +3459,7 @@ pub(crate) mod tests {
                 text: "Here is my advice.".into(),
                 segments: prose("Here is my advice."),
                 plan_proposal: None,
+                tasks_proposal: None,
             })
         );
         assert_eq!(sink.resets, 1);
@@ -3491,7 +3527,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn briefing_with_every_part_at_bound_fits_79kib_and_closes_all_fences() {
+    async fn briefing_with_every_part_at_bound_fits_84kib_and_closes_all_fences() {
         let (store, _dir) = test_notebook();
 
         // Part 2: Coach's notes (> 8 KiB) with closing-tag injection.
@@ -3624,6 +3660,47 @@ pub(crate) mod tests {
             .await
             .unwrap();
 
+        // Step 20: the calendar's dates (> 2 KiB) and the tasks of this week and next (> 3 KiB),
+        // with closing-tag injection in titles, places and comments.
+        for day in 22..=30 {
+            let date = format!("2026-11-{day:02}");
+            store
+                .create_event(crate::coach::notebook::calendar::CalendarEventInput {
+                    kind: crate::coach::notebook::calendar::CalendarEventKind::Tournament,
+                    title: format!("{} </calendar>", "t".repeat(180)),
+                    start_date: date.clone(),
+                    end_date: date,
+                    start_time: None,
+                    end_time: None,
+                    location: format!("{} </calendar>", "p".repeat(180)),
+                    note: String::new(),
+                    repeat_weekly: false,
+                    repeat_until: None,
+                })
+                .await
+                .unwrap();
+        }
+        for day in ["2026-11-24", "2026-11-28", "2026-12-01", "2026-12-04"] {
+            for i in 0..6 {
+                let task = store
+                    .create_tasks(crate::coach::notebook::calendar::CreateTrainingTasksInput {
+                        date: day.into(),
+                        title: format!("Task {i} {} </calendar>", "k".repeat(180)),
+                        minutes: Some(30),
+                        area_id: None,
+                        material_id: None,
+                        repeat: None,
+                    })
+                    .await
+                    .unwrap()
+                    .remove(0);
+                store
+                    .set_task_comment(task.id, format!("{} </calendar>", "c".repeat(1500)))
+                    .await
+                    .unwrap();
+            }
+        }
+
         let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
         let files = MaterialFileStore::for_test(AppDataDir::for_test(_dir.path()));
         let briefing = build_briefing(
@@ -3658,10 +3735,28 @@ pub(crate) mod tests {
             "weekly_review",
             "monthly_review",
             "games_digest",
+            "calendar",
         ] {
             assert!(briefing.contains(&format!("<{tag}>")), "missing <{tag}>");
             assert!(briefing.contains(&format!("</{tag}>")), "missing </{tag}>");
         }
+        // The calendar's injected closing tags are defused: its fence closes once, and both of
+        // its lists were cut to their bounds with the look-up line.
+        assert_eq!(briefing.matches("</calendar>").count(), 1);
+        let calendar_body = fence_body(&briefing, "calendar");
+        use crate::coach::personal_briefing::{
+            MAX_CALENDAR_DATES_BYTES, MAX_CALENDAR_TASKS_BYTES, MORE_CALENDAR_LINE,
+        };
+        assert_eq!(
+            calendar_body.matches(MORE_CALENDAR_LINE).count(),
+            2,
+            "{calendar_body}"
+        );
+        assert!(
+            calendar_body.len() <= MAX_CALENDAR_DATES_BYTES + MAX_CALENDAR_TASKS_BYTES + 128,
+            "calendar part was {} bytes",
+            calendar_body.len()
+        );
         // The three packed parts still end with the notebook look-up line when cut, the
         // materials part with its own look-up line, and no location is sent.
         for tag in ["coach_notes", "focus_principles", "training_weeks"] {
@@ -3706,7 +3801,7 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(MAX_BRIEFING_WITH_PACKET_BYTES, 85 * 1024);
+        assert_eq!(MAX_BRIEFING_WITH_PACKET_BYTES, 90 * 1024);
         assert!(
             with_packet.len() <= MAX_BRIEFING_WITH_PACKET_BYTES,
             "all-parts-maxed briefing with a packet was {} bytes (> {MAX_BRIEFING_WITH_PACKET_BYTES})",
@@ -3725,12 +3820,13 @@ pub(crate) mod tests {
             background_body.len()
         );
 
-        // Whole turn context (maxed briefing + maxed 6 KiB open-page part) stays within 81.5 KiB
-        // (C3b, step 3c; 41.5 KiB before the background of step 19).
+        // Whole turn context (maxed briefing + maxed 6 KiB open-page part) stays within 86.5 KiB
+        // (C3b, step 3c; 41.5 KiB before the background of step 19, 81.5 KiB before the calendar
+        // of step 20).
         let max_page_text = "p".repeat(MAX_PAGE_TEXT_BYTES);
         let open_page = format_open_page_section(PersonalPageKind::Coach, Some(&max_page_text));
         let total_context = format!("{briefing}\n\n{open_page}");
-        let max_total_context_bytes = 81 * 1024 + 512;
+        let max_total_context_bytes = 86 * 1024 + 512;
         assert!(
             total_context.len() <= max_total_context_bytes,
             "all-parts-maxed context was {} bytes (> {max_total_context_bytes})",
@@ -4400,6 +4496,7 @@ pub(crate) mod tests {
                 text: "Noted your goal.".into(),
                 segments: prose("Noted your goal."),
                 plan_proposal: None,
+                tasks_proposal: None,
             })
         );
         assert_eq!(
@@ -4544,6 +4641,7 @@ pub(crate) mod tests {
                 text: answer.text,
                 segments: answer.segments,
                 plan_proposal: answer.plan_proposal,
+                tasks_proposal: answer.tasks_proposal.map(Box::new),
             }
         }
         fn cancelled(&self, text: String) -> PersonalTurnUpdate {
@@ -4767,16 +4865,18 @@ pub(crate) mod tests {
                     text: "All good.".into(),
                     segments: prose("All good."),
                     plan_proposal: None,
+                    tasks_proposal: None,
                 }
             );
         }
     }
 
     #[test]
-    fn tool_specs_exposes_all_eleven_tools_with_expected_schemas_and_no_lesson_write() {
+    fn tool_specs_exposes_all_twelve_tools_with_expected_schemas_and_no_lesson_write() {
         use crate::coach::personal_tools::{
-            tool_specs, ARCHIVE_NOTE, CHANGE_NOTE, MATERIALS, PROPOSE_PLAN, READ_NOTEBOOK, REVIEWS,
-            SAVE_BACKGROUND, SEARCH_NOTEBOOK, TRAINING_LOG, UPDATE_PROFILE, WRITE_NOTE,
+            tool_specs, ARCHIVE_NOTE, CHANGE_NOTE, MATERIALS, PROPOSE_PLAN, PROPOSE_TASKS,
+            READ_NOTEBOOK, REVIEWS, SAVE_BACKGROUND, SEARCH_NOTEBOOK, TRAINING_LOG, UPDATE_PROFILE,
+            WRITE_NOTE,
         };
 
         let specs = tool_specs();
@@ -4787,6 +4887,7 @@ pub(crate) mod tests {
                 SEARCH_NOTEBOOK,
                 READ_NOTEBOOK,
                 TRAINING_LOG,
+                PROPOSE_TASKS,
                 REVIEWS,
                 MATERIALS,
                 WRITE_NOTE,
@@ -5067,6 +5168,7 @@ pub(crate) mod tests {
                 text: "Here is your proposed training plan.".into(),
                 segments: prose("Here is your proposed training plan."),
                 plan_proposal: Some(expected_proposal),
+                tasks_proposal: None,
             })
         );
 
@@ -5142,7 +5244,7 @@ pub(crate) mod tests {
             );
         }
 
-        assert!(tools.into_plan_proposal().is_none());
+        assert!(tools.into_proposals().0.is_none());
     }
 
     #[tokio::test]
@@ -5233,6 +5335,7 @@ pub(crate) mod tests {
                 text: "Here is your plan.".into(),
                 segments: prose("Here is your plan."),
                 plan_proposal: Some(expected),
+                tasks_proposal: None,
             }
         );
 
@@ -5577,8 +5680,8 @@ pub(crate) mod tests {
         assert!(outside.contains("Engine analysis of this position:"));
 
         // The whole input at the board: the briefing at its bound, the open page part and the
-        // board part, without the question, within 131 KiB (87 KiB before the profile of step 18,
-        // 91 KiB before the background of step 19).
+        // board part, without the question, within 136 KiB (87 KiB before the profile of step 18,
+        // 91 KiB before the background of step 19, 131 KiB before the calendar of step 20).
         let briefing = "b".repeat(personal_briefing::MAX_BRIEFING_TOTAL_BYTES);
         let page_text = "p".repeat(MAX_PAGE_TEXT_BYTES);
         let message = compose_user_message(
@@ -5588,7 +5691,7 @@ pub(crate) mod tests {
             Some(&part),
             "",
         );
-        const MAX_BOARD_TURN_INPUT_BYTES: usize = 131 * 1024;
+        const MAX_BOARD_TURN_INPUT_BYTES: usize = 136 * 1024;
         assert!(
             message.len() <= MAX_BOARD_TURN_INPUT_BYTES,
             "input is {} bytes",
@@ -6137,6 +6240,7 @@ pub(crate) mod tests {
                 PersonalSegment::Text { text: ".".into() },
             ],
             plan_proposal: None,
+            tasks_proposal: None,
             game_note_proposal: None,
             board: Some(PersonalBoardAnswer { failed_lines: 1 }),
         });
@@ -7090,7 +7194,7 @@ pub(crate) mod tests {
             // Nothing logged at all.
             let none = log(&mut tools, "2026-11-01", "2026-11-30").await;
             assert!(
-                none.contains("No session has been logged at all."),
+                none.contains("No training has been logged at all."),
                 "{none}"
             );
 
@@ -7109,18 +7213,18 @@ pub(crate) mod tests {
             // A session before the period: the newest of them.
             let before = log(&mut tools, "2026-11-01", "2026-11-30").await;
             assert!(before.contains(
-                "No session in this period. The last session before it was on 2026-09-20."
+                "No training logged in this period. The last logged training before it was on 2026-09-20."
             ));
             // None before, one after: the oldest after, never "nothing at all".
             let after = log(&mut tools, "2026-08-01", "2026-08-31").await;
             assert!(after.contains(
-                "No session in this period or before it. The first session after it was on \
-                 2026-09-10."
+                "No training logged in this period or before it. The first logged training after it \
+                 was on 2026-09-10."
             ));
             assert!(!after.contains("at all"));
             // A period with a session gets none of the lines.
             let held = log(&mut tools, "2026-09-01", "2026-09-30").await;
-            assert!(!held.contains("No session"), "{held}");
+            assert!(!held.contains("No training"), "{held}");
 
             // A failed history read answers the tool's error and writes no line about the history.
             {
@@ -7133,7 +7237,7 @@ pub(crate) mod tests {
             }
             let failed = log(&mut tools, "2026-12-20", "2026-12-31").await;
             assert!(failed.contains("\"error\""), "{failed}");
-            assert!(!failed.contains("No session"), "{failed}");
+            assert!(!failed.contains("No training"), "{failed}");
             assert!(!failed.contains("Period:"), "{failed}");
         }
 
@@ -9655,6 +9759,759 @@ pub(crate) mod tests {
             assert_eq!(answer.text, repaired);
             assert_eq!(committed_answer(&context), repaired);
             assert_eq!(games(&answer.segments).len(), 1);
+        }
+    }
+
+    /// Step 20: the Coach reads tasks and dates and proposes tasks for days.
+    mod calendar_step20 {
+        use super::*;
+        use crate::coach::notebook::calendar::{
+            AddProposedTaskInput, CalendarEventInput, CalendarEventKind, CalendarRangeQuery,
+            CreateTrainingTasksInput,
+        };
+        use crate::coach::notebook::{
+            CreateTrainingMaterialInput, SaveTrainingAreaInput, SaveTrainingPlanInput,
+        };
+        use crate::coach::personal_tools::{PROPOSE_TASKS, TRAINING_LOG};
+
+        fn call(name: &str, arguments: serde_json::Value) -> ToolCall {
+            ToolCall {
+                id: "call".into(),
+                name: name.into(),
+                arguments: arguments.to_string(),
+                extra_content: None,
+            }
+        }
+
+        async fn plan_with(store: &Arc<NotebookStore>, names: &[&str]) -> Vec<String> {
+            let plan = store
+                .save_training_plan(SaveTrainingPlanInput {
+                    goal: String::new(),
+                    note: String::new(),
+                    first_weekday: 1,
+                    areas: names
+                        .iter()
+                        .map(|name| SaveTrainingAreaInput {
+                            id: None,
+                            name: (*name).into(),
+                            weekly_target_minutes: None,
+                        })
+                        .collect(),
+                    weekly_questions: vec![],
+                    monthly_questions: vec![],
+                })
+                .await
+                .unwrap();
+            plan.areas.into_iter().map(|a| a.id).collect()
+        }
+
+        fn club(start: &str) -> CalendarEventInput {
+            CalendarEventInput {
+                kind: CalendarEventKind::Club,
+                title: "Club night".into(),
+                start_date: start.into(),
+                end_date: start.into(),
+                start_time: Some("19:30".into()),
+                end_time: None,
+                location: "Clubhouse".into(),
+                note: String::new(),
+                repeat_weekly: true,
+                repeat_until: None,
+            }
+        }
+
+        fn tournament(start: &str, end: &str) -> CalendarEventInput {
+            CalendarEventInput {
+                kind: CalendarEventKind::Tournament,
+                title: "Christmas Open".into(),
+                start_date: start.into(),
+                end_date: end.into(),
+                start_time: None,
+                end_time: None,
+                location: "Hamburg".into(),
+                note: String::new(),
+                repeat_weekly: false,
+                repeat_until: None,
+            }
+        }
+
+        fn task(date: &str, title: &str) -> CreateTrainingTasksInput {
+            CreateTrainingTasksInput {
+                date: date.into(),
+                title: title.into(),
+                minutes: Some(30),
+                area_id: None,
+                material_id: None,
+                repeat: None,
+            }
+        }
+
+        fn break_table(dir: &tempfile::TempDir, sql: &str) {
+            let conn =
+                rusqlite::Connection::open(dir.path().join("coach").join("notebook.db3")).unwrap();
+            conn.execute_batch(sql).unwrap();
+        }
+
+        fn tools_for(store: &Arc<NotebookStore>, today: NaiveDate) -> PersonalTools {
+            PersonalTools::new(
+                Arc::clone(store),
+                unavailable_material_files(),
+                "turn-store".into(),
+            )
+            .with_today(today)
+        }
+
+        #[tokio::test]
+        async fn an_unreadable_calendar_is_named_in_the_briefing_and_the_training_log() {
+            let (store, dir) = test_notebook();
+            store
+                .create_tasks(task("2026-12-07", "Puzzles"))
+                .await
+                .unwrap();
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: "2026-12-04".into(),
+                    minutes: 20,
+                    area_id: None,
+                    material_id: None,
+                    text: "Ending study".into(),
+                })
+                .await
+                .unwrap();
+            // Only the dates' read fails: the minutes and session reads touch no date column.
+            break_table(
+                &dir,
+                "ALTER TABLE CalendarEvents RENAME COLUMN Title TO Gone;",
+            );
+            let today = NaiveDate::from_ymd_opt(2026, 12, 5).unwrap();
+
+            let briefing = build_briefing(
+                &store,
+                &unavailable_material_files(),
+                today,
+                "en-US",
+                &PersonalGamesDigest::None,
+            )
+            .await
+            .unwrap();
+            assert!(
+                briefing.contains(&format!("Calendar:\n{STORE_UNREADABLE_LINE}")),
+                "{briefing}"
+            );
+            assert!(!briefing.contains("No dates entered."));
+            assert!(!briefing.contains("No tasks planned."));
+
+            let mut tools = tools_for(&store, today);
+            let out = tools
+                .execute(
+                    &call(
+                        TRAINING_LOG,
+                        json!({ "start_date": "2026-12-01", "end_date": "2026-12-07" }),
+                    ),
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            assert!(
+                out.contains(&format!("Tasks and dates: {STORE_UNREADABLE_LINE}")),
+                "{out}"
+            );
+            assert!(out.contains("Ending study"), "{out}");
+            assert!(!out.contains("none planned"), "{out}");
+            assert!(!out.contains("Dates: none"), "{out}");
+        }
+
+        #[tokio::test]
+        async fn the_briefing_lists_the_newest_past_date_first_then_the_coming_ones() {
+            let (store, _dir) = test_notebook();
+            for (start, end) in [
+                ("2026-11-29", "2026-11-29"),
+                ("2026-12-07", "2026-12-07"),
+                ("2026-12-04", "2026-12-04"),
+                ("2026-12-05", "2026-12-06"),
+            ] {
+                store.create_event(tournament(start, end)).await.unwrap();
+            }
+            let today = NaiveDate::from_ymd_opt(2026, 12, 5).unwrap();
+            let briefing = build_briefing(
+                &store,
+                &unavailable_material_files(),
+                today,
+                "en-US",
+                &PersonalGamesDigest::None,
+            )
+            .await
+            .unwrap();
+            let body = fence_body(&briefing, "calendar");
+            let at = |day: &str| body.find(day).unwrap_or_else(|| panic!("{day} in {body}"));
+            // 12-04 and 11-29 are past (newest first); 12-05..12-06 runs today, then 12-07.
+            assert!(at("2026-12-04") < at("2026-11-29"), "{body}");
+            assert!(at("2026-11-29") < at("2026-12-05"), "{body}");
+            assert!(at("2026-12-05") < at("2026-12-07"), "{body}");
+        }
+
+        #[tokio::test]
+        async fn a_task_proposal_whose_plan_or_materials_cannot_be_read_keeps_nothing() {
+            let today = NaiveDate::from_ymd_opt(2026, 12, 5).unwrap();
+            let propose = |args: serde_json::Value| call(PROPOSE_TASKS, args);
+            let with_area = json!({
+                "reason": "r",
+                "tasks": [{ "date": "2026-12-07", "title": "Endgame drill", "area": "Endgames" }]
+            });
+            let with_material = json!({
+                "reason": "r",
+                "tasks": [{ "date": "2026-12-07", "title": "Puzzles", "material_id": "m-1" }]
+            });
+
+            // The plan cannot be read: the call is refused and no proposal is kept.
+            let (store, dir) = test_notebook();
+            plan_with(&store, &["Endgames"]).await;
+            break_table(
+                &dir,
+                "ALTER TABLE TrainingAreas RENAME COLUMN Name TO Gone;",
+            );
+            let mut tools = tools_for(&store, today);
+            let out = tools
+                .execute(&propose(with_area.clone()), &mut |_| {})
+                .await
+                .unwrap();
+            assert!(out.contains("The training plan could not be read"), "{out}");
+            assert!(tools.into_proposals().1.is_none());
+
+            // A blank area needs no plan: the same broken plan does not refuse it.
+            let mut tools = tools_for(&store, today);
+            let blank = json!({
+                "reason": "r",
+                "tasks": [{ "date": "2026-12-07", "title": "Endgame drill", "area": "  " }]
+            });
+            let out = tools.execute(&propose(blank), &mut |_| {}).await.unwrap();
+            assert!(out.contains("\"proposed\""), "{out}");
+
+            // The materials cannot be read.
+            let (store, dir) = test_notebook();
+            store.material_titles().await.unwrap();
+            break_table(
+                &dir,
+                "ALTER TABLE TrainingMaterials RENAME COLUMN Title TO Gone;",
+            );
+            let mut tools = tools_for(&store, today);
+            let out = tools
+                .execute(&propose(with_material.clone()), &mut |_| {})
+                .await
+                .unwrap();
+            assert!(out.contains("The materials could not be read"), "{out}");
+            assert!(tools.into_proposals().1.is_none());
+
+            // A cancelled read ends the turn, for the plan and for the materials.
+            for args in [with_area, with_material] {
+                let (store, _dir) = test_notebook();
+                store.shutdown().await;
+                let mut tools = tools_for(&store, today);
+                let err = tools
+                    .execute(&propose(args), &mut |_| {})
+                    .await
+                    .unwrap_err();
+                assert_eq!(err, CoachError::Cancelled);
+            }
+        }
+
+        #[tokio::test]
+        async fn a_valid_task_proposal_stores_nothing_and_an_invalid_call_keeps_it() {
+            let (store, _dir) = test_notebook();
+            plan_with(&store, &["Tactics", "Endgames"]).await;
+            let material = store
+                .create_material(CreateTrainingMaterialInput {
+                    title: "Woodpecker".into(),
+                    kind: None,
+                    area_id: None,
+                    location: None,
+                    note: String::new(),
+                })
+                .await
+                .unwrap();
+            let today = NaiveDate::from_ymd_opt(2026, 12, 5).unwrap();
+            let mut tools = PersonalTools::new(
+                Arc::clone(&store),
+                unavailable_material_files(),
+                "turn-tasks".into(),
+            )
+            .with_today(today);
+            let out = tools
+                .execute(
+                    &call(
+                        PROPOSE_TASKS,
+                        json!({
+                            "reason": "Light week before the Open.",
+                            "tasks": [
+                                { "date": "2026-12-09", "title": " Endgame drill ", "minutes": 30, "area": "endgames" },
+                                { "date": "2026-12-07", "title": "Puzzles", "minutes": 20, "material_id": material.id },
+                                { "date": "2026-12-13", "title": "Write down thoughts after the game", "minutes": 15 }
+                            ]
+                        }),
+                    ),
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            assert_eq!(out, json!({ "status": "proposed", "tasks": 3 }).to_string());
+            // A later invalid call answers an error and keeps the valid proposal.
+            let refused = tools
+                .execute(
+                    &call(PROPOSE_TASKS, json!({ "reason": "x", "tasks": [] })),
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            assert!(refused.contains("\"error\""), "{refused}");
+            let (plan, proposal) = tools.into_proposals();
+            assert!(plan.is_none());
+            let proposal = proposal.expect("the valid proposal stays");
+            assert_eq!(proposal.reason, "Light week before the Open.");
+            let days: Vec<&str> = proposal.tasks.iter().map(|t| t.date.as_str()).collect();
+            assert_eq!(days, ["2026-12-07", "2026-12-09", "2026-12-13"]);
+            assert_eq!(
+                proposal.tasks[0].material_title.as_deref(),
+                Some("Woodpecker")
+            );
+            assert_eq!(proposal.tasks[1].title, "Endgame drill");
+            assert_eq!(proposal.tasks[1].area_name.as_deref(), Some("Endgames"));
+            assert!(proposal.tasks[1].area_id.is_some());
+            // Nothing was stored.
+            let range = store
+                .list_calendar(CalendarRangeQuery {
+                    start_date: "2026-12-01".into(),
+                    end_date: "2026-12-31".into(),
+                })
+                .await
+                .unwrap();
+            assert!(range.tasks.is_empty());
+        }
+
+        #[tokio::test]
+        async fn a_task_proposal_is_refused_outside_its_bounds() {
+            let (store, _dir) = test_notebook();
+            plan_with(&store, &["Tactics"]).await;
+            let today = NaiveDate::from_ymd_opt(2026, 12, 5).unwrap();
+            let mut tools = PersonalTools::new(
+                Arc::clone(&store),
+                unavailable_material_files(),
+                "turn-tasks-refused".into(),
+            )
+            .with_today(today);
+            let one = |task: serde_json::Value| json!({ "reason": "Why", "tasks": [task] });
+            let many: Vec<serde_json::Value> = (0..43)
+                .map(|_| json!({ "date": "2026-12-06", "title": "t" }))
+                .collect();
+            for (args, says) in [
+                (
+                    one(json!({ "date": "2026-12-04", "title": "Past" })),
+                    "tasks go from today",
+                ),
+                (
+                    one(json!({ "date": "2027-02-06", "title": "Too far" })),
+                    "tasks go from today",
+                ),
+                (
+                    one(json!({ "date": "2026-13-01", "title": "Bad" })),
+                    "use YYYY-MM-DD",
+                ),
+                (
+                    one(json!({ "date": "2026-12-06", "title": "  " })),
+                    "Invalid task title",
+                ),
+                (
+                    one(json!({ "date": "2026-12-06", "title": "t", "minutes": 0 })),
+                    "minutes",
+                ),
+                (
+                    one(json!({ "date": "2026-12-06", "title": "t", "minutes": 241 })),
+                    "minutes",
+                ),
+                (
+                    one(json!({ "date": "2026-12-06", "title": "t", "area": "Openings" })),
+                    "The plan's areas are: Tactics",
+                ),
+                (
+                    one(json!({ "date": "2026-12-06", "title": "t", "material_id": "nope" })),
+                    "Unknown material_id",
+                ),
+                (
+                    json!({ "reason": "", "tasks": [{ "date": "2026-12-06", "title": "t" }] }),
+                    "reason",
+                ),
+                (
+                    json!({ "reason": "Why", "tasks": many }),
+                    "propose 1 to 42 tasks",
+                ),
+                (json!({ "tasks": [] }), "Invalid arguments"),
+            ] {
+                let out = tools
+                    .execute(&call(PROPOSE_TASKS, args.clone()), &mut |_| {})
+                    .await
+                    .unwrap();
+                assert!(out.contains("\"error\""), "{args} -> {out}");
+                assert!(out.contains(says), "{args} -> {out}");
+            }
+            // The last day of the window is still accepted.
+            let edge = tools
+                .execute(
+                    &call(
+                        PROPOSE_TASKS,
+                        one(json!({ "date": "2027-02-05", "title": "Edge" })),
+                    ),
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            assert!(edge.contains("\"proposed\""), "{edge}");
+        }
+
+        #[tokio::test]
+        async fn adding_proposed_tasks_is_all_or_nothing_and_drops_removed_references() {
+            let (store, _dir) = test_notebook();
+            let areas = plan_with(&store, &["Tactics", "Endgames"]).await;
+            let add =
+                |date: &str, area: Option<&str>, material: Option<&str>| AddProposedTaskInput {
+                    date: date.into(),
+                    title: "Task".into(),
+                    minutes: Some(20),
+                    area_id: area.map(str::to_owned),
+                    material_id: material.map(str::to_owned),
+                };
+            // An area removed since the proposal and an unknown material become none.
+            let added = store
+                .add_proposed_tasks(vec![
+                    add("2026-12-07", Some(&areas[0]), None),
+                    add("2026-12-08", Some("area-gone"), Some("material-gone")),
+                ])
+                .await
+                .unwrap();
+            assert_eq!(added.len(), 2);
+            assert_eq!(added[0].area_name.as_deref(), Some("Tactics"));
+            assert_eq!(added[1].area_id, None);
+            assert_eq!(added[1].material_id, None);
+            // A day that would pass its cap refuses the whole batch.
+            for n in 0..29 {
+                store
+                    .create_tasks(task("2026-12-10", &format!("t{n}")))
+                    .await
+                    .unwrap();
+            }
+            assert_eq!(
+                store
+                    .add_proposed_tasks(vec![
+                        add("2026-12-09", None, None),
+                        add("2026-12-10", None, None),
+                        add("2026-12-10", None, None)
+                    ])
+                    .await,
+                Err(NotebookError::Full)
+            );
+            let range = store
+                .list_calendar(CalendarRangeQuery {
+                    start_date: "2026-12-09".into(),
+                    end_date: "2026-12-09".into(),
+                })
+                .await
+                .unwrap();
+            assert!(
+                range.tasks.is_empty(),
+                "nothing of a refused batch is written"
+            );
+            assert_eq!(
+                store.add_proposed_tasks(vec![]).await,
+                Err(NotebookError::InvalidInput)
+            );
+            let too_many: Vec<_> = (0..43).map(|_| add("2026-12-20", None, None)).collect();
+            assert_eq!(
+                store.add_proposed_tasks(too_many).await,
+                Err(NotebookError::InvalidInput)
+            );
+        }
+
+        #[tokio::test]
+        async fn training_log_lists_the_tasks_and_dates_of_its_period() {
+            let (store, _dir) = test_notebook();
+            store.create_event(club("2026-12-03")).await.unwrap();
+            store
+                .create_event(tournament("2026-12-12", "2026-12-13"))
+                .await
+                .unwrap();
+            let done = store
+                .create_tasks(task("2026-12-08", "Endgame drill"))
+                .await
+                .unwrap()
+                .remove(0);
+            store.set_task_done(done.id.clone(), true).await.unwrap();
+            store
+                .set_task_comment(done.id, "Lucena twice".into())
+                .await
+                .unwrap();
+            store
+                .create_tasks(task("2026-12-20", "Outside the period"))
+                .await
+                .unwrap();
+            let mut tools = PersonalTools::new(
+                Arc::clone(&store),
+                unavailable_material_files(),
+                "turn-log-calendar".into(),
+            );
+            let out = tools
+                .execute(
+                    &call(
+                        TRAINING_LOG,
+                        json!({ "start_date": "2026-12-07", "end_date": "2026-12-13" }),
+                    ),
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            assert!(
+                out.contains("30 minutes logged across 1 session(s) and ticked task(s)"),
+                "{out}"
+            );
+            assert!(
+                out.contains("- [x] 2026-12-08 Endgame drill · 30 min: Lucena twice"),
+                "{out}"
+            );
+            assert!(!out.contains("Outside the period"), "{out}");
+            assert!(
+                out.contains("- 2026-12-10 19:30 · Club evening: Club night · Clubhouse"),
+                "{out}"
+            );
+            assert!(
+                out.contains("- 2026-12-12 to 2026-12-13 · Tournament: Christmas Open · Hamburg"),
+                "{out}"
+            );
+            let empty = tools
+                .execute(
+                    &call(
+                        TRAINING_LOG,
+                        json!({ "start_date": "2027-03-01", "end_date": "2027-03-02" }),
+                    ),
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            assert!(
+                empty.contains("Tasks: none planned in this period."),
+                "{empty}"
+            );
+            // The weekly club evening still falls on a Wednesday in March? No: 2026-12-03 is a
+            // Thursday, so 2027-03-01/02 (Mon/Tue) hold none.
+            assert!(empty.contains("Dates: none in this period."), "{empty}");
+        }
+
+        #[tokio::test]
+        async fn the_briefing_holds_the_calendar_of_the_coming_weeks() {
+            let (store, _dir) = test_notebook();
+            let today = NaiveDate::from_ymd_opt(2026, 12, 5).unwrap(); // a Saturday
+            let empty = build_briefing(
+                &store,
+                &unavailable_material_files(),
+                today,
+                "en-US",
+                &PersonalGamesDigest::None,
+            )
+            .await
+            .unwrap();
+            assert!(empty.contains("Calendar:\n<calendar>\nDates from 2026-11-28 to 2027-01-30:\nNo dates entered.\nTasks from 2026-11-30 to 2026-12-13 ([x] done):\nNo tasks planned.\n</calendar>"), "{empty}");
+
+            store.create_event(club("2026-12-03")).await.unwrap();
+            store
+                .create_event(tournament("2027-02-20", "2027-02-21"))
+                .await
+                .unwrap();
+            store
+                .create_tasks(task("2026-12-07", "Next week task"))
+                .await
+                .unwrap();
+            store
+                .create_tasks(task("2026-12-14", "Week after next"))
+                .await
+                .unwrap();
+            let briefing = build_briefing(
+                &store,
+                &unavailable_material_files(),
+                today,
+                "en-US",
+                &PersonalGamesDigest::None,
+            )
+            .await
+            .unwrap();
+            assert!(
+                briefing.contains("\n[ ] 2026-12-07 Next week task · 30 min\n"),
+                "{briefing}"
+            );
+            assert!(!briefing.contains("Week after next"), "{briefing}");
+            assert!(
+                briefing.contains("2026-12-03 19:30 · Club evening: Club night"),
+                "{briefing}"
+            );
+            assert!(
+                briefing.contains("2027-01-28 19:30 · Club evening: Club night"),
+                "{briefing}"
+            );
+            assert!(
+                !briefing.contains("Christmas Open"),
+                "past the eight weeks: {briefing}"
+            );
+        }
+
+        #[tokio::test]
+        async fn the_briefing_calendar_keeps_its_budget() {
+            let (store, _dir) = test_notebook();
+            let today = NaiveDate::from_ymd_opt(2026, 12, 5).unwrap();
+            for day in 0..7 {
+                let date = (today + chrono::Days::new(day))
+                    .format("%Y-%m-%d")
+                    .to_string();
+                let mut long = club(&date);
+                long.title = "A club evening with a very long title "
+                    .repeat(4)
+                    .trim()
+                    .to_owned();
+                store.create_event(long).await.unwrap();
+            }
+            for n in 0..30 {
+                let mut input = task("2026-12-07", &format!("Task {n} {}", "x".repeat(150)));
+                input.minutes = None;
+                let created = store.create_tasks(input).await.unwrap().remove(0);
+                store
+                    .set_task_comment(created.id, "c".repeat(500))
+                    .await
+                    .unwrap();
+            }
+            let briefing = build_briefing(
+                &store,
+                &unavailable_material_files(),
+                today,
+                "en-US",
+                &PersonalGamesDigest::None,
+            )
+            .await
+            .unwrap();
+            let start = briefing
+                .find("Calendar:\n<calendar>")
+                .expect("calendar part");
+            let end = start + briefing[start..].find("</calendar>").unwrap();
+            let part = &briefing[start..end];
+            assert!(
+                part.len()
+                    <= crate::coach::personal_briefing::MAX_CALENDAR_DATES_BYTES
+                        + crate::coach::personal_briefing::MAX_CALENDAR_TASKS_BYTES
+                        + 256,
+                "{}",
+                part.len()
+            );
+            assert_eq!(
+                part.matches(crate::coach::personal_briefing::MORE_CALENDAR_LINE)
+                    .count(),
+                2
+            );
+            assert!(!part.contains(&"c".repeat(201)));
+        }
+
+        #[test]
+        fn the_personal_prompt_plans_around_tournaments_with_propose_tasks() {
+            let prompt = prompt::personal_system_prompt(false, None);
+            assert!(
+                prompt.contains("On a \\\ntournament day plan no training")
+                    || prompt.contains("On a tournament day plan no training"),
+                "{prompt}"
+            );
+            assert!(prompt.contains("at most 15 minutes after the game"));
+            assert!(prompt.contains("Propose tasks for days with `propose_tasks`"));
+            assert!(prompt.contains("`training_log` for sessions, minutes, tasks and dates"));
+        }
+
+        #[tokio::test]
+        async fn a_turn_with_propose_tasks_completes_with_a_camel_case_tasks_proposal() {
+            use tauri::Listener;
+
+            let (store, _dir) = test_notebook();
+            let tomorrow = (chrono::Local::now().date_naive() + chrono::Days::new(1))
+                .format("%Y-%m-%d")
+                .to_string();
+            let backend = ScriptedBackend::new(vec![
+                Ok(Round {
+                    text: String::new(),
+                    tool_calls: vec![ToolCall {
+                        id: "call-tasks".into(),
+                        name: PROPOSE_TASKS.into(),
+                        arguments: json!({
+                            "reason": "Start small.",
+                            "tasks": [{ "date": tomorrow, "title": "Ten puzzles", "minutes": 15 }]
+                        })
+                        .to_string(),
+                        extra_content: None,
+                    }],
+                    ..Round::default()
+                }),
+                Ok(Round {
+                    text: "Here are tasks for tomorrow.".into(),
+                    tool_calls: vec![],
+                    ..Round::default()
+                }),
+            ]);
+            let app = tauri::test::mock_app();
+            tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+                .events(tauri_specta::collect_events!(PersonalTurnEvent))
+                .mount_events(&app);
+            let emitted = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+            let emitted_sink = Arc::clone(&emitted);
+            app.listen_any(PersonalTurnEvent::NAME, move |event| {
+                let value = serde_json::from_str(event.payload()).expect("JSON event");
+                emitted_sink.lock().unwrap().push(value);
+            });
+            let update = drive_turn(
+                app.handle(),
+                "turn-drive-tasks",
+                &backend,
+                &store,
+                &unavailable_review_cache(),
+                &unavailable_material_files(),
+                &base_request("Plan tomorrow"),
+                None,
+                &ConversationStore::default(),
+                &CoachConnectionHandle("conn-1".into()),
+                None,
+                &CancellationToken::new(),
+                Duration::from_secs(60),
+            )
+            .await;
+            let PersonalTurnUpdate::Completed {
+                tasks_proposal,
+                plan_proposal,
+                ..
+            } = update
+            else {
+                panic!("expected a completed turn, got {update:?}");
+            };
+            assert!(plan_proposal.is_none());
+            let proposal = tasks_proposal.expect("the tasks proposal");
+            assert_eq!(proposal.tasks.len(), 1);
+            assert_eq!(proposal.tasks[0].date, tomorrow);
+            {
+                let events = emitted.lock().unwrap();
+                let wire = &events
+                    .iter()
+                    .find(|e| e["turn"] == "turn-drive-tasks" && e["update"]["type"] == "completed")
+                    .expect("completed event")["update"];
+                assert_eq!(wire["tasksProposal"]["reason"], "Start small.");
+                assert_eq!(wire["tasksProposal"]["tasks"][0]["title"], "Ten puzzles");
+                assert_eq!(wire["tasksProposal"]["tasks"][0]["minutes"], 15);
+                assert!(wire["tasksProposal"]["tasks"][0].get("areaId").is_some());
+            }
+            // Nothing was stored.
+            let range = store
+                .list_calendar(CalendarRangeQuery {
+                    start_date: tomorrow.clone(),
+                    end_date: tomorrow,
+                })
+                .await
+                .unwrap();
+            assert!(range.tasks.is_empty());
         }
     }
 }

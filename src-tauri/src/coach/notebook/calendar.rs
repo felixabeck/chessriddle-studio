@@ -13,7 +13,7 @@
 //! Foreign keys are not enforced in `notebook.db3`, so `save_training_plan` and `delete_material`
 //! clear a removed area or material on tasks explicitly, as they do on session notes.
 
-use std::{collections::BTreeMap, collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeMap, collections::BTreeSet, collections::HashMap, sync::Arc};
 
 use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -23,9 +23,9 @@ use uuid::Uuid;
 
 use super::{
     ensure_training_row_exists, escape_markdown_inline, map_native_export_error,
-    maybe_run_daily_backup, parse_calendar_date, truncate_chars, validate_bounded_text,
-    validate_id, validate_optional_id, validate_optional_short, validate_required_short,
-    NotebookError, NotebookStore, StoreOpError, TrainingRefTable,
+    maybe_run_daily_backup, parse_calendar_date, training_row_exists, truncate_chars,
+    validate_bounded_text, validate_id, validate_optional_id, validate_optional_short,
+    validate_required_short, NotebookError, NotebookStore, StoreOpError, TrainingRefTable,
 };
 use crate::AppState;
 
@@ -43,6 +43,9 @@ pub(crate) const MAX_TASK_TITLE_CHARS: usize = 200;
 pub(crate) const MAX_TASK_MINUTES: u32 = 1_440;
 /// Most bytes of a task's comment.
 pub(crate) const MAX_TASK_COMMENT_BYTES: usize = 2 * 1024;
+
+/// Most tasks one Coach proposal holds, and one add of a proposal's tasks writes.
+pub(crate) const MAX_PROPOSED_TASKS: usize = 42;
 
 /// Most dates in the notebook.
 pub(crate) const MAX_CALENDAR_EVENTS: usize = 2_000;
@@ -153,6 +156,17 @@ pub(crate) struct CreateTrainingTasksInput {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct UpdateTrainingTaskInput {
     pub(crate) id: String,
+    pub(crate) date: String,
+    pub(crate) title: String,
+    pub(crate) minutes: Option<u32>,
+    pub(crate) area_id: Option<String>,
+    pub(crate) material_id: Option<String>,
+}
+
+/// One task the player kept from a Coach proposal (step 20, D).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AddProposedTaskInput {
     pub(crate) date: String,
     pub(crate) title: String,
     pub(crate) minutes: Option<u32>,
@@ -969,6 +983,79 @@ impl NotebookStore {
         .await
     }
 
+    /// Adds the tasks the player kept from a Coach proposal, all or none: every task is checked
+    /// again, an area no longer in the plan and a removed material become none, and the per-day and
+    /// total caps are checked for the whole batch first (`Full`, nothing written).
+    pub(crate) async fn add_proposed_tasks(
+        self: &Arc<Self>,
+        tasks: Vec<AddProposedTaskInput>,
+    ) -> Result<Vec<TrainingTask>, NotebookError> {
+        if tasks.is_empty() || tasks.len() > MAX_PROPOSED_TASKS {
+            return Err(NotebookError::InvalidInput);
+        }
+        let mut checked = Vec::with_capacity(tasks.len());
+        for task in &tasks {
+            checked.push(validate_task_fields(
+                &task.date,
+                &task.title,
+                task.minutes,
+                &task.area_id,
+                &task.material_id,
+            )?);
+        }
+        let now = self.now_ms();
+        let today = self.local_now().date();
+
+        self.run_db("add_proposed_tasks", move |open, _max_entries, cancel| {
+            let mut per_day = BTreeMap::new();
+            for task in &checked {
+                *per_day.entry(format_date(task.date)).or_insert(0) += 1;
+            }
+            ensure_task_capacity(&open.connection, &per_day)?;
+            let exists = |table: TrainingRefTable, id: &str| {
+                training_row_exists(&open.connection, table, id)
+            };
+            let mut kept = Vec::with_capacity(checked.len());
+            for task in checked {
+                let area_id = match task.area_id {
+                    Some(id) if exists(TrainingRefTable::Areas, &id)? => Some(id),
+                    _ => None,
+                };
+                let material_id = match task.material_id {
+                    Some(id) if exists(TrainingRefTable::Materials, &id)? => Some(id),
+                    _ => None,
+                };
+                kept.push((task.date, task.title, task.minutes, area_id, material_id));
+            }
+
+            maybe_run_daily_backup(open, today, cancel);
+
+            let tx = open.connection.unchecked_transaction()?;
+            let mut ids = Vec::with_capacity(kept.len());
+            for (date, title, minutes, area_id, material_id) in &kept {
+                ids.push(insert_task(
+                    &tx,
+                    &NewTask {
+                        date: format_date(*date),
+                        title,
+                        minutes: *minutes,
+                        area_id: area_id.as_deref(),
+                        material_id: material_id.as_deref(),
+                        series_id: None,
+                    },
+                    now,
+                )?);
+            }
+            let mut created = Vec::with_capacity(ids.len());
+            for id in &ids {
+                created.push(fetch_task_or_not_found(&tx, id)?);
+            }
+            tx.commit()?;
+            Ok(created)
+        })
+        .await
+    }
+
     /// Adds a date.
     pub(crate) async fn create_event(
         self: &Arc<Self>,
@@ -1227,6 +1314,29 @@ pub(crate) fn build_ics(events: &[CalendarEvent], stamp: DateTime<Utc>) -> Strin
 // Markdown export and the Coach's lines
 // ---------------------------------------------------------------------------
 
+/// One line per occurrence, in the order given, each by [`format_event_line`] (a weekly date by the
+/// day it falls on); an occurrence whose date is not in `events` is left out. Shared by the
+/// briefing's calendar part and the `training_log` tool.
+pub(crate) fn format_occurrence_lines<'a>(
+    events: &[CalendarEvent],
+    occurrences: impl IntoIterator<Item = &'a CalendarOccurrence>,
+) -> Vec<String> {
+    let by_id: HashMap<&str, &CalendarEvent> = events
+        .iter()
+        .map(|event| (event.id.as_str(), event))
+        .collect();
+    occurrences
+        .into_iter()
+        .filter_map(|occurrence| {
+            let event = by_id.get(occurrence.event_id.as_str())?;
+            let day = event
+                .repeat_weekly
+                .then_some(occurrence.start_date.as_str());
+            Some(format_event_line(event, day))
+        })
+        .collect()
+}
+
 /// One date as a line: day(s), time, kind, title, place, repeat. Shared by the export, the
 /// briefing and the `training_log` tool. `day` names one appearance of a weekly date.
 pub(crate) fn format_event_line(event: &CalendarEvent, day: Option<&str>) -> String {
@@ -1380,6 +1490,15 @@ pub(crate) async fn notebook_delete_task(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), NotebookError> {
     state.notebook.delete_task(id, scope).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_add_proposed_tasks(
+    tasks: Vec<AddProposedTaskInput>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<TrainingTask>, NotebookError> {
+    state.notebook.add_proposed_tasks(tasks).await
 }
 
 #[tauri::command]

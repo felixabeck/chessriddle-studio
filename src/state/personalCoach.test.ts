@@ -45,7 +45,9 @@ vi.mock("@/platform/tauri", () => ({
 const {
     boundPersonalConversation,
     markGameNoteProposalSaved,
+    markTasksProposalAdded,
     MAX_PERSONAL_MESSAGES,
+    setTasksProposalAdding,
     newPersonalConversation,
     personalCoachNoticeAcceptedAtom,
     personalConversationAtom,
@@ -409,6 +411,41 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
             text: "Good progress.",
             state: "completed",
         });
+    });
+
+    test("an answer keeps the tasks the Coach proposed, not yet added (step 20, D)", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const tasksProposal = {
+            reason: "Light before Saturday.",
+            tasks: [
+                {
+                    date: "2026-12-10",
+                    title: "Tactics",
+                    minutes: 20,
+                    areaId: null,
+                    areaName: null,
+                    materialId: null,
+                    materialTitle: null,
+                },
+            ],
+        };
+        mocks.personalTurn.mockResolvedValue({
+            type: "completed",
+            text: "Here.",
+            segments: [{ type: "text", text: "Here." }],
+            tasksProposal,
+        });
+        await sendPersonalCoachMessage(store, {
+            question: "Plan my week",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+        const answer = store.get(personalConversationAtom).messages[1];
+        expect(answer.role === "assistant" && answer.tasksProposal).toEqual(tasksProposal);
     });
 
     test("the turn carries the conversation's id, and a new conversation sends a new one", async () => {
@@ -1323,5 +1360,77 @@ describe("personalCoachTurns change log loading (C5, phase 4)", () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+});
+
+describe("the added mark of proposed tasks (step 20, D)", () => {
+    const tasksProposal = { reason: "r", tasks: [] };
+    function conversation(id: string) {
+        return {
+            ...newPersonalConversation(),
+            id,
+            messages: [
+                { id: "q", role: "user" as const, text: "Plan my week" },
+                {
+                    id: "a",
+                    role: "assistant" as const,
+                    state: "completed" as const,
+                    text: "Here.",
+                    tasksProposal,
+                },
+                {
+                    id: "b",
+                    role: "assistant" as const,
+                    state: "completed" as const,
+                    text: "No tasks.",
+                },
+            ],
+        };
+    }
+    const added = { count: 2, firstDay: "2026-12-10" };
+
+    test("marks the named message of the named conversation once", () => {
+        const before = conversation("c-1");
+        const marked = markTasksProposalAdded(before, "c-1", "a", added);
+        const answer = marked.messages[1];
+        expect(answer.role === "assistant" && answer.tasksProposal?.added).toEqual(added);
+        expect(before.messages).toEqual(conversation("c-1").messages);
+        expect(
+            markTasksProposalAdded(marked, "c-1", "a", { count: 9, firstDay: "2026-12-11" }),
+        ).toBe(marked);
+    });
+
+    test("an add is claimed once, ended on failure, and ended by the added mark", () => {
+        type Conversation = ReturnType<typeof newPersonalConversation>;
+        const proposalOf = (c: Conversation) => {
+            const message = c.messages[1];
+            return message.role === "assistant" ? message.tasksProposal : undefined;
+        };
+        const start: Conversation = conversation("c-1");
+        const claimed = setTasksProposalAdding(start, "c-1", "a", true);
+        expect(claimed).not.toBe(start);
+        expect(proposalOf(claimed)?.adding).toBe(true);
+        // A second claim gets nothing.
+        expect(setTasksProposalAdding(claimed, "c-1", "a", true)).toBe(claimed);
+        // A failed add ends the claim; a new one may start.
+        const ended = setTasksProposalAdding(claimed, "c-1", "a", false);
+        expect(proposalOf(ended)).toEqual(tasksProposal);
+        expect(setTasksProposalAdding(ended, "c-1", "a", false)).toBe(ended);
+        // The added mark ends the claim, and nothing claims again afterwards.
+        const added = markTasksProposalAdded(claimed, "c-1", "a", {
+            count: 1,
+            firstDay: "2026-12-10",
+        });
+        expect(proposalOf(added)?.adding).toBeUndefined();
+        expect(proposalOf(added)?.added).toEqual({ count: 1, firstDay: "2026-12-10" });
+        expect(setTasksProposalAdding(added, "c-1", "a", true)).toBe(added);
+    });
+
+    test("another conversation, another message or one without tasks is not marked", () => {
+        const current = conversation("c-2");
+        expect(markTasksProposalAdded(current, "c-1", "a", added)).toBe(current);
+        expect(markTasksProposalAdded(current, "c-2", "missing", added)).toBe(current);
+        expect(markTasksProposalAdded(current, "c-2", "b", added)).toBe(current);
+        expect(markTasksProposalAdded(current, "c-2", "q", added)).toBe(current);
     });
 });

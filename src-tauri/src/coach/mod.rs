@@ -3777,6 +3777,7 @@ mod tests {
                         text: "Steady work this week.".into(),
                     }],
                     plan_proposal: None,
+                    tasks_proposal: None,
                 })
             );
         }

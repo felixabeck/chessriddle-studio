@@ -15,7 +15,8 @@ use super::{
     game_note_proposal::PROPOSE_GAME_NOTE,
     personal_materials::{MATERIAL_CONTENTS, READ_MATERIAL, SEARCH_MATERIALS},
     personal_tools::{
-        ARCHIVE_NOTE, CHANGE_NOTE, PROPOSE_PLAN, SAVE_BACKGROUND, UPDATE_PROFILE, WRITE_NOTE,
+        ARCHIVE_NOTE, CHANGE_NOTE, PROPOSE_PLAN, PROPOSE_TASKS, SAVE_BACKGROUND, UPDATE_PROFILE,
+        WRITE_NOTE,
     },
     prompt,
     tools::{ANALYSE, OPENING_STATS},
@@ -203,7 +204,7 @@ impl LookupRecord {
             // What was noted or proposed, by its status: the arguments may be long and are in the
             // answer's own words anyway.
             WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | UPDATE_PROFILE | SAVE_BACKGROUND
-            | PROPOSE_PLAN | PROPOSE_GAME_NOTE => Noted {
+            | PROPOSE_PLAN | PROPOSE_TASKS | PROPOSE_GAME_NOTE => Noted {
                 call: name,
                 result: None,
                 line: one_line(result),
@@ -474,6 +475,13 @@ mod tests {
             &call(PROPOSE_GAME_NOTE, r#"{"conclusion": "c"}"#),
             r#"{"status":"proposed","takeaways":2,"principle_marks":0}"#,
         );
+        record.note(
+            &call(
+                PROPOSE_TASKS,
+                r#"{"reason": "TASK-ARGS-MARKER", "tasks": [{"date": "2026-12-07", "title": "Puzzles"}]}"#,
+            ),
+            r#"{"status":"proposed","tasks":1}"#,
+        );
         let text = full(record);
         assert!(!text.contains("FILE-TEXT-MARKER"), "{text}");
         assert!(!text.contains("isolani is weak"), "{text}");
@@ -487,6 +495,8 @@ mod tests {
         ));
         assert!(!text.contains("A long body"));
         assert!(text.contains("\npropose_game_note → {\"status\":\"proposed\""));
+        assert!(text.contains("\npropose_tasks → {\"status\":\"proposed\",\"tasks\":1}"));
+        assert!(!text.contains("TASK-ARGS-MARKER"), "{text}");
     }
 
     #[test]

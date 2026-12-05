@@ -109,6 +109,12 @@ export const coachTrainingMonthOffsetAtom = atom<number>(0);
 /** The day the Calendar view shows on top; `null` is today (step 20). Session-only. */
 export const coachTrainingSelectedDayAtom = atom<string | null>(null);
 
+/**
+ * A day the Training calendar shows once it is open and knows the plan's first weekday (step 20,
+ * "Show in calendar" on a tasks proposal). The calendar takes it once; a newer request replaces it.
+ */
+export const coachTrainingCalendarDayRequestAtom = atom<string | null>(null);
+
 type CoachTrainingSnapshot = {
     period: { startDate: string; endDate: string } | null;
     /** The Calendar view's period kind; absent outside it (a week). */
@@ -174,6 +180,21 @@ export function openPlanProposalReview(
     atoms.set(coachSectionAtom, "training");
     atoms.set(coachTrainingViewAtom, "plan");
     void navigate({ to: "/coach", search: coachRouteSearch("training", undefined, "plan") });
+}
+
+/**
+ * "Show in calendar" for tasks added from a proposal: switches the Coach page to Training →
+ * Calendar and asks the calendar to show `day`.
+ */
+export function openTrainingCalendarDay(
+    atoms: AtomsStore,
+    navigate: (options: { to: "/coach"; search: CoachSearch }) => unknown,
+    day: string,
+): void {
+    atoms.set(coachTrainingCalendarDayRequestAtom, day);
+    atoms.set(coachSectionAtom, "training");
+    atoms.set(coachTrainingViewAtom, "week");
+    void navigate({ to: "/coach", search: coachRouteSearch("training", undefined, "week") });
 }
 
 /**

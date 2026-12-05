@@ -2741,6 +2741,14 @@ async notebookExportCalendar() : Promise<Result<null, NotebookError>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async notebookAddProposedTasks(tasks: AddProposedTaskInput[]) : Promise<Result<TrainingTask[], NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_add_proposed_tasks", { tasks }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -2802,6 +2810,10 @@ export type AccountImportResult = { collectionNotice: boolean }
 export type AccountImportTarget = { kind: "linked"; collection: string } | { kind: "unlinked"; database: DatabaseHandle; title: string }
 export type AccountProfile = { handle: ChessRiddleAccountHandle; username: string | null; plan: Plan; tactic_rating: number | null }
 export type AccountStatus = { status: "disconnected" } | { status: "reconnectNeeded" } | { status: "statusUnreadable"; error: AccountError } | { status: "connected"; account: AccountProfile; durability_uncertain: boolean }
+/**
+ * One task the player kept from a Coach proposal (step 20, D).
+ */
+export type AddProposedTaskInput = { date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null }
 export type AdjacentDirection = "next" | "previous"
 export type AdjacentGame = { game: NormalizedGame; 
 /**
@@ -4092,6 +4104,15 @@ export type PersonalSegment = { type: "text"; text: string } |
  */
 { type: "line"; san: string[]; uci: string[] } | { type: "game"; game: PersonalGameLink }
 /**
+ * Tasks the Coach proposes for coming days (step 20, D). Stored nowhere natively; attached to
+ * [`PersonalTurnUpdate::Completed`], where the player adds the tasks they keep from a card.
+ */
+export type PersonalTasksProposal = { 
+/**
+ * One line on why these tasks, in the language of the conversation.
+ */
+reason: string; tasks: ProposedTask[] }
+/**
  * One renderer-served tool call, with its arguments validated natively and a database alias
  * already resolved to its handle.
  */
@@ -4187,7 +4208,7 @@ export type PersonalTurnUpdate = { type: "text"; delta: string } |
  * The Coach is looking up or noting something in the notebook, or asks the engine or the
  * reference database at the board.
  */
-{ type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null; startHalfMoves?: number | null; beforeMove?: string | null } | { type: "completed"; text: string; segments: PersonalSegment[]; planProposal?: PersonalPlanProposal | null; board?: PersonalBoardAnswer | null; gameNoteProposal?: PersonalGameNoteProposal | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
+{ type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null; startHalfMoves?: number | null; beforeMove?: string | null } | { type: "completed"; text: string; segments: PersonalSegment[]; planProposal?: PersonalPlanProposal | null; tasksProposal?: PersonalTasksProposal | null; board?: PersonalBoardAnswer | null; gameNoteProposal?: PersonalGameNoteProposal | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 /**
  * A piece of work a turn away from the board begins with its fixed first message (step 4, K5).
  * The debrief is the board part's own flag.
@@ -4366,6 +4387,11 @@ export type ProposedSide = "white" | "black"
  * and the text.
  */
 export type ProposedTakeaway = { moveNumber: number; side: ProposedSide; category: string | null; text: string }
+/**
+ * One task of a Coach proposal (step 20, D): a day, a title, minutes, and the plan's area and a
+ * material when the Coach named them (both checked against the notebook when proposed).
+ */
+export type ProposedTask = { date: string; title: string; minutes: number | null; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null }
 /**
  * One area of a training plan proposed by the personal Coach (C4).
  */

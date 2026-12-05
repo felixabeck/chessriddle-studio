@@ -5,6 +5,7 @@ import type {
     NotebookError,
     PersonalActivitySource,
     PersonalGameNoteProposal,
+    PersonalTasksProposal,
     PersonalHistoryMessage,
     PersonalPlanProposal,
     PersonalSegment,
@@ -26,8 +27,9 @@ import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } fr
  * unversioned key of step 3, `-v2` of step 3c, `-v3` of step 4, `-v4` of step 4b, `-v5` of step
  * 5a, `-v6` of step 5b, `-v7` of step 5c, `-v8` of step 6, `-v9` of step 8, `-v10` of step 18,
  * whose notice names the profile and the overview sent with every question and the repertoire,
- * practice and database look-ups, and `-v11` of step 19, whose notice names the chess background
- * in the profile. The last entry is the current key; a new notice text appends one key here.
+ * practice and database look-ups, `-v11` of step 19, whose notice names the chess background in
+ * the profile, and `-v12` of step 20, whose notice names the calendar dates and training tasks.
+ * The last entry is the current key; a new notice text appends one key here.
  * The earlier keys are read only by `newestEarlierNoticeAcceptance` (step 8b), never written and
  * never removed.
  */
@@ -43,6 +45,7 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     "personal-coach-notice-accepted-v9",
     "personal-coach-notice-accepted-v10",
     "personal-coach-notice-accepted-v11",
+    "personal-coach-notice-accepted-v12",
 ] as const;
 
 /** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */
@@ -226,6 +229,18 @@ export type PersonalAnswerMessage = {
      * and ends with this message.
      */
     gameNoteProposal?: PersonalGameNoteProposalMessage;
+    /** Tasks for coming days the Coach proposed (step 20, D). Lives and ends with this message. */
+    tasksProposal?: PersonalTasksProposalMessage;
+};
+
+export type PersonalTasksProposalMessage = PersonalTasksProposal & {
+    /**
+     * An add of its tasks runs. Kept on the message rather than in the card, so a card that
+     * unmounts and mounts again during the add cannot start a second one.
+     */
+    adding?: true;
+    /** The player added tasks from it: how many, and the first day they fall on. Set once. */
+    added?: { count: number; firstDay: string };
 };
 
 export type PersonalGameNoteProposalMessage = {
@@ -282,33 +297,83 @@ export function newPersonalConversation(): PersonalConversation {
 export const personalConversationAtom = atom<PersonalConversation>(newPersonalConversation());
 
 /**
- * Marks the proposal of message `messageId` in conversation `conversationId` as saved (step 11b,
- * T6). Nothing happens when the window's conversation is another one by now (a new or cleared
- * conversation, a restart) or the message has no proposal.
+ * Changes the answer `messageId` of conversation `conversationId` with `change`, which returns
+ * `null` to leave it as it is. Nothing happens when the window's conversation is another one by
+ * now (a new or cleared conversation, a restart) or no answer has that id; then the same
+ * conversation object is returned.
  */
+function changeAnswer(
+    conversation: PersonalConversation,
+    conversationId: string,
+    messageId: string,
+    change: (message: PersonalAnswerMessage) => PersonalAnswerMessage | null,
+): PersonalConversation {
+    if (conversation.id !== conversationId) return conversation;
+    let changed = false;
+    const messages = conversation.messages.map((message) => {
+        if (message.id !== messageId || message.role !== "assistant") return message;
+        const next = change(message);
+        if (!next) return message;
+        changed = true;
+        return next;
+    });
+    return changed ? { ...conversation, messages } : conversation;
+}
+
+/** Marks the game note proposal of an answer as saved (step 11b, T6), once. */
 export function markGameNoteProposalSaved(
     conversation: PersonalConversation,
     conversationId: string,
     messageId: string,
 ): PersonalConversation {
-    if (conversation.id !== conversationId) return conversation;
-    let marked = false;
-    const messages = conversation.messages.map((message) => {
-        if (
-            message.id !== messageId ||
-            message.role !== "assistant" ||
-            !message.gameNoteProposal ||
-            message.gameNoteProposal.saved
-        ) {
-            return message;
+    return changeAnswer(conversation, conversationId, messageId, (message) =>
+        message.gameNoteProposal && !message.gameNoteProposal.saved
+            ? {
+                  ...message,
+                  gameNoteProposal: { ...message.gameNoteProposal, saved: true as const },
+              }
+            : null,
+    );
+}
+
+/**
+ * Starts (`true`) or ends (`false`) the add of an answer's proposed tasks (step 20, D). Starting
+ * changes nothing when an add runs or the tasks were added, so the caller can tell from the
+ * returned object whether it may add.
+ */
+export function setTasksProposalAdding(
+    conversation: PersonalConversation,
+    conversationId: string,
+    messageId: string,
+    adding: boolean,
+): PersonalConversation {
+    return changeAnswer(conversation, conversationId, messageId, (message) => {
+        const proposal = message.tasksProposal;
+        if (!proposal || proposal.added) return null;
+        if (adding) {
+            return proposal.adding
+                ? null
+                : { ...message, tasksProposal: { ...proposal, adding: true } };
         }
-        marked = true;
-        return {
-            ...message,
-            gameNoteProposal: { ...message.gameNoteProposal, saved: true as const },
-        };
+        if (!proposal.adding) return null;
+        const { adding: _ended, ...rest } = proposal;
+        return { ...message, tasksProposal: rest };
     });
-    return marked ? { ...conversation, messages } : conversation;
+}
+
+/** Marks an answer's proposed tasks as added (step 20, D), once, ending its add. */
+export function markTasksProposalAdded(
+    conversation: PersonalConversation,
+    conversationId: string,
+    messageId: string,
+    added: { count: number; firstDay: string },
+): PersonalConversation {
+    return changeAnswer(conversation, conversationId, messageId, (message) => {
+        const proposal = message.tasksProposal;
+        if (!proposal || proposal.added) return null;
+        const { adding: _ended, ...rest } = proposal;
+        return { ...message, tasksProposal: { ...rest, added } };
+    });
 }
 
 /** The currently running personal Coach turn in this window, if any. */

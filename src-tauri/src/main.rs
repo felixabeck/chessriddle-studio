@@ -2131,7 +2131,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::calendar::notebook_create_event,
             coach::notebook::calendar::notebook_update_event,
             coach::notebook::calendar::notebook_delete_event,
-            coach::notebook::calendar::notebook_export_calendar
+            coach::notebook::calendar::notebook_export_calendar,
+            coach::notebook::calendar::notebook_add_proposed_tasks
         ))
         .events(tauri_specta::collect_events!(
             chessbase::ChessBaseSelected,
@@ -7218,6 +7219,10 @@ mod blocking_offload_scans {
             (
                 "notebook_delete_event",
                 "deletes one calendar date in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_add_proposed_tasks",
+                "writes the training tasks the player kept from a Coach proposal in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_export_calendar",

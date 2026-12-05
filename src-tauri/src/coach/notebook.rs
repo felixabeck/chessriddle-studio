@@ -8587,17 +8587,26 @@ enum TrainingRefTable {
     Materials,
 }
 
+/// Whether the training area or material `id` exists.
+fn training_row_exists(
+    conn: &Connection,
+    table: TrainingRefTable,
+    id: &str,
+) -> rusqlite::Result<bool> {
+    let sql = match table {
+        TrainingRefTable::Areas => "SELECT COUNT(*) FROM TrainingAreas WHERE Id = ?1",
+        TrainingRefTable::Materials => "SELECT COUNT(*) FROM TrainingMaterials WHERE Id = ?1",
+    };
+    let count: i64 = conn.query_row(sql, [id], |row| row.get(0))?;
+    Ok(count > 0)
+}
+
 fn ensure_training_row_exists(
     conn: &Connection,
     table: TrainingRefTable,
     id: &str,
 ) -> Result<(), StoreOpError<NotebookError>> {
-    let sql = match table {
-        TrainingRefTable::Areas => "SELECT COUNT(*) FROM TrainingAreas WHERE Id = ?1",
-        TrainingRefTable::Materials => "SELECT COUNT(*) FROM TrainingMaterials WHERE Id = ?1",
-    };
-    let exists: i64 = conn.query_row(sql, [id], |row| row.get(0))?;
-    if exists == 0 {
+    if !training_row_exists(conn, table, id)? {
         return Err(StoreOpError::Domain(NotebookError::InvalidInput));
     }
     Ok(())

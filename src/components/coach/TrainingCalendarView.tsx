@@ -18,6 +18,7 @@ import { daysBetween } from "@/utils/coach/calendar";
 import { type CalendarDate, monthOfDate, shiftMonth, weekOfDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
 import {
+  coachTrainingCalendarDayRequestAtom,
   coachTrainingMonthOffsetAtom,
   coachTrainingPeriodKindAtom,
   coachTrainingSelectedDayAtom,
@@ -107,6 +108,14 @@ export function TrainingCalendarView({
     },
     [firstWeekday, setMonthOffset, setSelected, setWeekOffset, today],
   );
+
+  // "Show in calendar" from a tasks proposal: taken once the plan's first weekday is known.
+  const [dayRequest, setDayRequest] = useAtom(coachTrainingCalendarDayRequestAtom);
+  useEffect(() => {
+    if (!dayRequest || planLoading) return;
+    setDayRequest(null);
+    selectDay(dayRequest);
+  }, [dayRequest, planLoading, selectDay, setDayRequest]);
 
   // The month writes the Coach's page context while it shows; the week view writes its own.
   const [monthState, setMonthState] = useState<{

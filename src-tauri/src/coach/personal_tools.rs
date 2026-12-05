@@ -2,7 +2,8 @@
 //!
 //! Read tools: `search_notebook`, `read_notebook`, `training_log`, `reviews`, `materials`.
 //! Write tools: `write_note`, `change_note`, `archive_note`.
-//! Proposal tool: `propose_plan` (stores nothing; attaches a validated proposal to the answer).
+//! Proposal tools: `propose_plan` and `propose_tasks` (store nothing; attach a validated proposal
+//! to the answer).
 //! Each validates its arguments, returns an error result to the model on invalid arguments,
 //! refusals or store failures, ends the turn as [`CoachError::Cancelled`] on store cancellation,
 //! fences user-authored text as data, and bounds every tool result to 24 KiB.
@@ -20,6 +21,10 @@ use super::{
     material_file::MaterialFileStore,
     model_loop::ToolExecutor,
     notebook::{
+        calendar::{
+            format_occurrence_lines, format_task_line, CalendarRangeQuery, MAX_PROPOSED_TASKS,
+            MAX_TASK_TITLE_CHARS,
+        },
         list_materials_with_files, parse_calendar_date,
         profile::{
             validate_profile_text, BackgroundMode, BackgroundSave, ProfileField,
@@ -34,10 +39,13 @@ use super::{
         MAX_TITLE_CHARS, MAX_TRAINING_AREAS, MAX_TRAINING_AREA_NAME_CHARS, MAX_TRAINING_MATERIALS,
         MAX_WEEKLY_TARGET_MINUTES,
     },
-    personal::{PersonalActivity, PersonalPlanProposal, ProposedTrainingArea},
+    personal::{
+        PersonalActivity, PersonalPlanProposal, PersonalTasksProposal, ProposedTask,
+        ProposedTrainingArea,
+    },
     personal_briefing::{
         defused_len, format_material_lines, format_session_note_line, format_training_review,
-        truncate_for_fence, ReviewFormat, ATTACHED_FILES_UNREADABLE_LINE,
+        truncate_for_fence, ReviewFormat, ATTACHED_FILES_UNREADABLE_LINE, STORE_UNREADABLE_LINE,
     },
     prompt,
 };
@@ -53,6 +61,13 @@ pub(crate) const ARCHIVE_NOTE: &str = "archive_note";
 pub(crate) const PROPOSE_PLAN: &str = "propose_plan";
 pub(crate) const UPDATE_PROFILE: &str = "update_profile";
 pub(crate) const SAVE_BACKGROUND: &str = "save_background";
+pub(crate) const PROPOSE_TASKS: &str = "propose_tasks";
+/// Most days after today a proposed task may fall on (nine weeks).
+pub(crate) const MAX_PROPOSED_TASK_DAYS_AHEAD: u64 = 62;
+/// Most minutes of one proposed task.
+pub(crate) const MAX_PROPOSED_TASK_MINUTES: u32 = 240;
+/// Most characters of a task proposal's reason.
+pub(crate) const MAX_PROPOSAL_REASON_CHARS: usize = 300;
 
 /// The bytes all active Coach notes (title and body) may hold together (step 18, B): the
 /// briefing's bound for the notes part, so every note the Coach keeps is in every briefing.
@@ -130,8 +145,10 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: TRAINING_LOG,
             description:
-                "Read logged training minutes per area and up to 100 session notes between \
-                          two calendar dates (YYYY-MM-DD, at most 92 days apart).",
+                "Read logged training minutes per area (session notes and ticked tasks), up to 100 \
+                          session notes, the planned tasks with their tick and comment, and the \
+                          player's dates (tournaments, club evenings, other dates) between two \
+                          calendar dates (YYYY-MM-DD, at most 92 days apart).",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -145,6 +162,58 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     }
                 },
                 "required": ["start_date", "end_date"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: PROPOSE_TASKS,
+            description:
+                "Propose training tasks for coming days. Stores nothing: the tasks appear \
+                          as a card under your answer, and the player adds the ones they want to \
+                          their calendar. Read the player's dates first and respect them.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "reason": {
+                        "type": "string",
+                        "description": "One sentence on why these tasks, in the language of the conversation."
+                    },
+                    "tasks": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": MAX_PROPOSED_TASKS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "date": {
+                                    "type": "string",
+                                    "description": "Day of the task, YYYY-MM-DD, from today to 62 days ahead."
+                                },
+                                "title": {
+                                    "type": "string",
+                                    "description": "What to do, short, in the language of the conversation."
+                                },
+                                "minutes": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": MAX_PROPOSED_TASK_MINUTES,
+                                    "description": "Planned minutes; leave out when it has no length."
+                                },
+                                "area": {
+                                    "type": "string",
+                                    "description": "Name of one of the plan's training areas; leave out when none fits."
+                                },
+                                "material_id": {
+                                    "type": "string",
+                                    "description": "Identifier of one of the player's training materials, from the briefing or the materials tool."
+                                }
+                            },
+                            "required": ["date", "title"],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": ["reason", "tasks"],
                 "additionalProperties": false
             }),
         },
@@ -440,6 +509,26 @@ struct ChangeNoteArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ProposeTaskArgs {
+    date: String,
+    title: String,
+    #[serde(default)]
+    minutes: Option<u32>,
+    #[serde(default)]
+    area: Option<String>,
+    #[serde(default)]
+    material_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProposeTasksArgs {
+    reason: String,
+    tasks: Vec<ProposeTaskArgs>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct UpdateProfileArgs {
     field: String,
     text: String,
@@ -478,6 +567,38 @@ struct ProposePlanArgs {
     weekly_questions: Vec<String>,
     #[serde(default)]
     monthly_questions: Vec<String>,
+}
+
+/// The tasks and the dates of a calendar read as lines, for the `training_log` tool.
+fn format_calendar_lines(
+    calendar: &crate::coach::notebook::calendar::CalendarRange,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    if calendar.tasks.is_empty() {
+        lines.push("Tasks: none planned in this period.".to_owned());
+    } else {
+        lines.push("Tasks ([x] done):".to_owned());
+        for task in &calendar.tasks {
+            lines.push(format!(
+                "- {}",
+                format_task_line(task, MAX_SESSION_NOTE_CHARS)
+            ));
+        }
+    }
+    if calendar.occurrences.is_empty() {
+        lines.push("Dates: none in this period.".to_owned());
+    } else {
+        lines.push("Dates:".to_owned());
+        lines.extend(
+            format_occurrence_lines(&calendar.events, &calendar.occurrences)
+                .into_iter()
+                .map(|line| format!("- {line}")),
+        );
+        if calendar.truncated {
+            lines.push("(More dates fall in this period than shown.)".to_owned());
+        }
+    }
+    lines
 }
 
 pub(crate) fn error_result(message: &str) -> String {
@@ -802,7 +923,10 @@ pub(crate) struct PersonalTools {
     /// The player's message of this turn, which `save_background` copies; `None` where a turn
     /// has none to save.
     question: Option<String>,
+    /// The turn's local date, which a task proposal's days are checked against.
+    today: chrono::NaiveDate,
     plan_proposal: Option<PersonalPlanProposal>,
+    tasks_proposal: Option<PersonalTasksProposal>,
 }
 
 impl PersonalTools {
@@ -816,8 +940,16 @@ impl PersonalTools {
             files,
             turn_id,
             question: None,
+            today: chrono::Local::now().date_naive(),
             plan_proposal: None,
+            tasks_proposal: None,
         }
+    }
+
+    /// The turn's local date, for checking the days of a task proposal.
+    pub(crate) fn with_today(mut self, today: chrono::NaiveDate) -> Self {
+        self.today = today;
+        self
     }
 
     /// The player's message of this turn, for `save_background`.
@@ -826,8 +958,11 @@ impl PersonalTools {
         self
     }
 
-    pub(crate) fn into_plan_proposal(self) -> Option<PersonalPlanProposal> {
-        self.plan_proposal
+    /// The plan and the tasks the Coach proposed in this turn (the last valid call of each).
+    pub(crate) fn into_proposals(
+        self,
+    ) -> (Option<PersonalPlanProposal>, Option<PersonalTasksProposal>) {
+        (self.plan_proposal, self.tasks_proposal)
     }
 
     async fn run_search_notebook(
@@ -1041,12 +1176,12 @@ impl PersonalTools {
                 .await
             {
                 Ok((Some(before), _)) => Some(format!(
-                    "No session in this period. The last session before it was on {before}."
+                    "No training logged in this period. The last logged training before it was on {before}."
                 )),
                 Ok((None, Some(after))) => Some(format!(
-                    "No session in this period or before it. The first session after it was on {after}."
+                    "No training logged in this period or before it. The first logged training after it was on {after}."
                 )),
-                Ok((None, None)) => Some("No session has been logged at all.".to_owned()),
+                Ok((None, None)) => Some("No training has been logged at all.".to_owned()),
                 Err(err) => return map_store_error(err, &self.turn_id, TRAINING_LOG),
             }
         } else {
@@ -1055,7 +1190,7 @@ impl PersonalTools {
 
         let mut lines = Vec::new();
         lines.push(format!(
-            "Period: {} to {} — {} minutes total across {} session(s).",
+            "Period: {} to {} — {} minutes logged across {} session(s) and ticked task(s).",
             args.start_date, args.end_date, summary.total_minutes, summary.session_count
         ));
         lines.extend(history_line);
@@ -1100,6 +1235,27 @@ impl PersonalTools {
                     sessions.notes.len(),
                     sessions.total
                 ));
+            }
+        }
+        // Step 20: the period's tasks and dates; a failed read says so instead of "none".
+        match self
+            .notebook
+            .list_calendar(CalendarRangeQuery {
+                start_date: args.start_date.clone(),
+                end_date: args.end_date.clone(),
+            })
+            .await
+        {
+            Ok(calendar) => {
+                lines.extend(format_calendar_lines(&calendar));
+            }
+            Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+            Err(err) => {
+                log::warn!(
+                    "personal_coach: tool store read failed (turn_id={}, tool={TRAINING_LOG}, part=calendar): {err:?}",
+                    self.turn_id
+                );
+                lines.push(format!("Tasks and dates: {STORE_UNREADABLE_LINE}"));
             }
         }
         Ok(bound_tool_result("training_log_result", &lines.join("\n")))
@@ -1473,6 +1629,156 @@ impl PersonalTools {
         }
     }
 
+    /// Checks a task proposal against today, the plan's areas and the player's materials, and keeps
+    /// it for the answer. Stores nothing. An invalid call keeps an earlier valid proposal.
+    async fn run_propose_tasks(&mut self, arguments: &str) -> Result<String, CoachError> {
+        let args: ProposeTasksArgs = match serde_json::from_str(arguments) {
+            Ok(args) => args,
+            Err(_) => {
+                return Ok(error_result(
+                    "Invalid arguments: expected { reason, tasks: [{ date: 'YYYY-MM-DD', title, minutes?, area?, material_id? }] }.",
+                ))
+            }
+        };
+        let reason = args.reason.trim();
+        if reason.is_empty() || reason.chars().count() > MAX_PROPOSAL_REASON_CHARS {
+            return Ok(error_result(&format!(
+                "Invalid arguments: reason must be 1 to {MAX_PROPOSAL_REASON_CHARS} characters."
+            )));
+        }
+        if args.tasks.is_empty() || args.tasks.len() > MAX_PROPOSED_TASKS {
+            return Ok(error_result(&format!(
+                "Invalid arguments: propose 1 to {MAX_PROPOSED_TASKS} tasks."
+            )));
+        }
+        let last_day = self
+            .today
+            .checked_add_days(chrono::Days::new(MAX_PROPOSED_TASK_DAYS_AHEAD))
+            .unwrap_or(self.today);
+        for task in &args.tasks {
+            let Some(day) = parse_calendar_date(&task.date) else {
+                return Ok(error_result(&format!(
+                    "Invalid task date {:?}: use YYYY-MM-DD.",
+                    task.date
+                )));
+            };
+            if day < self.today || day > last_day {
+                return Ok(error_result(&format!(
+                    "Invalid task date {}: tasks go from today ({}) to {}.",
+                    task.date, self.today, last_day
+                )));
+            }
+            let title = task.title.trim();
+            if title.is_empty()
+                || title.chars().count() > MAX_TASK_TITLE_CHARS
+                || title.chars().any(char::is_control)
+            {
+                return Ok(error_result(&format!(
+                    "Invalid task title: 1 to {MAX_TASK_TITLE_CHARS} characters on one line."
+                )));
+            }
+            if task
+                .minutes
+                .is_some_and(|m| !(1..=MAX_PROPOSED_TASK_MINUTES).contains(&m))
+            {
+                return Ok(error_result(&format!(
+                    "Invalid task minutes: 1 to {MAX_PROPOSED_TASK_MINUTES}, or leave them out."
+                )));
+            }
+        }
+
+        // The plan's areas, matched by name; the materials, by identifier.
+        let names_an_area = args.tasks.iter().any(|t| {
+            t.area
+                .as_deref()
+                .is_some_and(|name| !name.trim().is_empty())
+        });
+        let areas: Vec<(String, String)> = if names_an_area {
+            match self.notebook.get_training_plan().await {
+                Ok(state) => state
+                    .plan
+                    .map(|plan| plan.areas.into_iter().map(|a| (a.id, a.name)).collect())
+                    .unwrap_or_default(),
+                Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+                Err(err) => {
+                    log::warn!(
+                        "personal_coach: tool store read failed (turn_id={}, tool={PROPOSE_TASKS}, part=training_plan): {err:?}",
+                        self.turn_id
+                    );
+                    return Ok(error_result(
+                        "The training plan could not be read; propose the tasks without areas.",
+                    ));
+                }
+            }
+        } else {
+            Vec::new()
+        };
+        let materials = if args.tasks.iter().all(|t| t.material_id.is_none()) {
+            HashMap::new()
+        } else {
+            match self.notebook.material_titles().await {
+                Ok(titles) => titles,
+                Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+                Err(err) => {
+                    log::warn!(
+                        "personal_coach: tool store read failed (turn_id={}, tool={PROPOSE_TASKS}, part=materials): {err:?}",
+                        self.turn_id
+                    );
+                    return Ok(error_result(
+                        "The materials could not be read; propose the tasks without materials.",
+                    ));
+                }
+            }
+        };
+
+        let mut tasks = Vec::with_capacity(args.tasks.len());
+        for task in args.tasks {
+            let area = match task.area.as_deref().map(str::trim) {
+                None | Some("") => None,
+                Some(name) => match areas
+                    .iter()
+                    .find(|(_, n)| n.to_lowercase() == name.to_lowercase())
+                {
+                    Some((id, n)) => Some((id.clone(), n.clone())),
+                    None => {
+                        let names: Vec<&str> = areas.iter().map(|(_, n)| n.as_str()).collect();
+                        return Ok(error_result(&format!(
+                            "Unknown area {name:?}. The plan's areas are: {}. Use one of them or leave the area out.",
+                            if names.is_empty() { "none".to_owned() } else { names.join(", ") }
+                        )));
+                    }
+                },
+            };
+            let material = match task.material_id {
+                None => None,
+                Some(id) => match materials.get(&id) {
+                    Some(title) => Some((id, title.clone())),
+                    None => {
+                        return Ok(error_result(&format!(
+                            "Unknown material_id {id:?}: use an identifier from the briefing or the materials tool, or leave it out."
+                        )))
+                    }
+                },
+            };
+            tasks.push(ProposedTask {
+                date: task.date,
+                title: task.title.trim().to_owned(),
+                minutes: task.minutes,
+                area_id: area.as_ref().map(|(id, _)| id.clone()),
+                area_name: area.map(|(_, name)| name),
+                material_id: material.as_ref().map(|(id, _)| id.clone()),
+                material_title: material.map(|(_, title)| title),
+            });
+        }
+        tasks.sort_by(|a, b| a.date.cmp(&b.date));
+        let count = tasks.len();
+        self.tasks_proposal = Some(PersonalTasksProposal {
+            reason: reason.to_owned(),
+            tasks,
+        });
+        Ok(json!({ "status": "proposed", "tasks": count }).to_string())
+    }
+
     fn run_propose_plan(&mut self, arguments: &str) -> Result<String, CoachError> {
         let args: ProposePlanArgs = match serde_json::from_str(arguments) {
             Ok(args) => args,
@@ -1519,6 +1825,7 @@ impl ToolExecutor<PersonalActivity> for PersonalTools {
             UPDATE_PROFILE => self.run_update_profile(&call.arguments, on_activity).await,
             SAVE_BACKGROUND => self.run_save_background(&call.arguments, on_activity).await,
             PROPOSE_PLAN => self.run_propose_plan(&call.arguments),
+            PROPOSE_TASKS => self.run_propose_tasks(&call.arguments).await,
             _ => Ok(error_result("Unknown tool.")),
         }
     }

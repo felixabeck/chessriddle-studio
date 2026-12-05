@@ -14,12 +14,15 @@ use super::{
     error::CoachError,
     material_file::{MaterialFileInfo, MaterialFileStore},
     notebook::{
-        list_materials_with_files, profile::ProfileField, truncate_chars, MaterialTime,
-        MaterialTotals, NotebookEntry, NotebookError, NotebookKindCounts, NotebookStore,
-        PlayerProfile, TrainingMaterial, TrainingMaterialListQuery, TrainingMaterialListResult,
-        TrainingMinutesSummary, TrainingMinutesSummaryQuery, TrainingPlan, TrainingPlanState,
-        TrainingReview, TrainingReviewPeriodKind, TrainingSessionNote,
-        TrainingSessionNoteListQuery, MAX_PAGE_LIMIT, MAX_TRAINING_PAGE_LIMIT,
+        calendar::{format_occurrence_lines, format_task_line, CalendarRange, CalendarRangeQuery},
+        list_materials_with_files,
+        profile::ProfileField,
+        truncate_chars, MaterialTime, MaterialTotals, NotebookEntry, NotebookError,
+        NotebookKindCounts, NotebookStore, PlayerProfile, TrainingMaterial,
+        TrainingMaterialListQuery, TrainingMaterialListResult, TrainingMinutesSummary,
+        TrainingMinutesSummaryQuery, TrainingPlan, TrainingPlanState, TrainingReview,
+        TrainingReviewPeriodKind, TrainingSessionNote, TrainingSessionNoteListQuery,
+        MAX_PAGE_LIMIT, MAX_TRAINING_PAGE_LIMIT,
     },
     personal::PersonalGamesDigest,
     prompt,
@@ -53,6 +56,19 @@ pub(crate) const MAX_TRAINING_WEEKS_BYTES: usize = 2 * 1024;
 pub(crate) const MAX_BRIEFING_SESSION_NOTE_CHARS: usize = 200;
 /// Maximum session notes fetched per week for the briefing.
 pub(crate) const MAX_BRIEFING_SESSION_NOTES_PER_WEEK: u32 = 50;
+/// Days before today the calendar part shows dates from (step 20).
+pub(crate) const CALENDAR_PAST_DAYS: u64 = 7;
+/// Days after today the calendar part shows dates to: eight weeks (step 20).
+pub(crate) const CALENDAR_AHEAD_DAYS: u64 = 56;
+/// Byte budget for the calendar part's dates: 2 KiB.
+pub(crate) const MAX_CALENDAR_DATES_BYTES: usize = 2 * 1024;
+/// Byte budget for the calendar part's tasks of this week and next week: 3 KiB.
+pub(crate) const MAX_CALENDAR_TASKS_BYTES: usize = 3 * 1024;
+/// Maximum characters of a task's comment in the calendar part.
+pub(crate) const MAX_BRIEFING_TASK_COMMENT_CHARS: usize = 200;
+/// The calendar part's look-up line, naming the `training_log` tool.
+pub(crate) const MORE_CALENDAR_LINE: &str =
+    "(More exist; read any period with the training_log tool.)";
 /// Byte budget for each of the newest weekly and newest monthly review in part 6: 1.5 KiB each.
 pub(crate) const MAX_SINGLE_REVIEW_BYTES: usize = 1536;
 /// Byte budget for part 8 (games digest): 10 KiB.
@@ -65,10 +81,12 @@ pub(crate) const MAX_MATERIALS_BYTES: usize = 3 * 1024;
 pub(crate) const MAX_BRIEFING_MATERIAL_NOTE_CHARS: usize = 160;
 /// Maximum characters of a material's title in a session note line.
 pub(crate) const MAX_SESSION_MATERIAL_TITLE_CHARS: usize = 80;
-/// Total ceiling for the entire briefing including headings and fences: 79 KiB (35 KiB before the
-/// profile of step 18, 39 KiB before the background of step 19).
+/// Total ceiling for the entire briefing including headings and fences: 84 KiB (35 KiB before the
+/// profile of step 18, 39 KiB before the background of step 19, 79 KiB before the calendar of
+/// step 20).
 #[cfg(test)]
-pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize = 39 * 1024 + MAX_BACKGROUND_BYTES;
+pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize =
+    39 * 1024 + MAX_BACKGROUND_BYTES + MAX_CALENDAR_DATES_BYTES + MAX_CALENDAR_TASKS_BYTES;
 /// The same ceiling with the games packet in place of the digest: 6 KiB more (step 4, K5).
 #[cfg(test)]
 pub(crate) const MAX_BRIEFING_WITH_PACKET_BYTES: usize =
@@ -431,7 +449,7 @@ fn format_week_section(
         .unwrap_or_default();
 
     let mut header = format!(
-        "{heading} ({} to {}): {} min total across {} session(s).",
+        "{heading} ({} to {}): {} min logged across {} session(s) and ticked task(s).",
         format_date(start),
         format_date(end),
         summary.total_minutes,
@@ -674,6 +692,60 @@ pub(crate) fn format_materials_part(
     )
 }
 
+/// The calendar part (step 20): the player's dates in `dates` and the tasks in `tasks`, each list
+/// packed within its budget with a look-up line when cut.
+fn format_calendar_part(
+    range: &CalendarRange,
+    today: NaiveDate,
+    dates: (NaiveDate, NaiveDate),
+    tasks: (NaiveDate, NaiveDate),
+) -> String {
+    // Newest past date first, then what is still to come, so a full budget drops the oldest past
+    // dates and the farthest coming ones.
+    let today = format_date(today);
+    let (past, coming): (Vec<_>, Vec<_>) = range
+        .occurrences
+        .iter()
+        .partition(|occurrence| occurrence.end_date < today);
+    let date_lines = format_occurrence_lines(&range.events, past.into_iter().rev().chain(coming));
+    let (task_start, task_end) = (format_date(tasks.0), format_date(tasks.1));
+    let task_lines: Vec<String> = range
+        .tasks
+        .iter()
+        .filter(|task| task.date >= task_start && task.date <= task_end)
+        .map(|task| format_task_line(task, MAX_BRIEFING_TASK_COMMENT_CHARS))
+        .collect();
+
+    let dates_text = if date_lines.is_empty() {
+        "No dates entered.".to_owned()
+    } else {
+        pack_whole_items(
+            "calendar",
+            &date_lines,
+            MAX_CALENDAR_DATES_BYTES,
+            MORE_CALENDAR_LINE,
+            range.truncated,
+        )
+    };
+    let tasks_text = if task_lines.is_empty() {
+        "No tasks planned.".to_owned()
+    } else {
+        pack_whole_items(
+            "calendar",
+            &task_lines,
+            MAX_CALENDAR_TASKS_BYTES,
+            MORE_CALENDAR_LINE,
+            false,
+        )
+    };
+    let body = format!(
+        "Dates from {} to {}:\n{dates_text}\nTasks from {task_start} to {task_end} ([x] done):\n{tasks_text}",
+        format_date(dates.0),
+        format_date(dates.1),
+    );
+    format!("Calendar:\n{}", prompt::fenced("calendar", &body))
+}
+
 /// Output style for [`format_training_review`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ReviewFormat {
@@ -764,7 +836,7 @@ pub(crate) struct BriefingParts {
     /// What changes rarely: the profile, the Coach's notes, the plan, the principles in focus and
     /// the materials (step 18, D: first, for the provider's cache).
     pub head: String,
-    /// What changes daily: the date and counts, recent training, the newest reviews.
+    /// What changes daily: the date and counts, recent training, the calendar, the newest reviews.
     pub activity: String,
     pub games: String,
 }
@@ -790,7 +862,7 @@ impl BriefingParts {
 
 /// Builds the complete native briefing for one personal turn (C3).
 ///
-/// Parts and bounds (sum = 77.5 KiB, plus headings/fences <= 1.5 KiB -> <= 79 KiB total):
+/// Parts and bounds (sum = 82.5 KiB, plus headings/fences <= 1.5 KiB -> <= 84 KiB total):
 /// 0. The player's chess background (<= 40 KiB, step 19) and profile in their own words
 ///    (<= 4 KiB, step 18)
 /// 1. Today's date, weekday, interface language + 7. Notebook counts (<= 0.5 KiB combined)
@@ -800,12 +872,14 @@ impl BriefingParts {
 /// 5. Training of this week and last week (<= 2 KiB)
 /// 6. Newest weekly review (<= 1.5 KiB) and newest monthly review (<= 1.5 KiB)
 /// 8. Games digest (<= 10 KiB)
+/// 9. The calendar (step 20): dates from 7 days ago to 8 weeks ahead, newest past first
+///    (<= 2 KiB), and the tasks of this week and next week (<= 3 KiB)
 ///
 /// Step 3c adds the training materials part, with counts and the time logged per material
 /// (<= 3 KiB); since step 18 it closes the stable part.
 ///
 /// Returned in three parts (step 7, S4; step 18, D): the stable part (0, 2, 3, 4 and the materials),
-/// the activity (1 and 7, 5 with the last four weeks' total, 6), and the games section (8).
+/// the activity (1 and 7, 5 with the last four weeks' total, 9, 6), and the games section (8).
 pub(crate) async fn build_briefing_parts(
     notebook: &Arc<NotebookStore>,
     files: &MaterialFileStore,
@@ -889,6 +963,26 @@ pub(crate) async fn build_briefing_parts(
             })
             .await,
     )?;
+
+    // Step 20: the dates from a week ago to eight weeks ahead, which hold this week and next week.
+    let calendar_start = today
+        .checked_sub_days(chrono::Days::new(CALENDAR_PAST_DAYS))
+        .unwrap_or(today);
+    let calendar_end = today
+        .checked_add_days(chrono::Days::new(CALENDAR_AHEAD_DAYS))
+        .unwrap_or(today);
+    let calendar = handle_store_read(
+        "calendar",
+        notebook
+            .list_calendar(CalendarRangeQuery {
+                start_date: format_date(calendar_start),
+                end_date: format_date(calendar_end),
+            })
+            .await,
+    )?;
+    let next_end = this_end
+        .checked_add_days(chrono::Days::new(7))
+        .unwrap_or(this_end);
 
     let newest_weekly = handle_store_read(
         "newest_weekly_review",
@@ -1048,6 +1142,17 @@ pub(crate) async fn build_briefing_parts(
         _ => format!("Recent training:\n{STORE_UNREADABLE_LINE}"),
     };
     activity.push(training_weeks_section);
+
+    // Step 20: the calendar (dates <= 2 KiB, tasks of this week and next week <= 3 KiB).
+    activity.push(match calendar.as_ref() {
+        Some(range) => format_calendar_part(
+            range,
+            today,
+            (calendar_start, calendar_end),
+            (this_start, next_end),
+        ),
+        None => format!("Calendar:\n{STORE_UNREADABLE_LINE}"),
+    });
 
     // Training materials, the stable part's last (<= 3 KiB); either read failing makes the part
     // unreadable.

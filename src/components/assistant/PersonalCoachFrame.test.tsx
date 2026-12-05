@@ -16,6 +16,7 @@ import {
   coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
   coachSectionAtom,
+  coachTrainingCalendarDayRequestAtom,
   coachTrainingViewAtom,
   planProposalReviewRequestAtom,
   resetPlanProposalRequestTimerForTests,
@@ -60,6 +61,8 @@ const mocks = vi.hoisted(() => ({
   notebookUndoCoachChange: vi.fn(),
   notebookListEntries: vi.fn(),
   notebookGetTrainingPlan: vi.fn(),
+  notebookListCalendar: vi.fn(),
+  notebookAddProposedTasks: vi.fn(),
   reviewCacheQueryReviewedWindow: vi.fn(),
   navigate: vi.fn(),
 }));
@@ -82,6 +85,8 @@ vi.mock("@/platform/tauri", () => ({
     notebookUndoCoachChange: mocks.notebookUndoCoachChange,
     notebookListEntries: mocks.notebookListEntries,
     notebookGetTrainingPlan: mocks.notebookGetTrainingPlan,
+    notebookListCalendar: mocks.notebookListCalendar,
+    notebookAddProposedTasks: mocks.notebookAddProposedTasks,
     reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
   },
 }));
@@ -1505,6 +1510,58 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
     expect(card).not.toBeNull();
     return { store, el, card: card! };
   }
+
+  test("proposed tasks show under the answer, and Show in calendar opens Training at their first day", async () => {
+    mocks.notebookListCalendar.mockResolvedValue({
+      events: [],
+      occurrences: [],
+      tasks: [],
+      truncated: false,
+    });
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    store.set(personalConversationAtom, {
+      id: "conv-tasks",
+      messages: [
+        { id: "u1", role: "user", text: "Plan my week" },
+        {
+          id: "a1",
+          role: "assistant",
+          text: "Here are tasks.",
+          state: "completed",
+          tasksProposal: {
+            reason: "Light week.",
+            tasks: [
+              {
+                date: "2026-12-10",
+                title: "Tactics",
+                minutes: 20,
+                areaId: null,
+                areaName: null,
+                materialId: null,
+                materialTitle: null,
+              },
+            ],
+            added: { count: 1, firstDay: "2026-12-10" },
+          },
+        },
+      ],
+    });
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-tasks-proposal-show"]')).not.toBeNull(),
+    );
+    await click(el.querySelector('[data-testid="personal-coach-tasks-proposal-show"]'));
+    expect(store.get(coachTrainingCalendarDayRequestAtom)).toBe("2026-12-10");
+    expect(store.get(coachSectionAtom)).toBe("training");
+    expect(store.get(coachTrainingViewAtom)).toBe("week");
+    expect(mocks.navigate).toHaveBeenCalledWith({
+      to: "/coach",
+      search: { section: "training", kind: undefined, view: "week" },
+    });
+  });
 
   // Step 15, D1: the card shows everything the proposal holds, each block only when it holds
   // something.

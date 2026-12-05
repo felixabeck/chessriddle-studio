@@ -31,8 +31,13 @@ import {
   TRAINING_MAX_WEEKLY_TARGET_MINUTES,
 } from "@/utils/coach/training";
 import {
+  coachNotebookRevisionAtom,
+  coachTrainingCalendarDayRequestAtom,
+  coachTrainingMonthOffsetAtom,
+  coachTrainingSelectedDayAtom,
   coachTrainingShowFinishedMaterialsAtom,
   coachTrainingViewAtom,
+  coachTrainingWeekOffsetAtom,
   formatCalendarDateRange,
   PLAN_PROPOSAL_REQUEST_MAX_AGE_MS,
   placePlanProposalReviewRequest,
@@ -357,8 +362,8 @@ describe("TrainingSection", () => {
     expect(container.querySelector('[data-testid="training-setup-card"]')).not.toBeNull();
   });
 
-  test("the calendar and the week read again after a task is added", async () => {
-    await renderTraining("week");
+  test("the calendar reads again after a task is added, after a Coach write, and shows a requested day", async () => {
+    const store = await renderTraining("week");
     await act(async () => {
       for (let i = 0; i < 5; i += 1) await Promise.resolve();
     });
@@ -378,6 +383,54 @@ describe("TrainingSection", () => {
     await vi.waitFor(() => expect(reads()).toBeGreaterThan(before.calendar));
     expect(sessionReads()).toBeGreaterThan(before.sessions);
     expect(offerInputsChanged).toHaveBeenCalled();
+
+    // Tasks added from a Coach answer bump the notebook revision.
+    const afterAdd = reads();
+    await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
+    await vi.waitFor(() => expect(reads()).toBeGreaterThan(afterAdd));
+
+    // "Show in calendar": the day is taken once the plan is known, and the request is cleared.
+    await act(async () => store.set(coachTrainingCalendarDayRequestAtom, "2026-12-14"));
+    await vi.waitFor(() =>
+      expect(mocks.notebookListCalendar).toHaveBeenCalledWith({
+        startDate: "2026-12-14",
+        endDate: "2026-12-14",
+      }),
+    );
+    expect(store.get(coachTrainingCalendarDayRequestAtom)).toBeNull();
+    expect(store.get(coachTrainingSelectedDayAtom)).toBe("2026-12-14");
+  });
+
+  test("a requested day waits for the plan, whose first weekday decides the week", async () => {
+    let resolvePlan!: (state: TrainingPlanState) => void;
+    mocks.notebookGetTrainingPlan.mockReturnValueOnce(
+      new Promise<TrainingPlanState>((resolve) => {
+        resolvePlan = resolve;
+      }),
+    );
+    const store = createStore();
+    store.set(coachTrainingViewAtom, "week");
+    // Asked before the Training page has read its plan.
+    store.set(coachTrainingCalendarDayRequestAtom, "2026-12-05");
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <Provider store={store}>
+            <TrainingHarness key={++mountKey} />
+          </Provider>
+        </MantineProvider>,
+      );
+    });
+    expect(store.get(coachTrainingCalendarDayRequestAtom)).toBe("2026-12-05");
+
+    // Weeks start on Sunday: Saturday 2026-12-05 lies in the week of today, Sunday 2026-11-29.
+    await act(async () =>
+      resolvePlan({ plan: makePlan({ firstWeekday: 7 }), setupDismissed: false }),
+    );
+    await vi.waitFor(() => expect(store.get(coachTrainingCalendarDayRequestAtom)).toBeNull());
+    expect(store.get(coachTrainingSelectedDayAtom)).toBe("2026-12-05");
+    expect(store.get(coachTrainingWeekOffsetAtom)).toBe(0);
+    expect(store.get(coachTrainingMonthOffsetAtom)).toBe(1);
   });
 
   describe("without a plan and before the setup was answered (step 8b, D6)", () => {

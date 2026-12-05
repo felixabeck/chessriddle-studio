@@ -118,6 +118,7 @@ function answerOf(update: TerminalUpdate, request: PersonalSendRequest): Persona
             ...(update.planProposal ? { planProposal: update.planProposal } : {}),
             ...(board ? { board } : {}),
             ...(gameNoteProposal ? { gameNoteProposal } : {}),
+            ...(update.tasksProposal ? { tasksProposal: update.tasksProposal } : {}),
         };
     }
     if (update.type === "cancelled") {

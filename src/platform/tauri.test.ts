@@ -116,6 +116,7 @@ const mocks = vi.hoisted(() => ({
     notebookUpdateEvent: vi.fn(),
     notebookDeleteEvent: vi.fn(),
     notebookExportCalendar: vi.fn(),
+    notebookAddProposedTasks: vi.fn(),
     closeSplashscreen: vi.fn(),
     releasePreviousDocumentOperations: vi.fn(),
     startGame: vi.fn(),
@@ -566,6 +567,7 @@ test.each([
     "notebookUpdateEvent",
     "notebookDeleteEvent",
     "notebookExportCalendar",
+    "notebookAddProposedTasks",
 ] as const)("%s surfaces only the notebook's closed error vocabulary", async (command) => {
     const key = "a".repeat(64);
     const invoke = () => {
@@ -855,6 +857,16 @@ test.each([
                 return tauri.notebookDeleteEvent("event-1");
             case "notebookExportCalendar":
                 return tauri.notebookExportCalendar();
+            case "notebookAddProposedTasks":
+                return tauri.notebookAddProposedTasks([
+                    {
+                        date: "2026-12-07",
+                        title: "Tactics",
+                        minutes: 20,
+                        areaId: null,
+                        materialId: null,
+                    },
+                ]);
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -1101,6 +1113,7 @@ vi.mock("@/bindings/generated", () => ({
         notebookUpdateEvent: mocks.notebookUpdateEvent,
         notebookDeleteEvent: mocks.notebookDeleteEvent,
         notebookExportCalendar: mocks.notebookExportCalendar,
+        notebookAddProposedTasks: mocks.notebookAddProposedTasks,
         closeSplashscreen: mocks.closeSplashscreen,
         releasePreviousDocumentOperations: mocks.releasePreviousDocumentOperations,
         startGame: mocks.startGame,
