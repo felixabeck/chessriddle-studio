@@ -106,6 +106,16 @@ const mocks = vi.hoisted(() => ({
     notebookUndoCoachChange: vi.fn(),
     notebookGetPlayerProfile: vi.fn(),
     notebookSetPlayerProfileField: vi.fn(),
+    notebookListCalendar: vi.fn(),
+    notebookCreateTasks: vi.fn(),
+    notebookUpdateTask: vi.fn(),
+    notebookSetTaskDone: vi.fn(),
+    notebookSetTaskComment: vi.fn(),
+    notebookDeleteTask: vi.fn(),
+    notebookCreateEvent: vi.fn(),
+    notebookUpdateEvent: vi.fn(),
+    notebookDeleteEvent: vi.fn(),
+    notebookExportCalendar: vi.fn(),
     closeSplashscreen: vi.fn(),
     releasePreviousDocumentOperations: vi.fn(),
     startGame: vi.fn(),
@@ -546,6 +556,16 @@ test.each([
     "notebookUndoCoachChange",
     "notebookGetPlayerProfile",
     "notebookSetPlayerProfileField",
+    "notebookListCalendar",
+    "notebookCreateTasks",
+    "notebookUpdateTask",
+    "notebookSetTaskDone",
+    "notebookSetTaskComment",
+    "notebookDeleteTask",
+    "notebookCreateEvent",
+    "notebookUpdateEvent",
+    "notebookDeleteEvent",
+    "notebookExportCalendar",
 ] as const)("%s surfaces only the notebook's closed error vocabulary", async (command) => {
     const key = "a".repeat(64);
     const invoke = () => {
@@ -776,6 +796,65 @@ test.each([
                 return tauri.notebookGetPlayerProfile();
             case "notebookSetPlayerProfileField":
                 return tauri.notebookSetPlayerProfileField("style", "Solid");
+            case "notebookListCalendar":
+                return tauri.notebookListCalendar({
+                    startDate: "2026-12-07",
+                    endDate: "2026-12-13",
+                });
+            case "notebookCreateTasks":
+                return tauri.notebookCreateTasks({
+                    date: "2026-12-07",
+                    title: "Tactics",
+                    minutes: 30,
+                    areaId: null,
+                    materialId: null,
+                    repeat: null,
+                });
+            case "notebookUpdateTask":
+                return tauri.notebookUpdateTask({
+                    id: "task-1",
+                    date: "2026-12-07",
+                    title: "Tactics",
+                    minutes: null,
+                    areaId: null,
+                    materialId: null,
+                });
+            case "notebookSetTaskDone":
+                return tauri.notebookSetTaskDone("task-1", true);
+            case "notebookSetTaskComment":
+                return tauri.notebookSetTaskComment("task-1", "Went well");
+            case "notebookDeleteTask":
+                return tauri.notebookDeleteTask("task-1", "one");
+            case "notebookCreateEvent":
+                return tauri.notebookCreateEvent({
+                    kind: "club",
+                    title: "Club",
+                    startDate: "2026-12-10",
+                    endDate: "2026-12-10",
+                    startTime: "19:00",
+                    endTime: null,
+                    location: "",
+                    note: "",
+                    repeatWeekly: true,
+                    repeatUntil: null,
+                });
+            case "notebookUpdateEvent":
+                return tauri.notebookUpdateEvent("event-1", {
+                    kind: "club",
+                    title: "Club",
+                    startDate: "2026-12-10",
+                    endDate: "2026-12-10",
+                    startTime: "19:00",
+                    endTime: null,
+                    location: "",
+                    note: "",
+                    repeatWeekly: true,
+                    repeatUntil: null,
+                });
+            case "notebookDeleteEvent":
+                return tauri.notebookDeleteEvent("event-1");
+            case "notebookExportCalendar":
+                return tauri.notebookExportCalendar();
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -1012,6 +1091,16 @@ vi.mock("@/bindings/generated", () => ({
         notebookUndoCoachChange: mocks.notebookUndoCoachChange,
         notebookGetPlayerProfile: mocks.notebookGetPlayerProfile,
         notebookSetPlayerProfileField: mocks.notebookSetPlayerProfileField,
+        notebookListCalendar: mocks.notebookListCalendar,
+        notebookCreateTasks: mocks.notebookCreateTasks,
+        notebookUpdateTask: mocks.notebookUpdateTask,
+        notebookSetTaskDone: mocks.notebookSetTaskDone,
+        notebookSetTaskComment: mocks.notebookSetTaskComment,
+        notebookDeleteTask: mocks.notebookDeleteTask,
+        notebookCreateEvent: mocks.notebookCreateEvent,
+        notebookUpdateEvent: mocks.notebookUpdateEvent,
+        notebookDeleteEvent: mocks.notebookDeleteEvent,
+        notebookExportCalendar: mocks.notebookExportCalendar,
         closeSplashscreen: mocks.closeSplashscreen,
         releasePreviousDocumentOperations: mocks.releasePreviousDocumentOperations,
         startGame: mocks.startGame,

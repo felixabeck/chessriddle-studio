@@ -2121,7 +2121,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_list_coach_changes,
             coach::notebook::notebook_undo_coach_change,
             coach::notebook::profile::notebook_get_player_profile,
-            coach::notebook::profile::notebook_set_player_profile_field
+            coach::notebook::profile::notebook_set_player_profile_field,
+            coach::notebook::calendar::notebook_list_calendar,
+            coach::notebook::calendar::notebook_create_tasks,
+            coach::notebook::calendar::notebook_update_task,
+            coach::notebook::calendar::notebook_set_task_done,
+            coach::notebook::calendar::notebook_set_task_comment,
+            coach::notebook::calendar::notebook_delete_task,
+            coach::notebook::calendar::notebook_create_event,
+            coach::notebook::calendar::notebook_update_event,
+            coach::notebook::calendar::notebook_delete_event,
+            coach::notebook::calendar::notebook_export_calendar
         ))
         .events(tauri_specta::collect_events!(
             chessbase::ChessBaseSelected,
@@ -7172,6 +7182,46 @@ mod blocking_offload_scans {
             (
                 "notebook_set_player_profile_field",
                 "writes one profile field in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_list_calendar",
+                "reads dates and tasks of a day range in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_create_tasks",
+                "writes training tasks in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_update_task",
+                "updates one training task in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_set_task_done",
+                "ticks one training task in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_set_task_comment",
+                "writes one training task's comment in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_delete_task",
+                "deletes training tasks in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_create_event",
+                "writes one calendar date in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_update_event",
+                "updates one calendar date in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_delete_event",
+                "deletes one calendar date in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_export_calendar",
+                "exports calendar dates from app-owned Coach root (notebook.db3) via native save dialog; no Database/Puzzle/Engine root",
             ),
             // db/mod.rs
             (

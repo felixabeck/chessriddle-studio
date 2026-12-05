@@ -68,7 +68,8 @@ pub(crate) const MAX_READ_ITEM_BYTES: usize = 8 * 1024;
 /// Maximum hits returned by `search_notebook` (C4).
 pub(crate) const MAX_SEARCH_HITS: u32 = 20;
 /// Maximum span in days between `start_date` and `end_date` for `training_log` (C4).
-pub(crate) const MAX_TRAINING_LOG_DAYS: i64 = 92;
+pub(crate) const MAX_TRAINING_LOG_DAYS: i64 =
+    crate::coach::notebook::calendar::MAX_CALENDAR_RANGE_DAYS;
 /// Maximum session notes returned by `training_log` (C4).
 pub(crate) const MAX_TRAINING_LOG_SESSIONS: u32 = 100;
 /// Maximum characters of a session note's text in `training_log` (C4).

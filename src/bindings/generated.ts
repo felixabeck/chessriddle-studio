@@ -2661,6 +2661,86 @@ async notebookSetPlayerProfileField(field: ProfileField, text: string) : Promise
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async notebookListCalendar(query: CalendarRangeQuery) : Promise<Result<CalendarRange, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_list_calendar", { query }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookCreateTasks(input: CreateTrainingTasksInput) : Promise<Result<TrainingTask[], NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_create_tasks", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookUpdateTask(input: UpdateTrainingTaskInput) : Promise<Result<TrainingTask, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_update_task", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookSetTaskDone(id: string, done: boolean) : Promise<Result<TrainingTask, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_set_task_done", { id, done }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookSetTaskComment(id: string, comment: string) : Promise<Result<TrainingTask, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_set_task_comment", { id, comment }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookDeleteTask(id: string, scope: TaskDeleteScope) : Promise<Result<null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_delete_task", { id, scope }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookCreateEvent(input: CalendarEventInput) : Promise<Result<CalendarEvent, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_create_event", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookUpdateEvent(id: string, input: CalendarEventInput) : Promise<Result<CalendarEvent, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_update_event", { id, input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookDeleteEvent(id: string) : Promise<Result<null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_delete_event", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookExportCalendar() : Promise<Result<null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_export_calendar") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -2838,6 +2918,42 @@ export type AuthenticationStatus = { state: "pending" } | { state: "succeeded"; 
 export type BestMoves = { nodes: bigint; depth: number; score: Score; uciMoves: string[]; sanMoves: string[]; multipv: number; nps: bigint }
 export type BestMovesPayload = { bestLines: BestMoves[]; engine: string; tab: string; fen: string; moves: string[]; progress: number; generation: string }
 export type BoardOrientation = "white" | "black"
+/**
+ * A date the player entered: a tournament, a club evening, or another date.
+ */
+export type CalendarEvent = { id: string; kind: CalendarEventKind; title: string; startDate: string; endDate: string; 
+/**
+ * `HH:MM`, only on a one-day date.
+ */
+startTime: string | null; 
+/**
+ * `HH:MM`, only with a start time and after it.
+ */
+endTime: string | null; location: string; note: string; 
+/**
+ * Every week on the weekday of `start_date` (only a one-day date repeats).
+ */
+repeatWeekly: boolean; 
+/**
+ * The last day a weekly date can fall on; `None` repeats without end.
+ */
+repeatUntil: string | null; createdAt: number; updatedAt: number }
+export type CalendarEventInput = { kind: CalendarEventKind; title: string; startDate: string; endDate: string; startTime: string | null; endTime: string | null; location: string; note: string; repeatWeekly: boolean; repeatUntil: string | null }
+export type CalendarEventKind = "tournament" | "club" | "other"
+/**
+ * One appearance of a date in a range: a weekly date appears once per week.
+ */
+export type CalendarOccurrence = { eventId: string; startDate: string; endDate: string }
+/**
+ * What a range of days holds: the dates appearing in it (each once in `events`, every
+ * appearance in `occurrences`, ordered by day and time) and its tasks (by day and order).
+ */
+export type CalendarRange = { events: CalendarEvent[]; occurrences: CalendarOccurrence[]; tasks: TrainingTask[]; 
+/**
+ * More than `MAX_CALENDAR_OCCURRENCES` occurrences fell in the range; the rest is left out.
+ */
+truncated: boolean }
+export type CalendarRangeQuery = { startDate: string; endDate: string }
 export type ChessBaseSelected = Record<string, never>
 export type ChessComGameType = "live" | "daily"
 /**
@@ -3140,6 +3256,7 @@ pictureId: string | null }
 export type CreateTrainingMaterialInput = { title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
 export type CreateTrainingReviewInput = { periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null }
 export type CreateTrainingSessionNoteInput = { date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }
+export type CreateTrainingTasksInput = { date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null; repeat: TaskRepeat | null }
 export type DailyStatsData = { date: string; time_control: string; won: number; drawn: number; lost: number; 
 /**
  * The player's highest positive rating among that day's games; `None` when every game of
@@ -4438,6 +4555,22 @@ export type StartupPathOwners = { retainedIds: PathRef[]; trustedFamilies: PathO
  * Outcome for one requested photo id in a [`read_photos`] batch.
  */
 export type StoredPhotoRead = { status: "ok"; dataUrl: string } | { status: "missing" } | { status: "unreadable" }
+/**
+ * Which tasks a delete removes.
+ */
+export type TaskDeleteScope = 
+/**
+ * Only this task.
+ */
+"one" | 
+/**
+ * This task and the later tasks of its repeat (only this task when it has none).
+ */
+"thisAndLater"
+/**
+ * A repeat: the weekdays (ISO, 1 = Monday .. 7 = Sunday) from the task's date up to `until`.
+ */
+export type TaskRepeat = { weekdays: number[]; until: string }
 export type TimeControl = { initialTime: bigint; increment: bigint }
 export type Token = { type: "ParenOpen" } | { type: "ParenClose" } | { type: "Comment"; value: string } | { type: "Unparsed"; value: string } | { type: "San"; value: string } | { type: "Header"; value: { tag: string; value: string } } | { type: "Nag"; value: string } | { type: "Outcome"; value: string }
 /**
@@ -4486,6 +4619,14 @@ export type TrainingSettings = { difficulty: number; motif: string | null; showT
 export type TrainingSide = "white" | "black"
 export type TrainingSource = "tactics" | "mistakes"
 export type TrainingSubmission = { puzzleId: number; source: TrainingSource; decisionFen: string; tree: TrainingTreeNode; elapsedMs: number; solutionShown: boolean; idempotencyKey: string; motif: string | null }
+/**
+ * One task on one day.
+ */
+export type TrainingTask = { id: string; date: string; title: string; minutes: number | null; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; done: boolean; comment: string; 
+/**
+ * The id the tasks of one repeat share; `None` for a single task.
+ */
+seriesId: string | null; createdAt: number; updatedAt: number }
 export type TrainingTreeNode = { move: string; children: TrainingTreeNode[] }
 export type TrainingVerdict = { isCorrect: boolean; tooShort: boolean; ratingChange: number; playerRating: number | null; puzzleRating: number; rated: boolean; ratingPending: boolean; feedbackCode: TrainingFeedbackCode; feedbackContext: TrainingFeedbackContext | null; correctVariation: string[]; incorrectMove: string | null; correctMove: string | null; incorrectMovePath: number[] | null }
 export type TrashCursor = { seconds: bigint; item: string }
@@ -4626,6 +4767,7 @@ pictureId: string | null }
 export type UpdateTrainingMaterialInput = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
 export type UpdateTrainingReviewInput = { id: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[] }
 export type UpdateTrainingSessionNoteInput = { id: string; date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }
+export type UpdateTrainingTaskInput = { id: string; date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null }
 export type VersionHistoryOverview = { pgnBytes: number; databaseBytes: number; removed: RemovedFileVersions[] }
 export type VersionKind = "pgn" | "database"
 export type VersionList = { 

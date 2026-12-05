@@ -28,7 +28,9 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+pub(crate) mod calendar;
 pub(crate) mod profile;
+use calendar::V8_ADDITIONS_SQL;
 pub(crate) use profile::PlayerProfile;
 
 use crate::{
@@ -73,7 +75,8 @@ const SCHEMA_VERSION_V3: i32 = 3;
 const SCHEMA_VERSION_V4: i32 = 4;
 const SCHEMA_VERSION_V5: i32 = 5;
 const SCHEMA_VERSION_V6: i32 = 6;
-const SCHEMA_VERSION: i32 = 7;
+const SCHEMA_VERSION_V7: i32 = 7;
+const SCHEMA_VERSION: i32 = 8;
 const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -113,10 +116,10 @@ const NOTEBOOK_V4_REQUIRED_TABLES: &[&str] = &[
     "CoachChanges",
 ];
 /// Schema 6 adds a column only, so version 5 requires the same tables.
-const NOTEBOOK_V5_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+const NOTEBOOK_V5_REQUIRED_TABLES: &[&str] = NOTEBOOK_V7_REQUIRED_TABLES;
 /// Schema 7 rebuilds a table under the same name, so version 6 requires the same tables.
-const NOTEBOOK_V6_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
-const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
+const NOTEBOOK_V6_REQUIRED_TABLES: &[&str] = NOTEBOOK_V7_REQUIRED_TABLES;
+const NOTEBOOK_V7_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
     "MistakeCategories",
@@ -132,6 +135,24 @@ const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "CoachChanges",
     "PlayerProfile",
 ];
+const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
+    "Entries",
+    "NotebookMeta",
+    "MistakeCategories",
+    "GameNotes",
+    "GameNoteTakeaways",
+    "GameNotePrincipleMarks",
+    "TrainingPlan",
+    "TrainingAreas",
+    "TrainingReviewQuestions",
+    "TrainingMaterials",
+    "TrainingSessionNotes",
+    "TrainingReviews",
+    "CoachChanges",
+    "PlayerProfile",
+    "TrainingTasks",
+    "CalendarEvents",
+];
 const MIGRATION_V2_BACKUP_NAME: &str = "notebook-before-v2.db3";
 const MIGRATION_V2_TMP_NAME: &str = "notebook-before-v2.tmp";
 const MIGRATION_V3_BACKUP_NAME: &str = "notebook-before-v3.db3";
@@ -144,6 +165,8 @@ const MIGRATION_V6_BACKUP_NAME: &str = "notebook-before-v6.db3";
 const MIGRATION_V6_TMP_NAME: &str = "notebook-before-v6.tmp";
 const MIGRATION_V7_BACKUP_NAME: &str = "notebook-before-v7.db3";
 const MIGRATION_V7_TMP_NAME: &str = "notebook-before-v7.tmp";
+const MIGRATION_V8_BACKUP_NAME: &str = "notebook-before-v8.db3";
+const MIGRATION_V8_TMP_NAME: &str = "notebook-before-v8.tmp";
 /// Maximum store changes the Coach may make in a single turn (C2).
 pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 6;
 /// Maximum number of Coach change log records retained; older records are pruned (C2).
@@ -896,7 +919,7 @@ pub(crate) struct MaterialTime {
     pub(crate) material_id: String,
     pub(crate) minutes: u64,
     pub(crate) sessions: u32,
-    /// Date (`YYYY-MM-DD`) of the newest session note with this material.
+    /// Date (`YYYY-MM-DD`) of the newest logged training with this material.
     pub(crate) last_date: String,
 }
 
@@ -905,7 +928,8 @@ pub(crate) struct MaterialTime {
 pub(crate) struct MaterialTotals {
     pub(crate) all: u32,
     pub(crate) unfinished: u32,
-    /// One entry per material with at least one session note (at most `MAX_TRAINING_MATERIALS`).
+    /// One entry per material with logged training: a session note or a ticked task with minutes
+    /// (at most `MAX_TRAINING_MATERIALS`).
     pub(crate) by_material: Vec<MaterialTime>,
 }
 
@@ -2027,7 +2051,8 @@ impl NotebookStore {
                 }
             }
 
-            Ok(build_notebook_markdown(
+            let (events, tasks) = calendar::read_all_for_export(&open.connection, cancel)?;
+            let mut markdown = build_notebook_markdown(
                 &entries,
                 &game_notes,
                 &categories,
@@ -2036,7 +2061,9 @@ impl NotebookStore {
                 files.as_ref(),
                 &session_notes,
                 &reviews,
-            ))
+            );
+            calendar::append_markdown_calendar(&mut markdown, &events, &tasks);
+            Ok(markdown)
         })
         .await
     }
@@ -2053,7 +2080,7 @@ impl NotebookStore {
         F: FnOnce(String) -> Result<(), Error>,
     {
         let markdown = self.export_markdown().await?;
-        write_markdown(markdown).map_err(map_native_export_error)
+        write_markdown(markdown).map_err(|error| map_native_export_error("markdown", error))
     }
 
     /// Inspects the `backups/` folder for the newest backup passing integrity and schema version
@@ -3098,7 +3125,8 @@ impl NotebookStore {
                 }
             }
 
-            // Remove missing areas and clear their references in session notes and materials.
+            // Remove missing areas and clear their references in session notes, materials and tasks
+            // (foreign keys are not enforced in notebook.db3).
             for old_id in existing_ids {
                 if !kept_ids.contains(&old_id) {
                     tx.execute(
@@ -3107,6 +3135,10 @@ impl NotebookStore {
                     )?;
                     tx.execute(
                         "UPDATE TrainingMaterials SET AreaId = NULL WHERE AreaId = ?1",
+                        [&old_id],
+                    )?;
+                    tx.execute(
+                        "UPDATE TrainingTasks SET AreaId = NULL WHERE AreaId = ?1",
                         [&old_id],
                     )?;
                     tx.execute("DELETE FROM TrainingAreas WHERE Id = ?1", [&old_id])?;
@@ -3264,8 +3296,9 @@ impl NotebookStore {
         .await
     }
 
-    /// The material counts and, for every material with at least one session note, the sum of
-    /// minutes, the number of sessions and the newest session date over all time (step 3c).
+    /// The material counts and, for every material with logged training (session notes and ticked
+    /// tasks with minutes), the sum of minutes, the number of entries and the newest date over all
+    /// time (step 3c; step 20).
     pub(crate) async fn material_totals(self: &Arc<Self>) -> Result<MaterialTotals, NotebookError> {
         self.run_db("material_totals", move |open, _max_entries, cancel| {
             let conn = &open.connection;
@@ -3279,7 +3312,7 @@ impl NotebookStore {
             {
                 let mut stmt = conn.prepare(
                     "SELECT MaterialId, SUM(Minutes), COUNT(*), MAX(Date) \
-                     FROM TrainingSessionNotes \
+                     FROM TrainingLoggedMinutes \
                      WHERE MaterialId IS NOT NULL \
                      GROUP BY MaterialId \
                      ORDER BY MaterialId",
@@ -3485,6 +3518,10 @@ impl NotebookStore {
                 "UPDATE TrainingSessionNotes SET MaterialId = NULL WHERE MaterialId = ?1",
                 [&id],
             )?;
+            tx.execute(
+                "UPDATE TrainingTasks SET MaterialId = NULL WHERE MaterialId = ?1",
+                [&id],
+            )?;
             tx.execute("DELETE FROM TrainingMaterials WHERE Id = ?1", [&id])?;
             tx.commit()?;
             Ok(())
@@ -3560,8 +3597,9 @@ impl NotebookStore {
         .await
     }
 
-    /// The date of the newest session before `start_date` and of the oldest session after
-    /// `end_date`, for the Coach's `training_log` when a period holds no session (step 8, R3.5).
+    /// The date of the newest logged training (a session note or a ticked task with minutes) before
+    /// `start_date` and of the oldest after `end_date`, for the Coach's `training_log` when a period
+    /// holds none (step 8, R3.5; step 20).
     pub(crate) async fn session_dates_around(
         self: &Arc<Self>,
         start_date: &str,
@@ -3573,12 +3611,12 @@ impl NotebookStore {
             move |open, _max_entries, _cancel| {
                 let conn = &open.connection;
                 let before: Option<String> = conn.query_row(
-                    "SELECT MAX(Date) FROM TrainingSessionNotes WHERE Date < ?1",
+                    "SELECT MAX(Date) FROM TrainingLoggedMinutes WHERE Date < ?1",
                     params![start_date],
                     |row| row.get(0),
                 )?;
                 let after: Option<String> = conn.query_row(
-                    "SELECT MIN(Date) FROM TrainingSessionNotes WHERE Date > ?1",
+                    "SELECT MIN(Date) FROM TrainingLoggedMinutes WHERE Date > ?1",
                     params![end_date],
                     |row| row.get(0),
                 )?;
@@ -3741,7 +3779,7 @@ impl NotebookStore {
                 let conn = &open.connection;
                 let (total_minutes, session_count): (i64, i64) = conn.query_row(
                     "SELECT COALESCE(SUM(Minutes), 0), COUNT(*) \
-                     FROM TrainingSessionNotes \
+                     FROM TrainingLoggedMinutes \
                      WHERE Date >= ?1 AND Date <= ?2",
                     params![&start_date, &end_date],
                     |row| Ok((row.get(0)?, row.get(1)?)),
@@ -3749,7 +3787,7 @@ impl NotebookStore {
 
                 let without_area_minutes: i64 = conn.query_row(
                     "SELECT COALESCE(SUM(Minutes), 0) \
-                     FROM TrainingSessionNotes \
+                     FROM TrainingLoggedMinutes \
                      WHERE Date >= ?1 AND Date <= ?2 AND AreaId IS NULL",
                     params![&start_date, &end_date],
                     |row| row.get(0),
@@ -3757,7 +3795,7 @@ impl NotebookStore {
 
                 let mut stmt = conn.prepare(
                     "SELECT AreaId, COALESCE(SUM(Minutes), 0) \
-                     FROM TrainingSessionNotes \
+                     FROM TrainingLoggedMinutes \
                      WHERE Date >= ?1 AND Date <= ?2 AND AreaId IS NOT NULL \
                      GROUP BY AreaId \
                      ORDER BY AreaId ASC",
@@ -3827,12 +3865,12 @@ impl NotebookStore {
                 )?;
 
                 let has_week_session_note: i64 = conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM TrainingSessionNotes WHERE Date >= ?1 AND Date <= ?2)",
+                    "SELECT EXISTS(SELECT 1 FROM TrainingLoggedMinutes WHERE Date >= ?1 AND Date <= ?2)",
                     params![&week_start, &week_end],
                     |row| row.get(0),
                 )?;
                 let has_month_session_note: i64 = conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM TrainingSessionNotes WHERE Date >= ?1 AND Date <= ?2)",
+                    "SELECT EXISTS(SELECT 1 FROM TrainingLoggedMinutes WHERE Date >= ?1 AND Date <= ?2)",
                     params![&month_start, &month_end],
                     |row| row.get(0),
                 )?;
@@ -5014,11 +5052,11 @@ fn map_store_run_outcome<R>(
 }
 
 /// Maps any error from [`workspace_commands::save_native_export`] to [`NotebookError`] (N5, CR-1).
-fn map_native_export_error(error: Error) -> NotebookError {
+fn map_native_export_error(export: &str, error: Error) -> NotebookError {
     match error {
         Error::Cancellation => NotebookError::Cancelled,
         other => {
-            log::warn!("notebook: markdown export write failed: {other}");
+            log::warn!("notebook: {export} export write failed: {other}");
             NotebookError::WriteFailed
         }
     }
@@ -5296,6 +5334,7 @@ fn notebook_schema_sql() -> String {
          {V5_ADDITIONS_SQL} \
          {V6_ADDITIONS_SQL} \
          {V7_ADDITIONS_SQL} \
+         {V8_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
@@ -5340,6 +5379,25 @@ fn notebook_v4_schema_sql() -> String {
          {V3_ADDITIONS_SQL} \
          {V4_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION_V4}; \
+         COMMIT;"
+    )
+}
+
+#[cfg(test)]
+fn notebook_v7_schema_sql() -> String {
+    format!(
+        "PRAGMA journal_mode=DELETE; \
+         PRAGMA synchronous=NORMAL; \
+         PRAGMA temp_store=FILE; \
+         BEGIN IMMEDIATE; \
+         {V1_ENTRIES_SCHEMA_SQL} \
+         {V2_ADDITIONS_SQL} \
+         {V3_ADDITIONS_SQL} \
+         {V4_ADDITIONS_SQL} \
+         {V5_ADDITIONS_SQL} \
+         {V6_ADDITIONS_SQL} \
+         {V7_ADDITIONS_SQL} \
+         PRAGMA user_version = {SCHEMA_VERSION_V7}; \
          COMMIT;"
     )
 }
@@ -5446,11 +5504,19 @@ const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V6,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V7,
         from_required_tables: NOTEBOOK_V6_REQUIRED_TABLES,
         additions_sql: V7_ADDITIONS_SQL,
         backup_name: MIGRATION_V7_BACKUP_NAME,
         tmp_name: MIGRATION_V7_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V7,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V7_REQUIRED_TABLES,
+        additions_sql: V8_ADDITIONS_SQL,
+        backup_name: MIGRATION_V8_BACKUP_NAME,
+        tmp_name: MIGRATION_V8_TMP_NAME,
     },
 ];
 
@@ -5766,7 +5832,8 @@ fn open_notebook_store(
             Err(OpenExistingError::WrongVersion {
                 found:
                     found @ (SCHEMA_VERSION_V1 | SCHEMA_VERSION_V2 | SCHEMA_VERSION_V3
-                    | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5 | SCHEMA_VERSION_V6),
+                    | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5 | SCHEMA_VERSION_V6
+                    | SCHEMA_VERSION_V7),
                 ..
             }) => migrate_notebook_from(
                 dir,
@@ -5910,7 +5977,8 @@ pub(crate) fn lesson_picture_ids_for_sweep(
         .map_err(db)?;
     match version {
         SCHEMA_VERSION_V1..=SCHEMA_VERSION_V5 => return Ok(Vec::new()),
-        SCHEMA_VERSION_V6 | SCHEMA_VERSION => {}
+        // Every version from 6 on has `Entries.PictureId`; schema 8 adds tables only.
+        SCHEMA_VERSION_V6 | SCHEMA_VERSION_V7 | SCHEMA_VERSION => {}
         _ => return Err(ErrorCategory::Database),
     }
     let mut statement = connection
@@ -8118,7 +8186,7 @@ pub(crate) async fn notebook_export_markdown(
         markdown.as_bytes(),
     )
     .await
-    .map_err(map_native_export_error)
+    .map_err(|error| map_native_export_error("markdown", error))
 }
 
 #[tauri::command]
@@ -10828,7 +10896,7 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(
-            map_native_export_error(durability_err),
+            map_native_export_error("markdown", durability_err),
             NotebookError::WriteFailed
         );
 
@@ -16180,6 +16248,83 @@ mod tests {
             .join(BACKUPS_DIR_NAME)
             .join(MIGRATION_V7_BACKUP_NAME);
         assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V6);
+    }
+
+    // -----------------------------------------------------------------------
+    // Schema 8: tasks and dates (step 20)
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn v7_notebook_migrates_to_v8_keeps_its_sessions_and_takes_tasks_and_dates() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v7_schema_sql()).unwrap();
+            conn.execute(
+                "INSERT INTO TrainingSessionNotes ( \
+                    Id, Date, Minutes, AreaId, MaterialId, Text, CreatedAt, UpdatedAt \
+                 ) VALUES ('sn-v7', '2026-12-01', 40, NULL, NULL, 'Old session', 1000, 1000)",
+                [],
+            )
+            .unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let summary = store
+            .training_minutes_summary(TrainingMinutesSummaryQuery {
+                start_date: "2026-12-01".into(),
+                end_date: "2026-12-07".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        assert_eq!(summary.total_minutes, 40);
+        let tasks = store
+            .create_tasks(calendar::CreateTrainingTasksInput {
+                date: "2026-12-02".into(),
+                title: "Tactics".into(),
+                minutes: Some(20),
+                area_id: None,
+                material_id: None,
+                repeat: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(tasks.len(), 1);
+        let backup = coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V8_BACKUP_NAME);
+        assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V7);
+    }
+
+    #[test]
+    fn the_sweep_reads_the_lesson_picture_ids_of_a_v7_notebook() {
+        let dir = tempfile::tempdir().unwrap();
+        let app_data = AppDataDir::for_test(dir.path());
+        let token = CancellationToken::new();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let conn = Connection::open(coach_dir.join(NOTEBOOK_FILE_NAME)).unwrap();
+        conn.execute_batch(&notebook_v7_schema_sql()).unwrap();
+        conn.execute(
+            &format!(
+                "INSERT INTO Entries ( \
+                    Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, PictureId \
+                 ) VALUES ('l-v7', 'lesson', 'user', 'Old', '', NULL, NULL, 0, 0, \
+                    NULL, NULL, NULL, 'old', 1000, 1000, '{}')",
+                photo_id('d')
+            ),
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        assert_eq!(
+            lesson_picture_ids_for_sweep(&app_data, &token),
+            Ok(vec![photo_id('d')])
+        );
     }
 
     #[tokio::test]

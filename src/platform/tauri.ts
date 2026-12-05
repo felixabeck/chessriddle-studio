@@ -136,6 +136,16 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["notebookUndoCoachChange", NotebookCommandError],
     ["notebookGetPlayerProfile", NotebookCommandError],
     ["notebookSetPlayerProfileField", NotebookCommandError],
+    ["notebookListCalendar", NotebookCommandError],
+    ["notebookCreateTasks", NotebookCommandError],
+    ["notebookUpdateTask", NotebookCommandError],
+    ["notebookSetTaskDone", NotebookCommandError],
+    ["notebookSetTaskComment", NotebookCommandError],
+    ["notebookDeleteTask", NotebookCommandError],
+    ["notebookCreateEvent", NotebookCommandError],
+    ["notebookUpdateEvent", NotebookCommandError],
+    ["notebookDeleteEvent", NotebookCommandError],
+    ["notebookExportCalendar", NotebookCommandError],
 ]);
 
 type GameCounterFields = Pick<GameState, "session" | "revision">;
