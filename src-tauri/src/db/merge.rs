@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use diesel::sql_types::{Integer, Text};
+use diesel::sql_types::{Binary, Integer, Nullable, Text};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use super::encoding::{try_iter_mainline_move_bytes, try_iter_mainline_move_bytes_cancellable};
@@ -22,6 +22,18 @@ pub(super) const STANDARD_START_FEN: &str =
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 /// Games of the same two players with the same moves count as one within this many days.
 const DUPLICATE_DAY_WINDOW: i64 = 7;
+/// Head-to-head lookup for the duplicate check. It exists only inside the merge's transaction:
+/// with the single-column indexes alone SQLite answered the lookup through `games_plycount_idx`
+/// and read every game of the same length, hours for Lumbra's Gigabase plus Lichess broadcasts.
+pub(super) const CREATE_PAIR_INDEX_SQL: &str =
+    "CREATE INDEX merge_pair_idx ON Games(WhiteID, BlackID, PlyCount)";
+const DROP_PAIR_INDEX_SQL: &str = "DROP INDEX merge_pair_idx";
+/// The target games of one White and Black with the source game's ply count.
+pub(super) const DUPLICATE_CANDIDATES_SQL: &str = "SELECT ID, Date, Result, FEN, Moves \
+     FROM Games INDEXED BY merge_pair_idx WHERE WhiteID = ? AND BlackID = ? AND PlyCount = ?";
+/// The same for a source game without a stored ply count: every length.
+pub(super) const DUPLICATE_CANDIDATES_ANY_LENGTH_SQL: &str = "SELECT ID, Date, Result, FEN, Moves \
+     FROM Games INDEXED BY merge_pair_idx WHERE WhiteID = ? AND BlackID = ?";
 /// The `Info` row naming the catalog databases a merged database was built from.
 pub(super) const CATALOG_SOURCES_INFO: &str = "CatalogSources";
 
@@ -163,12 +175,18 @@ pub(crate) fn merge_databases_blocking<R: tauri::Runtime>(
                         create_required_indexes(db)?;
                     }
                     merge.load_name_keys(db)?;
+                    if inputs.len() > 1 {
+                        db.batch_execute(CREATE_PAIR_INDEX_SQL)?;
+                    }
                 } else {
                     let title = source_title.clone().unwrap_or_default();
                     merge.add_source(db, &mut source, &title, cancellation, |_| {
                         progress.record(&source_title)
                     })?;
                 }
+            }
+            if inputs.len() > 1 {
+                db.batch_execute(DROP_PAIR_INDEX_SQL)?;
             }
             if let Some(catalog_sources) = &catalog_sources {
                 diesel::sql_query("INSERT OR REPLACE INTO Info (Name, Value) VALUES (?, ?)")
@@ -267,6 +285,21 @@ fn is_result(result: Option<&str>) -> bool {
 }
 
 type SourceRow = (Game, Player, Player, Event, Site);
+
+/// A target game between the same two players, read by `DUPLICATE_CANDIDATES_SQL`.
+#[derive(QueryableByName)]
+struct DuplicateCandidate {
+    #[diesel(sql_type = Integer, column_name = "ID")]
+    id: i32,
+    #[diesel(sql_type = Nullable<Text>, column_name = "Date")]
+    date: Option<String>,
+    #[diesel(sql_type = Nullable<Text>, column_name = "Result")]
+    result: Option<String>,
+    #[diesel(sql_type = Nullable<Text>, column_name = "FEN")]
+    fen: Option<String>,
+    #[diesel(sql_type = Binary, column_name = "Moves")]
+    moves: Vec<u8>,
+}
 
 /// Source id → target id caches of the source being read (reset per source) and the target's
 /// players by name key.
@@ -444,24 +477,29 @@ impl Merge {
             return Ok(false);
         }
         let source_fen = start_fen(game.fen.as_deref());
-        for white_id in whites {
-            let mut query = games::table
-                .filter(games::white_id.eq(white_id))
-                .filter(games::black_id.eq_any(&blacks))
-                .select((
-                    games::id,
-                    games::date,
-                    games::result,
-                    games::fen,
-                    games::moves,
-                ))
-                .into_boxed();
-            if let Some(ply_count) = game.ply_count {
-                query = query.filter(games::ply_count.eq(ply_count));
-            }
-            let candidates =
-                query.load::<(i32, Option<String>, Option<String>, Option<String>, Vec<u8>)>(db)?;
-            for (id, date, result, fen, moves) in candidates {
+        for (white_id, black_id) in whites
+            .iter()
+            .flat_map(|white_id| blacks.iter().map(move |black_id| (*white_id, *black_id)))
+        {
+            let candidates = match game.ply_count {
+                Some(ply_count) => diesel::sql_query(DUPLICATE_CANDIDATES_SQL)
+                    .bind::<Integer, _>(white_id)
+                    .bind::<Integer, _>(black_id)
+                    .bind::<Integer, _>(ply_count)
+                    .load::<DuplicateCandidate>(db)?,
+                None => diesel::sql_query(DUPLICATE_CANDIDATES_ANY_LENGTH_SQL)
+                    .bind::<Integer, _>(white_id)
+                    .bind::<Integer, _>(black_id)
+                    .load::<DuplicateCandidate>(db)?,
+            };
+            for DuplicateCandidate {
+                id,
+                date,
+                result,
+                fen,
+                moves,
+            } in candidates
+            {
                 if start_fen(fen.as_deref()) != source_fen
                     || !dates_match(date.as_deref(), game.date.as_deref())
                     || mainline(&moves, "the database being built", id, cancellation)?

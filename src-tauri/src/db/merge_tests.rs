@@ -13,6 +13,7 @@ struct Case {
     base: DatabaseHandle,
     base_path: std::path::PathBuf,
     source: DatabaseHandle,
+    source_path: std::path::PathBuf,
 }
 
 fn grant_database(
@@ -94,6 +95,7 @@ fn case(base_pgn: &str, source_pgn: &str) -> Case {
         base,
         base_path,
         source,
+        source_path,
     }
 }
 
@@ -662,4 +664,164 @@ fn a_cancelled_or_failed_merge_leaves_the_target_without_games() {
     assert!(merge_with(&case, request(&case, Vec::new()), &cancelled).is_err());
 
     assert_eq!(target_game_count(&case), 0, "the transaction rolled back");
+}
+
+/// How many `merge_pair_idx` the target holds; the merge must leave none.
+fn pair_index_count(case: &Case) -> i64 {
+    diesel::sql_query(
+        "SELECT count(*) AS count FROM sqlite_master WHERE type = 'index' AND name = 'merge_pair_idx'",
+    )
+    .get_result::<Count>(&mut *target_db(case))
+    .unwrap()
+    .count
+}
+
+#[test]
+fn the_duplicate_lookup_reads_only_head_to_head_games_of_one_length_and_its_index_leaves_with_the_merge(
+) {
+    // Lumbra's Gigabase plus Lichess broadcasts ran for hours when the lookup went through
+    // `games_plycount_idx` and read every game of the same length.
+    let case = case(
+        &game(
+            "Steuer, Christopher",
+            "Beck, Felix",
+            "2022.01.30",
+            "*",
+            MOVES,
+        ),
+        &game(
+            "Christopher Steuer",
+            "Felix Beck",
+            "2022.01.31",
+            "1-0",
+            MOVES,
+        ),
+    );
+    merge(&case);
+    assert_eq!(
+        pair_index_count(&case),
+        0,
+        "the pair index is dropped before commit"
+    );
+
+    let base_only = case_with_base_only();
+    assert_eq!(
+        pair_index_count(&base_only),
+        0,
+        "a base-only merge never creates it"
+    );
+
+    let db = &mut *target_db(&case);
+    db.batch_execute(crate::db::merge::CREATE_PAIR_INDEX_SQL)
+        .unwrap();
+    #[derive(QueryableByName)]
+    struct Plan {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        detail: String,
+    }
+    let plan = |sql: &str, db: &mut SqliteConnection| {
+        // Literal ids stand in for the bound parameters; the plan is the same.
+        diesel::sql_query(format!("EXPLAIN QUERY PLAN {}", sql.replace('?', "1")))
+            .load::<Plan>(db)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.detail)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        plan(crate::db::merge::DUPLICATE_CANDIDATES_SQL, db),
+        ["SEARCH Games USING INDEX merge_pair_idx (WhiteID=? AND BlackID=? AND PlyCount=?)"]
+    );
+    assert_eq!(
+        plan(crate::db::merge::DUPLICATE_CANDIDATES_ANY_LENGTH_SQL, db),
+        ["SEARCH Games USING INDEX merge_pair_idx (WhiteID=? AND BlackID=?)"]
+    );
+}
+
+fn case_with_base_only() -> Case {
+    let case = case(
+        &game("Base, Only", "Other, Player", "2024.01.01", "1-0", MOVES),
+        "",
+    );
+    merge_with(&case, request(&case, vec![]), &CancellationToken::new()).unwrap();
+    case
+}
+
+#[test]
+fn a_duplicate_is_found_through_any_candidate_pair_of_ambiguous_names() {
+    // Both spellings of both players are base players, so each key names two candidates, and the
+    // game sits under the first White and the second Black: neither the first pair, nor pairs
+    // zipped in order, nor the first Black alone reaches it.
+    let base = [
+        game(
+            "Christopher Steuer",
+            "Beck, Felix",
+            "2020.01.01",
+            "1-0",
+            OTHER_MOVES,
+        ),
+        game(
+            "Steuer, Christopher",
+            "Li, Wei",
+            "2020.01.02",
+            "1-0",
+            OTHER_MOVES,
+        ),
+        game("Li, Wei", "Felix Beck", "2020.01.03", "1-0", OTHER_MOVES),
+        game(
+            "Christopher Steuer",
+            "Felix Beck",
+            "2022.02.01",
+            "1-0",
+            MOVES,
+        ),
+    ]
+    .concat();
+    let source = game(
+        "Steuer, Christopher",
+        "Beck, Felix",
+        "2022.02.01",
+        "1-0",
+        MOVES,
+    );
+    let case = case(&base, &source);
+    merge(&case);
+    assert_eq!(
+        target_game_count(&case),
+        4,
+        "the source game is the base's fourth game"
+    );
+}
+
+#[test]
+fn a_source_game_without_a_stored_ply_count_is_compared_at_every_length() {
+    let case = case(
+        &game(
+            "Steuer, Christopher",
+            "Beck, Felix",
+            "2022.01.30",
+            "*",
+            MOVES,
+        ),
+        &game(
+            "Christopher Steuer",
+            "Felix Beck",
+            "2022.01.31",
+            "1-0",
+            MOVES,
+        ),
+    );
+    let mut source =
+        diesel::SqliteConnection::establish(case.source_path.to_str().unwrap()).unwrap();
+    diesel::sql_query("UPDATE Games SET PlyCount = NULL")
+        .execute(&mut source)
+        .unwrap();
+    drop(source);
+    merge(&case);
+    assert_eq!(target_game_count(&case), 1);
+    assert_eq!(
+        target_games(&case)[0].3.as_deref(),
+        Some("1-0"),
+        "the duplicate was found and gave the base game its result"
+    );
 }
