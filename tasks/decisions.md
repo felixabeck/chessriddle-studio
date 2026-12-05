@@ -19322,3 +19322,31 @@ Former private decision identifier: d-20261029-14
 * **Reason:** the growth is the approved feature's text and its view. Reversal path: restore the total of 3,520,000 B in `bundle-budgets.json` when the Calendar view is removed.
 * **Decided by:** Claude Code autonomously under full auto, build run coach-group2, phase 2 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"0c70a90cac8f51a4de798991a195ae41707122ddc92c03cd1d79ddd7a91aadb8","input_sha256":"6d471ed9f16f897d9afeedbdbf8cd2e2b50da091ce337f730a633ce32124b2bb","kind":"mutation-receipt","operation":"086143665900f2db54c16e32b9ecdf39063d730d94364744cdb626646183898d","options":{"section":null},"request_id_sha256":null,"results":["d-20261205-07"],"target":"decisions-ledger","v":1} -->
+
+### d-20261205-08 — How does Studio hold daily tasks and calendar dates, and how do ticked tasks count as training?
+
+* **Question:** Feedback sheet rows 43, 44 and 46 ask for daily tasks with checkboxes and notes in day, week and month views, and a calendar with tournaments and club evenings. How are tasks, dates and their minutes stored, and how do the existing minute summaries see them?
+* **Governs:** src-tauri/src/coach/notebook/calendar.rs, src-tauri/src/coach/notebook.rs, src/components/coach/TrainingCalendarView.tsx, src/components/coach/TrainingDayCard.tsx, src/utils/coach/calendar.ts, docs/coach.md
+* **Chosen:** Notebook schema 8 adds `TrainingTasks` and `CalendarEvents`. A weekly task repeat (at most 12 weeks) is stored as rows sharing a `SeriesId`, so each day's task keeps its own tick and comment; a weekly date is one row expanded into occurrences on read. The view `TrainingLoggedMinutes` (session notes plus done tasks with minutes) feeds every minutes sum, so ticking a task with minutes counts as logged training without a second entry. The Calendar view replaces "This week" under the existing route key `week`; no origin column marks tasks the Coach proposed.
+* **Rejected:** a recurrence rule for tasks (one tick and comment per day would need exception rows); tasks as session notes (a plan is not a record of training done); a new route key (breaks saved links and the page context for no gain); an origin column (no reader).
+* **Reason:** the player plans and ticks off days in one place, and the plan, reviews and the Coach see the same minutes. Reversal path: drop the view from the sums (sessions only), keep the tables; the schema-8 backup restores the old file.
+* **Decided by:** Claude Code autonomously under Felix's delegation of Coach platform details (2026-12-01) and his "do everything as you recommend" (2026-12-05), build run coach-group2 · **Superseded-by:** -
+
+### d-20261205-09 — How does the calendar reach Google Calendar?
+
+* **Question:** Should Studio sync the calendar with Google Calendar, and how?
+* **Governs:** src/utils/coach/calendar.ts, src/components/coach/TrainingEventLine.tsx, src-tauri/src/coach/notebook/calendar.rs
+* **Chosen:** Felix, 2026-12-05, answering the one question of this run: "Add-to-calendar buttons (Recommended)". Each date has "Add to Google Calendar", which opens Google's add-event page in the browser with the date filled in, and the month has "Export .ics" for the whole calendar. No Google account link, no OAuth app, no sync.
+* **Rejected:** a two-way sync through the Google Calendar API (Google app verification, a stored token, conflict handling); a one-way push (still an OAuth app and token).
+* **Reason:** the player gets dates into Google with one click while Studio holds no Google credential. Reversal path: remove the button and the export; nothing is stored about Google.
+* **Decided by:** Felix (2026-12-05, product choice asked in this run) · **Superseded-by:** -
+
+### d-20261205-10 — How does the personal Coach plan days with the calendar?
+
+* **Question:** Row 46 wants the Coach to plan around tournaments and club evenings. What does it read, and how do its tasks reach the calendar?
+* **Governs:** src-tauri/src/coach/personal_briefing.rs, src-tauri/src/coach/personal_tools.rs, src-tauri/src/coach/prompt.rs, src/components/coach/PersonalTasksProposalCard.tsx, src/state/personalCoach.ts
+* **Chosen:** Every question sends the dates from 7 days ago to 8 weeks ahead (newest past first, at most 2 KiB) and the tasks of this week and next (at most 3 KiB); `training_log` returns tasks and dates of its range. The new tool `propose_tasks` stores nothing: the card under the answer adds the tasks the player keeps (`notebook_add_proposed_tasks`, all or nothing), once, with the running add and the result kept on the message. The prompt plans no training on a tournament day except a short task after the game to write down thoughts, a light day before it and nothing heavy on a club evening. The notice moves to `-v12` and /privacy names the new data.
+* **Rejected:** the Coach writing tasks directly (the player decides what enters the plan); a proposal kept natively (proposals live with the conversation like the plan proposal).
+* **Reason:** the Coach plans with the player's real week and the player stays in control of the calendar. Reversal path: remove `propose_tasks` and the Calendar part from the briefing; the notice key stays.
+* **Decided by:** Claude Code autonomously under Felix's delegation of Coach platform details (2026-12-01) and his "do everything as you recommend" (2026-12-05), build run coach-group2 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":26,"effect_sha256":"ded594d1c4b8e445c5ea1278b441cb0ba325f05d0e49f6469eeb72765e6bf31f","input_sha256":"ab054445692946cd7ceaf7e8e5ceb0e5722ce99da9aa3291e105c8cf6b8c463a","kind":"mutation-receipt","operation":"7377bbaef98a1b6a9f0c6210e3a7f8983375acca70f58a10fd33b5cc1e8926fe","options":{"section":null},"request_id_sha256":null,"results":["d-20261205-08","d-20261205-09","d-20261205-10"],"target":"decisions-ledger","v":1} -->
