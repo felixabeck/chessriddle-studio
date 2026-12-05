@@ -415,6 +415,11 @@ pnpm ci:remote:check
   still `queued`: if the run has not completed 120 minutes after the push, cancel it, rerun it once,
   and if that attempt also misses 120 minutes, stop the wait and report the push as landed with CI
   unconfirmed, naming the stuck jobs.
+  Wait with exactly this command, never a hand-written loop (2026-12-05: a loop on a short SHA
+  matched no run and waited hours after CI was green, because `gh run list --commit` matches only
+  the full 40-character SHA). Exit 3 = no run appeared, check the push; any other non-zero = read
+  the jobs: `timeout 7500 bash -c 'S=$(git rev-parse HEAD); for i in $(seq 40); do R=$(gh run list --commit "$S" --workflow Test --json databaseId --jq ".[0].databaseId"); [ -n "$R" ] && exec gh run watch "$R" --exit-status --interval 60; sleep 15; done; exit 3'`
+  (run in the background from the pushed checkout, then `gh run view <run-id> --json jobs`).
   Second exception, in force only while f-20261128-19 is open (`d-20261129-33`): a lost macOS
   runner. Trigger, all of: `rust-macos-test` is red; its failing step is `Run Rust tests`; its
   annotation is "The hosted runner lost communication with the server" or "The job has exceeded
