@@ -165,7 +165,7 @@ describe("personalCoach availability & persistence", () => {
         expect(store4.get(personalCoachIntroDismissedAtom)).toBe(true);
     });
 
-    test("boundPersonalConversation enforces message count and 96 KiB byte cap, and personalHistory keeps completed exchanges only", () => {
+    test("boundPersonalConversation enforces message count and 192 KiB byte cap, and personalHistory keeps completed exchanges only", () => {
         const many = Array.from({ length: MAX_PERSONAL_MESSAGES + 10 }, (_, i) => ({
             id: `m-${i}`,
             role: "user" as const,
@@ -174,15 +174,24 @@ describe("personalCoach availability & persistence", () => {
         const bounded = boundPersonalConversation({ id: "c1", messages: many });
         expect(bounded.messages.length).toBe(MAX_PERSONAL_MESSAGES);
 
-        // Byte cap (96 KiB = 98,304 bytes; UTF-16 chars * 2).
+        // Byte cap (192 KiB = 196,608 bytes since step 19; UTF-16 chars * 2).
         const bigMessages = Array.from({ length: 10 }, (_, i) => ({
             id: `big-${i}`,
             role: "user" as const,
-            text: "x".repeat(12_000), // 24,000 bytes each -> 10 = 240,000 bytes > 98,304
+            text: "x".repeat(24_000), // 48,000 bytes each -> 10 = 480,000 bytes > 196,608
         }));
         const byteBounded = boundPersonalConversation({ id: "c-bytes", messages: bigMessages });
-        expect(byteBounded.messages.length).toBe(4); // 4 * 24,000 = 96,000 <= 98,304
+        expect(byteBounded.messages.length).toBe(4); // 4 * 48,000 = 192,000 <= 196,608
         expect(byteBounded.messages[0].id).toBe("big-6");
+        // A 32,000-character question with its answer stays whole beside the one before it.
+        const questionnaire = boundPersonalConversation({
+            id: "c-long",
+            messages: [
+                { id: "q1", role: "user" as const, text: "q".repeat(32_000) },
+                { id: "q2", role: "user" as const, text: "r".repeat(32_000) },
+            ],
+        });
+        expect(questionnaire.messages.map((m) => m.id)).toEqual(["q1", "q2"]);
 
         const history = personalHistory({
             id: "c2",

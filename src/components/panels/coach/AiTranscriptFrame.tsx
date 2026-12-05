@@ -44,17 +44,23 @@ export function AiTranscriptFrame({
   );
 }
 
-/** A running turn's question, streamed prose and live activity status. */
+/**
+ * A running turn's question, streamed prose and live activity status. `structured` reads the
+ * streamed text's headings and bullets as its finished answer will (the Coach's, not the
+ * Assistant's).
+ */
 export function AiRunningTurnView({
   question,
   text,
   activity,
   testId,
+  structured = false,
 }: {
   question: string;
   text: string;
   activity: string;
   testId: string;
+  structured?: boolean;
 }) {
   return (
     <>
@@ -62,7 +68,7 @@ export function AiRunningTurnView({
       <div data-testid={testId}>
         {text && (
           <div className={classes.answer}>
-            <CoachText text={text} />
+            <CoachText text={text} structure={structured ? "lineStart" : undefined} />
           </div>
         )}
         <Group gap="xs" className={classes.status} role="status" aria-live="polite">

@@ -14,7 +14,9 @@ use super::{
     backend::ToolCall,
     game_note_proposal::PROPOSE_GAME_NOTE,
     personal_materials::{MATERIAL_CONTENTS, READ_MATERIAL, SEARCH_MATERIALS},
-    personal_tools::{ARCHIVE_NOTE, CHANGE_NOTE, PROPOSE_PLAN, UPDATE_PROFILE, WRITE_NOTE},
+    personal_tools::{
+        ARCHIVE_NOTE, CHANGE_NOTE, PROPOSE_PLAN, SAVE_BACKGROUND, UPDATE_PROFILE, WRITE_NOTE,
+    },
     prompt,
     tools::{ANALYSE, OPENING_STATS},
 };
@@ -200,8 +202,8 @@ impl LookupRecord {
             },
             // What was noted or proposed, by its status: the arguments may be long and are in the
             // answer's own words anyway.
-            WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | UPDATE_PROFILE | PROPOSE_PLAN
-            | PROPOSE_GAME_NOTE => Noted {
+            WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | UPDATE_PROFILE | SAVE_BACKGROUND
+            | PROPOSE_PLAN | PROPOSE_GAME_NOTE => Noted {
                 call: name,
                 result: None,
                 line: one_line(result),

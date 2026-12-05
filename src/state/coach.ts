@@ -169,13 +169,26 @@ export function coachEffortLevels(model: ModelInfo | null): readonly string[] {
 }
 
 /**
- * The effort that applies when the user chose none: for a model whose provider reports its levels,
- * an explicit level (`medium` if offered, else the provider's stated default, else the first); for
- * every other model nothing is sent.
+ * The native question limit of every turn kind (`MAX_QUESTION_CHARS`, step 19, C), and the most
+ * characters of the profile's chess background (`MAX_BACKGROUND_CHARS`, the same limit).
  */
-export function defaultCoachEffort(model: ModelInfo | null): string | null {
+export const MAX_QUESTION_CHARS = 32_000;
+
+/** The level a panel prefers when the user chose none (step 19, D: the personal Coach, `high`). */
+export const DEFAULT_COACH_EFFORT = "medium";
+
+/**
+ * The effort that applies when the user chose none: for a model whose provider reports its levels,
+ * an explicit level (`preferred` if offered, else `medium` if offered, else the provider's stated
+ * default, else the first); for every other model nothing is sent.
+ */
+export function defaultCoachEffort(
+    model: ModelInfo | null,
+    preferred: string = DEFAULT_COACH_EFFORT,
+): string | null {
     if (!model || model.effortLevels.length === 0) return null;
-    if (model.effortLevels.includes("medium")) return "medium";
+    if (model.effortLevels.includes(preferred)) return preferred;
+    if (model.effortLevels.includes(DEFAULT_COACH_EFFORT)) return DEFAULT_COACH_EFFORT;
     return model.defaultEffort ?? model.effortLevels[0];
 }
 
@@ -217,6 +230,7 @@ export function effectiveCoachSelection(
     selection: CoachSelection,
     readyConnections: readonly ConnectionSummary[],
     models: readonly ModelInfo[] | null,
+    preferredEffort: string = DEFAULT_COACH_EFFORT,
 ): EffectiveCoachSelection {
     const connection = effectiveCoachConnection(selection.connection, readyConnections);
     if (!connection || !models || connection.handle !== selection.connection)
@@ -229,7 +243,7 @@ export function effectiveCoachSelection(
         selection.effort !== null && offered.includes(selection.effort)
             ? selection.effort
             : reported
-              ? defaultCoachEffort(model)
+              ? defaultCoachEffort(model, preferredEffort)
               : null;
     return { connection, model, effort };
 }

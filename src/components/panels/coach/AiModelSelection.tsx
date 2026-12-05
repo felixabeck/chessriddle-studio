@@ -49,9 +49,13 @@ export type AiModelSelectionState = {
 
 /**
  * Shared connection, model and effort selection for the Coach and the Assistant.
- * Both panels read and write the same persisted `coachSelectionAtom`.
+ * Both panels read and write the same persisted `coachSelectionAtom`. `defaultEffort` is the level
+ * the panel uses when the user chose none (the personal Coach prefers `high`); the effort shown and
+ * the effort sent both come from `chosen`.
  */
-export function useAiModelSelection(): AiModelSelectionState {
+export function useAiModelSelection({
+  defaultEffort,
+}: { defaultEffort?: string } = {}): AiModelSelectionState {
   const [connectionsState, reloadConnections] = useAtom(coachConnectionsAtom);
   const [modelsState, loadModels] = useAtom(coachModelsAtom);
   const [selection, setSelection] = useAtom(coachSelectionAtom);
@@ -67,7 +71,7 @@ export function useAiModelSelection(): AiModelSelectionState {
     modelsState.status === "ready" && modelsState.connection === connection
       ? modelsState.models
       : null;
-  const chosen = effectiveCoachSelection(selection, connections, models);
+  const chosen = effectiveCoachSelection(selection, connections, models, defaultEffort);
   const modelsFailed =
     Boolean(chosen.connection) &&
     modelsState.status === "failed" &&

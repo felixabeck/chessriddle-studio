@@ -305,6 +305,20 @@ test("effort is explicit only where the provider reports levels", () => {
     expect(defaultCoachEffort(null)).toBeNull();
 });
 
+test("a panel's preferred effort applies when the model offers it, else the usual default (step 19, D)", () => {
+    expect(defaultCoachEffort(model("m", ["low", "medium", "high"]), "high")).toBe("high");
+    expect(defaultCoachEffort(model("m", ["low", "medium"]), "high")).toBe("medium");
+    expect(defaultCoachEffort(model("first", ["minimal", "max"]), "high")).toBe("minimal");
+    const connections = [connection("c1")];
+    const models = [model("m", ["low", "medium", "high"])];
+    const none = { connection: "c1", model: "m", effort: null };
+    expect(effectiveCoachSelection(none, connections, models).effort).toBe("medium");
+    expect(effectiveCoachSelection(none, connections, models, "high").effort).toBe("high");
+    expect(
+        effectiveCoachSelection({ ...none, effort: "low" }, connections, models, "high").effort,
+    ).toBe("low");
+});
+
 test("the Coach engine is the picked loaded local engine, else the first one, else none", () => {
     const local = (id: string, loaded: boolean) =>
         ({ type: "local", id, name: id, loaded }) as unknown as Engine;

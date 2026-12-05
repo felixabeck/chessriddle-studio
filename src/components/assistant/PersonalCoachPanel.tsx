@@ -52,6 +52,7 @@ import {
   type PersonalRunningActivity,
   type PersonalRunningTurn,
   isPersonalCoachNoticeChangedAtom,
+  PERSONAL_COACH_DEFAULT_EFFORT,
   personalCoachNoticeAcceptedAtom,
   personalConversationAtom,
   personalDraftAtom,
@@ -208,7 +209,7 @@ const Answer = memo(function Answer({
         : message.text.length > 0 && (
             // A cancelled or failed answer: its text as written, never its game marks.
             <div className={coachClasses.answer}>
-              <CoachText text={withoutGameMarks(message.text)} />
+              <CoachText text={withoutGameMarks(message.text)} structure="lineStart" />
             </div>
           )}
       <AiAnswerStatus state={message.state} error={message.error} errorText={errorText} />
@@ -341,6 +342,7 @@ function Running({ turn }: { turn: PersonalRunningTurn }) {
 
   return (
     <AiRunningTurnView
+      structured
       question={turn.question}
       text={withoutGameMarks(turn.text)}
       activity={activity}
@@ -437,7 +439,8 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const isNoticeChanged = useAtomValue(isPersonalCoachNoticeChangedAtom);
   const [noticeOpen, setNoticeOpen] = useState(false);
 
-  const modelSelection = useAiModelSelection();
+  // A plan or an assessment needs the model's full reasoning (step 19, D); an explicit choice wins.
+  const modelSelection = useAiModelSelection({ defaultEffort: PERSONAL_COACH_DEFAULT_EFFORT });
   const { connectionsState, reloadConnections, connections, chosen, connection } = modelSelection;
 
   const { messages } = conversation;

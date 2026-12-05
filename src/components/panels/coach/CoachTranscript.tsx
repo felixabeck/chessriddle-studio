@@ -13,7 +13,7 @@ import { formatMoveNumber, formatNumberedMove, numberMoves } from "@/utils/forma
 import { getBoardState, locateBoardState } from "@/utils/treeReducer";
 import { AiAnswerStatus, AiRunningTurnView } from "./AiTranscriptFrame";
 import { CoachLine } from "./CoachLine";
-import { CoachText } from "./CoachText";
+import { CoachText, segmentStructure } from "./CoachText";
 import classes from "./CoachPanel.module.css";
 
 /**
@@ -46,7 +46,13 @@ export function CoachSegments({
       {segments.map((segment, index) => {
         switch (segment.type) {
           case "text":
-            return <CoachText key={index} text={segment.text} />;
+            return (
+              <CoachText
+                key={index}
+                text={segment.text}
+                structure={segmentStructure(segments, index)}
+              />
+            );
           case "line":
             return (
               <CoachLine
@@ -173,6 +179,7 @@ function Running({ turn }: { turn: CoachRunningTurn }) {
       : coachCheckingText(t, formatSan, checking);
   return (
     <AiRunningTurnView
+      structured
       question={turn.question}
       text={turn.text}
       activity={activity}

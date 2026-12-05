@@ -24,10 +24,10 @@ import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } fr
 /**
  * Every key the personal coach's notice acceptances have been stored under, oldest first: the
  * unversioned key of step 3, `-v2` of step 3c, `-v3` of step 4, `-v4` of step 4b, `-v5` of step
- * 5a, `-v6` of step 5b, `-v7` of step 5c, `-v8` of step 6, `-v9` of step 8 and `-v10` of step 18,
+ * 5a, `-v6` of step 5b, `-v7` of step 5c, `-v8` of step 6, `-v9` of step 8, `-v10` of step 18,
  * whose notice names the profile and the overview sent with every question and the repertoire,
- * practice and database look-ups. The last entry is the current key; a new notice text appends one
- * key here.
+ * practice and database look-ups, and `-v11` of step 19, whose notice names the chess background
+ * in the profile. The last entry is the current key; a new notice text appends one key here.
  * The earlier keys are read only by `newestEarlierNoticeAcceptance` (step 8b), never written and
  * never removed.
  */
@@ -42,7 +42,11 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     "personal-coach-notice-accepted-v8",
     "personal-coach-notice-accepted-v9",
     "personal-coach-notice-accepted-v10",
+    "personal-coach-notice-accepted-v11",
 ] as const;
+
+/** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */
+export const PERSONAL_COACH_DEFAULT_EFFORT = "high";
 
 /** The current notice text's version: its key's position in `PERSONAL_COACH_NOTICE_KEYS`, from 1. */
 export const PERSONAL_COACH_NOTICE_VERSION = PERSONAL_COACH_NOTICE_KEYS.length;

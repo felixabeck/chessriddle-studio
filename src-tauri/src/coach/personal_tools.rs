@@ -21,7 +21,10 @@ use super::{
     model_loop::ToolExecutor,
     notebook::{
         list_materials_with_files, parse_calendar_date,
-        profile::{validate_profile_text, ProfileField, MAX_PROFILE_FIELD_CHARS},
+        profile::{
+            validate_profile_text, BackgroundMode, BackgroundSave, ProfileField,
+            MAX_BACKGROUND_CHARS, MAX_PROFILE_FIELD_CHARS,
+        },
         CoachChangeEntryInput, CoachWriteEntryInput, GameNote, NotebookEntry, NotebookEntryKind,
         NotebookError, NotebookStore, PersonalReadItem, PersonalSearchKind,
         TrainingMaterialListQuery, TrainingMinutesSummaryQuery, TrainingReviewPeriodKind,
@@ -49,6 +52,7 @@ pub(crate) const CHANGE_NOTE: &str = "change_note";
 pub(crate) const ARCHIVE_NOTE: &str = "archive_note";
 pub(crate) const PROPOSE_PLAN: &str = "propose_plan";
 pub(crate) const UPDATE_PROFILE: &str = "update_profile";
+pub(crate) const SAVE_BACKGROUND: &str = "save_background";
 
 /// The bytes all active Coach notes (title and body) may hold together (step 18, B): the
 /// briefing's bound for the notes part, so every note the Coach keeps is in every briefing.
@@ -290,6 +294,27 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             }),
         },
         ToolSpec {
+            name: SAVE_BACKGROUND,
+            description: "Save the player's message of this turn, exactly as they wrote it, as \
+                          their chess background: the long account of their chess they want you \
+                          to keep, such as answers to a questionnaire, a self-assessment, their \
+                          history, training and goals. The background is sent with every later \
+                          question. You do not retype the text: the message is copied. At most \
+                          once per turn.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "mode": {
+                        "type": "string",
+                        "enum": ["replace", "append"],
+                        "description": "replace: the message supersedes the saved background; append: the message adds to it."
+                    }
+                },
+                "required": ["mode"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
             name: PROPOSE_PLAN,
             // Step 10, U6: the proposal is a card under the answer, not something already in
             // the plan editor or saved.
@@ -417,6 +442,12 @@ struct ChangeNoteArgs {
 struct UpdateProfileArgs {
     field: String,
     text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveBackgroundArgs {
+    mode: BackgroundMode,
 }
 
 #[derive(Deserialize)]
@@ -767,6 +798,9 @@ pub(crate) struct PersonalTools {
     /// The files attached to materials, for the `materials` tool's `file` mark (F8).
     files: Arc<MaterialFileStore>,
     turn_id: String,
+    /// The player's message of this turn, which `save_background` copies; `None` where a turn
+    /// has none to save.
+    question: Option<String>,
     plan_proposal: Option<PersonalPlanProposal>,
 }
 
@@ -780,8 +814,15 @@ impl PersonalTools {
             notebook,
             files,
             turn_id,
+            question: None,
             plan_proposal: None,
         }
+    }
+
+    /// The player's message of this turn, for `save_background`.
+    pub(crate) fn with_question(mut self, question: String) -> Self {
+        self.question = Some(question);
+        self
     }
 
     pub(crate) fn into_plan_proposal(self) -> Option<PersonalPlanProposal> {
@@ -1367,10 +1408,11 @@ impl PersonalTools {
         let Ok(args) = serde_json::from_str::<UpdateProfileArgs>(arguments) else {
             return Ok(invalid());
         };
-        let Some(field) = ProfileField::parse(&args.field) else {
+        // The background has its own tool, which copies the player's message.
+        let Some(field) = ProfileField::parse_short(&args.field) else {
             return Ok(invalid());
         };
-        if validate_profile_text(&args.text).is_err() {
+        if validate_profile_text(field, &args.text).is_err() {
             return Ok(invalid());
         }
         on_activity(PersonalActivity::noting(Some(field.label())));
@@ -1381,6 +1423,52 @@ impl PersonalTools {
         {
             Ok(()) => Ok(json!({ "status": "changed", "field": field.as_str() }).to_string()),
             Err(err) => map_write_store_error(err, WriteOp::Modify, &self.turn_id, UPDATE_PROFILE),
+        }
+    }
+
+    async fn run_save_background(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let Ok(args) = serde_json::from_str::<SaveBackgroundArgs>(arguments) else {
+            return Ok(error_result(
+                "Invalid arguments: expected { mode: 'replace' | 'append' }.",
+            ));
+        };
+        let Some(question) = self.question.clone() else {
+            return Ok(error_result(
+                "Refused: this turn has no message of the player to save.",
+            ));
+        };
+        let field = ProfileField::Background;
+        on_activity(PersonalActivity::noting(Some(field.label())));
+        match self
+            .notebook
+            .coach_save_background(self.turn_id.clone(), args.mode, question)
+            .await
+        {
+            Ok(BackgroundSave::Saved { chars }) => Ok(json!({
+                "status": "saved",
+                "field": field.as_str(),
+                "characters": chars,
+            })
+            .to_string()),
+            Ok(BackgroundSave::AlreadySaved) => Ok(error_result(
+                "Refused: the background was already saved in this turn.",
+            )),
+            Ok(BackgroundSave::TooLong { chars }) => Ok(error_result(&format!(
+                "Refused: the background would hold {chars} characters, more than \
+                 {MAX_BACKGROUND_CHARS}. Nothing was saved. Tell the player, who can shorten it on \
+                 the Profile page or save this message with mode 'replace'."
+            ))),
+            Ok(BackgroundSave::Empty) => Ok(error_result(
+                "Refused: the player's message holds no text to save.",
+            )),
+            Err(NotebookError::InvalidInput) => Ok(error_result(
+                "Refused: the background could not be saved as given.",
+            )),
+            Err(err) => map_write_store_error(err, WriteOp::Modify, &self.turn_id, SAVE_BACKGROUND),
         }
     }
 
@@ -1428,6 +1516,7 @@ impl ToolExecutor<PersonalActivity> for PersonalTools {
             CHANGE_NOTE => self.run_change_note(&call.arguments, on_activity).await,
             ARCHIVE_NOTE => self.run_archive_note(&call.arguments, on_activity).await,
             UPDATE_PROFILE => self.run_update_profile(&call.arguments, on_activity).await,
+            SAVE_BACKGROUND => self.run_save_background(&call.arguments, on_activity).await,
             PROPOSE_PLAN => self.run_propose_plan(&call.arguments),
             _ => Ok(error_result("Unknown tool.")),
         }

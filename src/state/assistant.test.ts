@@ -122,8 +122,9 @@ test("in-memory conversation bounding drops oldest messages first by count and b
     expect(bounded.messages[0].id).toBe("m-10");
     expect(bounded.messages.at(-1)?.id).toBe(`m-${MAX_ASSISTANT_MESSAGES + 9}`);
 
-    // Byte-cap eviction: each message is 20,000 chars = 40,000 UTF-16 bytes; 3 messages exceed 96 KiB.
-    const bigText = "a".repeat(20_000);
+    // Byte-cap eviction: each message is 40,000 chars = 80,000 UTF-16 bytes; 3 messages exceed
+    // 192 KiB (step 19).
+    const bigText = "a".repeat(40_000);
     const byBytes = boundAssistantConversation({
         id: "conv-2",
         messages: [

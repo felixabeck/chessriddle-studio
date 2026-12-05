@@ -5,7 +5,8 @@ import { tauri } from "@/platform/tauri";
 export type Atoms = ReturnType<typeof createStore>;
 
 export const MAX_AI_CONVERSATION_MESSAGES = 60;
-export const MAX_AI_CONVERSATION_BYTES = 96 * 1024;
+/** Matches the native history bound (`MAX_HISTORY_BYTES`): two long questions with their answers. */
+export const MAX_AI_CONVERSATION_BYTES = 192 * 1024;
 
 export type AiConversation<TMessage> = {
     id: string;

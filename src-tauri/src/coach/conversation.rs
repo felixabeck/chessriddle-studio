@@ -28,9 +28,11 @@ use crate::{
 
 /// Conversations kept at once; the least recently used is dropped when another is committed.
 pub(crate) const MAX_CONVERSATIONS: usize = 8;
-/// The messages of one conversation together: the largest first message (a board turn with every
-/// part at its bound, 87 KiB) and follow-ups. A commit beyond it drops the conversation's entry.
-pub(crate) const MAX_TRANSCRIPT_BYTES: usize = 128 * 1024;
+/// The messages of one conversation together: the largest first message (a personal turn whose
+/// briefing holds a full chess background, 79 KiB, with a question at the 32,000-character limit,
+/// up to 125 KiB in UTF-8 but about 32 KiB for most languages) and follow-ups with long answers
+/// (step 19, C). A commit beyond it drops the conversation's entry; 8 entries make 3 MiB at most.
+pub(crate) const MAX_TRANSCRIPT_BYTES: usize = 384 * 1024;
 /// The look-up records of one conversation kept in full together (24 KiB), newest first; the
 /// newest is always kept in full (it is within `MAX_LOOKUP_RECORD_BYTES`).
 pub(crate) const MAX_KEPT_LOOKUPS_BYTES: usize = 24 * 1024;
@@ -618,17 +620,17 @@ mod tests {
 
     #[test]
     fn a_conversation_that_fits_once_its_older_records_are_shortened_is_kept() {
-        // A large first message and three records of half the budget: at q3's commit the
-        // transcript holds the first message, R1 and R2 in full, about 134 KiB, over the
-        // transcript's bound; with R1 shortened (R3 pending and R2 fill the budget) it is about
-        // 122 KiB and fits.
+        // A large first message (18 KiB under the transcript's bound) and three records of half
+        // the budget: at q3's commit the transcript holds the first message, R1 and R2 in full,
+        // about 6 KiB over the bound; with R1 shortened (R3 pending and R2 fill the budget) it is
+        // about 6 KiB under it and fits.
         let half = MAX_KEPT_LOOKUPS_BYTES / 2;
         let (r1, r2, r3) = (
             sized_record("R1", half),
             sized_record("R2", half),
             sized_record("R3", half),
         );
-        let first_message = "m".repeat(110 * 1024);
+        let first_message = "m".repeat(MAX_TRANSCRIPT_BYTES - 18 * 1024);
         let store = ConversationStore::default();
         let start = store.begin(CONVERSATION, &connection("a"), &[]);
         let mut first = commit("q1", &first_message, "a");
@@ -807,6 +809,33 @@ mod tests {
             .collect();
         assert_eq!(questions, ["other", "q2"]);
         assert_eq!(store.conversations(), 1);
+    }
+
+    /// Step 19, C: a questionnaire turn (a briefing with a full background, 79 KiB, and a
+    /// 32,000-character question in two-byte characters) and a follow-up of the same size, each
+    /// with a long answer, stay one conversation.
+    #[test]
+    fn a_questionnaire_turn_and_a_long_follow_up_stay_one_conversation() {
+        let questionnaire = "ü".repeat(32_000);
+        let first_message = format!("{}{questionnaire}", "b".repeat(79 * 1024));
+        let answer = "a".repeat(16 * 1024);
+        let store = ConversationStore::default();
+        let start = store.begin(CONVERSATION, &connection("a"), &[]);
+        store.finish(
+            &start,
+            TurnResult::Answered(Box::new(commit("q1", &first_message, &answer))),
+        );
+        let pairs = [("q1", answer.as_str())];
+        let mut start = store.begin(CONVERSATION, &connection("a"), &history(&pairs));
+        start
+            .take_transcript()
+            .expect("the follow-up continues the transcript");
+        store.finish(
+            &start,
+            TurnResult::Answered(Box::new(commit("q2", &questionnaire, &answer))),
+        );
+        let transcript = current(&store, &[("q1", answer.as_str()), ("q2", answer.as_str())]);
+        assert_eq!(transcript.turns.len(), 2);
     }
 
     #[test]

@@ -108,7 +108,7 @@ use self::{
         Secret,
     },
     conversation::ConversationStore,
-    driver::{DrivenTurn, TurnOutcome, UpdateEmitter, TURN_DEADLINE},
+    driver::{DrivenTurn, TurnOutcome, UpdateEmitter, PERSONAL_TURN_DEADLINE, TURN_DEADLINE},
     engine::{Analyst, EngineAnalyst},
     error::CoachError,
     grok::{Grok, GrokCode, PendingSignIn},
@@ -132,9 +132,11 @@ use crate::{
 
 /// Turns that may run at the same time, over all windows and tabs.
 const MAX_TURNS: usize = 4;
-pub(crate) const MAX_QUESTION_CHARS: usize = 4000;
+/// The longest question of every turn kind (step 19, C: a pasted questionnaire fits whole).
+pub(crate) const MAX_QUESTION_CHARS: usize = 32_000;
 pub(crate) const MAX_HISTORY_MESSAGES: usize = 40;
-pub(crate) const MAX_HISTORY_BYTES: usize = 96 * 1024;
+/// The earlier messages a turn sends at most (step 19, C: two long questions with their answers).
+pub(crate) const MAX_HISTORY_BYTES: usize = 192 * 1024;
 pub(crate) const MAX_GAME_BYTES: usize = 24 * 1024;
 const MAX_REPERTOIRE_BYTES: usize = 8 * 1024;
 pub(crate) const MAX_MODEL_CHARS: usize = 200;
@@ -1567,7 +1569,7 @@ async fn start_personal_turn<R: tauri::Runtime>(
             &connection,
             Some(tool_bridge),
             &cancellation,
-            TURN_DEADLINE,
+            PERSONAL_TURN_DEADLINE,
         )
         .await;
         // The engine ends after the driver returned, as the board's command ends it (K1).
@@ -2809,6 +2811,17 @@ mod tests {
         assert_eq!(kept.len(), 2, "the oldest message no longer fits");
         assert!(matches!(&kept[0], Message::Assistant { text, .. } if *text == big));
         assert_eq!(kept[1], Message::User("newest".into()));
+        // Step 19, C: two 32,000-character questions in two-byte characters with long answers
+        // are all kept.
+        let question = "ü".repeat(32_000);
+        let answer = "a".repeat(16 * 1024);
+        let kept = bounded_history(vec![
+            message(HistoryRole::User, question.clone()),
+            message(HistoryRole::Coach, answer.clone()),
+            message(HistoryRole::User, question.clone()),
+            message(HistoryRole::Coach, answer.clone()),
+        ]);
+        assert_eq!(kept.len(), 4);
     }
 
     #[tokio::test]
@@ -3575,6 +3588,36 @@ mod tests {
             .is_ok());
     }
 
+    /// Step 19, D: the personal turn runs under its own, longer deadline; the board's and the
+    /// Assistant's keep `TURN_DEADLINE`. Pinned on the function bodies, as a time-paused turn
+    /// cannot tell the two deadlines apart without a provider that stays open past the stream's
+    /// silence timeout.
+    #[test]
+    fn only_the_personal_turn_runs_under_the_personal_deadline() {
+        const SOURCE: &str = include_str!("mod.rs");
+        let body = |name: &str| {
+            let start = SOURCE
+                .find(&format!("async fn {name}<"))
+                .unwrap_or_else(|| panic!("no fn {name}"));
+            let rest = &SOURCE[start..];
+            // The function ends at its closing brace in the first column.
+            let end = rest
+                .find("\n}\n")
+                .unwrap_or_else(|| panic!("no end of fn {name}"));
+            &rest[..end]
+        };
+        let personal = body("start_personal_turn");
+        assert!(personal.contains("PERSONAL_TURN_DEADLINE,"));
+        assert!(!personal.contains(" TURN_DEADLINE,"));
+        for other in ["start_turn", "start_assistant_turn"] {
+            let other = body(other);
+            assert!(other.contains(" TURN_DEADLINE,"));
+            assert!(!other.contains("PERSONAL_TURN_DEADLINE"));
+        }
+        assert_eq!(PERSONAL_TURN_DEADLINE, Duration::from_secs(600));
+        assert_eq!(TURN_DEADLINE, Duration::from_secs(300));
+    }
+
     #[tokio::test]
     async fn start_personal_turn_waits_for_in_flight_write_at_deadline_and_keeps_answer_on_wait_fault(
     ) {
@@ -3653,10 +3696,10 @@ mod tests {
             }
 
             // Pause Tokio time only after the loopback HTTP round-trip has completed and the
-            // write is blocked inside the store lock, then advance past TURN_DEADLINE with zero
-            // wall-clock wait.
+            // write is blocked inside the store lock, then advance past PERSONAL_TURN_DEADLINE
+            // with zero wall-clock wait.
             tokio::time::pause();
-            tokio::time::advance(TURN_DEADLINE + Duration::from_secs(1)).await;
+            tokio::time::advance(PERSONAL_TURN_DEADLINE + Duration::from_secs(1)).await;
             let finished_early = tokio::select! {
                 biased;
                 _ = &mut cmd_fut => true,

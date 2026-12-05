@@ -540,6 +540,62 @@ describe("Plan it with the Coach through the start procedure (step 8, R3.3)", ()
     expect(store.get(personalDraftAtom)).toBe("");
   });
 
+  test("with no effort chosen the personal Coach sends high (step 19, D)", async () => {
+    mocks.coachModels.mockResolvedValue({
+      models: [
+        {
+          id: "gpt-test",
+          name: "GPT Test",
+          effortLevels: ["low", "medium", "high"],
+          defaultEffort: "medium",
+        },
+      ],
+    });
+    const store = await readyStore();
+    store.set(personalStartRequestAtom, planRequest());
+    await mount(dock(), store);
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    expect((mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput).effort).toBe("high");
+    // The stored selection still says "none chosen".
+    expect(store.get(coachSelectionAtom).effort).toBeNull();
+  });
+
+  test("a structured answer shows its headings bold and its bullets as dots (step 19, B)", async () => {
+    const text = "## Your plan\n- Tactics every day\n- One endgame a week";
+    mocks.personalTurn.mockResolvedValue({
+      type: "completed",
+      text,
+      segments: [{ type: "text", text }],
+    });
+    const store = await readyStore();
+    store.set(personalStartRequestAtom, planRequest());
+    const host = await mount(dock(), store);
+    await vi.waitFor(() => expect(host.textContent).toContain("• Tactics every day"));
+    expect(host.textContent).not.toContain("## Your plan");
+    expect([...host.querySelectorAll("strong")].map((node) => node.textContent)).toContain(
+      "Your plan",
+    );
+  });
+
+  test("a chosen effort is sent as chosen", async () => {
+    mocks.coachModels.mockResolvedValue({
+      models: [
+        {
+          id: "gpt-test",
+          name: "GPT Test",
+          effortLevels: ["low", "medium", "high"],
+          defaultEffort: "medium",
+        },
+      ],
+    });
+    const store = await readyStore();
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: "low" });
+    store.set(personalStartRequestAtom, planRequest());
+    await mount(dock(), store);
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    expect((mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput).effort).toBe("low");
+  });
+
   test("a filled conversation asks first; a new conversation gets a new id and the question", async () => {
     const store = await readyStore();
     store.set(personalConversationAtom, {

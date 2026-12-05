@@ -25,6 +25,12 @@
   min-width: 0;
 }
 
+/* The question's length near and over the limit: digits keep their width while typing. */
+.composerCount {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Shortened beside "New conversation" and Send when the toolbar is too narrow for the full name.
    The reserve covers those two icon buttons (1.75rem each), the toolbar gaps and side padding,
    and the box border. */

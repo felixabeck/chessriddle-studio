@@ -5,15 +5,19 @@ import { useTranslation } from "react-i18next";
 import type { NotebookError, PlayerProfile, ProfileField } from "@/bindings";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { MAX_QUESTION_CHARS } from "@/state/coach";
+import { charCount } from "@/utils/coach/charCount";
 import classes from "./CoachPage.module.css";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
 import { NotebookStoreFatalCard } from "./NotebookStoreFatalCard";
 
-/** Most characters of one field, as the native store allows (`MAX_PROFILE_FIELD_CHARS`). */
+/** Most characters of one short field, as the native store allows (`MAX_PROFILE_FIELD_CHARS`). */
 export const PROFILE_FIELD_MAX_CHARS = 600;
 
+/** Every field, the background first, in the order the Coach page and the briefing show them. */
 export const PROFILE_FIELDS: readonly ProfileField[] = [
+  "background",
   "style",
   "mentalGame",
   "timeManagement",
@@ -39,8 +43,20 @@ export function useProfileFieldLabel() {
         return t("Coach.Profile.Field.Weaknesses");
       case "other":
         return t("Coach.Profile.Field.Other");
+      case "background":
+        return t("Coach.Profile.Field.Background");
     }
   };
+}
+
+/** Most characters `field` holds: the chess background takes the question limit. */
+function profileFieldMaxChars(field: ProfileField): number {
+  return field === "background" ? MAX_QUESTION_CHARS : PROFILE_FIELD_MAX_CHARS;
+}
+
+/** The field's length as the native store counts it: characters (code points) of the trimmed text. */
+function trimmedLength(text: string): number {
+  return charCount(text.trim());
 }
 
 type Texts = Record<ProfileField, string>;
@@ -65,9 +81,10 @@ function textsOf(profile: PlayerProfile): Texts {
 }
 
 /**
- * The player's profile in their own words (step 18, A): six fields the Coach reads with every
- * question and keeps current with `update_profile`. Each field is saved when it loses focus;
- * `revision` reloads it after a Coach change.
+ * The player's profile in their own words (step 18, A): the chess background (step 19, E), which
+ * the Coach saves from a long message with `save_background`, and six short fields it keeps current
+ * with `update_profile`, all read with every question. Each field is saved when it loses focus;
+ * a field over its limit is not saved and says so; `revision` reloads it after a Coach change.
  */
 export function ProfileSection({ revision }: { revision?: number }) {
   const { t } = useTranslation();
@@ -78,6 +95,8 @@ export function ProfileSection({ revision }: { revision?: number }) {
   const [saveError, setSaveError] = useState<NotebookError | null>(null);
   const [storeFatal, setStoreFatal] = useState<NotebookStoreFatalState | null>(null);
   const [savedField, setSavedField] = useState<ProfileField | null>(null);
+  // The field whose save the store refused as invalid: its own error, not the section's.
+  const [invalidField, setInvalidField] = useState<ProfileField | null>(null);
   const loadTokenRef = useRef(0);
   // One token per field: only the newest save of a field may write its result back.
   const saveTokensRef = useRef<Partial<Record<ProfileField, number>>>({});
@@ -111,6 +130,7 @@ export function ProfileSection({ revision }: { revision?: number }) {
       setStoreFatal(null);
       setProfile(next);
       setDrafts(textsOf(next));
+      setInvalidField(null);
     } catch (error) {
       if (!mountedRef.current || token !== loadTokenRef.current) return;
       failWith(notebookErrorCode(error), setLoadError);
@@ -126,9 +146,12 @@ export function ProfileSection({ revision }: { revision?: number }) {
       if (!profile || !drafts) return;
       const text = drafts[field].trim();
       if (text === textsOf(profile)[field]) return;
+      // Over the limit nothing is sent: the draft stays and the field says why.
+      if (trimmedLength(text) > profileFieldMaxChars(field)) return;
       const token = (saveTokensRef.current[field] ?? 0) + 1;
       saveTokensRef.current[field] = token;
       setSaveError(null);
+      setInvalidField((current) => (current === field ? null : current));
       try {
         const next = await tauri.notebookSetPlayerProfileField(field, text);
         if (!mountedRef.current || saveTokensRef.current[field] !== token) return;
@@ -144,7 +167,12 @@ export function ProfileSection({ revision }: { revision?: number }) {
         setSavedField(field);
       } catch (error) {
         if (!mountedRef.current || saveTokensRef.current[field] !== token) return;
-        failWith(notebookErrorCode(error), setSaveError);
+        const code = notebookErrorCode(error);
+        if (code === "invalidInput") {
+          setInvalidField(field);
+          return;
+        }
+        failWith(code, setSaveError);
       }
     },
     [drafts, failWith, profile],
@@ -218,18 +246,30 @@ export function ProfileSection({ revision }: { revision?: number }) {
         {PROFILE_FIELDS.map((field) => {
           const stored = profile.fields.find((value) => value.field === field);
           const byCoach = stored?.writer === "coach" && drafts[field] === stored.text;
+          const max = profileFieldMaxChars(field);
+          const length = trimmedLength(drafts[field]);
+          const overLimit = length > max;
+          const background = field === "background";
           return (
             <Stack key={field} gap={2}>
               <Textarea
                 label={label(field)}
+                description={background ? t("Coach.Profile.BackgroundHint") : undefined}
                 value={drafts[field]}
-                maxLength={PROFILE_FIELD_MAX_CHARS}
+                error={
+                  overLimit
+                    ? t("Coach.Profile.TooLong", { count: length - max })
+                    : invalidField === field
+                      ? t("Coach.Profile.Invalid")
+                      : undefined
+                }
                 autosize
-                minRows={2}
-                maxRows={8}
+                minRows={background ? 4 : 2}
+                maxRows={background ? 16 : 8}
                 onChange={(event) => {
                   const value = event.currentTarget.value;
                   setSavedField(null);
+                  setInvalidField((current) => (current === field ? null : current));
                   setDrafts((current) => (current ? { ...current, [field]: value } : current));
                 }}
                 onBlur={() => void save(field)}
@@ -243,8 +283,13 @@ export function ProfileSection({ revision }: { revision?: number }) {
                       ? t("Coach.Profile.Saved")
                       : ""}
                 </Text>
-                <Text size="xs" c="dimmed" className={classes.tabular}>
-                  {drafts[field].length}/{PROFILE_FIELD_MAX_CHARS}
+                <Text
+                  size="xs"
+                  c={overLimit ? "danger" : "dimmed"}
+                  className={classes.tabular}
+                  data-testid={`coach-profile-count-${field}`}
+                >
+                  {length}/{max}
                 </Text>
               </Group>
             </Stack>

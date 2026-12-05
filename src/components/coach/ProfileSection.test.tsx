@@ -82,7 +82,7 @@ describe("ProfileSection", () => {
     host.remove();
   });
 
-  test("shows the six fields, marks the Coach's text and saves a changed field on blur", async () => {
+  test("shows the fields, marks the Coach's text and saves a changed field on blur", async () => {
     mocks.notebookGetPlayerProfile.mockResolvedValue(coachStyle);
     mocks.notebookSetPlayerProfileField.mockResolvedValue({
       fields: [
@@ -109,9 +109,71 @@ describe("ProfileSection", () => {
     expect(host.textContent).toContain("Coach.Profile.Saved");
   });
 
+  test("the background comes first, takes a long text whole and is not saved over its limit", async () => {
+    mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
+    mocks.notebookSetPlayerProfileField.mockImplementation(
+      async (_field: string, text: string) => ({
+        fields: [{ field: "background", text, writer: "user", updatedAt: 3 }],
+      }),
+    );
+    await render();
+
+    const fields = [...host.querySelectorAll('[data-testid^="coach-profile-field-"]')];
+    expect(fields[0].getAttribute("data-testid")).toBe("coach-profile-field-background");
+    expect(fields).toHaveLength(7);
+    // Nothing is cut: no `maxLength` on any field.
+    expect(field("background").hasAttribute("maxlength")).toBe(false);
+    expect(field("style").hasAttribute("maxlength")).toBe(false);
+
+    const long = "Fragebogen ".repeat(2_000).trim();
+    await type(field("background"), long);
+    await act(async () => {
+      field("background").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(mocks.notebookSetPlayerProfileField).toHaveBeenCalledWith("background", long);
+
+    // Over the limit: the draft stays, the field says why, nothing is sent.
+    mocks.notebookSetPlayerProfileField.mockClear();
+    await type(field("background"), "x".repeat(32_001));
+    await act(async () => {
+      field("background").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(mocks.notebookSetPlayerProfileField).not.toHaveBeenCalled();
+    expect(field("background").value).toHaveLength(32_001);
+    expect(host.textContent).toContain("Coach.Profile.TooLong");
+    expect(host.querySelector('[data-testid="coach-profile-count-background"]')?.textContent).toBe(
+      "32001/32000",
+    );
+
+    // A short field keeps its own limit.
+    await type(field("other"), "y".repeat(601));
+    await act(async () => {
+      field("other").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(mocks.notebookSetPlayerProfileField).not.toHaveBeenCalled();
+  });
+
+  test("a save the store refuses as invalid shows on its field, not as the section's error", async () => {
+    mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
+    mocks.notebookSetPlayerProfileField.mockRejectedValue(new NotebookCommandError("invalidInput"));
+    await render();
+
+    await type(field("background"), "Seit 1998 im Verein");
+    await act(async () => {
+      field("background").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(host.textContent).toContain("Coach.Profile.Invalid");
+    expect(host.querySelector('[data-testid="coach-profile-save-error"]')).toBeNull();
+    expect(field("background").getAttribute("aria-invalid")).toBe("true");
+
+    // Editing the field clears its error, even when it goes back to the stored text.
+    await type(field("background"), "");
+    expect(host.textContent).not.toContain("Coach.Profile.Invalid");
+  });
+
   test("an unchanged field is not saved, and a failed save shows its error", async () => {
     mocks.notebookGetPlayerProfile.mockResolvedValue(coachStyle);
-    mocks.notebookSetPlayerProfileField.mockRejectedValue(new NotebookCommandError("invalidInput"));
+    mocks.notebookSetPlayerProfileField.mockRejectedValue(new NotebookCommandError("writeFailed"));
     await render();
 
     await act(async () => {

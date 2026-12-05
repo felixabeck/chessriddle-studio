@@ -10,6 +10,9 @@ use super::{error::CoachError, model_loop::ProgressSink};
 
 /// The longest a turn may take from its first step to its last word.
 pub(crate) const TURN_DEADLINE: Duration = Duration::from_secs(300);
+/// The same for a personal Coach turn (step 19, D): it defaults to high effort and may answer a
+/// plan or assessment in full, so it has twice as long.
+pub(crate) const PERSONAL_TURN_DEADLINE: Duration = Duration::from_secs(600);
 /// Streamed text is passed on at most this often, so a fast stream does not flood the renderer.
 const TEXT_FLUSH_INTERVAL: Duration = Duration::from_millis(50);
 

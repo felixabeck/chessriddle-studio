@@ -72,7 +72,8 @@ const SCHEMA_VERSION_V2: i32 = 2;
 const SCHEMA_VERSION_V3: i32 = 3;
 const SCHEMA_VERSION_V4: i32 = 4;
 const SCHEMA_VERSION_V5: i32 = 5;
-const SCHEMA_VERSION: i32 = 6;
+const SCHEMA_VERSION_V6: i32 = 6;
+const SCHEMA_VERSION: i32 = 7;
 const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -113,6 +114,8 @@ const NOTEBOOK_V4_REQUIRED_TABLES: &[&str] = &[
 ];
 /// Schema 6 adds a column only, so version 5 requires the same tables.
 const NOTEBOOK_V5_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+/// Schema 7 rebuilds a table under the same name, so version 6 requires the same tables.
+const NOTEBOOK_V6_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -139,6 +142,8 @@ const MIGRATION_V5_BACKUP_NAME: &str = "notebook-before-v5.db3";
 const MIGRATION_V5_TMP_NAME: &str = "notebook-before-v5.tmp";
 const MIGRATION_V6_BACKUP_NAME: &str = "notebook-before-v6.db3";
 const MIGRATION_V6_TMP_NAME: &str = "notebook-before-v6.tmp";
+const MIGRATION_V7_BACKUP_NAME: &str = "notebook-before-v7.db3";
+const MIGRATION_V7_TMP_NAME: &str = "notebook-before-v7.tmp";
 /// Maximum store changes the Coach may make in a single turn (C2).
 pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 6;
 /// Maximum number of Coach change log records retained; older records are pruned (C2).
@@ -5260,6 +5265,24 @@ const V5_ADDITIONS_SQL: &str = "\
 /// (`scoresheet_photo_store`). The photo sweep reads this column as a mark source.
 const V6_ADDITIONS_SQL: &str = "ALTER TABLE Entries ADD COLUMN PictureId TEXT;";
 
+/// Schema 7 (step 19, E): the player's chess background, a seventh profile field. `PlayerProfile`
+/// is rebuilt with the field's CHECK widened (SQLite cannot widen a CHECK in place); its rows are
+/// kept as they are.
+const V7_ADDITIONS_SQL: &str = "\
+    CREATE TABLE PlayerProfile_v7 ( \
+        Field TEXT PRIMARY KEY NOT NULL CHECK (Field IN ( \
+            'style', 'mentalGame', 'timeManagement', 'strengths', 'weaknesses', 'other', \
+            'background' \
+        )), \
+        Text TEXT NOT NULL, \
+        Writer TEXT NOT NULL CHECK (Writer IN ('user', 'coach')), \
+        UpdatedAt INTEGER NOT NULL \
+    ); \
+    INSERT INTO PlayerProfile_v7 (Field, Text, Writer, UpdatedAt) \
+        SELECT Field, Text, Writer, UpdatedAt FROM PlayerProfile; \
+    DROP TABLE PlayerProfile; \
+    ALTER TABLE PlayerProfile_v7 RENAME TO PlayerProfile;";
+
 fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
@@ -5272,6 +5295,7 @@ fn notebook_schema_sql() -> String {
          {V4_ADDITIONS_SQL} \
          {V5_ADDITIONS_SQL} \
          {V6_ADDITIONS_SQL} \
+         {V7_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
@@ -5316,6 +5340,24 @@ fn notebook_v4_schema_sql() -> String {
          {V3_ADDITIONS_SQL} \
          {V4_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION_V4}; \
+         COMMIT;"
+    )
+}
+
+#[cfg(test)]
+fn notebook_v6_schema_sql() -> String {
+    format!(
+        "PRAGMA journal_mode=DELETE; \
+         PRAGMA synchronous=NORMAL; \
+         PRAGMA temp_store=FILE; \
+         BEGIN IMMEDIATE; \
+         {V1_ENTRIES_SCHEMA_SQL} \
+         {V2_ADDITIONS_SQL} \
+         {V3_ADDITIONS_SQL} \
+         {V4_ADDITIONS_SQL} \
+         {V5_ADDITIONS_SQL} \
+         {V6_ADDITIONS_SQL} \
+         PRAGMA user_version = {SCHEMA_VERSION_V6}; \
          COMMIT;"
     )
 }
@@ -5396,11 +5438,19 @@ const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V5,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V6,
         from_required_tables: NOTEBOOK_V5_REQUIRED_TABLES,
         additions_sql: V6_ADDITIONS_SQL,
         backup_name: MIGRATION_V6_BACKUP_NAME,
         tmp_name: MIGRATION_V6_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V6,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V6_REQUIRED_TABLES,
+        additions_sql: V7_ADDITIONS_SQL,
+        backup_name: MIGRATION_V7_BACKUP_NAME,
+        tmp_name: MIGRATION_V7_TMP_NAME,
     },
 ];
 
@@ -5716,7 +5766,7 @@ fn open_notebook_store(
             Err(OpenExistingError::WrongVersion {
                 found:
                     found @ (SCHEMA_VERSION_V1 | SCHEMA_VERSION_V2 | SCHEMA_VERSION_V3
-                    | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5),
+                    | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5 | SCHEMA_VERSION_V6),
                 ..
             }) => migrate_notebook_from(
                 dir,
@@ -5860,7 +5910,7 @@ pub(crate) fn lesson_picture_ids_for_sweep(
         .map_err(db)?;
     match version {
         SCHEMA_VERSION_V1..=SCHEMA_VERSION_V5 => return Ok(Vec::new()),
-        SCHEMA_VERSION => {}
+        SCHEMA_VERSION_V6 | SCHEMA_VERSION => {}
         _ => return Err(ErrorCategory::Database),
     }
     let mut statement = connection
@@ -16081,8 +16131,59 @@ mod tests {
         assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V5);
     }
 
+    // -----------------------------------------------------------------------
+    // Schema 7: the chess background field (step 19, E)
+    // -----------------------------------------------------------------------
+
     #[tokio::test]
-    async fn a_v1_notebook_migrates_through_every_step_to_v6() {
+    async fn v6_notebook_migrates_to_v7_keeps_its_profile_and_takes_a_background() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v6_schema_sql()).unwrap();
+            conn.execute(
+                "INSERT INTO PlayerProfile (Field, Text, Writer, UpdatedAt) \
+                 VALUES ('style', 'Positional', 'coach', 1000), ('other', 'Blitz fan', 'user', 2000)",
+                [],
+            )
+            .unwrap();
+            // Schema 6 refuses the new field: the reason for the rebuild.
+            assert!(conn
+                .execute(
+                    "INSERT INTO PlayerProfile (Field, Text, Writer, UpdatedAt) \
+                     VALUES ('background', 'x', 'user', 1)",
+                    [],
+                )
+                .is_err());
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let profile = store.get_player_profile().await.unwrap();
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        assert_eq!(profile.text_of(ProfileField::Style), Some("Positional"));
+        assert_eq!(profile.text_of(ProfileField::Other), Some("Blitz fan"));
+        let profile = store
+            .set_player_profile_field(ProfileField::Background, "Ich spiele seit 1998.".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            profile.fields.iter().map(|f| f.field).collect::<Vec<_>>(),
+            vec![
+                ProfileField::Background,
+                ProfileField::Style,
+                ProfileField::Other
+            ]
+        );
+        let backup = coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V7_BACKUP_NAME);
+        assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V6);
+    }
+
+    #[tokio::test]
+    async fn a_v1_notebook_migrates_through_every_step_to_the_current_schema() {
         let dir = tempfile::tempdir().unwrap();
         let coach_dir = dir.path().join("coach");
         fs::create_dir_all(&coach_dir).unwrap();

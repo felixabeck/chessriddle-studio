@@ -4095,7 +4095,8 @@ export type PlayerConfig = { type: "human"; name: string } | { type: "engine"; n
 export type PlayerGameInfo = { site_stats_data: SiteStatsData[] }
 export type PlayerNameMatch = "contains" | "exact"
 /**
- * The player's profile: the fields that hold text, in [`ProfileField::ALL`] order.
+ * The player's profile: the fields that hold text, the background first, then the short fields in
+ * [`ProfileField::SHORT`] order.
  */
 export type PlayerProfile = { fields: ProfileFieldValue[] }
 export type PlayerQuery = { options: QueryOptions<PlayerSort>; name?: string | null; nameMatch?: PlayerNameMatch | null; range?: [number, number] | null }
@@ -4198,7 +4199,11 @@ export type PrincipleFocusCount = { principleId: string; kept: number; rated: nu
 /**
  * One field of the player's profile. Goal and weekly time live in the training plan.
  */
-export type ProfileField = "style" | "mentalGame" | "timeManagement" | "strengths" | "weaknesses" | "other"
+export type ProfileField = "style" | "mentalGame" | "timeManagement" | "strengths" | "weaknesses" | "other" | 
+/**
+ * The player's chess background (step 19, E): long, verbatim, saved by `save_background`.
+ */
+"background"
 /**
  * A field that holds text, with who wrote it last and when.
  */

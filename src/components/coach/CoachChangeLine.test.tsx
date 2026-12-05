@@ -107,6 +107,25 @@ describe("CoachChangeLine", () => {
     }
   });
 
+  test("a change of the chess background is named by its translated label (step 19, E)", async () => {
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <CoachChangeLine
+            change={makeChange({
+              action: "changed",
+              entryKind: "profile",
+              entryId: "background",
+              entryTitle: "Chess background",
+            })}
+          />
+        </MantineProvider>,
+      );
+    });
+    expect(host.textContent).toContain("Coach.Profile.Field.Background");
+    expect(host.textContent).not.toContain("Chess background");
+  });
+
   test("disables Undo while running and transitions to undone on success", async () => {
     const pending = deferred<null>();
     mocks.notebookUndoCoachChange.mockReturnValueOnce(pending.promise);

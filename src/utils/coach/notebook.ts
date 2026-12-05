@@ -17,6 +17,7 @@ import type {
 import type { GameNotePendingTakeaway, GameNoteTakeawayRequest } from "@/state/atoms/boardPanels";
 import { GAME_NOTE_MAX_TAKEAWAY_MOVES_BEFORE } from "@/state/atoms/gameNoteTakeaway";
 import { getMainLine } from "@/utils/chess";
+import { charCount } from "@/utils/coach/charCount";
 import { positionFromFen } from "@/utils/chessops";
 import { computeAnalysisKeyFromRoot, computeReviewDateKey } from "@/utils/coach/reviewDocuments";
 import { formatNumberedMove, numberMoves } from "@/utils/format";
@@ -102,13 +103,7 @@ export function utf8ByteLength(value: string): number {
     return utf8Encoder.encode(value).length;
 }
 
-export function charCount(value: string): number {
-    let count = 0;
-    for (const _ of value) {
-        count += 1;
-    }
-    return count;
-}
+export { charCount };
 
 export function hasControlChars(value: string): boolean {
     for (const ch of value) {

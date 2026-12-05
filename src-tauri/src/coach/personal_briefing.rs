@@ -14,12 +14,12 @@ use super::{
     error::CoachError,
     material_file::{MaterialFileInfo, MaterialFileStore},
     notebook::{
-        list_materials_with_files, truncate_chars, MaterialTime, MaterialTotals, NotebookEntry,
-        NotebookError, NotebookKindCounts, NotebookStore, PlayerProfile, TrainingMaterial,
-        TrainingMaterialListQuery, TrainingMaterialListResult, TrainingMinutesSummary,
-        TrainingMinutesSummaryQuery, TrainingPlan, TrainingPlanState, TrainingReview,
-        TrainingReviewPeriodKind, TrainingSessionNote, TrainingSessionNoteListQuery,
-        MAX_PAGE_LIMIT, MAX_TRAINING_PAGE_LIMIT,
+        list_materials_with_files, profile::ProfileField, truncate_chars, MaterialTime,
+        MaterialTotals, NotebookEntry, NotebookError, NotebookKindCounts, NotebookStore,
+        PlayerProfile, TrainingMaterial, TrainingMaterialListQuery, TrainingMaterialListResult,
+        TrainingMinutesSummary, TrainingMinutesSummaryQuery, TrainingPlan, TrainingPlanState,
+        TrainingReview, TrainingReviewPeriodKind, TrainingSessionNote,
+        TrainingSessionNoteListQuery, MAX_PAGE_LIMIT, MAX_TRAINING_PAGE_LIMIT,
     },
     personal::PersonalGamesDigest,
     prompt,
@@ -27,8 +27,16 @@ use super::{
 
 /// Combined byte budget for parts 1 (date/language) and 7 (notebook counts): 0.5 KiB.
 pub(crate) const MAX_META_AND_COUNTS_BYTES: usize = 512;
-/// Byte budget for the player's profile, the briefing's first part (step 18, A): 4 KiB.
+/// Byte budget for the player's profile, the briefing's second part after the background (step 18,
+/// A): 4 KiB.
 pub(crate) const MAX_PROFILE_BYTES: usize = 4 * 1024;
+/// Byte budget for the player's chess background, the briefing's very first part (step 19, E):
+/// 40 KiB, which holds [`MAX_BACKGROUND_CHARS`](super::notebook::profile::MAX_BACKGROUND_CHARS)
+/// characters of most languages whole.
+pub(crate) const MAX_BACKGROUND_BYTES: usize = 40 * 1024;
+/// The line that ends a background cut at [`MAX_BACKGROUND_BYTES`]. No tool reads the background,
+/// so the line does not point to one.
+pub(crate) const BACKGROUND_CUT_LINE: &str = "\n(The background is longer than shown here.)";
 /// Days of logged training the activity part sums up beside this week and last week (step 18, A).
 pub(crate) const ACTUAL_TRAINING_DAYS: u64 = 28;
 /// Byte budget for part 2 (non-archived Coach's notes): 8 KiB.
@@ -57,10 +65,10 @@ pub(crate) const MAX_MATERIALS_BYTES: usize = 3 * 1024;
 pub(crate) const MAX_BRIEFING_MATERIAL_NOTE_CHARS: usize = 160;
 /// Maximum characters of a material's title in a session note line.
 pub(crate) const MAX_SESSION_MATERIAL_TITLE_CHARS: usize = 80;
-/// Total ceiling for the entire briefing including headings and fences: 39 KiB (35 KiB before the
-/// profile of step 18).
+/// Total ceiling for the entire briefing including headings and fences: 79 KiB (35 KiB before the
+/// profile of step 18, 39 KiB before the background of step 19).
 #[cfg(test)]
-pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize = 39 * 1024;
+pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize = 39 * 1024 + MAX_BACKGROUND_BYTES;
 /// The same ceiling with the games packet in place of the digest: 6 KiB more (step 4, K5).
 #[cfg(test)]
 pub(crate) const MAX_BRIEFING_WITH_PACKET_BYTES: usize =
@@ -245,20 +253,50 @@ pub(crate) fn handle_store_read<T>(
     }
 }
 
-/// The player's profile part (step 18, A): each field with text, in field order, fenced as data.
+/// The player's chess background part (step 19, E): the background as the player gave it, fenced as
+/// data, cut at [`MAX_BACKGROUND_BYTES`]. Nothing when the profile could not be read (the profile
+/// part says so).
+fn format_background_part(profile: Option<&PlayerProfile>) -> Option<String> {
+    const HEADING: &str = "The player's chess background, in their own words:";
+    const TAG: &str = "player_background";
+    let profile = profile?;
+    let background = profile
+        .fields
+        .iter()
+        .find(|value| value.field == ProfileField::Background);
+    Some(match background {
+        None => format!("{HEADING}\nThe player has not given their background yet."),
+        Some(value) => {
+            let cut = truncate_for_fence(
+                Some(TAG),
+                value.text.trim(),
+                MAX_BACKGROUND_BYTES,
+                BACKGROUND_CUT_LINE,
+            );
+            format!("{HEADING}\n{}", prompt::fenced(TAG, &cut))
+        }
+    })
+}
+
+/// The player's profile part (step 18, A): each short field with text, in field order, fenced as
+/// data. The background has its own part.
 fn format_profile_part(profile: Option<&PlayerProfile>) -> String {
     const HEADING: &str = "The player's profile, in their own words:";
+    let short = |profile: &PlayerProfile| {
+        profile
+            .fields
+            .iter()
+            .filter(|value| value.field != ProfileField::Background)
+            .map(|value| format!("- {}: {}", value.field.label(), value.text.trim()))
+            .collect::<Vec<String>>()
+    };
     match profile {
         None => format!("{HEADING}\n{STORE_UNREADABLE_LINE}"),
-        Some(profile) if profile.fields.is_empty() => {
+        Some(profile) if short(profile).is_empty() => {
             format!("{HEADING}\nThe player has not described themselves yet.")
         }
         Some(profile) => {
-            let lines: Vec<String> = profile
-                .fields
-                .iter()
-                .map(|value| format!("- {}: {}", value.field.label(), value.text.trim()))
-                .collect();
+            let lines = short(profile);
             let cut = truncate_for_fence(
                 Some("player_profile"),
                 &lines.join("\n"),
@@ -752,8 +790,9 @@ impl BriefingParts {
 
 /// Builds the complete native briefing for one personal turn (C3).
 ///
-/// Parts and bounds (sum = 37.5 KiB, plus headings/fences <= 1.5 KiB -> <= 39 KiB total):
-/// 0. The player's profile in their own words (<= 4 KiB, step 18)
+/// Parts and bounds (sum = 77.5 KiB, plus headings/fences <= 1.5 KiB -> <= 79 KiB total):
+/// 0. The player's chess background (<= 40 KiB, step 19) and profile in their own words
+///    (<= 4 KiB, step 18)
 /// 1. Today's date, weekday, interface language + 7. Notebook counts (<= 0.5 KiB combined)
 /// 2. Non-archived Coach's notes, newest first (<= 8 KiB)
 /// 3. Training plan (<= 4 KiB)
@@ -882,7 +921,11 @@ pub(crate) async fn build_briefing_parts(
     let mut sections = Vec::with_capacity(6);
     let mut activity = Vec::with_capacity(4);
 
-    // The player's profile, in their own words (step 18, A; <= 4 KiB), first of all.
+    // The player's chess background (step 19, E; <= 40 KiB), first of all, then the short fields
+    // of the profile (step 18, A; <= 4 KiB).
+    if let Some(background) = format_background_part(profile.as_ref()) {
+        sections.push(background);
+    }
     sections.push(format_profile_part(profile.as_ref()));
 
     // Part 1 + Part 7 (<= 0.5 KiB combined), in the activity part.
