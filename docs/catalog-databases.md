@@ -4,7 +4,7 @@ Every catalog download comes from our own GitHub data release or from the author
 release (Stockfish, RubiChess and Leela on GitHub), never from the En Croissant server (Felix,
 2026-12-02; a test in `src/utils/db.test.ts` refuses an `encroissant.org` link).
 
-`scripts/refresh-catalog-database.sh <lumbra|lichess|tcec|ajcorr> <YYYY-MM> <work dir>` runs every
+`bash scripts/refresh-catalog-database.sh <lumbra|lichess|tcec|ajcorr> <YYYY-MM> <work dir>` runs every
 step after the download — convert, finish and check, compress and size gate, sign the entry — and
 stops on the first failed check; for Lichess and TCEC it downloads too. It never publishes: it
 prints the `gh release create` command and writes `catalog-entry.json` and `release-notes.md` into
