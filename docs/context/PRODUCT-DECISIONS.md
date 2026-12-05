@@ -1467,3 +1467,10 @@ finding ids and date.
 - **Felix's reason (verbatim):** the quotes are recorded under the Coach platform and step 7 above (2026-11-28: "he should maintain this memory system by himself"; 2026-12-01: "I think it's the easiest from now on that you decide those things completely on your own […] always review them with anti-gravity the plan review with model neon effort medium and then when you both approve i'm fine with your decision"). Felix said nothing about step 17 itself.
 - **The design is the orchestrating session's, not Felix's wording:** plan `tasks/plans/2026-12-03-coach-17-real-check-9-left-out-labels.md` (agy-reviewed in two rounds, gemini-4-neon at effort medium), its agent decision D1 as `d-20261203-15`, which completes `d-20261203-11` and `d-20261203-13`, the clauses (by the build session).
 - **Date:** 2026-12-03.
+
+## 2026-12-05 — Coach platform step 20 — the Training calendar reaches Google Calendar through add buttons, not a sync
+
+- **Question:** Feedback sheet rows 43, 44 and 46 ask for daily tasks, day, week and month views and a calendar with tournaments and club evenings. Felix's mandate for this run reserved one question for him: whether and how the calendar syncs with Google Calendar.
+- **Choice (Felix's answer, verbatim):** "Add-to-calendar buttons (Recommended)". Each date in the Training calendar has "Add to Google Calendar", which opens Google's add-event page in the browser with the date filled in; "Export .ics" saves the whole calendar as a file. No Google account is linked, no OAuth app is registered and nothing syncs.
+- **The rest of the step is the orchestrating session's design under Felix's delegation of Coach platform details:** plan `tasks/plans/2026-12-05-coach-group2-calendar.md` (agy-reviewed in three rounds), decisions `d-20261205-08` (tasks, dates and the minutes view), `d-20261205-09` (this answer) and `d-20261205-10` (the Coach plans with the calendar and proposes tasks the player adds).
+- **Date:** 2026-12-05.

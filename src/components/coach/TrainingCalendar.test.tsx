@@ -640,6 +640,25 @@ describe("Training calendar view", () => {
     expect(byTestId("training-event-dialog")).toBeNull();
   });
 
+  test("a date typed one key at a time keeps every key and is saved", async () => {
+    await render();
+    await click(byTestId("training-day-add-event"));
+    await type(inputOf("training-event-title-input"), "Open");
+    // Select all, then type key by key, as a keyboard does: partial text is no date yet.
+    const end = inputOf("training-event-end-input");
+    let typed = "";
+    for (const key of "2026-12-12") {
+      typed += key;
+      await type(end, typed);
+      expect(inputOf("training-event-end-input").value).toBe(typed);
+    }
+    mocks.notebookCreateEvent.mockResolvedValueOnce(makeEvent({ id: "open" }));
+    await click(byTestId("training-event-save-button"));
+    expect(mocks.notebookCreateEvent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ startDate: TODAY, endDate: "2026-12-12" }),
+    );
+  });
+
   test("a time that is not hh:mm is named and nothing is saved", async () => {
     await render();
     await click(byTestId("training-day-add-event"));

@@ -9141,13 +9141,36 @@ export function evaluateCoachReviewPollState(state, expectedReviewedCount) {
 
 /** Clears and fills a text input/textarea matched by CSS selector via WebDriver. */
 async function fillInput(session, selector, text) {
-  const element = await session.call("POST", "/element", {
-    using: "css selector",
-    value: selector,
-  });
-  const elementId = encodeURIComponent(element["element-6066-11e4-a52e-4f735466cecf"]);
-  await session.call("POST", `/element/${elementId}/clear`, {});
-  await session.call("POST", `/element/${elementId}/value`, { text });
+  try {
+    // WebKitWebDriver does not scroll a field inside a scrolled dialog into view by itself.
+    await session.execute(
+      "document.querySelector(arguments[0])?.scrollIntoView({ block: 'center' })",
+      [selector],
+    );
+    const element = await session.call("POST", "/element", {
+      using: "css selector",
+      value: selector,
+    });
+    const elementId = encodeURIComponent(element["element-6066-11e4-a52e-4f735466cecf"]);
+    await session.call("POST", `/element/${elementId}/clear`, {});
+    await session.call("POST", `/element/${elementId}/value`, { text });
+  } catch (error) {
+    // Name the field and say where it is: a WebDriver error names only the element's node id.
+    const state = await session
+      .execute(
+        `const el = document.querySelector(arguments[0]);
+        if (!el) return "missing";
+        const r = el.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return JSON.stringify({ rect: [r.left, r.top, r.width, r.height], viewport: [innerWidth, innerHeight],
+          disabled: el.disabled, tag: el.tagName, on: top === el ? "itself" : top?.outerHTML?.slice(0, 160) });`,
+        [selector],
+      )
+      .catch(() => "unknown");
+    throw new Error(
+      `filling ${selector} (${state}): ${error instanceof Error ? error.message : error}`,
+    );
+  }
 }
 
 /** Waits until the Coach page's background reviewer finished a pass over `expectedCount` games. */
@@ -9557,6 +9580,25 @@ export const COACH_TRAINING_SUGGESTED_AREAS = [
   { name: "Openings", minutesPerWeek: "60" },
   { name: "Endgames and strategy", minutesPerWeek: "60" },
 ];
+
+/** Step 20: what the Calendar checks add and expect after the restart. */
+export const COACH_CALENDAR = {
+  task: "Solve the club's puzzle of the week",
+  club: "Club evening at the chess club",
+  tournament: "Winter rapid",
+  minutesTask: "Rook endings from the course",
+  minutes: 25,
+};
+
+/** A local calendar date `days` from today in the renderer, `yyyy-mm-dd`. */
+async function rendererLocalDate(session, days = 0) {
+  return session.execute(`
+    const d = new Date();
+    d.setDate(d.getDate() + ${days});
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" +
+      String(d.getDate()).padStart(2, "0");
+  `);
+}
 
 export const COACH_TRAINING_SESSIONS = [
   {
@@ -10513,6 +10555,12 @@ async function verifyCoachNotebook({ profileDirectory } = {}) {
           '[data-testid="notebook-dialog-body"]',
           COACH_NOTEBOOK_LESSON.body,
         );
+        // Source first: the Group field's open suggestion list covers the fields below it.
+        await fillInput(
+          session,
+          '[data-testid="notebook-dialog-source"]',
+          COACH_NOTEBOOK_LESSON.source,
+        );
         // The Group field is the app's own suggestion list: the principle's group is offered.
         await fillInput(session, '[data-testid="notebook-dialog-group"]', "Calc");
         await waitFor("the app's Group suggestion list offering the existing group", () =>
@@ -10528,11 +10576,6 @@ async function verifyCoachNotebook({ profileDirectory } = {}) {
           session,
           '[data-testid="notebook-dialog-group"]',
           COACH_NOTEBOOK_LESSON.group,
-        );
-        await fillInput(
-          session,
-          '[data-testid="notebook-dialog-source"]',
-          COACH_NOTEBOOK_LESSON.source,
         );
 
         const saveButton = await reachableStableCoordinates(
@@ -10833,6 +10876,200 @@ async function verifyCoachNotebook({ profileDirectory } = {}) {
       },
     );
 
+    // Step 20: the Calendar's day card adds and ticks a task; a weekly club evening and a
+    // tournament on today; a ticked task with minutes two weeks back, outside CN14's week.
+    const calendarFilled = await assertion(
+      "CN24 Calendar: a task added on the day card and ticked, a weekly club evening and a tournament today",
+      async () => {
+        if (!loggedTrainingSessions) throw new Error("CN13 training sessions were not logged");
+        const today = await rendererLocalDate(session);
+        const earlier = await rendererLocalDate(session, -14);
+        await waitFor("Calendar day card", () =>
+          session.execute(`
+            return !!document.querySelector('[data-testid="training-day-card"]') &&
+              !!document.querySelector('[data-testid="training-day-add-input"]')
+          `),
+        );
+        await fillInput(
+          session,
+          '[data-testid="training-day-add-input"]',
+          `${COACH_CALENDAR.task}\uE007`,
+        );
+        const rowSelector = (
+          title,
+        ) => `[...document.querySelectorAll('[data-testid="training-task-row"]')]
+          .find(row => row.innerText.includes(${JSON.stringify(title)}))`;
+        await waitFor("the added task's row", () =>
+          session.execute(`return !!(${rowSelector(COACH_CALENDAR.task)})`),
+        );
+        const tick = await reachableStableCoordinates(
+          session,
+          "the added task's tick",
+          `(${rowSelector(COACH_CALENDAR.task)})?.querySelector('input[type="checkbox"]')`,
+        );
+        await clickAt(session, tick.x, tick.y);
+        await waitFor("the added task stored as done", async () => {
+          const range = await invoke("notebook_list_calendar", {
+            query: { startDate: today, endDate: today },
+          });
+          return range.tasks.some((task) => task.title === COACH_CALENDAR.task && task.done);
+        });
+        const event = (kind, title, startTime, repeatWeekly) => ({
+          input: {
+            kind,
+            title,
+            startDate: today,
+            endDate: today,
+            startTime,
+            endTime: null,
+            location: "",
+            note: "",
+            repeatWeekly,
+            repeatUntil: null,
+          },
+        });
+        // The weekly club evening goes through the date dialog: kind, title, time, every week.
+        const addDate = await reachableStableCoordinates(
+          session,
+          "Add date on the day card",
+          "document.querySelector('[data-testid=\"training-day-add-event\"]')",
+        );
+        await clickAt(session, addDate.x, addDate.y);
+        await waitFor("date dialog", () =>
+          session.execute(
+            "return !!document.querySelector('[data-testid=\"training-event-title-input\"]')",
+          ),
+        );
+        await waitForDialogShown(session, "date dialog");
+        const clubKind = await reachableStableCoordinates(
+          session,
+          "Club evening kind",
+          "document.querySelector('[data-testid=\"training-event-kind\"] input[value=\"club\"]')?.parentElement?.querySelector('label')",
+        );
+        await clickAt(session, clubKind.x, clubKind.y);
+        await fillInput(session, '[data-testid="training-event-title-input"]', COACH_CALENDAR.club);
+        await fillInput(session, '[data-testid="training-event-start-time"]', "19:30");
+        const weekly = await reachableStableCoordinates(
+          session,
+          "Every week switch",
+          // The switch's input is hidden; its label (for=the input) is what a person clicks.
+          `(() => {
+            const input = document.querySelector('input[data-testid="training-event-repeat-switch"], [data-testid="training-event-repeat-switch"] input');
+            return input && document.querySelector('label[for="' + input.id + '"]');
+          })()`,
+        );
+        await clickAt(session, weekly.x, weekly.y);
+        const saveDate = await reachableStableCoordinates(
+          session,
+          "Save date",
+          "document.querySelector('[data-testid=\"training-event-save-button\"]')",
+        );
+        await clickAt(session, saveDate.x, saveDate.y);
+        await waitFor("date dialog closed", () =>
+          session.execute(
+            "return !document.querySelector('[data-testid=\"training-event-dialog\"]')",
+          ),
+        );
+        const club = await invoke("notebook_list_calendar", {
+          query: { startDate: today, endDate: today },
+        });
+        const stored = club.events.find((item) => item.title === COACH_CALENDAR.club);
+        if (
+          !stored ||
+          stored.kind !== "club" ||
+          !stored.repeatWeekly ||
+          stored.startTime !== "19:30"
+        ) {
+          throw new Error(
+            `the club evening was not stored as entered: ${JSON.stringify(club.events)}`,
+          );
+        }
+        await invoke(
+          "notebook_create_event",
+          event("tournament", COACH_CALENDAR.tournament, null, false),
+        );
+        // The task with minutes goes through the full task dialog ("More…"), two weeks back.
+        const more = await reachableStableCoordinates(
+          session,
+          "More… on the day card",
+          "document.querySelector('[data-testid=\"training-day-add-more\"]')",
+        );
+        await clickAt(session, more.x, more.y);
+        await waitFor("task dialog", () =>
+          session.execute(
+            "return !!document.querySelector('[data-testid=\"training-task-save-button\"]')",
+          ),
+        );
+        await waitForDialogShown(session, "task dialog");
+        await fillInput(
+          session,
+          '[data-testid="training-task-title-input"]',
+          COACH_CALENDAR.minutesTask,
+        );
+        await fillInput(
+          session,
+          '[data-testid="training-task-minutes-input"]',
+          String(COACH_CALENDAR.minutes),
+        );
+        // As a person does: click into the date field, select it all and type the date over it.
+        const dateField = await reachableStableCoordinates(
+          session,
+          "task date field",
+          "document.querySelector('[data-testid=\"training-task-date-input\"]')",
+        );
+        await clickAt(session, dateField.x, dateField.y);
+        const keyStrokes = (text) =>
+          [...text].flatMap((value) => [
+            { type: "keyDown", value },
+            { type: "keyUp", value },
+          ]);
+        await pressKeys(session, [
+          { type: "keyDown", value: "\uE009" },
+          { type: "keyDown", value: "a" },
+          { type: "keyUp", value: "a" },
+          { type: "keyUp", value: "\uE009" },
+          ...keyStrokes(earlier),
+        ]);
+        const saveTask = await reachableStableCoordinates(
+          session,
+          "Save task",
+          "document.querySelector('[data-testid=\"training-task-save-button\"]')",
+        );
+        await clickAt(session, saveTask.x, saveTask.y);
+        await waitFor("task dialog closed", () =>
+          session.execute(
+            "return !document.querySelector('[data-testid=\"training-task-dialog\"]')",
+          ),
+        ).catch(async (error) => {
+          const dialog = await session.execute(`
+            const d = document.querySelector('[data-testid="training-task-dialog"]');
+            return d && JSON.stringify({
+              values: [...d.querySelectorAll("input")].map((input) => input.value),
+              errors: [...d.querySelectorAll('[class*="error"], [role="alert"]')].map((el) => el.innerText),
+            });
+          `);
+          throw new Error(`${error instanceof Error ? error.message : error}: ${dialog}`);
+        });
+        const earlierDay = await invoke("notebook_list_calendar", {
+          query: { startDate: earlier, endDate: earlier },
+        });
+        const minutesTask = earlierDay.tasks.find(
+          (task) => task.title === COACH_CALENDAR.minutesTask,
+        );
+        if (!minutesTask || minutesTask.minutes !== COACH_CALENDAR.minutes) {
+          const around = await invoke("notebook_list_calendar", {
+            query: { startDate: earlier, endDate: today },
+          });
+          const stored = around.tasks.filter((task) => task.title === COACH_CALENDAR.minutesTask);
+          throw new Error(
+            `the dialog's task was not stored on ${earlier}: ${JSON.stringify(stored)}`,
+          );
+        }
+        // Its tick was driven on the day card above; this one is set directly.
+        await invoke("notebook_set_task_done", { id: minutesTask.id, done: true });
+      },
+    );
+
     const savedImportedLesson = await assertion(
       "CN20 the import's save stores a lesson with its confirmed position and orientation, and refuses a batch whose note carries a position whole",
       async () => {
@@ -10984,6 +11221,86 @@ async function verifyCoachNotebook({ profileDirectory } = {}) {
         }
         await verifyTrainingThisWeekView(session);
         await writeCoachFlowScreenshot("this-week-after-restart");
+      },
+    );
+
+    await assertion(
+      "CN25 after restart, the day card still shows the ticked task and both dates, and the ticked task's minutes count",
+      async () => {
+        if (!verifiedTrainingWeekAfterRestart) {
+          throw new Error("CN14 post-restart This week check did not finish");
+        }
+        if (!calendarFilled) throw new Error("CN24 calendar was not filled");
+        await waitFor("Calendar day card after restart", () =>
+          session.execute(`
+            return !!document.querySelector('[data-testid="training-day-tasks"]') &&
+              !!document.querySelector('[data-testid="training-day-events"]')
+          `),
+        );
+        const day = await session.execute(`
+          return {
+            done: [...document.querySelectorAll('[data-testid="training-task-row"][data-done="true"]')]
+              .map(row => row.innerText),
+            events: [...document.querySelectorAll('[data-testid="training-event-line"]')]
+              .map(line => line.innerText),
+          };
+        `);
+        if (!day.done.some((text) => text.includes(COACH_CALENDAR.task))) {
+          throw new Error(`the ticked task is not shown done: ${JSON.stringify(day)}`);
+        }
+        for (const title of [COACH_CALENDAR.club, COACH_CALENDAR.tournament]) {
+          if (!day.events.some((text) => text.includes(title))) {
+            throw new Error(`${title} is not on the day: ${JSON.stringify(day)}`);
+          }
+        }
+        await writeCoachFlowScreenshot("calendar-after-restart", "coach calendar");
+        const weekArrow = async (direction) => {
+          const arrow = await reachableStableCoordinates(
+            session,
+            `week ${direction}`,
+            `document.querySelector('[data-testid="training-week-${direction}"]')`,
+          );
+          await clickAt(session, arrow.x, arrow.y);
+        };
+        const settledWeek = (label) =>
+          waitFor(label, () =>
+            session.execute(`
+              return !document.querySelector('[data-testid="training-week-loading"]') &&
+                !!document.querySelector('[data-testid="training-week-total"]') &&
+                !!document.querySelector('[data-testid="training-week-days"]')
+            `),
+          );
+        // Two weeks back: the week of the ticked task with minutes counts them in its total.
+        await weekArrow("prev");
+        await weekArrow("prev");
+        await settledWeek("the week two weeks back");
+        const earlierWeek = await session.execute(`
+          return {
+            total: document.querySelector('[data-testid="training-week-total"]')?.innerText ?? "",
+            days: document.querySelector('[data-testid="training-week-days"]')?.innerText ?? "",
+          };
+        `);
+        if (!earlierWeek.total.includes(String(COACH_CALENDAR.minutes))) {
+          throw new Error(
+            `the ticked task's minutes are not in the week: ${JSON.stringify(earlierWeek)}`,
+          );
+        }
+        // Next week: the weekly club evening appears again, the one-day tournament does not.
+        await weekArrow("next");
+        await weekArrow("next");
+        await weekArrow("next");
+        await settledWeek("next week");
+        const nextWeek = await session.execute(
+          "return document.querySelector('[data-testid=\"training-week-days\"]')?.innerText ?? ''",
+        );
+        if (!includesIgnoreCase(nextWeek, COACH_CALENDAR.club)) {
+          throw new Error(`the weekly club evening is not in next week: ${nextWeek}`);
+        }
+        if (includesIgnoreCase(nextWeek, COACH_CALENDAR.tournament)) {
+          throw new Error(`the one-day tournament repeats: ${nextWeek}`);
+        }
+        await weekArrow("prev");
+        await settledWeek("this week again");
       },
     );
 
