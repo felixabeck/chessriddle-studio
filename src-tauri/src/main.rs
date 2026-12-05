@@ -4337,6 +4337,8 @@ mod blocking_offload_scans {
         "\n",
         include_str!("db/export.rs"),
         "\n",
+        include_str!("db/merge.rs"),
+        "\n",
         include_str!("db/mod.rs"),
     );
 
@@ -4726,6 +4728,7 @@ mod blocking_offload_scans {
                     "write_db_game",
                     "write_db_game_headers",
                     "merge_players",
+                    "merge_databases",
                 ][..],
             ),
             (
@@ -5697,6 +5700,7 @@ mod blocking_offload_scans {
             "merge_players",
             "preload_reference_db",
             "convert_pgn",
+            "merge_databases",
         ] {
             let blocking = body_at_indent(db, &blocking_fn_signature(db, name));
             assert!(
@@ -5734,7 +5738,8 @@ mod blocking_offload_scans {
         }
 
         // The PGN command and the opponent import share one conversion core: the command's
-        // blocking function hands its sources to it, and the core emits the progress frames.
+        // blocking function hands its sources to it. The core and the database merge write
+        // through `write_into_database`, which owns the progress frames.
         let convert = body_at_indent(db, &blocking_fn_signature(db, "convert_pgn"));
         assert!(
             convert.contains("convert_sources_blocking("),
@@ -5742,8 +5747,26 @@ mod blocking_offload_scans {
         );
         let convert_core = body_at_indent(db, &blocking_fn_signature(db, "convert_sources"));
         assert!(
-            convert_core.contains("ConvertProgress"),
-            "convert_sources_blocking must emit ConvertProgress: {convert_core}"
+            convert_core.contains("write_into_database("),
+            "convert_sources_blocking must write through write_into_database: {convert_core}"
+        );
+        let merge_core = body_at_indent(db, &blocking_fn_signature(db, "merge_databases"));
+        assert!(
+            merge_core.contains("write_into_database("),
+            "merge_databases_blocking must write through write_into_database: {merge_core}"
+        );
+        let writer = body_at_indent(
+            db,
+            "pub(crate) fn write_into_database<R: tauri::Runtime, T>(",
+        );
+        assert!(
+            writer.contains("ConversionProgress {") && writer.contains("progress.emit("),
+            "write_into_database must report ConvertProgress: {writer}"
+        );
+        let emitter = body_at_indent(db, "fn emit(&self, source_file_name: Option<String>) {");
+        assert!(
+            emitter.contains("ConvertProgress {") && emitter.contains(".emit(&self.app)"),
+            "ConversionProgress must emit ConvertProgress: {emitter}"
         );
         let convert_wrapper = command_dispatch_body(db, "convert_pgn");
         let convert_dispatch = gateway_closure(convert_wrapper, "convert_pgn");
@@ -5752,6 +5775,12 @@ mod blocking_offload_scans {
                 && convert_dispatch.contains("progress_id,")
                 && convert_dispatch.find("description,") < convert_dispatch.find("progress_id,"),
             "convert_pgn must forward progress_id into convert_pgn_blocking: {convert_wrapper}"
+        );
+        let merge_wrapper = command_dispatch_body(db, "merge_databases");
+        let merge_dispatch = gateway_closure(merge_wrapper, "merge_databases");
+        assert!(
+            merge_dispatch.contains("progress_id,") && merge_dispatch.contains("token,"),
+            "merge_databases must forward progress_id and the spawn token: {merge_wrapper}"
         );
         let players_info = body_at_indent(db, &blocking_fn_signature(db, "get_players_game_info"));
         assert!(
@@ -6134,6 +6163,7 @@ mod blocking_offload_scans {
             ("db", db, "generate_search_index_locked"),
             ("db/search.rs", search, "is_position_in_db"),
             ("db", db, "get_db_or_create"),
+            ("db", db, "write_into_database"),
         ] {
             let signature = fn_signature(source, name);
             if file == "pgn.rs" {

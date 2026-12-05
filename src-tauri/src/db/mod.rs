@@ -4263,8 +4263,38 @@ mod tests {
         // the insert and header-write commands' mutation resolutions, the deletion recovery
         // present-arm re-resolve, the single-game recent lookup's read resolution, and
         // the owner-orientation inference's read resolution, the rating fill's read and
-        // mutation resolutions, and the Coach's check of its look-up databases (step 18).
-        assert_eq!(production.matches("resolve_database(").count(), 30);
+        // mutation resolutions, the Coach's check of its look-up databases (step 18), and the
+        // conversion core's check before its empty-sources return beside the shared writer's.
+        assert_eq!(production.matches("resolve_database(").count(), 31);
+        // The conversion core refuses an unwritable target before it returns for no sources.
+        let core = production
+            .split("pub(crate) fn convert_sources_blocking<")
+            .nth(1)
+            .unwrap();
+        assert!(
+            core.find("resolve_database(authority, &database, PathOperation::DatabaseCreate)?")
+                .unwrap()
+                < core.find("if files.is_empty()").unwrap()
+        );
+        // The merge resolves its target for creation and each source for reading, and reaches
+        // no path another way.
+        let merge = include_str!("merge.rs");
+        assert_eq!(merge.matches("resolve_database(").count(), 2);
+        assert!(merge
+            .contains("resolve_database(authority, &database, PathOperation::DatabaseCreate)?"));
+        assert!(
+            merge.contains("resolve_database(authority, &handle, PathOperation::DatabaseRead)?")
+        );
+        for forbidden in [
+            "database_path(",
+            "database_file_target(",
+            "workspace_entry_path(",
+            "DatabaseFileTarget {",
+            "assemble(",
+            "canonicalize(",
+        ] {
+            assert!(!merge.contains(forbidden), "{forbidden}");
+        }
         let resolver = production
             .split("pub(crate) fn resolve_database(")
             .nth(1)
