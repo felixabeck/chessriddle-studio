@@ -15,6 +15,7 @@ import {
     expect,
     playBoardMove,
     preserveStorageForReload,
+    scrollbarFreeScreenshot,
     splitTextWords,
     test,
     waitForTransitionsSettled,
@@ -992,6 +993,9 @@ async function captureTraining(
     await waitForTransitionsSettled(page);
     await expect(page.getByRole("tooltip")).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
+    // The verdict steps through the solution, which scrolls the notation at 200% font size; its
+    // hover scrollbar can still be fading in at the capture (scrollbarFreeScreenshot).
+    const options = name.endsWith("verdict.png") ? { stylePath: scrollbarFreeScreenshot } : {};
     if (target !== page) {
         const element = target as Locator;
         if (scrollToBottom)
@@ -999,9 +1003,9 @@ async function captureTraining(
                 node.scrollTop = node.scrollHeight;
             });
         await element.scrollIntoViewIfNeeded();
-        await expect.soft(element).toHaveScreenshot(name);
+        await expect.soft(element).toHaveScreenshot(name, options);
     } else {
-        await expect.soft(page).toHaveScreenshot(name);
+        await expect.soft(page).toHaveScreenshot(name, options);
     }
 }
 
