@@ -26,7 +26,6 @@ const atoms = vi.hoisted(() => ({
   table: Symbol("table"),
   clockTimes: Symbol("clock-times"),
   evaluations: Symbol("evaluations"),
-  openingTree: Symbol("opening-tree"),
   keyMap: Symbol("key-map"),
   focus: Symbol("notation-focus"),
 }));
@@ -103,7 +102,6 @@ const notationSettings = vi.hoisted(() => {
     evaluations: true,
     invisible: false,
     // The opening tree switch: off here, so tests of the notation alone keep their rows.
-    openingTree: false,
     realMenu: false,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -145,7 +143,6 @@ vi.mock("@/state/atoms", () => ({
   tableViewAtom: atoms.table,
   showClockTimesAtom: atoms.clockTimes,
   showEvaluationsAtom: atoms.evaluations,
-  showOpeningTreeAtom: atoms.openingTree,
   notationFocusFamily: () => atoms.focus,
 }));
 vi.mock("@/state/keybinds", () => ({ keyMapAtom: atoms.keyMap }));
@@ -199,7 +196,6 @@ vi.mock("jotai", async () => {
       );
       if (atom === atoms.variations || atom === atoms.diagrams) return true;
       if (atom === atoms.evaluations) return evaluations;
-      if (atom === atoms.openingTree) return notationSettings.openingTree;
       if (atom === atoms.comments) return notationSettings.showComments;
       if (atom === atoms.opponentPreparation) return prep;
       if (atom === atoms.keyMap) {
@@ -457,7 +453,6 @@ beforeEach(() => {
   notationSettings.clockTimes = true;
   notationSettings.evaluations = true;
   notationSettings.invisible = false;
-  notationSettings.openingTree = false;
   notationSettings.realMenu = false;
   notationSettings.setShowComments.mockClear();
   notationSettings.setShowVariations.mockClear();
@@ -3404,118 +3399,13 @@ describe("repertoire view: focus and folding", () => {
     expect(shown()).toContain("Nc6");
   });
 
-  describe("the opening tree", () => {
-    const table = () => host.querySelector("[data-opening-tree]");
-    const treeRows = () =>
-      [...host.querySelectorAll("[data-opening-tree-row]")].map((row) =>
-        row.getAttribute("data-opening-tree-row"),
-      );
-
-    test("shows the moves at the cursor on a repertoire board while the switch is on", async () => {
-      repertoire();
-      notationSettings.openingTree = true;
-      store.getState().goToMove([0]);
-      await renderNotation();
-      expect(table()).not.toBeNull();
-      expect(treeRows()).toEqual(["e5", "c5"]);
-      // It sits between the header and the moves.
-      expect(
-        table()!.compareDocumentPosition(host.querySelector("[data-notation-rows]")!) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    });
-
-    test("is absent with the switch off, outside the repertoire view, in a preparation, with the moves hidden, in a drill and while deferred", async () => {
-      repertoire();
-      store.getState().goToMove([0]);
-      await renderNotation();
-      expect(table()).toBeNull();
-
-      notationSettings.openingTree = true;
-      await renderNotation(false);
-      expect(table()).toBeNull();
-
-      await renderNotation();
-      expect(table()).not.toBeNull();
-      await act(async () => store.getState().setPracticePath([0]));
-      expect(table()).toBeNull();
-      await act(async () => store.getState().setPracticePath(null));
-      expect(table()).not.toBeNull();
-
-      notationSettings.invisible = true;
-      await renderNotation();
-      await act(async () => store.getState().goToMove([0, 0]));
-      expect(table()).toBeNull();
-      notationSettings.invisible = false;
-
-      await renderNotation();
-      deferTreeView(store);
-      await act(async () => store.getState().goToMove([0]));
-      expect(table()).toBeNull();
-      await act(async () => releaseTreeView(store));
-      expect(table()).not.toBeNull();
-
-      prepState.preparation = {
-        id: "prep-1",
-        identityKey: "id-1",
-        cardDatabaseKey: "db-1",
-        playerId: 1,
-        opponentName: "Karpov",
-        opponentColor: "black",
-        period: 3,
-        source: "otb",
-        minGames: 1,
-        stats: { otb: new Map(), online: null },
-        views: {
-          otb: {
-            lines: [],
-            gaps: [],
-            total: 10,
-            playedPositions: new Set<string>(),
-            positionGames: new Map(),
-          },
-          online: null,
-          both: null,
-        },
-        files: [],
-        partial: false,
-        onlineFailed: false,
-      };
-      prepState.view = { preparationId: "prep-1", landing: null, showAllLines: true };
-      // The preparation state is read on mount here: start the notation again.
-      await act(async () => root.render(<div />));
-      await renderNotation();
-      expect(table()).toBeNull();
-      expect(host.querySelector("[data-notation-rows]")).not.toBeNull();
-    });
-
-    test("is absent from a repertoire notation without the header", async () => {
-      repertoire();
-      notationSettings.openingTree = true;
-      await act(async () =>
-        root.render(
-          <TreeStateContext.Provider value={store}>
-            <WorkspaceTabScope tabId="notation-test">
-              <GameNotation repertoireView />
-            </WorkspaceTabScope>
-          </TreeStateContext.Provider>,
-        ),
-      );
-      expect(host.querySelector("[data-notation-rows]")).not.toBeNull();
-      expect(table()).toBeNull();
-    });
-
-    test("the View menu offers the switch only in a repertoire view", async () => {
-      repertoire();
-      await renderNotation();
-      const item = () =>
-        [...host.querySelectorAll('[role="menuitemcheckbox"]')].find(
-          (entry) => entry.textContent === "Notation.Tree.Show",
-        );
-      expect(item()).toBeDefined();
-      await renderNotation(false);
-      expect(item()).toBeUndefined();
-    });
+  test("a repertoire board's notation has no opening tree table and no menu entry for it", async () => {
+    repertoire();
+    store.getState().goToMove([0]);
+    await renderNotation();
+    expect(host.querySelector("[data-notation-rows]")).not.toBeNull();
+    expect(host.querySelector("[data-opening-tree]")).toBeNull();
+    expect(host.textContent).not.toContain("Notation.Tree.Show");
   });
 
   describe("the path of names", () => {

@@ -143,8 +143,10 @@ function startBatch(
             if (controller.signal.aborted || identity !== batch.identity) {
                 throw cancellationError();
             }
-            const answered = treeStatisticsFromBatch(raw);
-            for (const fen of fens) if (!answered.has(fen)) answered.set(fen, EMPTY_ENTRY);
+            // Only what was asked is kept; a position without a reply has no games.
+            const converted = treeStatisticsFromBatch(raw);
+            const answered: TreeStatistics = new Map();
+            for (const fen of fens) answered.set(fen, converted.get(fen) ?? EMPTY_ENTRY);
             keepAnswer(answered, batch.keep);
             return answered;
         })

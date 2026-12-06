@@ -12196,9 +12196,10 @@ async function waitForLibraryDragHover(session, name) {
 
 // --repertoire-scale: the single-tree repertoire plan's scale check. A generated White repertoire
 // of at least REPERTOIRE_SCALE_MIN_NODES moves opens in the real app with a reference database; the
-// flow measures the open, the Build view's coverage request and one edit (Delete at the end of the
-// main line, five times with the Build view open and five times with the Info tab open), then
-// saves and reloads. It asserts that each step completes and prints the timings. Each edit must
+// flow measures the open, the Repertoire panel's coverage request, the returns to the panel from
+// another panel, another board tab and the Library (no loading line, row 39), and one edit (Delete
+// at the end of the main line, five times with the Repertoire panel open and five times with the
+// Info tab open), then saves and reloads. It asserts that each step completes and prints the timings. Each edit must
 // stay within the edit bounds below (f-20261201-06); open, save and reload have no time limit.
 const REPERTOIRE_SCALE_MIN_NODES = 6_000;
 const REPERTOIRE_SCALE_NAME = "verify-repertoire-scale";
@@ -12214,8 +12215,8 @@ const REPERTOIRE_SCALE_TIMEOUT_MS = 120_000;
 // (load stretches these timings about 2.5-fold) and stays below every base edit with the Build view
 // open; the count bound leaves the same margin over the loaded maximum.
 export const REPERTOIRE_SCALE_EDIT_BOUNDS = { maxGapMs: 300, notationMs: 300, countMs: 1_000 };
-// Steps through the tree with the path of names and the opening tree shown: the notation within the
-// edit's notation bound, the opening tree's rows for the new position within its count bound, and
+// Steps through the tree with the path of names and the Repertoire panel's table shown: the notation
+// within the edit's notation bound, the table's rows for the new position within its count bound, and
 // no frame gap above the edit's gap bound. Forward from below the named positions, then back.
 export const REPERTOIRE_SCALE_STEP_BOUNDS = { maxGapMs: 300, notationMs: 300, tableMs: 1_000 };
 const REPERTOIRE_SCALE_STEPS_FORWARD = 10;
@@ -12224,7 +12225,8 @@ const REPERTOIRE_SCALE_STEPS_BACK = 8;
 /** The first bound a step's timings exceed, as text, or null within every bound. */
 export function repertoireScaleStepExceeded(step, bounds = REPERTOIRE_SCALE_STEP_BOUNDS) {
   if (step.notationMs === null) return "never showed the step in the notation";
-  if (step.tableMs === null) return "never showed the new position's moves in the opening tree";
+  if (step.tableMs === null)
+    return "never showed the new position's moves in the Repertoire panel's table";
   for (const key of ["maxGapMs", "notationMs", "tableMs"]) {
     if (step[key] > bounds[key]) return `${key} ${step[key]} > ${bounds[key]}`;
   }
@@ -12509,10 +12511,10 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
         [],
         { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS },
       );
-      // Watches for the Build view's loading line from before the open: the coverage request may
-      // start, and end, before the flow reaches the Build view. A mutation observer catches a
+      // Watches for the Repertoire panel's loading line from before the open: the coverage request
+      // may start, and end, before the flow reaches the panel. A mutation observer catches a
       // loading line shorter than the poll interval; success is a coverage bar, failure the
-      // Build view's Retry alert.
+      // panel's Retry alert.
       await session.execute(`
           window.__scaleCoverage = null;
           const openedAt = performance.now();
@@ -12533,7 +12535,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
           const poll = () => {
             const now = performance.now();
             if (document.body.innerText.includes('Select a reference database')) {
-              finish({ error: 'the Build view has no reference database' });
+              finish({ error: 'the Repertoire panel has no reference database' });
               return;
             }
             if (loading()) seenAt ??= now;
@@ -12582,22 +12584,14 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       timings.foldRows = folds;
       await writeFlowScreenshot("repertoire-scale", screenshotDirectory, "folded.png", session);
     });
-    const covered = await rs("RS2 the Build view's coverage request completes", async () => {
+    const covered = await rs("RS2 the Repertoire panel's coverage request completes", async () => {
       if (!opened) throw new Error("RS1 the repertoire did not open");
-      // The watcher started before the file opened; Practice and Build are opened if needed.
-      await session.execute(`
-          const tab = (name) => [...document.querySelectorAll('[role="tab"]')]
-            .find((element) => element.textContent.trim() === name);
-          if (tab('Practice')?.getAttribute('aria-selected') !== 'true') tab('Practice')?.click();
-          return true;
-        `);
-      await waitFor("the Build tab", () =>
+      // The watcher started before the file opened. A repertoire opens on its Repertoire panel.
+      await waitFor("the Repertoire panel selected", () =>
         session.execute(`
-          const build = [...document.querySelectorAll('[role="tab"]')]
-            .find((element) => element.textContent.trim() === 'Build');
-          if (!build) return false;
-          if (build.getAttribute('aria-selected') !== 'true') build.click();
-          return true;
+          const tab = [...document.querySelectorAll('#topRight [role="tab"]')]
+            .find((element) => element.textContent.trim() === 'Repertoire');
+          return tab?.getAttribute('aria-selected') === 'true';
         `),
       );
       const coverage = await waitFor(
@@ -12611,9 +12605,118 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       const shown = await totalMoves();
       if (shown !== count)
         throw new Error(`the stats line shows ${shown} moves, expected ${count}`);
-      timings.buildNamedEntries = await checkScaleNamedRows(session, "the Build view", named, 50);
-      await writeFlowScreenshot("repertoire-scale", screenshotDirectory, "build-view.png", session);
+      timings.panelNamedEntries = await checkScaleNamedRows(
+        session,
+        "the Repertoire panel",
+        named,
+        50,
+      );
+      await writeFlowScreenshot(
+        "repertoire-scale",
+        screenshotDirectory,
+        "repertoire-panel.png",
+        session,
+      );
     });
+    // Row 39: a return to the panel with the same repertoire and reference database shows the
+    // coverage at once. Each return is clicked in the page, watched by a mutation observer for the
+    // loading line, and timed to the first frame with the coverage bars.
+    const returned = await rs(
+      "RS2c returns to the Repertoire panel from another panel, another board tab and the Library show the coverage without loading",
+      async () => {
+        if (!covered) throw new Error("RS2 the Repertoire panel did not settle");
+        timings.returnMs = {};
+        const failures = [];
+        const repertoireSelected = `[...document.querySelectorAll('#topRight [role="tab"]')]
+          .find((element) => element.textContent.trim() === 'Repertoire')?.getAttribute('aria-selected') === 'true'`;
+        const measureReturn = async (label, clickBack) => {
+          await session.execute(
+            `const state = { loading: false, startedAt: performance.now(), readyMs: null };
+             window.__scaleReturn = state;
+             const observer = new MutationObserver(() => {
+               if (document.querySelector('[data-coverage-loading]')) state.loading = true;
+             });
+             observer.observe(document.body, { childList: true, subtree: true });
+             const frame = () => {
+               if (document.querySelector('[data-coverage-loading]')) state.loading = true;
+               const ready = ${repertoireSelected} &&
+                 !!document.querySelector('[role="progressbar"][aria-label="Your coverage"]');
+               if (ready) {
+                 state.readyMs = performance.now() - state.startedAt;
+                 // The loading line could still follow the first frame: watch a while longer.
+                 setTimeout(() => { observer.disconnect(); state.done = true; }, ${REPERTOIRE_SCALE_WATCH_MS});
+               } else if (performance.now() - state.startedAt > ${REPERTOIRE_SCALE_TIMEOUT_MS}) {
+                 observer.disconnect();
+                 state.done = true;
+               } else requestAnimationFrame(frame);
+             };
+             ${clickBack}
+             requestAnimationFrame(frame);
+             return true;`,
+          );
+          const result = await waitFor(
+            `the return from ${label}`,
+            () =>
+              session.execute("return window.__scaleReturn.done ? window.__scaleReturn : false"),
+            { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS + 5_000, everyMs: 20 },
+          );
+          timings.returnMs[label] = result.readyMs === null ? null : Math.round(result.readyMs);
+          if (result.readyMs === null) failures.push(`${label}: the coverage never showed`);
+          if (result.loading) failures.push(`${label}: the loading line showed`);
+        };
+        const clickStrip = (name) =>
+          session.execute(
+            `[...document.querySelectorAll('#topRight [role="tab"]')]
+              .find((element) => element.textContent.trim() === arguments[0])?.click();
+             return true;`,
+            [name],
+          );
+        const repertoireTabName = `[...document.querySelectorAll('header [role="tab"]')]
+          .find((tab) => tab.textContent.includes('${REPERTOIRE_SCALE_NAME}'))`;
+
+        await clickStrip("Info");
+        await waitFor("the Info panel", () =>
+          session.execute(
+            `return [...document.querySelectorAll('#topRight [role="tab"]')]
+              .find((element) => element.textContent.trim() === 'Info')?.getAttribute('aria-selected') === 'true';`,
+          ),
+        );
+        await measureReturn(
+          "another panel",
+          `[...document.querySelectorAll('#topRight [role="tab"]')]
+            .find((element) => element.textContent.trim() === 'Repertoire')?.click();`,
+        );
+
+        await session.execute(
+          `[...document.querySelectorAll('header button')]
+            .find((button) => /^(New Tab|Neuer Tab)$/.test(button.getAttribute('aria-label') ?? button.textContent.trim()))?.click();
+           return true;`,
+        );
+        await waitFor("the new board tab", () =>
+          session.execute(
+            `return [...document.querySelectorAll('header [role="tab"]')].length === 2 &&
+               ${repertoireTabName}?.getAttribute('aria-selected') !== 'true';`,
+          ),
+        );
+        await measureReturn("another board tab", `${repertoireTabName}?.click();`);
+        // The new tab is closed again, so the rest of the flow has the one board tab it expects.
+        await session.execute(
+          `const tab = [...document.querySelectorAll('header [role="tab"]')]
+             .find((element) => !element.textContent.includes(arguments[0]));
+           tab?.nextElementSibling?.click();
+           return true;`,
+          [REPERTOIRE_SCALE_NAME],
+        );
+        await waitFor("one board tab", () =>
+          session.execute(`return document.querySelectorAll('header [role="tab"]').length === 1;`),
+        );
+
+        await showLibraryOverview(session);
+        await measureReturn("the Library", `${repertoireTabName}?.click();`);
+        console.log(`  .. repertoire-scale returns: ${JSON.stringify(timings.returnMs)}`);
+        if (failures.length > 0) throw new Error(failures.join("; "));
+      },
+    );
     // → at a position with several continuations opens the variation chooser; the next → plays
     // its first entry, the main line. Presses the key, and once more if the chooser opened.
     const chooserOpen = () =>
@@ -12645,7 +12748,8 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
         ]);
     };
     // One step along the main line, measured frame by frame from the key: the notation's cursor
-    // moving, and the opening tree no longer busy and listing moves numbered for the new position.
+    // moving, and the Repertoire panel's table no longer busy and listing moves numbered for the new
+    // position.
     const measureStep = async (key, ply) => {
       const prefix = ply % 2 === 0 ? `${ply / 2 + 1}. ` : `${(ply + 1) / 2}... `;
       await session.execute(
@@ -12653,8 +12757,8 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
          const currentMove = () => document.querySelector('[data-notation-current="true"]')?.textContent ?? null;
          const before = currentMove();
          const tableShows = () => {
-           const table = document.querySelector('[data-opening-tree]');
-           const first = table?.querySelector('[data-opening-tree-row] span');
+           const table = document.querySelector('[data-repertoire-table]');
+           const first = table?.querySelector('[data-repertoire-row] p');
            return table !== null && !table.hasAttribute('aria-busy') && (first?.textContent ?? '').startsWith(arguments[0]);
          };
          // A key that only opens the variation chooser restarts the measurement at the next key.
@@ -12686,7 +12790,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       );
       await stepKey(key);
       const result = await waitFor(
-        `the step to ply ${ply} in the notation and the opening tree`,
+        `the step to ply ${ply} in the notation and the Repertoire panel's table`,
         () => session.execute("return window.__scaleStep"),
         { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS + 5_000, everyMs: 20 },
       );
@@ -12700,9 +12804,9 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       return step;
     };
     await rs(
-      `RS2b ${REPERTOIRE_SCALE_STEPS_FORWARD + REPERTOIRE_SCALE_STEPS_BACK} steps below the named positions update the notation, the path of names and the opening tree within the step bounds`,
+      `RS2b ${REPERTOIRE_SCALE_STEPS_FORWARD + REPERTOIRE_SCALE_STEPS_BACK} steps below the named positions update the notation, the path of names and the Repertoire panel's table within the step bounds`,
       async () => {
-        if (!covered) throw new Error("RS2 the Build view did not settle");
+        if (!returned) throw new Error("RS2c the returns to the Repertoire panel did not complete");
         timings.steps = [];
         await session.execute("document.activeElement?.blur(); return true;");
         await pressKeys(session, [
@@ -12737,17 +12841,17 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
           ply++;
         }
         await waitFor(
-          "the path of names and the opening tree below the named positions",
+          "the path of names and the Repertoire panel's table below the named positions",
           () =>
             session.execute(
-              `return document.querySelector('[data-notation-name-path]') !== null && document.querySelector('[data-opening-tree-row]') !== null`,
+              `return document.querySelector('[data-notation-name-path]') !== null && document.querySelector('[data-repertoire-row]') !== null`,
             ),
           { timeoutMs: 10_000, everyMs: 20 },
         );
         await writeFlowScreenshot(
           "repertoire-scale",
           screenshotDirectory,
-          "opening-tree.png",
+          "repertoire-table.png",
           session,
         );
         const failures = [];
@@ -12851,16 +12955,17 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       if (failures.length > 0) throw new Error(failures.join("; "));
     };
     await rs(
-      `RS3 ${REPERTOIRE_SCALE_EDITS} edits in the Build view each remove one move within the edit bounds`,
+      `RS3 ${REPERTOIRE_SCALE_EDITS} edits in the Repertoire panel each remove one move within the edit bounds`,
       async () => {
-        if (!covered) throw new Error("RS2 the Build view did not settle");
-        await editSeries("build");
+        if (!returned) throw new Error("RS2c the returns to the Repertoire panel did not complete");
+        await editSeries("repertoire");
       },
     );
     await rs(
       `RS3b ${REPERTOIRE_SCALE_EDITS} edits with the Info tab open each remove one move within the edit bounds`,
       async () => {
-        if (!editedViews.has("build")) throw new Error("RS3 the Build view edits did not complete");
+        if (!editedViews.has("repertoire"))
+          throw new Error("RS3 the Repertoire panel edits did not complete");
         await session.execute(`
           const info = [...document.querySelectorAll('[role="tab"]')]
             .find((element) => element.textContent.trim() === 'Info');
@@ -12885,7 +12990,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
     // The tree storage flush compresses in a module worker (src/state/store/storageCompressor.ts);
     // a worker that does not load in the real webview falls back to the main thread and logs it.
     await rs("RS3c the edits' tree storage was compressed in the worker", async () => {
-      if (!editedViews.has("build")) throw new Error("RS3 the edits did not complete");
+      if (!editedViews.has("repertoire")) throw new Error("RS3 the edits did not complete");
       await waitFor(
         "the worker's first compression in the app log",
         async () => (await readScaleLog()).includes(REPERTOIRE_SCALE_WORKER_LINE),
@@ -12966,7 +13071,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       return sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
     };
     timings.editMedians = Object.fromEntries(
-      ["build", "info"].map((view) => [
+      ["repertoire", "info"].map((view) => [
         view,
         Object.fromEntries(
           ["firstFrameMs", "notationMs", "countMs", "maxGapMs"].map((key) => [
@@ -13317,10 +13422,10 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
       );
     });
     await rc(
-      "RC7 the combined tree's differing own replies need no step: Build shows no reply counts",
+      "RC7 the combined tree's differing own replies need no step: the Repertoire panel shows no reply counts",
       async () => {
         if (!combined) throw new Error("RC2 the combine did not finish");
-        // Back to the combined tree's board tab, Practice → Build.
+        // Back to the combined tree's board tab, on its Repertoire panel.
         const tab = await reachableStableCoordinates(
           session,
           "the combined tree's tab",
@@ -13329,18 +13434,16 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
           { timeoutMs: COMBINE_TIMEOUT_MS },
         );
         await clickAt(session, tab.x, tab.y);
-        for (const name of ["Practice", "Build"]) {
-          const control = await reachableStableCoordinates(
-            session,
-            `the ${name} tab`,
-            `[...document.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent.trim() === arguments[0])`,
-            [name],
-            { timeoutMs: COMBINE_TIMEOUT_MS },
-          );
-          await clickAt(session, control.x, control.y);
-        }
+        const panel = await reachableStableCoordinates(
+          session,
+          "the Repertoire tab",
+          `[...document.querySelectorAll('#topRight [role="tab"]')].find((tab) => tab.textContent.trim() === 'Repertoire')`,
+          [],
+          { timeoutMs: COMBINE_TIMEOUT_MS },
+        );
+        await clickAt(session, panel.x, panel.y);
         const line = await waitFor(
-          "the Build view's stats line",
+          "the Repertoire panel's stats line",
           () =>
             session.execute(`
             const total = [...document.querySelectorAll('p')].find((p) => p.textContent.startsWith('Total moves'));
@@ -13356,7 +13459,7 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
         );
         if (line.several || line.open || line.keep) {
           throw new Error(
-            `the Build view still offers reply counts or keep: ${JSON.stringify(line)}`,
+            `the Repertoire panel still offers reply counts or keep: ${JSON.stringify(line)}`,
           );
         }
         await writeFlowScreenshot(

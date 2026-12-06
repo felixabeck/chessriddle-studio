@@ -419,7 +419,8 @@ test("an owned linked database open finishes current-game, source and orientatio
         headers: { orientation: "black" },
         dirty: false,
     });
-    expect(workspace.get(tabFamily(id!))).toBe("info");
+    // A game of a repertoire source opens on the Repertoire panel.
+    expect(workspace.get(tabFamily(id!))).toBe("repertoire");
     expect(workspace.get(lastOpenedAtom)[database.id.id]).toBeGreaterThan(0);
 });
 

@@ -8,7 +8,10 @@ import { resetPracticeMigrationForTests } from "@/state/practiceStorage";
 import { createTreeStore } from "@/state/store/tree";
 import { defaultTree } from "@/utils/treeReducer";
 import {
+  deckDueResetKey,
+  deckHasPositions,
   SYNC_MESSAGE_DISMISS_MS,
+  tabDeckIdentity,
   useDeckSync,
   type UseDeckSyncParams,
   type UseDeckSyncResult,
@@ -308,4 +311,49 @@ test("returning to an already-loaded deck of the same tree and scope diffs it", 
   await renderTree(updatedTree, { identity: deckIdentity });
   await settleWrites();
   expect(keysOf(getLatest().deck.positions)).toEqual(expect.arrayContaining(updatedKeys));
+});
+
+test.each([
+  ["ready", true],
+  ["write-pending", true],
+  ["write-blocked", true],
+  ["loading", false],
+  ["read-failed", false],
+] as const)("a %s deck's positions are readable: %s", (status, readable) => {
+  // A loading or unreadable deck holds no cards to count: its due figures are absent, not zero.
+  expect(
+    deckHasPositions({
+      positions: [],
+      revision: 0,
+      generation: 0,
+      unappliedReviews: 0,
+      orphansAcknowledged: true,
+      status,
+    }),
+  ).toBe(readable);
+});
+
+test("a tab's deck is its file's workspace key and game number; a board without a file has none", () => {
+  const file = {
+    type: "file" as const,
+    handle: { id: { id: "deck-file" }, kind: "fileWorkspace" as const },
+    name: "Repertoire.pgn",
+    numGames: 3,
+    metadata: { type: "repertoire" as const, tags: [] },
+    lastModified: 0,
+  };
+  const tab = {
+    name: "Repertoire",
+    value: "deck-tab",
+    type: "analysis" as const,
+    gameOrigin: { kind: "file" as const, file, gameNumber: 2 },
+  };
+  const identity = tabDeckIdentity(tab);
+  expect(identity.game).toBe(2);
+  expect(identity.file).not.toBe("");
+  expect(tabDeckIdentity({ ...tab, gameOrigin: { kind: "none" } })).toEqual({ file: "", game: 0 });
+  // Another tab on the same deck re-arms the due timer.
+  expect(deckDueResetKey(identity, tab)).not.toBe(
+    deckDueResetKey(identity, { ...tab, value: "other" }),
+  );
 });

@@ -54,7 +54,6 @@ export type UsePracticeSessionParams = {
     deckIdentity: DeckIdentity;
     currentTabId: string | undefined;
     currentTabTreeKey: string | undefined;
-    tab: string;
     clearSyncMessageTimer: () => void;
     syncedWithTreeAndScope?: boolean;
 };
@@ -69,7 +68,6 @@ export function usePracticeSession({
     deckIdentity,
     currentTabId,
     currentTabTreeKey,
-    tab,
     clearSyncMessageTimer,
     syncedWithTreeAndScope = false,
 }: UsePracticeSessionParams) {
@@ -689,12 +687,6 @@ export function usePracticeSession({
                     (practiceState.phase === "correct" || practiceState.phase === "advancing")),
         },
     );
-
-    useEffect(() => {
-        if (tab !== "train" && (practiceState.phase !== "idle" || sessionStartedRef.current)) {
-            endPracticeSession("tab-left");
-        }
-    }, [endPracticeSession, practiceState.phase, tab]);
 
     useEffect(() => {
         if (

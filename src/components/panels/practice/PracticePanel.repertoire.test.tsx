@@ -1,0 +1,437 @@
+import { MantineProvider } from "@mantine/core";
+import { Provider, createStore } from "jotai";
+import { act, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { buildFromTree } from "@/components/files/opening";
+import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
+import {
+  activeTabAtom,
+  deckAtomFamily,
+  notationFocusFamily,
+  practiceStartRequestFamily,
+  practiceSessionStatsFamily,
+  practiceStateFamily,
+  tabFamily,
+  tabsAtom,
+} from "@/state/atoms";
+import type { PanelAreaId } from "@/state/boardArrangement";
+import { resetPracticeMigrationForTests } from "@/state/practiceStorage";
+import { resetReferenceStatisticsForTests } from "@/state/referenceStatistics";
+import { createTreeStore, type TreeStore } from "@/state/store/tree";
+import { WorkspaceTabScope } from "@/state/tabScope";
+import { installMatchMediaStub } from "@/tests/matchMedia";
+import { defaultTree, getBoardState } from "@/utils/treeReducer";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { getTabFile } from "@/utils/tabs";
+import PracticePanel from "./PracticePanel";
+import RepertoireInfo from "./RepertoireInfo";
+
+const mocks = vi.hoisted(() => ({
+  native: {
+    loadPracticeDeck: vi.fn(),
+    recordPracticeReview: vi.fn(),
+    syncPracticePositions: vi.fn(),
+    loadPracticeReviews: vi.fn(),
+    listPracticeDecks: vi.fn(),
+    searchPositionsStats: vi.fn(),
+    collectionForDatabase: vi.fn(async () => null),
+  },
+  notificationShow: vi.fn(),
+}));
+
+vi.mock("@/platform/tauri", async (original) => {
+  const actual = await original<typeof import("@/platform/tauri")>();
+  return {
+    ...actual,
+    tauri: new Proxy(actual.tauri, {
+      get(target, key, receiver) {
+        return key in mocks.native
+          ? mocks.native[key as keyof typeof mocks.native]
+          : Reflect.get(target, key, receiver);
+      },
+    }),
+  };
+});
+vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
+vi.mock("@mantine/notifications", () => ({
+  notifications: { show: mocks.notificationShow },
+}));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en-US" } }),
+}));
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+installMatchMediaStub();
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
+
+let host: HTMLDivElement;
+let root: Root;
+let tree: TreeStore;
+let atoms: ReturnType<typeof createStore>;
+let owner: import("@/state/workspaceTypes").Tab;
+let showPanels!: (panels: { repertoire: boolean; practice: boolean }) => void;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  sessionStorage.clear();
+  localStorage.clear();
+  resetPracticeMigrationForTests();
+  resetReferenceStatisticsForTests();
+  mocks.native.listPracticeDecks.mockResolvedValue({ decks: [], anomalies: [] });
+  mocks.native.syncPracticePositions.mockImplementation(
+    async (_file, _game, _generation, revision) => revision + 1,
+  );
+  mocks.native.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
+    fens.map((fen) => ({ fen, openings: [] })),
+  );
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+function deckResponse(cards: unknown[]) {
+  return {
+    epoch: "no-map",
+    deck: {
+      positionsDocument: JSON.stringify({ positions: cards }),
+      revision: 1,
+      generation: 0,
+      migrated: false,
+      unappliedReviews: 0,
+      orphansAcknowledged: true,
+    },
+  };
+}
+
+function Panels({ shownAreas }: { shownAreas: ReadonlySet<PanelAreaId> }) {
+  const [panels, setPanels] = useState({ repertoire: true, practice: false });
+  showPanels = setPanels;
+  return (
+    <BoardArrangementContext.Provider
+      value={{
+        shownPanelAreas: shownAreas,
+        shownEngineAreas: new Set(),
+        getAreaTarget: () => undefined,
+        arrangingAvailable: false,
+        canTakeOut: () => false,
+        canTakeOutEngine: () => false,
+        returnPanel: () => undefined,
+        returnEngine: () => undefined,
+        registerReturnListener: () => undefined,
+        beginDrag: () => undefined,
+        consumeSuppressedClick: () => undefined,
+        startPlacing: () => undefined,
+        tabsHidden: false,
+        setTabsHidden: () => undefined,
+      }}
+    >
+      {panels.repertoire && <RepertoireInfo />}
+      {panels.practice && <PracticePanel />}
+    </BoardArrangementContext.Provider>
+  );
+}
+
+/** 1. e4 e5 2. Nf3 (named "Open game" at 1... e5) and 1. d4 d5 2. c4, cursor at the root. */
+async function mount(
+  loadDeck: () => Promise<unknown> = async () => deckResponse(cards()),
+  shownAreas: ReadonlySet<PanelAreaId> = new Set(),
+  empty = false,
+) {
+  tree = createTreeStore(undefined, defaultTree());
+  const play = (moves: string[]) => {
+    if (!tree.getState().makeMoves({ payload: moves }).success)
+      throw new Error(`the fixture cannot play ${moves.join(" ")}`);
+    tree.getState().goToStart();
+  };
+  if (!empty) {
+    play(["e4", "e5", "Nf3"]);
+    play(["d4", "d5", "c4"]);
+    tree.getState().setPositionName([0, 0], "Open game");
+  }
+  tree.getState().save("a".repeat(64));
+  mocks.native.loadPracticeDeck.mockImplementation(loadDeck);
+  atoms = createStore();
+  owner = {
+    name: "Repertoire",
+    value: crypto.randomUUID(),
+    type: "analysis",
+    gameOrigin: {
+      kind: "file",
+      gameNumber: 0,
+      file: {
+        type: "file",
+        handle: { id: { id: crypto.randomUUID() }, kind: "fileWorkspace" },
+        name: "Repertoire",
+        numGames: 1,
+        metadata: { type: "repertoire", tags: [] },
+        lastModified: 1,
+      },
+    },
+  };
+  atoms.set(tabsAtom, [owner], owner.value);
+  atoms.set(activeTabAtom, owner.value);
+  await act(async () =>
+    root.render(
+      <MantineProvider env="test">
+        <Provider store={atoms}>
+          <WorkspaceTabScope tabId={owner.value}>
+            <TreeStateContext.Provider value={tree}>
+              <Panels shownAreas={shownAreas} />
+            </TreeStateContext.Provider>
+          </WorkspaceTabScope>
+        </Provider>
+      </MantineProvider>,
+    ),
+  );
+}
+
+function cards() {
+  return buildFromTree(tree.getState().root, "white", []);
+}
+
+function deckAtom() {
+  return deckAtomFamily({ file: fileWorkspaceKey(getTabFile(owner)!.handle), game: 0 });
+}
+
+/** A failed write leaves the held deck write-blocked. */
+async function blockDeckWrites() {
+  mocks.native.syncPracticePositions.mockRejectedValueOnce(new Error("disk full"));
+  await act(async () => {
+    void atoms.set(deckAtom(), { type: "sync", positions: cards().slice(1) });
+  });
+  await vi.waitFor(() => expect(atoms.get(deckAtom()).status).toBe("write-blocked"), {
+    timeout: 3000,
+  });
+}
+
+const phase = () => atoms.get(practiceStateFamily(owner.value)).phase;
+
+/** The part, not the whole repertoire, started: its only card is the position after 1. e4 e5. */
+function expectOpenGameCard() {
+  const e4 = tree.getState().root.children.find((node) => node.san === "e4")!;
+  const state = atoms.get(practiceStateFamily(owner.value));
+  expect(state.currentFen).toBe(e4.children[0].fen);
+  // The session holds that one card; the whole repertoire would add 1. d4 d5's (2. c4).
+  expect(atoms.get(practiceSessionStatsFamily(owner.value)).remainingPositionKeys).toEqual([
+    getBoardState(e4.children[0].fen),
+  ]);
+}
+
+async function flush() {
+  await act(async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  });
+}
+
+/** "Train this part" in the named position's menu of the Repertoire panel. */
+async function trainOpenGame() {
+  await act(async () =>
+    host
+      .querySelector<HTMLButtonElement>(
+        '[data-named-position="Open game"] [aria-label="Common.MoreOptions"]',
+      )!
+      .click(),
+  );
+  const item = await vi.waitFor(() => {
+    const found = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (element) => element.textContent === "Board.Practice.Build.TrainPart",
+    );
+    expect(found).toBeDefined();
+    return found!;
+  });
+  await act(async () => item.click());
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+test("Train this part focuses the part, selects Practice, and Practice starts it once its deck is ready", async () => {
+  const load = deferred<unknown>();
+  await mount(() => load.promise);
+  await trainOpenGame();
+  expect(atoms.get(tabFamily(owner.value))).toBe("practice");
+  expect(atoms.get(notationFocusFamily(owner.value))).toEqual({
+    documentId: tree.getState().documentId,
+    tokens: ["e4", "e5"],
+  });
+  expect(atoms.get(practiceStartRequestFamily(owner.value))).not.toBeNull();
+
+  // The strip shows Practice; its deck is still loading.
+  await act(async () => showPanels({ repertoire: false, practice: true }));
+  expect(atoms.get(practiceStartRequestFamily(owner.value))).toBeNull();
+  expect(phase()).toBe("idle");
+  await act(async () => load.resolve(deckResponse(cards())));
+  await vi.waitFor(() => expect(phase()).not.toBe("idle"));
+  expectOpenGameCard();
+  notationFocusFamily.remove(owner.value);
+});
+
+test("the start is dropped when another focus is set, after a chapter switch, or on an unreadable deck", async () => {
+  for (const spoil of ["focus", "chapter", "read-failed"] as const) {
+    const load = deferred<unknown>();
+    await mount(() => load.promise);
+    await trainOpenGame();
+    await act(async () => showPanels({ repertoire: false, practice: true }));
+    if (spoil === "focus") {
+      await act(async () =>
+        atoms.set(notationFocusFamily(owner.value), {
+          documentId: tree.getState().documentId,
+          tokens: ["d4"],
+        }),
+      );
+      await act(async () => load.resolve(deckResponse(cards())));
+    } else if (spoil === "chapter") {
+      await act(async () => tree.setState({ documentId: tree.getState().documentId + 1 }));
+      await act(async () => load.resolve(deckResponse(cards())));
+    } else {
+      await act(async () => load.reject(new Error("deck unreadable")));
+    }
+    await flush();
+    expect(phase()).toBe("idle");
+    notationFocusFamily.remove(owner.value);
+    await act(async () => root.render(null));
+  }
+});
+
+test("the start is dropped when Practice is left before its deck is ready", async () => {
+  const load = deferred<unknown>();
+  await mount(() => load.promise);
+  await trainOpenGame();
+  await act(async () => showPanels({ repertoire: false, practice: true }));
+  await act(async () => showPanels({ repertoire: true, practice: false }));
+  await act(async () => load.resolve(deckResponse(cards())));
+  await act(async () => showPanels({ repertoire: false, practice: true }));
+  await flush();
+  expect(phase()).toBe("idle");
+  notationFocusFamily.remove(owner.value);
+});
+
+test("the right part starts after the named move was promoted before the deck was ready", async () => {
+  const load = deferred<unknown>();
+  await mount(() => load.promise);
+  await trainOpenGame();
+  await act(async () => showPanels({ repertoire: false, practice: true }));
+  await act(async () => tree.getState().promoteVariation([1]));
+  await act(async () => load.resolve(deckResponse(cards())));
+  await vi.waitFor(() => expect(phase()).not.toBe("idle"));
+  // The promoted tree still starts the Open game: its card is 1... e5's reply.
+  expect(tree.getState().root.children.map((node) => node.san)).toEqual(["d4", "e4"]);
+  expectOpenGameCard();
+  notationFocusFamily.remove(owner.value);
+});
+
+test("with the Repertoire panel holding the deck, Practice syncs once and re-reads a write-blocked deck at mount", async () => {
+  await mount(async () => deckResponse(cards()), new Set(["repertoire"]));
+  await vi.waitFor(() => expect(atoms.get(deckAtom()).status).toBe("ready"));
+  expect(mocks.native.loadPracticeDeck).toHaveBeenCalledTimes(1);
+
+  // Practice beside the pulled-out panel: no second hydration.
+  await act(async () => showPanels({ repertoire: true, practice: true }));
+  await flush();
+  expect(mocks.native.loadPracticeDeck).toHaveBeenCalledTimes(1);
+  await act(async () => showPanels({ repertoire: true, practice: false }));
+
+  // A deck blocked while Practice was away is re-read when Practice mounts, and the start waits
+  // for that re-read.
+  await blockDeckWrites();
+  await trainOpenGame();
+  await act(async () => showPanels({ repertoire: true, practice: true }));
+  await vi.waitFor(() => expect(mocks.native.loadPracticeDeck).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(phase()).not.toBe("idle"));
+  notationFocusFamily.remove(owner.value);
+});
+
+test("the start is dropped when the mount's re-read of a write-blocked deck fails", async () => {
+  await mount(async () => deckResponse(cards()), new Set(["repertoire"]));
+  await vi.waitFor(() => expect(atoms.get(deckAtom()).status).toBe("ready"));
+  await blockDeckWrites();
+  mocks.native.loadPracticeDeck.mockRejectedValue(new Error("still blocked"));
+  await trainOpenGame();
+  await act(async () => showPanels({ repertoire: true, practice: true }));
+  await vi.waitFor(() => expect(atoms.get(deckAtom()).status).toBe("read-failed"));
+  await flush();
+  expect(phase()).toBe("idle");
+  notationFocusFamily.remove(owner.value);
+});
+
+test("the empty deck's button goes to the Repertoire panel and is absent while that panel is its own area", async () => {
+  await mount(async () => deckResponse([]), new Set(), true);
+  await act(async () => showPanels({ repertoire: false, practice: true }));
+  const button = await vi.waitFor(() => {
+    const found = [...host.querySelectorAll("button")].find(
+      (element) => element.textContent === "Board.Practice.GoToRepertoire",
+    );
+    expect(found).toBeDefined();
+    return found!;
+  });
+  atoms.set(tabFamily(owner.value), "practice");
+  await act(async () => button.click());
+  expect(atoms.get(tabFamily(owner.value))).toBe("repertoire");
+
+  await act(async () => root.render(null));
+  await mount(async () => deckResponse([]), new Set(["repertoire"]), true);
+  await act(async () => showPanels({ repertoire: true, practice: true }));
+  await vi.waitFor(() => expect(host.textContent).toContain("Board.Practice.NoPositionForTrain1"));
+  expect(host.textContent).not.toContain("Board.Practice.GoToRepertoire");
+});
+
+test("a start waiting for its deck is dropped when the deck's write is blocked, and stays dropped after a re-read", async () => {
+  const load = deferred<unknown>();
+  await mount(() => load.promise);
+  await trainOpenGame();
+  await act(async () => showPanels({ repertoire: false, practice: true }));
+  // The loaded deck lacks a card, so Practice writes before it can start; the write fails.
+  mocks.native.syncPracticePositions.mockRejectedValue(new Error("disk full"));
+  await act(async () => load.resolve(deckResponse(cards().slice(1))));
+  await vi.waitFor(() => expect(atoms.get(deckAtom()).status).toBe("write-blocked"), {
+    timeout: 3000,
+  });
+  // Retry reads the deck again and it is synced: the dropped start does not come back.
+  mocks.native.syncPracticePositions.mockImplementation(
+    async (_file, _game, _generation, revision) => revision + 1,
+  );
+  mocks.native.loadPracticeDeck.mockImplementation(async () => deckResponse(cards()));
+  await act(async () => {
+    await atoms.set(deckAtom(), { type: "retry" });
+  });
+  await vi.waitFor(() => expect(atoms.get(deckAtom()).status).toBe("ready"));
+  await flush();
+  expect(phase()).toBe("idle");
+  notationFocusFamily.remove(owner.value);
+});
+
+test("the Repertoire panel alone never writes the deck, also after an edit", async () => {
+  // The held deck lacks a card: only the Practice panel would write it.
+  await mount(async () => deckResponse(cards().slice(1)));
+  await vi.waitFor(() => expect(atoms.get(deckAtom()).status).toBe("ready"));
+  await act(async () => {
+    tree.getState().goToMove([1, 0, 0]);
+    expect(tree.getState().makeMoves({ payload: ["Nc6"] }).success).toBe(true);
+  });
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await flush();
+  expect(mocks.native.syncPracticePositions).not.toHaveBeenCalled();
+});

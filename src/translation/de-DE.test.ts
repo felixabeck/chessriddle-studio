@@ -36,9 +36,8 @@ test("de-DE catalogue no longer carries placeholder or wrong-meaning values", ()
     expect(de["Board.Practice.AgainHint"]).not.toBe("Hinweis erneut zeigen");
 });
 
-test("de-DE practice empty state and its button name the visible Build tab label", () => {
-    expect(de["Board.Practice.NoPositionForTrain1"]).toContain(de["Board.Practice.Build"]);
-    expect(de["Board.Practice.GoToBuild"]).toContain(de["Board.Practice.Build"]);
+test("de-DE practice empty state's button names the visible Repertoire tab label", () => {
+    expect(de["Board.Practice.GoToRepertoire"]).toContain(de["Board.Tabs.Repertoire"]);
 });
 
 test("de-DE catalogue never says Spiel or Position for a chess game or position", () => {
@@ -52,6 +51,8 @@ test("de-DE catalogue never says Spiel or Position for a chess game or position"
             "Ein Bericht braucht Züge. Spiele oder lade zuerst eine Partie.",
         "Board.Database.Local.PlaysAs": "Spielt mit",
         "Board.Practice.Alternative": "Der Zug gehört zu deinem Repertoire. Spiele den Hauptzug.",
+        "Board.Practice.NoPositionForTrain1":
+            "Es gibt keine Stellungen zum Üben. Spiele Züge auf dem Brett, um sie deinem Repertoire hinzuzufügen.",
         "Board.Practice.MistakeMove":
             "Diesen Zug hast du in deinem Repertoire als Fehler markiert. Spiele einen anderen Zug.",
         "Board.Practice.MarkStart":

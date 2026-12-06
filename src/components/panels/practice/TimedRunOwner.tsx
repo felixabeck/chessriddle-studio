@@ -14,7 +14,6 @@ import {
   practiceRunSummaryFamily,
   practiceSegmentGateFamily,
   practiceSessionEndAtom,
-  practiceTabFamily,
   tabFamily,
   tabsAtom,
   timedRunAtom,
@@ -423,7 +422,6 @@ async function openSegment(options: {
   if (options.signal.aborted || !options.owns() || !options.chapter) return null;
   if (options.existing) {
     selectStripTab(options.store, options.existing.value, "practice");
-    options.store.set(practiceTabFamily(options.existing.value), "train");
     options.selectTab(options.existing.value);
     return {
       tabId: options.existing.value,
@@ -438,7 +436,6 @@ async function openSegment(options: {
     signal: options.signal,
   });
   if (options.signal.aborted || !options.owns() || !tabId) return null;
-  options.store.set(practiceTabFamily(tabId), "train");
   options.selectTab(tabId);
   return { tabId, openedByRun: true };
 }
@@ -569,9 +566,7 @@ function isRunTabActive(store: ReturnType<typeof useStore>, tabId: string): bool
   const tabs = store.get(tabsAtom);
   if (!tabs.some((tab) => tab.value === tabId)) return false;
   if (store.get(activeTabAtom) !== tabId) return false;
-  return (
-    store.get(tabFamily(tabId)) === "practice" && store.get(practiceTabFamily(tabId)) === "train"
-  );
+  return store.get(tabFamily(tabId)) === "practice";
 }
 
 function leftDuringOpen(
@@ -586,9 +581,7 @@ function leftDuringOpen(
   if (active !== origin) return false;
   const originTab = store.get(tabsAtom).find((tab) => tab.value === origin);
   if (!originTab || originTab.type === "new") return false;
-  return (
-    store.get(tabFamily(origin)) !== "practice" || store.get(practiceTabFamily(origin)) !== "train"
-  );
+  return store.get(tabFamily(origin)) !== "practice";
 }
 
 function watchOpenLeave(
@@ -603,10 +596,7 @@ function watchOpenLeave(
     (check) => {
       const unsubs = [store.sub(activeTabAtom, check), store.sub(tabsAtom, check)];
       if (origin) {
-        unsubs.push(
-          store.sub(tabFamily(origin), check),
-          store.sub(practiceTabFamily(origin), check),
-        );
+        unsubs.push(store.sub(tabFamily(origin), check));
       }
       return () => unsubs.forEach((unsub) => unsub());
     },
@@ -626,7 +616,6 @@ function watchLeave(
         store.sub(tabsAtom, check),
         store.sub(activeTabAtom, check),
         store.sub(tabFamily(tabId), check),
-        store.sub(practiceTabFamily(tabId), check),
       ];
       return () => unsubs.forEach((unsub) => unsub());
     },

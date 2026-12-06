@@ -2,21 +2,21 @@
 id: repertoires
 title: Répertoires d’ouvertures
 summary: Créez un répertoire, gérez-le en fichiers ou en un seul arbre, importez et ajoutez des lignes, nommez des positions pour travailler une partie, bâtissez votre couverture face à une base de référence, entraînez-vous par répétition espacée, gardez plusieurs de vos propres réponses dans une même position et suivez variantes ouvertes et transpositions.
-source: 81805e902f54ef61
+source: 57e895e180ff53d4
 ---
 
-Les répertoires sont des fichiers PGN de type Répertoire qui ajoutent l’onglet {{label:Board.Tabs.Practice}} sur l’échiquier d’analyse.
+Les répertoires sont des fichiers PGN de type Répertoire qui ajoutent les onglets {{label:Board.Tabs.Repertoire}} et {{label:Board.Tabs.Practice}} à l’échiquier d’analyse. L’échiquier d’un répertoire s’ouvre sur {{label:Board.Tabs.Repertoire}}.
 
 Pour créer un répertoire, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.NewRepertoire.Title}} (ou créez un fichier de répertoire dans [[page:library]]). Saisissez un {{label:Common.Name}}, choisissez {{label:Common.WHITE}} ou {{label:Common.BLACK}}, sélectionnez ou collez éventuellement un PGN sous {{label:Home.Card.NewRepertoire.FromPgn}}, puis cliquez sur {{label:Common.Create}}. Vous pouvez aussi importer un PGN depuis {{label:Home.Card.ImportGame.Title}} en cochant {{label:Import.SaveToCollection}} avec le type {{label:Files.FileType.Repertoire}}.
 
-Construisez votre répertoire dans {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} :
+Construisez votre répertoire dans l’onglet {{label:Board.Tabs.Repertoire}} :
 - Cliquez sur {{label:Board.Practice.Build.ImportPgn}} pour fusionner un fichier PGN ou des parties collées dans le répertoire ouvert (fonctionne avec ou sans base de référence).
 - Définissez une {{label:Databases.Settings.ReferenceDatabase}} dans [[page:library]] afin que l’outil affiche les fréquences de coups et la couverture.
 - Sur un répertoire vide, vous pouvez partir de l’un des modèles intégrés de {{label:Board.Practice.Build.Presets}} ou jouer des coups sur l’échiquier.
 - Définissez la position de départ de votre répertoire avec {{label:Board.Practice.Build.SetAsStart}} (ou faites un clic droit sur un coup dans la notation et choisissez {{label:Menu.MarkAsStart}}). L’entraînement ne couvre alors que les lignes situées sous cette position. Un répertoire tenu en un seul arbre ne demande pas de départ : il contient tout votre répertoire, et {{label:Board.Practice.Build.TrainPart}} en entraîne plutôt une partie.
-- Cliquez sur des coups dans {{label:Board.Practice.Build.OpponentMoves}} ou {{label:Board.Practice.Build.YourResponse}} pour ajouter ou suivre des lignes. Utilisez {{label:Board.Practice.Build.NextGap}} et {{label:Board.Practice.Build.BiggestGap}} pour sauter aux réponses adverses non couvertes dépassant le nombre minimal de parties défini dans [[setting:repertoire-depth]].
+- Le tableau liste chaque coup que votre répertoire contient dans la position actuelle, les vôtres et ceux de l’adversaire, y compris avant et en dehors du départ : son nom s’il mène à une position nommée, la part, les parties et les résultats de la base de référence, les lignes qui suivent et {{label:Board.Practice.Build.YourCoverage}}. Les autres coups de la base sont à un clic sous le tableau. Cliquez sur un coup de votre répertoire pour le suivre, ou sur un autre coup pour l’ajouter. Utilisez {{label:Board.Practice.Build.NextGap}} et {{label:Board.Practice.Build.BiggestGap}} pour aller aux réponses adverses non couvertes jouées dans au moins le nombre de parties réglé sous {{label:Board.Repertoire.Threshold}} dans l’en-tête du tableau (aussi dans [[setting:repertoire-depth]]).
 
-Entraînez votre répertoire dans {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Train}} :
+Entraînez votre répertoire dans l’onglet {{label:Board.Tabs.Practice}} :
 - Cliquez sur {{label:Board.Practice.StartPractice}} pour réviser les positions à revoir et nouvelles par répétition espacée, ou sur {{label:Board.Practice.PracticeFullRepertoire}} pour réviser chaque position du répertoire.
 - Jouez votre coup préparé sur l’échiquier. Si vous bloquez après un mauvais coup, cliquez sur {{label:Board.Practice.ShowMove}}.
 - Consultez toutes les cartes avec {{label:Board.Practice.ShowAll}}, l’historique avec {{label:Board.Practice.ShowLogs}} ou réinitialisez la progression avec {{label:Common.Reset}}.
@@ -47,13 +47,13 @@ Pour ajouter des lignes à un répertoire depuis n’importe quel échiquier d�
 
 Positions nommées et une partie de l’arbre :
 - Faites un clic droit sur un coup dans la notation et choisissez {{label:Notation.Name.NamePosition}} pour nommer la position qu’il atteint, par exemple « Najdorf ». {{label:Notation.Name.Rename}} et {{label:Notation.Name.Remove}} modifient ou suppriment un nom.
-- {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} liste les {{label:Board.Practice.Build.NamedPositions}} dans l’ordre de l’arbre avec leurs lignes et leurs cartes à réviser, et la liste des coups affiche une colonne {{label:Board.Practice.Build.Lines}}. Cliquez sur une position nommée pour y aller et n’afficher que cette partie ; {{label:Board.Practice.Build.TrainPart}} dans son menu entraîne uniquement cette partie.
+- L’onglet {{label:Board.Tabs.Repertoire}} liste les {{label:Board.Practice.Build.NamedPositions}} dans l’ordre de l’arbre avec leurs lignes et leurs cartes à réviser, et le tableau affiche une colonne {{label:Board.Practice.Build.Lines}}. Cliquez sur une position nommée pour y aller et n’afficher que cette partie ; {{label:Board.Practice.Build.TrainPart}} dans son menu ouvre {{label:Board.Tabs.Practice}} et entraîne seulement cette partie.
 - Faites un clic droit sur un coup et choisissez {{label:Notation.Focus.ShowLinesFromHere}} pour n’afficher que la partie située dessous : les coups qui y mènent apparaissent sur une ligne simple avec leurs commentaires, suivis de tout ce qui se trouve en dessous. {{label:Notation.Focus.ShowWhole}} dans l’en-tête de la notation réaffiche tout l’arbre.
 - Quand plus de 400 coups sont affichés, une position nommée s’ouvre repliée, sur une seule ligne avec son nom et le nombre de lignes ; cliquez sur la ligne pour la déplier.
 - {{label:Notation.CollapseAll}} dans l’en-tête de la notation replie à nouveau toutes les positions nommées et ramène la liste en haut, pour que tu voies la courte liste de tes ouvertures. L’échiquier reste où il est jusqu’à ce que tu ailles à un autre coup ; les variantes secondaires restent telles quelles.
 - Au-dessus des coups, une ligne donne les noms de tes positions nommées sur le chemin du coup actuel, la plus extérieure d’abord, par exemple « Caro-Kann › Avance », puis le nom de l’ouverture selon le livre. Clique sur un nom pour revenir à cette position ; son titre se déplie. S’il n’y a aucune position nommée sur le chemin, la ligne n’affiche que le nom du livre.
-- Entre cette ligne et les coups, l’arbre d’ouvertures liste chaque coup que ton répertoire contient dans la position actuelle, les tiens et ceux de ton adversaire, avec son nom s’il mène à une position nommée et le nombre de lignes qui suivent. Un coup marqué du signe de transposition se trouve là où la position est atteinte par un autre ordre de coups ; un clic y mène. Clique sur un coup pour y aller ; rien n’est ajouté. {{label:Notation.Tree.Show}} dans le menu d’affichage de la notation masque ou affiche le tableau.
-- Tant qu’une seule partie est affichée, {{label:Board.Practice.Train}} compte et entraîne uniquement les cartes de cette partie.
+- L’arbre d’ouvertures de la position actuelle est le tableau de l’onglet {{label:Board.Tabs.Repertoire}}. Un coup marqué du signe de transposition se trouve là où la position est atteinte par un autre ordre de coups ; un clic y mène. Pour garder le tableau à côté de la notation, sortez l’onglet de la barre comme zone à part.
+- Tant qu’une partie est affichée, {{label:Board.Tabs.Practice}} ne compte et n’entraîne que les cartes de cette partie.
 
 Limites d’un grand arbre :
 - La synchronisation de la Bibliothèque envoie un répertoire combiné comme n’importe quel autre fichier. Le site accepte au maximum 20 000 coups par partie, 40 variantes imbriquées et 5 Mo par fichier, et n’affiche ni noms de position ni pliage.

@@ -95,7 +95,7 @@ async function mountSession(options?: {
   atoms.set(practiceNewPerSessionAtom, 10);
 
   let latest!: ReturnType<typeof usePracticeSession>;
-  function Harness({ store, tab }: { store: TreeStore; tab: string }) {
+  function Harness({ store }: { store: TreeStore }) {
     const treeRoot = useStore(store, (s) => s.root);
     const headers = useStore(store, (s) => s.headers);
     const currentFen = useStore(store, (s) => s.currentNode().fen);
@@ -109,20 +109,20 @@ async function mountSession(options?: {
       deckIdentity: { file: "file-a", game: 0 },
       currentTabId: tabId,
       currentTabTreeKey: "tree-a",
-      tab,
       clearSyncMessageTimer,
       syncedWithTreeAndScope: options?.syncedWithTreeAndScope ?? false,
     });
     return null;
   }
 
-  async function renderTab(tab: string) {
+  /** Mounts the hook, or unmounts it as leaving the Practice strip tab does. */
+  async function renderTab(shown: boolean) {
     await act(async () =>
       root.render(
         <Provider store={atoms}>
           <WorkspaceTabScope tabId={tabId}>
             <TreeStateContext.Provider value={tree}>
-              <Harness store={tree} tab={tab} />
+              {shown && <Harness store={tree} />}
             </TreeStateContext.Provider>
           </WorkspaceTabScope>
         </Provider>,
@@ -130,7 +130,7 @@ async function mountSession(options?: {
     );
   }
 
-  await renderTab("train");
+  await renderTab(true);
 
   return {
     tree,
@@ -144,7 +144,7 @@ async function mountSession(options?: {
     /** A new deck snapshot, as a rating written by `setDeck` produces. */
     async replaceDeck(positions: Position[]) {
       deck = { ...deck, positions, revision: deck.revision + 1 };
-      await renderTab("train");
+      await renderTab(true);
     },
   };
 }
@@ -222,7 +222,7 @@ test("unmount clears pending timers and ends the session", async () => {
   expect(clearSyncMessageTimer).toHaveBeenCalled();
 });
 
-test("leaving the train tab ends an active session", async () => {
+test("leaving the Practice panel ends an active session", async () => {
   const { atoms, tabId, getLatest, renderTab } = await mountSession();
 
   await act(async () => {
@@ -230,11 +230,9 @@ test("leaving the train tab ends an active session", async () => {
   });
   expect(getLatest().practiceState.phase).toBe("replaying");
 
-  await renderTab("build");
+  await renderTab(false);
 
-  expect(getLatest().practiceState.phase).toBe("idle");
   expect(atoms.get(practiceStateFamily(tabId)).phase).toBe("idle");
-  expect(getLatest().completedSummary).toBeNull();
 });
 
 test("an explicit run queue does not auto-start when the deck is not writable", async () => {

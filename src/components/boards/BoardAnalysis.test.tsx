@@ -25,7 +25,6 @@ import {
   clockEntryFocusFamily,
   tabFamily,
   practiceMoveControllerFamily,
-  practiceTabFamily,
   reportModalOpenFamily,
   practiceStateFamily,
   tabsAtom,
@@ -455,6 +454,7 @@ vi.mock("../panels/database/DatabasePanel", () => ({
   default: () => <span data-testid="database-panel" />,
 }));
 vi.mock("../panels/practice/PracticePanel", () => ({ default: () => null }));
+vi.mock("../panels/practice/RepertoireInfo", () => ({ default: () => null }));
 const board = vi.hoisted(() =>
   vi.fn((props: React.ComponentProps<typeof Board>) => <>{props.actions}</>),
 );
@@ -909,13 +909,13 @@ describe("BoardAnalysis", () => {
       );
       jotaiStore.set(practiceMoveControllerFamily(tabId), practiceController);
       jotaiStore.set(tabFamily(tabId), "annotate");
-      jotaiStore.set(practiceTabFamily(tabId), "train");
     });
     await renderWithArrangement(["annotate"]);
 
     const selected = () =>
       container.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
-    expect(selected()).toBe("Board.Tabs.Analysis");
+    // The fallback is the board's first strip tab other than Practice: its Repertoire panel.
+    expect(selected()).toBe("Board.Tabs.Repertoire");
     expect(jotaiStore.get(tabFamily(tabId))).toBe("annotate");
     expect(board.mock.lastCall?.[0].practiceMove).toBeUndefined();
 
@@ -924,6 +924,17 @@ describe("BoardAnalysis", () => {
     await renderWithArrangement(["database"]);
     expect(selected()).toBe("Board.Tabs.Practice");
     expect(board.mock.lastCall?.[0].practiceMove).toBe(practiceController);
+
+    // The Repertoire panel taken out leaves the strip; training follows the strip tab alone.
+    await renderWithArrangement(["repertoire"]);
+    const headings = Array.from(container.querySelectorAll('[role="tab"]')).map(
+      (heading) => heading.textContent,
+    );
+    expect(headings).not.toContain("Board.Tabs.Repertoire");
+    expect(headings[0]).toBe("Board.Tabs.Practice");
+    expect(board.mock.lastCall?.[0].practiceMove).toBe(practiceController);
+    await act(async () => jotaiStore.set(tabFamily(tabId), "info"));
+    expect(board.mock.lastCall?.[0].practiceMove).toBeUndefined();
   });
 
   describe("a board clock double-click", () => {
@@ -993,7 +1004,6 @@ describe("BoardAnalysis", () => {
           ),
         );
         jotaiStore.set(tabFamily(tabId), "practice");
-        jotaiStore.set(practiceTabFamily(tabId), "train");
       });
       await renderWithArrangement([]);
 
@@ -1535,7 +1545,6 @@ describe("BoardAnalysis", () => {
         if (reason === "threat") jotaiStore.set(threatFamily(tabId), true);
         if (reason === "practice") {
           jotaiStore.set(tabFamily(tabId), "practice");
-          jotaiStore.set(practiceTabFamily(tabId), "train");
         }
         if (reason === "editing") {
           mocks.editingMode = true;
@@ -1701,7 +1710,6 @@ describe("BoardAnalysis", () => {
     ] as const) {
       await act(async () => {
         jotaiStore.set(tabFamily(tabId), panel);
-        jotaiStore.set(practiceTabFamily(tabId), "train");
         jotaiStore.set(practiceStateFamily(tabId), { phase });
       });
       for (const [keys, nag] of annotations) {
@@ -1820,7 +1828,9 @@ describe("BoardAnalysis", () => {
           tabId,
         ),
       );
+      // A repertoire board's strip starts with its Repertoire panel, then Practice.
       expect(headings()).toEqual([
+        "Board.Tabs.Repertoire",
         "Board.Tabs.Practice",
         "Board.Tabs.Analysis",
         "Board.Analysis.Report",
@@ -1838,7 +1848,7 @@ describe("BoardAnalysis", () => {
       expect(tabIcon("Board.Tabs.Info")).toBe("Tags");
       await shortcut(keys.PRACTICE_TAB.keys);
       expect(jotaiStore.get(tabFamily(tabId))).toBe("practice");
-      expect(container.querySelectorAll('[role="tabpanel"]')).toHaveLength(6);
+      expect(container.querySelectorAll('[role="tabpanel"]')).toHaveLength(7);
       expect(jotaiStore.get(reportModalOpenFamily(tabId))).toBe(true);
     },
   );

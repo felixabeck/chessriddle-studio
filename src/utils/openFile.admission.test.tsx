@@ -119,5 +119,6 @@ test("opening a file a restored tab already shows renders the new tab first and 
   expect(boardRenders).toEqual([id]);
   // The panel selection made on the first board render survives on the new tab.
   expect(store.get(tabFamily(id!))).toBe("practice");
-  expect(store.get(tabFamily(restored.value))).toBe("info");
+  // The restored repertoire tab keeps the panel a repertoire board starts on.
+  expect(store.get(tabFamily(restored.value))).toBe("repertoire");
 });

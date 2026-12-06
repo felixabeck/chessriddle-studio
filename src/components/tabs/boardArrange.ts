@@ -308,6 +308,8 @@ export function areaDisplayName(
             return t("Board.Area.Tabs");
         case "bottomRight":
             return t("Board.Area.Notation");
+        case "repertoire":
+            return t("Board.Tabs.Repertoire");
         case "analysis":
             return t("Board.Tabs.Analysis");
         case "report":

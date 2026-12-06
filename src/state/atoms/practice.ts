@@ -158,6 +158,14 @@ export type TimedRun = {
 
 export const timedRunAtom = atom<TimedRun | null>(null);
 
+/**
+ * "Train this part" from the Repertoire panel: the focus it set, for the Practice panel to start
+ * that part's due and new cards once its deck is ready. One-shot, kept for the tab, never persisted.
+ */
+export const practiceStartRequestFamily = tabAtomFamily((_tab: string) =>
+    atom<import("./boardPanels").NotationFocus | null>(null),
+);
+
 export type PracticeRunRequest = {
     runId: string;
     segmentId: string;

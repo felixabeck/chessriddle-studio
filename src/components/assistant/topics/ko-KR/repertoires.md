@@ -2,21 +2,21 @@
 id: repertoires
 title: 오프닝 레퍼토리
 summary: 레퍼토리 만들기, 파일 또는 하나의 트리로 관리하기, 수순 가져오기 및 추가하기, 국면에 이름 붙여 일부만 작업하기, 참조 데이터베이스를 기준으로 수순 구축하기, 간격 반복 학습으로 연습하기, 한 국면에서 여러 내 응수 유지하기, 미완성 변형 수순·전위 추적하기.
-source: 81805e902f54ef61
+source: 57e895e180ff53d4
 ---
 
-레퍼토리는 분석 보드에 {{label:Board.Tabs.Practice}} 탭을 추가하는 레퍼토리 유형의 PGN 파일입니다.
+레퍼토리는 분석 보드에 {{label:Board.Tabs.Repertoire}} 탭과 {{label:Board.Tabs.Practice}} 탭을 추가하는 레퍼토리 유형의 PGN 파일입니다. 레퍼토리 보드는 {{label:Board.Tabs.Repertoire}} 탭에서 열립니다.
 
 레퍼토리를 만들려면 [[page:new-tab]]을 열고 {{label:Home.Card.NewRepertoire.Title}}을(를) 클릭하거나([[page:library]]에서 레퍼토리 파일을 만들 수도 있음) {{label:Common.Name}}을 입력하고 {{label:Common.WHITE}} 또는 {{label:Common.BLACK}}을 선택한 뒤 선택적으로 {{label:Home.Card.NewRepertoire.FromPgn}}에서 PGN을 고르거나 붙여 넣고 {{label:Common.Create}}을(를) 클릭하세요. {{label:Import.SaveToCollection}}을 켜고 파일 유형을 {{label:Files.FileType.Repertoire}}로 설정해 {{label:Home.Card.ImportGame.Title}}에서 PGN을 가져올 수도 있습니다.
 
-{{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}}에서 레퍼토리를 구축합니다:
+{{label:Board.Tabs.Repertoire}} 탭에서 레퍼토리를 만드세요:
 - 열려 있는 레퍼토리에 PGN 파일이나 붙여 넣은 대국을 병합하려면 {{label:Board.Practice.Build.ImportPgn}}을(를) 클릭하세요(참조 데이터베이스 유무와 관계없이 동작합니다).
 - 빌더가 수 빈도와 커버리지를 표시할 수 있도록 [[page:library]]에서 {{label:Databases.Settings.ReferenceDatabase}}을(를) 설정하세요.
 - 비어 있는 레퍼토리에서는 내장된 {{label:Board.Practice.Build.Presets}} 중 하나로 시작하거나 보드에 직접 수를 입력할 수 있습니다.
 - {{label:Board.Practice.Build.SetAsStart}}을(를) 사용해 레퍼토리의 시작 포지션을 지정하세요(또는 기보의 수를 마우스 오른쪽 버튼으로 클릭하고 {{label:Menu.MarkAsStart}} 선택). 그러면 연습은 그 포지션 아래의 수순만 다룹니다. 하나의 트리로 관리하는 레퍼토리는 시작 포지션을 묻지 않고 전체 레퍼토리를 담으며, 대신 {{label:Board.Practice.Build.TrainPart}}로 그 일부만 연습할 수 있습니다.
-- {{label:Board.Practice.Build.OpponentMoves}} 또는 {{label:Board.Practice.Build.YourResponse}}에서 수를 클릭해 라인을 추가하거나 따라갑니다. [[setting:repertoire-depth]]에 설정된 최소 대국 수 이상이면서 아직 다루지 않은 상대 응수로 이동하려면 {{label:Board.Practice.Build.NextGap}} 및 {{label:Board.Practice.Build.BiggestGap}}을(를) 사용하세요.
+- 표는 현재 국면에서 레퍼토리에 있는 모든 수를 내 수와 상대 수 모두, 시작 위치 이전과 바깥의 수까지 나열합니다. 이름 붙인 국면이면 그 이름, 참조 데이터베이스의 비율·대국 수·결과, 그 아래 라인 수와 {{label:Board.Practice.Build.YourCoverage}}를 보여줍니다. 데이터베이스의 다른 수는 표 아래에서 한 번의 클릭으로 볼 수 있습니다. 레퍼토리의 수를 클릭하면 그 수를 따라가고, 다른 수를 클릭하면 추가합니다. {{label:Board.Practice.Build.NextGap}}와 {{label:Board.Practice.Build.BiggestGap}}로 표 머리글의 {{label:Board.Repertoire.Threshold}}(또는 [[setting:repertoire-depth]])에서 정한 대국 수 이상 둔, 대비되지 않은 상대 응수로 이동하세요.
 
-{{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Train}}에서 레퍼토리를 연습합니다:
+{{label:Board.Tabs.Practice}} 탭에서 레퍼토리를 연습하세요:
 - 간격 반복 학습으로 복습할 포지션과 새 포지션을 연습하려면 {{label:Board.Practice.StartPractice}}을(를), 레퍼토리의 모든 포지션을 연습하려면 {{label:Board.Practice.PracticeFullRepertoire}}을(를) 클릭하세요.
 - 보드에서 준비한 수를 둡니다. 틀린 수 뒤에 막히면 {{label:Board.Practice.ShowMove}}을(를) 클릭하세요.
 - {{label:Board.Practice.ShowAll}}로 모든 카드를 확인하거나, {{label:Board.Practice.ShowLogs}}로 기록을 보거나, {{label:Common.Reset}}으로 진행 상태를 초기화할 수 있습니다.
@@ -47,13 +47,13 @@ source: 81805e902f54ef61
 
 이름 붙인 국면과 트리의 일부:
 - 기보에서 수를 마우스 오른쪽 버튼으로 클릭하고 {{label:Notation.Name.NamePosition}}을(를) 선택해 그 수가 도달하는 국면에 예컨대 “Najdorf” 같은 이름을 붙이세요. {{label:Notation.Name.Rename}} 및 {{label:Notation.Name.Remove}}로 이름을 바꾸거나 지울 수 있습니다.
-- {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}}에는 {{label:Board.Practice.Build.NamedPositions}}이(가) 트리 순서대로 수순 수 및 복습할 카드와 함께 나열되며, 수 목록에는 {{label:Board.Practice.Build.Lines}} 열이 표시됩니다. 이름 붙인 국면을 클릭하면 해당 위치로 이동해 그 부분만 표시하며, 메뉴의 {{label:Board.Practice.Build.TrainPart}}는 해당 부분만 연습합니다.
+- {{label:Board.Tabs.Repertoire}} 탭은 {{label:Board.Practice.Build.NamedPositions}}을 트리 순서대로 라인 수와 복습할 카드와 함께 나열하고, 표에는 {{label:Board.Practice.Build.Lines}} 열이 있습니다. 이름 붙인 국면을 클릭하면 그곳으로 가서 그 부분만 보여주며, 메뉴의 {{label:Board.Practice.Build.TrainPart}}는 {{label:Board.Tabs.Practice}} 탭을 열고 그 부분만 연습합니다.
 - 수를 마우스 오른쪽 버튼으로 클릭하고 {{label:Notation.Focus.ShowLinesFromHere}}를 선택하면 그 아래 부분만 표시됩니다. 거기까지 이어지는 수들은 주석과 함께 한 줄의 단순 수순으로 나타나고 그 아래 모든 내용이 뒤따릅니다. 기보 헤더의 {{label:Notation.Focus.ShowWhole}}을(를) 누르면 전체 트리가 다시 표시됩니다.
 - 화면에 400수를 초과하는 수가 표시되면 이름 붙인 국면이 이름과 수순 수만 보이는 한 줄로 접힌 채 열립니다. 해당 줄을 클릭하면 펼쳐집니다.
 - 기보 머리글의 {{label:Notation.CollapseAll}}를 누르면 이름 붙인 국면이 모두 다시 접히고 목록이 맨 위로 돌아가서, 오프닝의 짧은 목록이 보입니다. 다른 수로 이동할 때까지 보드는 그대로이며, 곁가지는 그대로 유지됩니다.
 - 수 위에는 현재 수까지 가는 길에 있는 이름 붙인 국면의 이름이 바깥쪽부터 한 줄로 표시되고(예: "카로칸 › 전진"), 그 뒤에 오프닝의 책 이름이 옵니다. 이름을 클릭하면 그 국면으로 돌아가고 제목이 펼쳐집니다. 가는 길에 이름 붙인 국면이 없으면 책 이름만 표시됩니다.
-- 그 줄과 수 사이의 오프닝 트리는 현재 국면에서 레퍼토리에 있는 모든 수를 내 수와 상대 수 모두 나열하며, 이름 붙인 국면이면 그 이름과 그 아래 라인 수를 함께 보여줍니다. 수순 전환 표시가 있는 수는 다른 수순으로 같은 국면에 도달하는 곳에 저장되어 있으며, 클릭하면 그곳으로 갑니다. 수를 클릭하면 그 수로 이동하며 아무것도 추가되지 않습니다. 기보 보기 메뉴의 {{label:Notation.Tree.Show}}로 표를 숨기거나 표시합니다.
-- 일부만 표시되는 동안 {{label:Board.Practice.Train}}은(는) 해당 부분의 카드만 집계하고 연습합니다.
+- 현재 국면의 오프닝 트리는 {{label:Board.Tabs.Repertoire}} 탭의 표입니다. 수순 전환 표시가 있는 수는 다른 수순으로 같은 국면에 도달하는 곳에 저장되어 있으며, 클릭하면 그곳으로 갑니다. 표를 기보 옆에 두려면 탭을 탭 줄에서 별도 영역으로 꺼내세요.
+- 한 부분만 보이는 동안 {{label:Board.Tabs.Practice}}는 그 부분의 카드만 세고 연습합니다.
 
 큰 트리의 한계:
 - 라이브러리 동기화는 합친 레퍼토리도 다른 파일과 마찬가지로 업로드합니다. 웹사이트는 대국당 최대 20,000수, 중첩 변형 40단계, 파일당 5 MB까지 허용하며 국면 이름과 접기 기능은 표시하지 않습니다.

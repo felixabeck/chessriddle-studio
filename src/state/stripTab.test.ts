@@ -116,3 +116,41 @@ describe("selectStripTab", () => {
         expect(store.get(boardLayoutFamily("game")).tabsHidden).toBe(true);
     });
 });
+
+describe("the strip tab a board starts on", () => {
+    afterEach(() => {
+        for (const id of ["start-rep", "start-game", "start-draft", "start-due"])
+            tabFamily.remove(id);
+    });
+
+    test("a repertoire board starts on its Repertoire panel, also restored or as a new chapter draft", () => {
+        const store = createStore();
+        const opened = makeRepertoireTab("start-rep");
+        const origin = makeRepertoireTab("x").gameOrigin;
+        if (origin?.kind !== "file") throw new Error("a repertoire tab opens from a file");
+        const draft: Tab = {
+            ...makeRepertoireTab("start-draft"),
+            gameOrigin: { kind: "fileDraft", file: origin.file },
+        };
+        // Restored tabs and drafts reach the board without openFile: only the tab list says what
+        // they are.
+        store.set(tabsAtom, [opened, draft, makeGameTab("start-game")]);
+        expect(store.get(tabFamily("start-rep"))).toBe("repertoire");
+        expect(store.get(tabFamily("start-draft"))).toBe("repertoire");
+        // Another board starts on the default-panel setting.
+        expect(store.get(tabFamily("start-game"))).not.toBe("repertoire");
+        // A chosen panel stays chosen.
+        store.set(tabFamily("start-rep"), "info");
+        expect(store.get(tabFamily("start-rep"))).toBe("info");
+    });
+
+    test("a request to open Practice starts there, and opening a repertoire keeps a hidden strip hidden", () => {
+        const store = createStore();
+        store.set(tabsAtom, [makeRepertoireTab("start-due")]);
+        store.set(boardLayoutFamily("repertoire"), (prev) => ({ ...prev, tabsHidden: true }));
+        expect(store.get(tabFamily("start-due"))).toBe("repertoire");
+        expect(store.get(boardLayoutFamily("repertoire")).tabsHidden).toBe(true);
+        selectStripTab(store, "start-due", "practice");
+        expect(store.get(tabFamily("start-due"))).toBe("practice");
+    });
+});

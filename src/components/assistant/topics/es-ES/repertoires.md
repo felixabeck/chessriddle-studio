@@ -2,21 +2,21 @@
 id: repertoires
 title: Repertorios de aperturas
 summary: Crea un repertorio, mantenlo como archivos o como un solo árbol, importa y añade líneas, pon nombre a posiciones y trabaja una parte, amplía la cobertura frente a una base de datos de referencia, practica con repetición espaciada, mantén varias respuestas propias en una misma posición y sigue variantes abiertas y transposiciones.
-source: 81805e902f54ef61
+source: 57e895e180ff53d4
 ---
 
-Los repertorios son archivos PGN de tipo Repertorio que añaden la pestaña {{label:Board.Tabs.Practice}} al tablero de análisis.
+Los repertorios son archivos PGN de tipo Repertorio que añaden las pestañas {{label:Board.Tabs.Repertoire}} y {{label:Board.Tabs.Practice}} al tablero de análisis. El tablero de un repertorio se abre en {{label:Board.Tabs.Repertoire}}.
 
 Para crear un repertorio, abre [[page:new-tab]] y haz clic en {{label:Home.Card.NewRepertoire.Title}} (o crea un archivo de repertorio en [[page:library]]). Introduce un {{label:Common.Name}}, elige {{label:Common.WHITE}} o {{label:Common.BLACK}}, selecciona o pega opcionalmente un PGN en {{label:Home.Card.NewRepertoire.FromPgn}} y haz clic en {{label:Common.Create}}. También puedes importar un PGN desde {{label:Home.Card.ImportGame.Title}} con {{label:Import.SaveToCollection}} activado y tipo de archivo {{label:Files.FileType.Repertoire}}.
 
-Construye tu repertorio en {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}}:
+Construye tu repertorio en la pestaña {{label:Board.Tabs.Repertoire}}:
 - Haz clic en {{label:Board.Practice.Build.ImportPgn}} para combinar un archivo PGN o partidas pegadas en el repertorio abierto (funciona con o sin base de datos de referencia).
 - Configura una {{label:Databases.Settings.ReferenceDatabase}} en [[page:library]] para que el creador muestre frecuencias de jugada y cobertura.
 - En un repertorio vacío, puedes empezar desde uno de los ajustes integrados de {{label:Board.Practice.Build.Presets}} o introducir jugadas en el tablero.
 - Marca la posición inicial de tu repertorio con {{label:Board.Practice.Build.SetAsStart}} (o haz clic derecho sobre una jugada en la notación y elige {{label:Menu.MarkAsStart}}). El entrenamiento cubre entonces solo las líneas por debajo de esa posición. Un repertorio mantenido como un solo árbol no pide un inicio: guarda todo tu repertorio, y {{label:Board.Practice.Build.TrainPart}} entrena en su lugar una parte de él.
-- Haz clic en jugadas de {{label:Board.Practice.Build.OpponentMoves}} o {{label:Board.Practice.Build.YourResponse}} para añadir o seguir líneas. Usa {{label:Board.Practice.Build.NextGap}} y {{label:Board.Practice.Build.BiggestGap}} para saltar a respuestas del rival sin cubrir por encima del número mínimo de partidas fijado en [[setting:repertoire-depth]].
+- La tabla muestra cada jugada que tu repertorio tiene en la posición actual, tuyas y de tu rival, también antes y fuera del inicio: su nombre si es una posición con nombre, la proporción, las partidas y los resultados de la base de referencia, las líneas que hay debajo y {{label:Board.Practice.Build.YourCoverage}}. Las demás jugadas de la base están a un clic debajo de la tabla. Haz clic en una jugada de tu repertorio para seguirla, o en otra jugada para añadirla. Usa {{label:Board.Practice.Build.NextGap}} y {{label:Board.Practice.Build.BiggestGap}} para saltar a respuestas del rival no cubiertas jugadas en al menos el número de partidas fijado en {{label:Board.Repertoire.Threshold}} en la cabecera de la tabla (también en [[setting:repertoire-depth]]).
 
-Practica tu repertorio en {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Train}}:
+Practica tu repertorio en la pestaña {{label:Board.Tabs.Practice}}:
 - Haz clic en {{label:Board.Practice.StartPractice}} para entrenar posiciones pendientes y nuevas con repetición espaciada, o en {{label:Board.Practice.PracticeFullRepertoire}} para repasar cada posición del repertorio.
 - Juega tu jugada preparada en el tablero. Si te quedas bloqueado tras una jugada incorrecta, haz clic en {{label:Board.Practice.ShowMove}}.
 - Revisa todas las tarjetas con {{label:Board.Practice.ShowAll}}, consulta el historial con {{label:Board.Practice.ShowLogs}} o reinicia el progreso con {{label:Common.Reset}}.
@@ -47,13 +47,13 @@ Para llevar líneas a un repertorio desde cualquier tablero de análisis, elige 
 
 Posiciones con nombre y una parte del árbol:
 - Haz clic derecho sobre una jugada en la notación y elige {{label:Notation.Name.NamePosition}} para poner nombre a la posición a la que llega, por ejemplo «Najdorf». {{label:Notation.Name.Rename}} y {{label:Notation.Name.Remove}} cambian o quitan un nombre.
-- {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} muestra las {{label:Board.Practice.Build.NamedPositions}} en el orden del árbol con sus líneas y tarjetas pendientes, y la lista de jugadas muestra una columna {{label:Board.Practice.Build.Lines}}. Haz clic en una posición con nombre para ir ahí y mostrar solo esa parte; {{label:Board.Practice.Build.TrainPart}} en su menú entrena solo esa parte.
+- La pestaña {{label:Board.Tabs.Repertoire}} lista las {{label:Board.Practice.Build.NamedPositions}} en el orden del árbol con sus líneas y tarjetas pendientes, y la tabla muestra una columna {{label:Board.Practice.Build.Lines}}. Haz clic en una posición con nombre para ir allí y mostrar solo esa parte; {{label:Board.Practice.Build.TrainPart}} en su menú abre {{label:Board.Tabs.Practice}} y practica solo esa parte.
 - Haz clic derecho sobre una jugada y elige {{label:Notation.Focus.ShowLinesFromHere}} para mostrar solo la parte que queda debajo: las jugadas que llevan hasta ahí aparecen como una línea simple con sus comentarios, seguida de todo lo que hay debajo. {{label:Notation.Focus.ShowWhole}} en la cabecera de la notación vuelve a mostrar todo el árbol.
 - Cuando hay más de 400 jugadas a la vista, una posición con nombre se abre plegada, en una sola fila con su nombre y el número de líneas; haz clic en la fila para desplegarla.
 - {{label:Notation.CollapseAll}} en la cabecera de la notación vuelve a plegar todas las posiciones con nombre y lleva la lista a su inicio, para que veas la lista corta de tus aperturas. El tablero se queda donde está hasta que vayas a otra jugada; las variantes secundarias se quedan como están.
 - Encima de las jugadas, en una línea, están los nombres de tus posiciones con nombre en el camino hasta la jugada actual, la más externa primero, por ejemplo «Caro-Kann › Avance», seguidos del nombre de libro de la apertura. Haz clic en un nombre para volver a esa posición; su encabezado se despliega. Si no hay ninguna posición con nombre en el camino, la línea muestra solo el nombre de libro.
-- Entre esa línea y las jugadas, el árbol de aperturas muestra cada jugada que tu repertorio tiene en la posición actual, tuyas y de tu rival, con su nombre si es una posición con nombre y el número de líneas que hay debajo. Una jugada con el signo de transposición está guardada donde la posición se alcanza por otro orden de jugadas; un clic lleva allí. Haz clic en una jugada para ir a ella; no se añade nada. {{label:Notation.Tree.Show}} en el menú de vista de la notación oculta o muestra la tabla.
-- Mientras se muestra una parte, {{label:Board.Practice.Train}} cuenta y entrena solo las tarjetas de esa parte.
+- El árbol de aperturas de la posición actual es la tabla de la pestaña {{label:Board.Tabs.Repertoire}}. Una jugada con el signo de transposición está guardada donde la posición se alcanza por otro orden de jugadas; un clic lleva allí. Para tener la tabla junto a la notación, saca la pestaña de la barra como área propia.
+- Mientras se muestra una parte, {{label:Board.Tabs.Practice}} cuenta y practica solo las tarjetas de esa parte.
 
 Límites de un árbol grande:
 - La sincronización de la Biblioteca sube un repertorio combinado como cualquier otro archivo. El sitio web acepta como máximo 20 000 jugadas por partida, 40 variantes anidadas y 5 MB por archivo, y no muestra nombres de posición ni plegado.

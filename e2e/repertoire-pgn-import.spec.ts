@@ -281,9 +281,11 @@ test("import PGN into open repertoire without reference DB adds a differing own 
     await expect(page).toHaveURL("/");
 
     await page.getByRole("tab", { name: "Practice", exact: true }).click();
-    await page.getByRole("tab", { name: "Build", exact: true }).click();
+    await page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }).click();
     await expect(
-        page.getByText("Select a reference database to use the Build view.", { exact: true }),
+        page.getByText("Select a reference database to see how often each move is played.", {
+            exact: true,
+        }),
     ).toBeVisible();
 
     await page.getByRole("button", { name: "Import PGN", exact: true }).click();

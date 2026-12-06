@@ -33,7 +33,6 @@ const mocks = vi.hoisted(() => ({
     collectionForDatabase: vi.fn(async () => null),
   },
   notificationShow: vi.fn(),
-  hideRepertoireInfo: false,
 }));
 
 vi.mock("@/platform/tauri", async (original) => {
@@ -59,14 +58,6 @@ vi.mock("react-i18next", () => ({
     i18n: { language: "en-US" },
   }),
 }));
-vi.mock("@/hooks/useScaledMaxWidth", () => ({ useScaledMaxWidth: () => false }));
-vi.mock("./RepertoireInfo", async (original) => {
-  const actual = await original<typeof import("./RepertoireInfo")>();
-  function RepertoireInfo(props: Parameters<typeof actual.default>[0]) {
-    return mocks.hideRepertoireInfo ? null : actual.default(props);
-  }
-  return { default: RepertoireInfo };
-});
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -116,7 +107,6 @@ function distinctiveOpenings(fen: string, e5Games: number) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.hideRepertoireInfo = false;
   sessionStorage.clear();
   localStorage.clear();
   resetPracticeMigrationForTests();
@@ -199,19 +189,13 @@ function deckIdentity() {
   return { file: fileWorkspaceKey(getTabFile(owner)!.handle), game: 0 };
 }
 
-test("Train shown reads the cursor's position, then one batch that feeds coverage and weights and includes the path to Start", async () => {
+test("Practice writes weights from one batch that includes the path to Start", async () => {
   mocks.native.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
     fens.map((fen) => ({ fen, openings: distinctiveOpenings(fen, 30) })),
   );
   await mountPanel([0, 0]);
-  expect(host.textContent).toContain("Board.Practice.Train");
-  await vi.waitFor(() => expect(mocks.native.searchPositionsStats).toHaveBeenCalledTimes(2));
-  // The Build view's cursor position is read alone first; the tree's batch leaves it out.
-  const cursor = mocks.native.searchPositionsStats.mock.calls[0][1] as string[];
-  expect(cursor).toEqual([getBoardState(tree.getState().currentNode().fen)]);
-  const batch = mocks.native.searchPositionsStats.mock.calls[1][1] as string[];
-  expect(batch).not.toContain(cursor[0]);
-  const fens = [...cursor, ...batch];
+  await vi.waitFor(() => expect(mocks.native.searchPositionsStats).toHaveBeenCalledOnce());
+  const fens = mocks.native.searchPositionsStats.mock.calls[0][1] as string[];
   expect(fens).toEqual(
     expect.arrayContaining([
       getBoardState(tree.getState().root.fen),
@@ -223,32 +207,10 @@ test("Train shown reads the cursor's position, then one batch that feeds coverag
     const deck = atoms.get(deckAtomFamily(deckIdentity()));
     expect(deck.positions.some((position) => position.weight === 0.3)).toBe(true);
   });
-  await act(async () => {
-    tree.getState().goToMove([0]);
-  });
-  expect(host.textContent).toContain("c5");
-  expect(host.textContent).toContain("70%");
-  expect(mocks.native.searchPositionsStats).toHaveBeenCalledTimes(2);
-});
-
-test("Train writes weights from one batch when Build is not mounted", async () => {
-  mocks.hideRepertoireInfo = true;
-  mocks.native.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
-    fens.map((fen) => ({ fen, openings: distinctiveOpenings(fen, 30) })),
-  );
-  await mountPanel([]);
-  expect(host.textContent).toContain("Board.Practice.Train");
-  expect(host.textContent).not.toContain("c5");
-  await vi.waitFor(() => expect(mocks.native.searchPositionsStats).toHaveBeenCalledOnce());
-  await vi.waitFor(() => {
-    const deck = atoms.get(deckAtomFamily(deckIdentity()));
-    expect(deck.positions.some((position) => position.weight === 0.3)).toBe(true);
-  });
   expect(mocks.native.searchPositionsStats).toHaveBeenCalledOnce();
 });
 
 test("a change of Start cancels the in-flight request and drops a late result", async () => {
-  mocks.hideRepertoireInfo = true;
   const pending: { signal: AbortSignal; resolve: (e5Games: number) => void }[] = [];
   mocks.native.searchPositionsStats.mockImplementation(
     async (
@@ -291,7 +253,6 @@ test("a change of Start cancels the in-flight request and drops a late result", 
 });
 
 test("a notation focus leaves the coverage request and the reach weights unchanged", async () => {
-  mocks.hideRepertoireInfo = true;
   mocks.native.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
     fens.map((fen) => ({ fen, openings: distinctiveOpenings(fen, 30) })),
   );

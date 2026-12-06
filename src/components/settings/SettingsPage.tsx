@@ -1105,7 +1105,13 @@ export default function Page() {
   };
 
   return (
-    <Stack ref={pageRef} h="100%" gap={0} data-compact={compactTabs || undefined}>
+    <Stack
+      ref={pageRef}
+      h="100%"
+      gap={0}
+      className={classes.page}
+      data-compact={compactTabs || undefined}
+    >
       <Group px="md" pt="md" pb="sm" className={shellClasses.headerRow}>
         <Title order={1} size="h3" className="wrap-anywhere" miw={0}>
           {t("SideBar.Settings")}

@@ -128,7 +128,9 @@
   user-select: all;
 }
 
-[data-compact] {
+/* Scoped to the Settings page: its global table rules would otherwise stack every Mantine table
+   under any compact container (the database game list) once this stylesheet is loaded. */
+.page[data-compact] {
   .item {
     align-items: stretch;
     flex-direction: column;

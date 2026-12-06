@@ -11,6 +11,7 @@ import {
   DatabaseIcon,
   GameInfoIcon,
   PracticeIcon,
+  RepertoireIcon,
   ReportIcon,
   ScoresheetPhotoIcon,
 } from "@/components/common/iconCatalog";
@@ -39,7 +40,6 @@ import {
   autoSaveAtom,
   boardTabsHiddenFamily,
   clockEntryFocusFamily,
-  practiceTabFamily,
   reportModalOpenFamily,
   tabFamily,
   enableAllFamily,
@@ -102,6 +102,7 @@ import BoardCoachPanelSwitch from "../panels/coach/BoardCoachPanelSwitch";
 import DatabasePanel from "../panels/database/DatabasePanel";
 import InfoPanel from "../panels/info/InfoPanel";
 import PracticePanel from "../panels/practice/PracticePanel";
+import RepertoireInfo from "../panels/practice/RepertoireInfo";
 import { RetryableLazyPanel } from "../common/PanelErrorBoundary";
 import Board from "./Board";
 import BoardControls from "./BoardControls";
@@ -422,8 +423,11 @@ function BoardAnalysis() {
   const hasScoresheetPhoto = useStore(store, (s) => hasScoresheetPhotoPanel(s));
   const isRepertoire = isRepertoireTab(currentTab);
   const isPanelAvailable = (panel: PanelAreaId) =>
-    (panel !== "coach" || coachEnabled) && (panel !== "photo" || hasScoresheetPhoto);
+    (panel !== "coach" || coachEnabled) &&
+    (panel !== "photo" || hasScoresheetPhoto) &&
+    (panel !== "repertoire" || isRepertoire);
   const panelMeta: Record<PanelAreaId, { title: string; Icon: typeof AnalysisIcon }> = {
+    repertoire: { title: t("Board.Tabs.Repertoire"), Icon: RepertoireIcon },
     analysis: { title: t("Board.Tabs.Analysis"), Icon: AnalysisIcon },
     report: { title: t("Board.Analysis.Report"), Icon: ReportIcon },
     database: { title: t("Board.Tabs.Database"), Icon: DatabaseIcon },
@@ -432,7 +436,11 @@ function BoardAnalysis() {
     photo: { title: t("Board.Tabs.Photo"), Icon: ScoresheetPhotoIcon },
     info: { title: t("Board.Tabs.Info"), Icon: GameInfoIcon },
   };
+  // A repertoire board's strip starts with its Repertoire panel, then Practice.
   const stripTabs = [
+    ...(isRepertoire && !shownPanelAreas.has("repertoire")
+      ? [{ value: "repertoire", ...panelMeta.repertoire }]
+      : []),
     ...(isRepertoire
       ? [{ value: "practice", title: t("Board.Tabs.Practice"), Icon: PracticeIcon }]
       : []),
@@ -466,10 +474,9 @@ function BoardAnalysis() {
     return () => registerReturnListener(null);
   }, [registerReturnListener, setCurrentTabSelected, tabsHidden, shownTab, currentTabSelected]);
   const [, setReportModalOpen] = useAtom(useTabAtom(reportModalOpenFamily));
-  const practiceTabSelected = useAtomValue(useTabAtom(practiceTabFamily));
   const destinationFile = getTabDestinationFile(currentTab);
   const headers = useStore(store, (s) => s.headers);
-  const practicing = currentTabSelected === "practice" && practiceTabSelected === "train";
+  const practicing = currentTabSelected === "practice";
   const practiceState = useAtomValue(useTabAtom(practiceStateFamily));
   const practiceMoveController = useAtomValue(useTabAtom(practiceMoveControllerFamily));
   const selectInStrip = (tab: string) => selectStripTab(atoms, tabId, tab);
@@ -646,6 +653,7 @@ function BoardAnalysis() {
   );
 
   const panelContent: Record<PanelAreaId, () => ReactNode> = {
+    repertoire: () => <RepertoireInfo />,
     analysis: () => <AnalysisPanel />,
     report: () => <ReportPanel />,
     database: () => <DatabasePanel />,

@@ -15,7 +15,6 @@ import {
   practiceNewPerSessionAtom,
   practiceRunRequestFamily,
   practiceSegmentGateFamily,
-  practiceTabFamily,
   practiceTrainMinutesAtom,
   tabFamily,
   tabsAtom,
@@ -322,7 +321,6 @@ function installRealOwnerOpenFileMock(store: ReturnType<typeof createStore>) {
         tabId,
       );
       store.set(tabFamily(tabId), "practice");
-      store.set(practiceTabFamily(tabId), "train");
       store.set(practiceSegmentGateFamily(tabId), { synced: true, status: "ready" });
       return tabId;
     },
@@ -623,7 +621,6 @@ describe("PlayerPreparation training run", () => {
     store.set(tabsAtom, [existingTab]);
     store.set(activeTabAtom, "existing-rep-a");
     store.set(tabFamily("existing-rep-a"), "info");
-    store.set(practiceTabFamily("existing-rep-a"), "build");
     store.set(practiceSegmentGateFamily("existing-rep-a"), { synced: true, status: "ready" });
 
     harness.closeTab.mockImplementation(async (tabId: string | null) => {

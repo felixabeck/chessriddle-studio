@@ -2,21 +2,21 @@
 id: repertoires
 title: Repertuary debiutowe
 summary: Utwórz repertuar, prowadź go jako pliki lub jako jedno drzewo, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty i transpozycje.
-source: 81805e902f54ef61
+source: 57e895e180ff53d4
 ---
 
-Repertuary to pliki PGN typu Repertuar, które dodają do tablicy analizy kartę {{label:Board.Tabs.Practice}}.
+Repertuary to pliki PGN typu Repertuar, które dodają do szachownicy analizy karty {{label:Board.Tabs.Repertoire}} i {{label:Board.Tabs.Practice}}. Szachownica repertuaru otwiera się na karcie {{label:Board.Tabs.Repertoire}}.
 
 Aby utworzyć repertuar, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.NewRepertoire.Title}} (albo utwórz plik repertuaru w [[page:library]]). Wpisz {{label:Common.Name}}, wybierz {{label:Common.WHITE}} lub {{label:Common.BLACK}}, opcjonalnie wskaż lub wklej PGN w sekcji {{label:Home.Card.NewRepertoire.FromPgn}} i kliknij {{label:Common.Create}}. Możesz też zaimportować PGN w oknie {{label:Home.Card.ImportGame.Title}} z zaznaczoną opcją {{label:Import.SaveToCollection}} i typem pliku {{label:Files.FileType.Repertoire}}.
 
-Buduj swój repertuar w {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}}:
+Buduj swój repertuar na karcie {{label:Board.Tabs.Repertoire}}:
 - Kliknij {{label:Board.Practice.Build.ImportPgn}}, aby scalić plik PGN lub wklejone partie z otwartym repertuarem (działa z bazą odniesienia lub bez niej).
 - Ustaw {{label:Databases.Settings.ReferenceDatabase}} w [[page:library]], aby kreator mógł pokazywać częstość ruchów i pokrycie.
 - W pustym repertuarze możesz zacząć od jednego z wbudowanych szablonów {{label:Board.Practice.Build.Presets}} lub wprowadzić ruchy na szachownicy.
 - Oznacz pozycję startową swojego repertuaru za pomocą {{label:Board.Practice.Build.SetAsStart}} (lub kliknij prawym przyciskiem ruch w notacji i wybierz {{label:Menu.MarkAsStart}}). Trening obejmuje wtedy tylko warianty poniżej tej pozycji. Repertuar prowadzony jako jedno drzewo nie pyta o pozycję startową: mieści cały twój repertuar, a {{label:Board.Practice.Build.TrainPart}} trenuje zamiast tego jedną jego część.
-- Klikaj ruchy w {{label:Board.Practice.Build.OpponentMoves}} lub {{label:Board.Practice.Build.YourResponse}}, aby dodawać lub śledzić warianty. Użyj {{label:Board.Practice.Build.NextGap}} i {{label:Board.Practice.Build.BiggestGap}}, aby przechodzić do niepokrytych odpowiedzi przeciwnika powyżej minimalnej liczby partii ustawionej w [[setting:repertoire-depth]].
+- Tabela wymienia każdy ruch, który twój repertuar zawiera w bieżącej pozycji, twoje i przeciwnika, także przed startem i poza nim: jego nazwę, jeśli prowadzi do nazwanej pozycji, udział, partie i wyniki z bazy referencyjnej, warianty pod nim i {{label:Board.Practice.Build.YourCoverage}}. Pozostałe ruchy z bazy są o jedno kliknięcie pod tabelą. Kliknij ruch swojego repertuaru, aby za nim pójść, albo inny ruch, aby go dodać. Użyj {{label:Board.Practice.Build.NextGap}} i {{label:Board.Practice.Build.BiggestGap}}, aby przejść do niepokrytych odpowiedzi przeciwnika zagranych w co najmniej tylu partiach, ile ustawiono w {{label:Board.Repertoire.Threshold}} w nagłówku tabeli (także w [[setting:repertoire-depth]]).
 
-Ćwicz swój repertuar w {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Train}}:
+Ćwicz swój repertuar na karcie {{label:Board.Tabs.Practice}}:
 - Kliknij {{label:Board.Practice.StartPractice}}, aby powtarzać zaległe i nowe pozycje metodą powtórek interwałowych, lub {{label:Board.Practice.PracticeFullRepertoire}}, aby przećwiczyć każdą pozycję z repertuaru.
 - Zagraj przygotowany ruch na szachownicy. Jeśli utkniesz po błędnym ruchu, kliknij {{label:Board.Practice.ShowMove}}.
 - Przeglądaj wszystkie karty przez {{label:Board.Practice.ShowAll}}, historię przez {{label:Board.Practice.ShowLogs}} albo wyzeruj postępy przyciskiem {{label:Common.Reset}}.
@@ -47,13 +47,13 @@ Aby przenieść warianty do repertuaru z dowolnej szachownicy analizy, wybierz {
 
 Nazwane pozycje i jedna część drzewa:
 - Kliknij prawym przyciskiem ruch w notacji i wybierz {{label:Notation.Name.NamePosition}}, aby nazwać pozycję, do której prowadzi, na przykład „Najdorf”. {{label:Notation.Name.Rename}} i {{label:Notation.Name.Remove}} zmieniają lub usuwają nazwę.
-- {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} wymienia {{label:Board.Practice.Build.NamedPositions}} w kolejności drzewa wraz z ich wariantami i kartami do powtórki, a lista ruchów pokazuje kolumnę {{label:Board.Practice.Build.Lines}}. Kliknij nazwaną pozycję, aby tam przejść i pokazać tylko tę część; {{label:Board.Practice.Build.TrainPart}} w jej menu trenuje tylko tę część.
+- Karta {{label:Board.Tabs.Repertoire}} wymienia {{label:Board.Practice.Build.NamedPositions}} w kolejności drzewa z ich wariantami i zaległymi kartami, a tabela pokazuje kolumnę {{label:Board.Practice.Build.Lines}}. Kliknij nazwaną pozycję, aby do niej przejść i pokazać tylko tę część; {{label:Board.Practice.Build.TrainPart}} w jej menu otwiera {{label:Board.Tabs.Practice}} i ćwiczy tylko tę część.
 - Kliknij ruch prawym przyciskiem i wybierz {{label:Notation.Focus.ShowLinesFromHere}}, aby pokazać wyłącznie część poniżej niego: ruchy prowadzące do tego miejsca pojawiają się jako jedna prosta linia z komentarzami, a po niej wszystko poniżej. {{label:Notation.Focus.ShowWhole}} w nagłówku notacji przywraca całe drzewo.
 - Gdy w widoku jest ponad 400 ruchów, nazwana pozycja otwiera się zwinięta w jeden wiersz z nazwą i liczbą wariantów; kliknij ten wiersz, aby go rozwinąć.
 - {{label:Notation.CollapseAll}} w nagłówku notacji ponownie zwija wszystkie nazwane pozycje i przewija listę na początek, więc widzisz krótką listę swoich debiutów. Szachownica zostaje tam, gdzie jest, dopóki nie przejdziesz do innego ruchu; warianty boczne zostają bez zmian.
 - Nad ruchami, w jednej linii, stoją nazwy twoich nazwanych pozycji na drodze do bieżącego ruchu, najpierw najbardziej zewnętrzna, na przykład „Caro-Kann › Wariant zaawansowany”, a po nich książkowa nazwa debiutu. Kliknij nazwę, aby wrócić do tej pozycji; jej nagłówek się rozwinie. Jeśli na drodze nie ma nazwanej pozycji, linia pokazuje tylko nazwę książkową.
-- Między tą linią a ruchami drzewo debiutowe wymienia każdy ruch, który twój repertuar zawiera w bieżącej pozycji, twoje i przeciwnika, z nazwą, jeśli prowadzi do nazwanej pozycji, oraz liczbą wariantów pod nim. Ruch oznaczony znakiem przestawienia ruchów znajduje się tam, gdzie pozycja powstaje w innej kolejności ruchów; kliknięcie prowadzi tam. Kliknij ruch, aby do niego przejść; nic nie jest dodawane. {{label:Notation.Tree.Show}} w menu widoku notacji ukrywa lub pokazuje tabelę.
-- Gdy wyświetlana jest jedna część, {{label:Board.Practice.Train}} zlicza i trenuje wyłącznie karty z tej części.
+- Drzewo debiutowe bieżącej pozycji to tabela na karcie {{label:Board.Tabs.Repertoire}}. Ruch oznaczony znakiem przestawienia ruchów znajduje się tam, gdzie pozycja powstaje w innej kolejności ruchów; kliknięcie prowadzi tam. Aby mieć tabelę obok notacji, wyciągnij kartę z paska jako osobny obszar.
+- Gdy pokazana jest jedna część, {{label:Board.Tabs.Practice}} liczy i ćwiczy tylko karty tej części.
 
 Ograniczenia dużego drzewa:
 - Synchronizacja Biblioteki wysyła połączony repertuar jak każdy inny plik. Strona internetowa akceptuje najwyżej 20 000 ruchów na partię, 40 zagnieżdżonych wariantów i 5 MB na plik oraz nie pokazuje nazw pozycji ani zwijania.

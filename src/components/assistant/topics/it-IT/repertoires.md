@@ -2,21 +2,21 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, gestiscilo come file o come un unico albero, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni.
-source: 81805e902f54ef61
+source: 57e895e180ff53d4
 ---
 
-I repertori sono file PGN di tipo Repertorio che aggiungono la scheda {{label:Board.Tabs.Practice}} alla scacchiera di analisi.
+I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}.
 
 Per creare un repertorio, apri [[page:new-tab]] e fai clic su {{label:Home.Card.NewRepertoire.Title}} (oppure crea un file di repertorio in [[page:library]]). Inserisci un {{label:Common.Name}}, scegli {{label:Common.WHITE}} o {{label:Common.BLACK}}, seleziona o incolla facoltativamente un PGN sotto {{label:Home.Card.NewRepertoire.FromPgn}} e fai clic su {{label:Common.Create}}. Puoi anche importare un PGN da {{label:Home.Card.ImportGame.Title}} attivando {{label:Import.SaveToCollection}} con tipo file {{label:Files.FileType.Repertoire}}.
 
-Costruisci il tuo repertorio in {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}}:
+Costruisci il tuo repertorio nella scheda {{label:Board.Tabs.Repertoire}}:
 - Fai clic su {{label:Board.Practice.Build.ImportPgn}} per unire un file PGN o partite incollate nel repertorio aperto (funziona con o senza database di riferimento).
 - Imposta un {{label:Databases.Settings.ReferenceDatabase}} in [[page:library]] così il costruttore può mostrare frequenze di mossa e copertura.
 - Su un repertorio vuoto puoi partire da uno dei modelli integrati di {{label:Board.Practice.Build.Presets}} oppure inserire mosse sulla scacchiera.
 - Imposta la posizione iniziale del repertorio usando {{label:Board.Practice.Build.SetAsStart}} (oppure fai clic destro su una mossa nella notazione e scegli {{label:Menu.MarkAsStart}}). L’allenamento copre quindi solo le linee sotto quella posizione. Un repertorio gestito come un unico albero non chiede una posizione iniziale: contiene tutto il tuo repertorio, e {{label:Board.Practice.Build.TrainPart}} allena invece una sua parte.
-- Fai clic sulle mosse in {{label:Board.Practice.Build.OpponentMoves}} o {{label:Board.Practice.Build.YourResponse}} per aggiungere o seguire linee. Usa {{label:Board.Practice.Build.NextGap}} e {{label:Board.Practice.Build.BiggestGap}} per passare alle risposte avversarie scoperte sopra il numero minimo di partite impostato in [[setting:repertoire-depth]].
+- La tabella elenca ogni mossa che il tuo repertorio contiene nella posizione attuale, tue e dell’avversario, anche prima e fuori dall’inizio: il suo nome se porta a una posizione con nome, la quota, le partite e i risultati del database di riferimento, le linee che seguono e {{label:Board.Practice.Build.YourCoverage}}. Le altre mosse del database sono a un clic sotto la tabella. Fai clic su una mossa del tuo repertorio per seguirla, o su un’altra mossa per aggiungerla. Usa {{label:Board.Practice.Build.NextGap}} e {{label:Board.Practice.Build.BiggestGap}} per passare alle risposte dell’avversario non coperte giocate in almeno il numero di partite impostato in {{label:Board.Repertoire.Threshold}} nell’intestazione della tabella (anche in [[setting:repertoire-depth]]).
 
-Allenati con il repertorio in {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Train}}:
+Esercita il tuo repertorio nella scheda {{label:Board.Tabs.Practice}}:
 - Fai clic su {{label:Board.Practice.StartPractice}} per ripassare le posizioni in scadenza e nuove con la ripetizione dilazionata, oppure su {{label:Board.Practice.PracticeFullRepertoire}} per allenare ogni posizione del repertorio.
 - Gioca la tua mossa preparata sulla scacchiera. Se resti bloccato dopo una mossa sbagliata, fai clic su {{label:Board.Practice.ShowMove}}.
 - Esamina tutte le schede con {{label:Board.Practice.ShowAll}}, consulta la cronologia con {{label:Board.Practice.ShowLogs}} oppure azzera i progressi con {{label:Common.Reset}}.
@@ -47,13 +47,13 @@ Per portare linee in un repertorio da qualsiasi scacchiera di analisi, scegli {{
 
 Posizioni con nome e una parte dell’albero:
 - Fai clic destro su una mossa nella notazione e scegli {{label:Notation.Name.NamePosition}} per dare un nome alla posizione raggiunta, ad esempio «Najdorf». {{label:Notation.Name.Rename}} e {{label:Notation.Name.Remove}} modificano o rimuovono un nome.
-- {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} elenca le {{label:Board.Practice.Build.NamedPositions}} nell’ordine dell’albero con le relative linee e schede in scadenza, e l’elenco delle mosse mostra una colonna {{label:Board.Practice.Build.Lines}}. Fai clic su una posizione con nome per andarci e mostrare solo quella parte; {{label:Board.Practice.Build.TrainPart}} nel suo menu allena solo quella parte.
+- La scheda {{label:Board.Tabs.Repertoire}} elenca le {{label:Board.Practice.Build.NamedPositions}} nell’ordine dell’albero con le loro linee e carte in scadenza, e la tabella mostra una colonna {{label:Board.Practice.Build.Lines}}. Fai clic su una posizione con nome per andarci e mostrare solo quella parte; {{label:Board.Practice.Build.TrainPart}} nel suo menu apre {{label:Board.Tabs.Practice}} ed esercita solo quella parte.
 - Fai clic destro su una mossa e scegli {{label:Notation.Focus.ShowLinesFromHere}} per mostrare solo la parte sottostante: le mosse che vi conducono compaiono come un’unica riga semplice con i loro commenti, seguite da tutto ciò che sta sotto. {{label:Notation.Focus.ShowWhole}} nell’intestazione della notazione mostra di nuovo l’intero albero.
 - Quando sono visibili più di 400 mosse, una posizione con nome si apre chiusa, in un’unica riga con il proprio nome e il numero di linee; fai clic sulla riga per aprirla.
 - {{label:Notation.CollapseAll}} nell’intestazione della notazione richiude tutte le posizioni con nome e riporta l’elenco all’inizio, così vedi l’elenco breve delle tue aperture. La scacchiera resta dov’è finché non passi a un’altra mossa; le varianti secondarie restano come sono.
 - Sopra le mosse, su una riga, ci sono i nomi delle tue posizioni con nome lungo il percorso fino alla mossa attuale, prima la più esterna, per esempio «Caro-Kann › Spinta», seguiti dal nome di libro dell’apertura. Fai clic su un nome per tornare a quella posizione; il suo titolo si apre. Se lungo il percorso non c’è nessuna posizione con nome, la riga mostra solo il nome di libro.
-- Tra quella riga e le mosse, l’albero delle aperture elenca ogni mossa che il tuo repertorio contiene nella posizione attuale, tue e dell’avversario, con il suo nome se porta a una posizione con nome e il numero di linee che seguono. Una mossa con il segno di trasposizione si trova dove la posizione è raggiunta con un altro ordine di mosse; un clic porta lì. Fai clic su una mossa per andarci; non viene aggiunto nulla. {{label:Notation.Tree.Show}} nel menu di visualizzazione della notazione nasconde o mostra la tabella.
-- Finché viene mostrata una sola parte, {{label:Board.Practice.Train}} conta e allena soltanto le schede di quella parte.
+- L’albero delle aperture della posizione attuale è la tabella nella scheda {{label:Board.Tabs.Repertoire}}. Una mossa con il segno di trasposizione si trova dove la posizione è raggiunta con un altro ordine di mosse; un clic porta lì. Per tenere la tabella accanto alla notazione, estrai la scheda dalla barra come area a sé.
+- Mentre è mostrata una parte, {{label:Board.Tabs.Practice}} conta ed esercita solo le carte di quella parte.
 
 Limiti di un albero grande:
 - La sincronizzazione della Biblioteca carica un repertorio unito come qualsiasi altro file. Il sito web accetta al massimo 20.000 mosse per partita, 40 varianti annidate e 5 MB per file, e non mostra nomi di posizione né chiusura dei nodi.

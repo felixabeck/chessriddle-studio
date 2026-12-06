@@ -9,7 +9,6 @@ import {
   practiceRunSummaryFamily,
   practiceSegmentGateFamily,
   practiceSessionEndAtom,
-  practiceTabFamily,
   tabFamily,
   tabsAtom,
   timedRunAtom,
@@ -156,7 +155,6 @@ function admitOpenedTab(
   store.set(tabsAtom, [admitted, ...tabs]);
   store.set(activeTabAtom, tabId);
   store.set(tabFamily(tabId), "practice");
-  store.set(practiceTabFamily(tabId), "train");
   store.set(practiceSegmentGateFamily(tabId), { synced: true, status: "ready" });
 }
 
@@ -316,7 +314,6 @@ test("reuses an already-open chapter tab without cancelling", async () => {
   store.set(activeTabAtom, "home");
   store.set(tabFamily("existing-a"), "info");
   store.set(boardLayoutFamily("repertoire"), (prev) => ({ ...prev, tabsHidden: true }));
-  store.set(practiceTabFamily("existing-a"), "build");
   store.set(practiceSegmentGateFamily("existing-a"), { synced: true, status: "ready" });
   await renderOwner();
   await act(async () => {
@@ -333,7 +330,6 @@ test("reuses an already-open chapter tab without cancelling", async () => {
   expect(store.get(activeTabAtom)).toBe("existing-a");
   expect(store.get(tabFamily("existing-a"))).toBe("practice");
   expect(store.get(boardLayoutFamily("repertoire")).tabsHidden).toBe(false);
-  expect(store.get(practiceTabFamily("existing-a"))).toBe("train");
   expect(store.get(timedRunAtom)?.phase).toBe("running");
   expect(store.get(practiceRunRequestFamily("existing-a"))).toBeTruthy();
 });
@@ -509,7 +505,7 @@ test("leaving Practice or Train cancels the run", async () => {
   });
   await flush();
   await act(async () => {
-    store.set(practiceTabFamily("tab-a"), "build");
+    store.set(tabFamily("tab-a"), "repertoire");
   });
   await flush();
   expect(store.get(timedRunAtom)?.phase).toBe("cancelled");
@@ -597,7 +593,6 @@ test("a missing gate bound skips the chapter", async () => {
       store.set(tabsAtom, [fileTab("tab-missing-gate", "a")]);
       store.set(activeTabAtom, "tab-missing-gate");
       store.set(tabFamily("tab-missing-gate"), "practice");
-      store.set(practiceTabFamily("tab-missing-gate"), "train");
       return "tab-missing-gate";
     });
     await renderOwner();
@@ -788,7 +783,6 @@ test("consumes the unused launch New Tab after reusing an already-open first cha
   store.set(tabsAtom, [homeTab(), existing, neighbor]);
   store.set(activeTabAtom, "home");
   store.set(tabFamily("existing-a"), "info");
-  store.set(practiceTabFamily("existing-a"), "build");
   store.set(practiceSegmentGateFamily("existing-a"), { synced: true, status: "ready" });
   installRemovingCloseTabMock();
   await renderOwner();
@@ -818,7 +812,6 @@ test("a rejected closeTab on the unused launch tab does not cancel the run or sk
   store.set(tabsAtom, [homeTab(), existing]);
   store.set(activeTabAtom, "home");
   store.set(tabFamily("existing-a"), "info");
-  store.set(practiceTabFamily("existing-a"), "build");
   store.set(practiceSegmentGateFamily("existing-a"), { synced: true, status: "ready" });
   harness.closeTab.mockRejectedValueOnce(new Error("close refused"));
   await renderOwner();
@@ -850,7 +843,6 @@ test("an AbortError from closeTab on the unused launch tab cancels the run witho
   store.set(tabsAtom, [homeTab(), existing]);
   store.set(activeTabAtom, "home");
   store.set(tabFamily("existing-a"), "info");
-  store.set(practiceTabFamily("existing-a"), "build");
   store.set(practiceSegmentGateFamily("existing-a"), { synced: true, status: "ready" });
   harness.closeTab.mockRejectedValueOnce(new DOMException("Cancellation", "AbortError"));
   await renderOwner();
@@ -877,7 +869,6 @@ test("does not close the launch tab when it is no longer a new tab", async () =>
   store.set(tabsAtom, [{ ...homeTab(), type: "analysis" as const }, existing]);
   store.set(activeTabAtom, "home");
   store.set(tabFamily("existing-a"), "info");
-  store.set(practiceTabFamily("existing-a"), "build");
   store.set(practiceSegmentGateFamily("existing-a"), { synced: true, status: "ready" });
   installRemovingCloseTabMock();
   await renderOwner();
@@ -919,7 +910,6 @@ test("does not close the launch tab when it is the first segment tab", async () 
   ]);
   store.set(activeTabAtom, "home");
   store.set(tabFamily("home"), "info");
-  store.set(practiceTabFamily("home"), "build");
   store.set(practiceSegmentGateFamily("home"), { synced: true, status: "ready" });
   installRemovingCloseTabMock();
   await renderOwner();
@@ -949,7 +939,6 @@ test("opening the next chapter does not cancel while a reused chapter tab is sti
   store.set(tabsAtom, [homeTab(), existing]);
   store.set(activeTabAtom, "home");
   store.set(tabFamily("existing-a"), "info");
-  store.set(practiceTabFamily("existing-a"), "build");
   store.set(practiceSegmentGateFamily("existing-a"), { synced: true, status: "ready" });
   installRemovingCloseTabMock();
   harness.openFile.mockImplementation(async (file: FileMetadata) => {
@@ -1096,8 +1085,8 @@ test.each([
     leave: () => store.set(tabFamily("tab-a"), "info"),
   },
   {
-    name: "Train sub-tab",
-    leave: () => store.set(practiceTabFamily("tab-a"), "build"),
+    name: "Practice for the Repertoire panel",
+    leave: () => store.set(tabFamily("tab-a"), "repertoire"),
   },
 ] as const)("leaving $name on the origin tab during a later load cancels", async ({ leave }) => {
   harness.openFile.mockImplementation(
@@ -1157,7 +1146,6 @@ test("closePreviousIfOwned never closes a tab the run did not open", async () =>
   store.set(tabsAtom, [homeTab(), existing]);
   store.set(activeTabAtom, "home");
   store.set(tabFamily("existing-a"), "practice");
-  store.set(practiceTabFamily("existing-a"), "train");
   store.set(practiceSegmentGateFamily("existing-a"), { synced: true, status: "ready" });
   installRemovingCloseTabMock();
   harness.openFile.mockImplementation(async () => {

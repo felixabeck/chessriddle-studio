@@ -312,13 +312,20 @@ vi.mock("./BoardTabLayout", () => ({
     children,
     arrangeable,
     kind,
+    repertoire,
   }: {
     children: ReactNode;
     arrangeable?: boolean;
     kind?: string;
+    repertoire?: boolean;
   }) => (
     <>
-      <span hidden data-arrangeable={String(arrangeable === true)} data-layout-kind={kind ?? ""} />
+      <span
+        hidden
+        data-arrangeable={String(arrangeable === true)}
+        data-layout-kind={kind ?? ""}
+        data-layout-repertoire={String(repertoire === true)}
+      />
       {children}
     </>
   ),
@@ -1548,6 +1555,10 @@ test("BoardsPage passes kind prop reacting to isRepertoireTab, preparation openi
     expect(container.querySelector("[data-layout-kind]")?.getAttribute("data-layout-kind")).toBe(
       "game",
     );
+    // The Repertoire panel is offered on repertoire boards only.
+    expect(
+      container.querySelector("[data-layout-repertoire]")?.getAttribute("data-layout-repertoire"),
+    ).toBe("false");
 
     // Switching to a repertoire tab updates kind to "repertoire".
     await act(async () => store.set(activeTabAtom, "rep-tab"));
@@ -1567,6 +1578,10 @@ test("BoardsPage passes kind prop reacting to isRepertoireTab, preparation openi
     expect(container.querySelector("[data-layout-kind]")?.getAttribute("data-layout-kind")).toBe(
       "preparation",
     );
+    // A repertoire shown as a preparation keeps its Repertoire panel.
+    expect(
+      container.querySelector("[data-layout-repertoire]")?.getAttribute("data-layout-repertoire"),
+    ).toBe("true");
 
     // Replacing the global preparation makes the tab's view stale -> falls back to "repertoire".
     await act(async () => {

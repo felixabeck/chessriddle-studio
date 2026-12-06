@@ -57,14 +57,14 @@ export const showEvaluationsAtom = atomWithStorage<boolean>(
 );
 
 /**
- * The opening tree above a repertoire's moves (Notation View menu): the repertoire's moves at the
- * current position with their names and lines. On unless switched off; an unreadable stored value
- * reads as on. Shown only where a repertoire is open, so the value is valid on every tab.
+ * Whether the Repertoire panel's table shows the reference database's moves the repertoire does not
+ * hold at the position ("Other moves from the database"); closed unless opened. An unreadable stored
+ * value reads as closed.
  */
-export const showOpeningTreeAtom = atomWithStorage<boolean>(
-    "notation-opening-tree",
-    true,
-    createPreferenceStorage(true),
+export const repertoireOtherMovesOpenAtom = atomWithStorage<boolean>(
+    "repertoire-other-moves-open",
+    false,
+    createPreferenceStorage(false),
 );
 
 /** Whether a printed game shows its saved engine evaluations (Print dialog); off unless ticked. */

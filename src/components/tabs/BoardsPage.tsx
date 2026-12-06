@@ -1,7 +1,7 @@
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { useAnalysisTabLayoutKind } from "@/state/boardLayoutKind";
 import BoardTabLayout from "./BoardTabLayout";
-import { getTabTreeKey, type Tab } from "@/utils/tabs";
+import { getTabTreeKey, isRepertoireTab, type Tab } from "@/utils/tabs";
 import BoardAnalysis from "../boards/BoardAnalysis";
 import BoardGame from "../boards/BoardGame";
 import { TreeStateProvider } from "../common/TreeStateContext";
@@ -69,7 +69,7 @@ function AnalysisBoardTab({ tab, closeTab }: { tab: Tab; closeTab: (tabId: strin
   const kind = useAnalysisTabLayoutKind(tab);
   return (
     <FileFreshnessGate tab={tab} closeTab={closeTab}>
-      <BoardTabLayout arrangeable kind={kind}>
+      <BoardTabLayout arrangeable kind={kind} repertoire={isRepertoireTab(tab)}>
         <BoardAnalysis />
       </BoardTabLayout>
     </FileFreshnessGate>

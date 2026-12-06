@@ -66,7 +66,7 @@ function buildCommands() {
     });
 }
 
-async function openBuildView(page: Page) {
+async function openRepertoirePanel(page: Page) {
     await seedBoardLayouts(page);
     await page.addInitScript(() => {
         localStorage.setItem("mantine-color-scheme", "light");
@@ -80,10 +80,10 @@ async function openBuildView(page: Page) {
     await expect(page).toHaveURL("/");
     expect((await activeWorkspaceTab(page))?.gameOrigin).toMatchObject({ gameNumber: 0 });
     await page.getByRole("tab", { name: "Practice", exact: true }).click();
-    await page.getByRole("tab", { name: "Build", exact: true }).click();
+    await page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }).click();
 }
 
-test("repertoire-practice: several own replies all count, and a focused part in Train", async ({
+test("repertoire-practice: several own replies all count, and a focused part in Practice", async ({
     page,
     mockScenario,
 }) => {
@@ -92,7 +92,7 @@ test("repertoire-practice: several own replies all count, and a focused part in 
     // the slowest green hosted run.
     test.setTimeout(90_000);
     await mockScenario({ commands: buildCommands() });
-    await openBuildView(page);
+    await openRepertoirePanel(page);
     const notation = page.locator("#bottomRight");
 
     // Two own replies after 1... e5 are normal (2026-12-02): no count, no jump, nothing to keep.
@@ -119,7 +119,7 @@ test("repertoire-practice: several own replies all count, and a focused part in 
     await expect(notation.locator("[data-notation-focus-header]")).toContainText(
         "Lines from Open game",
     );
-    await page.getByRole("tab", { name: "Train", exact: true }).click();
+    await page.locator("#topRight").getByRole("tab", { name: "Practice", exact: true }).click();
     const part = page.locator("[data-practice-part]");
     await expect(part).toContainText("Training the lines from Open game");
     // Two cards in the part (after 1... e5 and after 2... Nc6), three in the whole repertoire.
@@ -138,8 +138,12 @@ test("repertoire-practice: several own replies all count, and a focused part in 
     // A new card is learned first: the prompt names its move; the notation stays hidden.
     const newMove = (move: string) => page.getByText(`New move: ${move}`, { exact: false });
     const left = (count: number) => page.getByText(`${count} left`, { exact: false });
-    const train = page.getByRole("tab", { name: "Train", exact: true });
-    const build = page.getByRole("tab", { name: "Build", exact: true });
+    const practiceTab = page
+        .locator("#topRight")
+        .getByRole("tab", { name: "Practice", exact: true });
+    const repertoireTab = page
+        .locator("#topRight")
+        .getByRole("tab", { name: "Repertoire", exact: true });
 
     // The figures count the part's cards only.
     const figure = (label: string) =>
@@ -160,9 +164,9 @@ test("repertoire-practice: several own replies all count, and a focused part in 
     await page.getByRole("button", { name: /Start Practice/ }).click();
     await expect(newMove("2. Nf3")).toBeVisible();
     await expect(left(2)).toBeVisible();
-    // Leaving the Train view ends the session.
-    await build.click();
-    await train.click();
+    // Leaving the Practice panel ends the session.
+    await repertoireTab.click();
+    await practiceTab.click();
     await page.getByRole("button", { name: /Practice Full Repertoire/ }).click();
     // The full run asks for every card straight away, the part's two only.
     await expect(page.getByText("Make your move on the board...", { exact: true })).toBeVisible();
@@ -171,8 +175,8 @@ test("repertoire-practice: several own replies all count, and a focused part in 
     await playBoardMove(page, page.locator("cg-board").first(), "f1", "c4");
     await expect(page.getByText(/Not this move|marked this move as a mistake/)).toHaveCount(0);
     await expect(left(1)).toBeVisible();
-    await build.click();
-    await train.click();
+    await repertoireTab.click();
+    await practiceTab.click();
 
     await part.getByRole("button", { name: "Show whole repertoire", exact: true }).click();
     await expect(part).toHaveCount(0);
@@ -187,10 +191,10 @@ test("repertoire-practice: several own replies all count, and a focused part in 
     await page.getByRole("button", { name: /Start Practice/ }).click();
     await expect(newMove("2. c4")).toBeVisible();
     await expect(left(3)).toBeVisible();
-    await build.click();
+    await repertoireTab.click();
     // The full run asks after 1... d5 first: 2. e4?, marked as a mistake, is refused with its own
     // line, never as a move of the repertoire.
-    await train.click();
+    await practiceTab.click();
     await page.getByRole("button", { name: /Practice Full Repertoire/ }).click();
     await expect(page.getByText("Make your move on the board...", { exact: true })).toBeVisible();
     await playBoardMove(page, page.locator("cg-board").first(), "e2", "e4");
@@ -202,23 +206,23 @@ test("repertoire-practice: several own replies all count, and a focused part in 
     await expect(page.getByText("That move is in your repertoire", { exact: false })).toHaveCount(
         0,
     );
-    await build.click();
+    await repertoireTab.click();
 
-    // "Train this part" sets the focus, opens the Train view and starts the part's cards.
+    // "Train this part" sets the focus, opens the Practice panel and starts the part's cards.
     await entry.getByRole("button", { name: "More options", exact: true }).click();
     await page.getByRole("menuitem", { name: "Train this part", exact: true }).click();
-    await expect(train).toHaveAttribute("aria-selected", "true");
+    await expect(practiceTab).toHaveAttribute("aria-selected", "true");
     await expect(notation.locator("[data-notation-focus-header]")).toContainText(
         "Lines from Open game",
     );
     await expect(newMove("2. Nf3")).toBeVisible();
     await expect(left(2)).toBeVisible();
-    await build.click();
+    await repertoireTab.click();
 
     // A part without cards (the lines after 3. Bb5) has nothing to train.
     await notation.getByRole("button", { name: "Bb5", exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Show lines from here", exact: true }).click();
-    await train.click();
+    await practiceTab.click();
     await expect(page.getByText("Learned 0 of 0", { exact: true })).toBeVisible();
     await expect(
         page.getByText("You have practiced all positions.", { exact: true }),

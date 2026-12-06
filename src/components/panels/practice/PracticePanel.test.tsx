@@ -4,8 +4,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-vi.mock("@/hooks/useScaledMaxWidth", () => ({ useScaledMaxWidth: () => false }));
-
 const fixtures = vi.hoisted(() => ({
   language: "en-US",
   moveNotation: "english",
@@ -13,7 +11,7 @@ const fixtures = vi.hoisted(() => ({
   atoms: {
     currentEvalOpen: Symbol("current-eval-open"),
     currentInvisible: Symbol("current-invisible"),
-    currentPracticeTab: Symbol("current-practice-tab"),
+    practiceStartRequest: Symbol("practice-start-request"),
     currentShowComments: Symbol("current-show-comments"),
     currentTab: Symbol("current-tab"),
     deck: Symbol("deck"),
@@ -87,7 +85,7 @@ const fixtures = vi.hoisted(() => ({
 vi.mock("@/state/atoms", () => ({
   evalOpenFamily: () => fixtures.atoms.currentEvalOpen,
   invisibleFamily: () => fixtures.atoms.currentInvisible,
-  practiceTabFamily: () => fixtures.atoms.currentPracticeTab,
+  practiceStartRequestFamily: () => fixtures.atoms.practiceStartRequest,
   showCommentsFamily: () => fixtures.atoms.currentShowComments,
   tabsAtom: fixtures.atoms.currentTab,
   updateTabById: vi.fn(),
@@ -112,7 +110,7 @@ vi.mock("jotai", () => ({
   useStore: () => fixtures.atomStore,
   useAtom: (atom: symbol) => {
     if (atom === fixtures.atoms.deck) return [fixtures.deck, fixtures.setDeck];
-    if (atom === fixtures.atoms.currentPracticeTab) return ["train", vi.fn()];
+    if (atom === fixtures.atoms.practiceStartRequest) return [null, vi.fn()];
     if (atom === fixtures.atoms.practiceState) {
       return [fixtures.practiceState, fixtures.setPracticeState];
     }
@@ -150,6 +148,11 @@ vi.mock("zustand", () => ({
   useStore: (_store: unknown, selector: (value: typeof fixtures.tree) => unknown) =>
     selector(fixtures.tree),
 }));
+vi.mock("@/state/stripTab", () => ({ selectStripTab: vi.fn() }));
+vi.mock("@/components/tabs/BoardTabLayout", async () => {
+  const { createContext } = await import("react");
+  return { BoardArrangementContext: createContext({ shownPanelAreas: new Set<string>() }) };
+});
 vi.mock("react-hotkeys-hook", () => ({ useHotkeys: vi.fn() }));
 vi.mock("@/state/practiceStorage", () => ({
   PRACTICE_LOG_PAGE_SIZE: 100,

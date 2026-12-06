@@ -9,7 +9,7 @@ import {
     type PracticeDeckValue,
 } from "@/state/practiceStorage";
 import { getStats } from "@/components/files/opening";
-import { useDueBoundaryRerender } from "@/components/panels/practice/useDueBoundaryRerender";
+import { useDueFigures } from "@/components/panels/practice/useDueFigures";
 import type { LibraryRow } from "./libraryData";
 
 // Per mounted hook instance, at most four deck subscriptions hydrate at once
@@ -223,8 +223,12 @@ export function useLibraryDueCounts(libraryRows: readonly LibraryRow[]) {
     }, [store, identity, reloadGeneration]);
     const decks = state?.identity === identity ? state.decks : EMPTY_CHAPTER_DECKS;
     const discovery = state?.identity === identity ? state.discovery : "pending";
-    const result = projectLibraryDueCounts(repertoires, decks, discovery);
-    useDueBoundaryRerender(result.nextDue, identity);
+    // Which cards are due, counted again once the next one falls due.
+    const result = useDueFigures(
+        () => projectLibraryDueCounts(repertoires, decks, discovery),
+        (counts) => counts.nextDue,
+        identity,
+    );
     return {
         ...result,
         decks,

@@ -2,21 +2,21 @@
 id: repertoires
 title: 开局库
 summary: 创建开局库、以文件或单棵树形式管理、导入与添加变化、为局面命名并仅处理其中一部分、对照参考数据库构建覆盖范围、通过间隔重复进行练习、在同一局面下保留多个己方应着，以及跟踪未完成的变例和转置。
-source: 81805e902f54ef61
+source: 57e895e180ff53d4
 ---
 
-开局库是类型为“开局库”的 PGN 文件，它会在分析棋盘上添加 {{label:Board.Tabs.Practice}} 标签页。
+开局库是类型为“开局库”的 PGN 文件，会在分析棋盘上添加 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 选项卡。开局库的棋盘在 {{label:Board.Tabs.Repertoire}} 中打开。
 
 要创建开局库，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.NewRepertoire.Title}}（或在 [[page:library]] 中创建开局库文件）。输入 {{label:Common.Name}}，选择 {{label:Common.WHITE}} 或 {{label:Common.BLACK}}，也可以在 {{label:Home.Card.NewRepertoire.FromPgn}} 下选择或粘贴 PGN，然后点击 {{label:Common.Create}}。您还可以在 {{label:Home.Card.ImportGame.Title}} 中勾选 {{label:Import.SaveToCollection}} 并将文件类型设为 {{label:Files.FileType.Repertoire}} 来导入 PGN。
 
-在 {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} 中构建您的开局库：
+在 {{label:Board.Tabs.Repertoire}} 选项卡中构建您的开局库：
 - 点击 {{label:Board.Practice.Build.ImportPgn}}，将 PGN 文件或粘贴的对局合并到当前打开的开局库中（无论是否配置参考数据库均可用）。
 - 在 [[page:library]] 中设置一个 {{label:Databases.Settings.ReferenceDatabase}}，以便构建器显示着法频率和覆盖情况。
 - 在空的开局库中，您可以从内置的 {{label:Board.Practice.Build.Presets}} 之一开始，或在棋盘上直接输入着法。
 - 使用 {{label:Board.Practice.Build.SetAsStart}}（或右键点击记谱中的着法并选择 {{label:Menu.MarkAsStart}}）标记您开局库的起始局面。此后练习仅涵盖该局面以下的变化。以单棵树保存的开局库不要求设置起始局面：它包含您的整个开局库，改为由 {{label:Board.Practice.Build.TrainPart}} 练习其中的一部分。
-- 点击 {{label:Board.Practice.Build.OpponentMoves}} 或 {{label:Board.Practice.Build.YourResponse}} 中的着法来添加或跟随变化。使用 {{label:Board.Practice.Build.NextGap}} 和 {{label:Board.Practice.Build.BiggestGap}} 跳转到超过 [[setting:repertoire-depth]] 所设最小对局数的未覆盖对手应对。
+- 此表列出您的开局库在当前局面中的每一步着法，包括您的和对手的，也包括起点之前和之外的着法：若着法通往已命名的局面，会显示其名称，以及参考数据库中的占比、对局数和结果、其下的变例数和 {{label:Board.Practice.Build.YourCoverage}}。数据库中的其他着法在表格下方，点击一次即可展开。点击开局库中的着法即可沿着它前进，点击其他着法则会添加它。使用 {{label:Board.Practice.Build.NextGap}} 和 {{label:Board.Practice.Build.BiggestGap}} 跳转到未覆盖的对手应着，这些应着的对局数至少达到表头 {{label:Board.Repertoire.Threshold}}（也可在 [[setting:repertoire-depth]] 中设置）中的数值。
 
-在 {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Train}} 中练习您的开局库：
+在 {{label:Board.Tabs.Practice}} 选项卡中练习您的开局库：
 - 点击 {{label:Board.Practice.StartPractice}} 通过间隔重复练习待复习和新局面，或点击 {{label:Board.Practice.PracticeFullRepertoire}} 练习开局库中的所有局面。
 - 在棋盘上走出您准备好的着法。走错后如果卡住，请点击 {{label:Board.Practice.ShowMove}}。
 - 使用 {{label:Board.Practice.ShowAll}} 查看所有卡片，使用 {{label:Board.Practice.ShowLogs}} 回顾记录，或使用 {{label:Common.Reset}} 重置进度。
@@ -47,13 +47,13 @@ source: 81805e902f54ef61
 
 已命名的局面与树的一部分：
 - 右键点击记谱中的着法并选择 {{label:Notation.Name.NamePosition}}，可为其到达的局面命名，例如“Najdorf”。{{label:Notation.Name.Rename}} 和 {{label:Notation.Name.Remove}} 可修改或移除名称。
-- {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} 会按树顺序列出 {{label:Board.Practice.Build.NamedPositions}} 及其变化数和待复习卡片，着法列表也会显示 {{label:Board.Practice.Build.Lines}} 列。点击某个已命名的局面即可跳转到该处并只显示这一部分；其菜单中的 {{label:Board.Practice.Build.TrainPart}} 可单独练习这一部分。
+- {{label:Board.Tabs.Repertoire}} 选项卡按树的顺序列出 {{label:Board.Practice.Build.NamedPositions}}，并显示其变例数和到期卡片，表格中有一列 {{label:Board.Practice.Build.Lines}}。点击已命名的局面即可前往并只显示该部分；其菜单中的 {{label:Board.Practice.Build.TrainPart}} 会打开 {{label:Board.Tabs.Practice}} 并只练习该部分。
 - 右键点击着法并选择 {{label:Notation.Focus.ShowLinesFromHere}} 可只显示其下方的部分：通往该处的着法会连同其评论显示为一条平铺主线，后面紧接其下方的全部内容。记谱标题栏中的 {{label:Notation.Focus.ShowWhole}} 可重新显示整棵树。
 - 当视野中超过 400 步着法时，已命名的局面会折叠打开，只显示为一行名称和变化数；点击该行即可展开。
 - 记谱标题栏中的 {{label:Notation.CollapseAll}} 会重新折叠所有已命名的局面，并回到列表顶部，让你看到开局的简短列表。在你转到其他着法之前，棋盘保持不变；支线保持原样。
 - 着法上方的一行列出通往当前着法途中你命名的局面名称，从最外层开始，例如“卡罗-康 › 推进变例”，后面是开局的书名。点击某个名称即可回到该局面，其标题会展开。途中没有已命名的局面时，这一行只显示书名。
-- 在这一行和着法之间，开局树列出你的开局库在当前局面中的每一步着法，包括你的和对手的；若着法通往已命名的局面，会显示其名称，以及其下的变例数。带有移位标记的着法保存在以另一着法顺序到达该局面的地方，点击即可前往。点击一步着法即可转到它，不会添加任何内容。记谱视图菜单中的 {{label:Notation.Tree.Show}} 可隐藏或显示此表。
-- 当只显示其中一部分时，{{label:Board.Practice.Train}} 仅统计并练习该部分的卡片。
+- 当前局面的开局树就是 {{label:Board.Tabs.Repertoire}} 选项卡中的表格。带有移位标记的着法保存在以另一着法顺序到达该局面的地方，点击即可前往。若要让表格留在记谱旁边，可把该选项卡从选项卡栏中拖出，作为单独的区域。
+- 当只显示其中一部分时，{{label:Board.Tabs.Practice}} 仅统计并练习该部分的卡片。
 
 大型开局库树的限制：
 - 资料库同步会像上传其他文件一样上传合并后的开局库。网站端每局最多支持 20,000 步着法、40 层嵌套变例和每个文件 5 MB，且不显示局面名称与折叠视图。

@@ -5,8 +5,12 @@ import { z } from "zod";
 export const BASE_AREA_IDS = ["left", "topRight", "bottomRight"] as const;
 export type BaseAreaId = (typeof BASE_AREA_IDS)[number];
 
-/** Panels that can be taken out of the analysis board's tab strip as their own areas. */
+/**
+ * Panels that can be taken out of the analysis board's tab strip as their own areas. The
+ * Repertoire panel exists only on a repertoire board.
+ */
 export const PANEL_AREA_IDS = [
+    "repertoire",
     "analysis",
     "report",
     "database",

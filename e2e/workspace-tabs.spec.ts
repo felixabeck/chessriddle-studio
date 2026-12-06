@@ -355,7 +355,7 @@ test("workspace-tabs: search opens a Library file outside recents and replaces o
 });
 
 for (const filter of ["All", "Due"] as const) {
-    test(`workspace-tabs: Home ${filter} opens a repertoire on ${filter === "Due" ? "Practice" : "Info"}`, async ({
+    test(`workspace-tabs: Home ${filter} opens a repertoire on ${filter === "Due" ? "Practice" : "Repertoire"}`, async ({
         page,
         mockScenario,
     }) => {
@@ -402,7 +402,10 @@ for (const filter of ["All", "Due"] as const) {
         await page.getByText(filter, { exact: true }).click();
         await page.locator("[data-library-row]").filter({ hasText: file.name }).click();
         await expect(
-            page.getByRole("tab", { name: filter === "Due" ? "Practice" : "Info", exact: true }),
+            page.getByRole("tab", {
+                name: filter === "Due" ? "Practice" : "Repertoire",
+                exact: true,
+            }),
         ).toHaveAttribute("aria-selected", "true");
     });
 }
@@ -643,9 +646,13 @@ test("workspace-tabs: closing the last tab of an opened repertoire file leaves n
     await selectFilesTreeRow(page, repertoireFile.name);
     await page.getByRole("button", { name: "Open game", exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
+    // A repertoire board opens on its Repertoire panel.
+    await expect(
+        page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
     await page.getByRole("tab", { name: "Practice", exact: true }).click();
-    // Train is an inner tab rendered by PracticePanel, proving its cleanup has mounted.
-    await expect(page.getByRole("tab", { name: "Train", exact: true })).toBeVisible();
+    // The Practice panel is mounted, so its cleanup runs when the tab closes.
+    await expect(page.locator("[data-practice-scroll]")).toBeVisible();
     await page
         .locator("header [role='tablist'] [role='tab'][aria-selected='true'] + button")
         .click();
@@ -731,8 +738,9 @@ for (const surface of [
                 search_position: { result: [positionStats("e4"), []] },
                 search_positions_stats: {
                     outcomes: [
+                        // The cursor's position is read on its own first.
                         { result: coverage },
-                        // A stable board-arrow edit then fails the new coverage batch.
+                        // The tree's batch then fails.
                         {
                             error: {
                                 tag: "backend-error",
@@ -740,7 +748,7 @@ for (const surface of [
                                 message: "Repertoire coverage query failed",
                             },
                         },
-                        // Retry covers the actual root, e4 and c5 nodes from pgnFileCommands.
+                        // Retry covers the e4 and c5 positions from pgnFileCommands.
                         { result: coverage },
                     ],
                     result: coverage,
@@ -755,45 +763,24 @@ for (const surface of [
         await page.getByRole("button", { name: "Choose folder", exact: true }).click();
         await selectFilesTreeRow(page, repertoireFile.name);
         await page.getByRole("button", { name: "Open game", exact: true }).click();
-        await page.getByRole("tab", { name: "Practice", exact: true }).click();
-        await page.getByRole("tab", { name: "Build", exact: true }).click();
-        const build = page.getByRole("tabpanel", { name: "Build", exact: true });
+        // A repertoire board opens on its Repertoire panel.
+        await expect(
+            page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }),
+        ).toHaveAttribute("aria-selected", "true");
+        const build = page.getByRole("tabpanel", { name: "Repertoire", exact: true });
         const completeness = build.getByText("No gaps found — your repertoire is complete!", {
             exact: true,
         });
-        const prepared = build.getByRole("button", { name: /1\. e4/ });
+        const prepared = build.locator('[data-repertoire-row="e4"]');
         const queries = (command = "search_positions_stats") =>
             page.evaluate(
                 (command) =>
                     window.__E2E_TAURI__.invocations().filter((call) => call.command === command),
                 command,
             );
-        await expect(completeness).toBeVisible();
-        await expect(prepared.getByRole("progressbar").last()).toHaveAttribute(
-            "aria-valuenow",
-            "100",
-        );
-        expect(await queries()).toHaveLength(1);
-        const tab = (await activeWorkspaceTab(page))!;
-        // A right-dragged board arrow edits the root without changing FEN,
-        // reference metadata, position-cache ownership or the mounted Practice/Build panel.
-        const board = page.locator("cg-board").first();
-        // The clock is paused: keep stepping it until the drag has passed its frame wait.
-        await settleWithPausedClock(page, drawMark(page, board, "a3", "a5"));
-        await page.clock.runFor(300);
-        const raw = await page.evaluate(
-            (key) => sessionStorage.getItem(key),
-            tab.treeKey ?? tab.value,
-        );
-        expect(raw).not.toBeNull();
-        expect(deserializeStorageValue(raw!)).toMatchObject({
-            state: {
-                dirty: true,
-                root: { shapes: [expect.objectContaining({ orig: "a3", dest: "a5" })] },
-            },
-        });
         const error = build.getByRole("alert");
         const retry = error.getByRole("button", { name: "Retry", exact: true });
+        await expect(retry).toBeVisible();
         await retry.scrollIntoViewIfNeeded();
         await testInfo.attach(`repertoire-retry-geometry-${surface.name}.json`, {
             body: JSON.stringify(
@@ -828,6 +815,7 @@ for (const surface of [
         await expect(error).toContainText("Error");
         await expect(completeness).toHaveCount(0);
         await expect(build.getByRole("button", { name: /Next gap|Biggest gap/i })).toHaveCount(0);
+        // The position's own figures arrived before the tree's batch failed.
         await expect(prepared).toBeVisible();
         await expect(prepared).toContainText("100");
         await expect(prepared.getByRole("progressbar")).toHaveCount(3);
@@ -858,27 +846,22 @@ for (const surface of [
         await retry.click();
         await expect(completeness).toBeVisible();
         await expect(error).toHaveCount(0);
-        await expect(build.getByText("Loading position data...", { exact: true })).toHaveCount(0);
+        await expect(build.locator("[data-coverage-loading]")).toHaveCount(0);
         await expect(prepared.getByRole("progressbar")).toHaveCount(4);
         await expect(prepared.getByRole("progressbar").last()).toHaveAttribute(
             "aria-valuenow",
             "100",
         );
         const calls = await queries();
-        expect(calls).toHaveLength(3);
         expect(calls.map(({ args }) => (args as { fens: string[] }).fens)).toEqual([
-            fens,
-            fens,
-            fens,
+            [fens[0]],
+            [fens[1], fens[2]],
+            [fens[1], fens[2]],
         ]);
-        // Ready-reference cache reset cancels the first position read before IPC.
-        const positionCalls = await queries("search_position");
-        expect(positionCalls).toHaveLength(1);
-        expect(positionCalls[0].args).toMatchObject({
-            file: database,
-            query: { position: { fen: fens[0] } },
-        });
-        await completeness.scrollIntoViewIfNeeded();
+        // The cursor's position goes through the same statistics read.
+        expect(await queries("search_position")).toHaveLength(0);
+        // Centred: "if needed" aligns it to the panel's fractional bottom edge, a sub-pixel cut.
+        await completeness.evaluate((element) => element.scrollIntoView({ block: "center" }));
         await expect(completeness).toBeInViewport({ ratio: 1 });
         await assertNothingClipped(completeness, { mode: "reachable" });
         await assertNoHorizontalOverflow();
@@ -886,6 +869,60 @@ for (const surface of [
             body: await page.screenshot({ fullPage: true }),
             contentType: "image/png",
         });
+
+        // A board arrow changes no position: no request.
+        const board = page.locator("cg-board").first();
+        await drawMark(page, board, "a3", "a5");
+        await expect(completeness).toBeVisible();
+        expect(await queries()).toHaveLength(3);
+
+        // Returns to the panel with the same repertoire and database (row 39) request nothing and
+        // never show the loading line: watched from before each return.
+        const watchLoading = () =>
+            page.evaluate(() => {
+                const seen = { loading: false };
+                (
+                    window as unknown as { __coverageLoadingSeen: typeof seen }
+                ).__coverageLoadingSeen = seen;
+                const check = () => {
+                    if (document.querySelector("[data-coverage-loading]")) seen.loading = true;
+                };
+                new MutationObserver(check).observe(document.body, {
+                    childList: true,
+                    subtree: true,
+                });
+            });
+        const sawLoading = () =>
+            page.evaluate(
+                () =>
+                    (window as unknown as { __coverageLoadingSeen: { loading: boolean } })
+                        .__coverageLoadingSeen.loading,
+            );
+        const repertoireTab = page
+            .locator("#topRight")
+            .getByRole("tab", { name: "Repertoire", exact: true });
+        await watchLoading();
+        await page.locator("#topRight").getByRole("tab", { name: "Info", exact: true }).click();
+        await repertoireTab.click();
+        await expect(completeness).toBeVisible();
+        expect(await sawLoading()).toBe(false);
+        expect(await queries()).toHaveLength(3);
+
+        const workspaceTabs = page.locator("header [role='tablist'] [role='tab']");
+        await newWorkspaceTabButton(page).click();
+        await expect(workspaceTabs).toHaveCount(2);
+        await workspaceTabs.first().click();
+        await expect(completeness).toBeVisible();
+        expect(await sawLoading()).toBe(false);
+        expect(await queries()).toHaveLength(3);
+
+        await page.getByRole("link", { name: "Library", exact: true }).click();
+        await expect(page).toHaveURL("/library");
+        await workspaceTabs.first().click();
+        await expect(page).toHaveURL("/");
+        await expect(completeness).toBeVisible();
+        expect(await sawLoading()).toBe(false);
+        expect(await queries()).toHaveLength(3);
     });
 }
 
@@ -972,11 +1009,11 @@ test("workspace-tabs: Train reaches Start Practice by wheel, focus, and pointer 
     await selectFilesTreeRow(page, repertoireFile.name);
     await page.getByRole("button", { name: "Open game", exact: true }).click();
     await page.getByRole("tab", { name: "Practice", exact: true }).click();
-    const train = page.getByRole("tabpanel", { name: "Train", exact: true });
+    const train = page.getByRole("tabpanel", { name: "Practice", exact: true });
     const start = train.getByRole("button", { name: /Start Practice/ });
     const geometry = () =>
         start.evaluate((button) => {
-            const panel = button.closest<HTMLElement>('[role="tabpanel"]')!;
+            const panel = button.closest<HTMLElement>("[data-practice-scroll]")!;
             const panelBox = panel.getBoundingClientRect();
             const buttonBox = button.getBoundingClientRect();
             const top = panelBox.top + panel.clientTop;
@@ -1007,7 +1044,7 @@ test("workspace-tabs: Train reaches Start Practice by wheel, focus, and pointer 
         expect(initial.scrollTop).toBe(0);
         expect(
             initial.buttonBottom,
-            "Start Practice must initially extend below Train",
+            "Start Practice must initially extend below the Practice panel",
         ).toBeGreaterThan(initial.bottom);
         expect(initial.scrollHeight).toBeGreaterThan(initial.clientHeight);
     };
@@ -1015,7 +1052,8 @@ test("workspace-tabs: Train reaches Start Practice by wheel, focus, and pointer 
         const box = (await train.boundingBox())!;
         const before = await geometry();
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-        await page.mouse.wheel(0, 40);
+        // One wheel turn of at least 40 px, enough to bring the clipped button's bottom in.
+        await page.mouse.wheel(0, Math.max(40, Math.ceil(before.buttonBottom - before.bottom) + 8));
         await expect.soft
             .poll(async () => (await geometry()).scrollTop, {
                 message: `${stage}: wheel must scroll Train`,
@@ -1038,7 +1076,7 @@ test("workspace-tabs: Train reaches Start Practice by wheel, focus, and pointer 
     await preserveStorageForReload(page);
     await page.getByRole("tab", { name: "Practice", exact: true }).click();
     await expectInitiallyClipped();
-    await page.getByRole("tab", { name: "Train", exact: true }).focus();
+    await page.locator("#topRight").getByRole("tab", { name: "Practice", exact: true }).focus();
     for (let tabs = 0; tabs < 30; tabs++) {
         await page.keyboard.press("Tab");
         if (await start.evaluate((button) => button === document.activeElement)) break;
@@ -1062,7 +1100,7 @@ test("workspace-tabs: Train reaches Start Practice by wheel, focus, and pointer 
             crossAxisRatio: 0.75,
         });
     // Reset only after measuring wheel and focus, then establish the resize control case.
-    await train.evaluate((panel) => {
+    await train.locator("[data-practice-scroll]").evaluate((panel) => {
         panel.scrollTop = 0;
     });
     await resize(80);
@@ -1121,19 +1159,22 @@ test("workspace-tabs: an uncolored chapter's color notice keeps Start Practice r
     await selectFilesTreeRow(page, repertoireFile.name);
     await page.getByRole("button", { name: "Open game", exact: true }).click();
     await page.getByRole("tab", { name: "Practice", exact: true }).click();
-    const train = page.getByRole("tabpanel", { name: "Train", exact: true });
+    const train = page.getByRole("tabpanel", { name: "Practice", exact: true });
     await expect(train.getByRole("button", { name: "Train as White", exact: true })).toBeVisible();
     await expect(train.getByRole("button", { name: "Train as Black", exact: true })).toBeVisible();
     const start = train.getByRole("button", { name: /Start Practice/ });
     await expect(start).toBeEnabled();
     const startInside = () =>
         start.evaluate((button) => {
-            const panel = button.closest<HTMLElement>('[role="tabpanel"]')!;
+            const panel = button.closest<HTMLElement>("[data-practice-scroll]")!;
             const top = panel.getBoundingClientRect().top + panel.clientTop;
             const box = button.getBoundingClientRect();
             return box.top >= top && box.bottom <= top + panel.clientHeight;
         });
-    expect(await startInside(), "the notice must push Start Practice below Train").toBe(false);
+    expect(
+        await startInside(),
+        "the notice must push Start Practice below the Practice panel",
+    ).toBe(false);
 
     const box = (await train.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -1148,10 +1189,10 @@ test("workspace-tabs: an uncolored chapter's color notice keeps Start Practice r
         )
         .toBe(true);
 
-    await train.evaluate((panel) => {
+    await train.locator("[data-practice-scroll]").evaluate((panel) => {
         panel.scrollTop = 0;
     });
-    await page.getByRole("tab", { name: "Train", exact: true }).focus();
+    await page.locator("#topRight").getByRole("tab", { name: "Practice", exact: true }).focus();
     for (let tabs = 0; tabs < 30; tabs++) {
         await page.keyboard.press("Tab");
         if (await start.evaluate((button) => button === document.activeElement)) break;
@@ -1375,8 +1416,8 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
     await selectFilesTreeRow(page, repertoireFile.name);
     await page.getByRole("button", { name: "Open game", exact: true }).click();
     await page.getByRole("tab", { name: "Practice", exact: true }).click();
-    await page.getByRole("tab", { name: "Build", exact: true }).click();
-    const build = page.getByRole("tabpanel", { name: "Build", exact: true });
+    await page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }).click();
+    const build = page.getByRole("tabpanel", { name: "Repertoire", exact: true });
     const complete = build.getByText("No gaps found — your repertoire is complete!", {
         exact: true,
     });
@@ -1393,7 +1434,8 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
     ).toBeVisible();
     await expect(build.getByText("Loading position data...", { exact: true })).toHaveCount(0);
     expect(await queries()).toHaveLength(1);
-    expect(await queries("search_position")).toHaveLength(1);
+    // The cursor's own moves come from the same statistics read, never from a position search.
+    expect(await queries("search_position")).toHaveLength(0);
     await page.evaluate(
         ({ commands, startFen, openings }) =>
             window.__E2E_TAURI__.configure({
@@ -1412,16 +1454,14 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
     await expect(complete).toHaveCount(0);
     await expect(build.getByRole("button", { name: /Next gap|Biggest gap/i })).toHaveCount(0);
     await expect(build.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
-    expect(await queries()).toHaveLength(2);
+    // The cursor's position first, then only the tree's positions the session does not hold.
+    expect(await queries()).toHaveLength(3);
     expect((await queries()).map(({ args }) => (args as { fens: string[] }).fens)).toEqual([
         [rootFen],
-        markedStartPathFens,
+        [startFen],
+        markedStartPathFens.filter((fen) => fen !== rootFen && fen !== startFen),
     ]);
-    expect(
-        (await queries("search_position")).map(
-            ({ args }) => (args as { query: { position: { fen: string } } }).query.position.fen,
-        ),
-    ).toEqual([rootFen, startFen]);
+    expect(await queries("search_position")).toHaveLength(0);
     await assertNoHorizontalOverflow();
     await testInfo.attach("repertoire-italian-successful-incomplete.png", {
         body: await page.screenshot({ fullPage: true }),
@@ -1450,12 +1490,13 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
     const response = build.getByRole("button", { name: /4\. d3/ });
     await expect(response).toBeVisible();
     await expect(build.getByText("Loading position data...", { exact: true })).toHaveCount(0);
-    expect(await queries()).toHaveLength(3);
+    // The session keeps what it read: the edit asks for the one new position only.
+    expect(await queries()).toHaveLength(4);
     expect((await queries()).at(-1)!.args).toMatchObject({
         file: database,
-        fens: [...markedStartPathFens, afterBc5Fen],
+        fens: [afterBc5Fen],
     });
-    expect(await queries("search_position")).toHaveLength(3);
+    expect(await queries("search_position")).toHaveLength(0);
     await page.evaluate(
         ({ commands, coverage }) =>
             window.__E2E_TAURI__.configure({
@@ -1483,16 +1524,12 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
         "aria-valuenow",
         "100",
     );
-    expect(await queries()).toHaveLength(4);
+    expect(await queries()).toHaveLength(5);
     expect((await queries()).at(-1)!.args).toMatchObject({
         file: database,
-        fens: [...markedStartPathFens, afterBc5Fen, afterD3Fen],
+        fens: [afterD3Fen],
     });
-    expect(
-        (await queries("search_position")).map(
-            ({ args }) => (args as { query: { position: { fen: string } } }).query.position.fen,
-        ),
-    ).toEqual([rootFen, startFen, afterBc5Fen, afterD3Fen]);
+    expect(await queries("search_position")).toHaveLength(0);
     const calls = await page.evaluate(() => window.__E2E_TAURI__.invocations());
     expect(calls.filter(({ command }) => command === "write_game")).toHaveLength(0);
     await assertNothingClipped(complete, { mode: "reachable" });

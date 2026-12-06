@@ -2,21 +2,21 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, før det som filer eller som ett tre, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer.
-source: 81805e902f54ef61
+source: 57e895e180ff53d4
 ---
 
-Repertoarer er PGN-filer av typen Repertoar som legger til fanen {{label:Board.Tabs.Practice}} på analysebrettet.
+Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}.
 
 For å opprette et repertoar åpner du [[page:new-tab]] og klikker {{label:Home.Card.NewRepertoire.Title}} (eller oppretter en repertoarfil i [[page:library]]). Skriv inn et {{label:Common.Name}}, velg {{label:Common.WHITE}} eller {{label:Common.BLACK}}, velg eller lim inn en PGN under {{label:Home.Card.NewRepertoire.FromPgn}} om ønskelig, og klikk {{label:Common.Create}}. Du kan også importere en PGN fra {{label:Home.Card.ImportGame.Title}} med {{label:Import.SaveToCollection}} på og filtypen {{label:Files.FileType.Repertoire}}.
 
-Bygg repertoaret ditt i {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}}:
+Bygg repertoaret ditt i fanen {{label:Board.Tabs.Repertoire}}:
 - Klikk {{label:Board.Practice.Build.ImportPgn}} for å flette en PGN-fil eller innlimte partier inn i det åpne repertoaret (fungerer både med og uten referansedatabase).
 - Angi en {{label:Databases.Settings.ReferenceDatabase}} i [[page:library]] slik at byggeren kan vise trekkfrekvenser og dekning.
 - På et tomt repertoar kan du starte fra en av de innebygde malene i {{label:Board.Practice.Build.Presets}} eller legge inn trekk på brettet.
 - Marker startstillingen for repertoaret med {{label:Board.Practice.Build.SetAsStart}} (eller høyreklikk et trekk i notasjonen og velg {{label:Menu.MarkAsStart}}). Treningen dekker da bare linjene under denne stillingen. Et repertoar som holdes som ett tre spør ikke etter en start: det rommer hele repertoaret ditt, og {{label:Board.Practice.Build.TrainPart}} trener én del av det i stedet.
-- Klikk på trekk i {{label:Board.Practice.Build.OpponentMoves}} eller {{label:Board.Practice.Build.YourResponse}} for å legge til eller følge linjer. Bruk {{label:Board.Practice.Build.NextGap}} og {{label:Board.Practice.Build.BiggestGap}} for å hoppe til udekkede motstandersvar over minste antall partier satt i [[setting:repertoire-depth]].
+- Tabellen viser hvert trekk repertoaret ditt har i den gjeldende stillingen, dine og motstanderens, også før og utenfor starten: navnet når trekket fører til en navngitt stilling, andel, partier og resultater fra referansedatabasen, linjene under det og {{label:Board.Practice.Build.YourCoverage}}. Databasens andre trekk er ett klikk unna under tabellen. Klikk på et trekk i repertoaret ditt for å følge det, eller på et annet trekk for å legge det til. Bruk {{label:Board.Practice.Build.NextGap}} og {{label:Board.Practice.Build.BiggestGap}} for å hoppe til udekkede svar fra motstanderen som er spilt i minst så mange partier som er satt under {{label:Board.Repertoire.Threshold}} i tabellens topp (også i [[setting:repertoire-depth]]).
 
-Øv på repertoaret i {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Train}}:
+Øv på repertoaret ditt i fanen {{label:Board.Tabs.Practice}}:
 - Klikk {{label:Board.Practice.StartPractice}} for å øve på forfalte og nye stillinger med tidsfordelt repetisjon, eller {{label:Board.Practice.PracticeFullRepertoire}} for å gå gjennom hver stilling i repertoaret.
 - Spill det forberedte trekket ditt på brettet. Hvis du står fast etter et feiltrekk, klikker du {{label:Board.Practice.ShowMove}}.
 - Se over alle kort med {{label:Board.Practice.ShowAll}}, sjekk historikken med {{label:Board.Practice.ShowLogs}} eller nullstill fremdriften med {{label:Common.Reset}}.
@@ -47,13 +47,13 @@ For å hente linjer inn i et repertoar fra et hvilket som helst analysebrett vel
 
 Navngitte stillinger og én del av treet:
 - Høyreklikk et trekk i notasjonen og velg {{label:Notation.Name.NamePosition}} for å navngi stillingen det når, for eksempel «Najdorf». {{label:Notation.Name.Rename}} og {{label:Notation.Name.Remove}} endrer eller fjerner et navn.
-- {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} lister opp {{label:Board.Practice.Build.NamedPositions}} i trerekkefølge med linjer og forfalte kort, og trekklisten viser en kolonne {{label:Board.Practice.Build.Lines}}. Klikk en navngitt stilling for å gå dit og vise bare den delen; {{label:Board.Practice.Build.TrainPart}} i menyen dens øver bare på den delen.
+- Fanen {{label:Board.Tabs.Repertoire}} viser {{label:Board.Practice.Build.NamedPositions}} i treets rekkefølge med linjer og forfalte kort, og tabellen viser en kolonne {{label:Board.Practice.Build.Lines}}. Klikk på en navngitt stilling for å gå dit og bare vise den delen; {{label:Board.Practice.Build.TrainPart}} i menyen åpner {{label:Board.Tabs.Practice}} og øver bare på den delen.
 - Høyreklikk et trekk og velg {{label:Notation.Focus.ShowLinesFromHere}} for å vise bare delen under det: trekkene som leder dit vises som én enkel linje med kommentarene sine, fulgt av alt nedenfor. {{label:Notation.Focus.ShowWhole}} i overskriften til notasjonen viser hele treet igjen.
 - Når mer enn 400 trekk er i visningen, åpnes en navngitt stilling sammenslått som én rad med navn og antall linjer; klikk på raden for å folde den ut.
 - {{label:Notation.CollapseAll}} i notasjonens topplinje slår sammen alle navngitte stillinger igjen og går tilbake til toppen av listen, slik at du ser den korte listen over åpningene dine. Brettet blir stående til du går til et annet trekk; sidevarianter blir som de er.
 - Over trekkene står navnene på de navngitte stillingene dine på veien til det gjeldende trekket på én linje, den ytterste først, for eksempel «Caro-Kann › Fremstøt», etterfulgt av åpningens boknavn. Klikk på et navn for å gå tilbake til den stillingen; overskriften åpnes. Er det ingen navngitt stilling på veien, viser linjen bare boknavnet.
-- Mellom den linjen og trekkene viser åpningstreet hvert trekk repertoaret ditt har i den gjeldende stillingen, dine og motstanderens, med navnet når trekket fører til en navngitt stilling, og antall linjer under det. Et trekk med tegnet for trekkomstilling ligger der stillingen nås i en annen trekkfølge; et klikk fører dit. Klikk på et trekk for å gå til det; ingenting legges til. {{label:Notation.Tree.Show}} i notasjonens visningsmeny skjuler eller viser tabellen.
-- Mens én del vises, teller og øver {{label:Board.Practice.Train}} bare kortene i den delen.
+- Åpningstreet for den gjeldende stillingen er tabellen i fanen {{label:Board.Tabs.Repertoire}}. Et trekk med tegnet for trekkomstilling ligger der stillingen nås i en annen trekkfølge; et klikk fører dit. For å ha tabellen ved siden av notasjonen kan du trekke fanen ut av raden som et eget område.
+- Mens én del vises, teller og øver {{label:Board.Tabs.Practice}} bare kortene i den delen.
 
 Grenser for et stort tre:
 - Bibliotekssynkronisering laster opp et sammenslått repertoar som enhver annen fil. Nettstedet godtar maksimalt 20 000 trekk per parti, 40 nøstede varianter og 5 MB per fil, og viser verken stillingsnavn eller sammenfolding.

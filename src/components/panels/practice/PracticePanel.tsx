@@ -8,15 +8,14 @@ import {
   Paper,
   Progress,
   Stack,
-  Tabs,
   Text,
   ThemeIcon,
 } from "@mantine/core";
 import { useToggle } from "@mantine/hooks";
 import { Undo2, Check, Info, Target, X } from "lucide-react";
 import { RepertoireIcon } from "@/components/common/iconCatalog";
-import { useAtom, useAtomValue } from "jotai";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatMoveNumber, formatNumber } from "@/utils/format";
@@ -30,22 +29,25 @@ import { buildFromTree, getStats } from "@/components/files/opening";
 import { useFocusLabel, useNotationFocus } from "@/components/boards/useNotationFocus";
 import { partCardKeys } from "@/utils/repertoireCounts";
 import { getBoardState } from "@/utils/treeReducer";
-import { practiceRunSummaryFamily, practiceTabFamily, timedRunAtom } from "@/state/atoms";
-import { getTabDestinationFile, getTabFile, getTabGameNumber } from "@/utils/tabs";
+import {
+  notationFocusFamily,
+  practiceRunSummaryFamily,
+  practiceStartRequestFamily,
+  timedRunAtom,
+  type NotationFocus,
+} from "@/state/atoms";
+import { selectStripTab } from "@/state/stripTab";
+import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
+import { getTabDestinationFile, getTabFile } from "@/utils/tabs";
 import { ChapterColorNotice } from "./ChapterColorNotice";
-import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import RepertoireInfo from "./RepertoireInfo";
 import { LogsModal, PositionsModal } from "./PracticeModals";
 import { QualityRatingPanel } from "./QualityRatingPanel";
-import { useDueBoundaryRerender } from "./useDueBoundaryRerender";
-import { useDeckSync } from "./useDeckSync";
+import { useDueFigures } from "./useDueFigures";
+import { deckDueResetKey, deckHasPositions, tabDeckIdentity, useDeckSync } from "./useDeckSync";
 import { useDeckWeights } from "./useDeckWeights";
 import { usePracticeStatistics } from "./usePracticeStatistics";
 import { usePracticeSession } from "./usePracticeSession";
 import { PRACTICE_RUN_COUNTDOWN_TICK_MS } from "./session";
-import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
-import paneClasses from "@/components/common/PaneTabs.module.css";
-import { COMPACT_PANE_TABS_WIDTH_EM } from "@/components/boards/paneTabs";
 
 const PRACTICE_START_BUTTON_STYLE = { scrollMarginBlock: "var(--mantine-spacing-xs)" };
 // The three counts as a static grid, laid out as Mantine's SimpleGrid with cols 3 and spacing xs.
@@ -64,10 +66,20 @@ function formatRunClock(ms: number): string {
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 }
 
+function sameFocus(left: NotationFocus | null, right: NotationFocus): boolean {
+  return (
+    left !== null &&
+    left.documentId === right.documentId &&
+    left.tokens.length === right.tokens.length &&
+    left.tokens.every((token, index) => token === right.tokens[index])
+  );
+}
+
 function PracticePanel() {
   const { t, i18n } = useTranslation();
   const formatSan = useFormatSan();
-  const compactTabs = useScaledMaxWidth(COMPACT_PANE_TABS_WIDTH_EM);
+  const atoms = useAtomStore();
+  const { shownPanelAreas } = useContext(BoardArrangementContext);
 
   const store = useContext(TreeStateContext)!;
   // The practice session follows the store; the deck sync, the reach weights and the counts follow
@@ -88,13 +100,9 @@ function PracticePanel() {
   const [repairModal, toggleRepairModal] = useToggle();
   const [positionsOpen, setPositionsOpen] = useToggle();
   const [logsOpen, setLogsOpen] = useToggle();
-  const [tab, setTab] = useAtom(useTabAtom(practiceTabFamily));
   const timedRun = useAtomValue(timedRunAtom);
   const runSummary = useAtomValue(useTabAtom(practiceRunSummaryFamily));
-  const deckIdentity = {
-    file: tabFile ? fileWorkspaceKey(tabFile.handle) : "",
-    game: getTabGameNumber(currentTab),
-  };
+  const deckIdentity = tabDeckIdentity(currentTab);
 
   const {
     deck,
@@ -121,11 +129,9 @@ function PracticePanel() {
   });
 
   const deckCanWrite = deck.status === "ready";
-  const stats = getStats(deck.positions);
-
-  // With a focus set, the Train view trains the cards of that part of the tree (O4's cards: the
+  // With a focus set, the Practice panel trains the cards of that part of the tree (O4's cards: the
   // first occurrence of each position in tree order) and counts only them.
-  const { path: focusPath, focusAt, clearFocus } = useNotationFocus(root);
+  const { path: focusPath, clearFocus } = useNotationFocus(root);
   const practiceColor = headers.orientation || "white";
   const practiceStart = useMemo(() => headers.start || [], [headers.start]);
   const partKeys = useMemo(
@@ -136,12 +142,19 @@ function PracticePanel() {
     [focusPath, practiceColor, practiceStart, root, treeViewDeferred],
   );
   const partLabel = useFocusLabel(root, focusPath);
-  const trainStats = partKeys
-    ? getStats(deck.positions.filter((position) => partKeys.has(getBoardState(position.fen))))
-    : stats;
-  useDueBoundaryRerender(
-    stats.nextDue,
-    JSON.stringify([deckIdentity.file, deckIdentity.game, currentTab?.value]),
+  // Which cards are due, in the deck and in the focused part, read again once the next falls due.
+  const { stats, trainStats } = useDueFigures(
+    () => {
+      const all = getStats(deck.positions);
+      return {
+        stats: all,
+        trainStats: partKeys
+          ? getStats(deck.positions.filter((position) => partKeys.has(getBoardState(position.fen))))
+          : all,
+      };
+    },
+    (figures) => figures.stats.nextDue,
+    deckDueResetKey(deckIdentity, currentTab),
   );
 
   const {
@@ -173,10 +186,57 @@ function PracticePanel() {
     deckIdentity,
     currentTabId: currentTab?.value,
     currentTabTreeKey: currentTab?.treeKey,
-    tab,
     clearSyncMessageTimer,
     syncedWithTreeAndScope,
   });
+
+  // A deck the Repertoire panel keeps mounted is not re-read when Practice is left: a write-blocked
+  // deck found at mount is re-read here, as leaving and reopening Practice always did.
+  const rereadingAtMount = useRef(deck.status === "write-blocked");
+  // Only the deck found at mount; one blocked later keeps its notice until Practice is reopened.
+  useEffect(() => {
+    if (rereadingAtMount.current) void setDeck({ type: "retry" });
+  }, [setDeck]);
+  if (rereadingAtMount.current && deck.status !== "write-blocked") rereadingAtMount.current = false;
+
+  // "Train this part" from the Repertoire panel: taken over at once, started when the deck is ready
+  // and synced and the board still shows that part; dropped otherwise (never persisted).
+  const [startRequest, setStartRequest] = useAtom(useTabAtom(practiceStartRequestFamily));
+  const [pendingStart, setPendingStart] = useState<NotationFocus | null>(null);
+  useEffect(() => {
+    if (startRequest === null) return;
+    setPendingStart(startRequest);
+    setStartRequest(null);
+  }, [startRequest, setStartRequest]);
+  const focus = useAtomValue(useTabAtom(notationFocusFamily));
+  const documentId = useStore(store, (s) => s.documentId);
+  useEffect(() => {
+    if (pendingStart === null) return;
+    const stillFocused = sameFocus(focus, pendingStart) && documentId === pendingStart.documentId;
+    const unwritable =
+      deck.status === "read-failed" ||
+      (deck.status === "write-blocked" && !rereadingAtMount.current);
+    if (!stillFocused || unwritable || practiceState.phase !== "idle" || focusPath.length === 0) {
+      setPendingStart(null);
+      return;
+    }
+    if (deck.status !== "ready" || !syncedWithTreeAndScope || deckTreeNotReady) return;
+    setPendingStart(null);
+    startPractice(partCardKeys(root, practiceColor, practiceStart, focusPath));
+  }, [
+    pendingStart,
+    focus,
+    documentId,
+    deck.status,
+    practiceState.phase,
+    focusPath,
+    syncedWithTreeAndScope,
+    deckTreeNotReady,
+    startPractice,
+    root,
+    practiceColor,
+    practiceStart,
+  ]);
 
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -188,436 +248,398 @@ function PracticePanel() {
   const remainingMs = timedRun?.phase === "running" ? Math.max(0, timedRun.deadline - now) : 0;
 
   const displayedSessionStats = completedSummary ?? sessionStats;
-  const showPracticeContent =
-    deck.status === "ready" || deck.status === "write-pending" || deck.status === "write-blocked";
+  const showPracticeContent = deckHasPositions(deck);
 
   return (
     <>
-      <Tabs
-        h="100%"
-        orientation={compactTabs ? "horizontal" : "vertical"}
-        placement="right"
-        value={tab}
-        onChange={(v) => setTab(v!)}
-        data-compact={compactTabs || undefined}
-        classNames={{
-          root: paneClasses.root,
-          list: paneClasses.list,
-          panel: paneClasses.panel,
-          tab: paneClasses.tab,
-          tabLabel: paneClasses.label,
-        }}
-        style={{
-          display: "flex",
-          minHeight: 0,
-          overflow: "hidden",
-        }}
+      <div
+        style={{ height: "100%", minHeight: 0, overflowY: "auto", overflowX: "hidden" }}
+        data-practice-scroll
       >
-        <Tabs.List>
-          <Tabs.Tab value="train">{t("Board.Practice.Train")}</Tabs.Tab>
-          <Tabs.Tab value="build">{t("Board.Practice.Build")}</Tabs.Tab>
-        </Tabs.List>
-
-        <Tabs.Panel
-          value="train"
-          style={{ flex: 1, minWidth: 0, minHeight: 0, overflowY: "auto", overflowX: "hidden" }}
-        >
-          <Stack p="sm" gap="md">
-            <ChapterColorNotice store={store} file={getTabDestinationFile(currentTab)} />
-            {timedRun?.phase === "running" && (
-              <Text fz="sm" fw={500} style={{ fontVariantNumeric: "tabular-nums" }}>
-                {t("Board.Practice.RunCountdown", { time: formatRunClock(remainingMs) })}
-              </Text>
-            )}
-            {runSummary && (
-              <Text fz="sm">
-                {t("Board.Practice.RunSummary", {
-                  positions: runSummary.positions,
-                  correct: runSummary.correct,
-                  incorrect: runSummary.incorrect,
-                  accuracy: Math.round(
-                    (100 * runSummary.correct) /
-                      Math.max(1, runSummary.correct + runSummary.incorrect),
-                  ),
-                  elapsed: formatRunClock(runSummary.elapsedMs),
-                })}
-              </Text>
-            )}
-            {deck.status === "loading" && (
-              <Alert icon={<Info />}>{t("Board.Practice.Loading")}</Alert>
-            )}
-            {deck.status === "read-failed" && (
-              <Alert
-                icon={<Info />}
-                color="danger"
-                title={t("Board.Practice.ReadFailed", { cause: deck.error?.message })}
-              >
-                <Stack gap="xs">
-                  <Group gap="xs">
+        <Stack p="sm" gap="md">
+          <ChapterColorNotice store={store} file={getTabDestinationFile(currentTab)} />
+          {timedRun?.phase === "running" && (
+            <Text fz="sm" fw={500} style={{ fontVariantNumeric: "tabular-nums" }}>
+              {t("Board.Practice.RunCountdown", { time: formatRunClock(remainingMs) })}
+            </Text>
+          )}
+          {runSummary && (
+            <Text fz="sm">
+              {t("Board.Practice.RunSummary", {
+                positions: runSummary.positions,
+                correct: runSummary.correct,
+                incorrect: runSummary.incorrect,
+                accuracy: Math.round(
+                  (100 * runSummary.correct) /
+                    Math.max(1, runSummary.correct + runSummary.incorrect),
+                ),
+                elapsed: formatRunClock(runSummary.elapsedMs),
+              })}
+            </Text>
+          )}
+          {deck.status === "loading" && (
+            <Alert icon={<Info />}>{t("Board.Practice.Loading")}</Alert>
+          )}
+          {deck.status === "read-failed" && (
+            <Alert
+              icon={<Info />}
+              color="danger"
+              title={t("Board.Practice.ReadFailed", { cause: deck.error?.message })}
+            >
+              <Stack gap="xs">
+                <Group gap="xs">
+                  <Button
+                    variant="light"
+                    color="danger"
+                    size="xs"
+                    onClick={() => setDeck({ type: "retry" })}
+                  >
+                    {t("Board.Practice.Retry")}
+                  </Button>
+                  {deck.repairable !== false && (
                     <Button
                       variant="light"
                       color="danger"
                       size="xs"
-                      onClick={() => setDeck({ type: "retry" })}
+                      onClick={() => toggleRepairModal()}
                     >
-                      {t("Board.Practice.Retry")}
+                      {t("Board.Practice.Repair")}
                     </Button>
-                    {deck.repairable !== false && (
+                  )}
+                </Group>
+              </Stack>
+            </Alert>
+          )}
+          {deck.status === "write-blocked" && (
+            <Alert
+              icon={<Info />}
+              color="danger"
+              title={t("Board.Practice.WriteBlocked", { cause: deck.error?.message })}
+            />
+          )}
+          {showPracticeContent && (
+            <>
+              {stats.total === 0 && (
+                <Alert icon={<Info />}>
+                  <Stack gap="xs">
+                    <Text fz="sm">{t("Board.Practice.NoPositionForTrain1")}</Text>
+                    {/* The Repertoire panel shown as its own area is already on screen. */}
+                    {!shownPanelAreas.has("repertoire") && currentTab && (
                       <Button
                         variant="light"
-                        color="danger"
                         size="xs"
-                        onClick={() => toggleRepairModal()}
+                        onClick={() => selectStripTab(atoms, currentTab.value, "repertoire")}
                       >
-                        {t("Board.Practice.Repair")}
+                        {t("Board.Practice.GoToRepertoire")}
                       </Button>
                     )}
+                  </Stack>
+                </Alert>
+              )}
+              {syncMessage && (
+                <Alert
+                  title={t("Board.Practice.DeckSynced")}
+                  withCloseButton
+                  onClose={() => setSyncMessage(null)}
+                >
+                  {syncMessage.added > 0 &&
+                    t("Board.Practice.SyncAdded", {
+                      count: syncMessage.added ?? 0,
+                      number: formatNumber(syncMessage.added ?? 0),
+                    })}
+                  {syncMessage.added > 0 && syncMessage.removed > 0 && " · "}
+                  {syncMessage.removed > 0 &&
+                    t("Board.Practice.SyncRemoved", {
+                      count: syncMessage.removed ?? 0,
+                      number: formatNumber(syncMessage.removed ?? 0),
+                    })}
+                </Alert>
+              )}
+              {deck.unappliedReviews > 0 && !deck.orphansAcknowledged && (
+                <Alert color="warning">
+                  <Group justify="space-between" wrap="nowrap">
+                    <Text fz="sm">
+                      {t("Board.Practice.UnappliedReviews", {
+                        count: deck.unappliedReviews,
+                      })}
+                    </Text>
+                    <Button
+                      variant="subtle"
+                      size="compact-xs"
+                      onClick={() => setDeck({ type: "acknowledge" })}
+                    >
+                      {t("Board.Practice.DismissUnappliedReviews")}
+                    </Button>
                   </Group>
-                </Stack>
-              </Alert>
-            )}
-            {deck.status === "write-blocked" && (
-              <Alert
-                icon={<Info />}
-                color="danger"
-                title={t("Board.Practice.WriteBlocked", { cause: deck.error?.message })}
-              />
-            )}
-            {showPracticeContent && (
-              <>
-                {stats.total === 0 && (
-                  <Alert icon={<Info />}>
-                    <Stack gap="xs">
-                      <Text fz="sm">{t("Board.Practice.NoPositionForTrain1")}</Text>
-                      <Button variant="light" size="xs" onClick={() => setTab("build")}>
-                        {t("Board.Practice.GoToBuild")}
-                      </Button>
-                    </Stack>
-                  </Alert>
-                )}
-                {syncMessage && (
-                  <Alert
-                    title={t("Board.Practice.DeckSynced")}
-                    withCloseButton
-                    onClose={() => setSyncMessage(null)}
-                  >
-                    {syncMessage.added > 0 &&
-                      t("Board.Practice.SyncAdded", {
-                        count: syncMessage.added ?? 0,
-                        number: formatNumber(syncMessage.added ?? 0),
-                      })}
-                    {syncMessage.added > 0 && syncMessage.removed > 0 && " · "}
-                    {syncMessage.removed > 0 &&
-                      t("Board.Practice.SyncRemoved", {
-                        count: syncMessage.removed ?? 0,
-                        number: formatNumber(syncMessage.removed ?? 0),
-                      })}
-                  </Alert>
-                )}
-                {deck.unappliedReviews > 0 && !deck.orphansAcknowledged && (
-                  <Alert color="warning">
-                    <Group justify="space-between" wrap="nowrap">
-                      <Text fz="sm">
-                        {t("Board.Practice.UnappliedReviews", {
-                          count: deck.unappliedReviews,
-                        })}
+                </Alert>
+              )}
+              {stats.total > 0 && (
+                <>
+                  {practiceState.phase === "idle" ? (
+                    // The counts are busy while the deck is not yet synced with the tree.
+                    <Stack
+                      gap="sm"
+                      aria-busy={(deckCanWrite && !syncedWithTreeAndScope) || undefined}
+                    >
+                      <Text fz="sm" c="dimmed">
+                        {t("Board.Practice.Explanation")}
                       </Text>
-                      <Button
-                        variant="subtle"
-                        size="compact-xs"
-                        onClick={() => setDeck({ type: "acknowledge" })}
-                      >
-                        {t("Board.Practice.DismissUnappliedReviews")}
-                      </Button>
-                    </Group>
-                  </Alert>
-                )}
-                {stats.total > 0 && (
-                  <>
-                    {practiceState.phase === "idle" ? (
-                      // The counts are busy while the deck is not yet synced with the tree.
-                      <Stack
-                        gap="sm"
-                        aria-busy={(deckCanWrite && !syncedWithTreeAndScope) || undefined}
-                      >
-                        <Text fz="sm" c="dimmed">
-                          {t("Board.Practice.Explanation")}
-                        </Text>
-                        {partKeys && (
-                          <Group gap="xs" justify="space-between" wrap="nowrap" data-practice-part>
-                            <Text fz="sm" fw={500} className="wrap-anywhere">
-                              {t("Board.Practice.TrainingPart", { position: partLabel })}
-                            </Text>
-                            <Button size="compact-xs" variant="subtle" onClick={clearFocus}>
-                              {t("Notation.Focus.ShowWhole")}
-                            </Button>
-                          </Group>
-                        )}
-                        <Stack gap="sm" mt="sm">
-                          {deckCanWrite &&
-                          trainStats.due === 0 &&
-                          Math.min(trainStats.unseen, newPerSession) === 0 ? (
-                            <Paper p="sm" withBorder>
-                              <Stack gap="xs" align="center">
-                                <ThemeIcon size="xl" radius="xl" color="success" variant="light">
-                                  <Check size={24} />
-                                </ThemeIcon>
-                                <Text ta="center" fw={500}>
-                                  {t("Board.Practice.PracticedAll1")}
-                                </Text>
-                                <Text ta="center" fz="sm" c="dimmed">
-                                  {trainStats.nextDue &&
-                                    t("Board.Practice.NextDue", {
-                                      date: new Intl.DateTimeFormat(i18n.language, {
-                                        month: "short",
-                                        day: "numeric",
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                      }).format(trainStats.nextDue),
-                                    })}
-                                </Text>
-                              </Stack>
-                            </Paper>
-                          ) : (
-                            <Button
-                              size="md"
-                              variant="light"
-                              fullWidth
-                              onClick={() => startPractice(partKeys ?? undefined)}
-                              style={PRACTICE_START_BUTTON_STYLE}
-                              disabled={!deckCanWrite}
-                              leftSection={<Target size={20} />}
-                              justify="space-between"
-                              rightSection={
-                                <Badge size="sm" color="gold">
-                                  {trainStats.due + Math.min(trainStats.unseen, newPerSession)}
-                                </Badge>
-                              }
-                            >
-                              {t("Board.Practice.StartPractice")}
-                            </Button>
-                          )}
+                      {partKeys && (
+                        <Group gap="xs" justify="space-between" wrap="nowrap" data-practice-part>
+                          <Text fz="sm" fw={500} className="wrap-anywhere">
+                            {t("Board.Practice.TrainingPart", { position: partLabel })}
+                          </Text>
+                          <Button size="compact-xs" variant="subtle" onClick={clearFocus}>
+                            {t("Notation.Focus.ShowWhole")}
+                          </Button>
+                        </Group>
+                      )}
+                      <Stack gap="sm" mt="sm">
+                        {deckCanWrite &&
+                        trainStats.due === 0 &&
+                        Math.min(trainStats.unseen, newPerSession) === 0 ? (
+                          <Paper p="sm" withBorder>
+                            <Stack gap="xs" align="center">
+                              <ThemeIcon size="xl" radius="xl" color="success" variant="light">
+                                <Check size={24} />
+                              </ThemeIcon>
+                              <Text ta="center" fw={500}>
+                                {t("Board.Practice.PracticedAll1")}
+                              </Text>
+                              <Text ta="center" fz="sm" c="dimmed">
+                                {trainStats.nextDue &&
+                                  t("Board.Practice.NextDue", {
+                                    date: new Intl.DateTimeFormat(i18n.language, {
+                                      month: "short",
+                                      day: "numeric",
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    }).format(trainStats.nextDue),
+                                  })}
+                              </Text>
+                            </Stack>
+                          </Paper>
+                        ) : (
                           <Button
                             size="md"
                             variant="light"
-                            color="gray"
                             fullWidth
-                            onClick={() => startFullPractice(partKeys ?? undefined)}
+                            onClick={() => startPractice(partKeys ?? undefined)}
                             style={PRACTICE_START_BUTTON_STYLE}
-                            disabled={!deckCanWrite || trainStats.total === 0}
-                            leftSection={<RepertoireIcon size={20} />}
+                            disabled={!deckCanWrite}
+                            leftSection={<Target size={20} />}
                             justify="space-between"
                             rightSection={
-                              <Badge size="sm" color="gray">
-                                {trainStats.total}
+                              <Badge size="sm" color="gold">
+                                {trainStats.due + Math.min(trainStats.unseen, newPerSession)}
                               </Badge>
                             }
                           >
-                            {t("Board.Practice.PracticeFullRepertoire")}
+                            {t("Board.Practice.StartPractice")}
                           </Button>
-                        </Stack>
+                        )}
+                        <Button
+                          size="md"
+                          variant="light"
+                          color="gray"
+                          fullWidth
+                          onClick={() => startFullPractice(partKeys ?? undefined)}
+                          style={PRACTICE_START_BUTTON_STYLE}
+                          disabled={!deckCanWrite || trainStats.total === 0}
+                          leftSection={<RepertoireIcon size={20} />}
+                          justify="space-between"
+                          rightSection={
+                            <Badge size="sm" color="gray">
+                              {trainStats.total}
+                            </Badge>
+                          }
+                        >
+                          {t("Board.Practice.PracticeFullRepertoire")}
+                        </Button>
+                      </Stack>
 
-                        <Text fz="xs">
-                          {t("Board.Practice.LearnedProgress", {
+                      <Text fz="xs">
+                        {t("Board.Practice.LearnedProgress", {
+                          learned: trainStats.learned,
+                          total: trainStats.total,
+                        })}
+                      </Text>
+                      <Progress.Root size="sm">
+                        <Progress.Section
+                          value={
+                            trainStats.total > 0 ? (trainStats.learned / trainStats.total) * 100 : 0
+                          }
+                          aria-label={t("Board.Practice.LearnedProgress", {
                             learned: trainStats.learned,
                             total: trainStats.total,
                           })}
-                        </Text>
-                        <Progress.Root size="sm">
-                          <Progress.Section
-                            value={
-                              trainStats.total > 0
-                                ? (trainStats.learned / trainStats.total) * 100
-                                : 0
-                            }
-                            aria-label={t("Board.Practice.LearnedProgress", {
-                              learned: trainStats.learned,
-                              total: trainStats.total,
-                            })}
-                          />
-                        </Progress.Root>
-                        <div style={TRAIN_COUNTS_GRID_STYLE} data-practice-counts>
-                          <Paper p="xs" withBorder radius="sm">
-                            <Text fz="xs" c="dimmed">
-                              {t("Board.Practice.Due")}
-                            </Text>
-                            <Text fw={700}>{trainStats.due}</Text>
-                          </Paper>
-                          <Paper p="xs" withBorder radius="sm">
-                            <Text fz="xs" c="dimmed">
-                              {t("Board.Practice.New")}
-                            </Text>
-                            <Text fw={700}>{trainStats.unseen}</Text>
-                          </Paper>
-                          <Paper p="xs" withBorder radius="sm">
-                            <Text fz="xs" c="dimmed">
-                              {t("Board.Practice.Learned")}
-                            </Text>
-                            <Text fw={700}>{trainStats.learned}</Text>
-                          </Paper>
-                        </div>
-                        {displayedSessionStats.correct + displayedSessionStats.incorrect > 0 && (
-                          <Text fz="sm">
-                            {t("Board.Practice.SessionSummary", {
-                              correct: displayedSessionStats.correct,
-                              incorrect: displayedSessionStats.incorrect,
-                              accuracy: Math.round(
-                                (100 * displayedSessionStats.correct) /
-                                  (displayedSessionStats.correct + displayedSessionStats.incorrect),
-                              ),
-                              bestStreak: displayedSessionStats.bestStreak,
-                            })}
+                        />
+                      </Progress.Root>
+                      <div style={TRAIN_COUNTS_GRID_STYLE} data-practice-counts>
+                        <Paper p="xs" withBorder radius="sm">
+                          <Text fz="xs" c="dimmed">
+                            {t("Board.Practice.Due")}
                           </Text>
-                        )}
-                      </Stack>
-                    ) : (
-                      <Group justify="space-between" wrap="nowrap">
+                          <Text fw={700}>{trainStats.due}</Text>
+                        </Paper>
+                        <Paper p="xs" withBorder radius="sm">
+                          <Text fz="xs" c="dimmed">
+                            {t("Board.Practice.New")}
+                          </Text>
+                          <Text fw={700}>{trainStats.unseen}</Text>
+                        </Paper>
+                        <Paper p="xs" withBorder radius="sm">
+                          <Text fz="xs" c="dimmed">
+                            {t("Board.Practice.Learned")}
+                          </Text>
+                          <Text fw={700}>{trainStats.learned}</Text>
+                        </Paper>
+                      </div>
+                      {displayedSessionStats.correct + displayedSessionStats.incorrect > 0 && (
                         <Text fz="sm">
-                          {t("Board.Practice.SessionLine", {
-                            remaining: sessionStats.remainingPositionKeys.length,
-                            correct: sessionStats.correct,
-                            incorrect: sessionStats.incorrect,
+                          {t("Board.Practice.SessionSummary", {
+                            correct: displayedSessionStats.correct,
+                            incorrect: displayedSessionStats.incorrect,
+                            accuracy: Math.round(
+                              (100 * displayedSessionStats.correct) /
+                                (displayedSessionStats.correct + displayedSessionStats.incorrect),
+                            ),
+                            bestStreak: displayedSessionStats.bestStreak,
                           })}
                         </Text>
-                        <IconAction
-                          label={t("Common.Stop")}
-                          onClick={() => endPracticeSession("stop")}
-                        >
-                          <X size={16} />
-                        </IconAction>
-                      </Group>
-                    )}
-
-                    {practiceState.phase === "replaying" && (
-                      <Text fz="sm" c="dimmed">
-                        {t("Board.Practice.Replaying")}
+                      )}
+                    </Stack>
+                  ) : (
+                    <Group justify="space-between" wrap="nowrap">
+                      <Text fz="sm">
+                        {t("Board.Practice.SessionLine", {
+                          remaining: sessionStats.remainingPositionKeys.length,
+                          correct: sessionStats.correct,
+                          incorrect: sessionStats.incorrect,
+                        })}
                       </Text>
-                    )}
-                    {(practiceState.phase === "waiting" ||
-                      practiceState.phase === "retry" ||
-                      practiceState.phase === "learning" ||
-                      practiceState.phase === "revealed") && (
-                      <Paper p="sm" withBorder>
-                        <Stack gap="xs">
-                          {currentFen !== practiceState.currentFen ? (
-                            <>
-                              <Text fz="sm">{t("Board.Practice.NotOnPosition")}</Text>
-                              <Button
-                                variant="light"
-                                size="xs"
-                                leftSection={<Undo2 size={14} />}
-                                onClick={goBackToPosition}
-                              >
-                                {t("Board.Practice.GoBackToPosition")}
+                      <IconAction
+                        label={t("Common.Stop")}
+                        onClick={() => endPracticeSession("stop")}
+                      >
+                        <X size={16} />
+                      </IconAction>
+                    </Group>
+                  )}
+
+                  {practiceState.phase === "replaying" && (
+                    <Text fz="sm" c="dimmed">
+                      {t("Board.Practice.Replaying")}
+                    </Text>
+                  )}
+                  {(practiceState.phase === "waiting" ||
+                    practiceState.phase === "retry" ||
+                    practiceState.phase === "learning" ||
+                    practiceState.phase === "revealed") && (
+                    <Paper p="sm" withBorder>
+                      <Stack gap="xs">
+                        {currentFen !== practiceState.currentFen ? (
+                          <>
+                            <Text fz="sm">{t("Board.Practice.NotOnPosition")}</Text>
+                            <Button
+                              variant="light"
+                              size="xs"
+                              leftSection={<Undo2 size={14} />}
+                              onClick={goBackToPosition}
+                            >
+                              {t("Board.Practice.GoBackToPosition")}
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            {practiceState.phase === "waiting" && (
+                              <Text fz="sm">{t("Board.Practice.MakeYourMove")}</Text>
+                            )}
+                            {practiceState.phase === "retry" && (
+                              <Text fz="sm">
+                                {mistake
+                                  ? t("Board.Practice.MistakeMove")
+                                  : t("Board.Practice.TryAgain")}
+                              </Text>
+                            )}
+                            {practiceState.phase === "learning" && (
+                              <Text fz="sm">
+                                {t("Board.Practice.LearnMove", {
+                                  move: answerFrame
+                                    ? formatMoveNumber(answerFrame.node.halfMoves + 1) +
+                                      " " +
+                                      formatSan(liveCard?.answer ?? "")
+                                    : formatSan(liveCard?.answer ?? ""),
+                                })}
+                              </Text>
+                            )}
+                            {practiceState.phase === "revealed" && (
+                              <Text fz="sm">
+                                {t("Board.Practice.PlayRevealedMove", {
+                                  move: formatSan(liveCard?.answer ?? ""),
+                                })}
+                              </Text>
+                            )}
+                            {alternative && <Text fz="sm">{t("Board.Practice.Alternative")}</Text>}
+                            {practiceState.phase === "retry" && (
+                              <Button variant="light" size="xs" onClick={showMove}>
+                                {t("Board.Practice.ShowMove")}
                               </Button>
-                            </>
-                          ) : (
-                            <>
-                              {practiceState.phase === "waiting" && (
-                                <Text fz="sm">{t("Board.Practice.MakeYourMove")}</Text>
-                              )}
-                              {practiceState.phase === "retry" && (
-                                <Text fz="sm">
-                                  {mistake
-                                    ? t("Board.Practice.MistakeMove")
-                                    : t("Board.Practice.TryAgain")}
-                                </Text>
-                              )}
-                              {practiceState.phase === "learning" && (
-                                <Text fz="sm">
-                                  {t("Board.Practice.LearnMove", {
-                                    move: answerFrame
-                                      ? formatMoveNumber(answerFrame.node.halfMoves + 1) +
-                                        " " +
-                                        formatSan(liveCard?.answer ?? "")
-                                      : formatSan(liveCard?.answer ?? ""),
-                                  })}
-                                </Text>
-                              )}
-                              {practiceState.phase === "revealed" && (
-                                <Text fz="sm">
-                                  {t("Board.Practice.PlayRevealedMove", {
-                                    move: formatSan(liveCard?.answer ?? ""),
-                                  })}
-                                </Text>
-                              )}
-                              {alternative && (
-                                <Text fz="sm">{t("Board.Practice.Alternative")}</Text>
-                              )}
-                              {practiceState.phase === "retry" && (
-                                <Button variant="light" size="xs" onClick={showMove}>
-                                  {t("Board.Practice.ShowMove")}
-                                </Button>
-                              )}
-                            </>
-                          )}
-                        </Stack>
+                            )}
+                          </>
+                        )}
+                      </Stack>
+                    </Paper>
+                  )}
+                  {manualPrompt && (
+                    <QualityRatingPanel
+                      onRate={handleQualityRating}
+                      card={currentCard?.card}
+                      weight={currentCard?.weight}
+                      timeTaken={practiceState.timeTaken}
+                    />
+                  )}
+                  {answerComment &&
+                    (practiceState.phase === "learning" ||
+                      practiceState.phase === "correct" ||
+                      practiceState.phase === "advancing") && (
+                      <Paper p="sm" withBorder>
+                        <Comment comment={answerComment} />
                       </Paper>
                     )}
-                    {manualPrompt && (
-                      <QualityRatingPanel
-                        onRate={handleQualityRating}
-                        card={currentCard?.card}
-                        weight={currentCard?.weight}
-                        timeTaken={practiceState.timeTaken}
-                      />
+                  {answerComment &&
+                    !manualPrompt &&
+                    (practiceState.phase === "correct" || practiceState.phase === "advancing") && (
+                      <Button variant="light" onClick={advancePresentation}>
+                        {t("Board.Practice.Continue")}
+                      </Button>
                     )}
-                    {answerComment &&
-                      (practiceState.phase === "learning" ||
-                        practiceState.phase === "correct" ||
-                        practiceState.phase === "advancing") && (
-                        <Paper p="sm" withBorder>
-                          <Comment comment={answerComment} />
-                        </Paper>
-                      )}
-                    {answerComment &&
-                      !manualPrompt &&
-                      (practiceState.phase === "correct" ||
-                        practiceState.phase === "advancing") && (
-                        <Button variant="light" onClick={advancePresentation}>
-                          {t("Board.Practice.Continue")}
-                        </Button>
-                      )}
 
-                    <Divider />
+                  <Divider />
 
-                    <Group gap="xs">
-                      <Button variant="subtle" size="xs" onClick={() => setPositionsOpen(true)}>
-                        {t("Board.Practice.ShowAll")}
-                      </Button>
-                      <Button variant="subtle" size="xs" onClick={() => setLogsOpen(true)}>
-                        {t("Board.Practice.ShowLogs")}
-                      </Button>
-                      <Button
-                        variant="subtle"
-                        size="xs"
-                        color="danger"
-                        disabled={!deckCanWrite}
-                        onClick={() => toggleResetModal()}
-                      >
-                        {t("Common.Reset")}
-                      </Button>
-                    </Group>
-                  </>
-                )}
-              </>
-            )}
-          </Stack>
-        </Tabs.Panel>
-
-        <Tabs.Panel value="build" style={{ overflow: "hidden" }}>
-          <RepertoireInfo
-            deckPositions={deck.positions}
-            nextDue={stats.nextDue?.getTime() ?? null}
-            onTrainPart={(path) => {
-              // Focus the part, open the Train view and start its due and new cards.
-              focusAt(path);
-              setTab("train");
-              startPractice(partCardKeys(root, practiceColor, practiceStart, path));
-            }}
-          />
-        </Tabs.Panel>
-      </Tabs>
+                  <Group gap="xs">
+                    <Button variant="subtle" size="xs" onClick={() => setPositionsOpen(true)}>
+                      {t("Board.Practice.ShowAll")}
+                    </Button>
+                    <Button variant="subtle" size="xs" onClick={() => setLogsOpen(true)}>
+                      {t("Board.Practice.ShowLogs")}
+                    </Button>
+                    <Button
+                      variant="subtle"
+                      size="xs"
+                      color="danger"
+                      disabled={!deckCanWrite}
+                      onClick={() => toggleResetModal()}
+                    >
+                      {t("Common.Reset")}
+                    </Button>
+                  </Group>
+                </>
+              )}
+            </>
+          )}
+        </Stack>
+      </div>
 
       <ConfirmModal
         title={t("Board.Practice.Reset.Title")}

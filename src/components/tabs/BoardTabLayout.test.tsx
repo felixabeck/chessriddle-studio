@@ -158,14 +158,19 @@ function setGameArrangement(arrangement: BoardArrangement) {
   store.set(boardLayoutFamily("game"), (prev) => ({ ...prev, arrangement }));
 }
 
-async function renderAt(width: number, arrangeable = false, kind: BoardLayoutKind = "game") {
+async function renderAt(
+  width: number,
+  arrangeable = false,
+  kind: BoardLayoutKind = "game",
+  repertoire = false,
+) {
   measured.width = width;
   await act(async () =>
     root.render(
       <Provider store={store}>
         <MantineProvider>
           {arrangeable ? (
-            <BoardTabLayout arrangeable kind={kind}>
+            <BoardTabLayout arrangeable kind={kind} repertoire={repertoire}>
               <StatefulConsumer />
               <ArrangementProbe />
             </BoardTabLayout>
@@ -1288,7 +1293,7 @@ test("exposes element portal targets for base, panel and special-char engine lea
     root.render(
       <Provider store={store}>
         <MantineProvider>
-          <BoardTabLayout arrangeable kind="game">
+          <BoardTabLayout arrangeable kind="game" repertoire={false}>
             <StatefulConsumer />
             <ArrangementProbe />
             <EnginePortalConsumer />
@@ -1372,7 +1377,7 @@ test("engine return via keyboard placing focuses returned card grip, or Analysis
     root.render(
       <Provider store={store}>
         <MantineProvider>
-          <BoardTabLayout arrangeable kind="game">
+          <BoardTabLayout arrangeable kind="game" repertoire={false}>
             <ArrangementProbe />
             <FocusProbe />
           </BoardTabLayout>
@@ -1479,7 +1484,7 @@ test("engine card grip drag reorders even in stacked (non-arranged) mode", async
     root.render(
       <Provider store={store}>
         <MantineProvider>
-          <BoardTabLayout arrangeable kind="game">
+          <BoardTabLayout arrangeable kind="game" repertoire={false}>
             <ArrangementProbe />
             <StackedEngineList />
           </BoardTabLayout>
@@ -1592,7 +1597,7 @@ test("overflowed engine list clips reorder hit-testing to its scroll viewport, s
     root.render(
       <Provider store={store}>
         <MantineProvider>
-          <BoardTabLayout arrangeable kind="game">
+          <BoardTabLayout arrangeable kind="game" repertoire={false}>
             <ArrangementProbe />
             <OverflowedEngineList />
           </BoardTabLayout>
@@ -1711,7 +1716,7 @@ test("reordering when the leading card is scrolled out of the viewport maps to t
     root.render(
       <Provider store={store}>
         <MantineProvider>
-          <BoardTabLayout arrangeable kind="game">
+          <BoardTabLayout arrangeable kind="game" repertoire={false}>
             <ArrangementProbe />
             <ScrolledThreeCardList />
           </BoardTabLayout>
@@ -1810,7 +1815,7 @@ test("pointer-dragging an engine window over the tab list or the Analysis area h
     root.render(
       <Provider store={store}>
         <MantineProvider>
-          <BoardTabLayout arrangeable kind="game">
+          <BoardTabLayout arrangeable kind="game" repertoire={false}>
             <ArrangementProbe />
             <DragReturnProbe />
           </BoardTabLayout>
@@ -1906,7 +1911,7 @@ test("unloaded engine leaves stay stored without rendering a tile, and deleted e
     root.render(
       <Provider store={store}>
         <MantineProvider>
-          <BoardTabLayout arrangeable kind="game">
+          <BoardTabLayout arrangeable kind="game" repertoire={false}>
             <ArrangementProbe />
           </BoardTabLayout>
         </MantineProvider>
@@ -2040,7 +2045,7 @@ test("hidden photo panel area is omitted without a review, kept across divider d
       <Provider store={store}>
         <MantineProvider>
           <TreeStateContext.Provider value={treeStore}>
-            <BoardTabLayout arrangeable kind="game">
+            <BoardTabLayout arrangeable kind="game" repertoire={false}>
               <ArrangementProbe />
             </BoardTabLayout>
           </TreeStateContext.Provider>
@@ -2126,7 +2131,7 @@ test("BoardTabLayout reveals a pulled-out photo tile for a well-formed Scoreshee
       <Provider store={store}>
         <MantineProvider env="test">
           <TreeStateContext.Provider value={treeStore}>
-            <BoardTabLayout arrangeable kind="game">
+            <BoardTabLayout arrangeable kind="game" repertoire={false}>
               <ArrangementProbe />
             </BoardTabLayout>
           </TreeStateContext.Provider>
@@ -2171,7 +2176,7 @@ test("pulled-out photo panel keeps its place per layout kind", async () => {
         <Provider store={store}>
           <MantineProvider env="test">
             <TreeStateContext.Provider value={treeStore}>
-              <BoardTabLayout arrangeable kind={kind}>
+              <BoardTabLayout arrangeable kind={kind} repertoire={false}>
                 <ArrangementProbe />
               </BoardTabLayout>
             </TreeStateContext.Provider>
@@ -2192,4 +2197,35 @@ test("pulled-out photo panel keeps its place per layout kind", async () => {
   await renderKind("game");
   expect([...(latestContext?.shownPanelAreas ?? [])]).toEqual(["photo"]);
   expect(mosaicTree()).toEqual(withPhoto);
+});
+
+test("a stored Repertoire area shows on a repertoire board, also in the preparation layout, and is hidden on any other board", async () => {
+  const withRepertoire: BoardArrangement = {
+    direction: "row",
+    first: "left",
+    splitPercentage: 45,
+    second: {
+      direction: "column",
+      first: "repertoire",
+      splitPercentage: 35,
+      second: {
+        direction: "column",
+        first: "topRight",
+        second: "bottomRight",
+        splitPercentage: 50,
+      },
+    },
+  };
+  store.set(boardLayoutFamily("preparation"), (prev) => ({
+    ...prev,
+    arrangement: withRepertoire,
+  }));
+  // A repertoire board shown as a preparation keeps its panel.
+  await renderAt(1400, true, "preparation", true);
+  expect([...(latestContext?.shownPanelAreas ?? [])]).toEqual(["repertoire"]);
+
+  // Another board with that leaf in its stored layout hides it and keeps it stored.
+  await renderAt(1400, true, "preparation", false);
+  expect([...(latestContext?.shownPanelAreas ?? [])]).toEqual([]);
+  expect(store.get(boardLayoutFamily("preparation")).arrangement).toEqual(withRepertoire);
 });

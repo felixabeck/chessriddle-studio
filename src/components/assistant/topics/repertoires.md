@@ -4,18 +4,18 @@ title: Opening repertoires
 summary: Create a repertoire, keep it as files or as one tree, import and add lines, name positions and work on one part, build coverage against a reference database, practise with spaced repetition, keep several replies of your own in one position, and track open variations and transpositions.
 ---
 
-Repertoires are PGN files with type Repertoire that add the {{label:Board.Tabs.Practice}} tab to the analysis board.
+Repertoires are PGN files with type Repertoire that add the {{label:Board.Tabs.Repertoire}} and {{label:Board.Tabs.Practice}} tabs to the analysis board. A repertoire's board opens on {{label:Board.Tabs.Repertoire}}.
 
 To create a repertoire, open [[page:new-tab]] and click {{label:Home.Card.NewRepertoire.Title}} (or create a repertoire file in [[page:library]]). Enter a {{label:Common.Name}}, choose {{label:Common.WHITE}} or {{label:Common.BLACK}}, optionally pick or paste a PGN under {{label:Home.Card.NewRepertoire.FromPgn}}, and click {{label:Common.Create}}. You can also import a PGN from {{label:Home.Card.ImportGame.Title}} with {{label:Import.SaveToCollection}} enabled and file type {{label:Files.FileType.Repertoire}}.
 
-Build your repertoire in {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}}:
+Build your repertoire in the {{label:Board.Tabs.Repertoire}} tab:
 - Click {{label:Board.Practice.Build.ImportPgn}} to merge a PGN file or pasted games into the open repertoire (works with or without a reference database).
 - Set a {{label:Databases.Settings.ReferenceDatabase}} in [[page:library]] so the builder can show move frequencies and coverage.
 - On an empty repertoire, you can start from one of the built-in {{label:Board.Practice.Build.Presets}} or enter moves on the board.
 - Mark the starting position of your repertoire using {{label:Board.Practice.Build.SetAsStart}} (or right-click a move in the notation and choose {{label:Menu.MarkAsStart}}). Practice then covers only the lines below that position. A repertoire kept as one tree does not ask for a Start: it holds your whole repertoire, and {{label:Board.Practice.Build.TrainPart}} trains one part of it instead.
-- Click moves in {{label:Board.Practice.Build.OpponentMoves}} or {{label:Board.Practice.Build.YourResponse}} to add or follow lines. Use {{label:Board.Practice.Build.NextGap}} and {{label:Board.Practice.Build.BiggestGap}} to jump to uncovered opponent replies above the minimum game count set in [[setting:repertoire-depth]].
+- The table lists every move your repertoire holds in the current position, yours and your opponent's, also before and outside the Start: its name where it is a named position, the reference database's share, games and results, the lines below it and {{label:Board.Practice.Build.YourCoverage}}. The database's other moves are one click away below the table. Click a move of your repertoire to follow it, or another move to add it. Use {{label:Board.Practice.Build.NextGap}} and {{label:Board.Practice.Build.BiggestGap}} to jump to uncovered opponent replies played in at least the number of games set under {{label:Board.Repertoire.Threshold}} in the table's header (also in [[setting:repertoire-depth]]).
 
-Practise your repertoire in {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Train}}:
+Practise your repertoire in the {{label:Board.Tabs.Practice}} tab:
 - Click {{label:Board.Practice.StartPractice}} to drill due and new positions using spaced repetition, or {{label:Board.Practice.PracticeFullRepertoire}} to drill every position in the repertoire.
 - Play your prepared move on the board. If you get stuck after a wrong move, click {{label:Board.Practice.ShowMove}}.
 - Inspect all cards with {{label:Board.Practice.ShowAll}}, review history with {{label:Board.Practice.ShowLogs}}, or reset progress with {{label:Common.Reset}}.
@@ -46,13 +46,13 @@ To bring lines into a repertoire from any analysis board, choose {{label:Reperto
 
 Named positions and one part of the tree:
 - Right-click a move in the notation and choose {{label:Notation.Name.NamePosition}} to name the position it reaches, for example "Najdorf". {{label:Notation.Name.Rename}} and {{label:Notation.Name.Remove}} change or remove a name.
-- {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} lists the {{label:Board.Practice.Build.NamedPositions}} in tree order with their lines and due cards, and the move list shows a {{label:Board.Practice.Build.Lines}} column. Click a named position to go there and show only that part; {{label:Board.Practice.Build.TrainPart}} in its menu practises just that part.
+- The {{label:Board.Tabs.Repertoire}} tab lists the {{label:Board.Practice.Build.NamedPositions}} in tree order with their lines and due cards, and the table shows a {{label:Board.Practice.Build.Lines}} column. Click a named position to go there and show only that part; {{label:Board.Practice.Build.TrainPart}} in its menu opens {{label:Board.Tabs.Practice}} and practises just that part.
 - Right-click a move and choose {{label:Notation.Focus.ShowLinesFromHere}} to show only the part below it: the moves that lead there appear as one plain line with their comments, followed by everything below. {{label:Notation.Focus.ShowWhole}} in the notation's header shows the whole tree again.
 - When more than 400 moves are in view, a named position opens folded, as one row with its name and line count; click the row to unfold it.
 - {{label:Notation.CollapseAll}} in the notation's header folds every named position again and takes the list back to its top, so you see the short list of your openings. The board stays where it is until you go to another move; side lines stay as they are.
 - Above the moves, the names of your named positions on the way to the current move stand in one line, outermost first, for example "Caro Kann › Advance", followed by the book name of the opening. Click a name to go back to that position; its heading opens. Without a named position on the way, the line shows the book name only.
-- Between that line and the moves, the opening tree lists every move your repertoire holds in the current position, yours and your opponent's, with its name where it is a named position and the number of lines below it. A move marked with the transposition sign is held where the position is reached by another move order; a click goes there. Click a move to go to it; nothing is added. {{label:Notation.Tree.Show}} in the notation's view menu hides or shows the table.
-- While one part is shown, {{label:Board.Practice.Train}} counts and practises the cards of that part only.
+- The opening tree of the current position is the table in the {{label:Board.Tabs.Repertoire}} tab. A move marked with the transposition sign is held where the position is reached by another move order; a click goes there. To keep the table beside the notation, take the tab out of the strip as its own area.
+- While one part is shown, {{label:Board.Tabs.Practice}} counts and practises the cards of that part only.
 
 Limits of a large tree:
 - Library sync uploads a combined repertoire like any other file. The website accepts at most 20,000 moves per game, 40 nested variations and 5 MB per file, and it shows no position names and no folding.

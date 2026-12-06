@@ -1,4 +1,4 @@
-import { useOwnerTab } from "@/state/tabScope";
+import { useOwnerTab, useTabAtom } from "@/state/tabScope";
 import {
   Alert,
   Box,
@@ -7,25 +7,27 @@ import {
   Group,
   Loader,
   Paper,
+  Popover,
   Progress,
-  ScrollArea,
   Stack,
   Text,
   ThemeIcon,
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
-import { Check, ChevronDown, ChevronRight, FileText, Flag, Info, Play } from "lucide-react";
-import { useAtomValue } from "jotai";
 import {
-  type ReactNode,
-  useCallback,
-  useContext,
-  useDeferredValue,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+  Check,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Flag,
+  Info,
+  Merge,
+  Play,
+  SlidersHorizontal,
+} from "lucide-react";
+import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
+import { useCallback, useContext, useDeferredValue, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
@@ -33,11 +35,22 @@ import { isTreeViewDeferred, useSettledTree, useTreeView } from "@/state/deferre
 import { ResultBar } from "@/components/common/ResultBar";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { TreeStatsBar } from "@/components/common/TreeStatsBar";
+import IconAction from "@/components/common/IconAction";
+import { focusTokens } from "@/components/common/notationRows";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import { coverageMinGamesAtom } from "@/state/atoms";
+import { getStats } from "@/components/files/opening";
+import RepertoireMinGamesSetting from "@/components/settings/RepertoireMinGamesSetting";
+import { SettingLabelContext } from "@/components/settings/SettingsLayout";
+import {
+  coverageMinGamesAtom,
+  deckAtomFamily,
+  invisibleFamily,
+  practiceStartRequestFamily,
+  repertoireOtherMovesOpenAtom,
+} from "@/state/atoms";
+import { selectStripTab } from "@/state/stripTab";
 import { formatMoveNumber, roundKeepSum } from "@/utils/format";
 import { isPrefix } from "@/utils/misc";
-import { isUserToMove } from "@/utils/practiceScope";
 import { findBiggestGap, findNextGap, type PositionMove } from "@/utils/repertoire";
 import {
   collectNamedPositions,
@@ -46,9 +59,7 @@ import {
   placePracticeCards,
   repertoireMovesAt,
   type PartCount,
-  type RepertoireMove,
 } from "@/utils/repertoireCounts";
-import type { Position } from "@/utils/practicePosition";
 import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import { useNotationFocus } from "@/components/boards/useNotationFocus";
 import { useSingleTreeTab } from "@/components/boards/useSingleTreeTab";
@@ -60,7 +71,9 @@ import {
   type CoverageStatus,
   type PositionStatisticsStatus,
 } from "./usePracticeStatistics";
+import { useDueFigures } from "./useDueFigures";
 import { getTabDestinationFile } from "@/utils/tabs";
+import { deckDueResetKey, deckHasPositions, tabDeckIdentity } from "./useDeckSync";
 import { ChapterColorNotice } from "./ChapterColorNotice";
 import { ImportIntoRepertoireModal } from "./ImportIntoRepertoireModal";
 import classes from "./RepertoireInfo.module.css";
@@ -74,23 +87,52 @@ function numberedMoveText(
   return `${formatMoveNumber(halfMoves)} ${formatSan(san)}`;
 }
 
-type RepertoireInfoProps = {
-  /** The tab's practice deck, for the due counts; without it only line counts are shown. */
-  deckPositions?: readonly Position[];
-  /**
-   * When the deck's next card falls due (ms), or null. The panel above re-renders when it passes
-   * and then reports the following one, which recomputes the due counts at that moment.
-   */
-  nextDue?: number | null;
-  /** "Train this part" on a named position; absent where no session can start. */
-  onTrainPart?: (path: number[]) => void;
+/** The table lists the whole tree's moves at the position; Start limits coverage and practice. */
+const WHOLE_TREE: readonly number[] = [];
+
+/** A row of the Repertoire panel's table. */
+type TableRow = PositionMove & {
+  /** The tree's node of a move the repertoire holds; absent for a database move. */
+  node?: TreeNode;
+  /** Held where the position is reached by another move order. */
+  transposed: boolean;
+  /** Inside Start: coverage and practice count it. */
+  inStart: boolean;
 };
 
-function RepertoireInfo({ deckPositions, nextDue, onTrainPart }: RepertoireInfoProps) {
+/**
+ * The Repertoire panel of a repertoire board: the opening tree at the current position with the
+ * reference database's statistics, the coverage, the gaps and the named positions. While the
+ * board's moves are hidden or a drill runs it shows a neutral placeholder.
+ */
+function RepertoireInfo() {
   const { t } = useTranslation();
-  const errorTitle = t("Common.Error");
-  const commonErrorRef = useRef(errorTitle);
-  commonErrorRef.current = errorTitle;
+  const store = useContext(TreeStateContext)!;
+  const hidden = useAtomValue(useTabAtom(invisibleFamily));
+  const drilling = useStore(store, (s) => s.practicePath !== null);
+  if (hidden || drilling) {
+    return (
+      <Stack h="100%" p="sm" justify="center" align="center" data-repertoire-placeholder>
+        <Text fz="sm" c="dimmed" ta="center">
+          {t("Board.Repertoire.Hidden")}
+        </Text>
+      </Stack>
+    );
+  }
+  return <RepertoireView />;
+}
+
+/** The move table's columns: room for a numbered move at any text size, then fixed widths. */
+const MOVE_COLUMN_MIN_WIDTH = "6em";
+const SHARE_COLUMN_WIDTH = 50;
+const GAMES_COLUMN_WIDTH = 70;
+const RESULTS_COLUMN_WIDTH = 100;
+const LINES_COLUMN_WIDTH = 50;
+const COVERAGE_COLUMN_WIDTH = 100;
+
+function RepertoireView() {
+  const { t } = useTranslation();
+  const atoms = useAtomStore();
   const store = useContext(TreeStateContext)!;
   // The whole-tree figures follow the settled tree, so an edit paints first. The cursor and its
   // node are deferred with it: React returns every deferred value of one render from the same
@@ -132,6 +174,20 @@ function RepertoireInfo({ deckPositions, nextDue, onTrainPart }: RepertoireInfoP
   const [currentTab] = useOwnerTab();
   const minGames = useAtomValue(coverageMinGamesAtom);
 
+  // The board's practice deck, read only (the Practice panel is its only writer): the due counts.
+  const deckIdentity = tabDeckIdentity(currentTab);
+  const deck = useAtomValue(deckAtomFamily(deckIdentity));
+  // While the deck loads or cannot be read the due figures are absent; the line figures show.
+  const deckPositions = deckHasPositions(deck) ? deck.positions : undefined;
+  // The deck's next due time, read again once it has passed: the due counts then include that card.
+  const nextDue = useDueFigures(
+    () => (deckPositions ? getStats([...deckPositions]).nextDue : null),
+    (due) => due,
+    deckDueResetKey(deckIdentity, currentTab),
+  );
+  const nextDueTime = nextDue?.getTime() ?? null;
+  const showDue = deckPositions !== undefined;
+
   const orientation = useMemo(() => headers.orientation || "white", [headers.orientation]);
 
   // The cursor's statistics: from the store, or a one-position read of their own that never waits
@@ -159,86 +215,75 @@ function RepertoireInfo({ deckPositions, nextDue, onTrainPart }: RepertoireInfoP
   );
   // Lines, cards and due cards below every node, recomputed when the tree or the deck changes and
   // when a card falls due. No card falls due before the deck's next due time, so counting just
-  // before it gives the states of now; when it passes, the panel above reports the next one.
+  // before it gives the states of now; when it passes, the hook above re-renders this view.
   const partCounts = useMemo(() => {
     if (!placedCards) return null;
     return countRepertoireParts(root, placedCards, {
       positions: deckPositions ?? [],
-      now: nextDue != null ? new Date(nextDue - 1) : new Date(),
+      now: nextDueTime !== null ? new Date(nextDueTime - 1) : new Date(),
     });
-  }, [deckPositions, nextDue, placedCards, root]);
-  const partCountAt = useCallback(
-    (path: number[]) => {
-      if (!partCounts || path.length === 0) return undefined;
-      const node = isSettledCurrent() ? getNodeAtPath(root, path) : undefined;
-      return node ? partCounts.get(node) : undefined;
-    },
-    [partCounts, root, isSettledCurrent],
-  );
+  }, [deckPositions, nextDueTime, placedCards, root]);
 
-  // The repertoire's moves at the cursor's position, its own and transposed ones, within Start:
-  // the same derivation as the notation's opening tree.
-  const repertoireMoves = useMemo(
-    () => (isTreeViewDeferred(store) ? [] : repertoireMovesAt(root, position, startPath)),
-    [position, root, startPath, store],
-  );
+  // Every move the tree holds at the cursor's position, on either turn and also before or outside
+  // Start: the opening tree's derivation (d-20261202-87). With the cursor inside Start a move held
+  // inside Start is the row (its coverage, lines and click stay inside Start); an occurrence outside
+  // Start only adds the moves Start does not hold.
+  const repertoireMoves = useMemo(() => {
+    if (isTreeViewDeferred(store)) return [];
+    const wholeTree = repertoireMovesAt(root, position, WHOLE_TREE);
+    if (startPath.length === 0 || !isPrefix(startPath, position)) return wholeTree;
+    const insideStart = repertoireMovesAt(root, position, startPath);
+    const held = new Set(insideStart.map((move) => move.san));
+    return [...insideStart, ...wholeTree.filter((move) => !held.has(move.san))];
+  }, [position, root, startPath, store]);
 
-  const positionMoves = useMemo(() => {
+  const { heldRows, otherRows } = useMemo(() => {
     const movesFromDb = positionEntry?.moves ?? [];
     const total = positionEntry?.total ?? 0;
-
     const dbMoveMap = new Map(movesFromDb.map((m) => [m.move, m]));
-
-    const allMoves: PositionMove[] = [];
-    const seenSans = new Set<string>();
-
-    // Prepared moves (always available)
-    for (const { san, path: targetPath } of repertoireMoves) {
+    const statisticsOf = (san: string) => {
       const dbMove = dbMoveMap.get(san);
       const games = dbMove ? dbMove.white + dbMove.draw + dbMove.black : 0;
-      const coveragePath = targetPath.join(",");
-      const coverage = coverageMap?.get(coveragePath) ?? 0;
-      seenSans.add(san);
-      allMoves.push({
-        san,
+      return {
         games,
         totalGames: total,
         frequency: total > 0 ? games / total : 0,
-        white: dbMove ? (games > 0 ? dbMove.white / games : 0) : 0,
-        draw: dbMove ? (games > 0 ? dbMove.draw / games : 0) : 0,
-        black: dbMove ? (games > 0 ? dbMove.black / games : 0) : 0,
-        inRepertoire: true,
-        coverage,
-        path: targetPath,
-      });
-    }
-
-    // DB moves not in repertoire
-    for (const dbMove of movesFromDb) {
-      if (!seenSans.has(dbMove.move)) {
-        const games = dbMove.white + dbMove.draw + dbMove.black;
-        allMoves.push({
-          san: dbMove.move,
-          games,
-          totalGames: total,
-          frequency: total > 0 ? games / total : 0,
-          white: games > 0 ? dbMove.white / games : 0,
-          draw: games > 0 ? dbMove.draw / games : 0,
-          black: games > 0 ? dbMove.black / games : 0,
-          inRepertoire: false,
-          coverage: 0,
-          path: [],
-        });
-      }
-    }
-
-    return allMoves.sort((a, b) => b.frequency - a.frequency);
-  }, [positionEntry, repertoireMoves, coverageMap]);
-
-  const isUserTurn = isUserToMove(currentNode.halfMoves, orientation);
+        white: dbMove && games > 0 ? dbMove.white / games : 0,
+        draw: dbMove && games > 0 ? dbMove.draw / games : 0,
+        black: dbMove && games > 0 ? dbMove.black / games : 0,
+      };
+    };
+    const held: TableRow[] = repertoireMoves.map((move) => ({
+      san: move.san,
+      ...statisticsOf(move.san),
+      inRepertoire: true,
+      coverage: coverageMap?.get(move.path.join(",")) ?? 0,
+      path: move.path,
+      node: move.node,
+      transposed: move.transposed,
+      inStart: isPrefix(startPath, move.path),
+    }));
+    // Most played first; moves without games after them, in tree order (the sort is stable).
+    held.sort((a, b) => (b.games > 0 ? b.games : -1) - (a.games > 0 ? a.games : -1));
+    const heldSans = new Set(held.map((row) => row.san));
+    const positionInStart = isPrefix(startPath, position);
+    const other: TableRow[] = movesFromDb
+      .filter((dbMove) => !heldSans.has(dbMove.move))
+      .map((dbMove) => ({
+        san: dbMove.move,
+        ...statisticsOf(dbMove.move),
+        inRepertoire: false,
+        coverage: 0,
+        path: [],
+        transposed: false,
+        inStart: positionInStart,
+      }))
+      .sort((a, b) => b.games - a.games);
+    return { heldRows: held, otherRows: other };
+  }, [positionEntry, repertoireMoves, coverageMap, startPath, position]);
 
   const handleMoveClick = useCallback(
-    (move: PositionMove) => {
+    (move: TableRow) => {
       // The row belongs to the settled cursor; a move is added at the store's cursor.
       const cursor = store.getState().position;
       const sameCursor = cursor.length === position.length && isPrefix(cursor, position);
@@ -283,6 +328,25 @@ function RepertoireInfo({ deckPositions, nextDue, onTrainPart }: RepertoireInfoP
     [root, orientation, coverageResult, startPath, minGames],
   );
 
+  const { focusAt } = useNotationFocus();
+  // "Train this part": focus the part, open Practice and hand it the focus to start once its deck
+  // is ready (a one-shot request that the Practice panel takes over).
+  const trainPart = useCallback(
+    (path: number[]) => {
+      if (!currentTab) return;
+      focusAt(path);
+      const state = store.getState();
+      const tokens = focusTokens(state.root, path);
+      if (tokens.length === 0) return;
+      atoms.set(practiceStartRequestFamily(currentTab.value), {
+        documentId: state.documentId,
+        tokens,
+      });
+      selectStripTab(atoms, currentTab.value, "practice");
+    },
+    [atoms, currentTab, focusAt, store],
+  );
+
   const [importOpen, setImportOpen] = useState(false);
 
   if (!currentTab) return null;
@@ -303,87 +367,30 @@ function RepertoireInfo({ deckPositions, nextDue, onTrainPart }: RepertoireInfoP
       root={root}
       isSettledCurrent={isSettledCurrent}
       partCounts={partCounts}
-      showDue={deckPositions !== undefined}
-      onTrainPart={onTrainPart}
+      showDue={showDue}
+      onTrainPart={trainPart}
     />
   );
   const colorNotice = <ChapterColorNotice store={store} file={getTabDestinationFile(currentTab)} />;
 
+  const absent = coverageStatus === "absent";
+  // One pane that scrolls as a whole: the table first, so a short panel never squeezes it out of
+  // view, then the setup cards, the named positions and the tree's figures. The scrolling box is
+  // not the flex column, so no card shrinks to fit the height; a narrow pane scrolls sideways.
   return (
     <>
-      {coverageStatus === "absent" ? (
-        // Without a reference database nothing fills the pane: it scrolls as a whole, so a long
-        // named-position list neither squeezes nor is squeezed by its neighbours.
-        <Stack
-          h="100%"
-          p="sm"
-          className={`${paneClasses.root} ${paneClasses.content}`}
-          style={{ overflowY: "auto" }}
-          aria-busy={pending || undefined}
-        >
-          {colorNotice}
-          <TreeStatsBar store={store} />
-          <Alert icon={<Info />} color={selectedReference ? "warning" : undefined}>
-            {selectedReference
-              ? t("Collections.Unavailable", {
-                  defaultValue:
-                    "The search index is unavailable. Retry, or select the collection's source file again.",
-                })
-              : t("Board.Practice.Build.NoRefDb")}
-          </Alert>
-          {namedPositions}
-          {importPgnButton}
-        </Stack>
-      ) : (
-        <Stack
-          h="100%"
-          p="sm"
-          gap={0}
-          className={`${paneClasses.root} ${paneClasses.content}`}
-          aria-busy={pending || coverageStatus === "pending" || undefined}
-        >
-          {colorNotice}
-          {isBeforeStart && (
-            <Paper p="sm" my="sm" withBorder>
-              <Stack gap="xs">
-                <Text fz="xs" c="dimmed">
-                  {t("Board.Practice.Build.BeforeStart")}
-                </Text>
-                <Button
-                  leftSection={<Play size={16} />}
-                  variant="light"
-                  size="xs"
-                  onClick={() => goToMove(startPath)}
-                >
-                  {t("Board.Practice.Build.GoToStart")}
-                </Button>
-              </Stack>
-            </Paper>
-          )}
-
-          {!hasStart && !isEmptyTree && !singleTree && (
-            <Paper p="sm" my="sm" withBorder>
-              <Stack gap="xs">
-                <Text fz="xs" c="dimmed">
-                  {t("Board.Practice.MarkStart")}
-                </Text>
-                <Button
-                  leftSection={<Flag size={16} />}
-                  variant="light"
-                  size="xs"
-                  onClick={() => {
-                    // The card belongs to the settled tree without a Start.
-                    if (isSettledCurrent()) setStart(store.getState().position);
-                  }}
-                >
-                  {t("Board.Practice.Build.SetAsStart")}
-                </Button>
-              </Stack>
-            </Paper>
-          )}
-
+      <Box
+        h="100%"
+        p="sm"
+        className={`${paneClasses.root} ${paneClasses.content}`}
+        style={{ overflow: "auto" }}
+        aria-busy={pending || coverageStatus === "pending" || undefined}
+        data-repertoire-pane
+      >
+        <Stack>
+          {/* An empty tree starts from a preset or an import. */}
           {isEmptyTree && position.length === 0 && (
-            <Paper p="sm" my="sm" withBorder>
+            <Paper p="sm" withBorder>
               <Stack gap="xs">
                 <Text fz="sm" fw={600}>
                   {t("Board.Practice.Build.Presets")}
@@ -434,7 +441,7 @@ function RepertoireInfo({ deckPositions, nextDue, onTrainPart }: RepertoireInfoP
                         if (!isSettledCurrent()) return;
                         const result = makeMoves({ payload: preset.moves });
                         if (!result.success) {
-                          notifyUnlessCancelled(commonErrorRef.current, result.error);
+                          notifyUnlessCancelled(t("Common.Error"), result.error);
                           return;
                         }
                         setStart(store.getState().position);
@@ -447,348 +454,269 @@ function RepertoireInfo({ deckPositions, nextDue, onTrainPart }: RepertoireInfoP
               </Stack>
             </Paper>
           )}
-
-          {isEmptyTree && <Box my="xs">{importPgnButton}</Box>}
-
-          <MovesView
-            isUserTurn={isUserTurn}
-            currentNode={currentNode}
-            positionMoves={positionMoves}
-            coverageMap={coverageMap}
+          {isEmptyTree && importPgnButton}
+          {isBeforeStart && (
+            <Paper p="sm" withBorder>
+              <Stack gap="xs">
+                <Text fz="xs" c="dimmed">
+                  {t("Board.Practice.Build.BeforeStart")}
+                </Text>
+                <Button
+                  leftSection={<Play size={16} />}
+                  variant="light"
+                  size="xs"
+                  onClick={() => goToMove(startPath)}
+                >
+                  {t("Board.Practice.Build.GoToStart")}
+                </Button>
+              </Stack>
+            </Paper>
+          )}
+          <MovesTable
+            halfMoves={currentNode.halfMoves + 1}
+            heldRows={heldRows}
+            otherRows={absent ? [] : otherRows}
+            showStatistics={!absent}
             coverageStatus={coverageStatus}
-            coverageProgress={loadingProgress}
-            onRetryCoverage={retryCoverage}
             // While the reference is resolved the position's figures are on their way too.
             positionStatus={coverageStatus === "pending" ? "loading" : positionStatus}
             onRetryPosition={retryPosition}
-            root={root}
-            nextGap={nextGap}
-            biggestGap={biggestGap}
-            goToMove={goToMove}
             onMoveClick={handleMoveClick}
-            t={t}
             minGames={minGames}
-            repertoireMoves={repertoireMoves}
-            startPath={startPath}
-            partCountAt={partCountAt}
-            showDue={deckPositions !== undefined}
-            footer={namedPositions}
+            partCounts={partCounts}
+            showDue={showDue}
           />
-
-          <Divider pb="sm" />
+          {absent ? (
+            <Alert icon={<Info />} color={selectedReference ? "warning" : undefined}>
+              {selectedReference
+                ? t("Collections.Unavailable", {
+                    defaultValue:
+                      "The search index is unavailable. Retry, or select the collection's source file again.",
+                  })
+                : t("Board.Practice.Build.NoRefDb")}
+            </Alert>
+          ) : (
+            <CoverageFeedback
+              status={coverageStatus}
+              progress={loadingProgress}
+              onRetry={retryCoverage}
+              nextGap={nextGap}
+              biggestGap={biggestGap}
+              root={root}
+              hasMoves={heldRows.length > 0 || otherRows.length > 0}
+              complete={coverageStatus === "success" && coverageMap?.get(startPath.join(",")) === 1}
+              goToMove={goToMove}
+            />
+          )}
+          {colorNotice}
+          {!hasStart && !isEmptyTree && !singleTree && (
+            <Paper p="sm" withBorder>
+              <Stack gap="xs">
+                <Text fz="xs" c="dimmed">
+                  {t("Board.Practice.MarkStart")}
+                </Text>
+                <Button
+                  leftSection={<Flag size={16} />}
+                  variant="light"
+                  size="xs"
+                  onClick={() => {
+                    // The card belongs to the settled tree without a Start.
+                    if (isSettledCurrent()) setStart(store.getState().position);
+                  }}
+                >
+                  {t("Board.Practice.Build.SetAsStart")}
+                </Button>
+              </Stack>
+            </Paper>
+          )}
+          {namedPositions}
           <TreeStatsBar store={store} />
-          {!isEmptyTree && <Box mt="xs">{importPgnButton}</Box>}
+          {!isEmptyTree && importPgnButton}
         </Stack>
-      )}
+      </Box>
       <ImportIntoRepertoireModal opened={importOpen} onClose={() => setImportOpen(false)} />
     </>
   );
 }
 
-type TResponse = {
-  san: string;
-  halfMoves: number;
-  childPath: number[];
-  coverage: number;
-  dbGames: number;
-  dbFrequency: number;
-  white: number;
-  draw: number;
-  black: number;
-};
+/** The coverage threshold, where the coverage is shown (also in Settings → Repertoire). */
+function ThresholdControl() {
+  const { t } = useTranslation();
+  const label = t("Board.Repertoire.Threshold");
+  return (
+    <Popover position="bottom-end" withArrow shadow="md" withinPortal>
+      <Popover.Target>
+        <IconAction label={label} size="xs" variant="subtle" data-coverage-threshold>
+          <SlidersHorizontal size="0.875rem" />
+        </IconAction>
+      </Popover.Target>
+      <Popover.Dropdown maw="20rem">
+        <Stack gap="xs">
+          <Text fz="sm" fw={600}>
+            {label}
+          </Text>
+          <Text fz="xs" c="dimmed">
+            {t("Board.Repertoire.ThresholdHelp")}
+          </Text>
+          <SettingLabelContext.Provider value={label}>
+            <RepertoireMinGamesSetting />
+          </SettingLabelContext.Provider>
+        </Stack>
+      </Popover.Dropdown>
+    </Popover>
+  );
+}
 
-function MovesView({
-  isUserTurn,
-  currentNode,
-  positionMoves,
-  coverageMap,
+/**
+ * The move table: the tree's moves at the position first, the database's other moves behind one
+ * expander (open while the tree holds no move here). Without a reference database only the tree's
+ * moves with their names, lines and due cards.
+ */
+function MovesTable({
+  halfMoves,
+  heldRows,
+  otherRows,
+  showStatistics,
   coverageStatus,
-  coverageProgress,
-  onRetryCoverage,
   positionStatus,
   onRetryPosition,
-  root,
-  nextGap,
-  biggestGap,
-  goToMove,
   onMoveClick,
-  t,
   minGames,
-  repertoireMoves,
-  startPath,
-  partCountAt,
+  partCounts,
   showDue,
-  footer,
 }: {
-  isUserTurn: boolean;
-  currentNode: TreeNode;
-  positionMoves: PositionMove[];
-  coverageMap: Map<string, number> | undefined;
+  /** The ply of a move from the current position, whatever ply its node has elsewhere. */
+  halfMoves: number;
+  heldRows: readonly TableRow[];
+  otherRows: readonly TableRow[];
+  showStatistics: boolean;
   coverageStatus: CoverageStatus;
-  /** Percent of the running statistics request, null without a progress report. */
-  coverageProgress: number | null;
-  onRetryCoverage: () => void;
   /** The cursor position's own statistics: busy columns while loading, Retry when failed. */
   positionStatus: PositionStatisticsStatus;
   onRetryPosition: () => void;
-  root: TreeNode;
-  nextGap: number[] | null;
-  biggestGap: number[] | null;
-  goToMove: (path: number[]) => void;
-  onMoveClick: (move: PositionMove) => void;
-  t: ReturnType<typeof useTranslation>["t"];
+  onMoveClick: (move: TableRow) => void;
   minGames: number;
-  /** The repertoire's moves at the position (`repertoireMovesAt`), its own and transposed ones. */
-  repertoireMoves: readonly RepertoireMove[];
-  startPath: number[];
-  /** Counts of the part below the move at a path; absent for a move outside the repertoire. */
-  partCountAt: (path: number[]) => PartCount | undefined;
+  partCounts: Map<TreeNode, PartCount> | null;
   showDue: boolean;
-  /** Shown after the moves inside the same scroll area: the named-position list. */
-  footer?: ReactNode;
 }) {
-  const formatSan = useFormatSan();
-  const countsFor = (move: PositionMove) => {
-    const count = move.inRepertoire ? partCountAt(move.path) : undefined;
-    return { lines: count?.lines, due: showDue ? count?.due : undefined };
-  };
-  const unifiedUserResponses: TResponse[] = useMemo(() => {
-    if (!isUserTurn) return [];
-    return repertoireMoves.map((move) => {
-      const dbEntry = positionMoves.find((pm) => pm.san === move.san);
-      return {
-        san: move.san,
-        // A move from this position, whatever ply its node has at another occurrence.
-        halfMoves: currentNode.halfMoves + 1,
-        childPath: move.path,
-        coverage: coverageMap?.get(move.path.join(",")) ?? 0,
-        dbGames: dbEntry?.games ?? 0,
-        dbFrequency: dbEntry?.frequency ?? 0,
-        white: dbEntry?.white ?? 0,
-        draw: dbEntry?.draw ?? 0,
-        black: dbEntry?.black ?? 0,
-      };
-    });
-  }, [isUserTurn, repertoireMoves, currentNode.halfMoves, coverageMap, positionMoves]);
-
-  const hasResponses = unifiedUserResponses.length > 0;
-  const [showRare, setShowRare] = useState(false);
-
-  const relevantMoves = useMemo(
-    () => (isUserTurn ? [] : positionMoves.filter((m) => m.games >= minGames)),
-    [isUserTurn, positionMoves, minGames],
-  );
-
-  const rareMoves = useMemo(
-    () => (isUserTurn ? [] : positionMoves.filter((m) => m.games < minGames)),
-    [isUserTurn, positionMoves, minGames],
-  );
-
-  const nextGapLabel = useMemo(() => {
-    if (!nextGap) return null;
-    const node = getNodeAtPath(root, nextGap);
-    return node.san ? numberedMoveText(node.halfMoves, node.san, formatSan) : null;
-  }, [nextGap, root, formatSan]);
-
-  const biggestGapLabel = useMemo(() => {
-    if (!biggestGap) return null;
-    const node = getNodeAtPath(root, biggestGap);
-    return node.san ? numberedMoveText(node.halfMoves, node.san, formatSan) : null;
-  }, [biggestGap, root, formatSan]);
-
-  const title = isUserTurn
-    ? t("Board.Practice.Build.YourResponse")
-    : t("Board.Practice.Build.OpponentMoves");
-  const coverageLoading = coverageStatus === "loading";
+  const { t } = useTranslation();
+  const [otherOpen, setOtherOpen] = useAtom(repertoireOtherMovesOpenAtom);
+  // Nothing to hide while the tree holds no move here.
+  const othersShown = otherOpen || heldRows.length === 0;
+  const coverageLoading = coverageStatus === "loading" || coverageStatus === "pending";
   const coverageKnown = coverageStatus === "success";
-  const feedback = (
-    <CoverageFeedback
-      status={coverageStatus}
-      progress={coverageProgress}
-      onRetry={onRetryCoverage}
-      nextGap={nextGap}
-      biggestGap={biggestGap}
-      nextGapLabel={nextGapLabel}
-      biggestGapLabel={biggestGapLabel}
-      hasMoves={isUserTurn ? hasResponses : positionMoves.length > 0}
-      complete={coverageKnown && coverageMap?.get(startPath.join(",")) === 1}
-      goToMove={goToMove}
-      t={t}
-    />
-  );
+  const loadingPosition = showStatistics && positionStatus === "loading";
 
-  const positionFailure = positionStatus === "error" && (
-    <RetryAlert
-      title={t("Board.Practice.Build.PositionFailed")}
-      onRetry={onRetryPosition}
-      data-position-statistics-error
-    />
-  );
-
-  if (positionMoves.length === 0 && !hasResponses) {
+  const row = (move: TableRow, dimmed: boolean) => {
+    const count = move.node ? partCounts?.get(move.node) : undefined;
     return (
-      <ScrollArea
-        className={paneClasses.scroll}
-        classNames={{ content: paneClasses.scrollContent }}
-        pt="sm"
-      >
-        <Stack gap="md">
-          {positionFailure || (
-            <Stack align="center" py="xl" aria-busy={positionStatus === "loading" || undefined}>
-              {positionStatus === "loading" ? (
-                <Loader size={16} />
-              ) : (
-                <Text c="dimmed" fz="sm">
-                  {t("Board.Practice.Build.NoMovesFound")}
-                </Text>
-              )}
-            </Stack>
-          )}
-          {feedback}
-          {footer}
-        </Stack>
-      </ScrollArea>
+      <MoveRow
+        key={move.inRepertoire ? `held:${move.path.join(".")}` : `db:${move.san}`}
+        move={move}
+        halfMoves={halfMoves}
+        onClick={() => onMoveClick(move)}
+        dimmed={dimmed}
+        showStatistics={showStatistics}
+        coverageKnown={coverageKnown}
+        minGames={minGames}
+        lines={count?.lines}
+        due={showDue ? count?.due : undefined}
+      />
     );
-  }
+  };
 
   return (
-    <ScrollArea
-      className={paneClasses.scroll}
-      classNames={{ content: paneClasses.scrollContent }}
-      pt="sm"
-    >
-      <Stack gap="md">
-        {positionFailure}
-        <Stack gap={0} aria-busy={positionStatus === "loading" || undefined}>
-          <Group justify="space-between" mb={4} px="xs">
-            <Text fz="xs" fw={600} style={{ flex: 1 }}>
-              {title}
+    <Stack gap="xs">
+      {showStatistics && positionStatus === "error" && (
+        <RetryAlert
+          title={t("Board.Practice.Build.PositionFailed")}
+          onRetry={onRetryPosition}
+          data-position-statistics-error
+        />
+      )}
+      <Stack gap={0} aria-busy={loadingPosition || undefined} data-repertoire-table>
+        <Group justify="space-between" mb={4} px="xs" wrap="nowrap">
+          <Text fz="xs" fw={600} style={{ flex: 1, minWidth: MOVE_COLUMN_MIN_WIDTH }}>
+            {t("Board.Repertoire.InRepertoire")}
+          </Text>
+          <Group gap="xs" wrap="nowrap">
+            {showStatistics && (
+              <>
+                <Text fz="xs" c="dimmed" w={SHARE_COLUMN_WIDTH} ta="center">
+                  %
+                </Text>
+                <Text fz="xs" c="dimmed" w={GAMES_COLUMN_WIDTH} ta="center">
+                  {t("Common.Games")}
+                </Text>
+                <Text fz="xs" c="dimmed" w={RESULTS_COLUMN_WIDTH} ta="center">
+                  {t("Board.Practice.Build.Results")}
+                </Text>
+              </>
+            )}
+            <Text fz="xs" c="dimmed" w={LINES_COLUMN_WIDTH} ta="center">
+              {t("Board.Practice.Build.Lines")}
             </Text>
-            <Group gap="xs" wrap="nowrap">
-              <Text fz="xs" c="dimmed" w={50} ta="center">
-                %
-              </Text>
-              <Text fz="xs" c="dimmed" w={70} ta="center">
-                {t("Common.Games")}
-              </Text>
-              <Text fz="xs" c="dimmed" w={100} ta="center">
-                {t("Board.Practice.Build.Results")}
-              </Text>
-              <Text fz="xs" c="dimmed" w={LINES_COLUMN_WIDTH} ta="center">
-                {t("Board.Practice.Build.Lines")}
-              </Text>
-              {(!isUserTurn || hasResponses || coverageLoading) && (
-                <Group gap={4} w={100} justify="center" wrap="nowrap">
-                  <Text fz="xs" c="dimmed" ta="center">
-                    {t("Board.Practice.Build.YourCoverage")}
-                  </Text>
-                  {coverageLoading && <Loader size={10} />}
-                </Group>
-              )}
-            </Group>
-          </Group>
-
-          {isUserTurn &&
-            hasResponses &&
-            unifiedUserResponses.map((response) => (
-              <MoveRow
-                key={response.san}
-                move={{
-                  san: response.san,
-                  games: response.dbGames,
-                  totalGames: 0,
-                  frequency: response.dbFrequency,
-                  white: response.white,
-                  draw: response.draw,
-                  black: response.black,
-                  inRepertoire: true,
-                  coverage: response.coverage,
-                  path: response.childPath,
-                }}
-                halfMoves={response.halfMoves}
-                onClick={() => goToMove(response.childPath)}
-                dimmed={false}
-                showCoverage
-                coverageKnown={coverageKnown}
-                minGames={minGames}
-                lines={partCountAt(response.childPath)?.lines}
-                due={showDue ? partCountAt(response.childPath)?.due : undefined}
-              />
-            ))}
-
-          {isUserTurn &&
-            !hasResponses &&
-            positionMoves.map((move) => (
-              <MoveRow
-                key={move.san}
-                move={move}
-                halfMoves={currentNode.halfMoves + 1}
-                onClick={() => onMoveClick(move)}
-                dimmed={false}
-                showCoverage={false}
-                minGames={minGames}
-                {...countsFor(move)}
-              />
-            ))}
-
-          {!isUserTurn &&
-            relevantMoves.map((move) => (
-              <MoveRow
-                key={move.san}
-                move={move}
-                halfMoves={currentNode.halfMoves + 1}
-                onClick={() => onMoveClick(move)}
-                dimmed={false}
-                coverageKnown={coverageKnown}
-                minGames={minGames}
-                {...countsFor(move)}
-              />
-            ))}
-
-          {!isUserTurn && rareMoves.length > 0 && relevantMoves.length > 0 && (
-            <UnstyledButton
-              onClick={() => setShowRare((v) => !v)}
-              px="xs"
-              py={6}
-              style={{ width: "100%" }}
-            >
-              <Group gap="xs" justify="center">
-                <Divider style={{ flex: 1 }} />
-                <Group gap={4} wrap="nowrap">
-                  {showRare ? (
-                    <ChevronDown size={12} color="var(--mantine-color-dimmed)" />
-                  ) : (
-                    <ChevronRight size={12} color="var(--mantine-color-dimmed)" />
-                  )}
-                  <Text fz="xs" c="dimmed">
-                    {t("Board.Practice.Build.RareMoves")}
-                  </Text>
-                </Group>
-                <Divider style={{ flex: 1 }} />
+            {showStatistics && (
+              <Group gap={4} w={COVERAGE_COLUMN_WIDTH} justify="center" wrap="nowrap">
+                <Text fz="xs" c="dimmed" ta="center">
+                  {t("Board.Practice.Build.YourCoverage")}
+                </Text>
+                {coverageLoading && <Loader size={10} />}
+                <ThresholdControl />
               </Group>
-            </UnstyledButton>
+            )}
+          </Group>
+        </Group>
+
+        {heldRows.length === 0 ? (
+          <Text fz="sm" c="dimmed" px="xs" py="sm" data-repertoire-no-moves>
+            {loadingPosition ? <Loader size={14} /> : t("Board.Repertoire.NoMoves")}
+          </Text>
+        ) : (
+          heldRows.map((move) => row(move, false))
+        )}
+
+        {showStatistics && otherRows.length > 0 && heldRows.length > 0 && (
+          <UnstyledButton
+            onClick={() => setOtherOpen(!otherOpen)}
+            px="xs"
+            py={6}
+            style={{ width: "100%" }}
+            aria-expanded={othersShown}
+            data-repertoire-other-moves
+          >
+            <Group gap="xs" justify="center" wrap="nowrap">
+              <Divider style={{ flex: 1 }} />
+              <Group gap={4} wrap="nowrap">
+                {othersShown ? (
+                  <ChevronDown size={12} color="var(--mantine-color-dimmed)" />
+                ) : (
+                  <ChevronRight size={12} color="var(--mantine-color-dimmed)" />
+                )}
+                <Text fz="xs" c="dimmed">
+                  {t("Board.Repertoire.OtherMoves", { number: otherRows.length })}
+                </Text>
+              </Group>
+              <Divider style={{ flex: 1 }} />
+            </Group>
+          </UnstyledButton>
+        )}
+        {showStatistics && heldRows.length === 0 && otherRows.length > 0 && (
+          <Text fz="xs" fw={600} px="xs" pt="sm" pb={4}>
+            {t("Board.Repertoire.OtherMoves", { number: otherRows.length })}
+          </Text>
+        )}
+        {othersShown && otherRows.map((move) => row(move, move.games < minGames))}
+        {showStatistics &&
+          heldRows.length === 0 &&
+          otherRows.length === 0 &&
+          positionStatus === "success" && (
+            <Text fz="sm" c="dimmed" px="xs" py="sm">
+              {t("Board.Practice.Build.NoMovesFound")}
+            </Text>
           )}
-
-          {!isUserTurn &&
-            (showRare || relevantMoves.length === 0) &&
-            rareMoves.map((move) => (
-              <MoveRow
-                key={move.san}
-                move={move}
-                halfMoves={currentNode.halfMoves + 1}
-                onClick={() => onMoveClick(move)}
-                dimmed
-                coverageKnown={coverageKnown}
-                minGames={minGames}
-                {...countsFor(move)}
-              />
-            ))}
-        </Stack>
-
-        {feedback}
-        {footer}
       </Stack>
-    </ScrollArea>
+    </Stack>
   );
 }
 
@@ -798,25 +726,28 @@ function CoverageFeedback({
   onRetry,
   nextGap,
   biggestGap,
-  nextGapLabel,
-  biggestGapLabel,
+  root,
   hasMoves,
   complete,
   goToMove,
-  t,
 }: {
   status: CoverageStatus;
   progress: number | null;
   onRetry: () => void;
   nextGap: number[] | null;
   biggestGap: number[] | null;
-  nextGapLabel: string | null;
-  biggestGapLabel: string | null;
+  root: TreeNode;
   hasMoves: boolean;
   complete: boolean;
   goToMove: (path: number[]) => void;
-  t: ReturnType<typeof useTranslation>["t"];
 }) {
+  const { t } = useTranslation();
+  const formatSan = useFormatSan();
+  const gapLabel = (gap: number[] | null) => {
+    if (!gap) return null;
+    const node = getNodeAtPath(root, gap);
+    return node.san ? numberedMoveText(node.halfMoves, node.san, formatSan) : null;
+  };
   if (status === "absent" || status === "pending") return null;
   if (status === "loading") {
     return (
@@ -842,14 +773,14 @@ function CoverageFeedback({
           {nextGap && (
             <GapButton
               label={t("Board.Practice.Build.NextGap")}
-              detail={nextGapLabel}
+              detail={gapLabel(nextGap)}
               onClick={() => goToMove(nextGap)}
             />
           )}
           {biggestGap && (
             <GapButton
               label={t("Board.Practice.Build.BiggestGap")}
-              detail={biggestGapLabel}
+              detail={gapLabel(biggestGap)}
               onClick={() => goToMove(biggestGap)}
             />
           )}
@@ -915,25 +846,25 @@ function getCoverageColor(coverage: number): string {
 }
 
 const MOVE_ROW_LABEL_MIN_PERCENT = 20;
-const LINES_COLUMN_WIDTH = 50;
 
 function MoveRow({
   move,
   halfMoves,
   onClick,
   dimmed,
-  showCoverage = true,
+  showStatistics,
   coverageKnown,
   minGames,
   lines,
   due,
 }: {
-  move: PositionMove;
+  move: TableRow;
   halfMoves: number;
   onClick: () => void;
   dimmed: boolean;
-  showCoverage?: boolean;
-  coverageKnown?: boolean;
+  /** The reference database's columns: share, games, results, coverage. */
+  showStatistics: boolean;
+  coverageKnown: boolean;
   minGames: number;
   /** Lines below a move in the repertoire. */
   lines?: number;
@@ -959,16 +890,27 @@ function MoveRow({
         borderBottom: "1px solid var(--cf-border)",
         borderRadius: 0,
       }}
+      data-repertoire-row={move.san}
+      data-in-repertoire={move.inRepertoire || undefined}
+      title={move.transposed ? t("Notation.Transposition") : undefined}
     >
       <Group justify="space-between" wrap="nowrap">
-        <Group gap="sm" style={{ flex: 1, minWidth: 0 }}>
-          <Text fw={700} fz="sm" c={dimmed ? "dimmed" : undefined}>
+        {/* Room for a numbered move at any text size; the name truncates in what is left. */}
+        <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: MOVE_COLUMN_MIN_WIDTH }}>
+          <Text fw={700} fz="sm" c={dimmed ? "dimmed" : undefined} style={{ flexShrink: 0 }}>
             {notation}
           </Text>
-          {move.inRepertoire && (
-            <ThemeIcon size="xs" color="success" variant="transparent">
-              <Check size={12} />
-            </ThemeIcon>
+          {move.transposed && (
+            <Merge
+              size="0.75rem"
+              aria-label={t("Notation.Transposition")}
+              style={{ flexShrink: 0 }}
+            />
+          )}
+          {move.node?.positionName && (
+            <Text fz="xs" c="dimmed" truncate="end" data-move-row-name>
+              {move.node.positionName}
+            </Text>
           )}
           {due !== undefined && due > 0 && (
             <Text fz="xs" fw={600} data-move-row-due>
@@ -978,58 +920,62 @@ function MoveRow({
         </Group>
 
         <Group gap="xs" wrap="nowrap">
-          <Text fz="sm" c="dimmed" w={50} ta="center">
-            {pct}
-          </Text>
-          <Text fz="sm" c="dimmed" w={70} ta="center">
-            {move.games > 0 ? move.games.toLocaleString() : "—"}
-          </Text>
-          <Tooltip
-            label={t("Board.Practice.ResultDistribution", {
-              white: wPct,
-              draw: dPct,
-              black: bPct,
-            })}
-            position="top"
-            withArrow
-          >
-            <ResultBar
-              size="xl"
-              w={100}
-              segments={[
-                {
-                  value: wPct,
-                  color: "var(--cf-eval-bar-light)",
-                  label: segmentLabel(wPct),
-                  labelColor: "var(--cf-eval-bar-dark)",
-                  ariaLabel: t("Board.Analysis.Tablebase.WhiteWins"),
-                },
-                {
-                  value: dPct,
-                  color: "var(--cf-chart-4)",
-                  label: segmentLabel(dPct),
-                  labelColor: "var(--mantine-color-black)",
-                  ariaLabel: t("Board.Analysis.Tablebase.Draw"),
-                },
-                {
-                  value: bPct,
-                  color: "var(--cf-eval-bar-dark)",
-                  label: segmentLabel(bPct),
-                  ariaLabel: t("Board.Analysis.Tablebase.BlackWins"),
-                },
-              ]}
-            />
-          </Tooltip>
+          {showStatistics && (
+            <>
+              <Text fz="sm" c="dimmed" w={SHARE_COLUMN_WIDTH} ta="center">
+                {pct}
+              </Text>
+              <Text fz="sm" c="dimmed" w={GAMES_COLUMN_WIDTH} ta="center">
+                {move.games > 0 ? move.games.toLocaleString() : "—"}
+              </Text>
+              <Tooltip
+                label={t("Board.Practice.ResultDistribution", {
+                  white: wPct,
+                  draw: dPct,
+                  black: bPct,
+                })}
+                position="top"
+                withArrow
+              >
+                <ResultBar
+                  size="xl"
+                  w={RESULTS_COLUMN_WIDTH}
+                  segments={[
+                    {
+                      value: wPct,
+                      color: "var(--cf-eval-bar-light)",
+                      label: segmentLabel(wPct),
+                      labelColor: "var(--cf-eval-bar-dark)",
+                      ariaLabel: t("Board.Analysis.Tablebase.WhiteWins"),
+                    },
+                    {
+                      value: dPct,
+                      color: "var(--cf-chart-4)",
+                      label: segmentLabel(dPct),
+                      labelColor: "var(--mantine-color-black)",
+                      ariaLabel: t("Board.Analysis.Tablebase.Draw"),
+                    },
+                    {
+                      value: bPct,
+                      color: "var(--cf-eval-bar-dark)",
+                      label: segmentLabel(bPct),
+                      ariaLabel: t("Board.Analysis.Tablebase.BlackWins"),
+                    },
+                  ]}
+                />
+              </Tooltip>
+            </>
+          )}
           <Text fz="sm" c="dimmed" w={LINES_COLUMN_WIDTH} ta="center" data-move-row-lines>
             {lines !== undefined ? lines.toLocaleString() : "—"}
           </Text>
-          {showCoverage && (
-            <Box w={100}>
-              {!coverageKnown ? (
+          {showStatistics && (
+            <Box w={COVERAGE_COLUMN_WIDTH}>
+              {!coverageKnown || !move.inStart ? (
                 <Text fz="xs" c="dimmed" ta="center">
                   —
                 </Text>
-              ) : dimmed || move.games < minGames ? (
+              ) : move.games < minGames ? (
                 <Tooltip label={t("Board.Practice.Build.RareTooltip")} withArrow>
                   <Text fz="xs" c="dimmed" ta="center">
                     {t("Common.NotAvailable")}
@@ -1104,7 +1050,7 @@ function NamedPositionsSection({
   isSettledCurrent: () => boolean;
   partCounts: Map<TreeNode, PartCount> | null;
   showDue: boolean;
-  onTrainPart?: (path: number[]) => void;
+  onTrainPart: (path: number[]) => void;
 }) {
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
@@ -1153,14 +1099,10 @@ function NamedPositionsSection({
           const position = resolve(entry);
           if (position) store.getState().setPositionName(position.path, "");
         }}
-        onTrain={
-          onTrainPart
-            ? (entry) => {
-                const position = resolve(entry);
-                if (position) onTrainPart(position.path);
-              }
-            : undefined
-        }
+        onTrain={(entry) => {
+          const position = resolve(entry);
+          if (position) onTrainPart(position.path);
+        }}
       />
       {naming.dialog}
     </Stack>

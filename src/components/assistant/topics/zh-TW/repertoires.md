@@ -2,21 +2,21 @@
 id: repertoires
 title: 開局庫
 summary: 建立開局庫、以檔案或單一樹狀結構管理、匯入與加入變化、為局面命名並專注處理其中一部分、依據參考資料庫建構覆蓋範圍、透過間隔重複練習、在同一局面下保留多個己方應著，並追蹤未完成的變例與轉置。
-source: 81805e902f54ef61
+source: 57e895e180ff53d4
 ---
 
-開局庫是類型為「開局庫」的 PGN 檔案，會在分析棋盤上新增 {{label:Board.Tabs.Practice}} 分頁。
+開局庫是類型為「開局庫」的 PGN 檔案，會在分析棋盤上加入 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 分頁。開局庫的棋盤在 {{label:Board.Tabs.Repertoire}} 中開啟。
 
 若要建立開局庫，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.NewRepertoire.Title}}（或在 [[page:library]] 中建立開局庫檔案）。輸入 {{label:Common.Name}}，選取 {{label:Common.WHITE}} 或 {{label:Common.BLACK}}，也可於 {{label:Home.Card.NewRepertoire.FromPgn}} 下選擇或貼上 PGN，然後點擊 {{label:Common.Create}}。您也能在 {{label:Home.Card.ImportGame.Title}} 中勾選 {{label:Import.SaveToCollection}} 並將檔案類型設為 {{label:Files.FileType.Repertoire}} 來匯入 PGN。
 
-在 {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} 中建立您的開局庫：
+在 {{label:Board.Tabs.Repertoire}} 分頁中建立你的開局庫：
 - 點擊 {{label:Board.Practice.Build.ImportPgn}}，將 PGN 檔案或貼上的對局合併至目前開啟的開局庫（不論是否設定參考資料庫皆可使用）。
 - 在 [[page:library]] 中設定一個 {{label:Databases.Settings.ReferenceDatabase}}，讓建立器能顯示著法頻率與覆蓋率。
 - 在空白開局庫中，您可以從內建的 {{label:Board.Practice.Build.Presets}} 之一開始，或直接在棋盤上輸入著法。
 - 使用 {{label:Board.Practice.Build.SetAsStart}}（或在記譜中的著法上按右鍵並選取 {{label:Menu.MarkAsStart}}）標記您開局庫的起始局面。此後練習僅涵蓋該局面以下的變化。以單一樹狀結構保存的開局庫不會要求設定起始局面：它包含您的整個開局庫，改由 {{label:Board.Practice.Build.TrainPart}} 練習其中的一部分。
-- 點擊 {{label:Board.Practice.Build.OpponentMoves}} 或 {{label:Board.Practice.Build.YourResponse}} 中的著法以新增或跟隨變化。使用 {{label:Board.Practice.Build.NextGap}} 與 {{label:Board.Practice.Build.BiggestGap}} 跳轉至超過 [[setting:repertoire-depth]] 所設最小對局數且尚未覆蓋的對手應著。
+- 此表列出你的開局庫在目前局面中的每一步著法，包括你的和對手的，也包括起點之前和之外的著法：若著法通往已命名的局面，會顯示其名稱，以及參考資料庫中的占比、對局數和結果、其下的變例數和 {{label:Board.Practice.Build.YourCoverage}}。資料庫中的其他著法在表格下方，點擊一次即可展開。點擊開局庫中的著法即可沿著它前進，點擊其他著法則會加入它。使用 {{label:Board.Practice.Build.NextGap}} 和 {{label:Board.Practice.Build.BiggestGap}} 跳到未覆蓋的對手應著，這些應著的對局數至少達到表頭 {{label:Board.Repertoire.Threshold}}（也可在 [[setting:repertoire-depth]] 中設定）中的數值。
 
-在 {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Train}} 中練習您的開局庫：
+在 {{label:Board.Tabs.Practice}} 分頁中練習你的開局庫：
 - 點擊 {{label:Board.Practice.StartPractice}} 透過間隔重複練習到期與新局面，或點擊 {{label:Board.Practice.PracticeFullRepertoire}} 練習開局庫中的所有局面。
 - 在棋盤上走出您準備好的著法。若走錯後卡住，請點擊 {{label:Board.Practice.ShowMove}}。
 - 使用 {{label:Board.Practice.ShowAll}} 檢視所有卡片、使用 {{label:Board.Practice.ShowLogs}} 檢視紀錄，或使用 {{label:Common.Reset}} 重設進度。
@@ -47,13 +47,13 @@ source: 81805e902f54ef61
 
 已命名的局面與樹的一部分：
 - 在記譜中的著法上按右鍵並選取 {{label:Notation.Name.NamePosition}}，即可為其到達的局面命名，例如「Najdorf」。{{label:Notation.Name.Rename}} 與 {{label:Notation.Name.Remove}} 可變更或移除名稱。
-- {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} 會依樹的順序顯示 {{label:Board.Practice.Build.NamedPositions}} 及其變化數與到期卡片，著法清單也會顯示 {{label:Board.Practice.Build.Lines}} 欄。點擊已命名的局面即可前往該處並只顯示這一部分；其選單中的 {{label:Board.Practice.Build.TrainPart}} 僅練習這一部分。
+- {{label:Board.Tabs.Repertoire}} 分頁按樹的順序列出 {{label:Board.Practice.Build.NamedPositions}}，並顯示其變例數和到期卡片，表格中有一欄 {{label:Board.Practice.Build.Lines}}。點擊已命名的局面即可前往並只顯示該部分；其選單中的 {{label:Board.Practice.Build.TrainPart}} 會開啟 {{label:Board.Tabs.Practice}} 並只練習該部分。
 - 在著法上按右鍵並選取 {{label:Notation.Focus.ShowLinesFromHere}}，可只顯示其下方的部分：通往該處的著法會連同註解顯示為一條單純的主線，後面接著其下方的全部內容。記譜標頭中的 {{label:Notation.Focus.ShowWhole}} 可重新顯示整棵樹。
 - 當視野中有超過 400 步著法時，已命名的局面會摺疊開啟，僅顯示為包含名稱與變化數的一列；點擊該列即可展開。
 - 記譜標題列中的 {{label:Notation.CollapseAll}} 會重新摺疊所有已命名的局面，並回到列表頂端，讓你看到開局的簡短列表。在你轉到其他著法之前，棋盤保持不變；支線保持原樣。
 - 著法上方的一行列出通往目前著法途中你命名的局面名稱，從最外層開始，例如「卡羅-康 › 推進變例」，後面是開局的書名。點擊某個名稱即可回到該局面，其標題會展開。途中沒有已命名的局面時，這一行只顯示書名。
-- 在這一行和著法之間，開局樹列出你的開局庫在目前局面中的每一步著法，包括你的和對手的；若著法通往已命名的局面，會顯示其名稱，以及其下的變例數。帶有移位標記的著法保存在以另一著法順序到達該局面的地方，點擊即可前往。點擊一步著法即可轉到它，不會新增任何內容。記譜檢視選單中的 {{label:Notation.Tree.Show}} 可隱藏或顯示此表。
-- 當只顯示其中一部分時，{{label:Board.Practice.Train}} 僅計算並練習該部分的卡片。
+- 目前局面的開局樹就是 {{label:Board.Tabs.Repertoire}} 分頁中的表格。帶有移位標記的著法保存在以另一著法順序到達該局面的地方，點擊即可前往。若要讓表格留在記譜旁邊，可把該分頁從分頁列中拖出，作為獨立的區域。
+- 當只顯示其中一部分時，{{label:Board.Tabs.Practice}} 只統計並練習該部分的卡片。
 
 大型樹狀結構的限制：
 - 資料庫同步會像上傳其他檔案一樣上傳合併後的開局庫。網站每局最多接受 20,000 步著法、40 層巢狀變例與每個檔案 5 MB，且不會顯示局面名稱與摺疊檢視。

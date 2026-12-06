@@ -148,17 +148,24 @@ type BoardTabLayoutProps =
       arrangeable: true;
       /** Which analysis tab kind's live layout this board shows and edits. */
       kind: BoardLayoutKind;
+      /**
+       * Whether the board is a repertoire board (`isRepertoireTab`), which alone has the Repertoire
+       * panel. A stored layout's Repertoire area is hidden on every other board.
+       */
+      repertoire: boolean;
     }
   | {
       children: ReactNode;
       arrangeable?: false;
       kind?: undefined;
+      repertoire?: undefined;
     };
 
 export default function BoardTabLayout({
   children,
   arrangeable = false,
   kind,
+  repertoire = false,
 }: BoardTabLayoutProps) {
   const [windowsState, setWindowsState] = useAtom(windowsStateAtom);
   const [kindLayout, setKindLayout] = useAtom(boardLayoutFamily(kind ?? "game"));
@@ -210,12 +217,13 @@ export default function BoardTabLayout({
     const next = new Set<HideableAreaId>();
     if (!coachEnabled) next.add("coach");
     if (!hasScoresheetPhoto) next.add("photo");
+    if (!repertoire) next.add("repertoire");
     if (tabsHiddenHere) next.add("topRight");
     for (const area of hiddenEngineAreas(storedArrangement, engines)) {
       next.add(area);
     }
     return next;
-  }, [coachEnabled, hasScoresheetPhoto, tabsHiddenHere, storedArrangement, engines]);
+  }, [coachEnabled, hasScoresheetPhoto, repertoire, tabsHiddenHere, storedArrangement, engines]);
   const displayedArrangement = useMemo(
     () => shownArrangement(storedArrangement, hiddenAreas),
     [storedArrangement, hiddenAreas],

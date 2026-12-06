@@ -1,11 +1,11 @@
 import type { Page } from "@playwright/test";
-import type { Token } from "../src/bindings/generated";
+import type { PositionStats, Token } from "../src/bindings/generated";
 import {
     activeWorkspaceTab,
     expect,
     filesWorkspaceCommands,
-    focusByKeyboard,
     filesWorkspaceFixture,
+    preserveStorageForReload,
     scrollbarFreeScreenshot,
     seedBoardLayouts,
     selectFilesTreeRow,
@@ -382,8 +382,6 @@ test("repertoire-focus: Collapse all headings far down a long list goes back to 
         san("a6"),
     ];
     await mockScenario({ commands: repertoireScenario(body) });
-    // This is about the moves' own list: the opening tree is switched off, so 2...Nc6 is in view.
-    await page.addInitScript(() => localStorage.setItem("notation-opening-tree", "false"));
     await openRepertoire(page);
     const notation = page.locator("#bottomRight");
     const viewport = notation.locator(".mantine-ScrollArea-viewport:has([data-index])");
@@ -462,8 +460,6 @@ test("repertoire-focus: the path of names leads back up and stays one line with 
             },
         }),
     });
-    // The path of names alone: the opening tree is switched off, so 5.Be2 is in view.
-    await page.addInitScript(() => localStorage.setItem("notation-opening-tree", "false"));
     await openRepertoire(page);
     const notation = page.locator("#bottomRight");
     const pathRow = notation.locator("[data-notation-name-path]");
@@ -520,34 +516,16 @@ test("repertoire-focus: the path of names leads back up and stays one line with 
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 
-test("repertoire-focus: the opening tree lists the moves here, keeps its size and goes to a move", async ({
+test("repertoire-focus: the Repertoire panel's table goes to a move, adds a database move and sets the threshold", async ({
     page,
     mockScenario,
 }) => {
-    // Fifteen first moves (more than the table's five rows); 1.e4 e5 is named, 2.Nf3 has one reply.
-    const others = [
-        "d4",
-        "c4",
-        "Nf3",
-        "g3",
-        "b3",
-        "f4",
-        "b4",
-        "Nc3",
-        "a3",
-        "h3",
-        "d3",
-        "e3",
-        "c3",
-        "g4",
-    ];
+    // 1.e4 (1.d4) e5 "Open game" (1...c5) 2.Nf3 Nc6, against a reference database.
     const body: Token[] = [
         san("e4"),
-        ...others.flatMap((white): Token[] => [
-            { type: "ParenOpen" },
-            san(white),
-            { type: "ParenClose" },
-        ]),
+        { type: "ParenOpen" },
+        san("d4"),
+        { type: "ParenClose" },
         san("e5"),
         { type: "Comment", value: "[%crname Open%20game]" },
         { type: "ParenOpen" },
@@ -556,65 +534,126 @@ test("repertoire-focus: the opening tree lists the moves here, keeps its size an
         san("Nf3"),
         san("Nc6"),
     ];
-    await mockScenario({ commands: repertoireScenario(body) });
+    const stats = (move: string, games: number): PositionStats => ({
+        move,
+        white: Math.round(games * 0.4),
+        draw: Math.round(games * 0.3),
+        black: games - Math.round(games * 0.4) - Math.round(games * 0.3),
+        unknown: 0,
+        last_played: null,
+        year_counts: [],
+        recent: [],
+    });
+    const rootFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
+    const e4Fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -";
+    const database = { id: { id: "focus-reference" }, kind: "database" } as const;
+    await page.addInitScript((database) => {
+        localStorage.setItem("reference-database", JSON.stringify(database));
+    }, database);
+    await mockScenario({
+        commands: repertoireScenario(body, {
+            collection_for_database: {
+                result: {
+                    id: "33333333-3333-4333-8333-333333333333",
+                    name: "Focus reference",
+                    file: { id: { id: "focus-reference-source" }, kind: "fileWorkspace" },
+                    database,
+                    status: "ready",
+                    generation: "ready-focus-generation",
+                    omitted: 0,
+                    account: null,
+                    retiredDatabase: null,
+                    fetchSinceMs: null,
+                },
+            },
+            // The store keeps only the positions each call asked for.
+            search_positions_stats: {
+                result: [
+                    {
+                        fen: rootFen,
+                        openings: [stats("e4", 1000), stats("c4", 300), stats("d4", 100)],
+                    },
+                    {
+                        fen: e4Fen,
+                        openings: [stats("e5", 500), stats("c5", 400), stats("e6", 100)],
+                    },
+                ],
+            },
+        }),
+    });
     await openRepertoire(page);
+    const strip = page.locator("#topRight");
+    const repertoireTab = strip.getByRole("tab", { name: "Repertoire", exact: true });
+    // A repertoire opens on its Repertoire panel.
+    await expect(repertoireTab).toHaveAttribute("aria-selected", "true");
+    const panel = page.getByRole("tabpanel", { name: "Repertoire", exact: true });
+    const table = panel.locator("[data-repertoire-table]");
+    const row = (san: string) => table.locator(`[data-repertoire-row="${san}"]`);
     const notation = page.locator("#bottomRight");
-    const table = notation.locator("[data-opening-tree]");
-    const tableRows = table.locator("[data-opening-tree-rows]");
-    const viewport = notation.locator(".mantine-ScrollArea-viewport:has([data-index])");
-    const row = (san: string) => table.locator(`[data-opening-tree-row="${san}"]`);
+    const others = table.locator("[data-repertoire-other-moves]");
 
-    // At the start: all fifteen first moves, scrolling inside the table.
-    await expect(table.locator("[data-opening-tree-row]")).toHaveCount(15);
-    await expect(row("e4")).toContainText("1. e4");
-    await expect(row("e4")).toContainText("2");
-    expect(await tableRows.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
-        true,
-    );
-    const heightAtStart = await viewport.evaluate((element) => element.clientHeight);
-    const tableHeight = await table.evaluate((element) => element.getBoundingClientRect().height);
+    // The Practice panel has no sub-tabs any more.
+    await strip.getByRole("tab", { name: "Practice", exact: true }).click();
+    const practice = page.getByRole("tabpanel", { name: "Practice", exact: true });
+    await expect(practice.locator("[data-practice-scroll]")).toBeVisible();
+    await expect(practice.getByRole("tab")).toHaveCount(0);
+    await repertoireTab.click();
 
-    // A click goes to 1.e4: Black's two replies, the named one with its name.
-    await row("e4").click();
-    await expect(notation.locator('[data-notation-current="true"]')).toContainText("e4");
-    await expect(table.locator("[data-opening-tree-row]")).toHaveCount(2);
-    await expect(row("e5")).toContainText("Open game");
-    // Fifteen rows or two: the table keeps its height, so the moves below it keep theirs.
-    expect(await table.evaluate((element) => element.getBoundingClientRect().height)).toBe(
-        tableHeight,
+    // At the start: the repertoire's moves by games, the database's other move folded away.
+    await expect(table.locator("[data-in-repertoire]")).toHaveCount(2);
+    await expect(table.locator("[data-repertoire-row]").first()).toHaveAttribute(
+        "data-repertoire-row",
+        "e4",
     );
-    expect(await viewport.evaluate((element) => element.clientHeight)).toBe(heightAtStart);
-
-    // The keyboard reaches a row and Enter goes there.
-    await focusByKeyboard(row("e5"));
-    await page.keyboard.press("Enter");
-    await expect(notation.locator('[data-notation-current="true"]')).toContainText("e5");
-    // One move here, inside "Open game": the path of names now takes its row above the table.
-    await expect(table.locator("[data-opening-tree-row]")).toHaveCount(1);
-    expect(await table.evaluate((element) => element.getBoundingClientRect().height)).toBe(
-        tableHeight,
-    );
-    const heightInOpenGame = await viewport.evaluate((element) => element.clientHeight);
+    await expect(row("e4")).toContainText("1,000");
+    await expect(row("d4")).toContainText("100");
+    await expect(others).toHaveText("Other moves from the database (1)");
+    await expect(others).toHaveAttribute("aria-expanded", "false");
+    await expect(row("c4")).toHaveCount(0);
+    // Below the default threshold of 50 games nothing is rare yet: 1.d4 has its coverage bar.
+    const coverageBar = (san: string) =>
+        row(san).getByRole("progressbar", { name: "Your coverage", exact: true });
+    await expect(coverageBar("d4")).toHaveCount(1);
     await page.mouse.move(0, 0);
     await waitForFontsSettled(page);
-    await expect(notation).toHaveScreenshot("repertoire-opening-tree.png", {
+    await expect(table).toHaveScreenshot("repertoire-panel-table.png", {
         stylePath: scrollbarFreeScreenshot,
     });
 
-    // The end of a line says so, in the same space.
-    await row("Nf3").click();
-    await row("Nc6").click();
-    await expect(table.locator("[data-opening-tree-rows]")).toHaveText("No moves here yet");
-    expect(await viewport.evaluate((element) => element.clientHeight)).toBe(heightInOpenGame);
-
-    // "Show opening tree" in the view menu hides it; the moves take the room.
-    await notation.getByRole("button", { name: "View options", exact: true }).click();
-    const item = page.getByRole("menuitem", { name: "Show opening tree", exact: true });
-    await expect(item).toHaveAttribute("aria-checked", "true");
-    await item.click();
-    await expect(table).toHaveCount(0);
-    expect(await viewport.evaluate((element) => element.clientHeight)).toBeGreaterThan(
-        heightInOpenGame,
+    // The threshold is set where the coverage is shown: Essential (200) puts 1.d4 below it.
+    await table.getByRole("button", { name: "Coverage threshold", exact: true }).click();
+    const dropdown = page.getByRole("dialog", { name: "Coverage threshold", exact: true });
+    await expect(dropdown).toContainText(
+        "Opponent moves played in fewer games of the reference database than this are not counted as gaps.",
     );
+    await dropdown.getByRole("textbox", { name: "Coverage threshold", exact: true }).click();
+    await page.getByRole("option", { name: /^Essential/ }).click();
+    await expect(row("d4")).toContainText("Not available");
+    await expect(coverageBar("d4")).toHaveCount(0);
+    await expect(coverageBar("e4")).toHaveCount(1);
+    expect(await page.evaluate(() => localStorage.getItem("coverage-min-games"))).toBe("200");
+    await page.keyboard.press("Escape");
+
+    // A click on a row goes to its move: Black's two replies, the named one with its name.
+    await row("e4").click();
+    await expect(notation.locator('[data-notation-current="true"]')).toContainText("e4");
+    await expect(table.locator("[data-in-repertoire]")).toHaveCount(2);
+    await expect(row("e5")).toContainText("Open game");
+
+    // The expander shows the database's other move; a click adds it to the repertoire.
+    await others.click();
+    await expect(others).toHaveAttribute("aria-expanded", "true");
+    await expect(row("e6")).toBeVisible();
+    await expect(row("e6")).not.toHaveAttribute("data-in-repertoire", /.*/);
+    await row("e6").click();
+    await expect(notation.locator('[data-notation-current="true"]')).toContainText("e6");
+    await page.getByRole("button", { name: "Previous move", exact: true }).click();
+    await expect(table.locator("[data-in-repertoire]")).toHaveCount(3);
+    await expect(row("e6")).toHaveAttribute("data-in-repertoire", "true");
+
+    // After a reload the repertoire board is on its Repertoire panel again.
+    await strip.getByRole("tab", { name: "Info", exact: true }).click();
+    await preserveStorageForReload(page);
+    await expect(repertoireTab).toHaveAttribute("aria-selected", "true");
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });

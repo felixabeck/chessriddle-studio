@@ -13,6 +13,8 @@ import { tabStorage } from "@/state/store/tabStorage";
 import {
   activeTabAtom,
   coverageMinGamesAtom,
+  deckAtomFamily,
+  invisibleFamily,
   notationFocusFamily,
   referenceDbAtom,
   moveNotationTypeAtom,
@@ -145,9 +147,15 @@ const readyReference: import("@/bindings").CollectionDescriptor = {
 
 let root: Root;
 let host: HTMLDivElement;
+// jsdom has no scrollIntoView; the threshold's preset select scrolls its options.
+const originalScroll = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
 
 beforeEach(() => {
   vi.resetAllMocks();
+  Object.defineProperty(Element.prototype, "scrollIntoView", {
+    configurable: true,
+    value: vi.fn(),
+  });
   mocks.collection.mockResolvedValue(null);
   resetReferenceStatisticsForTests();
   mocks.progress.item = null;
@@ -167,6 +175,8 @@ afterEach(async () => {
   host.remove();
   localStorage.clear();
   sessionStorage.clear();
+  if (originalScroll) Object.defineProperty(Element.prototype, "scrollIntoView", originalScroll);
+  else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
 });
 
 function CaptureStore({
@@ -188,7 +198,6 @@ async function renderRepertoireInfo(
   onCommit?: () => void,
   gameOrigin: Tab["gameOrigin"] = { kind: "none" },
   deckPositions?: import("@/utils/practicePosition").Position[],
-  nextDue?: number | null,
 ) {
   const store = createStore();
   // These tests read moves in English SAN; the notation setting has its own tests.
@@ -209,7 +218,7 @@ async function renderRepertoireInfo(
           <TreeStateProvider id={id} initial={initial}>
             <CaptureStore onStore={onStore}>
               <WorkspaceTabScope tabId="tab">
-                <RepertoireInfo deckPositions={deckPositions} nextDue={nextDue} />
+                <RepertoireInfo />
                 <CoverageCommitProbe onCommit={onCommit} />
               </WorkspaceTabScope>
             </CaptureStore>
@@ -219,6 +228,19 @@ async function renderRepertoireInfo(
     );
     await Promise.resolve();
   });
+  if (deckPositions) {
+    // A board without a file has a ready, unwritten deck, mounted by the panel: seed its cards.
+    await act(async () =>
+      store.set(deckAtomFamily({ file: "", game: 0 }), {
+        positions: deckPositions,
+        revision: 0,
+        generation: 0,
+        unappliedReviews: 0,
+        orphansAcknowledged: true,
+        status: "ready",
+      }),
+    );
+  }
   await act(async () => store.set(referenceDbAtom, database));
   return store;
 }
@@ -911,28 +933,65 @@ test.each(["KQkq e3", "HAha -"])(
   },
 );
 
-test("Build lists no move outside Start as a repertoire move", async () => {
-  const id = crypto.randomUUID();
-  onTestFinished(() => closeTreeStore(id));
-  // Start after 1.e4 e5; 1.d4 d5 lies outside it.
-  const builder = createTreeStore();
-  expect(builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] }).success).toBe(true);
-  builder.getState().goToMove([]);
-  expect(builder.getState().makeMoves({ payload: ["d4", "d5"] }).success).toBe(true);
-  builder.getState().goToMove([1]);
-  const initial = builder.getState();
-  let tree!: TreeStore;
-  await renderRepertoireInfo(
-    { ...initial, headers: { ...initial.headers, start: [0, 0] } },
-    id,
-    (value) => {
-      tree = value;
-    },
-  );
-  expect(tree.getState().position).toEqual([1]);
-  const labels = [...host.querySelectorAll("button p")].map((label) => label.textContent);
-  expect(labels).not.toContain("1... d5");
-});
+test.each([true, false])(
+  "with a Start, the tree's moves before and outside it are repertoire moves with — coverage, reference database %s",
+  async (withReference) => {
+    const id = crypto.randomUUID();
+    onTestFinished(() => closeTreeStore(id));
+    // Start after 1.e4 e5; 1.d4 d5 lies outside it.
+    const builder = createTreeStore();
+    expect(builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] }).success).toBe(true);
+    builder.getState().goToMove([]);
+    expect(builder.getState().makeMoves({ payload: ["d4", "d5"] }).success).toBe(true);
+    builder.getState().goToMove([]);
+    const initial = builder.getState();
+    const rootFen = getBoardState(initial.root.fen);
+    const d4Fen = getBoardState(initial.root.children[1].fen);
+    mocks.searchPositionsStats.mockImplementation(async (_db: unknown, fens: string[]) =>
+      fens.map((fen) => ({
+        fen,
+        openings:
+          fen === rootFen
+            ? [
+                { move: "e4", white: 100, draw: 0, black: 0 },
+                { move: "d4", white: 80, draw: 0, black: 0 },
+                { move: "c4", white: 60, draw: 0, black: 0 },
+              ]
+            : fen === d4Fen
+              ? [{ move: "d5", white: 100, draw: 0, black: 0 }]
+              : [],
+      })),
+    );
+    let tree!: TreeStore;
+    const atoms = await renderRepertoireInfo(
+      { ...initial, headers: { ...initial.headers, start: [0, 0] } },
+      id,
+      (value) => {
+        tree = value;
+      },
+    );
+    if (!withReference) await act(async () => atoms.set(referenceDbAtom, null));
+    await flush();
+    const held = () =>
+      [...host.querySelectorAll<HTMLElement>("[data-repertoire-row][data-in-repertoire]")].map(
+        (row) => row.getAttribute("data-repertoire-row"),
+      );
+    // At the root, before Start: both moves of the tree, most played first.
+    expect(held()).toEqual(["e4", "d4"]);
+    // With a reference database: the result bars, but before or outside Start no coverage figure.
+    for (const san of ["e4", "d4"]) {
+      expect(moveRow(san).querySelectorAll('[role="progressbar"]')).toHaveLength(
+        withReference ? 3 : 0,
+      );
+    }
+    expect(host.textContent?.includes("Board.Repertoire.OtherMoves")).toBe(withReference);
+    // On the branch outside Start the tree's reply is a repertoire move too.
+    await act(async () => tree.getState().goToMove([1]));
+    await flush();
+    expect(held()).toEqual(["d5"]);
+    expect(host.querySelector("[data-repertoire-row]:not([data-in-repertoire])")).toBeNull();
+  },
+);
 
 test("renders the shared tree-stats row with and without a reference database", async () => {
   const builder = createTreeStore();
@@ -1339,11 +1398,9 @@ test("Import PGN button renders on a non-empty tree both with and without refere
   await act(async () => store.set(referenceDbAtom, database));
   const importBtn = findImportBtn();
   expect(importBtn).toBeDefined();
-  const divider = host.querySelector(".mantine-Divider-root")!;
-  expect(divider).not.toBeNull();
-  expect(
-    divider.compareDocumentPosition(importBtn!) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
+  const table = host.querySelector("[data-repertoire-table]")!;
+  expect(table).not.toBeNull();
+  expect(table.compareDocumentPosition(importBtn!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
   await act(async () => {
     importBtn!.click();
@@ -1353,7 +1410,7 @@ test("Import PGN button renders on a non-empty tree both with and without refere
   );
 });
 
-test("rare opponent move row dims its SAN via Mantine dimmed colour instead of button opacity", async () => {
+test("database moves below the threshold dim their SAN, and they are listed without the expander where the tree holds no move", async () => {
   const builder = createTreeStore();
   expect(builder.getState().makeMoves({ payload: ["e4"] }).success).toBe(true);
   const initial = builder.getState();
@@ -1373,12 +1430,9 @@ test("rare opponent move row dims its SAN via Mantine dimmed colour instead of b
 
   const store = await renderRepertoireInfo(initial, "rare-move-dimmed");
   await act(async () => store.set(coverageMinGamesAtom, 10));
-
-  const rareToggle = [...host.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Board.Practice.Build.RareMoves"),
-  )!;
-  expect(rareToggle).toBeDefined();
-  await act(async () => rareToggle.click());
+  await flush();
+  // The tree holds no move after 1. e4: the database's moves show without an expander.
+  expect(host.querySelector("[data-repertoire-other-moves]")).toBeNull();
 
   const findOpponentRow = (san: string) =>
     [...host.querySelectorAll("button")].find((button) =>
@@ -1552,21 +1606,35 @@ test("Build shows lines and due cards per repertoire move and lists the named po
   expect(due("1. e4")?.textContent).toBe("Board.Practice.Build.DueCount");
   expect(lines("1. d4")).toBe("1");
   expect(due("1. d4")).toBeNull();
-  // Black to move: e5 is in the repertoire, c5 is not.
+  // Black to move: e5 is in the repertoire; c5 is one of the database's other moves, behind
+  // the expander.
   await act(async () => tree.getState().goToMove([0]));
+  await flush();
   expect(lines("1... e5")).toBe("1");
+  const otherMoves = () => host.querySelector<HTMLElement>("[data-repertoire-other-moves]")!;
+  expect(otherMoves().getAttribute("aria-expanded")).toBe("false");
+  expect(
+    [...host.querySelectorAll("button p")].some((label) => label.textContent === "1... c5"),
+  ).toBe(false);
+  await act(async () => otherMoves().click());
   expect(lines("1... c5")).toBe("—");
-  // A rare move in the repertoire shows its lines once the rare moves are opened.
+  // A rare move in the repertoire is listed first and undimmed.
   await act(async () => tree.getState().goToMove([1]));
-  await act(async () =>
-    [...host.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent === "Board.Practice.Build.RareMoves")!
-      .click(),
-  );
+  await flush();
   expect(lines("1... d5")).toBe("1");
+  const d5Label = [...row("1... d5").querySelectorAll("p")].find(
+    (p) => p.textContent === "1... d5",
+  )!;
+  expect(d5Label.style.color).toBe("");
+  expect(
+    [...host.querySelectorAll<HTMLElement>("[data-repertoire-row]")].map((element) =>
+      element.getAttribute("data-repertoire-row"),
+    ),
+  ).toEqual(["d5", "Nf6"]);
   expect(lines("1... Nf6")).toBe("—");
   // White to move without a reply of its own: the reference moves are no repertoire moves.
   await act(async () => tree.getState().goToMove([1, 0]));
+  await flush();
   expect(lines("2. c4")).toBe("—");
 
   const entries = () =>
@@ -1646,7 +1714,7 @@ test("a card falling due shows in the due counts once the deck's next due time h
   builder.getState().save();
   const initial = builder.getState();
   const e5 = initial.root.children[0].children[0];
-  const dueAt = Date.now() + 60 * 60_000;
+  const dueAt = Date.now() + 300;
   const practiced = { ...createEmptyCard(), reps: 1, due: new Date(dueAt) };
   const deck = buildFromTree(initial.root, "white", []).map((position) =>
     getBoardState(position.fen) === getBoardState(e5.fen)
@@ -1665,31 +1733,10 @@ test("a card falling due shows in the due counts once the deck's next due time h
     undefined,
     { kind: "none" },
     deck,
-    dueAt,
   );
   expect(dueOf()).toBe("0");
-  // Without a next due time the counts use the current time, still before the card's due time.
-  await renderRepertoireInfo(
-    named,
-    "repertoire-info-due",
-    undefined,
-    undefined,
-    { kind: "none" },
-    deck,
-    null,
-  );
-  expect(dueOf()).toBe("0");
-  // With a later next due time the card is due by then.
-  await renderRepertoireInfo(
-    named,
-    "repertoire-info-due",
-    undefined,
-    undefined,
-    { kind: "none" },
-    deck,
-    dueAt + 60_000,
-  );
-  expect(dueOf()).toBe("1");
+  // The panel re-renders at the deck's next due time.
+  await vi.waitFor(() => expect(dueOf()).toBe("1"), { timeout: 3000 });
 });
 
 test("equal names in the named-position list show their moves, numbered from a Black-to-move start", async () => {
@@ -1736,7 +1783,7 @@ test("equal names in the named-position list show their moves, numbered from a B
   expect(entries[0].querySelector("[data-named-position-moves]")).toBeNull();
 });
 
-// The Build view follows the settled tree (f-20261201-06): a click inside the edit's own render
+// The Repertoire panel follows the settled tree (f-20261201-06): a click inside the edit's own render
 // window acts on a tree that is no longer the store's and is refused.
 test("a moves-table click on the tree before an edit is refused", async () => {
   const fixture = await realCoverageFixture();
@@ -2022,4 +2069,209 @@ test("while a file install defers the view, the moves table stays on the retaine
   expect(labels()).not.toContain("1... d5");
   await act(async () => releaseTreeView(tree));
   expect(labels()).toContain("1... d5");
+});
+
+test("a placeholder replaces the table, gaps and named positions while the moves are hidden or a drill runs", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  const atoms = await renderRepertoireInfo(fixture.initial, "placeholder", (value) => {
+    tree = value;
+  });
+  await flush();
+  expect(host.querySelector("[data-repertoire-table]")).not.toBeNull();
+  await act(async () => atoms.set(invisibleFamily("tab"), true));
+  expect(host.querySelector("[data-repertoire-placeholder]")).not.toBeNull();
+  expect(host.querySelector("[data-repertoire-table]")).toBeNull();
+  expect(host.querySelector("[data-named-positions-section]")).toBeNull();
+  await act(async () => atoms.set(invisibleFamily("tab"), false));
+  expect(host.querySelector("[data-repertoire-table]")).not.toBeNull();
+  await act(async () => tree.getState().setPracticePath([0]));
+  expect(host.querySelector("[data-repertoire-placeholder]")).not.toBeNull();
+  expect(host.textContent).not.toContain("Board.Practice.Build.NextGap");
+  await act(async () => tree.getState().setPracticePath(null));
+  expect(host.querySelector("[data-repertoire-table]")).not.toBeNull();
+  invisibleFamily.remove("tab");
+});
+
+test("rows show the position's name, the transposition sign and moves numbered from the position", async () => {
+  // 1. e4 e5 2. Nf3 Nc6 and 1. Nf3 Nc6 2. e4 e5 reach the same position by two orders.
+  const builder = createTreeStore();
+  expect(builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bb5"] }).success).toBe(
+    true,
+  );
+  builder.getState().goToStart();
+  expect(builder.getState().makeMoves({ payload: ["Nf3", "Nc6", "e4", "e5"] }).success).toBe(true);
+  builder.getState().goToStart();
+  builder.getState().setPositionName([0, 0, 0, 0, 0], "Ruy Lopez");
+  builder.getState().goToMove([1, 0, 0, 0]);
+  builder.getState().save();
+  await renderRepertoireInfo(builder.getState(), "names-transpositions");
+  await flush();
+  const row = host.querySelector<HTMLElement>('[data-repertoire-row="Bb5"]')!;
+  expect(row).not.toBeNull();
+  expect(row.textContent).toContain("3. Bb5");
+  expect(row.querySelector("[data-move-row-name]")?.textContent).toBe("Ruy Lopez");
+  expect(row.getAttribute("title")).toBe("Notation.Transposition");
+});
+
+test("the threshold is set in the panel: its sentence, a preset recomputes coverage with no call and changes the setting", async () => {
+  const fixture = await realCoverageFixture();
+  const atoms = await renderRepertoireInfo(fixture.initial, "threshold-control");
+  await flush();
+  expect(renderedCoverage("d4")).toBe("3");
+  const calls = fixture.calls.length;
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>("[data-coverage-threshold]")!.click(),
+  );
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("Board.Repertoire.ThresholdHelp"),
+  );
+  // The preset select of the setting: "Essential" (200) puts every move below the threshold.
+  const select = document.querySelector<HTMLInputElement>(".mantine-Popover-dropdown input")!;
+  await act(async () => select.click());
+  const option = await vi.waitFor(() => {
+    const found = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((element) =>
+      element.textContent?.startsWith("Settings.Repertoire.Essential"),
+    );
+    expect(found).toBeDefined();
+    return found!;
+  });
+  await act(async () => option.click());
+  expect(atoms.get(coverageMinGamesAtom)).toBe(200);
+  await flush();
+  expect(fixture.calls).toHaveLength(calls);
+  expect(renderedCoverage("d4")).toBeUndefined();
+  expect(moveRow("d4").textContent).toContain("Common.NotAvailable");
+});
+
+test("the other moves' expander is remembered across a remount", async () => {
+  const builder = createTreeStore();
+  expect(builder.getState().makeMoves({ payload: ["e4"] }).success).toBe(true);
+  builder.getState().goToStart();
+  builder.getState().save();
+  const rootFen = getBoardState(builder.getState().root.fen);
+  mocks.searchPositionsStats.mockImplementation(async (_db: unknown, fens: string[]) =>
+    fens.map((fen) => ({
+      fen,
+      openings:
+        fen === rootFen
+          ? [
+              { move: "e4", white: 100, draw: 0, black: 0 },
+              { move: "d4", white: 90, draw: 0, black: 0 },
+            ]
+          : [],
+    })),
+  );
+  const shown = () =>
+    [...host.querySelectorAll("[data-repertoire-row]")].map((row) =>
+      row.getAttribute("data-repertoire-row"),
+    );
+  await renderRepertoireInfo(builder.getState(), "expander-remount");
+  await flush();
+  expect(shown()).toEqual(["e4"]);
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>("[data-repertoire-other-moves]")!.click(),
+  );
+  expect(shown()).toEqual(["e4", "d4"]);
+  await renderRepertoireInfo(builder.getState(), "expander-remount-2");
+  await flush();
+  expect(shown()).toEqual(["e4", "d4"]);
+  expect(localStorage.getItem("repertoire-other-moves-open")).toBe("true");
+});
+
+/** A tree built from SAN lines, each played from the start; the cursor goes back to the start. */
+function treeOf(lines: string[][], initial = defaultTree()) {
+  const builder = createTreeStore(undefined, initial);
+  for (const line of lines) {
+    if (!builder.getState().makeMoves({ payload: line }).success)
+      throw new Error(`the fixture cannot play ${line.join(" ")}`);
+    builder.getState().goToStart();
+  }
+  return builder;
+}
+
+const heldOrder = () =>
+  [...host.querySelectorAll("[data-repertoire-row][data-in-repertoire]")].map((row) =>
+    row.getAttribute("data-repertoire-row"),
+  );
+
+test("the tree's moves are listed most played first, then the moves without games in tree order", async () => {
+  const builder = treeOf([["e4"], ["d4"], ["c4"], ["Nf3"]]);
+  builder.getState().save();
+  const rootFen = getBoardState(builder.getState().root.fen);
+  mocks.searchPositionsStats.mockImplementation(async (_db: unknown, fens: string[]) =>
+    fens.map((fen) => ({
+      fen,
+      openings:
+        fen === rootFen
+          ? [
+              { move: "c4", white: 50, draw: 0, black: 0 },
+              { move: "d4", white: 100, draw: 0, black: 0 },
+            ]
+          : [],
+    })),
+  );
+  await renderRepertoireInfo(builder.getState(), "held-order");
+  // 1. e4 and 1. Nf3 have no games: after the played moves, in the tree's order.
+  await vi.waitFor(() => expect(heldOrder()).toEqual(["d4", "c4", "e4", "Nf3"]));
+});
+
+test("table rows are numbered from a Black-to-move start", async () => {
+  const builder = treeOf(
+    [["c5", "Nf3"], ["e6"]],
+    defaultTree("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"),
+  );
+  builder.getState().save();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(builder.getState(), "black-start-rows", (value) => {
+    tree = value;
+  });
+  await flush();
+  const rowText = (san: string) =>
+    host.querySelector(`[data-repertoire-row="${san}"] p`)?.textContent?.replace(/\s/g, " ");
+  expect(rowText("c5")).toBe("1... c5");
+  expect(rowText("e6")).toBe("1... e6");
+  await act(async () => tree.getState().goToMove([0]));
+  await vi.waitFor(() => expect(rowText("Nf3")).toBe("2. Nf3"));
+});
+
+test("inside Start a move held inside Start is the row, not its occurrence outside Start", async () => {
+  // 1. c4 Nf6 2. d4 e6 3. Nf3 d5 4. Nc3 lies outside Start (1. d4). Inside it, 1. d4 Nf6 2. c4 e6
+  // 3. Nf3 d5 (the cursor, without 4. Nc3) and 1. d4 d5 2. c4 e6 3. Nf3 Nf6 4. Nc3 reach the same
+  // position; 4. Nc3 is the one inside Start.
+  const builder = treeOf([
+    ["c4", "Nf6", "d4", "e6", "Nf3", "d5", "Nc3"],
+    ["d4", "Nf6", "c4", "e6", "Nf3", "d5"],
+    ["d4", "d5", "c4", "e6", "Nf3", "Nf6", "Nc3"],
+  ]);
+  builder.getState().setStart([1]);
+  builder.getState().goToMove([1, 0, 0, 0, 0, 0]);
+  builder.getState().save();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(builder.getState(), "inside-start-precedence", (value) => {
+    tree = value;
+  });
+  await flush();
+  const row = host.querySelector<HTMLButtonElement>('[data-repertoire-row="Nc3"]')!;
+  expect(row).not.toBeNull();
+  await act(async () => row.click());
+  expect(tree.getState().position).toEqual([1, 1, 0, 0, 0, 0, 0]);
+});
+
+test("due figures are absent while the board's deck cannot be read; the line figures show", async () => {
+  const builder = treeOf([["e4", "e5", "Nf3"]]);
+  builder.getState().setPositionName([0, 0], "Open game");
+  builder.getState().save();
+  // A file's deck is read from disk; here the read never succeeds.
+  await renderRepertoireInfo(
+    builder.getState(),
+    "due-unreadable-deck",
+    undefined,
+    undefined,
+    repertoireFileOrigin(1),
+  );
+  await flush();
+  const openGame = host.querySelector('[data-named-position="Open game"]')!;
+  expect(openGame.getAttribute("data-lines")).toBe("1");
+  expect(openGame.hasAttribute("data-due")).toBe(false);
 });

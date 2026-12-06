@@ -1,8 +1,9 @@
 /** Per-tab board view and panel state. */
-import { atom, getDefaultStore } from "jotai";
+import { atom, getDefaultStore, type SetStateAction, type WritableAtom } from "jotai";
+import { isRepertoireTab } from "@/utils/tabs";
 import { defaultPanelTabAtom, hidePreviewMovesAtom } from "./preferences";
 import { tabAtomFamily } from "./tabFamilies";
-import { currentTabAtom } from "./tabs";
+import { currentTabAtom, tabsAtom } from "./tabs";
 
 export const evalOpenFamily = tabAtomFamily((_tab: string) => atom(true));
 
@@ -16,11 +17,26 @@ export const showVariationsFamily = tabAtomFamily((_tab: string) => atom(true));
 
 export const showDiagramsFamily = tabAtomFamily((_tab: string) => atom(true));
 
-// A board's panel starts on the default-panel setting as it stands when the board's atom is created
-// (the app runs on the default store). Later setting changes leave existing boards where they are.
-export const tabFamily = tabAtomFamily((_tab: string) =>
-    atom<string>(getDefaultStore().get(defaultPanelTabAtom)),
-);
+/**
+ * A board's selected strip tab. Until one is chosen, a repertoire board shows its Repertoire panel
+ * (whether opened, restored or a new chapter draft) and every other board the default-panel setting
+ * as it stood when the board's atom was created (the app runs on the default store); later setting
+ * changes leave existing boards where they are.
+ */
+export const tabFamily = tabAtomFamily((tabId: string) => {
+    const defaultPanel = getDefaultStore().get(defaultPanelTabAtom);
+    const chosen = atom<string | null>(null);
+    const selected: WritableAtom<string, [SetStateAction<string>], void> = atom(
+        (get) =>
+            get(chosen) ??
+            (isRepertoireTab(get(tabsAtom).find((tab) => tab.value === tabId))
+                ? "repertoire"
+                : defaultPanel),
+        (get, set, update: SetStateAction<string>) =>
+            set(chosen, typeof update === "function" ? update(get(selected)) : update),
+    );
+    return selected;
+});
 
 /**
  * When the hide-preview-moves preference is on, the tab starts with its moves hidden. A board that
@@ -188,8 +204,6 @@ export const gameNoteRequestFamily = tabAtomFamily((_tab: string) =>
 export const coachTurnFamily = tabAtomFamily((_tab: string) =>
     atom<import("../coachSession").CoachRunningTurn | null>(null),
 );
-
-export const practiceTabFamily = tabAtomFamily((_tab: string) => atom("train"));
 
 export const pgnOptionsFamily = tabAtomFamily((_tab: string) =>
     atom({

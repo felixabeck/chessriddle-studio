@@ -2,21 +2,21 @@
 id: repertoires
 title: Repertórios de aberturas
 summary: Crie um repertório, mantenha-o em ficheiros ou como uma única árvore, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições.
-source: 81805e902f54ef61
+source: 57e895e180ff53d4
 ---
 
-Os repertórios são ficheiros PGN do tipo Repertório que adicionam o separador {{label:Board.Tabs.Practice}} ao tabuleiro de análise.
+Os repertórios são ficheiros PGN do tipo Repertório que acrescentam os separadores {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} ao tabuleiro de análise. O tabuleiro de um repertório abre em {{label:Board.Tabs.Repertoire}}.
 
 Para criar um repertório, abra [[page:new-tab]] e clique em {{label:Home.Card.NewRepertoire.Title}} (ou crie um ficheiro de repertório em [[page:library]]). Introduza um {{label:Common.Name}}, escolha {{label:Common.WHITE}} ou {{label:Common.BLACK}}, selecione ou cole opcionalmente um PGN em {{label:Home.Card.NewRepertoire.FromPgn}} e clique em {{label:Common.Create}}. Também pode importar um PGN em {{label:Home.Card.ImportGame.Title}} com {{label:Import.SaveToCollection}} ativado e tipo de ficheiro {{label:Files.FileType.Repertoire}}.
 
-Construa o seu repertório em {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}}:
+Constrói o teu repertório no separador {{label:Board.Tabs.Repertoire}}:
 - Clique em {{label:Board.Practice.Build.ImportPgn}} para fundir um ficheiro PGN ou partidas coladas no repertório aberto (funciona com ou sem base de referência).
 - Defina uma {{label:Databases.Settings.ReferenceDatabase}} em [[page:library]] para que o construtor mostre frequências de lances e cobertura.
 - Num repertório vazio, pode começar por um dos modelos integrados em {{label:Board.Practice.Build.Presets}} ou introduzir lances no tabuleiro.
 - Defina a posição inicial do seu repertório com {{label:Board.Practice.Build.SetAsStart}} (ou clique com o botão direito num lance da notação e escolha {{label:Menu.MarkAsStart}}). O treino passa então a abranger apenas as linhas abaixo dessa posição. Um repertório mantido como uma única árvore não pede um início: contém todo o seu repertório, e {{label:Board.Practice.Build.TrainPart}} treina antes uma parte dele.
-- Clique nos lances em {{label:Board.Practice.Build.OpponentMoves}} ou {{label:Board.Practice.Build.YourResponse}} para adicionar ou seguir linhas. Utilize {{label:Board.Practice.Build.NextGap}} e {{label:Board.Practice.Build.BiggestGap}} para saltar para respostas do adversário ainda sem cobertura acima do número mínimo de partidas definido em [[setting:repertoire-depth]].
+- A tabela lista cada lance que o teu repertório tem na posição atual, teus e do adversário, também antes e fora do início: o nome quando leva a uma posição com nome, a quota, as partidas e os resultados da base de referência, as linhas abaixo dele e {{label:Board.Practice.Build.YourCoverage}}. Os outros lances da base estão a um clique abaixo da tabela. Clica num lance do teu repertório para o seguires, ou noutro lance para o acrescentares. Usa {{label:Board.Practice.Build.NextGap}} e {{label:Board.Practice.Build.BiggestGap}} para saltar para respostas do adversário não cobertas jogadas em pelo menos o número de partidas definido em {{label:Board.Repertoire.Threshold}} no cabeçalho da tabela (também em [[setting:repertoire-depth]]).
 
-Pratique o seu repertório em {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Train}}:
+Pratica o teu repertório no separador {{label:Board.Tabs.Practice}}:
 - Clique em {{label:Board.Practice.StartPractice}} para treinar posições pendentes e novas com repetição espaçada, ou em {{label:Board.Practice.PracticeFullRepertoire}} para praticar todas as posições do repertório.
 - Jogue o seu lance preparado no tabuleiro. Se ficar bloqueado após um lance errado, clique em {{label:Board.Practice.ShowMove}}.
 - Inspecione todos os cartões com {{label:Board.Practice.ShowAll}}, consulte o histórico com {{label:Board.Practice.ShowLogs}} ou reponha o progresso com {{label:Common.Reset}}.
@@ -47,13 +47,13 @@ Para trazer linhas para um repertório a partir de qualquer tabuleiro de anális
 
 Posições com nome e uma parte da árvore:
 - Clique com o botão direito num lance da notação e escolha {{label:Notation.Name.NamePosition}} para dar nome à posição que atinge, por exemplo «Najdorf». {{label:Notation.Name.Rename}} e {{label:Notation.Name.Remove}} mudam ou removem um nome.
-- {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} lista as {{label:Board.Practice.Build.NamedPositions}} pela ordem da árvore com as respetivas linhas e cartões pendentes, e a lista de lances mostra uma coluna {{label:Board.Practice.Build.Lines}}. Clique numa posição com nome para ir até lá e mostrar apenas essa parte; {{label:Board.Practice.Build.TrainPart}} no respetivo menu treina só essa parte.
+- O separador {{label:Board.Tabs.Repertoire}} lista as {{label:Board.Practice.Build.NamedPositions}} pela ordem da árvore com as suas linhas e cartões pendentes, e a tabela mostra uma coluna {{label:Board.Practice.Build.Lines}}. Clica numa posição com nome para ires lá e mostrares só essa parte; {{label:Board.Practice.Build.TrainPart}} no seu menu abre {{label:Board.Tabs.Practice}} e pratica só essa parte.
 - Clique com o botão direito num lance e escolha {{label:Notation.Focus.ShowLinesFromHere}} para mostrar apenas a parte abaixo dele: os lances que conduzem até aí aparecem numa só linha simples com os seus comentários, seguidos de tudo o que está abaixo. {{label:Notation.Focus.ShowWhole}} no cabeçalho da notação volta a mostrar toda a árvore.
 - Quando há mais de 400 lances visíveis, uma posição com nome abre recolhida numa única linha com o nome e o número de linhas; clique na linha para a expandir.
 - {{label:Notation.CollapseAll}} no cabeçalho da notação volta a recolher todas as posições com nome e leva a lista ao início, para veres a lista curta das tuas aberturas. O tabuleiro fica onde está até ires para outro lance; as variantes secundárias ficam como estão.
 - Acima dos lances, numa linha, estão os nomes das tuas posições com nome no caminho até ao lance atual, a mais exterior primeiro, por exemplo «Caro-Kann › Avanço», seguidos do nome de livro da abertura. Clica num nome para voltar a essa posição; o seu título abre-se. Sem nenhuma posição com nome no caminho, a linha mostra só o nome de livro.
-- Entre essa linha e os lances, a árvore de aberturas lista cada lance que o teu repertório tem na posição atual, teus e do adversário, com o nome quando leva a uma posição com nome e o número de linhas abaixo dele. Um lance com o sinal de transposição está guardado onde a posição é alcançada por outra ordem de lances; um clique leva lá. Clica num lance para ires até ele; nada é acrescentado. {{label:Notation.Tree.Show}} no menu de visualização da notação oculta ou mostra a tabela.
-- Enquanto apenas uma parte é mostrada, {{label:Board.Practice.Train}} conta e treina apenas os cartões dessa parte.
+- A árvore de aberturas da posição atual é a tabela do separador {{label:Board.Tabs.Repertoire}}. Um lance com o sinal de transposição está guardado onde a posição é alcançada por outra ordem de lances; um clique leva lá. Para manteres a tabela ao lado da notação, tira o separador da barra como área própria.
+- Enquanto uma parte é mostrada, {{label:Board.Tabs.Practice}} conta e pratica só os cartões dessa parte.
 
 Limites de uma árvore grande:
 - A sincronização da Biblioteca envia um repertório combinado como qualquer outro ficheiro. O site aceita no máximo 20 000 lances por partida, 40 variantes encadeadas e 5 MB por ficheiro, e não mostra nomes de posições nem recolha.

@@ -10,7 +10,7 @@ vi.mock("@/platform/native", async (importOriginal) => ({
 type BooleanPreference =
     | "showClockTimesAtom"
     | "showEvaluationsAtom"
-    | "showOpeningTreeAtom"
+    | "repertoireOtherMovesOpenAtom"
     | "printIncludeEvaluationsAtom"
     | "showKeyMomentInaccuraciesAtom";
 
@@ -29,10 +29,10 @@ const preferences: { name: string; atom: BooleanPreference; key: string; fallbac
         fallback: true,
     },
     {
-        name: "the opening tree in a repertoire's notation",
-        atom: "showOpeningTreeAtom",
-        key: "notation-opening-tree",
-        fallback: true,
+        name: "the Repertoire panel's other database moves",
+        atom: "repertoireOtherMovesOpenAtom",
+        key: "repertoire-other-moves-open",
+        fallback: false,
     },
     {
         name: "printed evaluations",

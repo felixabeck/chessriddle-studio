@@ -3,6 +3,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { buildFromTree, syncDeck } from "@/components/files/opening";
 import { deckAtomFamily, practiceSegmentGateFamily, tabsAtom } from "@/state/atoms";
 import type { GameHeaders, TreeNode } from "@/utils/treeReducer";
+import type { PracticeDeckValue } from "@/state/practiceStorage";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { getTabFile, getTabGameNumber } from "@/utils/tabs";
+import type { Tab } from "@/utils/tabs";
 import { collectRetainedPracticePositions } from "./retainedPositions";
 
 export const SYNC_MESSAGE_DISMISS_MS = 5000;
@@ -11,6 +15,26 @@ export type DeckIdentity = {
     file: string;
     game: number;
 };
+
+/** The practice deck a board tab trains: its file's workspace key and game number. */
+export function tabDeckIdentity(tab: Tab | undefined): DeckIdentity {
+    const file = getTabFile(tab);
+    return { file: file ? fileWorkspaceKey(file.handle) : "", game: getTabGameNumber(tab) };
+}
+
+/** Whether a deck's positions can be read: ready, or held while a write is pending or blocked. */
+export function deckHasPositions(deck: PracticeDeckValue): boolean {
+    return (
+        deck.status === "ready" ||
+        deck.status === "write-pending" ||
+        deck.status === "write-blocked"
+    );
+}
+
+/** Resets the due-boundary rerender when the board shows another deck or tab. */
+export function deckDueResetKey(identity: DeckIdentity, tab: Tab | undefined): string {
+    return JSON.stringify([identity.file, identity.game, tab?.value]);
+}
 
 export type SyncMessage = {
     added: number;

@@ -111,6 +111,17 @@ test("after an edit only the positions not held are requested", async () => {
     expect(calls.map((call) => call.fens)).toEqual([["a", "b"], ["cc"]]);
 });
 
+test("positions a reply carries beyond the request are not held", async () => {
+    // The reply also answers "b", which this call did not ask for.
+    mocks.searchPositionsStats.mockImplementationOnce(async () => reply(["a", "b"]));
+    const result = await request(["a"]);
+    expect([...result.keys()]).toEqual(["a"]);
+    expect(heldReferenceStatistics(identity, ["b"])).toBeNull();
+    // "b" is asked for in its own call when it is needed.
+    await request(["b"]);
+    expect(mocks.searchPositionsStats).toHaveBeenCalledTimes(2);
+});
+
 test("a position without a reply is held as one without games", async () => {
     mocks.searchPositionsStats.mockImplementationOnce(async () => []);
     const result = await request(["a"]);
