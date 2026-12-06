@@ -15,6 +15,8 @@ import {
     type NotationRow,
 } from "./notationRows";
 import { countSubtrees } from "@/utils/repertoireCounts";
+import { createOpenVariationCheck } from "@/state/openVariations";
+import { openingLine } from "@/utils/tests/openingLine";
 import { defaultTree, getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 import { formatMoveNumber } from "@/utils/format";
 
@@ -827,12 +829,12 @@ describe("diagram rows", () => {
 });
 
 describe("open variations", () => {
-    const shown = {
+    const shown = (root: TreeNode) => ({
         showComments: false,
         showDiagrams: false,
         showVariations: true,
-        markOpenVariations: true,
-    };
+        openVariations: createOpenVariationCheck(root),
+    });
 
     function openMoves(rows: NotationRow[]) {
         return rows.flatMap((row) => {
@@ -855,7 +857,9 @@ describe("open variations", () => {
             nc3.comment = "still to analyse";
             nc3.nags = [2];
 
-            const moves = openMoves(buildNotationRows(tree.root, { ...shown, tableView }).rows);
+            const moves = openMoves(
+                buildNotationRows(tree.root, { ...shown(tree.root), tableView }).rows,
+            );
 
             expect(moves.filter((move) => move.openVariation).map((move) => move.node)).toEqual([
                 tree.d4,
@@ -870,12 +874,33 @@ describe("open variations", () => {
             // A notation that does not ask for the mark gets none: a puzzle solution or a
             // database preview has no line to finish.
             const unmarked = openMoves(
-                buildNotationRows(tree.root, { ...shown, markOpenVariations: undefined, tableView })
-                    .rows,
+                buildNotationRows(tree.root, {
+                    ...shown(tree.root),
+                    openVariations: undefined,
+                    tableView,
+                }).rows,
             );
             expect(unmarked.map((move) => move.openVariation)).toEqual(moves.map(() => false));
         },
     );
+
+    test("a side line that transposes into a line that goes on carries no flag", () => {
+        // 1.e4 e5 2.Nf3 Nc6 3.Bb5 and 1.Nf3 Nc6 2.e4 d5 (2...e5): 2...e5 reaches the position
+        // after 2...Nc6 of the main line, which goes on.
+        const root = openingLine(["e4", "e5", "Nf3", "Nc6", "Bb5"]);
+        root.children.push(openingLine(["Nf3", "Nc6", "e4", "d5"]).children[0]);
+        const transposing = openingLine(["Nf3", "Nc6", "e4", "e5"]).children[0].children[0]
+            .children[0].children[0];
+        getNodeAtPath(root, [1, 0, 0]).children.push(transposing);
+        const flagged = () =>
+            openMoves(buildNotationRows(root, { ...shown(root), tableView: false }).rows)
+                .filter((move) => move.openVariation)
+                .map((move) => move.node);
+
+        expect(flagged()).toEqual([]);
+        getNodeAtPath(root, [0, 0, 0, 0]).children = [];
+        expect(flagged()).toEqual([transposing]);
+    });
 
     test("the flag does not depend on the side to move at the root", () => {
         const tree = variedTree();
@@ -885,7 +910,8 @@ describe("open variations", () => {
         blackToMove.root.children = tree.root.children;
 
         const moves = openMoves(
-            buildNotationRows(blackToMove.root, { ...shown, tableView: false }).rows,
+            buildNotationRows(blackToMove.root, { ...shown(blackToMove.root), tableView: false })
+                .rows,
         );
 
         expect(moves.filter((move) => move.openVariation).map((move) => move.node)).toEqual([
@@ -911,7 +937,7 @@ describe("open variations", () => {
         // Collapsing either toggle takes the move out of the rows; collapsing neither shows it.
         const rowsWith = (collapsed: string[]) =>
             buildNotationRows(tree.root, {
-                ...shown,
+                ...shown(tree.root),
                 tableView: false,
                 collapsedVariations: new Set(collapsed),
             });

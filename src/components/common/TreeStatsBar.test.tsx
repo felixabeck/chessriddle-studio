@@ -119,6 +119,31 @@ test("the open-variation count jumps to the next one and turns hidden variations
   expect(labels()).toContain("TreeStats.OpenVariations: 0");
 });
 
+test("a side line that transposes into a line that goes on is neither counted nor jumped to", async () => {
+  // 1.e4 e5 2.Nf3 Nc6 3.Bb5, 1.Nf3 Nc6 2.e4 d5 (2...e5) and 1.d4: 2...e5 reaches the position
+  // after 2...Nc6 of the main line, which goes on; 1.d4 is the only open variation.
+  store.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bb5"] });
+  store.getState().goToStart();
+  store.getState().makeMoves({ payload: ["Nf3", "Nc6", "e4", "d5"] });
+  store.getState().goToMove([1, 0, 0]);
+  store.getState().makeMove({ payload: "e5" });
+  store.getState().goToStart();
+  store.getState().makeMove({ payload: "d4" });
+  store.getState().goToStart();
+  await render();
+
+  const button = host.querySelector("button")!;
+  expect(button.textContent).toBe("TreeStats.OpenVariations: 1");
+  await act(async () => button.click());
+  expect(store.getState().position).toEqual([2]);
+  await act(async () => host.querySelector("button")!.click());
+  expect(store.getState().position).toEqual([2]);
+
+  // Without the continuation in the other move order, 2...e5 is open again.
+  await act(async () => store.getState().deleteMove([0, 0, 0, 0, 0]));
+  expect(host.querySelector("button")?.textContent).toBe("TreeStats.OpenVariations: 2");
+});
+
 test("a jump the practice drill refuses leaves the cursor and the hidden variations alone", async () => {
   store.getState().makeMoves({ payload: ["e4", "e5"] });
   store.getState().goToStart();

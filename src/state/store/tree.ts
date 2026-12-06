@@ -59,6 +59,7 @@ import {
     replayScoresheetMoves,
 } from "@/utils/scoresheet";
 import { removeFileFreshness } from "@/state/fileFreshness";
+import { nextOpenVariation, type OpenVariationCheck } from "@/state/openVariations";
 import {
     createNode,
     defaultTree,
@@ -67,7 +68,6 @@ import {
     getMainlineEndNode,
     getNodeAtPath,
     type ListNode,
-    nextOpenVariation,
     stripUnsureMarks,
     type TreeNode,
     type TreeState,
@@ -155,10 +155,13 @@ export interface TreeStoreState extends TreeState {
     nextBranching: () => void;
     previousBranching: () => void;
     /**
-     * Goes to the next open variation (a side line one move long) in notation order, wrapping to
-     * the first one. During a practice drill, does nothing unless its target is on practicePath up to and including the card (a prefix of practicePath; d-20260923-04/-05).
+     * Goes to the next open variation in notation order, wrapping to the first one. `isOpen` gives
+     * the rule for the store's current tree (the caller's file context); without it the rule looks
+     * within this tree alone (`createOpenVariationCheck`). During a practice drill, does nothing
+     * unless its target is on practicePath up to and including the card (a prefix of
+     * practicePath; d-20260923-04/-05).
      */
-    goToNextOpenVariation: () => void;
+    goToNextOpenVariation: (isOpen?: (root: TreeNode) => OpenVariationCheck) => void;
 
     /**
      * Jumps forward (wrapping) to the next move of `color` matching `annotation`, or—when
@@ -831,10 +834,10 @@ function treeNavigationActions(set: TreeSet, get: TreeGet): TreeNavigationAction
                 }),
             ),
 
-        goToNextOpenVariation: () => {
+        goToNextOpenVariation: (isOpen) => {
             // Walked outside the recipe: inside it, the walk would wrap every node in a draft.
             const { root, position } = get();
-            const target = nextOpenVariation(root, position);
+            const target = nextOpenVariation(root, position, isOpen?.(root));
             if (target === null) return;
             set(
                 produce((state) => {

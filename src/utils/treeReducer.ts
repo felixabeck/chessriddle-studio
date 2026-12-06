@@ -388,18 +388,11 @@ export function getMainlineEndNode(root: TreeNode): TreeNode {
 /**
  * A side line that stops after its first move: an alternative (never `children[0]`, the
  * continuation) with nothing below it. Its comment, NAGs and evaluation do not enter into it.
+ * This is the structural half of the open-variation rule; whether the position goes on elsewhere
+ * is `createOpenVariationCheck` (`src/state/openVariations.ts`), which every consumer goes through.
  */
-export function isOpenVariation(parent: TreeNode, childIndex: number): boolean {
+export function isOneMoveSideLine(parent: TreeNode, childIndex: number): boolean {
     return childIndex >= 1 && parent.children[childIndex]?.children.length === 0;
-}
-
-/**
- * The path of the first open variation after the cursor in notation order, wrapping to the first
- * one in the tree, or null when the tree has none. Notation order prints a move, then each of its
- * alternatives with everything below it, then the move's own continuation.
- */
-export function nextOpenVariation(root: TreeNode, position: number[]): number[] | null {
-    return nextInNotationOrder(root, position, (parent, index) => isOpenVariation(parent, index));
 }
 
 /**

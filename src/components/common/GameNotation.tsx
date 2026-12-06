@@ -55,6 +55,7 @@ import IconAction from "@/components/common/IconAction";
 import { NotationIcon } from "@/components/common/iconCatalog";
 import PanelHeader from "@/components/boards/PanelHeader";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { useOpenVariationCheck } from "@/hooks/openVariationHooks";
 import {
   invisibleFamily,
   moveHighlightAtom,
@@ -652,6 +653,7 @@ function GameNotation({
     revealedVariations,
   ]);
 
+  const openVariations = useOpenVariationCheck(root);
   const model = useMemo<NotationRows>(() => {
     // A remount while deferred has no previous rows. Skipping avoids walking either tree.
     // An already mounted notation keeps its cached rows because this root has not changed.
@@ -665,7 +667,7 @@ function GameNotation({
       tableView: moveActions === undefined ? tableView : false,
       collapsedVariations,
       hiddenVariations,
-      markOpenVariations,
+      openVariations: markOpenVariations ? openVariations : undefined,
       focus: focusNode,
       folds,
     });
@@ -678,6 +680,7 @@ function GameNotation({
     collapsedVariations,
     hiddenVariations,
     markOpenVariations,
+    openVariations,
     focusNode,
     folds,
     store,

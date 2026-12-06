@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { useHotkeys } from "react-hotkeys-hook";
 import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
+import type { FileOccurrenceLookup } from "@/state/transpositionTarget";
 import { TreeStateContext } from "./TreeStateContext";
 import { createNode, defaultTree, getBoardState, type TreeNode } from "@/utils/treeReducer";
 import {
@@ -206,6 +207,37 @@ vi.mock("jotai", async () => {
   };
 });
 vi.mock("react-hotkeys-hook", () => ({ useHotkeys: vi.fn() }));
+// The file's other chapters need the file index (Tauri): the test publishes a lookup in its place,
+// as the real index does once its build settles. The rule itself is the real one.
+const otherChapters = vi.hoisted(() => ({
+  value: null as FileOccurrenceLookup | null,
+  listeners: new Set<() => void>(),
+  publish(next: FileOccurrenceLookup | null) {
+    this.value = next;
+    for (const listener of this.listeners) listener();
+  },
+}));
+vi.mock("@/hooks/openVariationHooks", async () => {
+  const { useMemo, useSyncExternalStore } = await import("react");
+  const { createOpenVariationCheck } = await import("@/state/openVariations");
+  const useFileOccurrences = () =>
+    useSyncExternalStore(
+      (listener) => {
+        otherChapters.listeners.add(listener);
+        return () => otherChapters.listeners.delete(listener);
+      },
+      () => otherChapters.value,
+    );
+  return {
+    useFileOccurrences,
+    // Stable per tree and lookup, like the real hook: a new check rebuilds the rows.
+    useOpenVariationCheck: (root: TreeNode) => {
+      const file = useFileOccurrences();
+      return useMemo(() => createOpenVariationCheck(root, file), [root, file]);
+    },
+    useVariationJump: (store: TreeStore) => () => store.getState().goToNextOpenVariation(),
+  };
+});
 vi.mock("@/hooks/useFormatSan", () => ({ useFormatSan: () => (san: string) => san }));
 const naming = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock("@/components/boards/PositionNameModal", () => ({
@@ -437,6 +469,7 @@ let root: Root;
 let store: TreeStore;
 
 beforeEach(() => {
+  otherChapters.publish(null);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -2389,6 +2422,67 @@ test.each([false, true])(
     expect(cellAttribute("d4", "data-open-variation")).toBe("false");
   },
 );
+
+test("a side line that transposes into a line that goes on carries no frame", async () => {
+  // 1.e4 e5 2.Nf3 Nc6 3.Bb5, 1.Nf3 Nc6 2.e4 d5 (2...e5) and 1.d4: 2...e5 reaches the position
+  // after 2...Nc6 of the main line, which goes on; 1.d4 is the only open variation.
+  store.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bb5"] });
+  store.getState().goToStart();
+  store.getState().makeMoves({ payload: ["Nf3", "Nc6", "e4", "d5"] });
+  store.getState().goToMove([1, 0, 0]);
+  store.getState().makeMove({ payload: "e5" });
+  store.getState().goToStart();
+  store.getState().makeMove({ payload: "d4" });
+  const framed = () =>
+    [...host.querySelectorAll('[data-open-variation="true"]')].map((cell) =>
+      cell.getAttribute("data-node"),
+    );
+
+  await renderNotation(true);
+  expect(framed()).toEqual(["d4"]);
+
+  // Without the continuation in the other move order, 2...e5 is framed again.
+  await act(async () => store.getState().deleteMove([0, 0, 0, 0, 0]));
+  expect(framed()).toEqual(["e5", "d4"]);
+});
+
+test("the frame follows the file's other chapters once their index is in", async () => {
+  // 1.e4 e5 (1...c5) and 1.d4: two side lines one move long.
+  store.getState().makeMoves({ payload: ["e4", "e5"] });
+  store.getState().goToMove([0]);
+  store.getState().makeMove({ payload: "c5" });
+  store.getState().goToStart();
+  store.getState().makeMove({ payload: "d4" });
+  const framed = () =>
+    [...host.querySelectorAll('[data-open-variation="true"]')].map((cell) =>
+      cell.getAttribute("data-node"),
+    );
+  await renderNotation(true);
+  expect(framed()).toEqual(["d4", "c5"]);
+
+  // Chapter 1 reaches the position after 1.e4 c5 by 1.c4 c5 2.e4 and goes on from there.
+  const tree = store.getState().root;
+  const sicilian = getBoardState(tree.children[0].children[1].fen);
+  await act(async () =>
+    otherChapters.publish({
+      chapter: 0,
+      occurrences: (boardState) =>
+        boardState === sicilian
+          ? [
+              {
+                chapter: 1,
+                chapterName: "English",
+                path: [0, 0, 0],
+                hasContinuation: true,
+                rootKey: getBoardState(tree.fen),
+                moveOrder: "c4 c5 e4",
+              },
+            ]
+          : [],
+    }),
+  );
+  expect(framed()).toEqual(["d4"]);
+});
 
 test("a cursor that lands inside a collapsed variation opens it", async () => {
   // 1.e4 (1.d4 d5 (1...Nf6)) e5: the open variation 1...Nf6 sits inside the 1.d4 side line.

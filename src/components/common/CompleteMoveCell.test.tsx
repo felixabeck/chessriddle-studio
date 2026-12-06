@@ -4,7 +4,7 @@ import { act, useContext, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useStore } from "zustand";
-import type { SwitchFileChapter } from "@/components/boards/FileChapterSwitch";
+import type { SwitchFileChapter } from "@/components/boards/gameSwitchContext";
 import { removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
 import {
   requestFilePositionIndex,
@@ -86,7 +86,7 @@ vi.mock("@/utils/tabs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/tabs")>()),
   isRepertoireTab: (tab: unknown) => !!tab,
 }));
-vi.mock("@/components/boards/FileChapterSwitch", () => ({
+vi.mock("@/components/boards/gameSwitchContext", () => ({
   useFileChapterSwitch: () => mocks.switchChapter,
 }));
 vi.mock("@/platform/tauri", async (importOriginal) => {

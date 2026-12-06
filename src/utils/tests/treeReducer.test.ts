@@ -19,10 +19,9 @@ import {
     getMemoizedBoardStateMap,
     getNodeAtPath,
     getResolvedPathLength,
-    isOpenVariation,
+    isOneMoveSideLine,
     lineToTree,
     nextInNotationOrder,
-    nextOpenVariation,
     normalizeTreeHalfMoves,
     practiceCardNodes,
     rootHalfMoves,
@@ -30,6 +29,7 @@ import {
     treeIteratorMainLine,
     type TreeNode,
 } from "@/utils/treeReducer";
+import { nextOpenVariation } from "@/state/openVariations";
 
 const child = (fen: string, halfMoves: number): TreeNode =>
     createNode({
@@ -923,24 +923,24 @@ const OPEN_NC6 = [0, 1, 0, 1];
 const OPEN_E6 = [0, 2];
 const OPEN_BC4 = [0, 0, 1];
 
-test("an open variation is an alternative with nothing below it, whatever it is annotated with", () => {
+test("a one-move side line is an alternative with nothing below it, whatever it is annotated with", () => {
     const { root, e4, e5, c5, nc6 } = openVariationTree();
     nc6.comment = "still to analyse";
     nc6.nags = [2];
     nc6.score = { value: { type: "cp", value: 300 }, wdl: null };
 
-    expect(isOpenVariation(root, 1)).toBe(true);
-    expect(isOpenVariation(c5.children[0], 1)).toBe(true);
+    expect(isOneMoveSideLine(root, 1)).toBe(true);
+    expect(isOneMoveSideLine(c5.children[0], 1)).toBe(true);
     // A side line that already has a second move.
-    expect(isOpenVariation(e4, 1)).toBe(false);
+    expect(isOneMoveSideLine(e4, 1)).toBe(false);
     // A continuation is never one, even as the last move of its line.
-    expect(isOpenVariation(e5, 0)).toBe(false);
-    expect(isOpenVariation(c5.children[0], 0)).toBe(false);
-    expect(isOpenVariation(e4, 3)).toBe(false);
+    expect(isOneMoveSideLine(e5, 0)).toBe(false);
+    expect(isOneMoveSideLine(c5.children[0], 0)).toBe(false);
+    expect(isOneMoveSideLine(e4, 3)).toBe(false);
 
     const oneMoveGame = defaultTree().root;
     oneMoveGame.children = [fixtureNode("e4")];
-    expect(isOpenVariation(oneMoveGame, 0)).toBe(false);
+    expect(isOneMoveSideLine(oneMoveGame, 0)).toBe(false);
 });
 
 test.each([
@@ -1048,7 +1048,7 @@ describe("several own replies", () => {
         expect(nextOpenVariation(root, [])).toEqual([1]);
         expect(nextOpenVariation(root, [1])).toEqual([0, 0, 1]);
         expect(
-            nextInNotationOrder(root, [], (parent, index) => isOpenVariation(parent, index)),
+            nextInNotationOrder(root, [], (parent, index) => isOneMoveSideLine(parent, index)),
         ).toEqual([1]);
     });
 });

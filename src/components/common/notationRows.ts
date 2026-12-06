@@ -1,7 +1,8 @@
 import { makeUci } from "chessops";
 import { splitPgnComment } from "@/utils/pgnComment";
 import type { SubtreeCount } from "@/utils/repertoireCounts";
-import { getEffectiveGameEnd, isOpenVariation, type TreeNode } from "@/utils/treeReducer";
+import type { OpenVariationCheck } from "@/state/openVariations";
+import { getEffectiveGameEnd, isOneMoveSideLine, type TreeNode } from "@/utils/treeReducer";
 
 /** The largest run mounted as one notation row. */
 export const NOTATION_ROW_MAX_MOVES = 32;
@@ -14,8 +15,8 @@ export type NotationMove = {
     /** A diagram row follows this move and carries its comment. */
     diagram?: boolean;
     /**
-     * The notation frames this move: an open variation (`isOpenVariation`) in a notation that
-     * marks them (`markOpenVariations`). False for every move of a notation that does not.
+     * The notation frames this move: an open variation by the notation's `openVariations` check.
+     * False for every move of a notation that marks none.
      */
     openVariation: boolean;
     /** The position name shown beside the move; absent where a fold row carries it instead. */
@@ -144,8 +145,11 @@ export type NotationRowOptions = {
     collapsedVariations?: ReadonlySet<string>;
     /** Side-line root nodes (`parent.children[1..n]`) hidden by a filter. */
     hiddenVariations?: ReadonlySet<TreeNode>;
-    /** Flag side lines one move long: for the notation of a tree that is being built. */
-    markOpenVariations?: boolean;
+    /**
+     * Flag open variations by this check (`createOpenVariationCheck`): for the notation of a tree
+     * that is being built. Absent, no move is flagged.
+     */
+    openVariations?: OpenVariationCheck;
     /**
      * A node of the tree other than the root: the moves leading to it are shown as one plain line
      * with their comments and no side lines, then a boundary, then the complete tree below it.
@@ -574,8 +578,15 @@ function appendInlineTasks(
                 startingComment: starting,
                 analysis: options.analysisNodes.has(node),
                 diagram,
+                // The structural test first: it is cheap, and the path walk is not.
                 openVariation:
-                    options.markOpenVariations === true && isOpenVariation(parent, childIndex),
+                    options.openVariations !== undefined &&
+                    isOneMoveSideLine(parent, childIndex) &&
+                    options.openVariations(
+                        parent,
+                        childIndex,
+                        pathForNotationNode(options.index, node) ?? [],
+                    ),
             };
             const positionName = shownPositionName(node, fold);
             if (positionName !== undefined) move.positionName = positionName;

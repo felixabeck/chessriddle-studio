@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { defaultTree, getBoardState } from "@/utils/treeReducer";
 import {
+    continuesElsewhere,
     getMoveLine,
     getTranspositionTarget,
     type FileChapterOccurrence,
@@ -227,6 +228,114 @@ describe("getTranspositionTarget", () => {
 
     test.each(cases)("$name", ({ move, openOccurrences, fileOccurrences, expected }) => {
         expect(getTranspositionTarget(move, openOccurrences, fileOccurrences)).toEqual(expected);
+    });
+});
+
+describe("continuesElsewhere", () => {
+    const move: OpenMoveLine = {
+        path: [0, 0, 0],
+        rootKey: START_KEY,
+        moveOrder: "e4 e5 Nf3",
+        chapter: 0,
+    };
+    const inFile = (occurrence: Partial<FileChapterOccurrence>): FileChapterOccurrence => ({
+        chapter: 1,
+        chapterName: "Other",
+        path: [0, 0, 0],
+        hasContinuation: true,
+        rootKey: START_KEY,
+        moveOrder: "Nf3 e5 e4",
+        ...occurrence,
+    });
+    const cases: {
+        name: string;
+        move?: OpenMoveLine;
+        openOccurrences: OpenChapterOccurrence[];
+        fileOccurrences: FileChapterOccurrence[];
+        expected: boolean;
+    }[] = [
+        {
+            name: "an occurrence elsewhere in the chapter goes on",
+            openOccurrences: [{ path: [1, 0, 0], hasContinuation: true }],
+            fileOccurrences: [],
+            expected: true,
+        },
+        {
+            name: "the only other occurrence ends there",
+            openOccurrences: [{ path: [1, 0, 0], hasContinuation: false }],
+            fileOccurrences: [],
+            expected: false,
+        },
+        {
+            name: "a later candidate goes on after one that ends",
+            openOccurrences: [
+                { path: [1, 0, 0], hasContinuation: false },
+                { path: [2, 0, 0], hasContinuation: true },
+            ],
+            fileOccurrences: [],
+            expected: true,
+        },
+        {
+            name: "an earlier position of the move's own line is a repetition",
+            openOccurrences: [{ path: [0], hasContinuation: true }],
+            fileOccurrences: [],
+            expected: false,
+        },
+        {
+            name: "a later position of the move's own line is a repetition",
+            openOccurrences: [{ path: [0, 0, 0, 0, 1], hasContinuation: true }],
+            fileOccurrences: [],
+            expected: false,
+        },
+        {
+            name: "another chapter goes on",
+            openOccurrences: [],
+            fileOccurrences: [inFile({})],
+            expected: true,
+        },
+        {
+            name: "another chapter ends there",
+            openOccurrences: [],
+            fileOccurrences: [inFile({ hasContinuation: false })],
+            expected: false,
+        },
+        {
+            name: "another chapter reaches it by the same moves from the same start",
+            openOccurrences: [],
+            fileOccurrences: [inFile({ moveOrder: "e4 e5 Nf3" })],
+            expected: false,
+        },
+        {
+            name: "the open chapter's own index entry",
+            openOccurrences: [],
+            fileOccurrences: [inFile({ chapter: 0 })],
+            expected: false,
+        },
+        {
+            name: "the root has no transposition",
+            move: { ...move, path: [] },
+            openOccurrences: [{ path: [1, 0, 0], hasContinuation: true }],
+            fileOccurrences: [inFile({})],
+            expected: false,
+        },
+    ];
+
+    test.each(cases)("$name", ({ move: moved, openOccurrences, fileOccurrences, expected }) => {
+        const line = moved ?? move;
+        expect(continuesElsewhere(line, openOccurrences, fileOccurrences)).toBe(expected);
+        // It is true exactly when the marker's target is one that goes on.
+        const target = getTranspositionTarget(line, openOccurrences, fileOccurrences);
+        const targetContinues =
+            target !== undefined &&
+            [...openOccurrences, ...fileOccurrences].some(
+                (occurrence) =>
+                    occurrence.hasContinuation &&
+                    occurrence.path.join() === target.path.join() &&
+                    (target.scope === "chapter"
+                        ? !("chapter" in occurrence)
+                        : "chapter" in occurrence && occurrence.chapter === target.chapter),
+            );
+        expect(targetContinues).toBe(expected);
     });
 });
 

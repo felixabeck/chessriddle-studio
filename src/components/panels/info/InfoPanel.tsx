@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import { useStepGame } from "@/components/boards/FileChapterSwitch";
+import { useStepGame } from "@/components/boards/gameSwitchContext";
 import GameInfo from "@/components/common/GameInfo";
 import { IconAction } from "@/components/common/IconAction";
 import type { DatabaseGameOrigin } from "@/utils/tabs";

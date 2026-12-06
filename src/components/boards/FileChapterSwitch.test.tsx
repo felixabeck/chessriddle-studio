@@ -18,12 +18,12 @@ import { press } from "@/tests/keyboard";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import type { loadFileGame } from "@/utils/files";
 import { defaultTree, getBoardState, getNodeAtPath } from "@/utils/treeReducer";
+import { GameSwitchProvider } from "./FileChapterSwitch";
 import {
-  GameSwitchProvider,
   useFileChapterSwitch,
   type ChapterLandingTarget,
   type SwitchFileChapter,
-} from "./FileChapterSwitch";
+} from "./gameSwitchContext";
 
 const mocks = vi.hoisted(() => ({
   loadFileGame: vi.fn(),

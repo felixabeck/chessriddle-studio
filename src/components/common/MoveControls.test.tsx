@@ -512,6 +512,21 @@ test.each([
   row.remove();
 });
 
+test("the open-variation key hands the jump the tab's rule, not the store's default", () => {
+  settings.chooseVariation = false;
+  store = middleGameStore();
+  render();
+  const spy = vi.fn();
+  act(() => store.setState({ goToNextOpenVariation: spy }));
+  const row = focusedRow();
+
+  press("u", { target: row });
+
+  // The rule comes with the file's other chapters; a bare call would look within the tree alone.
+  expect(spy).toHaveBeenCalledWith(expect.any(Function));
+  row.remove();
+});
+
 test("arrows that only pick in the open variation list leave the row focused", () => {
   render();
   press("ArrowRight");

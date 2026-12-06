@@ -9,11 +9,8 @@ import { chooseVariationAtom } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import { nextContinuation } from "@/state/store/tree";
 import { isEngineLinePreviewOpen, isHotkeySuppressed } from "@/utils/keyboardOwnership";
-import {
-  TreeStateContext,
-  useVariationJump,
-  useVariationChooser,
-} from "@/components/common/TreeStateContext";
+import { useVariationJump } from "@/hooks/openVariationHooks";
+import { TreeStateContext, useVariationChooser } from "@/components/common/TreeStateContext";
 import IconAction from "./IconAction";
 import { releaseFocusOnMoveKey } from "./MoveCell";
 import { MoveDeletionContext } from "./MoveDeletionContext";

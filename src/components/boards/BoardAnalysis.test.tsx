@@ -67,7 +67,7 @@ import * as tabs from "@/utils/tabs";
 import { useHotkeys } from "@mantine/hooks";
 import { MantineProvider } from "@mantine/core";
 import BoardAnalysis, { scoresheetPhotoPanelLoader } from "./BoardAnalysis";
-import { useFileChapterSwitch, type SwitchFileChapter } from "./FileChapterSwitch";
+import { useFileChapterSwitch, type SwitchFileChapter } from "./gameSwitchContext";
 import { requestBoardCommand } from "./boardCommands";
 import type Board from "./Board";
 import { normalizeError, type AppError } from "@/platform/errors";

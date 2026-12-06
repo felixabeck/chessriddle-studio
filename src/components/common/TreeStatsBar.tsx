@@ -5,16 +5,21 @@ import { useSettledTree, useTreeViewDeferred } from "@/state/deferredTreeView";
 import type { TreeStore } from "@/state/store/tree";
 import { getTreeStats } from "@/utils/repertoire";
 import { releasePointerFocus } from "./MoveCell";
-import { useVariationJump } from "./TreeStateContext";
+import { useOpenVariationCheck, useVariationJump } from "@/hooks/openVariationHooks";
 
 const DEFERRED_STATS = { total: 0, leafs: 0, depth: 0, openVariations: 0 };
 
 type SettledTree = ReturnType<typeof useSettledTree>;
 
 // While a file install defers the view, skip the tree walk; release re-renders with real counts.
-// The counts follow the settled tree, so an edit paints before the whole tree is walked.
+// The counts follow the settled tree, so an edit paints before the whole tree is walked. Open
+// variations follow the notation frame's rule, the file's other chapters included.
 function useTreeStats({ root }: SettledTree, deferred: boolean) {
-  return useMemo(() => (deferred ? DEFERRED_STATS : getTreeStats(root)), [deferred, root]);
+  const isOpen = useOpenVariationCheck(root);
+  return useMemo(
+    () => (deferred ? DEFERRED_STATS : getTreeStats(root, isOpen)),
+    [deferred, root, isOpen],
+  );
 }
 
 export function TreeStatsBar({ store }: { store: TreeStore }) {

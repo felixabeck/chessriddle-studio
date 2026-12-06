@@ -1,5 +1,5 @@
 import { isPrefix } from "@/utils/misc";
-import { getBoardState, type TreeNode } from "@/utils/treeReducer";
+import { getBoardState, getMemoizedBoardStateMap, type TreeNode } from "@/utils/treeReducer";
 
 export type OpenMoveLine = {
     path: readonly number[];
@@ -49,31 +49,27 @@ export function getMoveLine(
 }
 
 /**
- * Picks the transposition target for a move among occurrences in the open chapter and other
- * chapters of the same file.
- *
- * Order: the open chapter's occurrences in tree order (excluding the move's own line), then other
- * chapters by chapter number, each in tree order (excluding the open chapter's own number and
- * occurrences reached by the same moves from the same starting position).
- * Choice: the first candidate that has a continuation, else the first candidate.
+ * The occurrences a transposition of `move` may lead to, in preference order: the open chapter's
+ * occurrences in tree order (excluding the move's own line), then other chapters by chapter number,
+ * each in tree order (excluding the open chapter's own number and occurrences reached by the same
+ * moves from the same starting position).
  */
-export function getTranspositionTarget(
+function* transpositionCandidates(
     move: OpenMoveLine,
     openOccurrences: readonly OpenChapterOccurrence[],
-    fileOccurrences: readonly FileChapterOccurrence[] = [],
-): TranspositionTarget | undefined {
-    if (move.path.length === 0) return undefined;
-
-    let firstCandidate: TranspositionTarget | undefined;
+    fileOccurrences: readonly FileChapterOccurrence[],
+): Generator<{ target: TranspositionTarget; hasContinuation: boolean }> {
+    if (move.path.length === 0) return;
     const movePath = [...move.path];
 
     for (const candidate of openOccurrences) {
         if (isPrefix(candidate.path, movePath) || isPrefix(movePath, candidate.path)) {
             continue;
         }
-        const target: TranspositionTarget = { scope: "chapter", path: candidate.path };
-        if (candidate.hasContinuation) return target;
-        firstCandidate ??= target;
+        yield {
+            target: { scope: "chapter", path: candidate.path },
+            hasContinuation: candidate.hasContinuation,
+        };
     }
 
     let orderedFileOccurrences = fileOccurrences;
@@ -89,15 +85,94 @@ export function getTranspositionTarget(
         if (candidate.rootKey === move.rootKey && candidate.moveOrder === move.moveOrder) {
             continue;
         }
-        const target: TranspositionTarget = {
-            scope: "file",
-            chapter: candidate.chapter,
-            chapterName: candidate.chapterName,
-            path: candidate.path,
+        yield {
+            target: {
+                scope: "file",
+                chapter: candidate.chapter,
+                chapterName: candidate.chapterName,
+                path: candidate.path,
+            },
+            hasContinuation: candidate.hasContinuation,
         };
-        if (candidate.hasContinuation) return target;
+    }
+}
+
+/**
+ * Picks the transposition target for a move among occurrences in the open chapter and other
+ * chapters of the same file, in `transpositionCandidates` order: the first candidate that has a
+ * continuation, else the first candidate.
+ */
+export function getTranspositionTarget(
+    move: OpenMoveLine,
+    openOccurrences: readonly OpenChapterOccurrence[],
+    fileOccurrences: readonly FileChapterOccurrence[] = [],
+): TranspositionTarget | undefined {
+    let firstCandidate: TranspositionTarget | undefined;
+    for (const { target, hasContinuation } of transpositionCandidates(
+        move,
+        openOccurrences,
+        fileOccurrences,
+    )) {
+        if (hasContinuation) return target;
         firstCandidate ??= target;
     }
-
     return firstCandidate;
+}
+
+/**
+ * Whether the position a move reaches goes on somewhere its transposition marker can lead: some
+ * candidate of `getTranspositionTarget` has a continuation.
+ */
+export function continuesElsewhere(
+    move: OpenMoveLine,
+    openOccurrences: readonly OpenChapterOccurrence[],
+    fileOccurrences: readonly FileChapterOccurrence[] = [],
+): boolean {
+    for (const { hasContinuation } of transpositionCandidates(
+        move,
+        openOccurrences,
+        fileOccurrences,
+    )) {
+        if (hasContinuation) return true;
+    }
+    return false;
+}
+
+/** The other chapters' occurrences of a board state, seen from the open chapter `chapter`. */
+export type FileOccurrenceLookup = {
+    chapter: number;
+    occurrences: (boardState: string) => FileChapterOccurrence[];
+};
+
+/**
+ * The inputs of the transposition rule for the move at `path`: the move's line and every other
+ * occurrence of its position in the open chapter and, with `file`, in the file's other chapters.
+ */
+export function transpositionInputs(
+    root: TreeNode,
+    path: readonly number[],
+    fen: string,
+    file?: FileOccurrenceLookup | null,
+): {
+    move: OpenMoveLine;
+    openOccurrences: OpenChapterOccurrence[];
+    fileOccurrences: FileChapterOccurrence[];
+} {
+    const boardState = getBoardState(fen);
+    const boardStateMap = getMemoizedBoardStateMap(root);
+    const openOccurrences = Object.hasOwn(boardStateMap, boardState)
+        ? boardStateMap[boardState].map((entry) => ({
+              path: entry.path,
+              hasContinuation: entry.node.children.length > 0,
+          }))
+        : [];
+    const fileOccurrences = file ? file.occurrences(boardState) : [];
+    // The move order only separates a shared opening in another chapter from a transposition.
+    const moveLine =
+        fileOccurrences.length > 0 ? getMoveLine(root, path) : { rootKey: "", moveOrder: "" };
+    return {
+        move: { path, ...moveLine, chapter: file?.chapter },
+        openOccurrences,
+        fileOccurrences,
+    };
 }

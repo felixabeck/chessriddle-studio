@@ -16,48 +16,33 @@ import {
 } from "lucide-react";
 import equal from "fast-deep-equal";
 import { useAtomValue, useSetAtom } from "jotai";
-import {
-  createContext,
-  memo,
-  useContext,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-  type MouseEvent,
-} from "react";
+import { createContext, memo, useContext, useMemo, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useFileChapterSwitch } from "@/components/boards/FileChapterSwitch";
+import { useFileChapterSwitch } from "@/components/boards/gameSwitchContext";
 import { usePlayFromHere } from "@/components/boards/usePlayFromHere";
 import Comment from "@/components/common/Comment";
 import IconAction from "@/components/common/IconAction";
 import { formatClock } from "@/components/boards/Clock";
 import { canAddTakeawayForMove, gameNoteRequestFamily, showClockTimesAtom } from "@/state/atoms";
-import { useFileFreshness } from "@/state/fileFreshness";
 import {
-  getFileChapterOccurrences,
-  getFilePositionIndex,
-  subscribeFilePositionIndex,
-} from "@/state/filePositionIndex";
-import {
-  getMoveLine,
   getTranspositionTarget,
-  type OpenChapterOccurrence,
+  transpositionInputs,
   type TranspositionTarget,
 } from "@/state/transpositionTarget";
 
 import type { Annotation } from "@/utils/annotation";
 import { inlineMoveNumber } from "@/utils/format";
-import { getTabFile, getTabGameNumber, isRepertoireTab } from "@/utils/tabs";
+import { isRepertoireTab } from "@/utils/tabs";
 import {
   getBoardState,
   getEffectiveGameEnd,
-  getMemoizedBoardStateMap,
   getNodeAtPath,
   type TreeNode,
 } from "@/utils/treeReducer";
 import { variationStartPath } from "@/state/store/tree";
 import type { NotationNodeIndex } from "./notationRows";
 import { pathForNotationNode } from "./notationRows";
+import { useFileOccurrences } from "@/hooks/openVariationHooks";
 import MoveCell, { releasePointerFocus } from "./MoveCell";
 import { TreeStateContext } from "./TreeStateContext";
 import { MoveDeletionContext } from "./MoveDeletionContext";
@@ -128,52 +113,22 @@ function CompleteMoveCell({
 }: CompleteMoveCellProps) {
   const store = useContext(TreeStateContext)!;
   const moveActions = useContext(NotationMoveActionsContext);
-  const [currentTab] = useOwnerTab();
   const switchChapter = useFileChapterSwitch();
-  const tabFile =
-    switchChapter && currentTab?.type === "analysis" ? getTabFile(currentTab) : undefined;
-  const openChapter = tabFile ? getTabGameNumber(currentTab) : undefined;
-  const { verifiedRevision } = useFileFreshness(currentTab?.value ?? "");
-  const activeRevision = tabFile ? verifiedRevision : null;
-  const fileIndex = useSyncExternalStore(
-    subscribeFilePositionIndex,
-    () => (tabFile ? getFilePositionIndex(tabFile.handle, activeRevision) : null),
-    () => null,
-  );
+  const fileOccurrences = useFileOccurrences();
   const state = store.getState();
   const path = useMemo(() => pathForNotationNode(nodeIndex, node) ?? [], [node, nodeIndex]);
   const isCurrentVariation = providedIsCurrentVariation ?? node === state.currentNode();
   const isStart = providedIsStart ?? equal(path, state.headers.start || []);
   const boardState = useMemo(() => getBoardState(fen), [fen]);
-  const boardStateMap = useMemo(() => getMemoizedBoardStateMap(root), [root]);
   const transpositionTarget = useMemo(() => {
     if (path.length === 0) return undefined;
-    const rawOccurrences = Object.hasOwn(boardStateMap, boardState)
-      ? boardStateMap[boardState]
-      : undefined;
-    const openOccurrences: OpenChapterOccurrence[] = rawOccurrences
-      ? rawOccurrences.map((entry) => ({
-          path: entry.path,
-          hasContinuation: entry.node.children.length > 0,
-        }))
-      : [];
-    const fileOccurrences =
-      fileIndex && openChapter !== undefined
-        ? getFileChapterOccurrences(fileIndex, boardState, openChapter)
-        : [];
-    const moveLine =
-      fileOccurrences.length > 0 ? getMoveLine(root, path) : { rootKey: "", moveOrder: "" };
-    return getTranspositionTarget(
-      {
-        path,
-        rootKey: moveLine.rootKey,
-        moveOrder: moveLine.moveOrder,
-        chapter: openChapter,
-      },
+    const {
+      move,
       openOccurrences,
-      fileOccurrences,
-    );
-  }, [boardState, boardStateMap, fileIndex, openChapter, path, root]);
+      fileOccurrences: otherChapters,
+    } = transpositionInputs(root, path, fen, fileOccurrences);
+    return getTranspositionTarget(move, openOccurrences, otherChapters);
+  }, [fen, fileOccurrences, path, root]);
   const [open, setOpen] = useState(false);
   const { t } = useTranslation();
   const showClockTimes = useAtomValue(showClockTimesAtom);

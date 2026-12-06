@@ -1,18 +1,17 @@
-import {
-  createContext,
-  use,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
 import { notifications } from "@mantine/notifications";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import type { AdjacentDirection } from "@/bindings";
+import {
+  FileChapterSwitchContext,
+  StepGameContext,
+  type ChapterLandingTarget,
+  type StepGame,
+  type SwitchFileChapter,
+} from "@/components/boards/gameSwitchContext";
 import { listedDatabaseTitle } from "@/components/common/useOpenDatabaseGame";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
@@ -49,32 +48,6 @@ import {
 } from "@/utils/tabs";
 import { locateBoardState } from "@/utils/treeReducer";
 
-/**
- * Optional position to land on after loading a target chapter.
- * `boardState` is a `getBoardState` key; `path` is checked first via `locateBoardState` before
- * falling back to the first matching node in the loaded chapter.
- */
-export type ChapterLandingTarget = {
-  path: readonly number[];
-  boardState: string;
-};
-
-/**
- * Switches the current file-backed analysis tab to another chapter of its file.
- *
- * `chapter` is the 0-based game index in the file — the same numbering used by
- * `getTabGameNumber`, `loadFileGame` / `tauri.readGames` start index, and
- * `filePositionIndex`'s `chapter` field.
- *
- * When `landing` is provided, the loaded chapter must be present on disk and contain
- * `landing.boardState` (matched via `locateBoardState`). If not, nothing is installed, the open
- * chapter stays untouched, and an error notification is shown.
- */
-export type SwitchFileChapter = (chapter: number, landing?: ChapterLandingTarget) => Promise<void>;
-
-/** Steps the current file or database game tab to the next or previous game, in the same tab. */
-export type StepGame = (direction: AdjacentDirection) => Promise<void>;
-
 type ChapterSwitchRequest = {
   kind: "file";
   tab: FileBackedTab;
@@ -100,19 +73,6 @@ type DatabaseStepRequest = {
 type GameSwitchRequest = ChapterSwitchRequest | DatabaseStepRequest;
 
 type ChapterTreeSnapshot = Pick<ReturnType<TreeStore["getState"]>, "root" | "headers" | "dirty">;
-
-const FileChapterSwitchContext = createContext<SwitchFileChapter | null>(null);
-const StepGameContext = createContext<StepGame | null>(null);
-
-/** Returns the tab-scoped chapter switcher when inside `GameSwitchProvider`, else `null`. */
-export function useFileChapterSwitch(): SwitchFileChapter | null {
-  return use(FileChapterSwitchContext);
-}
-
-/** Returns the tab-scoped next/previous game step when inside `GameSwitchProvider`, else `null`. */
-export function useStepGame(): StepGame | null {
-  return use(StepGameContext);
-}
 
 function isDatabaseGameTab(tab?: Tab | null): tab is DatabaseGameTab {
   return tab?.gameOrigin.kind === "database";

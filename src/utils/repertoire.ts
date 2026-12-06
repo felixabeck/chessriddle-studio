@@ -7,17 +7,12 @@ import type {
     RecentGame,
 } from "@/bindings";
 import { tauri } from "@/platform/tauri";
+import { createOpenVariationCheck, type OpenVariationCheck } from "@/state/openVariations";
 import { dateOrderKey } from "./pgnDate";
 import type { Position } from "./practicePosition";
 import { validWeight } from "./practicePosition";
 import { isInPracticeScope, isUserToMove } from "./practiceScope";
-import {
-    getNodeAtPath,
-    getResolvedPathLength,
-    type TreeNode,
-    getBoardState,
-    isOpenVariation,
-} from "./treeReducer";
+import { getNodeAtPath, getResolvedPathLength, type TreeNode, getBoardState } from "./treeReducer";
 
 export type PositionMove = {
     san: string;
@@ -586,25 +581,32 @@ export function findBiggestGap(
     return bestPath;
 }
 
-/** Moves, leaves, depth and open variations of a tree, in one walk over every node. */
-export function getTreeStats(root: TreeNode) {
+/**
+ * Moves, leaves, depth and open variations of a tree, in one walk over every node. Open variations
+ * follow `isOpen`, by default the open-variation rule within this tree alone.
+ */
+export function getTreeStats(
+    root: TreeNode,
+    isOpen: OpenVariationCheck = createOpenVariationCheck(root),
+) {
     let total = 0;
     let leafs = 0;
     let depth = 0;
     let openVariations = 0;
-    const stack: { node: TreeNode; depth: number }[] = [{ node: root, depth: 0 }];
+    const stack: { node: TreeNode; path: number[] }[] = [{ node: root, path: [] }];
 
     while (stack.length > 0) {
-        const { node, depth: nodeDepth } = stack.pop()!;
-        depth = Math.max(depth, nodeDepth);
+        const { node, path } = stack.pop()!;
+        depth = Math.max(depth, path.length);
         if (node.children.length === 0) {
             leafs += 1;
             continue;
         }
         total += node.children.length;
         for (let index = 0; index < node.children.length; index += 1) {
-            if (isOpenVariation(node, index)) openVariations += 1;
-            stack.push({ node: node.children[index], depth: nodeDepth + 1 });
+            const childPath = [...path, index];
+            if (isOpen(node, index, childPath)) openVariations += 1;
+            stack.push({ node: node.children[index], path: childPath });
         }
     }
     return { total, leafs, depth, openVariations };

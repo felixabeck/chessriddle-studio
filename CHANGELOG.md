@@ -12,6 +12,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Fixed
 
+- Open variations: a side line one move long is no longer framed, counted or jumped to when its position goes on in another move order, in the same chapter or in another chapter of the same file.
 - A database's game list in a narrow window no longer turns into stacked blocks after Settings was opened.
 
 ## 1.6.0
