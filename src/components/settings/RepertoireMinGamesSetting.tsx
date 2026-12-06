@@ -17,7 +17,12 @@ function presetFor(minGames: number): Preset {
   return match ?? "custom";
 }
 
-export default function RepertoireMinGamesSetting() {
+/**
+ * The coverage threshold's preset select and custom field. Inside a popover the preset list stays
+ * in the popover (`inPopover`), so choosing an option is not a click outside it and Escape closes
+ * the list before the popover.
+ */
+export default function RepertoireMinGamesSetting({ inPopover = false }: { inPopover?: boolean }) {
   const { t, i18n } = useTranslation();
   const inheritedLabel = useContext(SettingLabelContext);
   const [minGames, setMinGames] = useAtom(coverageMinGamesAtom);
@@ -60,6 +65,7 @@ export default function RepertoireMinGamesSetting() {
       <SettingsSelect
         w={200}
         allowDeselect={false}
+        comboboxProps={inPopover ? { withinPortal: false } : undefined}
         data={data}
         value={preset}
         onChange={(val) => {

@@ -7,7 +7,6 @@ import {
   Group,
   Loader,
   Paper,
-  Popover,
   Progress,
   Stack,
   Text,
@@ -35,6 +34,7 @@ import { isTreeViewDeferred, useSettledTree, useTreeView } from "@/state/deferre
 import { ResultBar } from "@/components/common/ResultBar";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { TreeStatsBar } from "@/components/common/TreeStatsBar";
+import AppPopover from "@/components/common/AppPopover";
 import IconAction from "@/components/common/IconAction";
 import { focusTokens } from "@/components/common/notationRows";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
@@ -544,13 +544,13 @@ function ThresholdControl() {
   const { t } = useTranslation();
   const label = t("Board.Repertoire.Threshold");
   return (
-    <Popover position="bottom-end" withArrow shadow="md" withinPortal>
-      <Popover.Target>
+    <AppPopover position="bottom-end" withArrow shadow="md" withinPortal>
+      <AppPopover.Target>
         <IconAction label={label} size="xs" variant="subtle" data-coverage-threshold>
           <SlidersHorizontal size="0.875rem" />
         </IconAction>
-      </Popover.Target>
-      <Popover.Dropdown maw="20rem">
+      </AppPopover.Target>
+      <AppPopover.Dropdown maw="20rem">
         <Stack gap="xs">
           <Text fz="sm" fw={600}>
             {label}
@@ -559,11 +559,11 @@ function ThresholdControl() {
             {t("Board.Repertoire.ThresholdHelp")}
           </Text>
           <SettingLabelContext.Provider value={label}>
-            <RepertoireMinGamesSetting />
+            <RepertoireMinGamesSetting inPopover />
           </SettingLabelContext.Provider>
         </Stack>
-      </Popover.Dropdown>
-    </Popover>
+      </AppPopover.Dropdown>
+    </AppPopover>
   );
 }
 

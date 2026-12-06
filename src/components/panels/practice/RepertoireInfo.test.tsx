@@ -2275,3 +2275,52 @@ test("due figures are absent while the board's deck cannot be read; the line fig
   expect(openGame.getAttribute("data-lines")).toBe("1");
   expect(openGame.hasAttribute("data-due")).toBe(false);
 });
+
+test("the threshold's preset list stays inside its popover: Custom keeps it open, Escape closes the list first", async () => {
+  const fixture = await realCoverageFixture();
+  await renderRepertoireInfo(fixture.initial, "threshold-in-popover");
+  await flush();
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>("[data-coverage-threshold]")!.click(),
+  );
+  const popover = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLElement>(".mantine-Popover-dropdown");
+    expect(found?.textContent).toContain("Board.Repertoire.ThresholdHelp");
+    return found!;
+  });
+  const select = popover.querySelector<HTMLInputElement>("input.mantine-Select-input")!;
+  await act(async () => {
+    select.focus();
+    select.click();
+  });
+  // The list renders inside the popover, so pressing on an option is not a click outside it.
+  const custom = await vi.waitFor(() => {
+    const found = [...popover.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
+      option.textContent?.startsWith("Settings.Repertoire.Custom"),
+    );
+    expect(found).toBeDefined();
+    return found!;
+  });
+  await act(async () => {
+    custom.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    custom.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    custom.click();
+  });
+  await flush();
+  expect(document.body.textContent).toContain("Board.Repertoire.ThresholdHelp");
+  // Custom shows the number field, labelled by the control.
+  expect(popover.querySelector('input[aria-label="Board.Repertoire.Threshold"]')).not.toBeNull();
+
+  // With the list open, Escape closes the list and leaves the popover.
+  await act(async () => {
+    select.focus();
+    select.click();
+  });
+  const list = popover.querySelector<HTMLElement>(".mantine-Select-dropdown")!;
+  expect(list).not.toBeNull();
+  await act(async () => {
+    select.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(getComputedStyle(list).display).toBe("none");
+  expect(document.body.textContent).toContain("Board.Repertoire.ThresholdHelp");
+});
