@@ -7,6 +7,7 @@ import {
     gameOpeningCommands,
     gameOpeningFixture,
     selectFilesTreeRow,
+    scrollbarFreeScreenshot,
 } from "./fixtures";
 
 // Several games of a database at once (friend-feedback row 32) and renumbering a database in the
@@ -123,7 +124,10 @@ test("Ctrl- and Shift-click select games, and the bar exports and copies them in
     for (const n of [2, 3, 4, 5, 9])
         await expect(gameRow(page, n)).toHaveAttribute("aria-selected", "true");
     await expect(gameRow(page, 6)).toHaveAttribute("aria-selected", "false");
-    await expect(page).toHaveScreenshot("selection-bar.png", { fullPage: false });
+    await expect(page).toHaveScreenshot("selection-bar.png", {
+        fullPage: false,
+        stylePath: scrollbarFreeScreenshot,
+    });
 
     await selectionBar(page).getByRole("button", { name: "Export as PGN" }).click();
     await expect
@@ -214,7 +218,10 @@ test("dragging the selection onto a database of the drop panel copies it; Escape
     expect(await invocations(page, "copy_games_to_database")).toEqual([]);
 
     await drag(async (target) => {
-        await expect(page).toHaveScreenshot("selection-drop-panel.png", { fullPage: false });
+        await expect(page).toHaveScreenshot("selection-drop-panel.png", {
+            fullPage: false,
+            stylePath: scrollbarFreeScreenshot,
+        });
         await page.mouse.up();
         void target;
     });
