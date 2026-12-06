@@ -32175,3 +32175,19 @@ Fixed in 715c38d6b. `GameSelector` parses row titles through one `createConcurre
 
 Fixed again in the repair after the red CI run 47616384796. The out-of-view cancellation (`abortOutside`) is removed and `useVirtualPageLoader` is back as on 24af71959, so a requested range finishes after the user scrolls past it (`e2e/files-preview.spec.ts:454` passes again). `GameSelector` runs page reads and row-title parses through one `createConcurrencyLimit(4)` per list, so one list never holds more than four native reads, also during a fast drag across many ranges (round-3 correctness blocker). Tests: "the list stays within the native read limit" (first load, 30-range drag with reads and parses counted together, reload, parses after close start cancelled), queued-abort tests in ownGamesFeed and preparationRun. Revert probes: reads outside the limiter and a limiter per load call each fail the drag test. `files-preview` and `engine-gap` specs passed in the e2e container (49 passed); `engine-gap: two engine cards … dark` timed out in CI only and touches none of the changed files. checks:pre-review, tsgo and 1183 related tests green. Agy lenses round 3 (correctness REVISE, root-cause and tests APPROVED) and round 4 (correctness, tests APPROVED).
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d97a03d8f7273d954ffc258f522ec84e95c946b5240829d8f64352e9431d6106","header_sha256":"234dcd7c17d4c2f89cc669323cb8cacf11cba4f13a9b8f5a9aff389701900728","header_status":"handled","input_sha256":"300930e76eefe684e9f64cd28f8600ec52322705e381debf0d503cb2eb2c8263","kind":"mutation-receipt","operation":"b02a884434dd3b8f01762af8bee434ad12128d85f57285a2c3c1f83d44aeb52b","options":{"section":null},"request_id_sha256":null,"results":["f-20261206-01"],"target":"f-20261206-01","v":1} -->
+
+---
+
+## 2026-12-06 — filed through the inbox spool
+
+### GameSelector test "row parses still waiting when the list closes start already cancelled" bounds cumulative parse starts, which depends on timer order
+
+* **ID:** f-20261206-02 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Test run 47623889727 on 810aa2fa8 (job `frontend`), Claude Code 2026-12-06
+* **Where:** `src/components/panels/info/GameSelector.test.tsx` "the list stays within the native read limit" › "row parses still waiting when the list closes start already cancelled" (added for f-20261206-01 in d9b18640d).
+* **Failure scenario:** CI `frontend` failed with "AssertionError: expected 8 to be less than or equal to 4" at `GameSelector.test.tsx:1990`; locally the test fails 6/6 when run alone (`vitest run … -t "row parses still waiting"`) and passes 3/3 in the full file.
+* **Defect:** `startedOpen` is the number of parses *started* before the list closes, cumulative. Each mocked parse takes one `setTimeout(0)` tick and the wait loop also advances one tick at a time, so depending on timer order the first four parses finish and the next four start before the loop checks: 8 started, at most 4 at once. The product bound (one `createConcurrencyLimit(4)` per list) holds; the test asserts the wrong quantity. Related: f-20261206-01.
+* **Proof:** the test asserts that parses were still waiting when the list closed and that concurrency stayed within the limit, passes alone and in the full file repeatedly, and still goes red when the close does not cancel waiting parses.
+* **CI run:** 47623889727
+* **Repair owner:** 18465ecc-3367-468a-99d6-ed7d7fb444d2 on tuxedo-atlas, 2026-12-06T08:03:59Z
