@@ -3989,10 +3989,11 @@ async fn startup_migration_preserves_unrelated_active_read_while_interactive_mov
         let mut conn = SqliteConnection::establish(legacy_db_path.to_str().unwrap()).unwrap();
         conn.batch_execute(include_str!("../../db/create.sql"))
             .unwrap();
-        conn.batch_execute(
-            "INSERT INTO Info (Name, Value) VALUES ('Version', '2.4.0'); \
+        conn.batch_execute(&format!(
+            "INSERT INTO Info (Name, Value) VALUES ('Version', '{}'); \
              INSERT INTO Info (Name, Value) VALUES ('Title', 'Ref DB');",
-        )
+            crate::db::TEST_DATABASE_VERSION
+        ))
         .unwrap();
     }
 

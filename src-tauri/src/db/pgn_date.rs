@@ -51,6 +51,17 @@ pub(super) fn parse_canonical(date: &str) -> Option<Cow<'_, str>> {
     is_canonical(&normalized).then_some(normalized)
 }
 
+/// `(year, month, day)` of a PGN date in either spelling; `None` for an absent or unknown year,
+/// `month`/`day` `None` when unknown. Values are parsed, not range-checked.
+pub(super) fn parts(date: Option<&str>) -> Option<(i32, Option<u32>, Option<u32>)> {
+    let date = canonical(date?);
+    let mut parts = date.split('.');
+    let year = parts.next()?.parse::<i32>().ok()?;
+    let month = parts.next().and_then(|month| month.parse::<u32>().ok());
+    let day = parts.next().and_then(|day| day.parse::<u32>().ok());
+    Some((year, month, day))
+}
+
 /// A date with a known year, month and day, in either the one- or two-digit spelling.
 pub(super) fn is_complete(date: &str) -> bool {
     let date = canonical(date);

@@ -518,6 +518,7 @@ pub(super) fn refresh_derived_database_data_from(
     db: &mut SqliteConnection,
     source: event_summaries::RowSource,
 ) -> Result<(), Error> {
+    event_editions::regroup_dirty_names(db, source)?;
     event_summaries::refresh_event_summaries(db, source)?;
     let game_count: i64 = games::table.count().get_result(db)?;
     update_info_count(db, "GameCount", game_count)?;

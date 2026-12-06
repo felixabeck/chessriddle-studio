@@ -363,7 +363,7 @@ fn summaries_order_unknown_date_parts_before_known_parts_and_preserve_raw_values
          (2,'2024.??.??'),(2,'2025.05.??'),(2,'2025.??.??'),
          (3,NULL),(3,'????.??.??'),
          (4,'2025.05.03'),(4,'2025.06.??'),
-         (5,'2025.05.04'),(5,'2026.??.??');",
+         (5,'2025.12.20'),(5,'2026.??.??');",
     )
     .unwrap();
     db.transaction::<_, Error, _>(refresh_derived_database_data)
@@ -374,7 +374,7 @@ fn summaries_order_unknown_date_parts_before_known_parts_and_preserve_raw_values
         (2, Some("2024.??.??"), Some("2025.05.??")),
         (3, None, None),
         (4, Some("2025.05.03"), Some("2025.06.??")),
-        (5, Some("2025.05.04"), Some("2026.??.??")),
+        (5, Some("2025.12.20"), Some("2026.??.??")),
     ] {
         let event = events::table.find(id).first::<Event>(&mut db).unwrap();
         assert_eq!(event.start_date.as_deref(), start, "event {id}");
@@ -417,8 +417,10 @@ fn summaries_preserve_malformed_and_empty_dates_with_padded_keys() {
     let mut db = SqliteConnection::establish(":memory:").unwrap();
     db.batch_execute(CREATE_TABLES_SQL).unwrap();
     db.batch_execute(
+        // Event 3 has no name, so date-gap regrouping leaves its malformed and
+        // valid dates in one row and the summary compares them.
         "INSERT INTO Events(ID,Name) VALUES
-         (1,'Malformed only'),(2,'Empty date'),(3,'Mixed');
+         (1,'Malformed only'),(2,'Empty date'),(3,NULL);
          INSERT INTO Games(EventID,Date) VALUES
          (1,'N/A'),(2,''),(3,'N/A'),(3,'2025.05.20');",
     )
@@ -567,9 +569,9 @@ fn production_read_date_sort_uses_latest_end_and_earliest_start() {
     db.batch_execute(
         "INSERT INTO Events(ID,Name) VALUES(1,'A'),(2,'B'),(3,'C');
          INSERT INTO Games(EventID,Date) VALUES
-         (1,'2000.01.01'),(1,'2025.01.01'),
-         (2,'2024.01.01'),(2,'2024.02.01'),
-         (3,'2010.01.01'),(3,'2010.01.02');",
+         (1,'2024.01.01'),(1,'2024.04.01'),
+         (2,'2024.03.01'),(2,'2024.03.02'),
+         (3,'2024.01.05'),(3,'2024.01.06');",
     )
     .unwrap();
     db.transaction::<_, Error, _>(refresh_derived_database_data)
@@ -604,7 +606,7 @@ fn production_read_date_sort_normalizes_unknown_parts_and_preserves_raw_dates() 
         "INSERT INTO Events(ID,Name) VALUES
          (1,'Year only'),(2,'December'),(3,'June'),(4,'May'),
          (5,'Undated'),(6,'Alpha'),(8,'January');
-         INSERT INTO Events(ID,Name,Year) VALUES(7,'Alpha',2024);
+         INSERT INTO Events(ID,Name,Year) VALUES(7,'Beta',2024);
          INSERT INTO Games(EventID,Date) VALUES
          (1,'2025.??.??'),(2,'2025.12.31'),
          (3,'2025.05.03'),(3,'2025.06.??'),(4,'2025.05.20'),

@@ -4951,7 +4951,8 @@ mod tests {
         let mut conn = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
         conn.batch_execute(include_str!("../db/create.sql"))
             .unwrap();
-        sql_query("INSERT OR REPLACE INTO Info (Name, Value) VALUES ('Version', '2.4.0')")
+        sql_query("INSERT OR REPLACE INTO Info (Name, Value) VALUES ('Version', ?)")
+            .bind::<diesel::sql_types::Text, _>(crate::db::TEST_DATABASE_VERSION)
             .execute(&mut conn)
             .unwrap();
         sql_query("INSERT OR REPLACE INTO Info (Name, Value) VALUES ('Description', '')")

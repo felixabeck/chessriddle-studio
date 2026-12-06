@@ -382,37 +382,67 @@ fn players_map_to_the_one_player_with_their_name_key_and_never_to_an_ambiguous_o
     );
 }
 
-#[test]
-fn an_event_keeps_its_source_edition_year() {
-    let base = [
-        game("A", "B", "????.??.??", "1-0", MOVES),
-        game("A", "B", "2025.03.01", "1-0", OTHER_MOVES),
-    ]
-    .concat();
-    let case = case(&base, "");
-    {
-        let state = case.app.state::<AppState>();
-        let mut db = state
-            .database_repository
-            .connection(&crate::db::repository::test_target(&case.base_path), None)
-            .unwrap();
-        // One edition whose first game has no date.
-        db.batch_execute(
-            "UPDATE Games SET EventID = (SELECT ID FROM Events WHERE Name = 'Open' AND Year = 2025);
-             DELETE FROM Events WHERE Name = 'Open' AND Year = 0;",
-        )
-        .unwrap();
-    }
+#[derive(diesel::QueryableByName)]
+struct Sequence {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    seq: i64,
+}
 
-    merge_with(&case, request(&case, Vec::new()), &CancellationToken::new()).unwrap();
+#[test]
+fn a_shared_edition_reuses_the_target_row() {
+    // Base and source both hold the 2025 "Open"; the source's game joins the base's row.
+    let case = case(
+        &game("A", "B", "2025.03.01", "1-0", MOVES),
+        &game("C", "D", "2025.03.02", "0-1", OTHER_MOVES),
+    );
+    let source = case.source.clone();
+    merge_with(
+        &case,
+        request(&case, vec![source]),
+        &CancellationToken::new(),
+    )
+    .unwrap();
 
     let db = &mut *target_db(&case);
-    let years = events::table
+    let editions = events::table
         .filter(events::name.eq("Open"))
-        .select(events::year)
-        .load::<i32>(db)
+        .select((events::id, events::year, events::game_count))
+        .load::<(i32, i32, i32)>(db)
         .unwrap();
-    assert_eq!(years, [2025]);
+    let [(id, year, game_count)] = editions.as_slice() else {
+        panic!("one Open edition expected: {editions:?}");
+    };
+    assert_eq!((*year, *game_count), (2025, 2));
+    // No row was inserted for the source and dropped again by the regrouping.
+    let sequence = diesel::sql_query("SELECT seq FROM sqlite_sequence WHERE name = 'Events'")
+        .get_result::<Sequence>(db)
+        .unwrap()
+        .seq;
+    assert_eq!(sequence, i64::from(*id));
+}
+
+#[test]
+fn a_merge_joins_editions_that_meet_across_new_year() {
+    // Each source has its own calendar-year edition; together they are one event.
+    let case = case(
+        &game("A", "B", "2024.12.20", "1-0", MOVES),
+        &game("C", "D", "2025.01.10", "0-1", OTHER_MOVES),
+    );
+    let source = case.source.clone();
+    merge_with(
+        &case,
+        request(&case, vec![source]),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+
+    let db = &mut *target_db(&case);
+    let editions = events::table
+        .filter(events::name.eq("Open"))
+        .select((events::year, events::game_count))
+        .load::<(i32, i32)>(db)
+        .unwrap();
+    assert_eq!(editions, [(2024, 2)]);
 }
 
 #[test]

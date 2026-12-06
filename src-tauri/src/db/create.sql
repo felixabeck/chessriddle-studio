@@ -12,9 +12,10 @@ CREATE TABLE Events (
     GameCount INTEGER NOT NULL DEFAULT 0,
     PlayerCount INTEGER NOT NULL DEFAULT 0,
     AvgElo INTEGER,
-    Year INTEGER NOT NULL DEFAULT 0,
-    UNIQUE(Name, Year)
+    Year INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE INDEX events_name_year_idx ON Events(Name, Year);
 
 CREATE TABLE Sites (
     ID INTEGER PRIMARY KEY AUTOINCREMENT,

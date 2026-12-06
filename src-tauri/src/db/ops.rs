@@ -23,7 +23,9 @@ pub fn create_player(
     }
 }
 
-/// Calendar edition shared by import and edit. Partial dates still identify a year.
+/// Calendar year of a game's date, the provisional edition key of import and edit.
+/// Partial dates still identify a year. The post-write refresh then regroups the
+/// name's editions by date gaps (`event_editions`).
 pub(super) fn event_year(name: &str, date: Option<&str>) -> i32 {
     if name.is_empty() || name == "Unknown" {
         return 0;
@@ -48,24 +50,30 @@ pub fn create_event(
     name: &str,
     date: Option<&str>,
 ) -> Result<Event, diesel::result::Error> {
+    find_or_create_event_edition(conn, name, event_year(name, date))
+}
+
+/// The lowest-ID row of `(name, year)`, inserted when there is none. Editions are
+/// not unique by year; the caller's write transaction serialises this lookup.
+pub(super) fn find_or_create_event_edition(
+    conn: &mut SqliteConnection,
+    name: &str,
+    year: i32,
+) -> Result<Event, diesel::result::Error> {
     use crate::db::schema::events;
 
-    let new_event = NewEvent {
-        name,
-        year: event_year(name, date),
-    };
-
-    let event = diesel::insert_or_ignore_into(events::table)
-        .values(&new_event)
-        .execute(conn);
-
-    match event {
-        Ok(_) => events::table
-            .filter(events::name.eq(name))
-            .filter(events::year.eq(new_event.year))
-            .first::<Event>(conn),
-        Err(e) => Err(e),
+    if let Some(event) = events::table
+        .filter(events::name.eq(name))
+        .filter(events::year.eq(year))
+        .order(events::id)
+        .first::<Event>(conn)
+        .optional()?
+    {
+        return Ok(event);
     }
+    diesel::insert_into(events::table)
+        .values(&NewEvent { name, year })
+        .get_result::<Event>(conn)
 }
 
 pub fn create_site(conn: &mut SqliteConnection, name: &str) -> Result<Site, diesel::result::Error> {

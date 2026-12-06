@@ -14,7 +14,7 @@ use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use super::encoding::{try_iter_mainline_move_bytes, try_iter_mainline_move_bytes_cancellable};
 use super::models::{Event, Game, NewGame, Player, Site};
-use super::ops::{create_game, create_player, create_site};
+use super::ops::{create_game, create_player, create_site, find_or_create_event_edition};
 use super::*;
 
 /// The standard start position, which a NULL `FEN` stands for.
@@ -230,22 +230,10 @@ pub(super) fn name_key(name: &str) -> Option<String> {
     Some(tokens.join(" "))
 }
 
-/// `(year, month, day)` of a PGN date; `None` for an absent year, `month`/`day` `None` when
-/// unknown.
-fn date_parts(date: Option<&str>) -> Option<(i32, Option<u32>, Option<u32>)> {
-    let date = date?;
-    let date = pgn_date::canonical(date);
-    let mut parts = date.split('.');
-    let year = parts.next()?.parse::<i32>().ok()?;
-    let month = parts.next().and_then(|month| month.parse::<u32>().ok());
-    let day = parts.next().and_then(|day| day.parse::<u32>().ok());
-    Some((year, month, day))
-}
-
 /// Dates of one game in two sources: within `DUPLICATE_DAY_WINDOW` days when both are complete,
 /// the same year when either is partial, anything when either has no year.
 pub(super) fn dates_match(left: Option<&str>, right: Option<&str>) -> bool {
-    let (Some(left), Some(right)) = (date_parts(left), date_parts(right)) else {
+    let (Some(left), Some(right)) = (pgn_date::parts(left), pgn_date::parts(right)) else {
         return true;
     };
     let complete = |(year, month, day): (i32, Option<u32>, Option<u32>)| {
@@ -524,18 +512,8 @@ impl Merge {
         }
         let id = match (event.id, database_index_name(event.name.as_deref())) {
             (0, _) | (_, None) => 0,
-            // The source's own edition year, not one re-derived from its first game's date.
-            (_, Some(name)) => {
-                diesel::sql_query("INSERT OR IGNORE INTO Events (Name, Year) VALUES (?, ?)")
-                    .bind::<Text, _>(name)
-                    .bind::<Integer, _>(event.year)
-                    .execute(db)?;
-                events::table
-                    .filter(events::name.eq(name))
-                    .filter(events::year.eq(event.year))
-                    .select(events::id)
-                    .first::<i32>(db)?
-            }
+            // The source's own edition year; the post-merge refresh regroups by date gaps.
+            (_, Some(name)) => find_or_create_event_edition(db, name, event.year)?.id,
         };
         self.events.insert(event.id, id);
         Ok(id)

@@ -37,7 +37,11 @@ pub(crate) use content_validation::{
     inspect as inspect_content_validation,
     seed_failure_for_test as seed_content_validation_failure_for_test, write_stamp_for_test,
 };
+/// Schema version written by fixtures that build a database from `create.sql`.
+#[cfg(test)]
+pub(crate) const TEST_DATABASE_VERSION: &str = migrations::CURRENT_DATABASE_VERSION;
 mod encoding;
+mod event_editions;
 mod event_summaries;
 pub(crate) mod linked_collections;
 mod migrations;
@@ -1565,7 +1569,9 @@ pub(crate) fn create_schema_database_file(
     let mut connection = diesel::SqliteConnection::establish(database.to_str().unwrap()).unwrap();
     connection.batch_execute(CREATE_TABLES_SQL).unwrap();
     connection
-        .batch_execute("INSERT INTO Info (Name, Value) VALUES ('Version', '2.4.0');")
+        .batch_execute(&format!(
+            "INSERT INTO Info (Name, Value) VALUES ('Version', '{TEST_DATABASE_VERSION}');"
+        ))
         .unwrap();
     drop(connection);
     database
@@ -10627,6 +10633,13 @@ mod tests {
         // reads that table's name index in order instead of sorting every game.
         let hinted_joins = ["+white.ID", "+black.ID", "+Events.ID", "+Sites.ID"];
         let walked_tables = ["white", "black", "Events", "Sites"];
+        // Events is ordered by its (Name, Year) index, the others by their UNIQUE(Name).
+        let walked_indexes = [
+            "sqlite_autoindex_",
+            "sqlite_autoindex_",
+            "events_name_year_idx",
+            "sqlite_autoindex_",
+        ];
         for (position, sort) in name_sorts.iter().enumerate() {
             for (plain_page, page) in [(false, Some(1)), (true, None)] {
                 query(sort.clone(), SortDirection::Asc, page);
@@ -10652,7 +10665,7 @@ mod tests {
                 assert!(
                     plan.first().is_some_and(|step| {
                         step.starts_with(&format!("SCAN {} USING ", walked_tables[position]))
-                            && step.contains("INDEX sqlite_autoindex_")
+                            && step.contains(&format!("INDEX {}", walked_indexes[position]))
                     }),
                     "{sort:?}: {plan:?}"
                 );
@@ -16093,7 +16106,9 @@ mod deletion_tests {
         let mut connection = SqliteConnection::establish(database.to_str().unwrap()).unwrap();
         connection.batch_execute(CREATE_TABLES_SQL).unwrap();
         connection
-            .batch_execute("INSERT INTO Info (Name, Value) VALUES ('Version', '2.4.0');")
+            .batch_execute(&format!(
+                "INSERT INTO Info (Name, Value) VALUES ('Version', '{TEST_DATABASE_VERSION}');"
+            ))
             .unwrap();
         connection.batch_execute(
             "INSERT INTO Games (ID, Result, Moves, PawnHome, WhiteMaterial, BlackMaterial) VALUES (1, '*', X'', 0, 0, 0);"

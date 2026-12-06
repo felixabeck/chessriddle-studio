@@ -263,7 +263,11 @@ fn assert_upgrade_result(path: &Path, upgraded: bool, game_count: i64, data_revi
         .unwrap();
     assert_eq!(
         version.as_deref(),
-        Some(if upgraded { "2.4.0" } else { "2.3.0" })
+        Some(if upgraded {
+            migrations::CURRENT_DATABASE_VERSION
+        } else {
+            migrations::PRE_EVENT_EDITION_DATABASE_VERSION
+        })
     );
     assert_eq!(
         games::table.count().get_result::<i64>(&mut db).unwrap(),
@@ -413,7 +417,8 @@ fn pgn_conversion_after_upgrade_case(succeeds: bool) {
     let source = dir.path().join("import.pgn");
     std::fs::write(
         &source,
-        "[Event \"Annual\"]\n[Date \"2024.05.06\"]\n\n1. e4 *",
+        // Within the gap of 2024.01.01, so it joins that edition.
+        "[Event \"Annual\"]\n[Date \"2024.03.06\"]\n\n1. e4 *",
     )
     .unwrap();
     let file = grant_pgn_file(&app, &source, "import.pgn", vec![PathOperation::ReadPgn]);
@@ -444,5 +449,236 @@ fn pgn_conversion_after_upgrade_case(succeeds: bool) {
         true,
         if succeeds { 3 } else { 2 },
         u64::from(succeeds),
+    );
+}
+
+/// (ID, Year, GameCount) of every edition of `name`, by ID.
+fn edition_rows(db: &mut SqliteConnection, name: &str) -> Vec<(i32, i32, i32)> {
+    events::table
+        .filter(events::name.eq(name))
+        .order(events::id)
+        .select((events::id, events::year, events::game_count))
+        .load(db)
+        .unwrap()
+}
+
+fn memory_database() -> SqliteConnection {
+    let mut db = SqliteConnection::establish(":memory:").unwrap();
+    db.batch_execute("PRAGMA foreign_keys = ON;").unwrap();
+    db.batch_execute(CREATE_TABLES_SQL).unwrap();
+    db
+}
+
+fn import_dates(db: &mut SqliteConnection, name: &str, dates: &[&str]) {
+    db.transaction::<_, Error, _>(|db| {
+        for date in dates {
+            TempGame {
+                event_name: Some(name.into()),
+                date: Some((*date).into()),
+                ..Default::default()
+            }
+            .insert_to_db(db)?;
+        }
+        refresh_derived_database_data(db)
+    })
+    .unwrap();
+}
+
+#[test]
+fn import_joins_a_season_across_new_year_and_splits_a_name_reused_in_one_year() {
+    let mut db = memory_database();
+    import_dates(
+        &mut db,
+        "Club",
+        &["2023.10.05", "2023.12.14", "2024.01.11", "2024.03.21"],
+    );
+    import_dates(&mut db, "Cup", &["2024.03.09", "2024.10.26"]);
+    let club = events::table
+        .filter(events::name.eq("Club"))
+        .load::<Event>(&mut db)
+        .unwrap();
+    assert_eq!(
+        club.iter()
+            .map(|event| (
+                event.year,
+                event.game_count,
+                event.start_date.as_deref(),
+                event.end_date.as_deref()
+            ))
+            .collect::<Vec<_>>(),
+        [(2023, 4, Some("2023.10.05"), Some("2024.03.21"))]
+    );
+    // Two rows share (Cup, 2024): the edition identity is not the year.
+    let cup = edition_rows(&mut db, "Cup");
+    assert_eq!(
+        cup.iter()
+            .map(|(_, year, games)| (*year, *games))
+            .collect::<Vec<_>>(),
+        [(2024, 1), (2024, 1)]
+    );
+    event_summary_tests::assert_event_summaries(&mut db);
+}
+
+fn insert_game(
+    state: &AppState,
+    handle: &DatabaseHandle,
+    event: &str,
+    date: &str,
+) -> InsertedDbGame {
+    let pgn = format!(
+        "[Event \"{event}\"]\n[Date \"{date}\"]\n[White \"One\"]\n[Black \"Two\"]\n\n1. e4 *"
+    );
+    insert_db_game_from_reader(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        handle.clone(),
+        pgn.as_bytes(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn production_bridging_game_merges_editions_and_its_deletion_splits_them() {
+    let (_dir, app, handle, path) = blocking_database_case();
+    let state = app.state::<AppState>();
+    for date in ["2023.10.05", "2024.03.01", "2024.03.08", "2024.03.15"] {
+        insert_game(&state, &handle, "Club", date);
+    }
+    let mut db = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+    let before = edition_rows(&mut db, "Club");
+    let [(_, 2023, 1), (later, 2024, 3)] = before.as_slice() else {
+        panic!("two editions expected: {before:?}");
+    };
+    let later = *later;
+
+    // 76 and 72 days to its neighbours: one edition, kept in the larger later row.
+    let bridge = insert_game(&state, &handle, "Club", "2023.12.20");
+    assert_eq!(edition_rows(&mut db, "Club"), [(later, 2023, 5)]);
+    event_summary_tests::assert_event_summaries(&mut db);
+
+    delete_db_game_blocking(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        handle,
+        bridge.id,
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let after = edition_rows(&mut db, "Club");
+    let [(kept, 2024, 3), (_, 2023, 1)] = after.as_slice() else {
+        panic!("the split editions expected: {after:?}");
+    };
+    assert_eq!(*kept, later);
+    event_summary_tests::assert_event_summaries(&mut db);
+}
+
+#[test]
+fn production_date_edit_within_one_year_across_a_gap_moves_to_a_new_edition() {
+    let (_dir, app, handle, path) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let first = insert_game(&state, &handle, "Cup", "2024.01.10");
+    let second = insert_game(&state, &handle, "Cup", "2024.01.20");
+    let mut db = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+    let event_of = |db: &mut SqliteConnection, id: i32| {
+        games::table
+            .find(id)
+            .select(games::event_id)
+            .first::<i32>(db)
+            .unwrap()
+    };
+    assert_eq!(event_of(&mut db, first.id), event_of(&mut db, second.id));
+
+    // Same calendar year, so the provisional row is the same; the refresh splits.
+    write_db_game_blocking(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        handle,
+        second.id,
+        "[Event \"Cup\"]\n[Date \"2024.09.20\"]\n[White \"One\"]\n[Black \"Two\"]\n\n1. e4 *"
+            .into(),
+        second.stamp,
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_ne!(event_of(&mut db, first.id), event_of(&mut db, second.id));
+    assert_eq!(
+        edition_rows(&mut db, "Cup")
+            .iter()
+            .map(|(_, year, games)| (*year, *games))
+            .collect::<Vec<_>>(),
+        [(2024, 1), (2024, 1)]
+    );
+    event_summary_tests::assert_event_summaries(&mut db);
+}
+
+#[test]
+fn rows_without_a_usable_name_are_never_regrouped() {
+    let mut db = memory_database();
+    db.batch_execute(
+        "INSERT INTO Events(ID,Name) VALUES(5,NULL),(6,''),(7,'Unknown');
+         INSERT INTO Games(EventID,Date) VALUES
+            (5,'2010.01.01'),(5,'2020.01.01'),
+            (6,'2010.01.01'),(6,'2020.01.01'),
+            (7,'2010.01.01'),(7,NULL);",
+    )
+    .unwrap();
+    db.transaction::<_, Error, _>(refresh_derived_database_data)
+        .unwrap();
+    let rows = events::table
+        .filter(events::id.ne(0))
+        .order(events::id)
+        .select((events::id, events::game_count))
+        .load::<(i32, i32)>(&mut db)
+        .unwrap();
+    assert_eq!(rows, [(5, 2), (6, 2), (7, 2)]);
+}
+
+#[test]
+fn an_undated_game_moves_out_of_a_dated_row() {
+    let mut db = memory_database();
+    db.batch_execute(
+        "INSERT INTO Events(ID,Name,Year) VALUES(20,'Mixed',2024);
+         INSERT INTO Games(ID,EventID,Date) VALUES(1,20,'2024.05.01'),(2,20,NULL);",
+    )
+    .unwrap();
+    db.transaction::<_, Error, _>(refresh_derived_database_data)
+        .unwrap();
+    let rows = edition_rows(&mut db, "Mixed");
+    let [(20, 2024, 1), (undated, 0, 1)] = rows.as_slice() else {
+        panic!("a dated and an undated edition expected: {rows:?}");
+    };
+    assert_eq!(
+        games::table
+            .find(2)
+            .select(games::event_id)
+            .first::<i32>(&mut db)
+            .unwrap(),
+        *undated
+    );
+    event_summary_tests::assert_event_summaries(&mut db);
+}
+
+#[test]
+fn create_event_reuses_the_lowest_id_row_of_a_name_and_year() {
+    let mut db = memory_database();
+    db.batch_execute("INSERT INTO Events(ID,Name,Year) VALUES(11,'Open',2024),(10,'Open',2024);")
+        .unwrap();
+    assert_eq!(
+        ops::create_event(&mut db, "Open", Some("2024.05.01"))
+            .unwrap()
+            .id,
+        10
+    );
+    let created = ops::create_event(&mut db, "Open", Some("2025.05.01")).unwrap();
+    assert_eq!((created.year, created.id > 11), (2025, true));
+    assert_eq!(
+        ops::create_event(&mut db, "Open", Some("2025.06.01"))
+            .unwrap()
+            .id,
+        created.id
     );
 }

@@ -6,7 +6,8 @@ use diesel::{
     sql_types::{BigInt, Integer, Nullable, Text},
 };
 
-pub(super) const CURRENT_DATABASE_VERSION: &str = "2.4.0";
+pub(super) const CURRENT_DATABASE_VERSION: &str = "2.5.0";
+pub(super) const PRE_GAP_EDITION_DATABASE_VERSION: &str = "2.4.0";
 pub(super) const PRE_EVENT_EDITION_DATABASE_VERSION: &str = "2.3.0";
 pub(super) const PRE_EVENT_SUMMARY_DATABASE_VERSION: &str = "2.2.0";
 pub(super) const PRE_GAME_COUNT_DATABASE_VERSION: &str = "2.1.0";
@@ -280,9 +281,19 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
             Ok(false)
         }
         SchemaVersion::Legacy => migrate_legacy_database(conn).map(|()| true),
+        SchemaVersion::BeforeGapEditions => upgrade_events(
+            conn,
+            true,
+            |conn| validate_reference_schema_version(conn, true, true, EventIdentity::NameYear),
+            |conn| {
+                validate_player_game_count_schema(conn)?;
+                validate_event_summary_schema(conn)
+            },
+            migrate_gap_editions,
+        ),
         SchemaVersion::BeforeEventEditions => upgrade_to_event_editions(
             conn,
-            |conn| validate_reference_schema_version(conn, true, true, false),
+            |conn| validate_reference_schema_version(conn, true, true, EventIdentity::Name),
             |conn| {
                 validate_player_game_count_schema(conn)?;
                 validate_event_summary_schema(conn)
@@ -290,7 +301,7 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
         ),
         SchemaVersion::BeforeEventSummaries => upgrade_to_event_editions(
             conn,
-            |conn| validate_reference_schema_version(conn, true, false, false),
+            |conn| validate_reference_schema_version(conn, true, false, EventIdentity::Name),
             |conn| {
                 validate_player_game_count_schema(conn)?;
                 migrate_event_summaries(conn)
@@ -298,7 +309,7 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
         ),
         SchemaVersion::BeforeGameCounts => upgrade_to_event_editions(
             conn,
-            |conn| validate_reference_schema_version(conn, false, false, false),
+            |conn| validate_reference_schema_version(conn, false, false, EventIdentity::Name),
             |conn| {
                 migrate_player_game_counts(conn)?;
                 migrate_event_summaries(conn)
@@ -308,7 +319,7 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
             conn,
             |conn| {
                 validate_games_schema_version(conn, false)?;
-                validate_reference_schema_version(conn, false, false, false)
+                validate_reference_schema_version(conn, false, false, EventIdentity::Name)
             },
             |conn| {
                 conn.batch_execute(
@@ -325,6 +336,7 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
 enum SchemaVersion {
     Current,
     Legacy,
+    BeforeGapEditions,
     BeforeEventEditions,
     BeforeEventSummaries,
     BeforeGameCounts,
@@ -348,6 +360,7 @@ fn schema_version(conn: &mut SqliteConnection) -> Result<SchemaVersion, Error> {
     match (version.as_str(), canonical) {
         (CURRENT_DATABASE_VERSION, true) => Ok(SchemaVersion::Current),
         (LEGACY_DATABASE_VERSION, _) => Ok(SchemaVersion::Legacy),
+        (PRE_GAP_EDITION_DATABASE_VERSION, true) => Ok(SchemaVersion::BeforeGapEditions),
         (PRE_EVENT_EDITION_DATABASE_VERSION, true) => Ok(SchemaVersion::BeforeEventEditions),
         (PRE_EVENT_SUMMARY_DATABASE_VERSION, true) => Ok(SchemaVersion::BeforeEventSummaries),
         (PRE_GAME_COUNT_DATABASE_VERSION, true) => Ok(SchemaVersion::BeforeGameCounts),
@@ -366,11 +379,29 @@ fn upgrade_to_event_editions(
     validate_previous_schema: impl FnOnce(&mut SqliteConnection) -> Result<(), Error>,
     migrate_prerequisites: impl FnOnce(&mut SqliteConnection) -> Result<(), Error>,
 ) -> Result<bool, Error> {
+    upgrade_events(
+        conn,
+        false,
+        validate_previous_schema,
+        migrate_prerequisites,
+        migrate_event_editions,
+    )
+}
+
+/// One transaction from a 2.x schema to the current one; `year_triggers` says
+/// whether the previous schema already protected the Unknown event's Year.
+fn upgrade_events(
+    conn: &mut SqliteConnection,
+    year_triggers: bool,
+    validate_previous_schema: impl FnOnce(&mut SqliteConnection) -> Result<(), Error>,
+    migrate_prerequisites: impl FnOnce(&mut SqliteConnection) -> Result<(), Error>,
+    migrate_editions: fn(&mut SqliteConnection) -> Result<(), Error>,
+) -> Result<bool, Error> {
     conn.transaction::<_, Error, _>(|conn| {
         validate_previous_schema(conn)?;
-        validate_sentinel_records_and_triggers_version(conn, false)?;
+        validate_sentinel_records_and_triggers_version(conn, year_triggers)?;
         migrate_prerequisites(conn)?;
-        migrate_event_editions(conn)?;
+        migrate_editions(conn)?;
         repair_later_added_required_indexes(conn)?;
         insert_info(conn, "Version", CURRENT_DATABASE_VERSION)?;
         // Commit on the schema contract only. get_db_info finds no
@@ -497,9 +528,9 @@ fn validate_event_summary_schema(conn: &mut SqliteConnection) -> Result<(), Erro
     )
 }
 
-/// Rebuild in the caller's transaction. Foreign keys remain enabled, and the
-/// outermost commit verifies the refilled parent table before publishing it.
-fn migrate_event_editions(conn: &mut SqliteConnection) -> Result<(), Error> {
+/// Starts an Events rebuild in the caller's transaction. Foreign keys remain
+/// enabled, and the outermost commit verifies the refilled parent table.
+fn begin_events_rebuild(conn: &mut SqliteConnection) -> Result<(), Error> {
     conn.batch_execute(
         "PRAGMA defer_foreign_keys = ON;
         CREATE INDEX IF NOT EXISTS games_event_idx ON Games(EventID);
@@ -507,6 +538,13 @@ fn migrate_event_editions(conn: &mut SqliteConnection) -> Result<(), Error> {
             SELECT MAX(COALESCE((SELECT seq FROM sqlite_sequence WHERE name='Events'),0),
                        COALESCE((SELECT MAX(ID) FROM Events),0)) AS seq;",
     )?;
+    Ok(())
+}
+
+/// Splits name-only events into calendar-year editions (schemas before 2.4.0);
+/// the closing refresh then regroups them by date gaps.
+fn migrate_event_editions(conn: &mut SqliteConnection) -> Result<(), Error> {
+    begin_events_rebuild(conn)?;
     conn.batch_execute(&format!(
         "CREATE TEMP TABLE event_edition_map (
             OriginalID INTEGER NOT NULL, Year INTEGER NOT NULL, ID INTEGER NOT NULL,
@@ -540,11 +578,30 @@ fn migrate_event_editions(conn: &mut SqliteConnection) -> Result<(), Error> {
              JOIN event_edition_map m ON m.OriginalID=e.ID AND m.Year=({})
              WHERE m.ID != g.EventID
          );
-         DROP TABLE Events;",
+         DROP TABLE event_edition_map;",
         super::ops::EVENT_YEAR_SQL,
         super::ops::EVENT_YEAR_SQL,
         super::ops::EVENT_YEAR_SQL
     ))?;
+    finish_events_rebuild(conn)
+}
+
+/// 2.4.0 kept calendar-year editions under UNIQUE(Name, Year): copy every row
+/// with its ID into the current table and let the closing refresh regroup.
+fn migrate_gap_editions(conn: &mut SqliteConnection) -> Result<(), Error> {
+    begin_events_rebuild(conn)?;
+    conn.batch_execute(
+        "CREATE TEMP TABLE event_edition_rows AS
+         SELECT ID, Name, StartDate, EndDate, SiteID, GameCount, PlayerCount, AvgElo, Year
+         FROM Events;",
+    )?;
+    finish_events_rebuild(conn)
+}
+
+/// Replaces Events with the canonical table, index and protection triggers,
+/// refilled from `event_edition_rows`, and regroups every name.
+fn finish_events_rebuild(conn: &mut SqliteConnection) -> Result<(), Error> {
+    conn.batch_execute("DROP TABLE Events;")?;
     let event_ddl = CREATE_TABLES_SQL
         .split_once("CREATE TABLE Events (")
         .and_then(|(_, rest)| rest.split_once("CREATE TABLE Sites (").map(|(ddl, _)| ddl))
@@ -555,7 +612,6 @@ fn migrate_event_editions(conn: &mut SqliteConnection) -> Result<(), Error> {
          UPDATE sqlite_sequence SET seq=MAX(seq,(SELECT seq FROM event_edition_sequence))
              WHERE name='Events';
          DROP TABLE event_edition_rows;
-         DROP TABLE event_edition_map;
          DROP TABLE event_edition_sequence;",
     )?;
     let event_triggers = CREATE_TABLES_SQL
@@ -817,14 +873,25 @@ fn validate_games_schema_version(
 type ColumnContract = (&'static str, &'static str, bool, Option<&'static str>, i32);
 
 fn validate_reference_schema(conn: &mut SqliteConnection) -> Result<(), Error> {
-    validate_reference_schema_version(conn, true, true, true)
+    validate_reference_schema_version(conn, true, true, EventIdentity::GapEditions)
+}
+
+/// How a schema identifies an event row.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EventIdentity {
+    /// Before 2.4.0: UNIQUE(Name).
+    Name,
+    /// 2.4.0: calendar-year editions under UNIQUE(Name, Year).
+    NameYear,
+    /// Current: date-gap editions, no UNIQUE constraint, `events_name_year_idx`.
+    GapEditions,
 }
 
 fn validate_reference_schema_version(
     conn: &mut SqliteConnection,
     with_game_count: bool,
     with_event_summaries: bool,
-    with_event_editions: bool,
+    identity: EventIdentity,
 ) -> Result<(), Error> {
     validate_exact_columns(
         conn,
@@ -859,27 +926,27 @@ fn validate_reference_schema_version(
             ("AvgElo", "INTEGER", false, None, 0),
         ]);
     }
-    if with_event_editions {
+    if identity != EventIdentity::Name {
         event_columns.push(("Year", "INTEGER", true, Some("0"), 0));
     }
     validate_exact_columns(conn, "Events", &event_columns)?;
-    if with_event_editions {
-        validate_canonical_objects(
-            conn,
-            "SELECT name, sql FROM sqlite_master WHERE type='table' AND name='Events'",
-            "Events edition identity is not canonical",
-        )?;
-        // Extra unique indexes can silently restore the old name-only identity.
-        let indexes: Vec<IndexListInfo> = sql_query(
-            "SELECT name, \"unique\" AS is_unique, origin AS origin_name FROM pragma_index_list('Events')"
-        ).load(conn)?;
-        if indexes.iter().filter(|index| index.unique != 0).count() != 1 {
-            return Err(Error::InvalidInput(
-                "Events has an extra UNIQUE constraint".into(),
-            ));
+    match identity {
+        EventIdentity::Name => validate_single_column_unique(conn, "Events", "Name")?,
+        EventIdentity::NameYear => validate_name_year_unique(conn)?,
+        EventIdentity::GapEditions => {
+            validate_canonical_objects(
+                conn,
+                "SELECT name, sql FROM sqlite_master
+                 WHERE (type='table' AND name='Events') OR name='events_name_year_idx'",
+                "Events edition identity is not canonical",
+            )?;
+            // A unique index would silently restore a name or year identity.
+            if unique_indexes(conn, "Events")?.next().is_some() {
+                return Err(Error::InvalidInput(
+                    "Events must not carry a UNIQUE constraint".into(),
+                ));
+            }
         }
-    } else {
-        validate_single_column_unique(conn, "Events", "Name")?;
     }
     for table in ["Info", "Players", "Sites"] {
         validate_single_column_unique(conn, table, "Name")?;
@@ -898,22 +965,54 @@ fn validate_reference_schema_version(
     Ok(())
 }
 
+fn unique_indexes(
+    conn: &mut SqliteConnection,
+    table: &str,
+) -> Result<impl Iterator<Item = IndexListInfo>, Error> {
+    // `table` is exclusively an internal constant, never renderer input.
+    let indexes: Vec<IndexListInfo> = sql_query(format!(
+        "SELECT name, \"unique\" AS is_unique, origin AS origin_name FROM pragma_index_list('{table}')"
+    ))
+    .load(conn)?;
+    Ok(indexes.into_iter().filter(|index| index.unique != 0))
+}
+
+fn index_columns(conn: &mut SqliteConnection, index: &str) -> Result<Vec<IndexColumnInfo>, Error> {
+    Ok(sql_query(format!(
+        "SELECT seqno, name FROM pragma_index_info('{}') ORDER BY seqno",
+        index.replace('\'', "''")
+    ))
+    .load(conn)?)
+}
+
+/// 2.4.0 identified an edition by exactly one UNIQUE(Name, Year) constraint.
+fn validate_name_year_unique(conn: &mut SqliteConnection) -> Result<(), Error> {
+    let indexes: Vec<IndexListInfo> = unique_indexes(conn, "Events")?.collect();
+    let [index] = indexes.as_slice() else {
+        return Err(Error::InvalidInput(
+            "Events must retain exactly one UNIQUE(Name, Year) constraint".into(),
+        ));
+    };
+    let names: Vec<String> = index_columns(conn, &index.name)?
+        .iter()
+        .map(|column| column.name.to_ascii_lowercase())
+        .collect();
+    if !index.origin.eq_ignore_ascii_case("u") || names != ["name", "year"] {
+        return Err(Error::InvalidInput(
+            "Events must retain exactly one UNIQUE(Name, Year) constraint".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn validate_single_column_unique(
     conn: &mut SqliteConnection,
     table: &str,
     column: &str,
 ) -> Result<(), Error> {
-    let indexes: Vec<IndexListInfo> = sql_query(format!(
-        "SELECT name, \"unique\" AS is_unique, origin AS origin_name FROM pragma_index_list('{table}')"
-    ))
-    .load(conn)?;
     let mut matching = 0;
-    for index in indexes.into_iter().filter(|index| index.unique != 0) {
-        let columns: Vec<IndexColumnInfo> = sql_query(format!(
-            "SELECT seqno, name FROM pragma_index_info('{}') ORDER BY seqno",
-            index.name.replace('\'', "''")
-        ))
-        .load(conn)?;
+    for index in unique_indexes(conn, table)? {
+        let columns = index_columns(conn, &index.name)?;
         if columns.len() == 1
             && columns[0].seqno == 0
             && columns[0].name.eq_ignore_ascii_case(column)
@@ -1061,15 +1160,29 @@ fn validate_sentinel_records_and_triggers_version(
 }
 
 #[cfg(test)]
+const CURRENT_EVENT_IDENTITY_SQL: &str = "    Year INTEGER NOT NULL DEFAULT 0\n);\n\nCREATE INDEX events_name_year_idx ON Events(Name, Year);\n";
+
+/// The 2.4.0 schema: calendar-year editions under UNIQUE(Name, Year).
+#[cfg(test)]
+pub(super) fn pre_gap_edition_schema() -> String {
+    assert!(CREATE_TABLES_SQL.contains(CURRENT_EVENT_IDENTITY_SQL));
+    CREATE_TABLES_SQL.replace(
+        CURRENT_EVENT_IDENTITY_SQL,
+        "    Year INTEGER NOT NULL DEFAULT 0,\n    UNIQUE(Name, Year)\n);\n",
+    )
+}
+
+#[cfg(test)]
 pub(super) fn pre_event_edition_schema() -> String {
+    assert!(CREATE_TABLES_SQL.contains(CURRENT_EVENT_IDENTITY_SQL));
     CREATE_TABLES_SQL
         .replace(
             "    Name TEXT,\n    StartDate TEXT,",
             "    Name TEXT UNIQUE,\n    StartDate TEXT,",
         )
         .replace(
-            "    AvgElo INTEGER,\n    Year INTEGER NOT NULL DEFAULT 0,\n    UNIQUE(Name, Year)",
-            "    AvgElo INTEGER",
+            &format!("    AvgElo INTEGER,\n{CURRENT_EVENT_IDENTITY_SQL}"),
+            "    AvgElo INTEGER\n);\n",
         )
         .replace(" OR NEW.Year != 0", "")
 }
@@ -1128,6 +1241,7 @@ mod tests {
             PRE_GAME_COUNT_DATABASE_VERSION => pre_game_count_schema(),
             PRE_EVENT_SUMMARY_DATABASE_VERSION => pre_event_summary_schema(),
             PRE_EVENT_EDITION_DATABASE_VERSION => pre_event_edition_schema(),
+            PRE_GAP_EDITION_DATABASE_VERSION => pre_gap_edition_schema(),
             _ => panic!("unsupported test origin"),
         }
     }
@@ -1161,6 +1275,7 @@ mod tests {
             PRE_GAME_COUNT_DATABASE_VERSION,
             PRE_EVENT_SUMMARY_DATABASE_VERSION,
             PRE_EVENT_EDITION_DATABASE_VERSION,
+            PRE_GAP_EDITION_DATABASE_VERSION,
         ] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("upgrade.db3");
@@ -1187,7 +1302,8 @@ mod tests {
                 .order(events::id)
                 .load::<Event>(&mut conn)
                 .unwrap();
-            assert_eq!(editions.len(), 8);
+            // Idle (9) had no games; regrouping drops it like any emptied edition.
+            assert_eq!(editions.len(), 7);
             assert_eq!(
                 editions.iter().find(|event| event.id == 7).unwrap().year,
                 2024
@@ -1196,7 +1312,7 @@ mod tests {
                 editions.iter().find(|event| event.id == 8).unwrap().year,
                 2022
             );
-            assert_eq!(editions.iter().find(|event| event.id == 9).unwrap().year, 0);
+            assert!(editions.iter().all(|event| event.id != 9));
             assert_eq!(
                 editions
                     .iter()
@@ -1232,7 +1348,7 @@ mod tests {
             );
             assert_eq!(
                 info_value(&mut conn, "EventCount").unwrap().as_deref(),
-                Some("8")
+                Some("7")
             );
             super::super::event_summary_tests::assert_event_summaries(&mut conn);
             validate_content(&mut conn).unwrap();
@@ -1274,6 +1390,7 @@ mod tests {
             PRE_GAME_COUNT_DATABASE_VERSION,
             PRE_EVENT_SUMMARY_DATABASE_VERSION,
             PRE_EVENT_EDITION_DATABASE_VERSION,
+            PRE_GAP_EDITION_DATABASE_VERSION,
         ] {
             let mut conn = connection();
             conn.batch_execute(&edition_origin(version)).unwrap();
@@ -1281,7 +1398,7 @@ mod tests {
             conn.batch_execute(
                 "INSERT INTO Events(ID,Name) VALUES(7,'Annual'),(1000,'Deleted');
                  DELETE FROM Events WHERE ID=1000;
-                 INSERT INTO Games(EventID,Date) VALUES(7,'2024.01.01'),(7,'2024.05.06');",
+                 INSERT INTO Games(EventID,Date) VALUES(7,'2024.01.01'),(7,'2024.03.06');",
             )
             .unwrap();
             assert_eq!(
@@ -1323,6 +1440,7 @@ mod tests {
             PRE_GAME_COUNT_DATABASE_VERSION,
             PRE_EVENT_SUMMARY_DATABASE_VERSION,
             PRE_EVENT_EDITION_DATABASE_VERSION,
+            PRE_GAP_EDITION_DATABASE_VERSION,
         ] {
             let mut conn = connection();
             seed_editions(&mut conn, version);
@@ -1380,6 +1498,112 @@ mod tests {
             insert_info(&mut conn, "Version", CURRENT_DATABASE_VERSION).unwrap();
             assert!(validate_existing_database(&mut conn).is_err());
         }
+    }
+
+    #[test]
+    fn edition_validator_rejects_any_unique_event_identity_and_a_missing_name_year_index() {
+        for schema in [
+            // The 2.4.0 calendar-year identity under the current version marker.
+            pre_gap_edition_schema(),
+            format!(
+                "{CREATE_TABLES_SQL}\nCREATE UNIQUE INDEX wrong_identity ON Events(Name, Year);"
+            ),
+            CREATE_TABLES_SQL.replace(
+                "CREATE INDEX events_name_year_idx ON Events(Name, Year);",
+                "",
+            ),
+            CREATE_TABLES_SQL.replace(
+                "CREATE INDEX events_name_year_idx ON Events(Name, Year);",
+                "CREATE INDEX events_name_year_idx ON Events(Name);",
+            ),
+        ] {
+            let mut conn = connection();
+            conn.batch_execute(&schema).unwrap();
+            insert_info(&mut conn, "Version", CURRENT_DATABASE_VERSION).unwrap();
+            assert!(validate_existing_database(&mut conn).is_err(), "{schema}");
+        }
+    }
+
+    #[test]
+    fn gap_upgrade_refuses_a_version_two_four_database_without_its_name_year_constraint() {
+        for schema in [
+            CREATE_TABLES_SQL.to_owned(),
+            pre_gap_edition_schema().replace("UNIQUE(Name, Year)", "UNIQUE(Year, Name)"),
+        ] {
+            let mut conn = connection();
+            conn.batch_execute(&schema).unwrap();
+            insert_info(&mut conn, "Version", PRE_GAP_EDITION_DATABASE_VERSION).unwrap();
+            assert!(matches!(
+                validate_existing_database(&mut conn),
+                Err(Error::InvalidInput(_))
+            ));
+            assert_eq!(
+                info_value(&mut conn, "Version").unwrap().as_deref(),
+                Some(PRE_GAP_EDITION_DATABASE_VERSION)
+            );
+        }
+    }
+
+    #[test]
+    fn gap_upgrade_joins_a_season_split_at_new_year_into_its_larger_row() {
+        let mut conn = connection();
+        conn.batch_execute(&pre_gap_edition_schema()).unwrap();
+        insert_info(&mut conn, "Version", PRE_GAP_EDITION_DATABASE_VERSION).unwrap();
+        conn.batch_execute(
+            "INSERT INTO Events(ID,Name,Year) VALUES(7,'Club',2023),(8,'Club',2024),(9,'Open',2024);
+             INSERT INTO Games(EventID,Date) VALUES
+                (7,'2023.10.05'),(7,'2023.11.09'),
+                (8,'2024.01.11'),(8,'2024.02.15'),(8,'2024.04.18'),
+                (9,'2024.03.01');",
+        )
+        .unwrap();
+        validate_existing_database(&mut conn).unwrap();
+        assert_eq!(
+            info_value(&mut conn, "Version").unwrap().as_deref(),
+            Some(CURRENT_DATABASE_VERSION)
+        );
+        use super::super::{models::Event, schema::events};
+        let editions = events::table
+            .filter(events::id.ne(0))
+            .order(events::id)
+            .load::<Event>(&mut conn)
+            .unwrap();
+        assert_eq!(
+            editions
+                .iter()
+                .map(|event| (
+                    event.id,
+                    event.name.as_deref(),
+                    event.year,
+                    event.game_count,
+                    event.start_date.as_deref(),
+                    event.end_date.as_deref()
+                ))
+                .collect::<Vec<_>>(),
+            [
+                (
+                    8,
+                    Some("Club"),
+                    2023,
+                    5,
+                    Some("2023.10.05"),
+                    Some("2024.04.18")
+                ),
+                (
+                    9,
+                    Some("Open"),
+                    2024,
+                    1,
+                    Some("2024.03.01"),
+                    Some("2024.03.01")
+                ),
+            ]
+        );
+        assert_eq!(
+            info_value(&mut conn, "EventCount").unwrap().as_deref(),
+            Some("3")
+        );
+        validate_content(&mut conn).unwrap();
     }
 
     fn connection() -> SqliteConnection {
@@ -1507,7 +1731,7 @@ mod tests {
             info_value(&mut conn, "Version").unwrap().as_deref(),
             Some(LEGACY_DATABASE_VERSION)
         );
-        validate_reference_schema_version(&mut conn, false, false, false).unwrap();
+        validate_reference_schema_version(&mut conn, false, false, EventIdentity::Name).unwrap();
         assert!(!table_exists(&mut conn, "EventSummaryDirty").unwrap());
         conn.batch_execute("DROP TRIGGER reject_summary_write;")
             .unwrap();
@@ -1640,7 +1864,8 @@ mod tests {
                 info_value(&mut conn, "Version").unwrap().as_deref(),
                 Some(version)
             );
-            validate_reference_schema_version(&mut conn, with_counts, false, false).unwrap();
+            validate_reference_schema_version(&mut conn, with_counts, false, EventIdentity::Name)
+                .unwrap();
             assert!(!table_exists(&mut conn, "EventSummaryDirty").unwrap());
             conn.batch_execute("DROP TRIGGER reject_summary_write;")
                 .unwrap();
@@ -2044,6 +2269,7 @@ mod tests {
             PRE_GAME_COUNT_DATABASE_VERSION,
             PRE_EVENT_SUMMARY_DATABASE_VERSION,
             PRE_EVENT_EDITION_DATABASE_VERSION,
+            PRE_GAP_EDITION_DATABASE_VERSION,
         ] {
             let mut conn = connection();
             seed_editions(&mut conn, version);
