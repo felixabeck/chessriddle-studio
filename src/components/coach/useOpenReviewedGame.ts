@@ -17,12 +17,21 @@ import {
     resolveGameSourceCatalog,
 } from "@/utils/coach/gameSources";
 import {
+    type OpenDepartureInRepertoireResult,
+    openDepartureInRepertoire,
+} from "./openDepartureInRepertoire";
+import {
     type OpenReviewedGameDeps,
     openReviewedGame,
     type ReviewedGameTarget,
 } from "./openReviewedGame";
 
 type ResolveDatabase = OpenReviewedGameDeps["resolveDatabase"];
+/** What every open from the Coach needs, for the game open and the repertoire open alike. */
+type SharedOpenDeps = Pick<
+    OpenReviewedGameDeps,
+    "resolveDatabase" | "setTabs" | "store" | "navigateToBoard" | "requestReviewerPass" | "signal"
+>;
 
 /** The key of a reviewed game while it is being opened: its source and content identifier. */
 export function reviewedGameKey(target: ReviewedGameTarget): string {
@@ -42,6 +51,14 @@ export function reviewedGameKey(target: ReviewedGameTarget): string {
  */
 export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
     open: (target: ReviewedGameTarget) => Promise<void>;
+    /**
+     * Opens the repertoire at the position where `game` left it (`openDepartureInRepertoire`).
+     * Told like `open`, and a position the repertoire no longer has as a warning.
+     */
+    openInRepertoire: (target: {
+        game: ReviewedGameTarget & { ply: number };
+        fileName: string;
+    }) => Promise<void>;
     /** `reviewedGameKey` of the game being opened, or `null`. */
     openingKey: string | null;
 } {
@@ -63,13 +80,20 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
         };
     }, []);
 
-    const open = useCallback(
-        async (target: ReviewedGameTarget) => {
+    /**
+     * Runs one open at a time: a newer one aborts the running one, and so does unmounting. `task`
+     * gets what every open needs; its outcome is told here, and so is anything it throws.
+     */
+    const run = useCallback(
+        async (
+            target: ReviewedGameTarget,
+            task: (deps: SharedOpenDeps) => Promise<OpenDepartureInRepertoireResult>,
+        ) => {
             abortRef.current?.abort();
             const controller = new AbortController();
             abortRef.current = controller;
             setOpeningKey(reviewedGameKey(target));
-            const resolve: ResolveDatabase =
+            const resolveDatabase: ResolveDatabase =
                 resolveRef.current ??
                 (async (sourceId) =>
                     readyGameSourceDatabase(
@@ -81,10 +105,9 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
                         sourceId,
                     ));
             try {
-                const outcome = await openReviewedGame(target, {
-                    resolveDatabase: resolve,
+                const outcome = await task({
+                    resolveDatabase,
                     setTabs,
-                    addRecentFile,
                     store,
                     navigateToBoard: () => navigate({ to: "/" }),
                     requestReviewerPass: () => bumpTrigger((n) => n + 1),
@@ -93,8 +116,19 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
                 if (controller.signal.aborted) return;
                 if (outcome.status === "changed") {
                     notifications.show({ color: "warning", message: t("Coach.Games.GameChanged") });
+                } else if (outcome.status === "not-in-repertoire") {
+                    notifications.show({
+                        color: "warning",
+                        message: outcome.partial
+                            ? t("Board.Analysis.Report.RepertoireIncomplete")
+                            : t("Coach.Insights.RepertoirePositionGone"),
+                    });
                 } else if (outcome.status === "failed") {
                     notifyUnlessCancelled(t("Coach.Games.OpenFailed"), outcome.error);
+                }
+            } catch (error) {
+                if (!controller.signal.aborted) {
+                    notifyUnlessCancelled(t("Coach.Games.OpenFailed"), error);
                 }
             } finally {
                 if (abortRef.current === controller) {
@@ -102,8 +136,20 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
                 }
             }
         },
-        [addRecentFile, bumpTrigger, navigate, setTabs, store, t],
+        [bumpTrigger, navigate, setTabs, store, t],
     );
 
-    return { open, openingKey };
+    const open = useCallback(
+        (target: ReviewedGameTarget) =>
+            run(target, (deps) => openReviewedGame(target, { ...deps, addRecentFile })),
+        [addRecentFile, run],
+    );
+
+    const openInRepertoire = useCallback(
+        (target: { game: ReviewedGameTarget & { ply: number }; fileName: string }) =>
+            run(target.game, (deps) => openDepartureInRepertoire(target, deps)),
+        [run],
+    );
+
+    return { open, openInRepertoire, openingKey };
 }

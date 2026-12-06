@@ -2,7 +2,7 @@
 id: coach
 title: Coach: le tue partite e statistiche
 summary: Analizza automaticamente le tue partite in background con il tuo motore locale, consulta le statistiche aggregate e apri le analisi salvate senza ricalcolarle.
-source: 521ae671c5533192
+source: 10fb5214a1c411ed
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) dal link fissato nell’intestazione o dal menu dell’applicazione per analizzare le tue partite e seguire gli schemi che si ripetono. L’analisi gira in locale con il tuo motore scacchistico, e le tue partite e analisi restano su questo computer. Dalla pagina del Coach qualcosa va a un fornitore di IA solo quando lo usi con una connessione IA: le domande al tuo Coach personale e un’immagine della scacchiera da cui leggi la posizione di una lezione nel quaderno. Anche gli appunti che importi nel taccuino vengono inviati, parte per parte, quando avvii la lettura. Vengono inviate anche le partite che leggi come note di partita, ciascuna con i tuoi commenti, una partita alla volta. Un’immagine di un documento importato viene inviata quando chiedi di leggerne la posizione. Quando una domanda ha bisogno di un file che hai allegato a un materiale di allenamento, il Coach personale ne legge alcune parti, e queste parti vanno al fornitore con il nome del file. Quando importi note, insieme a esse vengono inviati i titoli e gli inizi dei principi, delle lezioni e delle note già presenti nel tuo quaderno, per trovare i doppioni.
@@ -19,7 +19,7 @@ In {{label:Coach.Insights.Title}}, filtra per finestra (ultime 30 partite, ultim
 - Precisione complessiva e precisione per fase di gioco (apertura, mediogioco, finale).
 - Errori per partita per tipo e per fase.
 - Frequenza delle partite con dati dell'orologio, delle partite giocate in ristrettezza di tempo e degli errori commessi in ristrettezza di tempo.
-- Quante volte hai lasciato per primo il tuo repertorio e i punti di deviazione più frequenti.
+- Quante volte hai lasciato per primo il tuo repertorio e i punti di deviazione più frequenti. Fai clic su un punto di deviazione per mostrare quella posizione nel tuo repertorio o aprire una delle partite che hanno deviato lì. La scacchiera mostra la posizione prima della mossa che devia.
 
 Servono almeno 5 partite analizzate corrispondenti per visualizzare i numeri, e il confronto con la finestra precedente appare quando entrambe le finestre contengono abbastanza partite. Punteggi Elo, percentuali di vittoria e risultati delle partite non vengono mostrati in questa sezione.
 

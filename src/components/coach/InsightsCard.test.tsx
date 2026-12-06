@@ -72,6 +72,7 @@ function makeMetrics(overrides: Partial<InsightsWindowMetrics> = {}): InsightsWi
         played: "Bg6",
         expected: ["Bd7", "Nh6"],
         count: 6,
+        games: [],
       },
     ],
     ...overrides,
@@ -97,6 +98,9 @@ function makeInsights(
 
 let host: HTMLDivElement;
 let root: Root;
+const onOpenDepartureGame = vi.fn();
+const onOpenDepartureInRepertoire = vi.fn();
+let openingKey: string | null = null;
 
 async function renderCard(
   insights: CoachInsightsResult,
@@ -113,6 +117,9 @@ async function renderCard(
           loading={false}
           error={null}
           onRetry={() => {}}
+          openingKey={openingKey}
+          onOpenDepartureGame={onOpenDepartureGame}
+          onOpenDepartureInRepertoire={onOpenDepartureInRepertoire}
         />
       </MantineProvider>,
     );
@@ -207,6 +214,9 @@ const BETTER = "Coach.Insights.ChangeBetter";
 const WORSE = "Coach.Insights.ChangeWorse";
 
 beforeEach(() => {
+  onOpenDepartureGame.mockClear();
+  onOpenDepartureInRepertoire.mockClear();
+  openingKey = null;
   // These tests read moves in English SAN; the notation setting has its own tests.
   getDefaultStore().set(moveNotationTypeAtom, "english");
   host = document.createElement("div");
@@ -775,6 +785,83 @@ describe("InsightsCard", () => {
     expect(symbols).toContain("♗g6");
     expect(symbols).toContain('Coach.Insights.RepertoireInsteadOf:{"expected":"♗d7, ♘h6"}');
   });
+
+  test("a departure without its games is plain text, not a button", async () => {
+    await renderCard(makeInsights(makeMetrics()));
+    expect(host.querySelector('[data-testid="coach-repertoire-departure"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="coach-repertoire-departure-button"]')).toBeNull();
+  });
+
+  describe("a departure with its games opens a menu (sheet row 58)", () => {
+    const newer = {
+      sourceId: "db:1",
+      contentId: "c-newer",
+      rowNumberHint: 12,
+      ply: 7,
+      white: "Me",
+      black: "Rival",
+      date: "2026.11.30",
+    };
+    const older = { ...newer, contentId: "c-older", rowNumberHint: 3, white: "Other", date: null };
+    const departure = {
+      fileName: "Caro-Kann.pgn",
+      moveNumber: 4,
+      played: "Bg6",
+      expected: ["Bd7"],
+      count: 2,
+      games: [newer, older],
+    };
+
+    async function openMenu() {
+      await renderCard(makeInsights(makeMetrics({ topRepertoireDepartures: [departure] })));
+      await act(async () => byTestId("coach-repertoire-departure-button").click());
+      const menu = document.body.querySelector<HTMLElement>(
+        '[data-testid="coach-repertoire-departure-menu"]',
+      );
+      if (!menu) throw new Error("menu did not open");
+      return menu;
+    }
+
+    test("lists the games newest first, with their dates", async () => {
+      const menu = await openMenu();
+      const games = [
+        ...menu.querySelectorAll<HTMLElement>('[data-testid="coach-repertoire-departure-game"]'),
+      ];
+      expect(games.map((game) => game.textContent)).toEqual([
+        "Me – Rival2026.11.30",
+        "Other – Rival—",
+      ]);
+    });
+
+    test("a game opens that game", async () => {
+      const menu = await openMenu();
+      const games = menu.querySelectorAll<HTMLElement>(
+        '[data-testid="coach-repertoire-departure-game"]',
+      );
+      await act(async () => games[1].click());
+      expect(onOpenDepartureGame).toHaveBeenCalledWith(older);
+      expect(onOpenDepartureInRepertoire).not.toHaveBeenCalled();
+    });
+
+    test("Show in repertoire reads the position from the newest game", async () => {
+      const menu = await openMenu();
+      await act(async () =>
+        menu
+          .querySelector<HTMLElement>('[data-testid="coach-repertoire-departure-repertoire"]')!
+          .click(),
+      );
+      expect(onOpenDepartureInRepertoire).toHaveBeenCalledWith(departure, newer);
+      expect(onOpenDepartureGame).not.toHaveBeenCalled();
+    });
+
+    test("waits while a game is being opened", async () => {
+      openingKey = "db:1:c-newer";
+      await renderCard(makeInsights(makeMetrics({ topRepertoireDepartures: [departure] })));
+      expect((byTestId("coach-repertoire-departure-button") as HTMLButtonElement).disabled).toBe(
+        true,
+      );
+    });
+  });
 });
 
 describe("Ask the Coach about these games (step 4, K5)", () => {
@@ -804,6 +891,9 @@ describe("Ask the Coach about these games (step 4, K5)", () => {
             loading={false}
             error="storage"
             onRetry={() => {}}
+            openingKey={null}
+            onOpenDepartureGame={() => {}}
+            onOpenDepartureInRepertoire={() => {}}
           />
         </MantineProvider>,
       );

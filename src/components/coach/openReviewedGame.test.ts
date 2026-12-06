@@ -1,16 +1,35 @@
 import { createStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { DatabaseHandle, NormalizedGame, OpenedLinkedGame } from "@/bindings";
-import { activeTabAtom, closingTabsAtom, tabFamily, tabsAtom } from "@/state/atoms";
+import {
+    activeTabAtom,
+    closingTabsAtom,
+    focusLandingFamily,
+    tabFamily,
+    tabsAtom,
+} from "@/state/atoms";
 import { computeGameContentId } from "@/utils/coach/reviewDocuments";
 import type { Tab } from "@/utils/tabs";
-import { openReviewedGame } from "./openReviewedGame";
+import { getBoardState } from "@/utils/treeReducer";
+import { openReviewedGame, positionBeforeMove } from "./openReviewedGame";
 
-const native = vi.hoisted(() => ({ resolveLinkedGame: vi.fn() }));
+const native = vi.hoisted(() => ({ resolveLinkedGame: vi.fn(), lexPgn: vi.fn() }));
 vi.mock("@/platform/tauri", () => ({ tauri: native }));
+
+/** The tokens of `makeGame`'s moves, `1. e4 e5 2. Nf3 Nc6 1-0`. */
+const GAME_TOKENS = [
+    { type: "San", value: "e4" },
+    { type: "San", value: "e5" },
+    { type: "San", value: "Nf3" },
+    { type: "San", value: "Nc6" },
+    { type: "Outcome", value: "1-0" },
+];
+/** The position after 1. e4 e5, before 2. Nf3. */
+const AFTER_E4_E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2";
 
 beforeEach(() => {
     native.resolveLinkedGame.mockReset().mockResolvedValue(null);
+    native.lexPgn.mockReset().mockResolvedValue(GAME_TOKENS);
 });
 
 const fakeDatabase = { id: "db-1" } as unknown as DatabaseHandle;
@@ -479,5 +498,138 @@ describe("openReviewedGame with the game already open (plan 13, T3)", () => {
         const { result, openGame } = await openWith(store, game);
         expect(result).toEqual({ status: "opened", tabId: "tab-new" });
         expect(openGame).toHaveBeenCalledOnce();
+    });
+});
+
+describe("landing on the move that left the repertoire (sheet row 58)", () => {
+    const myDatabase: DatabaseHandle = { id: { id: "db-1" }, kind: "database" };
+
+    test("positionBeforeMove names the position before the move and who plays it", async () => {
+        const game = makeGame();
+        expect(await positionBeforeMove(game, 3)).toEqual({
+            path: [0, 0],
+            boardState: getBoardState(AFTER_E4_E5),
+            side: "white",
+        });
+        expect(await positionBeforeMove(game, 1)).toMatchObject({ path: [], side: "white" });
+        expect(await positionBeforeMove(game, 4)).toMatchObject({
+            path: [0, 0, 0],
+            side: "black",
+        });
+        // The mainline has four moves: there is no fifth, and no move before the first.
+        expect(await positionBeforeMove(game, 5)).toBeNull();
+        expect(await positionBeforeMove(game, 0)).toBeNull();
+    });
+
+    async function openAt(
+        store: ReturnType<typeof createStore>,
+        ply: number,
+        signal?: AbortSignal,
+    ) {
+        const game = makeGame({ id: 42 });
+        const openGame = vi.fn().mockResolvedValue("tab-new");
+        const result = await openReviewedGame(
+            {
+                sourceId: "database:my.db3",
+                contentId: await computeGameContentId(game),
+                rowNumberHint: 42,
+                ply,
+            },
+            {
+                resolveDatabase: async () => ({ database: myDatabase }),
+                getDbGame: vi.fn().mockResolvedValue({ kind: "found", game }),
+                getGames: vi.fn(),
+                openGame,
+                setTabs: vi.fn(),
+                addRecentFile: vi.fn(),
+                store,
+                navigateToBoard: vi.fn(),
+                requestReviewerPass: vi.fn(),
+                ...(signal ? { signal } : {}),
+            },
+        );
+        return { result, openGame };
+    }
+
+    test("a new tab lands on the position before the move, with the Review panel in front", async () => {
+        const store = createStore();
+        const { result } = await openAt(store, 3);
+        expect(result).toEqual({ status: "opened", tabId: "tab-new" });
+        expect(store.get(focusLandingFamily("tab-new"))).toEqual({
+            path: [0, 0],
+            boardState: getBoardState(AFTER_E4_E5),
+        });
+        expect(store.get(tabFamily("tab-new"))).toBe("report");
+    });
+
+    test("a tab that already holds the game lands there too", async () => {
+        const store = createStore();
+        store.set(tabsAtom, [
+            {
+                value: "tab-game",
+                name: "tab-game",
+                type: "analysis",
+                gameOrigin: { kind: "database", database: myDatabase, gameId: 42 },
+            } as Tab,
+        ]);
+        const { result, openGame } = await openAt(store, 3);
+        expect(result).toEqual({ status: "opened", tabId: "tab-game" });
+        expect(openGame).not.toHaveBeenCalled();
+        expect(store.get(focusLandingFamily("tab-game"))).toEqual({
+            path: [0, 0],
+            boardState: getBoardState(AFTER_E4_E5),
+        });
+    });
+
+    test("a move the stored game no longer has opens the game without a landing", async () => {
+        const store = createStore();
+        const { result } = await openAt(store, 9);
+        expect(result).toEqual({ status: "opened", tabId: "tab-new" });
+        expect(store.get(focusLandingFamily("tab-new"))).toBeNull();
+    });
+
+    test("a game whose moves cannot be read fails instead of opening without its landing", async () => {
+        const failure = new Error("lexer refused");
+        native.lexPgn.mockRejectedValue(failure);
+        const store = createStore();
+        const { result, openGame } = await openAt(store, 3);
+        expect(result).toEqual({ status: "failed", error: failure });
+        expect(openGame).not.toHaveBeenCalled();
+    });
+
+    test("a cancel while the moves are read answers cancelled and opens nothing", async () => {
+        const controller = new AbortController();
+        native.lexPgn.mockImplementation(async () => {
+            controller.abort();
+            throw new DOMException("aborted", "AbortError");
+        });
+        const { result, openGame } = await openAt(createStore(), 3, controller.signal);
+        expect(result).toEqual({ status: "cancelled" });
+        expect(openGame).not.toHaveBeenCalled();
+    });
+
+    test("without a move the open lands nowhere, as before", async () => {
+        const store = createStore();
+        const game = makeGame({ id: 42 });
+        await openReviewedGame(
+            {
+                sourceId: "database:my.db3",
+                contentId: await computeGameContentId(game),
+                rowNumberHint: 42,
+            },
+            {
+                resolveDatabase: async () => ({ database: myDatabase }),
+                getDbGame: vi.fn().mockResolvedValue({ kind: "found", game }),
+                getGames: vi.fn(),
+                openGame: vi.fn().mockResolvedValue("tab-new"),
+                setTabs: vi.fn(),
+                addRecentFile: vi.fn(),
+                store,
+                navigateToBoard: vi.fn(),
+                requestReviewerPass: vi.fn(),
+            },
+        );
+        expect(store.get(focusLandingFamily("tab-new"))).toBeNull();
+        expect(native.lexPgn).not.toHaveBeenCalled();
     });
 });

@@ -2,7 +2,7 @@
 id: coach
 title: Antrenör: kendi oyunlarınız ve içgörüler
 summary: Kendi oyunlarınızı yerel motorunuzla arka planda otomatik olarak analiz edin, oyunlar arası eğilimleri izleyin ve kayıtlı analizleri yeniden hesaplamadan açın.
-source: 521ae671c5533192
+source: 10fb5214a1c411ed
 ---
 
 Kendi oyunlarınızı incelemek ve aralarındaki örüntüleri izlemek için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını başlıktaki sabitlenmiş bağlantıdan veya uygulama menüsünden açın. İnceleme kendi satranç motorunuzla yerel olarak çalışır; oyunlarınız ve incelemeleriniz bu bilgisayarda kalır. Coach sayfasından bir yapay zekâ sağlayıcısına yalnızca bir yapay zekâ bağlantısıyla kullandığınız şeyler gider: kişisel Coach'unuza sorduğunuz sorular ve not defterinde bir dersin konumunu okuduğunuz tahta resmi. Deftere aktardığınız notlar da okumayı başlattığınızda bölüm bölüm gönderilir. Oyun notlarına dönüştürdüğünüz oyunlar da gönderilir; her biri yorumlarınızla, her seferinde bir oyun. İçe aktarılan bir belgedeki resim, konumunun okunmasını istediğinizde gönderilir. Bir soru, bir eğitim materyaline eklediğiniz bir dosyaya ihtiyaç duyduğunda kişisel Coach dosyanın bölümlerini okur ve bu bölümler dosyanın adıyla birlikte sağlayıcıya gider. Not aktardığınızda, kopyaların bulunabilmesi için not defterinizde zaten bulunan ilke, ders ve notların başlıkları ile başlangıçları da onlarla birlikte gönderilir.
@@ -19,7 +19,7 @@ Kendi oyunlarınızı incelemek ve aralarındaki örüntüleri izlemek için [[p
 - Genel doğruluk ve oyun aşamalarına göre doğruluk (açılış, oyun ortası, oyun sonu).
 - Türüne ve aşamasına göre oyun başına hata sayıları.
 - Saat bilgisi bulunan oyunların, zaman sıkışmasına giren oyunların ve zaman sıkışmasında yapılan hataların oranı.
-- Repertuvarınızdan ilk olarak ne sıklıkla çıktığınız ve en sık sapma noktalarınız.
+- Repertuvarınızdan ilk olarak ne sıklıkla çıktığınız ve en sık sapma noktalarınız. Bir sapma noktasına tıklayarak o pozisyonu repertuvarınızda gösterebilir veya orada sapan oyunlardan birini açabilirsiniz. Tahta, sapan hamleden önceki pozisyonu gösterir.
 
 Sayıların gösterilmesi için eşleşen en az 5 incelenmiş oyun gerekir; her iki pencerede de yeterli oyun olduğunda önceki pencereye göre değişimler gösterilir. Reytingler, kazanma oranları ve oyun sonuçları içgörülerde gösterilmez.
 

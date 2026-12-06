@@ -292,6 +292,63 @@ describe("computeCoachInsights", () => {
         expect("results" in cur).toBe(false);
     });
 
+    test("each departure lists the window's games that left the repertoire there, newest first (sheet row 58)", () => {
+        type Repertoire = ReviewedGameSummaryDocument["repertoire"];
+        const left = (moveNumber: number, ply: number): Repertoire => ({
+            status: "left",
+            ply,
+            moveNumber,
+            played: "Be2",
+            expected: ["Bc4"],
+            fileName: "e4.pgn",
+        });
+        const followed: Repertoire = { status: "followed", lastPly: 12 };
+        const games = [
+            { white: "Newest", repertoire: left(6, 11) },
+            { white: "Followed", repertoire: followed },
+            { white: "Middle", repertoire: left(6, 11) },
+            { white: "Other point", repertoire: left(3, 5) },
+            { white: "Oldest", repertoire: left(6, 11) },
+        ].map(({ white, repertoire }, index) => ({
+            sourceId: "db:1",
+            contentId: `c${index}`,
+            rowNumberHint: index + 1,
+            summary: makeSummary({ white, repertoire }),
+        }));
+
+        const withGames = computeCoachInsights({
+            games,
+            filters: DEFAULT_INSIGHTS_FILTERS,
+            cut: false,
+        }).current!;
+        expect(withGames.topRepertoireDepartures[0]).toMatchObject({ moveNumber: 6, count: 3 });
+        expect(withGames.topRepertoireDepartures[0].games).toEqual(
+            [0, 2, 4].map((index) => ({
+                sourceId: "db:1",
+                contentId: `c${index}`,
+                rowNumberHint: index + 1,
+                ply: 11,
+                white: games[index].summary.white,
+                black: "Opponent",
+                date: "2026.11.20",
+            })),
+        );
+        expect(withGames.topRepertoireDepartures[1].games.map((game) => game.contentId)).toEqual([
+            "c3",
+        ]);
+
+        // From summaries alone the departures are the same, without their games.
+        const fromSummaries = computeCoachInsights({
+            summaries: games.map((game) => game.summary),
+            filters: DEFAULT_INSIGHTS_FILTERS,
+            cut: false,
+        }).current!;
+        expect(fromSummaries.topRepertoireDepartures.map((dep) => dep.count)).toEqual([3, 1]);
+        expect(fromSummaries.topRepertoireDepartures.every((dep) => dep.games.length === 0)).toBe(
+            true,
+        );
+    });
+
     test("accuracy trend lists the window's games oldest first and skips games without accuracy", () => {
         // Summaries arrive newest first: the newest game scored 90, the oldest 50.
         const accuracies = [90, 80, null, 70, 60, 50];

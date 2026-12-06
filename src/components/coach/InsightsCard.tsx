@@ -17,7 +17,6 @@ import { useAtomValue, useStore } from "jotai";
 import { AlertCircle } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { useFormatSan } from "@/hooks/useFormatSan";
 import { AiChatIcon } from "@/components/common/iconCatalog";
 import { personalCoachOnAtom } from "@/state/coachAvailability";
 import { startPersonalCoachWork } from "@/state/dockMode";
@@ -39,6 +38,7 @@ import classes from "./CoachPage.module.css";
 import { formatCoachMistakeKind } from "./coachPageState";
 import marks from "./InsightsCard.module.css";
 import { AccuracyTrendPlot, ChangeMark } from "./InsightsMarks";
+import { type RepertoireDepartureActions, RepertoireDepartureRow } from "./RepertoireDepartureRow";
 
 interface InsightsCardProps {
   filters: InsightsFilters;
@@ -47,6 +47,9 @@ interface InsightsCardProps {
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  openingKey: string | null;
+  onOpenDepartureGame: RepertoireDepartureActions["onOpenGame"];
+  onOpenDepartureInRepertoire: RepertoireDepartureActions["onOpenInRepertoire"];
 }
 
 const NO_VALUE = "—";
@@ -118,12 +121,13 @@ function SectionHeading({ id, children }: { id?: string; children: ReactNode }) 
 function InsightsMetrics({
   insights,
   current,
+  departureActions,
 }: {
   insights: CoachInsightsResult;
   current: InsightsWindowMetrics;
+  departureActions: RepertoireDepartureActions;
 }) {
   const { t } = useTranslation();
-  const formatSan = useFormatSan();
   const kindsHeadingId = useId();
   const previous = insights.previous;
   const showComparison = insights.showComparison;
@@ -425,24 +429,11 @@ function InsightsMetrics({
         {current.topRepertoireDepartures.length > 0 && (
           <Paper component="ul" variant="inset" p="sm" radius="md" className={marks.departures}>
             {current.topRepertoireDepartures.map((dep) => (
-              <li
+              <RepertoireDepartureRow
                 key={`${dep.fileName}-${dep.moveNumber}-${dep.played}-${dep.expected.join(",")}`}
-                className={`${marks.departure} wrap-anywhere`}
-              >
-                <span className={marks.departureMove}>
-                  {t("Coach.Insights.RepertoireMove", { moveNumber: dep.moveNumber })}
-                </span>
-                <span className={marks.departurePlayed}>{formatSan(dep.played)}</span>
-                <span className={marks.departureExpected}>
-                  {t("Coach.Insights.RepertoireInsteadOf", {
-                    expected: dep.expected.map(formatSan).join(", "),
-                  })}
-                </span>
-                <span className={marks.departureFile}>{dep.fileName}</span>
-                <span className={marks.departureCount}>
-                  {t("Coach.Insights.RepertoireDepartureCount", { count: dep.count })}
-                </span>
-              </li>
+                departure={dep}
+                {...departureActions}
+              />
             ))}
           </Paper>
         )}
@@ -549,6 +540,9 @@ export function InsightsCard({
   loading,
   error,
   onRetry,
+  openingKey,
+  onOpenDepartureGame,
+  onOpenDepartureInRepertoire,
 }: InsightsCardProps) {
   const { t } = useTranslation();
 
@@ -686,7 +680,15 @@ export function InsightsCard({
             {t("Coach.Insights.NotEnoughGames")}
           </Text>
         ) : (
-          <InsightsMetrics insights={insights} current={insights.current} />
+          <InsightsMetrics
+            insights={insights}
+            current={insights.current}
+            departureActions={{
+              openingKey,
+              onOpenGame: onOpenDepartureGame,
+              onOpenInRepertoire: onOpenDepartureInRepertoire,
+            }}
+          />
         )}
       </Stack>
     </Card>

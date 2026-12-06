@@ -2,7 +2,7 @@
 id: coach
 title: Trener: dine partier og innsikt
 summary: Analyser egne partier automatisk i bakgrunnen med din lokale motor, følg mønstre på tvers av partier, og vis lagrede analyser uten å kjøre motoren på nytt.
-source: 521ae671c5533192
+source: 10fb5214a1c411ed
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) fra den festede lenken i toppfeltet eller fra programmenyen for å gå gjennom dine egne partier og følge mønstre på tvers av dem. Gjennomgangen kjører lokalt med din egen sjakkmotor, og partiene og gjennomgangene dine blir på denne datamaskinen. Fra Coach-siden går noe til en KI-leverandør bare når du bruker det med en KI-tilkobling: spørsmål til din personlige Coach, og et brettbilde du leser stillingen til en leksjon fra i notatboken. Notater du importerer til notatboken, sendes også, del for del, når du starter lesingen. Partier du leser inn som partinotater, sendes også, hver med kommentarene dine, ett parti om gangen. Et bilde fra et importert dokument sendes når du ber om å få lest stillingen i det. Når et spørsmål trenger en fil du har lagt ved et treningsmateriell, leser den personlige Coachen deler av den, og de delene går til leverandøren med filnavnet. Når du importerer notater, sendes titlene og begynnelsene på prinsippene, leksjonene og notatene som allerede står i notatboken din, med, slik at dobbelter kan finnes.
@@ -19,7 +19,7 @@ Under {{label:Coach.Insights.Title}} kan du filtrere etter vindu (siste 30 parti
 - Samlet nøyaktighet og nøyaktighet per partifase (åpning, midtspill, sluttspill).
 - Feil per parti etter type og etter fase.
 - Hvor ofte partier har klokketider, kommer i tidsnød og har feil begått i tidsnød.
-- Hvor ofte du forlot repertoaret ditt først og de vanligste avvikspunktene.
+- Hvor ofte du forlot repertoaret ditt først og de vanligste avvikspunktene. Klikk på et avvikspunkt for å vise stillingen i repertoaret ditt eller åpne et av partiene som avvek der. Brettet viser stillingen før trekket som avviker.
 
 Det kreves minst 5 samsvarende analyserte partier før tall vises, og endringer sammenlignet med forrige vindu vises når begge vinduer har nok partier. Rating, vinnerrater og partiresultater vises ikke i Innsikt.
 

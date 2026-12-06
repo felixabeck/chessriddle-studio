@@ -18,7 +18,7 @@ Under {{label:Coach.Insights.Title}}, filter by window (last 30 games, last 100 
 - Overall accuracy and accuracy by game phase (opening, middlegame, endgame).
 - Mistakes per game by kind and by phase.
 - How often games have clock data, reach time trouble, and have mistakes in time trouble.
-- How often you left your repertoire first and your most frequent departure points.
+- How often you left your repertoire first and your most frequent departure points. Click a departure point to show that position in your repertoire, or to open one of the games that left it there; the board shows the position before the departing move.
 
 At least 5 matching reviewed games are needed before numbers appear, and changes against the preceding window appear once both windows have enough games. Ratings, win rates, and game results are not shown in Insights.
 

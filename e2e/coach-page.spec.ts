@@ -243,6 +243,26 @@ test("Coach page renders all four cards, shows truthful review status, preserves
         stylePath: [scrollbarFreeScreenshot, coachCardScreenshot],
     });
 
+    // A departure point opens its menu: the repertoire at the point and the games that left it
+    // there, newest first (sheet row 58).
+    const departure = page.getByTestId("coach-repertoire-departure-button").first();
+    await departure.scrollIntoViewIfNeeded();
+    await departure.click();
+    const departureMenu = page.getByTestId("coach-repertoire-departure-menu");
+    await expect(departureMenu).toBeVisible();
+    await expect(departureMenu.getByRole("menuitem", { name: "Show in repertoire" })).toBeVisible();
+    await expect(departureMenu.getByTestId("coach-repertoire-departure-game")).toHaveCount(6);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    // Mantine's menu holds a focus-trap helper inside role="menu", which axe flags in every
+    // Mantine menu; the closed page was checked above, as the Notebook menu test does.
+    await assertNoHorizontalOverflow();
+    await expect(page).toHaveScreenshot("coach-insights-departure-menu.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+    await page.keyboard.press("Escape");
+    await expect(departureMenu).toBeHidden();
+
     await page.getByRole("heading", { name: "Insights", exact: true }).scrollIntoViewIfNeeded();
 
     // Drive filter selects, navigate away to Library and back to Coach, and verify choices survive.

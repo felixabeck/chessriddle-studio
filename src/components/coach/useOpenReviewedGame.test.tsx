@@ -8,6 +8,7 @@ import type { OpenReviewedGameDeps, OpenReviewedGameResult } from "./openReviewe
 
 const mocks = vi.hoisted(() => ({
   openReviewedGame: vi.fn(),
+  openDepartureInRepertoire: vi.fn(),
   loadGameSources: vi.fn(),
   resolveGameSourceCatalog: vi.fn(),
   navigate: vi.fn(),
@@ -16,6 +17,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("./openReviewedGame", () => ({ openReviewedGame: mocks.openReviewedGame }));
+vi.mock("./openDepartureInRepertoire", () => ({
+  openDepartureInRepertoire: mocks.openDepartureInRepertoire,
+}));
 vi.mock("@/utils/coach/gameSources", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/coach/gameSources")>()),
   loadGameSources: mocks.loadGameSources,
@@ -263,5 +267,122 @@ describe("useOpenReviewedGame (step 9)", () => {
     pending.resolve({ status: "failed", error: new Error("late") });
     await act(async () => pending.promise);
     expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
+  });
+});
+
+describe("useOpenReviewedGame: Show in repertoire (sheet row 58)", () => {
+  const departure = { game: { ...target, ply: 7 }, fileName: "e4.pgn" };
+
+  test("opens the repertoire with the open's shared dependencies and tells nothing on success", async () => {
+    const resolve = vi.fn().mockResolvedValue({ database });
+    const store = await mount(createStore(), resolve);
+    mocks.openDepartureInRepertoire.mockResolvedValue({ status: "opened", tabId: "tab-rep" });
+
+    await act(async () => hook!.openInRepertoire(departure));
+
+    expect(mocks.openDepartureInRepertoire).toHaveBeenCalledWith(departure, expect.any(Object));
+    const deps = mocks.openDepartureInRepertoire.mock.calls[0][1];
+    expect(deps.store).toBe(store);
+    await deps.resolveDatabase(target.sourceId);
+    expect(resolve).toHaveBeenCalledWith(target.sourceId);
+    await deps.navigateToBoard();
+    expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
+    expect(mocks.openReviewedGame).not.toHaveBeenCalled();
+    expect(mocks.notify).not.toHaveBeenCalled();
+    expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
+  });
+
+  test("a position the repertoire no longer has is told, and a partly read repertoire says so", async () => {
+    await mount();
+    mocks.openDepartureInRepertoire.mockResolvedValueOnce({
+      status: "not-in-repertoire",
+      partial: false,
+    });
+    await act(async () => hook!.openInRepertoire(departure));
+    expect(mocks.notify).toHaveBeenLastCalledWith({
+      color: "warning",
+      message: "Coach.Insights.RepertoirePositionGone",
+    });
+
+    mocks.openDepartureInRepertoire.mockResolvedValueOnce({
+      status: "not-in-repertoire",
+      partial: true,
+    });
+    await act(async () => hook!.openInRepertoire(departure));
+    expect(mocks.notify).toHaveBeenLastCalledWith({
+      color: "warning",
+      message: "Board.Analysis.Report.RepertoireIncomplete",
+    });
+  });
+
+  test("a failed or changed open is told like a game open", async () => {
+    await mount();
+    const failure = new Error("unreadable");
+    mocks.openDepartureInRepertoire.mockResolvedValueOnce({ status: "failed", error: failure });
+    await act(async () => hook!.openInRepertoire(departure));
+    expect(mocks.notifyUnlessCancelled).toHaveBeenCalledWith("Coach.Games.OpenFailed", failure);
+
+    mocks.openDepartureInRepertoire.mockResolvedValueOnce({ status: "changed" });
+    await act(async () => hook!.openInRepertoire(departure));
+    expect(mocks.notify).toHaveBeenCalledWith({
+      color: "warning",
+      message: "Coach.Games.GameChanged",
+    });
+  });
+
+  test("an open that throws is told, and the row is free again", async () => {
+    await mount();
+    const failure = new Error("unexpected");
+    mocks.openDepartureInRepertoire.mockRejectedValue(failure);
+    await act(async () => hook!.openInRepertoire(departure));
+    expect(mocks.notifyUnlessCancelled).toHaveBeenCalledWith("Coach.Games.OpenFailed", failure);
+    expect(hook!.openingKey).toBeNull();
+  });
+
+  test("an aborted open that then throws tells nothing", async () => {
+    await mount();
+    const pending = deferred<never>();
+    let reject!: (error: unknown) => void;
+    mocks.openDepartureInRepertoire.mockReturnValueOnce(
+      new Promise((_, r) => {
+        reject = r;
+      }),
+    );
+    mocks.openReviewedGame.mockReturnValue(pending.promise);
+    let running!: Promise<void>;
+    await act(async () => {
+      running = hook!.openInRepertoire(departure);
+    });
+    // A game open starts and aborts the repertoire open, which then fails.
+    await act(async () => {
+      void hook!.open(target);
+    });
+    await act(async () => {
+      reject(new Error("late failure"));
+      await running;
+    });
+    expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
+  });
+
+  test("marks the game being read while the repertoire opens, and a game open aborts it", async () => {
+    await mount();
+    const pending = deferred<{ status: "opened"; tabId: string }>();
+    mocks.openDepartureInRepertoire.mockReturnValue(pending.promise);
+    mocks.openReviewedGame.mockResolvedValue({ status: "opened", tabId: "tab-game" });
+
+    let running!: Promise<void>;
+    await act(async () => {
+      running = hook!.openInRepertoire(departure);
+    });
+    expect(hook!.openingKey).toBe(`${target.sourceId}:${target.contentId}`);
+    const signal = mocks.openDepartureInRepertoire.mock.calls[0][1].signal as AbortSignal;
+
+    await act(async () => hook!.open(target));
+    expect(signal.aborted).toBe(true);
+    await act(async () => {
+      pending.resolve({ status: "opened", tabId: "tab-rep" });
+      await running;
+    });
+    expect(hook!.openingKey).toBeNull();
   });
 });

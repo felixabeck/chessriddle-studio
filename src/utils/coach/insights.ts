@@ -32,12 +32,38 @@ export const MAX_TOP_REPERTOIRE_DEPARTURES = 5;
 /** Most points the accuracy trend draws; longer windows average runs of consecutive games. */
 export const MAX_ACCURACY_TREND_POINTS = 10;
 
+/** Where a reviewed game is stored: what opening it again needs. */
+export interface ReviewedGameRef {
+    sourceId: string;
+    contentId: string;
+    rowNumberHint: number;
+}
+
+/** A reviewed game together with the place it is stored. */
+export interface InsightsGame extends ReviewedGameRef {
+    summary: ReviewedGameSummaryDocument;
+}
+
+/** One game that left the repertoire at a departure point. */
+export interface DepartureGame extends ReviewedGameRef {
+    /** Mainline index of the move that left the repertoire (1 = the game's first move). */
+    ply: number;
+    white: string;
+    black: string;
+    date: string | null;
+}
+
 export interface RepertoireDeparture {
     fileName: string;
     moveNumber: number;
     played: string;
     expected: string[];
     count: number;
+    /**
+     * The window's games that left the repertoire here, newest first. Empty when the insights were
+     * computed from summaries alone, without the places the games are stored.
+     */
+    games: DepartureGame[];
 }
 
 export interface AccuracyTrendPoint {
@@ -241,7 +267,11 @@ function computeAccuracyTrend(summaries: readonly ReviewedGameSummaryDocument[])
     return { points, averaged: gameCount > pointCount };
 }
 
-function aggregateWindow(summaries: readonly ReviewedGameSummaryDocument[]): InsightsWindowMetrics {
+/** A window row: a game's summary, and where the game is stored when the caller knows it. */
+type InsightsRow = { summary: ReviewedGameSummaryDocument; ref: ReviewedGameRef | null };
+
+function aggregateWindow(rows: readonly InsightsRow[]): InsightsWindowMetrics {
+    const summaries = rows.map((row) => row.summary);
     const gameCount = summaries.length;
     let accuracySum = 0;
     let accuracyCount = 0;
@@ -257,7 +287,7 @@ function aggregateWindow(summaries: readonly ReviewedGameSummaryDocument[]): Ins
     let repertoireLeftFirstCount = 0;
     const departureMap = new Map<string, RepertoireDeparture>();
 
-    for (const summary of summaries) {
+    for (const { summary, ref } of rows) {
         if (summary.accuracy !== null) {
             accuracySum += summary.accuracy;
             accuracyCount += 1;
@@ -291,16 +321,29 @@ function aggregateWindow(summaries: readonly ReviewedGameSummaryDocument[]): Ins
             repertoireLeftFirstCount += 1;
             const rep = summary.repertoire;
             const key = `${rep.fileName}\0${rep.moveNumber}\0${rep.played}\0${rep.expected.join(",")}`;
-            const existing = departureMap.get(key);
-            if (existing) {
-                existing.count += 1;
+            let departure = departureMap.get(key);
+            if (departure) {
+                departure.count += 1;
             } else {
-                departureMap.set(key, {
+                departure = {
                     fileName: rep.fileName,
                     moveNumber: rep.moveNumber,
                     played: rep.played,
                     expected: [...rep.expected],
                     count: 1,
+                    games: [],
+                };
+                departureMap.set(key, departure);
+            }
+            if (ref) {
+                departure.games.push({
+                    sourceId: ref.sourceId,
+                    contentId: ref.contentId,
+                    rowNumberHint: ref.rowNumberHint,
+                    ply: rep.ply,
+                    white: summary.white,
+                    black: summary.black,
+                    date: summary.date,
                 });
             }
         }
@@ -404,17 +447,28 @@ export function splitInsightsWindow<T>(
  * enforces the minimum-game thresholds (5 to display, 10 in each window and not cut to compare),
  * and produces no ratings, results, or win rates (D9).
  */
-export function computeCoachInsights(params: {
-    summaries: readonly ReviewedGameSummaryDocument[];
-    filters: InsightsFilters;
-    cut: boolean;
-    now?: Date;
-}): CoachInsightsResult {
-    const { summaries, filters, cut, now = new Date() } = params;
+export function computeCoachInsights(
+    params: {
+        filters: InsightsFilters;
+        cut: boolean;
+        now?: Date;
+    } & (
+        | { summaries: readonly ReviewedGameSummaryDocument[]; games?: never }
+        /** Games with the places they are stored: each departure then lists its games. */
+        | { games: readonly InsightsGame[]; summaries?: never }
+    ),
+): CoachInsightsResult {
+    const { filters, cut, now = new Date() } = params;
+    const rows: InsightsRow[] = params.games
+        ? params.games.map(({ summary, sourceId, contentId, rowNumberHint }) => ({
+              summary,
+              ref: { sourceId, contentId, rowNumberHint },
+          }))
+        : params.summaries.map((summary) => ({ summary, ref: null }));
 
     const { current: currentRows, previous: previousRows } = splitInsightsWindow(
-        summaries,
-        (summary) => summary,
+        rows,
+        (row) => row.summary,
         filters,
         now,
     );

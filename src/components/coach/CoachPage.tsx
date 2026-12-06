@@ -363,7 +363,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
       setInsightsCacheUnavailable(outcome.cacheUnavailable);
       setInsightsSnapshot({
         result: computeCoachInsights({
-          summaries: outcome.items.map((item) => item.summary),
+          games: outcome.items,
           filters,
           cut: outcome.cut,
           now,
@@ -435,7 +435,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
     },
     [identity, loadedSources, sessions, sourceItems, sourcesLoadError],
   );
-  const { open: openGame, openingKey } = useOpenReviewedGame(resolveDatabase);
+  const { open: openGame, openInRepertoire, openingKey } = useOpenReviewedGame(resolveDatabase);
   const handleOpenGame = useCallback(
     (item: ReviewedGameListItem) =>
       openGame({
@@ -583,6 +583,11 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
                     loading={insightsLoading}
                     error={insightsError}
                     onRetry={() => setInsightsNonce((n) => n + 1)}
+                    openingKey={openingKey}
+                    onOpenDepartureGame={(game) => void openGame(game)}
+                    onOpenDepartureInRepertoire={(departure, game) =>
+                      void openInRepertoire({ game, fileName: departure.fileName })
+                    }
                   />
 
                   <ReviewedGamesCard

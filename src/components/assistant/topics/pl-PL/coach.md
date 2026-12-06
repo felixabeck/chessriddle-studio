@@ -2,7 +2,7 @@
 id: coach
 title: Trener: Twoje partie i wnioski
 summary: Automatycznie analizuj własne partie w tle za pomocą lokalnego silnika, śledź przekrojowe wnioski i otwieraj zapisane analizy bez ponownego liczenia.
-source: 521ae671c5533192
+source: 10fb5214a1c411ed
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) z przypiętego łącza w nagłówku lub z menu aplikacji, aby przeglądać własne partie i śledzić powtarzające się wzorce. Przegląd działa lokalnie z Twoim własnym silnikiem szachowym, a Twoje partie i przeglądy zostają na tym komputerze. Ze strony Coacha coś trafia do dostawcy AI tylko wtedy, gdy używasz tego z połączeniem AI: pytania do Twojego osobistego Coacha oraz obraz szachownicy, z którego odczytujesz pozycję lekcji w notatniku. Notatki importowane do notatnika też są wysyłane, część po części, gdy rozpoczniesz czytanie. Wysyłane są też partie, które wczytujesz jako notatki do partii, każda z twoimi komentarzami, jedna partia naraz. Obraz z zaimportowanego dokumentu jest wysyłany, gdy poprosisz o odczytanie jego pozycji. Gdy pytanie wymaga pliku, który załączyłeś do materiału treningowego, osobisty Coach czyta jego części, a te części trafiają do dostawcy razem z nazwą pliku. Przy imporcie notatek razem z nimi wysyłane są tytuły i początki zasad, lekcji i notatek, które są już w Twoim notatniku, aby znaleźć duplikaty.
@@ -19,7 +19,7 @@ W sekcji {{label:Coach.Insights.Title}} możesz filtrować według zakresu (osta
 - Ogólną dokładność oraz dokładność według fazy partii (debiut, gra środkowa, końcówka).
 - Średnią liczbę błędów na partię według rodzaju i fazy.
 - Udział partii z czasami zegara, partii z niedoczasem oraz błędów popełnionych w niedoczasie.
-- Jak często to Ty jako pierwszy odchodziłeś od swojego repertuaru oraz najczęstsze miejsca odejścia.
+- Jak często to Ty jako pierwszy odchodziłeś od swojego repertuaru oraz najczęstsze miejsca odejścia. Kliknij miejsce odejścia, aby pokazać tę pozycję w repertuarze albo otworzyć jedną z partii, które w tym miejscu od niego odeszły. Szachownica pokazuje pozycję przed ruchem odejścia.
 
 Liczby pojawiają się po przeanalizowaniu co najmniej 5 pasujących partii, a zmiany względem poprzedniego okresu są widoczne, gdy oba okresy mają wystarczającą liczbę partii. Rankingi, odsetki zwycięstw ani wyniki partii nie są tu wyświetlane.
 

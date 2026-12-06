@@ -2,7 +2,7 @@
 id: coach
 title: Treinador: as suas partidas e tendências
 summary: Analise automaticamente as suas próprias partidas em segundo plano com o motor local, acompanhe indicadores entre partidas e abra análises guardadas sem voltar a analisar.
-source: 521ae671c5533192
+source: 10fb5214a1c411ed
 ---
 
 Abra [[page:coach]] ({{label:SideBar.Coach}}) a partir da ligação fixada no cabeçalho ou do menu da aplicação para rever as suas próprias partidas e acompanhar padrões entre elas. A revisão corre localmente com o seu próprio motor de xadrez, e as suas partidas e revisões ficam neste computador. A partir da página do Coach, algo vai para um fornecedor de IA só quando o usa com uma ligação de IA: as perguntas ao seu Coach pessoal e uma imagem de tabuleiro da qual lê a posição de uma lição no caderno. As notas que importa para o caderno também são enviadas, parte a parte, quando inicia a leitura. As partidas que lê como notas de partida também são enviadas, cada uma com os seus comentários, uma partida de cada vez. Uma imagem de um documento importado é enviada quando pede a leitura da sua posição. Quando uma pergunta precisa de um ficheiro que anexaste a um material de treino, o Coach pessoal lê partes dele, e essas partes vão para o fornecedor com o nome do ficheiro. Ao importar notas, seguem com elas os títulos e inícios dos princípios, lições e notas que já estão no seu caderno, para encontrar duplicados.
@@ -19,7 +19,7 @@ Em {{label:Coach.Insights.Title}}, filtre por janela (últimas 30 partidas, últ
 - Precisão global e precisão por fase da partida (abertura, meio-jogo e final).
 - Erros por partida por tipo e por fase.
 - Com que frequência as partidas têm tempos de relógio, entram em apuro de tempo e têm erros cometidos em apuro de tempo.
-- Com que frequência saiu primeiro do seu repertório e os pontos de desvio mais frequentes.
+- Com que frequência saiu primeiro do seu repertório e os pontos de desvio mais frequentes. Clique num ponto de desvio para mostrar essa posição no seu repertório ou abrir uma das partidas que se desviaram aí. O tabuleiro mostra a posição antes do lance que se desvia.
 
 São necessárias pelo menos 5 partidas analisadas correspondentes para apresentar números, e as alterações face à janela anterior aparecem quando ambas têm partidas suficientes. Classificações, taxas de vitória e resultados das partidas não são mostrados nas tendências.
 

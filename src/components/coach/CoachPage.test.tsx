@@ -77,6 +77,7 @@ const mocks = vi.hoisted(() => ({
   notebookEarlierMonthlyRatings: vi.fn(),
   getDbGame: vi.fn(),
   getGames: vi.fn(),
+  lexPgn: vi.fn(),
   openDatabaseGame: vi.fn(),
 }));
 
@@ -153,6 +154,7 @@ vi.mock("@/platform/tauri", () => ({
     notebookEarlierMonthlyRatings: mocks.notebookEarlierMonthlyRatings,
     getDbGame: mocks.getDbGame,
     getGames: mocks.getGames,
+    lexPgn: mocks.lexPgn,
   },
 }));
 
@@ -1329,6 +1331,82 @@ describe("CoachPage states (O9)", () => {
       expect.objectContaining({ message: "Coach.Games.GameChanged" }),
     );
     expect(store.get(backgroundReviewTriggerAtom)).toBe(triggerBefore);
+  });
+
+  test("a repertoire departure lists the window's games, and a game opens on the board (sheet row 58)", async () => {
+    const store = createTestStore();
+    const game = makeNormalizedGame({ id: 5 });
+    const contentId = await computeGameContentId(game);
+    const left: ReviewedGameSummaryDocument["repertoire"] = {
+      status: "left",
+      ply: 1,
+      moveNumber: 1,
+      played: "d4",
+      expected: ["e4"],
+      fileName: "e4.pgn",
+    };
+    const rows = Array.from({ length: 6 }, (_, i) => ({
+      sourceId: "database:my.db3",
+      contentId: i === 0 ? contentId : String(i).padStart(64, "0"),
+      rowNumberHint: i === 0 ? 5 : 100 + i,
+      document: JSON.stringify(
+        makeSummary({ repertoire: i < 2 ? left : { status: "followed", lastPly: 10 } }),
+      ),
+    }));
+    mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({ rows, cut: false });
+    mocks.getDatabases.mockResolvedValue({
+      databases: [{ type: "success", filename: "my.db3", title: "My DB", file: fakeDb }],
+      unread: [],
+      collections: [],
+    });
+    mocks.getDbGame.mockResolvedValue({ kind: "found", game });
+    mocks.lexPgn.mockResolvedValue([
+      { type: "San", value: "d4" },
+      { type: "Outcome", value: "*" },
+    ]);
+    mocks.openDatabaseGame.mockResolvedValue("tab-1");
+
+    await renderCoach(store);
+
+    const departure = host.querySelector<HTMLButtonElement>(
+      '[data-testid="coach-repertoire-departure-button"]',
+    );
+    expect(departure).not.toBeNull();
+    await act(async () => departure!.click());
+    const games = document.body.querySelectorAll<HTMLElement>(
+      '[data-testid="coach-repertoire-departure-game"]',
+    );
+    expect(games).toHaveLength(2);
+
+    await act(async () => {
+      games[0].click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(mocks.openDatabaseGame).toHaveBeenCalledWith(expect.objectContaining({ game }));
+    expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
+
+    // Show in repertoire reads the same game; without a library folder there is no repertoire
+    // to show it in, and the page says so.
+    await act(async () => departure!.click());
+    const showInRepertoire = document.body.querySelector<HTMLElement>(
+      '[data-testid="coach-repertoire-departure-repertoire"]',
+    );
+    expect(showInRepertoire).not.toBeNull();
+    await act(async () => {
+      showInRepertoire!.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mocks.notificationsShow).toHaveBeenCalledWith({
+      color: "warning",
+      message: "Coach.Insights.RepertoirePositionGone",
+    });
   });
 
   test("clicking a reviewed game row while getDatabases() is still pending waits for it and opens the game without requesting a pass", async () => {

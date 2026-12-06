@@ -1,18 +1,30 @@
+import type { Color } from "chessops";
 import type { getDefaultStore } from "jotai";
 import type { DatabaseHandle, GameListQuery, NormalizedGame, QueryResponse } from "@/bindings";
 import { tauri } from "@/platform/tauri";
-import { activeTabAtom, closingTabsAtom, tabsAtom } from "@/state/atoms";
+import {
+    activeTabAtom,
+    closingTabsAtom,
+    type FocusLanding,
+    focusLandingFamily,
+    tabsAtom,
+} from "@/state/atoms";
 import type { RecentEntryInput } from "@/state/recentFiles";
 import { selectStripTab } from "@/state/stripTab";
 import { isCancelledError, walkSourceListing } from "@/utils/coach/backgroundReviewer";
+import type { ReviewedGameRef } from "@/utils/coach/insights";
 import { computeGameContentId } from "@/utils/coach/reviewDocuments";
 import { openDatabaseGame } from "@/utils/databaseGame";
+import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { type createTab, type GameOrigin, sameOrigin, storedGameOrigin } from "@/utils/tabs";
+import { getBoardState } from "@/utils/treeReducer";
 
-export interface ReviewedGameTarget {
-    sourceId: string;
-    contentId: string;
-    rowNumberHint: number;
+export interface ReviewedGameTarget extends ReviewedGameRef {
+    /**
+     * A mainline move (1 = the game's first move): the board lands on the position before it, with
+     * the notation focused there. Used for the move that left the repertoire.
+     */
+    ply?: number;
 }
 
 export interface OpenReviewedGameDeps {
@@ -55,26 +67,44 @@ export type OpenReviewedGameResult =
     | { status: "cancelled" }
     | { status: "failed"; error: unknown };
 
-function isCancelled(error: unknown, signal?: AbortSignal): boolean {
+/** Whether `error` ends an open because it was cancelled, not because it failed. */
+export function isCancelled(error: unknown, signal?: AbortSignal): boolean {
     return Boolean(signal?.aborted) || isCancelledError(error);
 }
 
+export type FindReviewedGameDeps = Pick<
+    OpenReviewedGameDeps,
+    | "resolveDatabase"
+    | "getDbGame"
+    | "getGames"
+    | "requestReviewerPass"
+    | "signal"
+    | "listingPageSize"
+>;
+
+export type FindReviewedGameResult =
+    | {
+          status: "found";
+          game: NormalizedGame;
+          database: DatabaseHandle;
+          databaseTitle?: string;
+      }
+    | { status: "changed" }
+    | { status: "cancelled" }
+    | { status: "failed"; error: unknown };
+
 /**
- * Opens a reviewed game from the Coach page (O9):
+ * Finds a reviewed game in its source as it is stored now:
  * 1. Loads by `rowNumberHint` and verifies `computeGameContentId(game) === target.contentId`.
  * 2. If missing or different, walks the source's listing via `walkSourceListing` (the same helper
  *    the background reviewer uses) until the content id matches.
- * 3. When an open tab already holds the game (the origin a fresh open would give it, a linked
- *    collection's file chapter included), makes that tab active and leaves its panels, position
- *    and unsaved changes as they are (plan 13, T3). Otherwise opens the game in an analysis tab
- *    with the Review panel (`"report"`) in front.
- * 4. If not found, opens nothing, requests a reviewer pass, and deletes nothing.
- * 5. On any other load, listing, or open failure, returns `{ status: "failed", error }`.
+ * 3. If the source or the game is gone, requests a reviewer pass and returns `changed`.
+ * 4. On any other load or listing failure, returns `{ status: "failed", error }`.
  */
-export async function openReviewedGame(
-    target: ReviewedGameTarget,
-    deps: OpenReviewedGameDeps,
-): Promise<OpenReviewedGameResult> {
+export async function findReviewedGame(
+    target: ReviewedGameRef,
+    deps: FindReviewedGameDeps,
+): Promise<FindReviewedGameResult> {
     const getDbGame =
         deps.getDbGame ??
         ((database, gameId, options) =>
@@ -83,7 +113,6 @@ export async function openReviewedGame(
         deps.getGames ??
         ((database, query, options) =>
             tauri.getGames(database, query, ...(options ? [options] : [])));
-    const openGame = deps.openGame ?? ((params) => openDatabaseGame(params));
 
     let resolved: { database: DatabaseHandle; databaseTitle?: string } | null;
     try {
@@ -150,6 +179,80 @@ export async function openReviewedGame(
         return { status: "changed" };
     }
 
+    return {
+        status: "found",
+        game: matchedGame,
+        database,
+        ...(databaseTitle !== undefined ? { databaseTitle } : {}),
+    };
+}
+
+/** The position before a game's mainline move, and the side that plays the move. */
+export type PositionBeforeMove = FocusLanding & { side: Color };
+
+/**
+ * The position before mainline move `ply` (1 = the first move) of `game` as stored now, or `null`
+ * when the mainline is shorter. Read from the same tree a database open builds, so its path is a
+ * path of the opened tab's tree; the landing still checks the position before using the path.
+ */
+export async function positionBeforeMove(
+    game: NormalizedGame,
+    ply: number,
+    signal?: AbortSignal,
+): Promise<PositionBeforeMove | null> {
+    if (!Number.isInteger(ply) || ply < 1) return null;
+    const tree = await databaseGameToTree(game, undefined, signal ? { signal } : undefined);
+    let node = tree.root;
+    const path: number[] = [];
+    for (let index = 1; index < ply; index += 1) {
+        const next = node.children[0];
+        if (!next) return null;
+        node = next;
+        path.push(0);
+    }
+    const move = node.children[0];
+    if (!move) return null;
+    return {
+        path,
+        boardState: getBoardState(node.fen),
+        side: move.halfMoves % 2 === 1 ? "white" : "black",
+    };
+}
+
+/**
+ * Opens a reviewed game from the Coach page (O9):
+ * 1. Finds the game as it is stored now (`findReviewedGame`).
+ * 2. When an open tab already holds the game (the origin a fresh open would give it, a linked
+ *    collection's file chapter included), makes that tab active and leaves its panels, position
+ *    and unsaved changes as they are (plan 13, T3), apart from the landing of step 3. Otherwise opens the game in an analysis tab
+ *    with the Review panel (`"report"`) in front.
+ * 3. With `target.ply`, either tab then lands on the position before that move.
+ * 4. If not found, opens nothing, requests a reviewer pass, and deletes nothing.
+ * 5. On any other load, listing, or open failure, returns `{ status: "failed", error }`.
+ */
+export async function openReviewedGame(
+    target: ReviewedGameTarget,
+    deps: OpenReviewedGameDeps,
+): Promise<OpenReviewedGameResult> {
+    const openGame = deps.openGame ?? ((params) => openDatabaseGame(params));
+
+    const found = await findReviewedGame(target, deps);
+    if (found.status !== "found") return found;
+    const { game: matchedGame, database, databaseTitle } = found;
+
+    // Where the board lands. A move the stored game no longer has opens the game at its usual
+    // position; a game whose moves cannot be read is a failed open, not a silent one.
+    let landing: FocusLanding | null = null;
+    if (target.ply !== undefined) {
+        try {
+            const before = await positionBeforeMove(matchedGame, target.ply, deps.signal);
+            if (before) landing = { path: before.path, boardState: before.boardState };
+        } catch (error) {
+            if (isCancelled(error, deps.signal)) return { status: "cancelled" };
+            return { status: "failed", error };
+        }
+    }
+
     // The origin a fresh open would give the game's tab. A lookup that fails for another reason
     // than a cancel opens as before: the open path asks the same and reports its own failure.
     let origin: GameOrigin | null = null;
@@ -163,31 +266,59 @@ export async function openReviewedGame(
         if (isCancelled(error, deps.signal)) return { status: "cancelled" };
     }
     if (deps.signal?.aborted) return { status: "cancelled" };
-    const found = origin ? openTabOf(deps.store, origin) : null;
 
+    return activateOrOpenTab({
+        store: deps.store,
+        origin,
+        landing,
+        open: () =>
+            openGame({
+                game: matchedGame,
+                database,
+                databaseTitle,
+                setTabs: deps.setTabs,
+                addRecentFile: deps.addRecentFile,
+                store: deps.store,
+                signal: deps.signal,
+            }),
+        onOpened: (tabId) => selectStripTab(deps.store, tabId, "report"),
+        navigateToBoard: deps.navigateToBoard,
+        signal: deps.signal,
+    });
+}
+
+/**
+ * Shows a game from the Coach page: in the open tab, not one that is closing, that already holds
+ * `origin`, leaving its panels and unsaved changes as they are; otherwise in the tab `open`
+ * creates, after which `onOpened` runs. Either tab lands on `landing` when one is given, then the
+ * board is shown. A switch the workspace refuses, or an open that creates no tab, is `declined`.
+ */
+export async function activateOrOpenTab(params: {
+    store: OpenReviewedGameDeps["store"];
+    origin: GameOrigin | null;
+    landing: FocusLanding | null;
+    open: () => Promise<string | null>;
+    onOpened?: (tabId: string) => void;
+    navigateToBoard: () => void | Promise<unknown>;
+    signal?: AbortSignal;
+}): Promise<OpenReviewedGameResult> {
+    const { store, landing } = params;
+    const openTab = params.origin ? openTabOf(store, params.origin) : null;
     try {
-        if (found) {
-            if (!deps.store.set(activeTabAtom, found)) return { status: "declined" };
-            await deps.navigateToBoard();
-            return { status: "opened", tabId: found };
+        if (openTab) {
+            if (!store.set(activeTabAtom, openTab)) return { status: "declined" };
+            if (landing) store.set(focusLandingFamily(openTab), landing);
+            await params.navigateToBoard();
+            return { status: "opened", tabId: openTab };
         }
-        const tabId = await openGame({
-            game: matchedGame,
-            database,
-            databaseTitle,
-            setTabs: deps.setTabs,
-            addRecentFile: deps.addRecentFile,
-            store: deps.store,
-            signal: deps.signal,
-        });
-        if (tabId === null) {
-            return { status: "declined" };
-        }
-        selectStripTab(deps.store, tabId, "report");
-        await deps.navigateToBoard();
+        const tabId = await params.open();
+        if (tabId === null) return { status: "declined" };
+        if (landing) store.set(focusLandingFamily(tabId), landing);
+        params.onOpened?.(tabId);
+        await params.navigateToBoard();
         return { status: "opened", tabId };
     } catch (error) {
-        if (isCancelled(error, deps.signal)) return { status: "cancelled" };
+        if (isCancelled(error, params.signal)) return { status: "cancelled" };
         return { status: "failed", error };
     }
 }

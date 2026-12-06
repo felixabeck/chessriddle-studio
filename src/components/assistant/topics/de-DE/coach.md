@@ -2,7 +2,7 @@
 id: coach
 title: Coach: Eigene Partien und Auswertungen
 summary: Eigene Partien automatisch im Hintergrund mit der lokalen Engine analysieren lassen, übergreifende Erkenntnisse ansehen und gespeicherte Auswertungen ohne erneute Analyse öffnen.
-source: 521ae671c5533192
+source: 10fb5214a1c411ed
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) über den angehefteten Link in der Kopfzeile oder über das Anwendungsmenü, um deine eigenen Partien auszuwerten und Muster über viele Partien hinweg zu erkennen. Die Auswertung läuft lokal mit deiner eigenen Schach-Engine, und deine Partien und Auswertungen bleiben auf diesem Computer. Von der Coach-Seite geht nur dann etwas an einen KI-Anbieter, wenn du es mit einer KI-Verbindung nutzt: Fragen an deinen persönlichen Coach und ein Brettbild, aus dem du die Stellung einer Lektion im Notizbuch liest. Notizen, die du ins Notizbuch importierst, werden ebenfalls gesendet, Teil für Teil, sobald du das Lesen startest. Ebenso werden die Partien gesendet, die du in Partienotizen einliest, jede mit deinen Kommentaren, eine Partie nach der anderen. Ein Bild aus einem importierten Dokument wird gesendet, wenn du seine Stellung lesen lässt. Wenn eine Frage eine Datei braucht, die du einem Trainingsmaterial angehängt hast, liest der persönliche Coach Teile davon, und diese Teile gehen mit dem Dateinamen an den Anbieter. Beim Importieren von Notizen gehen die Titel und Anfänge der Grundsätze, Lektionen und Notizen, die schon in deinem Notizbuch stehen, mit, damit Doppelte gefunden werden.
@@ -19,7 +19,7 @@ Unter {{label:Coach.Insights.Title}} kannst du nach Zeitraum (letzte 30 Partien,
 - Gesamtgenauigkeit und Genauigkeit nach Partiephase (Eröffnung, Mittelspiel, Endspiel).
 - Fehler pro Partie nach Art und nach Phase.
 - Anteil der Partien mit Uhrzeiten, Anteil mit Zeitnot sowie Anteil der Fehler in Zeitnot.
-- Wie oft du dein Repertoire zuerst verlassen hast und die häufigsten Abweichungsstellen.
+- Wie oft du dein Repertoire zuerst verlassen hast und die häufigsten Abweichungsstellen. Klicke auf eine Abweichungsstelle, um die Stellung in deinem Repertoire zu zeigen oder eine der Partien zu öffnen, die dort abgewichen sind. Das Brett zeigt die Stellung vor dem abweichenden Zug.
 
 Zahlen erscheinen ab mindestens 5 passenden ausgewerteten Partien; Veränderungen gegenüber dem vorherigen Zeitraum werden angezeigt, sobald beide Zeiträume genügend Partien enthalten. Wertungszahlen, Gewinnraten und Partieergebnisse werden in den Auswertungen nicht angezeigt.
 
