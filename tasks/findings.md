@@ -32245,3 +32245,19 @@ Fixed in e7bc9b587: every failure of `ChatGpt::sign_in` after the browser's call
 
 Fixed in the commit after 5c4b807ae: the eleven database-files snapshots that show the database view header were re-recorded in the e2e container with the ⋯ Database actions button (side-by-side check: no other change), and both database-selection snapshots use `scrollbarFreeScreenshot`. Proof: `run-e2e-container.mjs` over database-selection and database-files, 101 passed; agy lenses correctness and root-cause approved.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"eb7a25a2e44118a44442165ad89c2182ae795edff6f8b1f1b3830dabe7515378","header_sha256":"05c0af12193dfd0e0957694afb885d599cd1f8b79175a2429f648c1ddbd55d4d","header_status":"handled","input_sha256":"fbe77dcd352ea2494a93f1e1781e56eaaac33059d764c727bacebd87ee1a3ccd","kind":"mutation-receipt","operation":"89c5fb5bc60a7931a5ffa146b53f62a80f20ee63bfb5f1c19383f41badfb3f22","options":{"section":null},"request_id_sha256":null,"results":["f-20261206-05"],"target":"f-20261206-05","v":1} -->
+
+---
+
+## 2026-12-06 — filed through the inbox spool
+
+### The Repertoire panel's two new list buttons turn two older snapshots red after fbb2d07ce
+
+* **ID:** f-20261206-06 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-06, Test run of fbb2d07ce
+* **Where:** `e2e/saved-layouts.spec.ts` (`saved-layouts-repertoire-preset.png`), `e2e/new-game-to-file.spec.ts` (`file-new-game-name-dialog.png`).
+* **CI run:** 47682626644
+* **Repair owner:** abb88c0a-bf8c-4872-9ee6-a2ed03bd6964 on tuxedo-atlas, 2026-12-06T19:52:05+01:00
+* **Failure scenario:** `e2e (1/3)` fails on fbb2d07ce and 68517eaf1: the repertoire preset snapshot differs by 639 pixels and the new-game naming dialog snapshot by 2397 pixels, both where the Repertoire panel now shows the "Lines from here" and "Several replies" buttons under its table.
+* **Defect:** the repertoire-lists change added the two buttons and re-recorded only its own spec's snapshots, not the older specs whose screenshots include the Repertoire panel.
+* **Proof:** both snapshots re-recorded in the e2e container differ from the old ones only by the two buttons (side-by-side check); `e2e (1/3)` green on the repair's Test run.
