@@ -32277,3 +32277,17 @@ Fixed by re-recording both snapshots in the e2e container (`run-e2e-container.mj
 * **Where:** `src-tauri/src/fs.rs` test `extract_zip_non_archive_returns_fixed_error` (around line 5437: `crate::infra::fs::open_parent_no_follow(&parent.path().join("payload")).unwrap()` on a fresh `tempdir()`).
 * **Defect:** On the Windows runner the test panicked at `src\fs.rs:5437:45` with `called Result::unwrap() on an Err value: Os { code: 5, kind: PermissionDenied, message: "Access is denied." }`, and its nextest retry failed the same way (`0 passed; 1 failed; 3602 filtered out`). The job `rust-windows-test` (146218075426) of Test run 47692540170 on `0a804fe17` is red. That push changed renderer files only (no Rust); `fs.rs` last changed in `f70b2ca51`, and the same job was green on the previous master run 47688411189 (`65a0add35`). So the test is not deterministic on Windows: something holds or denies the fresh temp directory (a handle the test or a sibling test leaves open, or a scanner on the runner) at the moment `open_parent_no_follow` opens it.
 * **Next:** rerun the failed job once to classify; read `open_parent_no_follow`'s Windows open flags (share mode, `FILE_FLAG_BACKUP_SEMANTICS`) and whether the test's `tempfile()` or the `tempdir()` handle conflicts; reproduce with repeated runs on the Windows runner (probe branch) before changing code. Fix at the cause, not with a retry.
+
+---
+
+## 2026-12-06 — filed through the inbox spool
+
+### ChessRiddle training's solution puts "!" on every server move and leaves the solver's accepted moves unmarked
+
+* **ID:** f-20261206-07 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Felix's screenshot 2026-12-06 (Puzzle Training, puzzle rated 2325, verdict Correct)
+* **Where:** `src/utils/chessRiddleTraining.ts` `trainingVerdictTree`; `src/components/chessriddle/ChessRiddleTraining.tsx` Solution panel.
+* **Failure scenario:** a correct solution 31...Rf2 32.Ka2 Rf1 33.Qd2 Nb3 34.f6+ Kf7 shows "!" and the teal "!" colour on 31...Rf2, 32.Ka2, 32...Rf1 and the server's side line 33.Qxf1 Bxf1, the opponent's replies included, while the solver's own accepted defence 33.Qd2 Nb3 34.f6+ Kf7 stays plain. Felix: "Why does every move in the main line have an exclamation mark? … the green highlight should be every move that is correct."
+* **Defect:** `trainingVerdictTree` writes NAG 1 ("!") on every move of `verdict.correctVariation` and NAG 2 ("?") on the wrong move, so the notation's annotation colour stands in for correctness. Nothing marks the submitted moves the server accepted, and nothing separates the solver's moves from solution moves added afterwards.
+* **Proof:** the verdict tree carries no NAGs; a correct verdict marks every submitted move correct and unplayed solution moves revealed; a wrong verdict marks only the moves before the mistake correct, the mistake incorrect, the correction and the rest of the line as solution moves, as chessriddle.com's `completedReviewMarks.ts` and `solutionOverlay.ts` do.
