@@ -32233,7 +32233,7 @@ Fixed in e7bc9b587: every failure of `ChatGpt::sign_in` after the browser's call
 
 ### The database view's new ⋯ menu and a drag-time scrollbar turn three e2e shards' snapshots red after c19ddccd1
 
-* **ID:** f-20261206-05 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261206-05 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-06, Test run of c19ddccd1
 * **Where:** `e2e/database-files.spec.ts` snapshots of the database view, `e2e/database-selection.spec.ts` (`selection-drop-panel.png`).
@@ -32242,3 +32242,6 @@ Fixed in e7bc9b587: every failure of `ChatGpt::sign_in` after the browser's call
 * **Failure scenario:** `e2e (1/3)` and `e2e (2/3)` fail: eight database-files tests differ by 8 pixels where the database view's header now shows the ⋯ "Database actions" button, and the drop-panel snapshot differs by the list's overlay scrollbars, which the CI run caught visible during the drag.
 * **Defect:** c19ddccd1 added the header button without re-recording the database-files snapshots that show the header, and the drop-panel snapshot does not use the repository's scrollbar-free screenshot style.
 * **Proof:** the database-files snapshots re-recorded in the e2e container show the ⋯ button and nothing else changed; the database-selection snapshots taken with `scrollbarFreeScreenshot`; the three e2e shards green on the repair's Test run.
+
+Fixed in the commit after 5c4b807ae: the eleven database-files snapshots that show the database view header were re-recorded in the e2e container with the ⋯ Database actions button (side-by-side check: no other change), and both database-selection snapshots use `scrollbarFreeScreenshot`. Proof: `run-e2e-container.mjs` over database-selection and database-files, 101 passed; agy lenses correctness and root-cause approved.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"eb7a25a2e44118a44442165ad89c2182ae795edff6f8b1f1b3830dabe7515378","header_sha256":"05c0af12193dfd0e0957694afb885d599cd1f8b79175a2429f648c1ddbd55d4d","header_status":"handled","input_sha256":"fbe77dcd352ea2494a93f1e1781e56eaaac33059d764c727bacebd87ee1a3ccd","kind":"mutation-receipt","operation":"89c5fb5bc60a7931a5ffa146b53f62a80f20ee63bfb5f1c19383f41badfb3f22","options":{"section":null},"request_id_sha256":null,"results":["f-20261206-05"],"target":"f-20261206-05","v":1} -->
