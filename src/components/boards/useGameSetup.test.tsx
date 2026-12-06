@@ -17,6 +17,7 @@ import { WorkspaceTabScope } from "@/state/tabScope";
 import {
   assignPlayers,
   nextInputColor,
+  player1TakesSideToMove,
   playerSideColors,
   seededInputColor,
   sideToMoveFromFen,
@@ -63,18 +64,26 @@ test("a random colour seats player 1 on white only for a draw above one half", (
 });
 
 test.each([
-  { side: "white", player1: "human", player2: "human", expected: "white" },
-  { side: "white", player1: "human", player2: "engine", expected: "white" },
-  { side: "white", player1: "engine", player2: "human", expected: "black" },
-  { side: "white", player1: "engine", player2: "engine", expected: "white" },
-  { side: "black", player1: "human", player2: "human", expected: "black" },
-  { side: "black", player1: "human", player2: "engine", expected: "black" },
-  { side: "black", player1: "engine", player2: "human", expected: "white" },
-  { side: "black", player1: "engine", player2: "engine", expected: "black" },
+  { player1: "human", player2: "human", expected: true },
+  { player1: "human", player2: "engine", expected: true },
+  { player1: "engine", player2: "human", expected: false },
+  { player1: "engine", player2: "engine", expected: true },
 ] as const)(
-  "seededInputColor seats player 1 on $expected when $side to move, player1 $player1, player2 $player2",
-  ({ side, player1, player2, expected }) => {
-    expect(seededInputColor(side, player1, player2)).toBe(expected);
+  "player1TakesSideToMove is $expected for player1 $player1, player2 $player2",
+  ({ player1, player2, expected }) => {
+    expect(player1TakesSideToMove(player1, player2)).toBe(expected);
+  },
+);
+
+test.each([
+  { side: "white", takes: true, expected: "white" },
+  { side: "white", takes: false, expected: "black" },
+  { side: "black", takes: true, expected: "black" },
+  { side: "black", takes: false, expected: "white" },
+] as const)(
+  "seededInputColor seats player 1 on $expected when $side to move and takes it: $takes",
+  ({ side, takes, expected }) => {
+    expect(seededInputColor(side, takes)).toBe(expected);
   },
 );
 
@@ -157,13 +166,27 @@ async function mountSetup(options: {
   };
 }
 
+// What OpponentForm does on the user's Human/Engine switch: pin the seat, then write the type.
+async function switchPlayer(
+  setup: () => ReturnType<typeof useGameSetup>,
+  player: 1 | 2,
+  settings: OpponentSettings,
+) {
+  await act(async () => {
+    setup().pinSeat();
+    await (player === 1
+      ? setup().setPlayer1Settings(settings)
+      : setup().setPlayer2Settings(settings));
+  });
+}
+
 function blackToMoveMainline(tree: TreeStore) {
   tree.getState().makeMove({ payload: "e4" });
 }
 
 test("a seeded tab whose mainline ends black-to-move seats human P1 on black vs engine P2", async () => {
   const { setup } = await mountSetup({
-    seed: { chosen: null },
+    seed: { chosen: null, player1TakesSideToMove: null },
     player1: human("Alice"),
     player2: engine(),
     prepareTree: blackToMoveMainline,
@@ -175,7 +198,7 @@ test("a seeded tab whose mainline ends black-to-move seats human P1 on black vs 
 
 test("a seeded tab whose mainline ends black-to-move seats engine P1 on white vs human P2", async () => {
   const { setup } = await mountSetup({
-    seed: { chosen: null },
+    seed: { chosen: null, player1TakesSideToMove: null },
     player1: engine(),
     player2: human("Bob"),
     prepareTree: blackToMoveMainline,
@@ -185,27 +208,196 @@ test("a seeded tab whose mainline ends black-to-move seats engine P1 on white vs
   expect(setup().getPlayers().black).toMatchObject({ type: "human", name: "Bob" });
 });
 
-test("switching P2 from engine to human after mount re-derives the seeded colour", async () => {
+test("switching player 1 to engine in a seeded tab keeps both colours (feedback row 53)", async () => {
+  const { store, setup } = await mountSetup({
+    seed: { chosen: null, player1TakesSideToMove: null },
+    player1: human("Alice"),
+    player2: human("Bob"),
+    prepareTree: blackToMoveMainline,
+  });
+  expect(setup().player1Side).toBe("Fen.Black");
+
+  await switchPlayer(setup, 1, engine());
+
+  expect(setup().player1Side).toBe("Fen.Black");
+  expect(setup().player2Side).toBe("Fen.White");
+  expect(setup().getPlayers().black.type).toBe("engine");
+  expect(setup().getPlayers().white).toMatchObject({ type: "human", name: "Bob" });
+  expect(store.get(playFromHereColorFamily(TAB_ID))).toEqual({
+    chosen: null,
+    player1TakesSideToMove: true,
+  });
+});
+
+test("switching an engine player 1 to human keeps it off the side to move", async () => {
+  const { store, setup } = await mountSetup({
+    seed: { chosen: null, player1TakesSideToMove: null },
+    player1: engine(),
+    player2: human("Bob"),
+    prepareTree: blackToMoveMainline,
+  });
+  expect(setup().player1Side).toBe("Fen.White");
+
+  await switchPlayer(setup, 1, human("Alice"));
+
+  expect(setup().player1Side).toBe("Fen.White");
+  expect(setup().getPlayers().white).toMatchObject({ type: "human", name: "Alice" });
+  expect(store.get(playFromHereColorFamily(TAB_ID))).toEqual({
+    chosen: null,
+    player1TakesSideToMove: false,
+  });
+});
+
+test("player settings that load after mount still choose the seat until the first type switch", async () => {
+  const { store, setup } = await mountSetup({
+    seed: { chosen: null, player1TakesSideToMove: null },
+    player1: human("Player"),
+    player2: human("Player"),
+    prepareTree: blackToMoveMainline,
+  });
+  expect(setup().player1Side).toBe("Fen.Black");
+
+  // Loading the saved settings is not a type switch, so the seat still follows them.
+  await act(async () => {
+    store.set(gamePlayer1SettingsAtom, engine());
+    store.set(gamePlayer2SettingsAtom, human("Bob"));
+  });
+
+  expect(setup().player1Side).toBe("Fen.White");
+  expect(store.get(playFromHereColorFamily(TAB_ID))).toEqual({
+    chosen: null,
+    player1TakesSideToMove: null,
+  });
+});
+
+test("switching player 2 between engine and human in a seeded tab keeps both colours", async () => {
   const { setup } = await mountSetup({
-    seed: { chosen: null },
+    seed: { chosen: null, player1TakesSideToMove: null },
     player1: engine(),
     player2: engine(),
     prepareTree: blackToMoveMainline,
   });
   expect(setup().player1Side).toBe("Fen.Black");
 
+  await switchPlayer(setup, 2, human("Bob"));
+
+  expect(setup().player1Side).toBe("Fen.Black");
+  expect(setup().getPlayers().black.type).toBe("engine");
+  expect(setup().getPlayers().white).toMatchObject({ type: "human", name: "Bob" });
+});
+
+test("a write that keeps both types, like the engine list's reconciliation, does not pin the seat", async () => {
+  const { store, setup } = await mountSetup({
+    seed: { chosen: null, player1TakesSideToMove: null },
+    player1: engine(),
+    player2: human("Player"),
+    prepareTree: blackToMoveMainline,
+  });
+  expect(setup().player1Side).toBe("Fen.White");
+
   await act(async () => {
-    await setup().setPlayer2Settings(human("Bob"));
+    await setup().setPlayer1Settings((prev) => ({ ...prev }));
+    await setup().setPlayer2Settings((prev) => ({ ...prev, name: "Bob" }));
+  });
+  expect(store.get(playFromHereColorFamily(TAB_ID))).toEqual({
+    chosen: null,
+    player1TakesSideToMove: null,
   });
 
+  // Player 2's saved engine arrives later and still chooses the seat.
+  await act(async () => {
+    store.set(gamePlayer2SettingsAtom, engine());
+  });
+  expect(setup().player1Side).toBe("Fen.Black");
+});
+
+test("a second switch after the seat is pinned does not move it again", async () => {
+  const { store, setup } = await mountSetup({
+    seed: { chosen: null, player1TakesSideToMove: null },
+    player1: human("Alice"),
+    player2: human("Bob"),
+    prepareTree: blackToMoveMainline,
+  });
+
+  await switchPlayer(setup, 1, engine());
+  await switchPlayer(setup, 2, engine());
+  await switchPlayer(setup, 2, human("Bob"));
+
+  expect(setup().player1Side).toBe("Fen.Black");
+  expect(setup().getPlayers().black.type).toBe("engine");
+  expect(store.get(playFromHereColorFamily(TAB_ID))).toEqual({
+    chosen: null,
+    player1TakesSideToMove: true,
+  });
+});
+
+test("a pinned seat still follows a position change to the other side to move", async () => {
+  const { setup, tree } = await mountSetup({
+    seed: { chosen: null, player1TakesSideToMove: null },
+    player1: engine(),
+    player2: human("Bob"),
+    prepareTree: blackToMoveMainline,
+  });
+  await switchPlayer(setup, 1, human("Alice"));
+  expect(setup().player1Side).toBe("Fen.White");
+
+  await act(async () => tree.getState().setFen(WHITE_TO_MOVE_FEN));
+
+  expect(setup().player1Side).toBe("Fen.Black");
+});
+
+test("a switch after cycling the colour keeps the chosen colour", async () => {
+  const { store, setup } = await mountSetup({
+    seed: { chosen: null, player1TakesSideToMove: null },
+    player1: human("Alice"),
+    player2: human("Bob"),
+    prepareTree: blackToMoveMainline,
+  });
+  await act(async () => setup().cycleColor());
+  expect(setup().player1Side).toBe("Board.Opponent.Random");
+
+  await switchPlayer(setup, 1, engine());
+
+  expect(setup().player1Side).toBe("Board.Opponent.Random");
+  expect(store.get(playFromHereColorFamily(TAB_ID))).toEqual({
+    chosen: "random",
+    player1TakesSideToMove: true,
+  });
+});
+
+test("cycling the colour after a pin keeps the pin", async () => {
+  const { store, setup } = await mountSetup({
+    seed: { chosen: null, player1TakesSideToMove: null },
+    player1: human("Alice"),
+    player2: human("Bob"),
+    prepareTree: blackToMoveMainline,
+  });
+  await switchPlayer(setup, 1, engine());
+  await act(async () => setup().cycleColor());
+
+  expect(store.get(playFromHereColorFamily(TAB_ID))).toEqual({
+    chosen: "random",
+    player1TakesSideToMove: true,
+  });
+});
+
+test("switching a player in an ordinary play tab writes no seed", async () => {
+  const { store, setup } = await mountSetup({
+    inputColor: "white",
+    player1: human("Alice"),
+    player2: human("Bob"),
+  });
+
+  await switchPlayer(setup, 1, engine());
+
+  expect(store.get(playFromHereColorFamily(TAB_ID))).toBeNull();
   expect(setup().player1Side).toBe("Fen.White");
   expect(setup().getPlayers().white.type).toBe("engine");
-  expect(setup().getPlayers().black).toMatchObject({ type: "human", name: "Bob" });
 });
 
 test("cycleColor in a seeded tab writes only the seed's chosen colour", async () => {
   const { store, setup } = await mountSetup({
-    seed: { chosen: null },
+    seed: { chosen: null, player1TakesSideToMove: null },
     player1: human("Alice"),
     player2: engine(),
     inputColor: "white",
@@ -215,7 +407,10 @@ test("cycleColor in a seeded tab writes only the seed's chosen colour", async ()
 
   await act(async () => setup().cycleColor());
 
-  expect(store.get(playFromHereColorFamily(TAB_ID))).toEqual({ chosen: "random" });
+  expect(store.get(playFromHereColorFamily(TAB_ID))).toEqual({
+    chosen: "random",
+    player1TakesSideToMove: null,
+  });
   expect(store.get(gameInputColorAtom)).toBe("white");
   expect(setup().player1Side).toBe("Board.Opponent.Random");
 });
@@ -238,7 +433,7 @@ test("without a seed the global colour is used and cycleColor writes the global 
 
 test("setFen to a white-to-move FEN in a seeded tab re-derives player 1 to white", async () => {
   const { setup, tree } = await mountSetup({
-    seed: { chosen: null },
+    seed: { chosen: null, player1TakesSideToMove: null },
     player1: human("Alice"),
     player2: engine(),
     prepareTree: blackToMoveMainline,
@@ -252,7 +447,7 @@ test("setFen to a white-to-move FEN in a seeded tab re-derives player 1 to white
 
 test("a black-to-move root FEN with no moves seats player 1 on black, not ply parity", async () => {
   const { setup } = await mountSetup({
-    seed: { chosen: null },
+    seed: { chosen: null, player1TakesSideToMove: null },
     player1: human("Alice"),
     player2: engine(),
     prepareTree: (tree) => tree.getState().setFen(BLACK_TO_MOVE_FEN),
@@ -263,7 +458,7 @@ test("a black-to-move root FEN with no moves seats player 1 on black, not ply pa
 
 test("a seeded tab seats player 1 from the mainline end, not the cursor", async () => {
   const { setup, tree } = await mountSetup({
-    seed: { chosen: null },
+    seed: { chosen: null, player1TakesSideToMove: null },
     player1: human("Alice"),
     player2: engine(),
     prepareTree: (store) => {

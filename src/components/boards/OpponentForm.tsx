@@ -29,12 +29,15 @@ export function OpponentForm({
   opponent,
   setOpponent,
   setOtherOpponent,
+  onTypeSwitch,
   sideLabel,
 }: {
   sameTimeControl: boolean;
   opponent: OpponentSettings;
   setOpponent: React.Dispatch<React.SetStateAction<OpponentSettings>>;
   setOtherOpponent: React.Dispatch<React.SetStateAction<OpponentSettings>>;
+  /** Called just before the user switches this player between human and engine. */
+  onTypeSwitch: () => void;
   sideLabel: string;
 }) {
   const { t } = useTranslation();
@@ -42,6 +45,8 @@ export function OpponentForm({
   const incrementId = useId();
 
   function updateType(type: "engine" | "human") {
+    if (type === opponent.type) return;
+    onTypeSwitch();
     setOpponent((prev) => switchOpponentType(prev, type));
   }
 

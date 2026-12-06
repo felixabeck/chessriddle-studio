@@ -112,6 +112,7 @@ test("Play-setup opponent fields expose accessible names", async () => {
           opponent={felixSettings}
           setOpponent={vi.fn()}
           setOtherOpponent={vi.fn()}
+          onTypeSwitch={vi.fn()}
           sideLabel="White"
         />
       </MantineProvider>,
@@ -135,6 +136,7 @@ test("each side group scopes its name, time, increment, and unit fields", async 
           opponent={felixSettings}
           setOpponent={vi.fn()}
           setOtherOpponent={vi.fn()}
+          onTypeSwitch={vi.fn()}
           sideLabel="White"
         />
         <OpponentForm
@@ -146,6 +148,7 @@ test("each side group scopes its name, time, increment, and unit fields", async 
           }}
           setOpponent={vi.fn()}
           setOtherOpponent={vi.fn()}
+          onTypeSwitch={vi.fn()}
           sideLabel="Black"
         />
       </MantineProvider>,

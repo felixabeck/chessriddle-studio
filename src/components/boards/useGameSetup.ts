@@ -28,17 +28,24 @@ export function playerSideColors(color: GameInputColor): [GameInputColor, GameIn
 }
 
 /**
- * Colour for player 1 when a play tab is seeded from a position: player 1 takes the side to
- * move unless player 1 is an engine and player 2 is human.
+ * Whether player 1 takes the side to move in a play tab opened from a position: yes unless
+ * player 1 is an engine and player 2 is human, so a human faces the engine on the side to move.
+ * useGameSetup pins the answer at the user's first switch of either player's type (`pinSeat`).
  */
-export function seededInputColor(
-    sideToMove: "white" | "black",
+export function player1TakesSideToMove(
     player1Type: OpponentSettings["type"],
     player2Type: OpponentSettings["type"],
+): boolean {
+    return !(player1Type === "engine" && player2Type === "human");
+}
+
+/** Colour for player 1 in a play tab opened from a position whose side to move is `sideToMove`. */
+export function seededInputColor(
+    sideToMove: "white" | "black",
+    takesSideToMove: boolean,
 ): "white" | "black" {
-    const opposite = sideToMove === "white" ? "black" : "white";
-    if (player1Type === "engine" && player2Type === "human") return opposite;
-    return sideToMove;
+    if (takesSideToMove) return sideToMove;
+    return sideToMove === "white" ? "black" : "white";
 }
 
 /** The side to move encoded in `fen`, or white when the FEN does not parse. */
@@ -83,22 +90,38 @@ export function useGameSetup() {
             : color === "black"
               ? t("Fen.Black")
               : t("Board.Opponent.Random");
+    const takesSideToMove =
+        playFromHereColor?.player1TakesSideToMove ??
+        player1TakesSideToMove(player1Settings.type, player2Settings.type);
     const player1InputColor: GameInputColor = playFromHereColor
-        ? (playFromHereColor.chosen ??
-          seededInputColor(mainlineSideToMove(root), player1Settings.type, player2Settings.type))
+        ? (playFromHereColor.chosen ?? seededInputColor(mainlineSideToMove(root), takesSideToMove))
         : inputColor;
     const [player1Color, player2Color] = playerSideColors(player1InputColor);
+
+    // The user's first switch of either player between human and engine pins the seat they see,
+    // so that switch and every later one never move a player to the other colour (feedback
+    // row 53). OpponentForm calls this just before a switch; loading saved settings and the
+    // engine list's own reconciliation are not switches, and the seat follows them until then.
+    const pinSeat = () => {
+        if (playFromHereColor && playFromHereColor.player1TakesSideToMove === null) {
+            setPlayFromHereColor({ ...playFromHereColor, player1TakesSideToMove: takesSideToMove });
+        }
+    };
 
     return {
         player1Settings,
         setPlayer1Settings,
         player2Settings,
         setPlayer2Settings,
+        pinSeat,
         player1Side: sideLabel(player1Color),
         player2Side: sideLabel(player2Color),
         cycleColor: () => {
             if (playFromHereColor) {
-                setPlayFromHereColor({ chosen: nextInputColor(player1InputColor) });
+                setPlayFromHereColor({
+                    ...playFromHereColor,
+                    chosen: nextInputColor(player1InputColor),
+                });
                 return;
             }
             setInputColor((prev) => nextInputColor(prev));

@@ -143,6 +143,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
     player2Side,
     cycleColor,
     getPlayers,
+    pinSeat,
   } = useGameSetup();
 
   const store = useContext(TreeStateContext)!;
@@ -1175,6 +1176,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
                             opponent={player1Settings}
                             setOpponent={setPlayer1Settings}
                             setOtherOpponent={setPlayer2Settings}
+                            onTypeSwitch={pinSeat}
                             sideLabel={player1Side}
                           />
                           <Divider orientation="vertical" />
@@ -1183,6 +1185,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
                             opponent={player2Settings}
                             setOpponent={setPlayer2Settings}
                             setOtherOpponent={setPlayer1Settings}
+                            onTypeSwitch={pinSeat}
                             sideLabel={player2Side}
                           />
                         </Group>

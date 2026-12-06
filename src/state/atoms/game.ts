@@ -73,11 +73,17 @@ export const gameStateFamily = tabAtomFamily((_tab: string) => atom<GameState>("
 
 /**
  * Per play tab, in memory only, disposed with the tab. null: an ordinary play tab, colour comes
- * from the global preference. { chosen: null }: opened by Play from here, player 1's colour is
- * derived from the side to move by `seededInputColor` (player 1 takes it unless player 1 is an
- * engine and player 2 is human). { chosen: colour }: the user cycled the colour in this tab.
+ * from the global preference. Otherwise the tab was opened by Play from here. While `chosen` is
+ * null, player 1's colour follows the side to move at the end of the seeded mainline, and
+ * `player1TakesSideToMove` says whether player 1 takes that side or the other one. It starts
+ * null (derived from the players' types by `player1TakesSideToMove` in useGameSetup) and is pinned
+ * at the user's first switch of either player between human and engine, so such a switch never
+ * moves a player to the other colour. { chosen: colour }: the user cycled the colour in this tab.
  */
-export type PlayFromHereColor = { chosen: GameInputColor | null };
+export type PlayFromHereColor = {
+    chosen: GameInputColor | null;
+    player1TakesSideToMove: boolean | null;
+};
 export const playFromHereColorFamily = tabAtomFamily((_tab: string) =>
     atom<PlayFromHereColor | null>(null),
 );

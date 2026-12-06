@@ -28,7 +28,11 @@ export function usePlayFromHere(): (
                         setTabs,
                         initialTree: lineToTree(root, orientation, path),
                     }),
-                onSuccess: (id) => store.set(playFromHereColorFamily(id), { chosen: null }),
+                onSuccess: (id) =>
+                    store.set(playFromHereColorFamily(id), {
+                        chosen: null,
+                        player1TakesSideToMove: null,
+                    }),
                 onError: (error) => notifyUnlessCancelled(t("Common.Error"), error),
             });
         },

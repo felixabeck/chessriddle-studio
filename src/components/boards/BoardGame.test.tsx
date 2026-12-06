@@ -47,7 +47,10 @@ vi.mock("@/state/atoms", async () => {
   const gameStateFamily = atomFamily(() => atom<"settingUp" | "playing" | "gameOver">("settingUp"));
   const pendingGameStartFamily = atomFamily(() => atom<Promise<void> | null>(null));
   const playFromHereColorFamily = atomFamily(() =>
-    atom<{ chosen: "white" | "black" | "random" | null } | null>(null),
+    atom<{
+      chosen: "white" | "black" | "random" | null;
+      player1TakesSideToMove: boolean | null;
+    } | null>(null),
   );
   const playersFamily = atomFamily(() =>
     atom({ white: { type: "human", name: "White" }, black: { type: "human", name: "Black" } }),
@@ -212,8 +215,12 @@ function queuePointerPremove() {
   fixtures.storedPremove = true;
 }
 
+const opponentForms = vi.hoisted(() => ({ onTypeSwitch: [] as Array<() => void> }));
 vi.mock("./OpponentForm", () => ({
-  OpponentForm: ({ sideLabel }: { sideLabel: string }) => <div data-side={sideLabel} />,
+  OpponentForm: ({ sideLabel, onTypeSwitch }: { sideLabel: string; onTypeSwitch: () => void }) => {
+    opponentForms.onTypeSwitch.push(onTypeSwitch);
+    return <div data-side={sideLabel} />;
+  },
 }));
 vi.mock("./Board", () => ({
   default: (props: { onMove: (uci: string) => Promise<boolean>; actions?: React.ReactNode }) => {
@@ -2482,11 +2489,28 @@ test("successful unmount retires ownership as gameOver and remount can reset", a
   expect(store.get(gameStateFamily("tab-a"))).toBe("settingUp");
 });
 
+test("a type switch in either setup column pins a play-from-here seat", async () => {
+  for (const column of [0, 1]) {
+    store.set(playFromHereColorFamily("tab-a"), { chosen: null, player1TakesSideToMove: null });
+    opponentForms.onTypeSwitch.length = 0;
+    await render();
+    const [first, second] = opponentForms.onTypeSwitch.slice(-2);
+    await act(async () => [first, second][column]());
+    expect(store.get(playFromHereColorFamily("tab-a"))).toEqual({
+      chosen: null,
+      player1TakesSideToMove: true,
+    });
+  }
+});
+
 test("New game clears a play-from-here seed", async () => {
-  store.set(playFromHereColorFamily("tab-a"), { chosen: "black" });
+  store.set(playFromHereColorFamily("tab-a"), { chosen: "black", player1TakesSideToMove: true });
   store.set(gameStateFamily("tab-a"), "gameOver");
   await render();
-  expect(store.get(playFromHereColorFamily("tab-a"))).toEqual({ chosen: "black" });
+  expect(store.get(playFromHereColorFamily("tab-a"))).toEqual({
+    chosen: "black",
+    player1TakesSideToMove: true,
+  });
   await act(async () => button("Home.NewGame").click());
   expect(store.get(playFromHereColorFamily("tab-a"))).toBeNull();
   expect(fixtures.resetTree).toHaveBeenCalled();

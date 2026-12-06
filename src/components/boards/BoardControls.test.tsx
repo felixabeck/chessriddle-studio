@@ -849,7 +849,10 @@ describe("BoardControls", () => {
     expect(playState.root.children[0].children[0].comment).toBe("");
     expect(playState.root.children[0].children[0].children).toEqual([]);
     expect(jotaiStore.get(activeTabAtom)).toBe(playTab!.value);
-    expect(jotaiStore.get(playFromHereColorFamily(playTab!.value))).toEqual({ chosen: null });
+    expect(jotaiStore.get(playFromHereColorFamily(playTab!.value))).toEqual({
+      chosen: null,
+      player1TakesSideToMove: null,
+    });
     expect(jotaiStore.get(gameInputColorAtom)).toBe("random");
   });
 
@@ -866,7 +869,10 @@ describe("BoardControls", () => {
       });
 
       const playTab = jotaiStore.get(tabsAtom).find((open) => open.type === "play");
-      expect(jotaiStore.get(playFromHereColorFamily(playTab!.value))).toEqual({ chosen: null });
+      expect(jotaiStore.get(playFromHereColorFamily(playTab!.value))).toEqual({
+        chosen: null,
+        player1TakesSideToMove: null,
+      });
       expect(jotaiStore.get(gameInputColorAtom)).toBe(prior);
     },
   );
@@ -883,7 +889,10 @@ describe("BoardControls", () => {
     });
 
     const playTab = jotaiStore.get(tabsAtom).find((open) => open.type === "play");
-    expect(jotaiStore.get(playFromHereColorFamily(playTab!.value))).toEqual({ chosen: null });
+    expect(jotaiStore.get(playFromHereColorFamily(playTab!.value))).toEqual({
+      chosen: null,
+      player1TakesSideToMove: null,
+    });
     expect(jotaiStore.get(gameInputColorAtom)).toBe("white");
   });
 

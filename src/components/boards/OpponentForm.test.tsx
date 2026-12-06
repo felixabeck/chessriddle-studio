@@ -82,6 +82,7 @@ function renderOpponent(opponent: OpponentSettings) {
     current = typeof update === "function" ? update(current) : update;
   });
   const setOtherOpponent = vi.fn();
+  const onTypeSwitch = vi.fn();
   act(() => {
     root.render(
       <OpponentForm
@@ -89,12 +90,50 @@ function renderOpponent(opponent: OpponentSettings) {
         opponent={opponent}
         setOpponent={setOpponent}
         setOtherOpponent={setOtherOpponent}
+        onTypeSwitch={onTypeSwitch}
         sideLabel="White"
       />,
     );
   });
-  return { getCurrent: () => current, setOpponent };
+  return { getCurrent: () => current, setOpponent, onTypeSwitch };
 }
+
+const typeOption = (value: "human" | "engine") =>
+  host.querySelector<HTMLButtonElement>(`[data-option="${value}"]`)!;
+
+test("switching the type announces the switch before writing it", () => {
+  const { getCurrent, setOpponent, onTypeSwitch } = renderOpponent({ type: "human", name: "Ann" });
+
+  act(() => typeOption("engine").click());
+
+  expect(onTypeSwitch).toHaveBeenCalledTimes(1);
+  expect(onTypeSwitch.mock.invocationCallOrder[0]).toBeLessThan(
+    setOpponent.mock.invocationCallOrder[0],
+  );
+  expect(getCurrent().type).toBe("engine");
+});
+
+test("choosing the current type is no switch and writes nothing", () => {
+  const { setOpponent, onTypeSwitch } = renderOpponent({ type: "human", name: "Ann" });
+
+  act(() => typeOption("human").click());
+
+  expect(onTypeSwitch).not.toHaveBeenCalled();
+  expect(setOpponent).not.toHaveBeenCalled();
+});
+
+test("the engine picker's own selection is no type switch", () => {
+  const { setOpponent, onTypeSwitch } = renderOpponent({
+    type: "engine",
+    engine: null,
+    go: { t: "Infinite" },
+  });
+
+  act(() => picker.setEngine!(null));
+
+  expect(setOpponent).toHaveBeenCalled();
+  expect(onTypeSwitch).not.toHaveBeenCalled();
+});
 
 test("an unlimited engine opponent shows Infinite go as a depth limit", () => {
   renderOpponent({
