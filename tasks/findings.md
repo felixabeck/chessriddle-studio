@@ -32209,3 +32209,17 @@ Fixed in e04ba34e7. The test's `parsePGN` mock now holds every parse on a `defer
 * **Defect:** Unconfirmed: either the scroll anchor misses a size change when the headings of a range queued behind the shared read limit arrive in a later commit than the measurement (a visible jump on a long sectioned file under load), or the test measures before the anchor's layout effect for the last batch ran. Related: f-20261206-01, f-20261113-02.
 * **Proof:** the test passes repeatedly under CI-like load (e2e container with parallel workers and a slowed `read_games`), and a product cause, if found, has a unit test that goes red with the anchor correction removed.
 * **CI run:** 47633664690
+
+---
+
+## 2026-12-06 — filed through the inbox spool
+
+### A ChatGPT sign-in that ChatGPT approved fails in Studio with "The sign-in was not completed" and leaves no reason in the log
+
+* **ID:** f-20261206-04 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** user report (a Windows user, Studio v1.5.0, screen recording of 2026-12-06), Claude Code 2026-12-06
+* **Where:** `src-tauri/src/coach/chatgpt.rs` (`ChatGpt::sign_in`, `identity`).
+* **Failure scenario:** The user removed Grok, clicked "Continue with ChatGPT", approved the agent and the plan in ChatGPT, and the browser showed Studio's own "Authentication successful! You can close this window." About 20 seconds after the start, Settings → AI showed "The sign-in was not completed. Try again." The sign-in cannot be completed on that computer.
+* **Defect:** After an accepted callback, `sign_in` turns four different failures into `SignInFailed` and logs only one of them (a refusal by the token endpoint): a missing or foreign client id, a missing ID token, and an ID token refused by its claims leave no line in the log. One of those claim checks reads the token's `exp` against the computer's clock, so a clock running ahead refuses every sign-in although the token came from the token endpoint a moment earlier.
+* **Proof:** every failure path after the callback writes its reason (never a value) to the log, an ID token with an expiry long past signs in, and the unit tests name each refused claim.
