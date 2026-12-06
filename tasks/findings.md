@@ -32150,3 +32150,17 @@ Handled by bc015bc47: `expectHeaderActionsClear` now retries measure and every g
 * **Related:** f-20260930-01 (d-20261011-14/15), f-20261128-19 (macOS runner loss; its attempt 1 of run 47536126447 was a lost runner).
 * **Closed 2026-12-05 (session 750e4862, Claude Code (Opus 5.5)):** fixed in 30aad6498. Test repositories now retire their idle entries when the test that built them ends: a `#[cfg(test)]` thread-local in `db/repository.rs` records each repository built on the current thread, and at thread exit `retire_idle_entries` runs the LRU eviction's own steps (idle predicate, retirement capacity, admission check, retirement published before removal). The linked-collections `Fixture` does the same when it drops (`RetireOnDrop`, Weak references), because one test builds hundreds of fixtures. `FINAL_RELEASE_COUNTS` uses `try_with`, so a connection closed during thread teardown does not panic. Measured with `cargo test --bins` on Linux: peak 497 threads and 1070 fds (before: ~3080 and ~7900); all 4902 tests pass. Regression test `a_test_thread_retires_the_idle_entries_of_the_repositories_it_built` goes red with the registration removed. Reviewed by agy correctness and root-cause lenses (4 rounds, both APPROVED). **Proof:** Test run 47572435703 on 30aad6498 green in every job, `rust-macos-test` 21:39:41Z–22:08:41Z; installed 30aad6498.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"42e4e3f5269c25e13e528e54b7d14ddb3453ae8f6afcdb17c0b135994278e81c","header_sha256":"79b6d9ea03f465bb2e5f2a78cd03b37c1966b457e3483ff1dfaab98b2fefa48f","header_status":"handled","input_sha256":"7af895de7e778be54f66ce55f513cb72a9c8a151c9c98df5f659166ee6efba5e","kind":"mutation-receipt","operation":"00da2a0fc97af61de825882c1ed61cd65be024d6eaa419d1dbeee8e4b5b9a3d4","options":{"section":null},"request_id_sha256":null,"results":["f-20261205-01"],"target":"f-20261205-01","v":1} -->
+
+---
+
+## 2026-12-06 — filed through the inbox spool
+
+### Scrolling a PGN file's game list in the Library preview fails with "Resource limit: too many native read operations"
+
+* **ID:** f-20261206-01 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** friend feedback sheet row 52 (2026-12-01, screenshot), traced in source by Claude Code 2026-12-06
+* **Where:** `src/components/panels/info/GameSelector.tsx` `loadPage`; `src/hooks/useVirtualPageLoader.ts`; native limit `MAX_NATIVE_READS` (128) in `src-tauri/src/infra/operations.rs`.
+* **Failure scenario:** scrolling the game list of a 323-game PGN file in the Library file preview shows five stacked toasts "Fehler — Resource limit: too many native read operations"; the rows of the failed ranges stay unloaded.
+* **Defect:** `loadPage` reads a page with one `readGames` call and then parses every row's PGN for its title through `parsePGN` → `tauri.lexPgn`, one native read ticket each, all at once (`Promise.all`). `useVirtualPageLoader` never cancels ranges that left the view, so overlapping ranges parse together, and the reload effect re-parses every loaded row in one batch. Past 128 reads in flight the native registry refuses each further one and every failed range shows its own toast. A native cancel frees its slot at once, so concurrency alone hits the limit.
+* **Fix:** bound the list's row parses with one limiter shared by all its loading ranges, and cancel loads of ranges the list scrolled past.
