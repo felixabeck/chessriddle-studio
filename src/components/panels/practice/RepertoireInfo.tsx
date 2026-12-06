@@ -20,7 +20,9 @@ import {
   ChevronRight,
   FileText,
   Flag,
+  GitFork,
   Info,
+  ListTree,
   Merge,
   Play,
   SlidersHorizontal,
@@ -74,6 +76,7 @@ import {
 import { useDueFigures } from "./useDueFigures";
 import { getTabDestinationFile } from "@/utils/tabs";
 import { deckDueResetKey, deckHasPositions, tabDeckIdentity } from "./useDeckSync";
+import { RetryableLazyPanel } from "@/components/common/PanelErrorBoundary";
 import { ChapterColorNotice } from "./ChapterColorNotice";
 import { ImportIntoRepertoireModal } from "./ImportIntoRepertoireModal";
 import classes from "./RepertoireInfo.module.css";
@@ -86,6 +89,9 @@ function numberedMoveText(
 ): string {
   return `${formatMoveNumber(halfMoves)} ${formatSan(san)}`;
 }
+
+/** What the panel shows: the table (the default) or one of the lists opened from it. */
+type PanelView = "table" | "lines" | "replies";
 
 /** A row of the Repertoire panel's table. */
 type TableRow = PositionMove & {
@@ -338,8 +344,57 @@ function RepertoireView() {
   );
 
   const [importOpen, setImportOpen] = useState(false);
+  // Not stored: the panel opens on the table, and a list shows only while the user asked for it.
+  const [shownView, setShownView] = useState<PanelView>("table");
 
   if (!currentTab) return null;
+
+  if (shownView !== "table") {
+    const back = () => setShownView("table");
+    return (
+      <Box
+        h="100%"
+        p="sm"
+        className={`${paneClasses.root} ${paneClasses.content}`}
+        style={{ display: "flex", flexDirection: "column" }}
+        aria-busy={pending || undefined}
+        data-repertoire-pane
+      >
+        {/* The lists load when the user opens one; a failed load offers Retry in place. */}
+        {shownView === "lines" ? (
+          <RetryableLazyPanel
+            key="lines"
+            load={() => import("./RepertoireLinesList")}
+            panelProps={{
+              store,
+              root,
+              position,
+              currentNode,
+              startPath,
+              headers: { orientation, variant: headers.variant },
+              tabName: currentTab.name,
+              isSettledCurrent,
+              onBack: back,
+            }}
+            operation="repertoire-lines-load"
+            logLabel="Repertoire lines list failed to load"
+            loadFailedText={t("Board.Repertoire.ListLoadFailed")}
+            retryLabel={t("Common.Retry")}
+          />
+        ) : (
+          <RetryableLazyPanel
+            key="replies"
+            load={() => import("./SeveralRepliesList")}
+            panelProps={{ root, orientation, goToMove, onBack: back }}
+            operation="repertoire-several-replies-load"
+            logLabel="Several replies list failed to load"
+            loadFailedText={t("Board.Repertoire.ListLoadFailed")}
+            retryLabel={t("Common.Retry")}
+          />
+        )}
+      </Box>
+    );
+  }
 
   const importPgnButton = (
     <Button
@@ -476,6 +531,28 @@ function RepertoireView() {
             partCounts={partCounts}
             showDue={showDue}
           />
+          {!isEmptyTree && (
+            <Group gap="xs" data-repertoire-list-buttons>
+              <Button
+                variant="default"
+                size="xs"
+                leftSection={<ListTree size={16} />}
+                onClick={() => setShownView("lines")}
+                data-open-lines
+              >
+                {t("Board.Repertoire.Lines.Open")}
+              </Button>
+              <Button
+                variant="default"
+                size="xs"
+                leftSection={<GitFork size={16} />}
+                onClick={() => setShownView("replies")}
+                data-open-several-replies
+              >
+                {t("Board.Repertoire.Replies.Open")}
+              </Button>
+            </Group>
+          )}
           {absent ? (
             <Alert icon={<Info />} color={selectedReference ? "warning" : undefined}>
               {selectedReference

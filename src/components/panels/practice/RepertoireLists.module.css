@@ -1,0 +1,96 @@
+/* The scrolling body of a Repertoire list: takes the panel's remaining height. */
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--cf-border);
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  padding: 6px var(--mantine-spacing-xs);
+  border-bottom: 1px solid var(--cf-border);
+  cursor: pointer;
+  user-select: none;
+}
+
+.row:hover {
+  background: var(--cf-primary-row-hover);
+}
+
+.row[aria-selected="true"] {
+  background: var(--cf-interactive-hover);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--cf-primary);
+  outline-offset: -2px;
+}
+
+.check {
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+/* The line's moves: one text line, cut at the end; the whole line is its tooltip. */
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  flex-shrink: 1;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--mantine-color-dimmed);
+}
+
+.count {
+  flex-shrink: 0;
+  min-width: 2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A several-replies entry: its position on one line, its replies and actions below. */
+.entry {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px var(--mantine-spacing-xs);
+  border-bottom: 1px solid var(--cf-border);
+}
+
+.entryHead {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--mantine-spacing-xs);
+  padding: 2px 4px;
+  border-radius: var(--mantine-radius-sm);
+  text-align: left;
+}
+
+.entryHead:hover {
+  background: var(--cf-primary-row-hover);
+}

@@ -34,6 +34,7 @@ import {
   resetReferenceStatisticsForTests,
 } from "@/state/referenceStatistics";
 import { capabilityKey } from "@/utils/pathCapabilities";
+import { treeFromLines } from "@/tests/treeFixtures";
 import type { TreeCoverage } from "@/utils/repertoire";
 
 const mocks = vi.hoisted(() => ({
@@ -2316,4 +2317,44 @@ test("the threshold's preset list stays inside its popover: Custom keeps it open
   });
   expect(getComputedStyle(list).display).toBe("none");
   expect(document.body.textContent).toContain("Board.Repertoire.ThresholdHelp");
+});
+
+test("the lists open from buttons under the table and go back to it; the table counts no replies", async () => {
+  const initial = defaultTree();
+  initial.root = treeFromLines([
+    ["e4", "e5", "Nf3"],
+    ["e4", "e5", "Bc4"],
+    ["d4", "d5"],
+  ]);
+  initial.headers.orientation = "white";
+  await renderRepertoireInfo(initial, "repertoire-info-lists");
+  await flush();
+  const pane = () => host.querySelector("[data-repertoire-pane]")!;
+  // Nothing about several replies is shown or counted until the user opens the list.
+  expect(pane().textContent).not.toMatch(/Replies\.(Title|Desc|ShowConfirmed|Empty)/);
+  expect(host.querySelector("[data-several-replies]")).toBeNull();
+  // Its button carries its name only: no count, no badge.
+  expect(host.querySelector("[data-open-several-replies]")?.textContent).toBe(
+    "Board.Repertoire.Replies.Open",
+  );
+
+  await act(async () => host.querySelector<HTMLElement>("[data-open-lines]")!.click());
+  // The list loads on first use.
+  await vi.waitFor(() => expect(host.querySelector("[data-repertoire-lines]")).not.toBeNull());
+  expect(host.querySelector("[data-repertoire-table]")).toBeNull();
+  await act(async () => host.querySelector<HTMLElement>("[data-repertoire-list-back]")!.click());
+  expect(host.querySelector("[data-repertoire-table]")).not.toBeNull();
+
+  await act(async () => host.querySelector<HTMLElement>("[data-open-several-replies]")!.click());
+  // The list loads on first use.
+  await vi.waitFor(() => expect(host.querySelector("[data-several-replies]")).not.toBeNull());
+  await act(async () => host.querySelector<HTMLElement>("[data-repertoire-list-back]")!.click());
+  expect(host.querySelector("[data-several-replies]")).toBeNull();
+});
+
+test("an empty tree offers neither list", async () => {
+  await renderRepertoireInfo(defaultTree(), "repertoire-info-empty-lists");
+  await flush();
+  expect(host.querySelector("[data-open-lines]")).toBeNull();
+  expect(host.querySelector("[data-open-several-replies]")).toBeNull();
 });

@@ -1,8 +1,8 @@
 ---
 id: repertoires
 title: Répertoires d’ouvertures
-summary: Créez un répertoire, gérez-le en fichiers ou en un seul arbre, importez et ajoutez des lignes, nommez des positions pour travailler une partie, bâtissez votre couverture face à une base de référence, entraînez-vous par répétition espacée, gardez plusieurs de vos propres réponses dans une même position et suivez variantes ouvertes et transpositions.
-source: 57e895e180ff53d4
+summary: Créez un répertoire, gérez-le en fichiers ou en un seul arbre, importez et ajoutez des lignes, nommez des positions pour travailler une partie, bâtissez votre couverture face à une base de référence, entraînez-vous par répétition espacée, gardez plusieurs de vos propres réponses dans une même position et suivez variantes ouvertes et transpositions. Des listes montrent les lignes sous une position et les positions où vous avez plusieurs coups.
+source: 805d239ef33867e3
 ---
 
 Les répertoires sont des fichiers PGN de type Répertoire qui ajoutent les onglets {{label:Board.Tabs.Repertoire}} et {{label:Board.Tabs.Practice}} à l’échiquier d’analyse. L’échiquier d’un répertoire s’ouvre sur {{label:Board.Tabs.Repertoire}}.
@@ -29,6 +29,11 @@ Dans la notation sur l’échiquier d’analyse :
 
 Plusieurs réponses de votre part :
 Un répertoire contient souvent plus d’une réponse de votre camp dans une position, par exemple deux réponses préparées pour que l’adversaire ne puisse pas se préparer contre une seule. C’est normal : à l’entraînement, chaque réponse de votre camp que le répertoire contient dans une position compte comme juste, et l’entraînement continue à partir du coup joué. Une position que vous voyez pour la première fois enseigne la première réponse. Pour garder un coup dans le répertoire comme une ligne que vous ne jouez pas, marquez-le comme erreur (?, ?? ou ?!) : l’entraînement le compte alors comme faux et ne le demande jamais.
+
+Listes sur l’arbre :
+- {{label:Board.Repertoire.Lines.Open}}, sous le tableau de l’onglet {{label:Board.Tabs.Repertoire}}, liste chaque ligne sous la position actuelle, une par rangée : ses coups numérotés à partir d’ici, le nom le plus profond qu’elle contient et son nombre de coups. Le signe de transposition marque une ligne enregistrée dans un autre ordre de coups ou qui continue ailleurs dans l’arbre. Double-cliquez sur une ligne, ou appuyez sur Entrée, pour l’ouvrir dans un nouvel échiquier d’analyse ; les modifications faites là ne changent pas le répertoire.
+- Cliquez sur des lignes pour les sélectionner (Maj+clic pour une plage, ou {{label:Board.Repertoire.Lines.SelectAll}}) et supprimez-les ensemble. La confirmation indique combien de lignes et de coups disparaissent ; {{label:Menu.Edit}} → {{label:Menu.Edit.Undo}} les rétablit. C’est aussi ainsi que vous retirez des parties modèles ou d’autres lignes dont vous ne voulez pas dans l’arbre.
+- {{label:Board.Repertoire.Replies.Open}} liste les positions où votre répertoire contient plus d’un coup à vous ; les coups marqués ?, ?? ou ?! ne comptent pas. Cliquez sur une position ou l’un de ses coups pour y aller ; la liste reste ouverte, vous pouvez donc modifier ou supprimer un coup dans la notation et continuer. {{label:Board.Repertoire.Replies.Confirm}} masque seulement une entrée de cette liste : votre fichier et l’entraînement restent inchangés, et l’entrée réapparaît quand ses coups changent. La liste n’apparaît que si vous l’ouvrez et ne compte rien ailleurs.
 
 Un répertoire en un seul arbre :
 - Un répertoire peut être tenu de deux façons : sous forme de fichiers à chapitres (une partie par chapitre) ou sous forme d’un seul arbre dans un unique fichier qui regroupe chaque ligne, commentaire et marque. Les deux fonctionnent à l’identique sur l’échiquier : l’entraînement, la couverture, la préparation d’adversaires et Coach les lisent de la même manière.

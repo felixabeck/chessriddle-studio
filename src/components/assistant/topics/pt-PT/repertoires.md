@@ -1,8 +1,8 @@
 ---
 id: repertoires
 title: Repertórios de aberturas
-summary: Crie um repertório, mantenha-o em ficheiros ou como uma única árvore, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições.
-source: 57e895e180ff53d4
+summary: Crie um repertório, mantenha-o em ficheiros ou como uma única árvore, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições. As listas mostram as linhas abaixo de uma posição e as posições com vários lances seus.
+source: 805d239ef33867e3
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que acrescentam os separadores {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} ao tabuleiro de análise. O tabuleiro de um repertório abre em {{label:Board.Tabs.Repertoire}}.
@@ -29,6 +29,11 @@ Na notação do tabuleiro de análise:
 
 Várias respostas suas:
 Um repertório tem muitas vezes mais de uma resposta sua numa posição, por exemplo duas respostas preparadas para que o adversário não se possa preparar contra uma só. É normal: no treino, cada resposta sua que o repertório tem numa posição conta como certa, e o treino continua a partir do lance jogado. Uma posição que vê pela primeira vez ensina a primeira resposta. Para manter um lance no repertório como uma linha que não joga, marque-o como erro (?, ?? ou ?!): o treino conta-o então como errado e nunca o pede.
+
+Listas sobre a árvore:
+- {{label:Board.Repertoire.Lines.Open}}, por baixo da tabela do separador {{label:Board.Tabs.Repertoire}}, mostra cada linha abaixo da posição atual, uma por fila: os seus lances numerados a partir daqui, o nome mais profundo que contém e o seu número de lances. O sinal de transposição marca uma linha guardada noutra ordem de lances ou que continua noutro ponto da árvore. Faça duplo clique numa linha, ou prima Enter, para a abrir num novo tabuleiro de análise; as alterações feitas aí não mudam o repertório.
+- Clique em linhas para as selecionar (Shift+clique para um intervalo, ou {{label:Board.Repertoire.Lines.SelectAll}}) e elimine-as em conjunto. A confirmação indica quantas linhas e lances são removidos; {{label:Menu.Edit}} → {{label:Menu.Edit.Undo}} recupera-os. É também assim que remove partidas modelo ou outras linhas que não quer na árvore.
+- {{label:Board.Repertoire.Replies.Open}} mostra as posições em que o seu repertório tem mais de um lance seu; os lances marcados com ?, ?? ou ?! não contam. Clique numa posição ou num dos seus lances para ir até lá; a lista continua aberta, por isso pode alterar ou eliminar um lance na notação e continuar. {{label:Board.Repertoire.Replies.Confirm}} apenas oculta uma entrada desta lista: o seu ficheiro e a prática ficam como estão, e a entrada volta a aparecer quando os seus lances mudam. A lista só aparece quando a abre e não conta nada noutro lado.
 
 Um repertório como uma única árvore:
 - Um repertório pode ser mantido de duas formas: em ficheiros com capítulos (uma partida por capítulo) ou como uma única árvore num só ficheiro que guarda todas as linhas, comentários e marcas. Ambos funcionam da mesma maneira no tabuleiro: a prática, a cobertura, a preparação contra adversários e o Coach leem-nos por igual.

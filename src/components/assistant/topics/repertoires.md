@@ -1,7 +1,7 @@
 ---
 id: repertoires
 title: Opening repertoires
-summary: Create a repertoire, keep it as files or as one tree, import and add lines, name positions and work on one part, build coverage against a reference database, practise with spaced repetition, keep several replies of your own in one position, and track open variations and transpositions.
+summary: Create a repertoire, keep it as files or as one tree, import and add lines, name positions and work on one part, build coverage against a reference database, practise with spaced repetition, keep several replies of your own in one position, and track open variations and transpositions. Lists show the lines below a position and the positions with several replies of yours.
 ---
 
 Repertoires are PGN files with type Repertoire that add the {{label:Board.Tabs.Repertoire}} and {{label:Board.Tabs.Practice}} tabs to the analysis board. A repertoire's board opens on {{label:Board.Tabs.Repertoire}}.
@@ -28,6 +28,11 @@ In the notation on the analysis board:
 
 Several replies of your own:
 A repertoire often holds more than one reply of yours in a position, for example two prepared answers so opponents cannot prepare against one. That is normal: in practice every reply of yours that the repertoire holds in a position counts as correct, and practice goes on from the move you played. A position you see for the first time teaches the first reply. To keep a move in the repertoire as a line you do not play, mark it as a mistake (?, ?? or ?!): practice then counts it as wrong and never asks for it.
+
+Lists over the tree:
+- {{label:Board.Repertoire.Lines.Open}} below the table in the {{label:Board.Tabs.Repertoire}} tab lists every line below the current position, one row each: its moves numbered from here, the deepest name on it and its number of moves. The transposition sign marks a line held after another move order, or one that goes on elsewhere in the tree. Double-click a line, or press Enter, to open it in a new analysis board; changes there do not change the repertoire.
+- Click lines to select them (Shift+click for a range, or {{label:Board.Repertoire.Lines.SelectAll}}) and delete them together. The confirmation says how many lines and moves go; {{label:Menu.Edit}} → {{label:Menu.Edit.Undo}} brings them back. This is also how you remove model games or other lines you do not want in the tree.
+- {{label:Board.Repertoire.Replies.Open}} lists the positions where your repertoire holds more than one move of yours; moves marked ?, ?? or ?! do not count. Click a position or one of its moves to go there; the list stays open, so you can change or delete a move in the notation and go on. {{label:Board.Repertoire.Replies.Confirm}} only hides an entry from this list: your file and practice stay as they are, and the entry shows again when its moves change. The list appears only when you open it and counts nothing anywhere else.
 
 A repertoire as one tree:
 - A repertoire can be kept in two ways: as files with chapters (one game per chapter), or as one tree in a single file that holds every line, comment and mark. Both work the same on the board: practice, coverage, opponent preparation and the Coach read them alike.

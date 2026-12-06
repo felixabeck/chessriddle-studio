@@ -32,6 +32,7 @@ import {
 } from "../artworkCatalog";
 import { documentPreferences } from "./rendererState";
 import { RESTORE_OPEN_TABS_KEY } from "../restoreOpenTabs";
+import { confirmedRepliesSchema } from "../repertoireConfirmations";
 
 export const tableViewAtom = atomWithStorage<boolean>(
     "table-view",
@@ -65,6 +66,16 @@ export const repertoireOtherMovesOpenAtom = atomWithStorage<boolean>(
     "repertoire-other-moves-open",
     false,
     createPreferenceStorage(false),
+);
+
+/**
+ * Positions with several own replies the user confirmed in the Repertoire panel's list
+ * (`confirmationKey`s, bounded): only that list reads them, to hide confirmed entries.
+ */
+export const confirmedRepliesAtom = documentPreferences.atomWithStorage<string[]>(
+    "repertoire-confirmed-replies",
+    [],
+    createZodStorage(confirmedRepliesSchema, localStorage),
 );
 
 /** Whether a printed game shows its saved engine evaluations (Print dialog); off unless ticked. */

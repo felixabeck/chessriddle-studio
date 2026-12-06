@@ -1,8 +1,8 @@
 ---
 id: repertoires
 title: Eröffnungsrepertoires
-summary: Repertoire anlegen, als Dateien oder als einen Baum führen, Varianten importieren und hinzufügen, Stellungen benennen und an einem Teil arbeiten, Abdeckung anhand einer Referenzdatenbank aufbauen, mit verteilter Wiederholung üben, in einer Stellung mehrere eigene Antworten behalten und offene Varianten und Zugumstellungen verfolgen.
-source: 57e895e180ff53d4
+summary: Repertoire anlegen, als Dateien oder als einen Baum führen, Varianten importieren und hinzufügen, Stellungen benennen und an einem Teil arbeiten, Abdeckung anhand einer Referenzdatenbank aufbauen, mit verteilter Wiederholung üben, in einer Stellung mehrere eigene Antworten behalten und offene Varianten und Zugumstellungen verfolgen. Listen zeigen die Varianten unter einer Stellung und die Stellungen mit mehreren eigenen Zügen.
+source: 805d239ef33867e3
 ---
 
 Repertoires sind PGN-Dateien vom Typ Repertoire, die dem Analysebrett die Reiter {{label:Board.Tabs.Repertoire}} und {{label:Board.Tabs.Practice}} hinzufügen. Das Brett eines Repertoires öffnet sich im Reiter {{label:Board.Tabs.Repertoire}}.
@@ -29,6 +29,11 @@ In der Notation auf dem Analysebrett:
 
 Mehrere eigene Antworten:
 Ein Repertoire enthält oft mehr als eine eigene Antwort in einer Stellung, zum Beispiel zwei vorbereitete Antworten, damit sich Gegner nicht auf eine einstellen können. Das ist normal: Beim Üben zählt jede eigene Antwort, die das Repertoire in einer Stellung enthält, als richtig, und das Üben geht mit dem gespielten Zug weiter. Eine Stellung, die du zum ersten Mal siehst, lehrt die erste Antwort. Willst du einen Zug als Variante im Repertoire behalten, die du nicht spielst, markiere ihn als Fehler (?, ?? oder ?!): Das Üben zählt ihn dann als falsch und fragt ihn nie ab.
+
+Listen über den Baum:
+- {{label:Board.Repertoire.Lines.Open}} unter der Tabelle im Bereich {{label:Board.Tabs.Repertoire}} listet jede Variante unter der aktuellen Stellung auf, eine Zeile pro Variante: ihre Züge, von hier aus nummeriert, der tiefste Name auf ihr und die Zahl ihrer Züge. Das Zeichen für Zugumstellung markiert eine Variante, die in einer anderen Zugfolge gespeichert ist oder an anderer Stelle im Baum weitergeht. Ein Doppelklick auf eine Variante oder die Eingabetaste öffnet sie in einem neuen Analysebrett; Änderungen dort ändern das Repertoire nicht.
+- Klicke Varianten an, um sie auszuwählen (Umschalt+Klick für einen Bereich, oder {{label:Board.Repertoire.Lines.SelectAll}}), und lösche sie gemeinsam. Die Rückfrage nennt, wie viele Varianten und Züge wegfallen; {{label:Menu.Edit}} → {{label:Menu.Edit.Undo}} holt sie zurück. So entfernst du auch Musterpartien oder andere Varianten, die nicht in den Baum gehören.
+- {{label:Board.Repertoire.Replies.Open}} listet die Stellungen auf, in denen dein Repertoire mehr als einen eigenen Zug hat; Züge mit ?, ?? oder ?! zählen nicht. Klicke eine Stellung oder einen ihrer Züge an, um dorthin zu gehen; die Liste bleibt offen, sodass du einen Zug in der Notation ändern oder löschen und weitermachen kannst. {{label:Board.Repertoire.Replies.Confirm}} blendet einen Eintrag nur in dieser Liste aus: Deine Datei und das Üben bleiben, wie sie sind, und der Eintrag erscheint wieder, wenn sich seine Züge ändern. Die Liste erscheint nur, wenn du sie öffnest, und zählt nirgends sonst etwas.
 
 Ein Repertoire als ein Baum:
 - Ein Repertoire lässt sich auf zwei Arten führen: als Dateien mit Kapiteln (eine Partie pro Kapitel) oder als ein Baum in einer einzigen Datei, die jede Variante, jeden Kommentar und jede Markierung enthält. Auf dem Brett funktionieren beide gleich: Üben, Abdeckung, Gegnervorbereitung und der Coach lesen sie gleich.

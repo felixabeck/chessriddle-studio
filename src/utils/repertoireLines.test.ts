@@ -1,12 +1,9 @@
-import { makeFen } from "chessops/fen";
-import { makeSan } from "chessops/san";
 import { describe, expect, test } from "vitest";
 import { buildFromTree, firstPracticeCards } from "@/components/files/opening";
-import { parseSanOrUci, positionFromFen } from "./chessops";
+import { CONFIRMATION_KEY_LENGTH, confirmationKey } from "@/state/repertoireConfirmations";
+import { treeFromLines } from "@/tests/treeFixtures";
 import { subtreeCountsFor } from "./repertoireCounts";
 import {
-    CONFIRMATION_KEY_LENGTH,
-    confirmationKey,
     lineDeletion,
     lineFirstMoves,
     lineMovesFromHere,
@@ -14,41 +11,9 @@ import {
     severalReplies,
     tableMovesAt,
 } from "./repertoireLines";
-import {
-    createNode,
-    defaultTree,
-    getBoardState,
-    getNodeAtPath,
-    type TreeNode,
-} from "./treeReducer";
+import { defaultTree, getBoardState, getNodeAtPath, type TreeNode } from "./treeReducer";
 
-/** A tree holding every line of `lines` (SAN moves from `fen`), shared prefixes merged in order. */
-function treeOf(lines: string[][], fen?: string): TreeNode {
-    const root = defaultTree(fen).root;
-    for (const moves of lines) {
-        let node = root;
-        const [position] = positionFromFen(root.fen);
-        if (!position) throw new Error("Invalid start position");
-        for (const san of moves) {
-            const move = parseSanOrUci(position, san);
-            if (!move) throw new Error(`Illegal fixture move ${san}`);
-            const shown = makeSan(position, move);
-            position.play(move);
-            let child = node.children.find((candidate) => candidate.san === shown);
-            if (!child) {
-                child = createNode({
-                    fen: makeFen(position.toSetup()),
-                    move,
-                    san: shown,
-                    halfMoves: node.halfMoves + 1,
-                });
-                node.children.push(child);
-            }
-            node = child;
-        }
-    }
-    return root;
-}
+const treeOf = treeFromLines;
 
 const sans = (root: TreeNode, path: number[]) =>
     path.map((_, depth) => getNodeAtPath(root, path.slice(0, depth + 1)).san);

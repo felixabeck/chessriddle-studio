@@ -1,8 +1,8 @@
 ---
 id: repertoires
 title: Repertuary debiutowe
-summary: Utwórz repertuar, prowadź go jako pliki lub jako jedno drzewo, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty i transpozycje.
-source: 57e895e180ff53d4
+summary: Utwórz repertuar, prowadź go jako pliki lub jako jedno drzewo, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty i transpozycje. Listy pokazują warianty pod pozycją i pozycje, w których masz kilka własnych ruchów.
+source: 805d239ef33867e3
 ---
 
 Repertuary to pliki PGN typu Repertuar, które dodają do szachownicy analizy karty {{label:Board.Tabs.Repertoire}} i {{label:Board.Tabs.Practice}}. Szachownica repertuaru otwiera się na karcie {{label:Board.Tabs.Repertoire}}.
@@ -29,6 +29,11 @@ W notacji na tablicy analizy:
 
 Kilka własnych odpowiedzi:
 Repertuar często zawiera więcej niż jedną własną odpowiedź w pozycji, na przykład dwie przygotowane odpowiedzi, żeby przeciwnik nie mógł przygotować się na jedną. To normalne: w treningu każda własna odpowiedź, którą repertuar zawiera w pozycji, liczy się jako poprawna, a trening idzie dalej od zagranego ruchu. Pozycja, którą widzisz pierwszy raz, uczy pierwszej odpowiedzi. Aby zachować ruch w repertuarze jako wariant, którego nie grasz, oznacz go jako błąd (?, ?? lub ?!): trening liczy go wtedy jako zły i nigdy o niego nie pyta.
+
+Listy w drzewie:
+- {{label:Board.Repertoire.Lines.Open}} pod tabelą na karcie {{label:Board.Tabs.Repertoire}} wyświetla każdy wariant pod bieżącą pozycją, jeden w wierszu: jego ruchy numerowane od tego miejsca, najgłębszą nazwę w wariancie i liczbę ruchów. Znak transpozycji oznacza wariant zapisany w innej kolejności ruchów albo kontynuowany w innym miejscu drzewa. Kliknij dwukrotnie wariant lub naciśnij Enter, aby otworzyć go na nowej szachownicy analizy; zmiany tam nie zmieniają repertuaru.
+- Klikaj warianty, aby je zaznaczyć (Shift+klik dla zakresu albo {{label:Board.Repertoire.Lines.SelectAll}}), i usuń je razem. Potwierdzenie podaje, ile wariantów i ruchów zostanie usuniętych; {{label:Menu.Edit}} → {{label:Menu.Edit.Undo}} je przywraca. W ten sposób usuniesz też partie wzorcowe lub inne warianty, których nie chcesz w drzewie.
+- {{label:Board.Repertoire.Replies.Open}} wyświetla pozycje, w których twój repertuar ma więcej niż jeden twój ruch; ruchy oznaczone ?, ?? lub ?! się nie liczą. Kliknij pozycję lub jeden z jej ruchów, aby tam przejść; lista pozostaje otwarta, więc możesz zmienić lub usunąć ruch w notacji i kontynuować. {{label:Board.Repertoire.Replies.Confirm}} tylko ukrywa wpis na tej liście: twój plik i trening pozostają bez zmian, a wpis pojawi się ponownie, gdy zmienią się jego ruchy. Lista pojawia się tylko wtedy, gdy ją otworzysz, i niczego nie liczy gdzie indziej.
 
 Repertuar jako jedno drzewo:
 - Repertuar można prowadzić na dwa sposoby: jako pliki z rozdziałami (jedna partia na rozdział) lub jako jedno drzewo w pojedynczym pliku zawierającym każdy wariant, komentarz i oznaczenie. Na szachownicy oba działają tak samo: ćwiczenia, pokrycie, przygotowanie pod przeciwnika i Coach czytają je jednakowo.

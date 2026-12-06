@@ -196,7 +196,8 @@ and meaning. Entries marked closest by meaning have no exact reference slot.
 | Expand analysis or repertoire line | `ChevronDown` | `web/src/components/analysis/EngineAnalysisLines.tsx:188` |
 | Collapse repertoire line | `ChevronRight` | `web/src/components/analysis/VariationMoveList.tsx:142` |
 | Collapse all headings of a repertoire notation | `ChevronsDownUp` | Closest by meaning |
-| Show opening tree (Notation View menu) | `ListTree` | Closest by meaning |
+| Lines from here (Repertoire panel) | `ListTree` | Closest by meaning |
+| Several replies (Repertoire panel) and confirming an entry | `GitFork`, `Check` | Closest by meaning; `Check` as in copy confirmation |
 | Promote variation or mainline | `ArrowUpRight` | `web/src/components/analysis/VariationMoveList.tsx:394` |
 | Back from database | `ArrowLeft` | `web/src/components/entityEditor/EntityEditorHeader.tsx:113` |
 | Next and previous database record, return to practice position | `ArrowRight`, `ArrowLeft` | `web/src/components/puzzle/ReviewActionDock.tsx:22`, `web/src/components/entityEditor/EntityEditorHeader.tsx:113` |

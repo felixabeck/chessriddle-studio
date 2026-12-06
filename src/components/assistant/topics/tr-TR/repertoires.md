@@ -1,8 +1,8 @@
 ---
 id: repertoires
 title: Açılış repertuvarları
-summary: Repertuvar oluşturma, dosya olarak veya tek bir ağaç halinde tutma, varyant içe aktarma ve ekleme, konumları adlandırma ve bir bölüm üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme.
-source: 57e895e180ff53d4
+summary: Repertuvar oluşturma, dosya olarak veya tek bir ağaç halinde tutma, varyant içe aktarma ve ekleme, konumları adlandırma ve bir bölüm üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme. Listeler bir konumun altındaki varyantları ve birden fazla kendi hamlenizin olduğu konumları gösterir.
+source: 805d239ef33867e3
 ---
 
 Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Repertoire}} ve {{label:Board.Tabs.Practice}} sekmelerini ekleyen Repertuvar türündeki PGN dosyalarıdır. Bir repertuvarın tahtası {{label:Board.Tabs.Repertoire}} sekmesinde açılır.
@@ -29,6 +29,11 @@ Analiz tahtasındaki notasyonda:
 
 Kendi birkaç yanıtınız:
 Bir repertuvar bir konumda çoğu zaman kendi birden fazla yanıtınızı içerir, örneğin rakip tek birine hazırlanamasın diye hazırlanmış iki yanıt. Bu normaldir: antrenmanda repertuvarın bir konumda içerdiği kendi her yanıtınız doğru sayılır ve antrenman oynadığınız hamleden devam eder. İlk kez gördüğünüz bir konum ilk yanıtı öğretir. Bir hamleyi repertuvarda oynamadığınız bir varyant olarak tutmak için onu hata olarak işaretleyin (?, ?? veya ?!): antrenman onu o zaman yanlış sayar ve hiç sormaz.
+
+Ağaç üzerindeki listeler:
+- {{label:Board.Tabs.Repertoire}} sekmesindeki tablonun altındaki {{label:Board.Repertoire.Lines.Open}}, geçerli konumun altındaki her varyantı satır başına bir tane olarak listeler: buradan numaralanan hamleleri, üzerindeki en derin ad ve hamle sayısı. Transpozisyon işareti, başka bir hamle sırasıyla kayıtlı ya da ağaçta başka bir yerde devam eden bir varyantı gösterir. Bir varyantı yeni bir analiz tahtasında açmak için çift tıklayın ya da Enter'a basın; oradaki değişiklikler repertuvarı değiştirmez.
+- Varyantları seçmek için tıklayın (aralık için Shift+tıklama ya da {{label:Board.Repertoire.Lines.SelectAll}}) ve birlikte silin. Onay penceresi kaç varyant ve hamlenin silineceğini söyler; {{label:Menu.Edit}} → {{label:Menu.Edit.Undo}} onları geri getirir. Ağaçta istemediğiniz model oyunları ya da başka varyantları da böyle kaldırırsınız.
+- {{label:Board.Repertoire.Replies.Open}}, repertuvarınızda size ait birden fazla hamle bulunan konumları listeler; ?, ?? ya da ?! işaretli hamleler sayılmaz. Oraya gitmek için bir konuma ya da hamlelerinden birine tıklayın; liste açık kalır, böylece notasyonda bir hamleyi değiştirip silebilir ve devam edebilirsiniz. {{label:Board.Repertoire.Replies.Confirm}} bir girişi yalnızca bu listeden gizler: dosyanız ve çalışmanız olduğu gibi kalır, giriş ise hamleleri değiştiğinde yeniden görünür. Liste yalnızca siz açtığınızda görünür ve başka hiçbir yerde bir şey saymaz.
 
 Tek bir ağaç olarak repertuvar:
 - Bir repertuvar iki şekilde tutulabilir: bölümleri olan dosyalar (bölüm başına bir oyun) olarak veya her varyantı, yorumu ve işareti tutan tek bir dosyadaki tek bir ağaç olarak. Tahtada ikisi de aynı çalışır: çalışma, kapsam, rakip hazırlığı ve Coach ikisini de aynı şekilde okur.
