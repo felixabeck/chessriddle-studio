@@ -32334,3 +32334,17 @@ Red CI repaired in the commit after 6a24a4f89: the verdict captures use scrollba
 * **Failure scenario:** under the push gate's related-tests run (365 files, imports 251 s) the assertion `expect(status(el)).toBeNull()` right after `mount` fails: the status already reads "Not started: the Coach was not ready in time. Please try again." The file passes 26/26 run alone.
 * **Defect:** the request's `clickedAt` is `Date.now() - COACH_EXPLAIN_REQUEST_MAX_AGE_MS + 40`, so its lifetime ends 40 ms of wall-clock time after creation; when mounting takes longer than that, the expiry fires before the first assertion. The test measures timing instead of controlling the clock.
 * **Proof:** the test drives the expiry with fake timers (or a controlled clock) so the pre-expiry assertion holds at any load; the related-tests lane passes repeatedly with the machine loaded.
+
+---
+
+## 2026-12-06 — filed through the inbox spool
+
+### Lines from here's delete confirmation names "Edit → Undo", which Windows and Linux do not have and which on macOS does not undo the deletion
+
+* **ID:** f-20261206-11 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** review lens (review-root-cause, agy) on the v1.7.0 release notes, 2026-12-06; verified in the code by the release session.
+* **Where:** `src/components/panels/practice/RepertoireLinesList.tsx:305` (`Board.Repertoire.Lines.DeleteUndo` with `menu: t("Menu.Edit")`, `action: t("Menu.Edit.Undo")`), all 16 catalogues; `src/routes/-appMenu.ts:262-294` (`macOSEditMenu` only when `isMacOS`).
+* **Failure scenario:** a Windows or Linux user deletes several lines in the Repertoire panel's "Lines from here" list; the confirmation says "Edit → Undo brings them back", but the window has no Edit menu. On macOS the Edit menu's Undo is a predefined native text item (`src/routes/__root.tsx:96-100`), and `src/state/keybinds.macos.test.tsx:82` asserts `firedByNativeMenu("UNDO")` is false, so choosing it does not restore the lines. The working route is the UNDO keybinding (`Ctrl/Cmd+Z`, `src/state/keybinds.ts:119-123`).
+* **Defect:** the hint names a menu path instead of the action that actually undoes a tree edit.
+* **Next:** name the UNDO shortcut from the keybinding store (the user may have rebound it) instead of a menu path, or give the confirmation an Undo action; update the 16 catalogues through `pnpm i18n:extract`. The v1.7.0 release notes already say "Undo (Ctrl/Cmd+Z)".
