@@ -198,10 +198,11 @@ test("the board's Coach panel is the one Coach: the conversation begun on the Co
 
     if (testInfo.project.name === "coach-board-scaled") {
         // At 200 % text the composer alone is as high as the panel; the conversation keeps its
-        // own height and the panel scrolls, the composer staying in reach (f-20261130-01).
+        // own height and the panel scrolls (f-20261130-01). A finished answer brings the
+        // conversation into view with the answer's end; the composer stays one scroll away.
         const transcript = await body.locator(".mantine-ScrollArea-root").first().boundingBox();
         expect(transcript?.height ?? 0).toBeGreaterThanOrEqual(10 * 32);
-        await expect(composer).toBeInViewport();
+        await expect(answer.getByTestId("personal-coach-changes")).toBeInViewport();
     }
 
     await page.mouse.move(10, 10);
@@ -211,6 +212,11 @@ test("the board's Coach panel is the one Coach: the conversation begun on the Co
     await expect(body).toHaveScreenshot("coach-board-one-coach.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+    if (testInfo.project.name === "coach-board-scaled") {
+        // The composer stays in reach: one scroll away from the answer.
+        await composer.scrollIntoViewIfNeeded();
+        await expect(composer).toBeInViewport();
+    }
 
     // "Insert as variation" puts the line into the game at the position the question was about.
     await line.getByRole("button", { name: "Insert as variation" }).click();

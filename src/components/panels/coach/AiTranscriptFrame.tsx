@@ -6,15 +6,52 @@ import { openCoachUsage } from "@/state/coach";
 import { CoachText } from "./CoachText";
 import classes from "./CoachPanel.module.css";
 
+/** Whether `element` scrolls its content vertically and has more than it shows. */
+function scrollsVertically(element: HTMLElement): boolean {
+  const { overflowY } = getComputedStyle(element);
+  return (
+    (overflowY === "auto" || overflowY === "scroll") && element.scrollHeight > element.clientHeight
+  );
+}
+
+/**
+ * Scrolls the panel around the frame, the nearest scrolling ancestor, so the newest exchange (the
+ * last element of `list`, an answer, and the question before it) shows: whole when it fits the
+ * panel, else its end, as the frame's own scrolling does. Only that ancestor moves; the frame's
+ * own scroll position stays where `scrollKey` put it.
+ */
+function revealNewestExchange(frame: HTMLElement, list: HTMLElement) {
+  const answer = list.lastElementChild;
+  if (!answer) return;
+  const question = answer.previousElementSibling ?? answer;
+  let panel = frame.parentElement;
+  while (panel && !scrollsVertically(panel)) panel = panel.parentElement;
+  if (!panel) return;
+  const view = panel.getBoundingClientRect();
+  // What the frame clips away cannot be shown by scrolling the panel.
+  const shown = frame.getBoundingClientRect();
+  const top = Math.max(question.getBoundingClientRect().top, shown.top);
+  const bottom = Math.min(answer.getBoundingClientRect().bottom, shown.bottom);
+  if (bottom - top > view.height || bottom > view.bottom) panel.scrollTop += bottom - view.bottom;
+  else if (top < view.top) panel.scrollTop += top - view.top;
+}
+
 /**
  * Scrollable transcript frame shared by the Coach and the Assistant.
- * Keeps the newest content in view whenever `scrollKey` changes.
+ * Keeps the newest content in view inside the frame whenever `scrollKey` changes. When
+ * `newestMessageId` changes to another message, a turn has ended with an answer, an error or a
+ * stop, and that exchange is also brought into view in the panel around the frame, which
+ * scrolls when the window is too short for the transcript and the composer together. Without that
+ * a short window stayed at the composer and hid the answer or error above it (2026-12-05). Not on
+ * every streamed chunk: that would pull the panel away from the composer and its Stop button while
+ * a turn runs (f-20261130-01).
  */
 export function AiTranscriptFrame({
   isEmpty,
   emptyText,
   emptyContent,
   scrollKey,
+  newestMessageId,
   children,
 }: {
   isEmpty: boolean;
@@ -22,15 +59,30 @@ export function AiTranscriptFrame({
   /** Optional custom empty-state content; defaults to `emptyText`. */
   emptyContent?: ReactNode;
   scrollKey: string | number;
+  /** The id of the conversation's last saved message. A turn saves its question and answer
+   *  together when it ends; the oldest messages may be dropped then, so the count can stay the
+   *  same. */
+  newestMessageId: string | undefined;
   children: ReactNode;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  // Also on a new newest message: at the conversation's size bound an unstreamed turn (a refusal)
+  // ends with the same message count, so `scrollKey` can stay the same.
   useEffect(() => {
     viewport.current?.scrollTo({ top: viewport.current.scrollHeight });
-  }, [scrollKey]);
+  }, [scrollKey, newestMessageId]);
+  const messages = useRef<HTMLDivElement>(null);
+  const seenNewest = useRef(newestMessageId);
+  useEffect(() => {
+    const ended = newestMessageId !== undefined && newestMessageId !== seenNewest.current;
+    seenNewest.current = newestMessageId;
+    if (!ended) return;
+    if (frame.current && messages.current) revealNewestExchange(frame.current, messages.current);
+  }, [newestMessageId]);
 
   return (
-    <ScrollArea className={classes.transcript} viewportRef={viewport}>
+    <ScrollArea ref={frame} className={classes.transcript} viewportRef={viewport}>
       {isEmpty ? (
         (emptyContent ?? (
           <Text className={classes.empty} c="dimmed">
@@ -38,7 +90,9 @@ export function AiTranscriptFrame({
           </Text>
         ))
       ) : (
-        <div className={classes.messages}>{children}</div>
+        <div ref={messages} className={classes.messages}>
+          {children}
+        </div>
       )}
     </ScrollArea>
   );

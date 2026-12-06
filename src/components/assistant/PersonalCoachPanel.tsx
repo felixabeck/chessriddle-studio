@@ -611,6 +611,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
             <AiTranscriptFrame
               isEmpty={messages.length === 0 && !shownTurn}
               emptyContent={emptyContent}
+              newestMessageId={messages.at(-1)?.id}
               scrollKey={`${messages.length}:${shownTurn?.text.length ?? 0}:${shownTurn?.activity?.source ?? ""}:${shownTurn?.activity?.text ?? ""}`}
             >
               <PersonalTranscript

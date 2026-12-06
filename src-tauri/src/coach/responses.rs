@@ -311,8 +311,11 @@ pub(crate) fn classify_plan_refusal(
     let error = classify_code(code).unwrap_or_else(|| match status {
         // The token itself was accepted as fresh a moment ago: this is no "sign in again".
         401 => CoachError::ProviderFailure,
-        // Grok answers an account without credits with the same 403 and only says so in words.
-        403 if provider == PlanProvider::Grok && message.to_lowercase().contains("credits") => {
+        // Grok answers an account without credits with the same 403 as an ineligible one, and a
+        // spent spending limit with the 429 of a rate limit; only its words tell them apart.
+        403 | 429
+            if provider == PlanProvider::Grok && message.to_lowercase().contains("credits") =>
+        {
             CoachError::CreditsExhausted
         }
         // Signed in, but this account, plan or region may not use the plan from other apps.
@@ -1901,6 +1904,15 @@ pub(crate) mod tests {
             CoachError::CreditsExhausted
         );
         assert_eq!(refusal("forbidden"), CoachError::SubscriptionNotEligible);
+        let limited = |message: &str| {
+            let body = json!({ "error": message }).to_string();
+            classify_plan_refusal(PlanProvider::Grok, 429, body.as_bytes(), false, false).0
+        };
+        assert_eq!(
+            limited("Your team has either used all available credits or reached its monthly spending limit."),
+            CoachError::CreditsExhausted
+        );
+        assert_eq!(limited("Too many requests"), CoachError::RateLimited);
         // Only Grok says it in words; another provider's 403 keeps its meaning.
         let body = json!({ "error": "You have run out of credits" }).to_string();
         assert_eq!(

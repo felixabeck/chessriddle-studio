@@ -203,6 +203,7 @@ function CoachPanel() {
           <AiTranscriptFrame
             isEmpty={messages.length === 0 && !shownTurn}
             emptyText={t("Coach.Empty")}
+            newestMessageId={messages.at(-1)?.id}
             scrollKey={`${messages.length}:${shownTurn?.text.length ?? 0}:${shownTurn?.checking?.source ?? ""}:${shownTurn?.checking?.line.join(",") ?? ""}`}
           >
             <CoachTranscript messages={messages} running={shownTurn} />

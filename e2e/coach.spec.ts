@@ -176,6 +176,76 @@ test("ask the Coach, read the streamed answer, preview a line and insert it", as
     await expect(notation).toContainText("c6");
 });
 
+// A Windows user's window of about 800×630 left the Coach panel shorter than its transcript
+// and composer together. The panel scrolled, stayed at the composer, and her question with the
+// provider's refusal sat above it unseen (2026-12-05). At 200 % text the transcript's own minimum
+// height is taller than the panel, so showing the transcript's lower edge is not enough.
+for (const { name, width, height, fontScale } of [
+    { name: "a short window", width: 800, height: 630, fontScale: 100 },
+    { name: "a panel shorter than the transcript", width: 1440, height: 900, fontScale: 200 },
+]) {
+    test(`in ${name} the Coach scrolls its newest message into view`, async ({
+        page,
+        mockScenario,
+        emitTauriEvent,
+    }) => {
+        await page.setViewportSize({ width, height });
+        await page.addInitScript((scale) => {
+            localStorage.setItem("font-size", JSON.stringify(scale));
+        }, fontScale);
+        await mockScenario({ commands });
+        await seedAnalysisEngines(page, [
+            { id: "coach-engine", name: "Coach Stockfish", handleId: "coach-engine-handle" },
+        ]);
+        await page.goto("/");
+        await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+        await page.getByRole("tab", { name: "Coach", exact: true }).click();
+        await page.getByRole("button", { name: /^AI model: / }).click();
+        await page.getByRole("textbox", { name: "Model" }).click();
+        await page.getByRole("option", { name: "Coach model" }).click();
+
+        const composer = page.getByRole("textbox", { name: "Ask the Coach" });
+        await composer.click();
+        await composer.fill("When did I make a mistake?");
+        await composer.press("Enter");
+        await page
+            .getByRole("dialog", { name: "Before you send" })
+            .getByRole("button", { name: "Send", exact: true })
+            .click();
+
+        let tab: string | undefined;
+        await expect
+            .poll(async () => {
+                tab = await page.evaluate(
+                    () =>
+                        (
+                            window.__E2E_TAURI__
+                                .invocations()
+                                .find(({ command }) => command === "coach_turn")?.args as
+                                | { tab: string }
+                                | undefined
+                        )?.tab,
+                );
+                return tab;
+            })
+            .toBeDefined();
+        await emitTauriEvent({
+            event: "coach-turn-event",
+            payload: {
+                tab: tab!,
+                turn: TURN,
+                update: { type: "failed", error: "rateLimited", text: "" },
+            },
+        });
+
+        const refusal = page
+            .getByRole("alert")
+            .filter({ hasText: "The service is limiting requests." });
+        await expect(page.getByText("When did I make a mistake?")).toBeInViewport({ ratio: 1 });
+        await expect(refusal).toBeInViewport({ ratio: 1 });
+    });
+}
+
 test("Settings → AI holds the model the Coach and the Assistant answer with", async ({
     page,
     mockScenario,
