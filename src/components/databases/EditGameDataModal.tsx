@@ -64,9 +64,12 @@ function headersEqual(a: DbGameHeadersUpdate, b: DbGameHeadersUpdate): boolean {
 export function EditGameDataModal({
   target,
   onClose,
+  onSavedRefreshed,
 }: {
   target: EditGameDataTarget | null;
   onClose: () => void;
+  /** Runs once a save and the database's list refresh after it have both finished. */
+  onSavedRefreshed?: (target: EditGameDataTarget) => void;
 }) {
   const { t } = useTranslation();
   const { cache, mutate: globalMutate } = useSWRConfig();
@@ -90,6 +93,8 @@ export function EditGameDataModal({
   const loadSeqRef = useRef(0);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const onSavedRefreshedRef = useRef(onSavedRefreshed);
+  onSavedRefreshedRef.current = onSavedRefreshed;
   const loadErrorFallbackRef = useRef(t("Databases.LoadError.Title"));
   loadErrorFallbackRef.current = t("Databases.LoadError.Title");
 
@@ -249,6 +254,7 @@ export function EditGameDataModal({
           }
         },
       });
+      if (mountedRef.current) onSavedRefreshedRef.current?.(snapshotTarget);
     } catch (error) {
       if (!mountedRef.current || saveSeqRef.current !== saveSeq) return;
       const appError = errorUnlessCancelled(error);

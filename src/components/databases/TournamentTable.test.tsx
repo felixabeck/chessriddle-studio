@@ -1,6 +1,6 @@
 import { act, type ChangeEventHandler, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { SWRConfig } from "swr";
+import { SWRConfig, useSWRConfig } from "swr";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { normalizeError } from "@/platform/errors";
 import { activeDatabaseViewStore } from "@/state/store/database";
@@ -107,15 +107,28 @@ vi.mock("mantine-datatable", () => ({
     );
   },
 }));
-vi.mock("./TournamentCard", () => ({ default: () => null }));
+vi.mock("./TournamentCard", () => ({
+  default: ({ tournament }: { tournament: { id: number } }) => (
+    <div data-testid="tournament-card">{tournament.id}</div>
+  ),
+}));
 vi.mock("./useOwnTournamentSources", () => ({
   useOwnTournamentSources: () => ({ data: { sources: [], failed: [] }, error: undefined }),
 }));
 vi.mock("./GridLayout", () => ({
-  default: ({ search, table }: { search: ReactNode; table: ReactNode }) => (
+  default: ({
+    search,
+    table,
+    preview,
+  }: {
+    search: ReactNode;
+    table: ReactNode;
+    preview: ReactNode;
+  }) => (
     <div>
       {search}
       {table}
+      <section data-testid="preview">{preview}</section>
     </div>
   ),
 }));
@@ -342,4 +355,62 @@ test("ignores arrow keys when Tournaments tab is hidden", async () => {
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
   expect(activeDatabaseViewStore.getState().tournaments.selectedTournament).toBeUndefined();
+});
+
+test("the shown tournament's card stays while its list re-reads after a write, not after a failure", async () => {
+  const cup = {
+    id: 7,
+    name: "Club Cup",
+    start_date: null,
+    end_date: null,
+    site: null,
+    player_count: 2,
+    game_count: 3,
+    avg_elo: null,
+    year: 2025,
+  };
+  mocks.getTournaments.mockResolvedValue({ data: [cup], count: 1 });
+  const cache = new Map();
+  let mutate!: ReturnType<typeof useSWRConfig>["mutate"];
+  function CaptureMutate() {
+    mutate = useSWRConfig().mutate;
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <SWRConfig value={{ provider: () => cache, shouldRetryOnError: false }}>
+        <CaptureMutate />
+        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <TournamentTable />
+        </DatabaseViewStateContext.Provider>
+      </SWRConfig>,
+    ),
+  );
+  await act(async () => activeDatabaseViewStore.getState().setTournamentsSelectedTournament(7));
+  const card = () => container.querySelector('[data-testid="tournament-card"]')?.textContent;
+  expect(card()).toBe("7");
+  const tournamentKeys = () =>
+    [...cache.keys()].filter((key) => String(key).includes("tournaments"));
+  // A write drops the list's answer before it re-reads: the card stays.
+  let answer!: (value: unknown) => void;
+  mocks.getTournaments.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  await act(async () => {
+    for (const key of tournamentKeys()) void mutate(key, undefined, { revalidate: false });
+  });
+  expect(card()).toBe("7");
+  await act(async () => {
+    for (const key of tournamentKeys()) void mutate(key);
+  });
+  expect(card()).toBe("7");
+  await act(async () => answer({ data: [cup], count: 1 }));
+  expect(card()).toBe("7");
+  // A failed re-read is no reload: the card goes.
+  mocks.getTournaments.mockRejectedValueOnce(new Error("list failed"));
+  await act(async () => {
+    for (const key of tournamentKeys()) void mutate(key, undefined, { revalidate: false });
+  });
+  await act(async () => {
+    for (const key of tournamentKeys()) await mutate(key).catch(() => undefined);
+  });
+  expect(card()).toBeUndefined();
 });

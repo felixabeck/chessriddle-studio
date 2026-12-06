@@ -391,3 +391,141 @@ fn game_date_sort_query_plan_uses_date_time_index_without_temp_btree() {
         );
     }
 }
+
+/// Six games with distinct, tied and missing values in every sorted column, including the joined
+/// player, event and site names.
+fn seed_position_games(path: &std::path::Path) {
+    let mut db = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+    db.batch_execute(
+        "INSERT INTO Players(ID, Name) VALUES (11, 'Carlsen'), (12, 'Anand'), (13, 'Carlsen Junior'), (14, 'Ding');
+         INSERT INTO Events(ID, Name, Year) VALUES (21, 'Open', 2026), (22, 'Club', 2025), (23, 'Open', 2025);
+         INSERT INTO Sites(ID, Name) VALUES (31, 'Berlin'), (32, 'Aachen');
+         INSERT INTO Games(ID, WhiteID, BlackID, EventID, SiteID, WhiteMaterial, BlackMaterial, Moves, WhiteElo, BlackElo, Date, UTCTime, PlyCount, Round, Result) VALUES
+            (10, 11, 12, 21, 31, 0, 0, X'', 2600, 2100, NULL, NULL, 40, '2', '1-0'),
+            (11, 12, 13, 22, 32, 0, 0, X'', 2500, NULL, '2026.01.01', '12:00:00', 40, '1', '0-1'),
+            (12, 13, 14, 23, 31, 0, 0, X'', NULL, 2400, '2026.01.01', '12:00:00', NULL, '1', '1/2-1/2'),
+            (13, 14, 11, 21, 32, 0, 0, X'', 2300, 2400, '2025.??.??', NULL, 80, NULL, '1-0'),
+            (14, 11, 14, 22, 31, 0, 0, X'', 2200, 2700, '2026.01.02', '08:00:00', 20, '3', NULL),
+            (15, 13, 12, 23, 32, 0, 0, X'', 2500, 2000, NULL, NULL, 40, '2', '1-0');",
+    )
+    .unwrap();
+}
+
+const POSITION_SORTS: [GameSort; 12] = [
+    GameSort::Id,
+    GameSort::Date,
+    GameSort::Newest,
+    GameSort::WhiteElo,
+    GameSort::BlackElo,
+    GameSort::PlyCount,
+    GameSort::Result,
+    GameSort::White,
+    GameSort::Black,
+    GameSort::Event,
+    GameSort::Site,
+    GameSort::Round,
+];
+
+fn position_of(
+    app: &tauri::AppHandle<tauri::test::MockRuntime>,
+    handle: &DatabaseHandle,
+    id: i32,
+    query: GameListQuery,
+) -> Option<u32> {
+    let state = app.state::<AppState>();
+    get_game_position_blocking(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        handle.clone(),
+        id,
+        Some(query),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn game_position_matches_the_shown_list_for_every_sort_direction_and_filter() {
+    let (_dir, app, handle, path) = blocking_database_case();
+    seed_position_games(&path);
+
+    let mut failures = Vec::new();
+    for sort in POSITION_SORTS {
+        for direction in [SortDirection::Asc, SortDirection::Desc] {
+            for (label, outcome, range1, player_name) in [
+                ("unfiltered", None, None, None),
+                ("white wins", Some("1-0".to_string()), None, None),
+                ("rated white", None, Some((2200, 2550)), None),
+                ("Carlsen's games", None, None, Some("carlsen".to_string())),
+            ] {
+                // The list sends its page; the place is in the whole filtered list regardless.
+                let list_query = GameListQuery {
+                    options: Some(QueryOptions {
+                        skip_count: false,
+                        page: Some(2),
+                        page_size: Some(2),
+                        sort: sort.clone(),
+                        direction: direction.clone(),
+                    }),
+                    outcome: outcome.clone(),
+                    sides: Some(Sides::WhiteBlack),
+                    range1,
+                    player_name: player_name.clone(),
+                    ..GameListQuery::default()
+                };
+                let mut whole: GameQuery = list_query.clone().into();
+                if let Some(options) = whole.options.as_mut() {
+                    options.page = None;
+                    options.page_size = None;
+                }
+                let (_, shown) = run_game_query(&app, &handle, whole);
+                for id in 9..=16 {
+                    let position = position_of(&app, &handle, id, list_query.clone());
+                    let expected = shown
+                        .iter()
+                        .position(|shown_id| *shown_id == id)
+                        .map(|index| index as u32 + 1);
+                    if position != expected {
+                        failures.push(format!(
+                            "{sort:?} {direction:?} {label}: game {id} expected {expected:?}, got {position:?} (list {shown:?})"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "position failures:\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn a_position_walk_past_its_budget_answers_unknown_and_a_game_number_count_does_not_walk() {
+    let (_dir, app, handle, path) = blocking_database_case();
+    seed_position_games(&path);
+    let query = |sort: GameSort| GameListQuery {
+        options: Some(QueryOptions {
+            skip_count: false,
+            page: None,
+            page_size: None,
+            sort,
+            direction: SortDirection::Asc,
+        }),
+        ..GameListQuery::default()
+    };
+    queries::POSITION_WALK_BUDGET_OVERRIDE
+        .with(|budget| budget.set(Some(std::time::Duration::ZERO)));
+    let walked = position_of(&app, &handle, 12, query(GameSort::Date));
+    let counted = position_of(&app, &handle, 12, query(GameSort::Id));
+    let missing = position_of(&app, &handle, 99, query(GameSort::Date));
+    queries::POSITION_WALK_BUDGET_OVERRIDE.with(|budget| budget.set(None));
+    assert_eq!(walked, None, "a walk past its budget has no answer");
+    assert_eq!(counted, Some(3), "game-number order is counted, not walked");
+    assert_eq!(missing, None);
+    assert_eq!(
+        position_of(&app, &handle, 12, query(GameSort::Date)),
+        Some(5)
+    );
+}

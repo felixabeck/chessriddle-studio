@@ -17,9 +17,10 @@ import {
   explorerGamesCollapsedAtom,
   explorerHeaderCollapsedAtom,
   explorerRevealAtom,
+  gameListSortsAtom,
 } from "@/state/atoms";
 import { databaseGameOpenedKey } from "@/state/lastOpened";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { activeDatabaseViewStore, gamesRevealStore } from "@/state/store/database";
 import { tabStorage } from "@/state/store/tabStorage";
 import { defaultTree } from "@/utils/treeReducer";
 import { ELO_FILTER_MAX, type SuccessDatabaseInfo } from "@/utils/db";
@@ -219,6 +220,9 @@ beforeEach(() => {
   });
   sessionStorage.clear();
   localStorage.clear();
+  // The remembered sorts live in the app's default store, which outlives each test.
+  getDefaultStore().set(gameListSortsAtom, []);
+  gamesRevealStore.setState({ intent: null });
   mocks.parsePGN
     .mockReset()
     .mockImplementation(async (_pgn: string, fen?: string) => defaultTree(fen));
@@ -464,10 +468,20 @@ test("an explicit open lands on the page of the last opened game", async () => {
   await vi.waitFor(() =>
     expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(3),
   );
-  expect(mocks.getGamePosition).toHaveBeenCalledExactlyOnceWith(file, 87, {
-    signal: expect.any(AbortSignal),
-  });
-  // A remount (route return) consumes no second intent and keeps the user's page.
+  // The position is asked in the shown list's own order and filters, as the list request sends
+  // them: file order, and no Elo band for the default full range.
+  expect(mocks.getGamePosition).toHaveBeenCalledExactlyOnceWith(
+    file,
+    87,
+    expect.objectContaining({
+      range1: undefined,
+      range2: undefined,
+      options: expect.objectContaining({ sort: "id", direction: "asc" }),
+    }),
+    { signal: expect.any(AbortSignal) },
+  );
+  // A remount without a game opened from the list and without a selection reveals nothing and
+  // keeps the user's page.
   await act(async () => root.unmount());
   root = createRoot(host);
   await render();
@@ -500,7 +514,7 @@ test("a sort while the position is in flight cancels the landing", async () => {
   jotai.set(lastOpenedAtom, { [databaseGameOpenedKey(file, 87)]: 100 });
   let answer!: (position: number) => void;
   mocks.getGamePosition.mockImplementation(
-    (_file, _id, options: { signal: AbortSignal }) =>
+    (_file, _id, _query, options: { signal: AbortSignal }) =>
       new Promise<number>((resolve) => {
         answer = resolve;
         expect(options.signal.aborted).toBe(false);
@@ -508,7 +522,7 @@ test("a sort while the position is in flight cancels the landing", async () => {
   );
   await render();
   await vi.waitFor(() => expect(mocks.getGamePosition).toHaveBeenCalledOnce());
-  const signal = mocks.getGamePosition.mock.calls[0][2].signal as AbortSignal;
+  const signal = mocks.getGamePosition.mock.calls[0][3].signal as AbortSignal;
   await act(async () =>
     mocks.table!.onSortStatusChange({ columnAccessor: "white", direction: "asc" }),
   );
@@ -520,19 +534,30 @@ test("a sort while the position is in flight cancels the landing", async () => {
   });
 });
 
-test("a linked collection's resync does not land", async () => {
+test("a linked collection's rebuild keeps the page and selection and reveals the selection", async () => {
   jotai.set(lastOpenedAtom, { [databaseGameOpenedKey(file, 87)]: 100 });
   mocks.getGamePosition.mockResolvedValue(60);
   await render();
-  await vi.waitFor(() => expect(mocks.getGamePosition).toHaveBeenCalledOnce());
+  await vi.waitFor(() =>
+    expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(3),
+  );
+  await act(async () => activeDatabaseViewStore.getState().setGamesSelectedGameId(games[1].id));
+  mocks.getGamePosition.mockClear().mockResolvedValue(52);
   await act(async () =>
     activeDatabaseViewStore
       .getState()
-      .setDatabase({ file, title: "Fixture" } as SuccessDatabaseInfo, { landing: false }),
+      .setDatabaseRevision({ file, title: "Fixture rebuilt" } as SuccessDatabaseInfo),
   );
-  await act(async () => {});
-  expect(mocks.getGamePosition).toHaveBeenCalledOnce();
-  expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(1);
+  await vi.waitFor(() =>
+    expect(mocks.getGamePosition).toHaveBeenCalledExactlyOnceWith(
+      file,
+      games[1].id,
+      expect.anything(),
+      { signal: expect.any(AbortSignal) },
+    ),
+  );
+  expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(3);
+  expect(activeDatabaseViewStore.getState().database?.title).toBe("Fixture rebuilt");
 });
 
 test.each([
@@ -553,21 +578,23 @@ test.each([
   }
 });
 
-test("confirmed deletion clears the selected preview before the next game occupies its row", async () => {
+test("a confirmed deletion selects the game that was above it", async () => {
   await render();
-  await act(async () => row(0).click());
-  expect(host.textContent).toContain(games[0].moves);
+  await act(async () => row(1).click());
+  expect(host.textContent).toContain(games[1].moves);
   await requestDelete();
   expect(mocks.deleteDbGame).not.toHaveBeenCalled();
   await confirmDelete();
   await render();
-  expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, games[0].id);
+  expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, games[1].id);
   expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
-  expect(row(0).textContent).toContain(games[1].white);
-  expect(host.textContent).toContain("Databases.Game.NoSelection");
-  expect(host.textContent).not.toContain(games[1].moves);
-  expect(openButton().disabled).toBe(true);
-  expect(activeDatabaseViewStore.getState().games.selectedGameId).toBeUndefined();
+  // Row 1 was deleted: the game above it, in row 0, is selected once the list re-read.
+  await vi.waitFor(() =>
+    expect(activeDatabaseViewStore.getState().games.selectedGameId).toBe(games[0].id),
+  );
+  await render();
+  expect(host.textContent).toContain(games[0].moves);
+  expect(openButton().disabled).toBe(false);
 });
 
 test("a refused selection clear keeps the deleted preview empty after remount and allows reselection", async () => {
@@ -578,7 +605,8 @@ test("a refused selection clear keeps the deleted preview empty after remount an
   try {
     await confirmDelete();
     await render();
-    expect(write).toHaveBeenCalledOnce();
+    // The clear and the reveal's selection of the new first game are both refused.
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
     expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, games[0].id);
     expect(activeDatabaseViewStore.getState().games.selectedGameId).toBe(games[0].id);
     expect(host.textContent).toContain("Databases.Game.NoSelection");

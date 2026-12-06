@@ -531,6 +531,23 @@ describe("collectOriginalPathOwners", () => {
         expect(owners.retainedIds).toContainEqual(path("reference"));
     });
 
+    test("retains the databases of remembered game-list sorts under the reference family", () => {
+        setJson(localStorage, "reference-database", databaseHandle("reference"));
+        setJson(localStorage, "database-game-sort", [
+            { database: "sorted-a", sort: "date", direction: "desc" },
+            { database: "sorted-b", sort: "no longer a sort", direction: "asc" },
+        ]);
+        let owners = collectOriginalPathOwners(localStorage, sessionStorage);
+        expect(owners.trustedFamilies).toContain("referenceDatabase");
+        expect(owners.retainedIds).toEqual(
+            expect.arrayContaining([path("reference"), path("sorted-a"), path("sorted-b")]),
+        );
+
+        localStorage.setItem("database-game-sort", "{malformed");
+        owners = collectOriginalPathOwners(localStorage, sessionStorage);
+        expect(owners.trustedFamilies).not.toContain("referenceDatabase");
+    });
+
     test("retains the databases of last opened game keys under the recent-files family", () => {
         setJson(localStorage, "recent-files", []);
         // Stored the way the app writes it: compressed by the shared storage serializer.

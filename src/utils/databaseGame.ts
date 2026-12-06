@@ -2,7 +2,7 @@ import { getDefaultStore } from "jotai";
 import type { DatabaseHandle, GameListQuery, NormalizedGame } from "@/bindings";
 import { applyPreviewMovesHidden } from "@/state/atoms";
 import { databaseGameHeaders } from "./databaseGameTree";
-import { normalizeRange } from "./db";
+import { nativeGameListQuery } from "./db";
 import { createTab } from "./tabs";
 import type { RecentEntryInput } from "@/state/recentFiles";
 import { gameSignature } from "@/state/gameSignature";
@@ -119,13 +119,12 @@ export function databaseGameListSnapshot({
     count: number | null | undefined;
     gameId: number;
 }): DatabaseGameList | undefined {
-    const { options, ...filters } = query;
-    // The same ranges the list request sends: a full Elo band is no filter (`query_games`).
+    const { options } = query;
+    // The same filters the list request sends (a full Elo band is no filter).
+    const { options: _nativeOptions, ...filters } = nativeGameListQuery(query);
     const snapshotQuery = Object.fromEntries(
         Object.entries({
             ...filters,
-            range1: normalizeRange(filters.range1),
-            range2: normalizeRange(filters.range2),
             options: options
                 ? { skipCount: options.skipCount, sort: options.sort, direction: options.direction }
                 : undefined,

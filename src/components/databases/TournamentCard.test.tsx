@@ -11,6 +11,8 @@ import { formatNumber } from "@/utils/format";
 
 const mocks = vi.hoisted(() => ({
   getTournamentGames: vi.fn(),
+  deleteDbGame: vi.fn(),
+  editLinkedCollection: vi.fn(),
   notify: vi.fn(),
   createTab: vi.fn(async (_args: { gameOrigin?: { linked?: unknown } }) => "opened"),
   addRecentFile: vi.fn(),
@@ -43,6 +45,17 @@ vi.mock("@/state/linkedCollections", async (importOriginal) => {
         revision: mocks.pending ? null : ([mocks.generation, writes] as const),
         unavailable: mocks.unavailable,
       };
+    },
+  };
+});
+vi.mock("@/platform/tauri", async (original) => {
+  const actual = await original<typeof import("@/platform/tauri")>();
+  return {
+    ...actual,
+    tauri: {
+      ...actual.tauri,
+      deleteDbGame: mocks.deleteDbGame,
+      editLinkedCollection: mocks.editLinkedCollection,
     },
   };
 });
@@ -203,6 +216,29 @@ vi.mock("@/components/common/IconAction", () => ({
     onClick?: () => void;
     disabled?: boolean;
   }) => <button type="button" aria-label={label} disabled={disabled} onClick={onClick} />,
+}));
+vi.mock("@/components/common/ConfirmModal", () => ({
+  default: ({
+    title,
+    opened,
+    onClose,
+    onConfirm,
+  }: {
+    title: string;
+    opened: boolean;
+    onClose: () => void;
+    onConfirm: () => Promise<void> | void;
+  }) =>
+    opened ? (
+      <div role="dialog" aria-label={title}>
+        <button type="button" onClick={() => void onConfirm()}>
+          Confirm delete
+        </button>
+        <button type="button" onClick={onClose}>
+          Cancel delete
+        </button>
+      </div>
+    ) : null,
 }));
 vi.mock("./EditGameDataModal", () => ({
   EditGameDataModal: ({
@@ -977,4 +1013,97 @@ test("in All mode an arrow step past the rendered window scrolls the next game i
   // offset itself is not meaningful here).
   key(last, "ArrowDown");
   expect(mocks.scrollTo).toHaveBeenCalled();
+});
+
+function selectedRowText() {
+  return container.querySelector('[data-testid="games"] tr[aria-selected="true"]')?.textContent;
+}
+
+async function deleteRow(id: number) {
+  const row = container.querySelector(`[data-tournament-game-id="${id}"]`)!;
+  const button = row.querySelector<HTMLButtonElement>('[aria-label="Databases.Game.Delete"]')!;
+  await act(async () => button.click());
+  await click("Confirm delete");
+}
+
+/** The native delete removes the game and, as the command facade does, records the write. */
+function deleteFromNative(all: NormalizedGame[]) {
+  let current = all;
+  mocks.getTournamentGames.mockImplementation(async () => ({ data: current }));
+  mocks.deleteDbGame.mockImplementation(async (database: DatabaseHandle, id: number) => {
+    current = current.filter((game) => game.id !== id);
+    recordDatabaseWrite([database]);
+  });
+}
+
+test.each([
+  { deleted: 30, selected: 29, page: 2 },
+  { deleted: 26, selected: 25, page: 1 },
+  { deleted: 1, selected: 2, page: 1 },
+])(
+  "deleting game $deleted selects game $selected and shows page $page",
+  async ({ deleted, selected, page }) => {
+    deleteFromNative(games());
+    await render(file("pagination"));
+    await vi.waitFor(() => expectPage(1, 25, ids(1, 25)));
+    if (deleted > 25) await click("Next page");
+    await deleteRow(deleted);
+    expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file("pagination"), deleted);
+    const remaining = ids(1, 60).filter((id) => id !== deleted);
+    await vi.waitFor(() => expect(selectedRowText()).toContain(`White ${selected}`));
+    expectPage(page, 25, remaining.slice((page - 1) * 25, page * 25), 59);
+  },
+);
+
+test("a write's re-read keeps the page and its rows on screen until the new games arrive", async () => {
+  mocks.getTournamentGames.mockResolvedValue({ data: games() });
+  await render(file("pagination"));
+  await vi.waitFor(() => expectPage(1, 25, ids(1, 25)));
+  await click("Next page");
+  expectPage(2, 25, ids(26, 50));
+  let answer!: (value: { data: NormalizedGame[] }) => void;
+  mocks.getTournamentGames.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  // An edit of game data records a write to the database.
+  await act(async () => recordDatabaseWrite([file("pagination")]));
+  await vi.waitFor(() => expect(mocks.getTournamentGames).toHaveBeenCalledTimes(2));
+  expectPage(2, 25, ids(26, 50));
+  await act(async () => answer({ data: games() }));
+  expectPage(2, 25, ids(26, 50));
+});
+
+test("deleting a linked game re-reads the card at once", async () => {
+  const locator = {
+    collection: "33333333-3333-4333-8333-333333333333",
+    generation: "g1",
+    ordinal: 2,
+    stamp: "b".repeat(64),
+  };
+  const linked = games(3).map((game) => (game.id === 2 ? { ...game, linked: locator } : game));
+  mocks.getTournamentGames.mockResolvedValue({ data: linked });
+  mocks.editLinkedCollection.mockResolvedValue(true);
+  await render(file("linked"));
+  await vi.waitFor(() => expect(mocks.getTournamentGames).toHaveBeenCalledOnce());
+  await deleteRow(2);
+  expect(mocks.editLinkedCollection).toHaveBeenCalledExactlyOnceWith(
+    locator.collection,
+    locator.generation,
+    { kind: "delete", games: [locator] },
+  );
+  expect(mocks.deleteDbGame).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(mocks.getTournamentGames).toHaveBeenCalledTimes(2));
+});
+
+test("a failed re-read after a delete drops the pending reselect", async () => {
+  deleteFromNative(games());
+  await render(file("pagination"));
+  await vi.waitFor(() => expectPage(1, 25, ids(1, 25)));
+  const failure = new Error("re-read failed");
+  mocks.getTournamentGames.mockRejectedValueOnce(failure);
+  await deleteRow(10);
+  await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledWith("Common.Error", failure));
+  // A later successful read does not select the game above the deleted one after all.
+  await act(async () => recordDatabaseWrite([file("pagination")]));
+  await vi.waitFor(() => expect(mocks.getTournamentGames).toHaveBeenCalledTimes(3));
+  await vi.waitFor(() => expectPage(1, 25, [...ids(1, 9), ...ids(11, 26)], 59));
+  expect(selectedRowText()).toBeUndefined();
 });

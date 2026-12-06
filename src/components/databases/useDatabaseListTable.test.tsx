@@ -48,6 +48,9 @@ function Probe(props: {
       error: props.error,
       isLoading: true,
       isLoadingMore: false,
+      isValidating: false,
+      hasMore: false,
+      hasData: true,
       boundReachedWithMore: false,
       scrollViewportRef: props.scrollViewportRef ?? { current: null },
       loadMore: onLoadMore,
@@ -352,4 +355,21 @@ test("changing list.identity in All mode forwards the reset to the windowing own
   await mount({ mode: "all", records: many, identity: "sorted", scrollViewportRef });
   expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
   expect(scrollTop).toBe(0);
+});
+
+test("a revealed paged row is scrolled to the middle of its viewport, and rows carry their id", async () => {
+  const viewport = document.createElement("div");
+  const target = document.createElement("tr");
+  target.setAttribute("data-record-id", "2");
+  const scrollIntoView = vi.fn();
+  target.scrollIntoView = scrollIntoView;
+  viewport.append(target);
+  await mount({ scrollViewportRef: { current: viewport } });
+  expect(result.tableProps.customRowAttributes(records[1])).toMatchObject({
+    "data-record-id": 2,
+  });
+  result.revealRow(records[1], 1);
+  expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "center" });
+  result.revealRow({ id: 9 }, 0);
+  expect(scrollIntoView).toHaveBeenCalledOnce();
 });

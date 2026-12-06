@@ -7,9 +7,13 @@ vi.mock("@/i18n", () => ({
     default: { t: (key: string) => `translated:${key}` },
 }));
 
+import { getDefaultStore } from "jotai";
+import type { GameSort } from "@/bindings";
+import { gameListSortsAtom } from "@/state/atoms";
 import {
     activeDatabaseViewStore,
     type DatabaseViewStore,
+    gamesRevealStore,
     hasMoreOptionsGamesFilter,
 } from "./database";
 import { deserializeStorageValue } from "./debouncedStorage";
@@ -1189,5 +1193,100 @@ describe("database result-set state", () => {
         expect(store.getState().tournaments.query.options.pageSize).toBe(50);
         expect(store.getState().tournaments.query.options.page).toBe(1);
         expect(store.getState().tournaments.selectedTournament).toBeUndefined();
+    });
+});
+
+describe("remembered game-list sort and rebuilt database", () => {
+    const other = {
+        ...selectedDatabase,
+        file: { id: { id: "other" }, kind: "database" },
+        title: "Other database",
+    } as unknown as SuccessDatabaseInfo;
+    const selected = selectedDatabase as unknown as SuccessDatabaseInfo;
+
+    afterEach(() => {
+        getDefaultStore().set(gameListSortsAtom, []);
+        gamesRevealStore.setState({ intent: null });
+        localStorage.clear();
+    });
+
+    const sortBy = (sort: GameSort, direction: "asc" | "desc") => {
+        const state = activeDatabaseViewStore.getState();
+        return state.setGamesQuery({
+            ...state.games.query,
+            options: { ...state.games.query.options!, sort, direction },
+        });
+    };
+
+    it("opens each database with the sort last chosen in its Games tab, else file order", () => {
+        activeDatabaseViewStore.getState().setDatabase(selected);
+        expect(sortBy("date", "desc")).toBe(true);
+        activeDatabaseViewStore.getState().setDatabase(other);
+        expect(activeDatabaseViewStore.getState().games.query.options).toMatchObject({
+            sort: "id",
+            direction: "asc",
+        });
+        activeDatabaseViewStore.getState().setDatabase(selected);
+        expect(activeDatabaseViewStore.getState().games.query.options).toMatchObject({
+            sort: "date",
+            direction: "desc",
+            page: 1,
+        });
+        expect(JSON.parse(localStorage.getItem("database-game-sort")!)).toEqual([
+            { database: "selected", sort: "date", direction: "desc" },
+        ]);
+    });
+
+    it("records neither a filter change nor a sort the session store refused", () => {
+        activeDatabaseViewStore.getState().setDatabase(selected);
+        const state = activeDatabaseViewStore.getState();
+        state.setGamesQuery({ ...state.games.query, outcome: "1-0" });
+        expect(getDefaultStore().get(gameListSortsAtom)).toEqual([]);
+        vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage) {
+            if (this === sessionStorage) throw new DOMException("full", "QuotaExceededError");
+        });
+        expect(sortBy("white", "asc")).toBe(false);
+        expect(getDefaultStore().get(gameListSortsAtom)).toEqual([]);
+    });
+
+    it("a rebuilt database keeps the view and brings the shown selection back into view", () => {
+        activeDatabaseViewStore.getState().setDatabase(selected);
+        sortBy("date", "desc");
+        activeDatabaseViewStore.getState().setGamesRecordsPerPage(50);
+        const state = activeDatabaseViewStore.getState();
+        state.setGamesQuery({
+            ...state.games.query,
+            options: { ...state.games.query.options!, page: 4 },
+        });
+        activeDatabaseViewStore.getState().setGamesSelectedGameId(77);
+        gamesRevealStore.setState({ intent: null });
+
+        const rebuilt = { ...selected, title: "Rebuilt" };
+        expect(activeDatabaseViewStore.getState().setDatabaseRevision(rebuilt)).toBe(true);
+        const after = activeDatabaseViewStore.getState();
+        expect(after.database).toBe(rebuilt);
+        expect(after.games.selectedGameId).toBe(77);
+        expect(after.games.query.options).toMatchObject({ sort: "date", pageSize: 50, page: 4 });
+        expect(after.games.listMode).toBe("paged");
+        expect(gamesRevealStore.getState().intent).toEqual({
+            database: "selected",
+            target: { kind: "game", id: 77 },
+            select: true,
+        });
+    });
+
+    it("a rebuild leaves a pending reveal alone and reveals nothing behind another tab", () => {
+        activeDatabaseViewStore.getState().setDatabase(selected);
+        activeDatabaseViewStore.getState().setGamesSelectedGameId(77);
+        const pending = gamesRevealStore.getState().intent;
+        expect(pending?.target).toEqual({ kind: "lastOpened" });
+        activeDatabaseViewStore.getState().setDatabaseRevision({ ...selected, title: "Rebuilt" });
+        expect(gamesRevealStore.getState().intent).toBe(pending);
+
+        gamesRevealStore.setState({ intent: null });
+        activeDatabaseViewStore.getState().setActiveTab("tournaments");
+        activeDatabaseViewStore.getState().setDatabaseRevision({ ...selected, title: "Again" });
+        expect(gamesRevealStore.getState().intent).toBeNull();
+        expect(activeDatabaseViewStore.getState().games.selectedGameId).toBe(77);
     });
 });

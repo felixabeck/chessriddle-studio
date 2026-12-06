@@ -16,6 +16,7 @@ import {
     dbTypeFamily,
     explorerDatabaseFiltersAtom,
     forgetExplorerDatabaseAtom,
+    gameListSortsAtom,
     lastOpenedAtom,
     pinnedExplorerFurtherColumnsFamily,
     referenceDbAtom,
@@ -269,4 +270,24 @@ test("a deleted database forgets its last-opened game keys", () => {
     store.set(forgetExplorerDatabaseAtom, handle("gone"));
     expect(lastOpenedDatabaseGame(store.get(lastOpenedAtom), "gone")).toBeUndefined();
     expect(lastOpenedDatabaseGame(store.get(lastOpenedAtom), "kept")).toBe(3);
+});
+
+test("a database's remembered game-list sort follows a replaced handle and goes with a deletion", () => {
+    const store = createStore();
+    store.set(gameListSortsAtom, [
+        { database: "mega", sort: "date", direction: "desc" },
+        { database: "club", sort: "white", direction: "asc" },
+    ]);
+    store.set(replaceExplorerDatabaseAtom, { from: handle("mega"), to: handle("mega-2") });
+    expect(store.get(gameListSortsAtom)).toEqual([
+        { database: "mega-2", sort: "date", direction: "desc" },
+        { database: "club", sort: "white", direction: "asc" },
+    ]);
+    store.set(forgetExplorerDatabaseAtom, handle("club"));
+    expect(store.get(gameListSortsAtom)).toEqual([
+        { database: "mega-2", sort: "date", direction: "desc" },
+    ]);
+    expect(JSON.parse(localStorage.getItem("database-game-sort")!)).toEqual([
+        { database: "mega-2", sort: "date", direction: "desc" },
+    ]);
 });

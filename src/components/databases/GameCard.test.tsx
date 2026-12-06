@@ -7,6 +7,7 @@ import type { DatabaseHandle, NormalizedGame } from "@/bindings";
 import { cancellationError, TauriCommandError } from "@/platform/tauri";
 import english from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { databaseWriteRevision } from "@/platform/databaseWrites";
 import GameCard from "./GameCard";
 
 const mocks = vi.hoisted(() => ({
@@ -77,6 +78,7 @@ describe("database game deletion with real SWR revalidation", () => {
   let showHistoricalPlayers: boolean;
   let revalidateHistoricalPlayers: () => Promise<unknown>;
   let onDeleted: ReturnType<typeof vi.fn<(file: DatabaseHandle, gameId: number) => void>>;
+  let onDeleteRefreshed: ReturnType<typeof vi.fn<(file: DatabaseHandle, gameId: number) => void>>;
   const file: DatabaseHandle = { id: { id: "database" }, kind: "database" };
   const otherFile: DatabaseHandle = { id: { id: "other-database" }, kind: "database" };
   const views = ["games", "players", "tournaments"] as const;
@@ -115,6 +117,7 @@ describe("database game deletion with real SWR revalidation", () => {
     mocks.editLinkedCollection.mockReset().mockResolvedValue(undefined);
     mocks.notification.mockReset();
     onDeleted = vi.fn();
+    onDeleteRefreshed = vi.fn();
     cache = new Map();
     initialLoaded = false;
     showHistoricalPlayers = false;
@@ -171,6 +174,7 @@ describe("database game deletion with real SWR revalidation", () => {
                 onOpen={onOpen}
                 onEdit={onEdit}
                 onDeleted={onDeleted}
+                onDeleteRefreshed={onDeleteRefreshed}
               />
             )}
           </SWRConfig>
@@ -286,10 +290,16 @@ describe("database game deletion with real SWR revalidation", () => {
       await render(linked ? { ...game, linked: locator } : game);
       await clickDelete();
       expect(onDeleted).not.toHaveBeenCalled();
+      const writesBefore = databaseWriteRevision(file);
       await act(async () => native.resolve());
       expect(onDeleted).toHaveBeenCalledExactlyOnceWith(file, 42);
       expect(refreshCountsAtDeletion).toEqual([[1, 1, 1]]);
       expectRefreshes();
+      // Readers keyed on the write revision re-read: `deleteDbGame` records the write in the
+      // command facade (mocked here), the hook records the linked collection's own delete.
+      expect(databaseWriteRevision(file) - writesBefore).toBe(linked ? 1 : 0);
+      // The after-refresh callback follows the refresh of every view.
+      await vi.waitFor(() => expect(onDeleteRefreshed).toHaveBeenCalledExactlyOnceWith(file, 42));
       expect(mocks.editLinkedCollection.mock.calls).toEqual(
         linked
           ? [[locator.collection, locator.generation, { kind: "delete", games: [locator] }]]
@@ -298,6 +308,18 @@ describe("database game deletion with real SWR revalidation", () => {
       expect(mocks.deleteDbGame.mock.calls).toEqual(linked ? [] : [[file, 42]]);
     },
   );
+
+  test("the after-refresh callback waits until every view has re-read", async () => {
+    await render(game);
+    const held = deferred<unknown>();
+    fetcher("games").mockReturnValueOnce(held.promise);
+    await clickDelete();
+    await vi.waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(fetcher("games")).toHaveBeenCalledTimes(2));
+    expect(onDeleteRefreshed).not.toHaveBeenCalled();
+    await act(async () => held.resolve({ data: [], count: 0 }));
+    await vi.waitFor(() => expect(onDeleteRefreshed).toHaveBeenCalledExactlyOnceWith(file, 42));
+  });
 
   test.each([
     { linked: false, outcome: "refusal" },
@@ -318,11 +340,15 @@ describe("database game deletion with real SWR revalidation", () => {
       remove.mockRejectedValueOnce(
         outcome === "cancellation" ? cancellationError() : new Error("Deletion refused"),
       );
+      const writesBefore = databaseWriteRevision(file);
       await clickDelete();
       expect(onDeleted).not.toHaveBeenCalled();
       await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')).toBeNull());
       expect(mocks.notification).toHaveBeenCalledTimes(outcome === "cancellation" ? 0 : 1);
       expectRefreshes(file, 1);
+      // A failed linked delete may still have applied: its readers re-read all the same.
+      expect(databaseWriteRevision(file) - writesBefore).toBe(linked ? 1 : 0);
+      expect(onDeleteRefreshed).not.toHaveBeenCalled();
     },
   );
 

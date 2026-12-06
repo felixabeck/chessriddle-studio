@@ -159,6 +159,7 @@ const mocks = vi.hoisted(() => ({
     prepareAnalysis: vi.fn(),
     cancelAnalysis: vi.fn(),
     getGames: vi.fn(),
+    getGamePosition: vi.fn(),
     searchPositionsStats: vi.fn(),
     getDbGame: vi.fn(),
     inferGameOrientation: vi.fn(),
@@ -1156,6 +1157,7 @@ vi.mock("@/bindings/generated", () => ({
         prepareAnalysis: mocks.prepareAnalysis,
         cancelAnalysis: mocks.cancelAnalysis,
         getGames: mocks.getGames,
+        getGamePosition: mocks.getGamePosition,
         searchPositionsStats: mocks.searchPositionsStats,
         getDbGame: mocks.getDbGame,
         inferGameOrientation: mocks.inferGameOrientation,
@@ -1712,6 +1714,31 @@ describe("tauri command facade", () => {
         await expect(tauri.importAccountGames(request)).rejects.toBeInstanceOf(TauriCommandError);
         expect(databaseWriteRevision(target)).toBe(2);
         expect(databaseWriteRevision(committed)).toBe(1);
+    });
+
+    test("a game position read forwards the list query before its ticket, with or without options", async () => {
+        mocks.prepareNativeRead.mockResolvedValue({ status: "ok", data: "ticket-position" });
+        mocks.getGamePosition.mockResolvedValue({ status: "ok", data: 12 });
+        const database = { id: { id: "position-db" }, kind: "database" as const };
+        const query = { options: { skipCount: false, sort: "date", direction: "desc" } } as const;
+        // Without options there is no ticket, and the query is not taken for the options.
+        await expect(tauri.getGamePosition(database, 7, query)).resolves.toBe(12);
+        expect(mocks.getGamePosition).toHaveBeenLastCalledWith(database, 7, query, null);
+        await tauri.getGamePosition(database, 7, query, { signal: new AbortController().signal });
+        expect(mocks.getGamePosition).toHaveBeenLastCalledWith(
+            database,
+            7,
+            query,
+            "ticket-position",
+        );
+        const signal = new AbortController().signal;
+        await tauri.getGamePosition(database, 7, null, { signal });
+        expect(mocks.getGamePosition).toHaveBeenLastCalledWith(
+            database,
+            7,
+            null,
+            "ticket-position",
+        );
     });
 
     test("a read command does not record a database write", async () => {

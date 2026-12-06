@@ -627,13 +627,15 @@ fn open_existing_database(
     }
 }
 
-/// 1-based position of a game in game-number (id ascending) order, or `None` when the game or
-/// the database no longer exists. The game list uses it to open on the page holding the game.
+/// 1-based place of a game in the game list `query` shows (its filters, sort and direction), or
+/// in game-number order without a query; `None` when the game or the database no longer exists
+/// or the query's filters exclude the game. The game list uses it to bring a game into view.
 #[tauri::command]
 #[specta::specta]
 pub async fn get_game_position(
     file: DatabaseHandle,
     game_id: i32,
+    query: Option<GameListQuery>,
     ticket: Option<String>,
     window: tauri::WebviewWindow,
     state: tauri::State<'_, AppState>,
@@ -652,7 +654,7 @@ pub async fn get_game_position(
     crate::infra::operations::run_native_operation(operation, "get_game_position", async move {
         BLOCKING_GATEWAY
             .spawn_cancellable(cancellation, move |token| {
-                get_game_position_blocking(&authority, &repository, file, game_id, token)
+                get_game_position_blocking(&authority, &repository, file, game_id, query, token)
             })
             .await
     })
@@ -664,6 +666,7 @@ pub(super) fn get_game_position_blocking(
     repository: &DatabaseRepository,
     file: DatabaseHandle,
     game_id: i32,
+    query: Option<GameListQuery>,
     cancellation: &CancellationToken,
 ) -> Result<Option<u32>, Error> {
     cancellation_check(cancellation)?;
@@ -671,28 +674,27 @@ pub(super) fn get_game_position_blocking(
     else {
         return Ok(None);
     };
-    // The existence check and the count share one read transaction, so a game deleted
+    let query = match query {
+        Some(query) => GameQuery::from(query),
+        None => GameQuery {
+            options: Some(QueryOptions {
+                sort: GameSort::Id,
+                direction: SortDirection::Asc,
+                ..QueryOptions::default()
+            }),
+            ..GameQuery::default()
+        },
+    };
+    // The membership check and the count or walk share one read transaction, so a game deleted
     // concurrently cannot be reported with a stale position.
-    connection.transaction::<_, Error, _>(|db| {
-        sqlite_cancellation::with_sqlite_cancellation(
-            cancellation,
-            || -> Result<Option<u32>, diesel::result::Error> {
-                let exists = games::table
-                    .filter(games::id.eq(game_id))
-                    .select(diesel::dsl::count(games::id))
-                    .first::<i64>(db)?
-                    > 0;
-                if !exists {
-                    return Ok(None);
-                }
-                let position = games::table
-                    .filter(games::id.le(game_id))
-                    .select(diesel::dsl::count(games::id))
-                    .first::<i64>(db)?;
-                Ok(u32::try_from(position).ok())
-            },
-        )
-    })
+    game_list_position(
+        &mut connection,
+        authority,
+        &file,
+        query,
+        game_id,
+        cancellation,
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
@@ -1069,6 +1071,93 @@ pub(super) fn load_games(
     game_id: Option<i32>,
     cancellation: &CancellationToken,
 ) -> Result<QueryResponse<Vec<NormalizedGame>>, Error> {
+    match game_list(
+        db,
+        authority,
+        file,
+        query,
+        game_id,
+        GameListOutput::Page,
+        cancellation,
+    )? {
+        GameListResult::Page(page) => Ok(page),
+        GameListResult::Position(_) => Err(Error::Conflict(MISMATCHED_GAME_LIST_READ.into())),
+    }
+}
+
+/// `game_list` answers in the shape it was asked for; the other shape is an internal error.
+const MISMATCHED_GAME_LIST_READ: &str = "game list read answered in the wrong shape";
+
+/// Rows checked between cancellation checks while walking a sorted game list.
+const POSITION_WALK_CANCELLATION_INTERVAL: usize = 1024;
+
+/// How long a position walk may run before it answers that the place is unknown (d-20261206-01).
+const POSITION_WALK_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
+
+#[cfg(test)]
+thread_local! {
+    /// A shorter walk budget for this thread's position requests, so a test can pass it.
+    pub(super) static POSITION_WALK_BUDGET_OVERRIDE: std::cell::Cell<Option<std::time::Duration>> =
+        const { std::cell::Cell::new(None) };
+}
+
+fn position_walk_budget() -> std::time::Duration {
+    #[cfg(test)]
+    if let Some(budget) = POSITION_WALK_BUDGET_OVERRIDE.with(std::cell::Cell::get) {
+        return budget;
+    }
+    POSITION_WALK_BUDGET
+}
+
+/// 1-based place of `target` in the game list `query` shows (its filters, sort, direction and
+/// tie-break), or `None` when the filters exclude it. Walks the same ordered query as a page.
+pub(super) fn game_list_position(
+    db: &mut SqliteConnection,
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    file: &DatabaseHandle,
+    query: GameQuery,
+    target: i32,
+    cancellation: &CancellationToken,
+) -> Result<Option<u32>, Error> {
+    match game_list(
+        db,
+        authority,
+        file,
+        query,
+        None,
+        GameListOutput::Position(target),
+        cancellation,
+    )? {
+        GameListResult::Position(position) => Ok(position),
+        GameListResult::Page(_) => Err(Error::Conflict(MISMATCHED_GAME_LIST_READ.into())),
+    }
+}
+
+enum GameListOutput {
+    Page,
+    Position(i32),
+}
+
+enum GameListResult {
+    Page(QueryResponse<Vec<NormalizedGame>>),
+    Position(Option<u32>),
+}
+
+/// The one definition of the game list's filters, joins and order, read as a page or walked for
+/// one game's place.
+fn game_list(
+    db: &mut SqliteConnection,
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    file: &DatabaseHandle,
+    query: GameQuery,
+    game_id: Option<i32>,
+    output: GameListOutput,
+    cancellation: &CancellationToken,
+) -> Result<GameListResult, Error> {
+    let position_of = match output {
+        GameListOutput::Page => None,
+        GameListOutput::Position(target) => Some(target),
+    };
     db.transaction::<_, Error, _>(|db| {
         let query_options = query.options.clone().unwrap_or_default();
         let name_patterns = query
@@ -1077,7 +1166,7 @@ pub(super) fn load_games(
             .map(player_name_patterns)
             .transpose()?;
 
-        // The count and the page share one filter set.
+        // The count, the page and the position share one filter set.
         macro_rules! filter_games {
             ($games:expr) => {{
                 let mut filtered = $games;
@@ -1169,25 +1258,60 @@ pub(super) fn load_games(
             }};
         }
 
-        let (limit, offset) = match query.window {
-            Some((limit, offset)) => (Some(limit), Some(offset)),
-            None => pagination_limit_offset(query_options.page, query_options.page_size)?,
+        // A game the filters exclude, or that no longer exists, has no place: a primary-key
+        // lookup answers that before any count or walk.
+        if let Some(target) = position_of {
+            let listed = sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
+                filter_games!(games::table.into_boxed())
+                    .filter(games::id.eq(target))
+                    .select(diesel::dsl::count(games::id))
+                    .first::<i64>(db)
+            })? > 0;
+            if !listed {
+                return Ok(GameListResult::Position(None));
+            }
+        }
+        // In game-number order a game's place is a primary-key count of the matches before it
+        // (d-20261130-58), with no join and no sort.
+        if let (Some(target), GameSort::Id) = (position_of, &query_options.sort) {
+            let before =
+                sqlite_cancellation::with_sqlite_cancellation(
+                    cancellation,
+                    || match query_options.direction {
+                        SortDirection::Asc => filter_games!(games::table.into_boxed())
+                            .filter(games::id.lt(target))
+                            .select(diesel::dsl::count(games::id))
+                            .first::<i64>(db),
+                        SortDirection::Desc => filter_games!(games::table.into_boxed())
+                            .filter(games::id.gt(target))
+                            .select(diesel::dsl::count(games::id))
+                            .first::<i64>(db),
+                    },
+                )?;
+            return Ok(GameListResult::Position(u32::try_from(before + 1).ok()));
+        }
+        // A position walk reads the whole ordered list, so it has no page and needs no count.
+        let (limit, offset) = match (position_of, query.window) {
+            (Some(_), _) => (None, None),
+            (None, Some((limit, offset))) => (Some(limit), Some(offset)),
+            (None, None) => pagination_limit_offset(query_options.page, query_options.page_size)?,
         };
         let name_index = name_sort_index(&query_options.sort);
         // A name sort needs the match count to choose its plan, even when the caller skips it.
-        let matches = if !query_options.skip_count || name_index.is_some() {
-            let count_query = filter_games!(games::table.into_boxed());
-            Some(sqlite_cancellation::with_sqlite_cancellation(
-                cancellation,
-                || {
-                    count_query
-                        .select(diesel::dsl::count(games::id))
-                        .first::<i64>(db)
-                },
-            )?)
-        } else {
-            None
-        };
+        let matches =
+            if position_of.is_none() && (!query_options.skip_count || name_index.is_some()) {
+                let count_query = filter_games!(games::table.into_boxed());
+                Some(sqlite_cancellation::with_sqlite_cancellation(
+                    cancellation,
+                    || {
+                        count_query
+                            .select(diesel::dsl::count(games::id))
+                            .first::<i64>(db)
+                    },
+                )?)
+            } else {
+                None
+            };
         let walk_name_index = match (name_index, matches) {
             (Some(index), Some(matches)) if !pins_sorted_key(&query_options.sort, &query) => {
                 name_index_walk_is_cheaper(db, index, matches, limit, offset, cancellation)?
@@ -1261,6 +1385,38 @@ pub(super) fn load_games(
             GameSort::Site => order_by_then_id!(sites::name, sites::id),
             GameSort::Round => order_by_then_id!(games::round),
         };
+        if let Some(target) = position_of {
+            // Any other sort walks the ordered list. On a very large database that can take
+            // minutes (d-20261206-01), so the walk gives up after its budget and answers that the
+            // place is unknown; a cancellation stays a cancellation.
+            let deadline = std::time::Instant::now() + position_walk_budget();
+            let walk = sql_query.select(games::id);
+            let walked = sqlite_cancellation::with_sqlite_cancellation_until(
+                cancellation,
+                Some(deadline),
+                || {
+                    let ids = walk.load_iter::<i32, DefaultLoadingMode>(db)?;
+                    for (index, id) in ids.enumerate() {
+                        if index % POSITION_WALK_CANCELLATION_INTERVAL == 0 {
+                            cancellation_check(cancellation)?;
+                            if std::time::Instant::now() >= deadline {
+                                return Err(Error::Cancellation);
+                            }
+                        }
+                        if id? == target {
+                            return Ok::<_, Error>(u32::try_from(index + 1).ok());
+                        }
+                    }
+                    Ok(None)
+                },
+            );
+            return match walked {
+                Err(Error::Cancellation) if !cancellation.is_cancelled() => {
+                    Ok(GameListResult::Position(None))
+                }
+                walked => walked.map(GameListResult::Position),
+            };
+        }
         let count = matches.filter(|_| !query_options.skip_count);
         #[cfg(all(test, unix))]
         LAST_GAME_PAGE_SQL.with(|last| {
@@ -1274,10 +1430,10 @@ pub(super) fn load_games(
         let mut normalized_games = load_and_normalize_games(db, games, cancellation)?;
         linked_collections::qualify_games(db, file, authority, &mut normalized_games)?;
 
-        Ok(QueryResponse {
+        Ok(GameListResult::Page(QueryResponse {
             data: normalized_games,
             count: count.map(|c| c as i32),
-        })
+        }))
     })
 }
 

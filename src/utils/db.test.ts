@@ -72,6 +72,7 @@ import {
     searchPosition,
     query_players,
     query_games,
+    nativeGameListQuery,
     type ManagedDatabaseInfo,
 } from "./db";
 
@@ -1665,5 +1666,26 @@ describe("searchPosition query mapping", () => {
         mocks.searchPosition.mockClear();
         const query = await sentQuery(localOptions({ exclude_fast_events: true }));
         expect(query.excludeFastEvents).toBe(true);
+    });
+});
+
+it("a game list query goes native without the full Elo band and with its sort set", () => {
+    expect(
+        nativeGameListQuery({
+            range1: [0, ELO_FILTER_MAX],
+            range2: [1800, 2400],
+            sides: "WhiteBlack",
+            options: { skipCount: true, page: 3, pageSize: 25, sort: "date", direction: "asc" },
+        }),
+    ).toEqual({
+        range1: undefined,
+        range2: [1800, 2400],
+        sides: "WhiteBlack",
+        options: { skipCount: true, page: 3, pageSize: 25, sort: "date", direction: "asc" },
+    });
+    expect(nativeGameListQuery({}).options).toEqual({
+        skipCount: false,
+        sort: "id",
+        direction: "desc",
     });
 });

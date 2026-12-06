@@ -1997,12 +1997,13 @@ async getDbGame(file: DatabaseHandle, gameId: number, linked: LinkedGameIdentity
 }
 },
 /**
- * 1-based position of a game in game-number (id ascending) order, or `None` when the game or
- * the database no longer exists. The game list uses it to open on the page holding the game.
+ * 1-based place of a game in the game list `query` shows (its filters, sort and direction), or
+ * in game-number order without a query; `None` when the game or the database no longer exists
+ * or the query's filters exclude the game. The game list uses it to bring a game into view.
  */
-async getGamePosition(file: DatabaseHandle, gameId: number, ticket: string | null) : Promise<Result<number | null, ErrorPayload>> {
+async getGamePosition(file: DatabaseHandle, gameId: number, query: GameListQuery | null, ticket: string | null) : Promise<Result<number | null, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_game_position", { file, gameId, ticket }) };
+    return { status: "ok", data: await TAURI_INVOKE("get_game_position", { file, gameId, query, ticket }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };

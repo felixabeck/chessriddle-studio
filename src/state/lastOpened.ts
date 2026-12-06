@@ -58,8 +58,11 @@ export function parseDatabaseGameOpenedKey(
     }
 }
 
-/** The most recently opened game of `database`, which the game list marks and lands on. */
-export function lastOpenedDatabaseGame(record: LastOpened, database: string): number | undefined {
+/** The most recently opened game of `database` and when it was opened. */
+export function lastOpenedDatabaseGameEntry(
+    record: LastOpened,
+    database: string,
+): { gameId: number; at: number } | undefined {
     let latest: { gameId: number; at: number } | undefined;
     for (const [key, at] of Object.entries(record)) {
         const game = parseDatabaseGameOpenedKey(key);
@@ -67,7 +70,12 @@ export function lastOpenedDatabaseGame(record: LastOpened, database: string): nu
             latest = { gameId: game.gameId, at };
         }
     }
-    return latest?.gameId;
+    return latest;
+}
+
+/** The most recently opened game of `database`, which the game list marks and lands on. */
+export function lastOpenedDatabaseGame(record: LastOpened, database: string): number | undefined {
+    return lastOpenedDatabaseGameEntry(record, database)?.gameId;
 }
 
 /**

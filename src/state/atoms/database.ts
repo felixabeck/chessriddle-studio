@@ -18,6 +18,12 @@ import {
     withExplorerFilters,
     withoutExplorerFilters,
 } from "../explorerFilters";
+import {
+    type GameListSortEntry,
+    gameListSortEntriesSchema,
+    replaceGameListSortDatabase,
+    withoutGameListSort,
+} from "../gameListSort";
 import { replaceLastOpenedDatabase, withoutLastOpenedDatabase } from "../lastOpened";
 import { type OpponentLink, opponentLinksSchema } from "../opponentLinks";
 import {
@@ -188,6 +194,16 @@ export const setExplorerFiltersAtom = atom(
     },
 );
 
+/**
+ * The Games tab's sort per database, as the user last set it, keyed by the opaque database id.
+ * It owns no path: a database whose id is gone simply opens in file order.
+ */
+export const gameListSortsAtom = documentPreferences.atomWithStorage<GameListSortEntry[]>(
+    "database-game-sort",
+    [],
+    createZodStorage(gameListSortEntriesSchema, localStorage),
+);
+
 /** Database `from` was replaced by `to`: every stored choice keyed on it follows. */
 export const replaceExplorerDatabaseAtom = atom(
     null,
@@ -199,6 +215,9 @@ export const replaceExplorerDatabaseAtom = atom(
         if (entries.some((entry) => entry.database === from)) {
             set(explorerDatabaseFiltersAtom, replaceExplorerFilterDatabase(entries, from, to));
         }
+        const sorts = get(gameListSortsAtom);
+        const movedSorts = replaceGameListSortDatabase(sorts, from, to);
+        if (movedSorts !== sorts) set(gameListSortsAtom, movedSorts);
         // The game list's last opened game of the database follows its new handle.
         const lastOpened = get(lastOpenedAtom);
         const movedLastOpened = replaceLastOpenedDatabase(lastOpened, from, to);
@@ -212,7 +231,7 @@ export const replaceExplorerDatabaseAtom = atom(
     },
 );
 
-/** A deleted database keeps no stored explorer choice, last-opened time or game keys. */
+/** A deleted database keeps no stored explorer choice, game-list sort, last-opened time or game keys. */
 export const forgetExplorerDatabaseAtom = atom(null, (get, set, database: DatabaseHandle) => {
     const key = capabilityKey(database);
     const entries = get(explorerDatabaseFiltersAtom);
@@ -223,6 +242,9 @@ export const forgetExplorerDatabaseAtom = atom(null, (get, set, database: Databa
     if (isDatabaseComparisonSource(comparison) && capabilityKey(comparison) === key) {
         set(comparisonDbAtom, null);
     }
+    const sorts = get(gameListSortsAtom);
+    const remainingSorts = withoutGameListSort(sorts, key);
+    if (remainingSorts !== sorts) set(gameListSortsAtom, remainingSorts);
     // Its last-opened keys would otherwise keep the deleted database's path alive at startup.
     const lastOpened = get(lastOpenedAtom);
     const remaining = withoutLastOpenedDatabase(lastOpened, key);

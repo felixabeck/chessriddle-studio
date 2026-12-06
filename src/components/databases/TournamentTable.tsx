@@ -2,12 +2,13 @@ import { tauri } from "@/platform/tauri";
 import { Box, Center, Flex, Stack, Text, TextInput } from "@mantine/core";
 import { Search } from "lucide-react";
 import { DataTable } from "mantine-datatable";
-import { useContext, useMemo } from "react";
+import { useContext, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import type { DatabaseHandle, Event, PlayerTournament, TournamentSort } from "@/bindings";
 import { NAME_SEARCH_DEBOUNCE_MS, sameDatabaseHandle } from "@/utils/db";
 import { summarizePlayerTournament } from "@/utils/fideRating";
+import { capabilityKey } from "@/utils/pathCapabilities";
 import { DatabaseListFooter } from "./DatabaseListFooter";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import {
@@ -60,7 +61,24 @@ function TournamentTable() {
     debounceMs: NAME_SEARCH_DEBOUNCE_MS,
     fetchPage: tauri.getTournaments,
   });
-  const tournament = list.records.find((row) => row.id === selected);
+  // While the list re-reads after a write, the shown tournament's card stays mounted (it holds
+  // the card's page, selection and a pending reselect after a delete).
+  const found = list.records.find((row) => row.id === selected);
+  const fileKey = capabilityKey(file);
+  const lastShown = useRef<{ fileKey: string; tournament: Event } | null>(null);
+  useEffect(() => {
+    if (found) lastShown.current = { fileKey, tournament: found };
+  }, [fileKey, found]);
+  // A failed re-read is no reload: the card goes, the list shows its failure.
+  const reloading =
+    list.error === undefined && (!list.hasData || list.isLoading || list.isValidating);
+  const tournament =
+    found ??
+    (reloading &&
+    lastShown.current?.fileKey === fileKey &&
+    lastShown.current.tournament.id === selected
+      ? lastShown.current.tournament
+      : undefined);
   const own = useOwnResults(file);
 
   const { tableProps, footerProps } = useDatabaseListTable({

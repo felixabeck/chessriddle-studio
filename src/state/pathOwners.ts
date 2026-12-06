@@ -4,6 +4,7 @@ import type { PathOwnerFamily, PathRef, StartupPathOwners } from "@/bindings";
 import { tauri } from "@/platform/tauri";
 import { isDatabaseRecent, recentFileSchema } from "./recentFiles";
 import { explorerFilterOwnersSchema } from "./explorerFilters";
+import { gameListSortOwnersSchema } from "./gameListSort";
 import { parseDatabaseGameOpenedKey, storedLastOpenedOwnersSchema } from "./lastOpened";
 import { decodeCompressedOrJson } from "./store/debouncedStorage";
 import {
@@ -153,7 +154,17 @@ function collectOriginalSnapshots(local?: Storage, session?: Storage): OriginalO
             if (isDatabaseComparisonSource(value)) ids.add(pathRefKey(value.id));
         },
     );
-    trust("referenceDatabase", referenceReadable && comparisonReadable && explorerFiltersReadable);
+    // A remembered game-list sort keeps its database's id too, or the next start would mint the
+    // database a new id and the sort would no longer find it.
+    const gameListSortsReadable = collectOne(
+        readJson(local, "database-game-sort"),
+        gameListSortOwnersSchema,
+        (entries) => entries.forEach((entry) => ids.add(entry.database)),
+    );
+    trust(
+        "referenceDatabase",
+        referenceReadable && comparisonReadable && explorerFiltersReadable && gameListSortsReadable,
+    );
     trust(
         "puzzleDatabase",
         collectOne(

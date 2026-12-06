@@ -1,12 +1,13 @@
 import { Box, Button, Group, Paper, Stack, Tabs, Text, useMantineTheme } from "@mantine/core";
-import { Eye, ListFilter, Pencil } from "lucide-react";
+import { Eye, ListFilter, Pencil, Trash2 } from "lucide-react";
 import { DataTable, type DataTableSortStatus } from "mantine-datatable";
-import { type KeyboardEvent, useContext, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import useSWRImmutable from "swr/immutable";
 import { match } from "ts-pattern";
 import { useStore } from "zustand";
 import type { DatabaseHandle, Event, NormalizedGame } from "@/bindings";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import { gameRowActivation } from "@/components/common/gameOpen";
 import { IconAction } from "@/components/common/IconAction";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
@@ -19,6 +20,7 @@ import type {
   RecordsPerPageChoice,
 } from "@/state/store/database";
 import { getTournamentGames } from "@/utils/db";
+import { capabilityKey } from "@/utils/pathCapabilities";
 import { DatabaseListFooter, DEFAULT_PAGE_SIZE } from "./DatabaseListFooter";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import { dateColumn, displayedRound, numericColumn, tableScrollAreaProps } from "./databaseColumns";
@@ -27,6 +29,7 @@ import { getAdjacentRecordId } from "./pageSelection";
 import PlayerRatingCell from "./PlayerRatingCell";
 import classes from "./styles.module.css";
 import { ALL_RECORDS_MAX_ROWS } from "./useDatabaseListQuery";
+import { useDeleteDatabaseGame } from "./useDeleteDatabaseGame";
 import { useEditGameData } from "./useEditGameData";
 import { tournamentLabel } from "./tournamentLabel";
 import { useWindowedTableRows } from "./useWindowedTableRows";
@@ -98,12 +101,22 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
   const requestOwner = useNativeRequestOwner(requestKey);
 
   const {
-    data: games,
+    data: loadedGames,
     error,
     isLoading,
   } = useSWRImmutable(requestKey, ([_key, file, id]) =>
     requestOwner!.run(async (signal) => (await getTournamentGames(file, id, signal)).data),
   );
+  // While a write's re-read runs, the card keeps showing this tournament's last loaded games, so
+  // its page and scroll position survive an edit or a delete.
+  const fileKey = capabilityKey(file);
+  const lastLoaded = useRef<{ fileKey: string; games: NormalizedGame[] } | null>(null);
+  useEffect(() => {
+    if (loadedGames) lastLoaded.current = { fileKey, games: loadedGames };
+  }, [fileKey, loadedGames]);
+  const games =
+    loadedGames ??
+    (!error && lastLoaded.current?.fileKey === fileKey ? lastLoaded.current.games : undefined);
 
   useEffect(() => {
     if (error) notifyUnlessCancelled(t("Common.Error"), error);
@@ -115,9 +128,11 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
   });
 
   const key = tournamentSortKey(String(sort.columnAccessor));
-  const sortedGames = games
-    ? [...games].sort((a, b) => compareTournamentGames(a, b, key, sort.direction))
-    : [];
+  const sortedGames = useMemo(
+    () =>
+      games ? [...games].sort((a, b) => compareTournamentGames(a, b, key, sort.direction)) : [],
+    [games, key, sort.direction],
+  );
 
   const players =
     games?.reduce(
@@ -177,6 +192,37 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
     isActive: tournamentsTabShown && tournamentsActiveTab === "games",
   });
 
+  // After a delete the game that was above the deleted one is selected (else the new first game),
+  // once the card shows the games re-read after the delete. Positions, not ids, carry over: a
+  // linked collection renumbers its games when it is rebuilt. The re-read can land before the
+  // delete returns (the command records its write first), so the pending reselect is state.
+  const [reselectAfterDelete, setReselectAfterDelete] = useState<{
+    index: number;
+    staleGames: NormalizedGame[];
+  } | null>(null);
+  const deletion = useDeleteDatabaseGame({
+    onDeleted: (_file, gameId) => {
+      const index = sortedGames.findIndex((game) => game.id === gameId);
+      if (games && index >= 0) {
+        setReselectAfterDelete({ index: Math.max(index - 1, 0), staleGames: games });
+      }
+    },
+  });
+  useEffect(() => {
+    if (!reselectAfterDelete) return;
+    // A failed re-read ends the wait; the selection stays as it was.
+    if (error) {
+      setReselectAfterDelete(null);
+      return;
+    }
+    if (!games || games === reselectAfterDelete.staleGames) return;
+    setReselectAfterDelete(null);
+    const index = Math.min(reselectAfterDelete.index, sortedGames.length - 1);
+    const target = sortedGames[index];
+    setSelectedGameId(target?.id);
+    if (target && mode === "paged") setPage(Math.floor(index / pageSize) + 1);
+  }, [error, games, mode, pageSize, reselectAfterDelete, sortedGames]);
+
   useEffect(() => {
     const id = focusRowId.current;
     if (id === null) return;
@@ -224,6 +270,7 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
   return (
     <Paper shadow="sm" p="sm" withBorder h="100%">
       <EditGameDataModal target={editTarget} onClose={closeEditModal} />
+      <ConfirmModal {...deletion.confirmProps} />
       <Stack h="100%" style={{ minHeight: 0 }}>
         <Group justify="space-between" wrap="nowrap" gap="xs">
           <Text fz="lg" fw={500} truncate>
@@ -317,6 +364,15 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
                             onClick={() => openEditModal(game)}
                           >
                             <Pencil size="1rem" strokeWidth={2} />
+                          </IconAction>
+                          <IconAction
+                            label={t("Databases.Game.Delete")}
+                            variant="subtle"
+                            color="danger"
+                            pending={deletion.deleting}
+                            onClick={() => deletion.requestDelete(game, file)}
+                          >
+                            <Trash2 size="1rem" strokeWidth={2} />
                           </IconAction>
                         </Group>
                       ),

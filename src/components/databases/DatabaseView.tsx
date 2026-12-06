@@ -115,8 +115,8 @@ function DatabaseView() {
       resolution.status === "ready" &&
       resolution.database.collection?.generation !== database?.collection?.generation
     ) {
-      // A linked collection resynced under the open view: same database, no landing.
-      activeDatabaseViewStore.getState().setDatabase(resolution.database, { landing: false });
+      // A linked collection resynced under the open view: same database, same view state.
+      activeDatabaseViewStore.getState().setDatabaseRevision(resolution.database);
     } else if (resolution.status === "not_found" && database && !preserveUnread) {
       activeDatabaseViewStore.getState().clearDatabase();
     }

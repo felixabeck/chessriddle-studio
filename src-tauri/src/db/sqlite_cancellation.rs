@@ -3,6 +3,7 @@ use std::{
     ffi::{c_char, c_int, c_void},
     panic::{catch_unwind, AssertUnwindSafe},
     sync::OnceLock,
+    time::Instant,
 };
 
 use diesel::{Connection, SqliteConnection};
@@ -18,6 +19,8 @@ const SQLITE_PROGRESS_VM_STEPS: c_int = 1;
 
 struct Scope {
     cancellation: CancellationToken,
+    /// A query running past this instant is interrupted like a cancelled one.
+    deadline: Option<Instant>,
     interrupted: bool,
     callback_panicked: bool,
 }
@@ -46,7 +49,11 @@ unsafe extern "C" fn progress_callback(_context: *mut c_void) -> c_int {
                 let Some(scope) = scope.as_mut() else {
                     return 0;
                 };
-                if scope.cancellation.is_cancelled() {
+                if scope.cancellation.is_cancelled()
+                    || scope
+                        .deadline
+                        .is_some_and(|deadline| Instant::now() >= deadline)
+                {
                     scope.interrupted = true;
                     1
                 } else {
@@ -128,7 +135,10 @@ impl Drop for ScopeGuard {
     }
 }
 
-fn enter_scope(cancellation: &CancellationToken) -> Result<ScopeGuard, Error> {
+fn enter_scope(
+    cancellation: &CancellationToken,
+    deadline: Option<Instant>,
+) -> Result<ScopeGuard, Error> {
     SCOPE
         .try_with(|scope| {
             let mut scope = scope.try_borrow_mut().map_err(|_| {
@@ -139,6 +149,7 @@ fn enter_scope(cancellation: &CancellationToken) -> Result<ScopeGuard, Error> {
             }
             *scope = Some(Scope {
                 cancellation: cancellation.clone(),
+                deadline,
                 interrupted: false,
                 callback_panicked: false,
             });
@@ -180,7 +191,21 @@ pub fn with_sqlite_cancellation<T, E>(
 where
     E: Into<Error>,
 {
-    let guard = enter_scope(cancellation)?;
+    with_sqlite_cancellation_until(cancellation, None, query)
+}
+
+/// `with_sqlite_cancellation` that also interrupts the scope's statements once `deadline` has
+/// passed. An interrupted statement reports `Error::Cancellation` either way; the caller tells a
+/// passed deadline from a cancellation by the token.
+pub fn with_sqlite_cancellation_until<T, E>(
+    cancellation: &CancellationToken,
+    deadline: Option<Instant>,
+    query: impl FnOnce() -> Result<T, E>,
+) -> Result<T, Error>
+where
+    E: Into<Error>,
+{
+    let guard = enter_scope(cancellation, deadline)?;
     let result = query().map_err(Into::into);
     finish_scope(guard, result.is_err())?;
     result
@@ -289,6 +314,30 @@ mod transaction_tests {
             .batch_execute("CREATE TABLE items (id INTEGER); CREATE INDEX original ON items(id);")
             .unwrap();
         connection
+    }
+
+    #[test]
+    fn a_passed_deadline_interrupts_a_running_statement_without_a_cancellation() {
+        let mut connection = memory();
+        let token = CancellationToken::new();
+        let started = Instant::now();
+        // A statement that counts to a billion inside SQLite, past any test's patience.
+        let result = with_sqlite_cancellation_until(
+            &token,
+            Some(Instant::now() + std::time::Duration::from_millis(20)),
+            || {
+                connection.batch_execute(
+                    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000000000) SELECT COUNT(*) FROM n;",
+                )
+            },
+        );
+        assert!(matches!(result, Err(Error::Cancellation)), "{result:?}");
+        assert!(!token.is_cancelled());
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        // No deadline: the same scope runs a short statement to the end.
+        let result =
+            with_sqlite_cancellation_until(&token, None, || connection.batch_execute("SELECT 1;"));
+        assert!(result.is_ok(), "{result:?}");
     }
 
     #[test]

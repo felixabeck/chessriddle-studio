@@ -32,7 +32,8 @@ function renderSpacerRow(position: "top" | "bottom", height: number) {
 export type WindowedTableRowsResult<R> = {
   visibleRecords: R[];
   rowFactory: DataTableProps<R>["rowFactory"];
-  scrollToIndex: (index: number) => void;
+  /** Scrolls the row at `index` into view: just into view ("auto") or to the middle ("center"). */
+  scrollToIndex: (index: number, align?: "auto" | "center") => void;
 };
 
 /**
@@ -154,7 +155,7 @@ export function useWindowedTableRows<R>({
   }
 
   const scrollToIndex = useCallback(
-    (index: number) => {
+    (index: number, align: "auto" | "center" = "auto") => {
       if (!enabled || index < 0 || index >= records.length) return;
       pendingResetRef.current = false;
       const viewport = scrollViewportRef.current;
@@ -165,7 +166,7 @@ export function useWindowedTableRows<R>({
         virtualizer.setOptions({ ...virtualizer.options, scrollPaddingEnd: headerHeight });
       }
       if (typeof viewport.scrollTo === "function") {
-        virtualizer.scrollToIndex(index, { align: "auto" });
+        virtualizer.scrollToIndex(index, { align });
       } else {
         const item = virtualizer.measurementsCache[index];
         if (!item) return;

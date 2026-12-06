@@ -1,6 +1,7 @@
 import { type Draft, produce } from "immer";
 import equal from "fast-deep-equal";
 import { z } from "zod";
+import { getDefaultStore } from "jotai";
 import { createStore, useStore } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type {
@@ -9,9 +10,17 @@ import type {
     PlayerQuery,
     PlayerSort,
     QueryOptions,
+    SortDirection,
     TournamentQuery,
     TournamentSort,
 } from "@/bindings";
+import { gameListSortsAtom } from "@/state/atoms/database";
+import {
+    GAME_LIST_SORTS,
+    gameListSortFor,
+    isGameListSort,
+    withGameListSort,
+} from "@/state/gameListSort";
 import { reportPersistError } from "@/state/persistError";
 import { storageErrorCause } from "@/state/storageError";
 import { ELO_FILTER_MAX, normalizeRange, type SuccessDatabaseInfo } from "@/utils/db";
@@ -53,10 +62,15 @@ export interface DatabaseViewStore {
     };
 
     /**
-     * Resets the views to their defaults for `database`. An explicit open also requests landing on
-     * the last opened game's page; `landing: false` (a linked collection's resync) does not.
+     * Resets the views to their defaults for `database`, with its games in their remembered
+     * sort, and requests a reveal of its last opened game (marked, not selected).
      */
-    setDatabase: (database: SuccessDatabaseInfo, options?: { landing?: boolean }) => boolean;
+    setDatabase: (database: SuccessDatabaseInfo) => boolean;
+    /**
+     * The open database was rebuilt (a linked collection's new generation): swaps its info and
+     * keeps every view's query, page, list mode and selection.
+     */
+    setDatabaseRevision: (database: SuccessDatabaseInfo) => boolean;
     clearDatabase: () => boolean;
     setActiveTab: (mode: DatabaseViewStore["activeTab"]) => boolean;
 
@@ -91,14 +105,33 @@ const defaultGamesQueryOptions: QueryOptions<GameSort> = {
 };
 
 /**
- * In-memory request to open the game list on the page of the database's last opened game. Only an
- * explicit open (`setDatabase`) issues one; it is never persisted, so a remount, route return or
- * reload of the database view does not land again. Consumed by `useGamesLanding`.
+ * Which game list row a reveal brings into view: a game by id, a 0-based place in the shown
+ * list, or the database's last opened game.
  */
-export type GamesLandingIntent = { database: string };
-export const gamesLandingStore = createStore<{ intent: GamesLandingIntent | null }>(() => ({
+export type GamesRevealTarget =
+    | { kind: "game"; id: number }
+    | { kind: "index"; index: number }
+    | { kind: "lastOpened" };
+
+/**
+ * In-memory request to bring one row of the open database's game list into view: the page
+ * holding it (paged) or the rows down to it (All), scrolled to, and selected when `select`.
+ * Issued by an explicit open, a return to the database view, a saved edit, a delete and a
+ * linked collection's rebuild; never persisted. Consumed by `useGamesReveal`.
+ */
+export type GamesRevealIntent = {
+    database: string;
+    target: GamesRevealTarget;
+    select: boolean;
+};
+export const gamesRevealStore = createStore<{ intent: GamesRevealIntent | null }>(() => ({
     intent: null,
 }));
+
+/** Issues a reveal; a fresh object each time, so the same request twice reveals twice. */
+export function requestGamesReveal(intent: GamesRevealIntent) {
+    gamesRevealStore.setState({ intent: { ...intent } });
+}
 
 export const defaultPlayersQueryOptions: QueryOptions<PlayerSort> = {
     page: 1,
@@ -115,6 +148,34 @@ const defaultTournamentsQueryOptions: QueryOptions<TournamentSort> = {
     direction: "desc",
     skipCount: false,
 };
+
+/**
+ * Records the Games tab's sort of `database` as the one it opens with next time. A sort no Games
+ * tab column sets (`newest`) is not recorded.
+ */
+function rememberGameListSort(database: string, sort: GameSort, direction: SortDirection) {
+    if (!isGameListSort(sort)) return;
+    const store = getDefaultStore();
+    const entries = store.get(gameListSortsAtom);
+    const next = withGameListSort(entries, database, { sort, direction });
+    if (next !== entries) store.set(gameListSortsAtom, next);
+}
+
+/** The Games tab's starting state for `database`: its remembered sort, else file order. */
+function gamesStateFor(database: SuccessDatabaseInfo): DatabaseViewStore["games"] {
+    const remembered = gameListSortFor(
+        getDefaultStore().get(gameListSortsAtom),
+        capabilityKey(database.file),
+    );
+    if (!remembered) return defaultGamesState;
+    return {
+        ...defaultGamesState,
+        query: {
+            ...defaultGamesState.query,
+            options: { ...defaultGamesQueryOptions, ...remembered },
+        },
+    };
+}
 
 const defaultGamesState: DatabaseViewStore["games"] = {
     isFilterExpanded: false,
@@ -215,7 +276,7 @@ const queryRangeSchema = z.tuple([queryIntegerSchema, queryIntegerSchema]).nulli
 // Matches MAX_PAGE_SIZE in src-tauri/src/db/mod.rs.
 const MAX_PAGE_SIZE = 1000;
 
-function createQueryOptionsSchema<Sort extends string>(sorts: [Sort, ...Sort[]]) {
+function createQueryOptionsSchema<Sort extends string>(sorts: readonly [Sort, ...Sort[]]) {
     return z.object({
         skipCount: z.boolean(),
         page: queryIntegerSchema.min(1).nullish(),
@@ -264,19 +325,7 @@ const persistedGamesSchema: z.ZodType<DatabaseViewStore["games"], z.ZodTypeDef, 
         query: z.preprocess(
             migrateGamesQuery,
             z.object({
-                options: createQueryOptionsSchema([
-                    "id",
-                    "date",
-                    "whiteElo",
-                    "blackElo",
-                    "plyCount",
-                    "white",
-                    "black",
-                    "result",
-                    "event",
-                    "site",
-                    "round",
-                ]),
+                options: createQueryOptionsSchema(GAME_LIST_SORTS),
                 player1: queryIntegerSchema.nullish(),
                 player2: queryIntegerSchema.nullish(),
                 playerName: z.string().nullish(),
@@ -371,19 +420,44 @@ const databaseViewStore = createStore<DatabaseViewStore>()<[["zustand/persist", 
             players: defaultPlayersState,
             tournaments: defaultTournamentState,
 
-            setDatabase: (database: SuccessDatabaseInfo, options?: { landing?: boolean }) => {
+            setDatabase: (database: SuccessDatabaseInfo) => {
                 const admitted = admit(
                     produce((state: Draft<DatabaseViewStore>) => {
                         state.database = database;
-                        state.games = defaultGamesState;
+                        state.games = gamesStateFor(database);
                         state.players = defaultPlayersState;
                         state.tournaments = defaultTournamentState;
                     }),
                 );
-                if (admitted && options?.landing !== false) {
-                    // A fresh object per open, so a repeated open of the same database lands again.
-                    gamesLandingStore.setState({
-                        intent: { database: capabilityKey(database.file) },
+                if (admitted) {
+                    requestGamesReveal({
+                        database: capabilityKey(database.file),
+                        target: { kind: "lastOpened" },
+                        select: false,
+                    });
+                }
+                return admitted;
+            },
+            setDatabaseRevision: (database: SuccessDatabaseInfo) => {
+                const admitted = admit(
+                    produce((state: Draft<DatabaseViewStore>) => {
+                        state.database = database;
+                    }),
+                );
+                const selected = get().games.selectedGameId;
+                const key = capabilityKey(database.file);
+                // The rebuilt list re-reads its rows; the shown Games tab brings the selection back
+                // into view, unless a reveal (a delete's, an edit's) is already on its way.
+                if (
+                    admitted &&
+                    selected !== undefined &&
+                    get().activeTab === "games" &&
+                    gamesRevealStore.getState().intent?.database !== key
+                ) {
+                    requestGamesReveal({
+                        database: key,
+                        target: { kind: "game", id: selected },
+                        select: true,
                     });
                 }
                 return admitted;
@@ -408,7 +482,8 @@ const databaseViewStore = createStore<DatabaseViewStore>()<[["zustand/persist", 
                 );
             },
             setGamesQuery: (query) => {
-                return admit(
+                const before = get();
+                const admitted = admit(
                     produce((state: Draft<DatabaseViewStore>) => {
                         state.games.query = withPageResetUnlessOnlyPageChanged(
                             state.games.query,
@@ -421,6 +496,18 @@ const databaseViewStore = createStore<DatabaseViewStore>()<[["zustand/persist", 
                         state.games.selectedGameId = undefined;
                     }),
                 );
+                const database = before.database?.file;
+                const previous = before.games.query.options;
+                const next = query.options;
+                if (
+                    admitted &&
+                    database &&
+                    next &&
+                    (next.sort !== previous?.sort || next.direction !== previous?.direction)
+                ) {
+                    rememberGameListSort(capabilityKey(database), next.sort, next.direction);
+                }
+                return admitted;
             },
             setGamesRecordsPerPage: (choice) => {
                 return admit(

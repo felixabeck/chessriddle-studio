@@ -487,26 +487,31 @@ export function manifestPuzzleDatabaseInstallCard(
 
 export type Sides = "WhiteBlack" | "BlackWhite" | "Any";
 
+/**
+ * A game list query as the native side receives it: a full Elo band is no Elo filter, and the
+ * sort and direction are always set. Every native call that reads or locates rows of the game
+ * list sends this form, so they all see the same list.
+ */
+export function nativeGameListQuery(query: GameListQuery): GameListQuery {
+    return {
+        ...query,
+        range1: normalizeRange(query.range1),
+        range2: normalizeRange(query.range2),
+        options: {
+            ...query.options,
+            skipCount: query.options?.skipCount ?? false,
+            sort: query.options?.sort || "id",
+            direction: query.options?.direction || "desc",
+        },
+    };
+}
+
 export async function query_games(
     db: DatabaseHandle,
     query: GameListQuery,
     options?: { signal?: AbortSignal },
 ): Promise<QueryResponse<NormalizedGame[]>> {
-    return await tauri.getGames(
-        db,
-        {
-            ...query,
-            range1: normalizeRange(query.range1),
-            range2: normalizeRange(query.range2),
-            options: {
-                ...query.options,
-                skipCount: query.options?.skipCount ?? false,
-                sort: query.options?.sort || "id",
-                direction: query.options?.direction || "desc",
-            },
-        } satisfies GameListQuery,
-        options,
-    );
+    return await tauri.getGames(db, nativeGameListQuery(query), options);
 }
 
 export async function query_players(

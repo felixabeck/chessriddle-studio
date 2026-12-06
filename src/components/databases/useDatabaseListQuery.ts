@@ -66,6 +66,15 @@ export type DatabaseListQueryResult<R> = {
     count: number | null | undefined;
     isLoading: boolean;
     isLoadingMore: boolean;
+    /** The first page or chunk is being re-read (a refresh after a write, a retry). */
+    isValidating: boolean;
+    /** "All" mode: a further chunk exists and `loadMore` would request it. */
+    hasMore: boolean;
+    /**
+     * The first page or chunk has an answer. A refresh after a write first drops the answer
+     * without fetching, so the list briefly has none while neither loading nor validating.
+     */
+    hasData: boolean;
     error: unknown;
     boundReachedWithMore: boolean;
     loadMore: () => void;
@@ -410,6 +419,9 @@ export function useDatabaseListQuery<R extends { id: number }, Q extends QueryWi
         count,
         isLoading,
         isLoadingMore,
+        isValidating,
+        hasMore,
+        hasData: data !== undefined,
         error: firstFailure ?? moreFailure,
         boundReachedWithMore,
         loadMore,

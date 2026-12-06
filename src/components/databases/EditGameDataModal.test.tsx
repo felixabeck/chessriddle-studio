@@ -136,6 +136,7 @@ describe("EditGameDataModal", () => {
   async function render(
     target: EditGameDataTarget | null = { file, gameId: 42 },
     showModal = true,
+    onSavedRefreshed?: (saved: EditGameDataTarget) => void,
   ) {
     await act(async () =>
       root.render(
@@ -149,7 +150,13 @@ describe("EditGameDataModal", () => {
             }}
           >
             <GamesSubscriber />
-            {showModal && <EditGameDataModal target={target} onClose={onClose} />}
+            {showModal && (
+              <EditGameDataModal
+                target={target}
+                onClose={onClose}
+                onSavedRefreshed={onSavedRefreshed}
+              />
+            )}
           </SWRConfig>
         </MantineProvider>,
       ),
@@ -296,6 +303,23 @@ describe("EditGameDataModal", () => {
     await act(async () => saveDeferred.resolve("stamp-v2"));
     expect(onClose).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(gamesFetcher).toHaveBeenCalledTimes(2));
+  });
+
+  test("the saved-and-refreshed callback runs only after the list refresh finished", async () => {
+    const refresh = deferred<unknown>();
+    const onSavedRefreshed = vi.fn();
+    await render({ file, gameId: 42 }, true, onSavedRefreshed);
+    await vi.waitFor(() => expect(gamesFetcher).toHaveBeenCalledOnce());
+    gamesFetcher.mockReturnValueOnce(refresh.promise);
+    await act(async () => setNativeInputValue(eventInput(), "Candidates"));
+    await act(async () => dialogButton("Save").click());
+    expect(onClose).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(gamesFetcher).toHaveBeenCalledTimes(2));
+    expect(onSavedRefreshed).not.toHaveBeenCalled();
+    await act(async () => refresh.resolve({ data: [], count: 0 }));
+    await vi.waitFor(() =>
+      expect(onSavedRefreshed).toHaveBeenCalledExactlyOnceWith({ file, gameId: 42 }),
+    );
   });
 
   test("Escape and Cancel close directly when unchanged, and ask for confirmation when dirty", async () => {

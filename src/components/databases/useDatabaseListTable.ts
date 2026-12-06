@@ -1,11 +1,13 @@
 import { useHotkeys } from "@mantine/hooks";
 import type { DataTableSortStatus } from "mantine-datatable";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { QueryOptions } from "@/bindings";
 import { gameRowActivation } from "@/components/common/gameOpen";
 import { inlineFailureMessage } from "@/components/files/notifyError";
 import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import type { RecordsPerPageChoice } from "@/state/store/database";
+import { keepRowCentered } from "./keepRowCentered";
 import { tableScrollAreaProps } from "./databaseColumns";
 import { type DatabaseListFooterProps, DEFAULT_PAGE_SIZE } from "./DatabaseListFooter";
 import { getAdjacentRecordId } from "./pageSelection";
@@ -111,6 +113,7 @@ export function useDatabaseListTable<R extends { id: number }, Q extends ListQue
         customRowAttributes: (record: R) => ({
             ...gameRowActivation(record, activate),
             "aria-selected": record.id === selectedId,
+            "data-record-id": record.id,
         }),
         rowClassName: (record: R) => (record.id === selectedId ? classes.selected : ""),
         noRecordsText:
@@ -143,5 +146,31 @@ export function useDatabaseListTable<R extends { id: number }, Q extends ListQue
         onRetry: retry,
     };
 
-    return { tableProps, footerProps };
+    // A paged reveal keeps its row in the middle while the table's layout settles; the last one
+    // is released by the next reveal and on unmount.
+    const releaseCentering = useRef<(() => void) | null>(null);
+    useEffect(
+        () => () => {
+            releaseCentering.current?.();
+            releaseCentering.current = null;
+        },
+        [],
+    );
+
+    /** Scrolls the row of `record`, at `index` among the list's records, to the middle. */
+    const revealRow = (record: R, index: number) => {
+        releaseCentering.current?.();
+        releaseCentering.current = null;
+        if (mode === "all") {
+            windowing.scrollToIndex(index, "center");
+            return;
+        }
+        const viewport = scrollViewportRef.current;
+        if (!viewport) return;
+        releaseCentering.current = keepRowCentered(viewport, () =>
+            viewport.querySelector<HTMLElement>(`[data-record-id="${record.id}"]`),
+        );
+    };
+
+    return { tableProps, footerProps, revealRow };
 }

@@ -313,7 +313,7 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     preloadReferenceDb: 1,
     getGames: 2,
     getDbGame: 3,
-    getGamePosition: 2,
+    getGamePosition: 3,
     getAdjacentGame: 2,
     getPlayers: 2,
     getTournaments: 2,

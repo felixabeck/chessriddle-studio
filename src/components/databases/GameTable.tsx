@@ -4,7 +4,7 @@ import { Bookmark, EllipsisVertical, ScanSearch } from "lucide-react";
 import dayjs from "dayjs";
 import { useAtomValue } from "jotai";
 import { DataTable } from "mantine-datatable";
-import { useContext, useMemo } from "react";
+import { useContext, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import type { GameSort, NormalizedGame, Outcome } from "@/bindings";
@@ -13,7 +13,7 @@ import { IconAction } from "@/components/common/IconAction";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { lastOpenedAtom } from "@/state/atoms";
 import { lastOpenedDatabaseGame } from "@/state/lastOpened";
-import { hasMoreOptionsGamesFilter } from "@/state/store/database";
+import { hasMoreOptionsGamesFilter, requestGamesReveal } from "@/state/store/database";
 import { databaseGameListSnapshot } from "@/utils/databaseGame";
 import { query_games, sameDatabaseHandle } from "@/utils/db";
 import { capabilityKey } from "@/utils/pathCapabilities";
@@ -33,7 +33,7 @@ import classes from "./styles.module.css";
 import { useDatabaseListQuery } from "./useDatabaseListQuery";
 import { useDatabaseListTable } from "./useDatabaseListTable";
 import { useEditGameData } from "./useEditGameData";
-import { useGamesLanding } from "./useGamesLanding";
+import { useGamesReveal } from "./useGamesReveal";
 import { usePositionSearchBoard } from "./usePositionSearchBoard";
 
 const gameSortByAccessor = {
@@ -106,7 +106,6 @@ function GameTable() {
     { fromPreview: true },
   );
 
-  useGamesLanding(file, store);
   const lastOpened = useAtomValue(lastOpenedAtom);
   const fileKey = capabilityKey(file);
   const lastOpenedGameId = useMemo(
@@ -114,7 +113,7 @@ function GameTable() {
     [lastOpened, fileKey],
   );
 
-  const { tableProps, footerProps } = useDatabaseListTable({
+  const { tableProps, footerProps, revealRow } = useDatabaseListTable({
     list,
     isActive,
     query,
@@ -127,6 +126,18 @@ function GameTable() {
     emptyText: t("Databases.Game.NoGamesFound"),
     activate: gameOpen.activate,
   });
+  useGamesReveal({ file, store, list, isActive, revealRow });
+
+  // A delete brings the game that was above the deleted one into view and selects it, by place
+  // (a linked collection renumbers its games on rebuild), once the list re-read after it.
+  const deletedPlace = useRef<number | null>(null);
+  const placeInList = (gameId: number) => {
+    const row = list.records.findIndex((record) => record.id === gameId);
+    if (row < 0) return null;
+    if (list.recordsMode === "all") return row;
+    const options = query.options;
+    return ((options?.page ?? 1) - 1) * (options?.pageSize ?? 0) + row;
+  };
 
   return (
     <GridLayout
@@ -353,18 +364,44 @@ function GameTable() {
       }
       preview={
         <>
-          <EditGameDataModal target={editTarget} onClose={closeEditModal} />
+          <EditGameDataModal
+            target={editTarget}
+            onClose={closeEditModal}
+            onSavedRefreshed={(saved) => {
+              if (!sameDatabaseHandle(store.getState().database?.file, saved.file)) return;
+              requestGamesReveal({
+                database: capabilityKey(saved.file),
+                target: { kind: "game", id: saved.gameId },
+                select: true,
+              });
+            }}
+          />
           <GameCard
             game={game}
             file={file}
             onOpen={gameOpen.activate}
             onEdit={openEditModal}
             pending={gameOpen.pending}
-            onDeleted={(deletedFile) => {
+            onDeleted={(deletedFile, gameId) => {
               if (sameDatabaseHandle(store.getState().database?.file, deletedFile)) {
+                deletedPlace.current = placeInList(gameId);
                 // A refused clear is harmless because the deleted ID matches no remaining row.
                 setSelectedGameId(undefined);
               }
+            }}
+            onDeleteRefreshed={(deletedFile) => {
+              const place = deletedPlace.current;
+              deletedPlace.current = null;
+              if (
+                place === null ||
+                !sameDatabaseHandle(store.getState().database?.file, deletedFile)
+              )
+                return;
+              requestGamesReveal({
+                database: capabilityKey(deletedFile),
+                target: { kind: "index", index: Math.max(place - 1, 0) },
+                select: true,
+              });
             }}
           />
         </>

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { databaseKeyedEntriesSchema, databaseKeyedOwnersSchema } from "./databaseKeyedEntries";
 import type { LocalOptions } from "@/utils/db";
 
 export const ELO_FILTER_MAX = 3000;
@@ -46,31 +47,13 @@ const entrySchema = z
     })
     .strict();
 
-/**
- * Reads the stored list element by element: an invalid or repeated element is dropped and the
- * valid ones are kept unchanged, so a valid stored value parses to itself.
- */
-export const explorerFilterEntriesSchema: z.ZodType<ExplorerFilterEntry[], z.ZodTypeDef, unknown> =
-    z.unknown().transform((value) => {
-        if (!Array.isArray(value)) return [];
-        const entries = new Map<string, ExplorerFilterEntry>();
-        for (const item of value) {
-            const parsed = entrySchema.safeParse(item);
-            if (parsed.success && !entries.has(parsed.data.database)) {
-                entries.set(parsed.data.database, parsed.data);
-            }
-        }
-        return [...entries.values()].slice(-MAX_EXPLORER_FILTER_DATABASES);
-    });
-
-/**
- * The database ids a stored list owns, for the startup path-owner snapshot. Deliberately looser
- * than the read schema: an element this accepts keeps its database id alive even if its filters
- * are later dropped as invalid.
- */
-export const explorerFilterOwnersSchema = z.array(
-    z.object({ database: z.string().min(1) }).passthrough(),
+export const explorerFilterEntriesSchema = databaseKeyedEntriesSchema<ExplorerFilterEntry>(
+    entrySchema,
+    MAX_EXPLORER_FILTER_DATABASES,
 );
+
+/** The database ids the stored filters own, for the startup path-owner snapshot. */
+export const explorerFilterOwnersSchema = databaseKeyedOwnersSchema;
 
 export function defaultExplorerFilters(): ExplorerFilters {
     return { player: null, color: "white", result: "any" };

@@ -3440,6 +3440,7 @@ mod tests {
                 &state.database_repository,
                 handle.clone(),
                 id,
+                None,
                 &token,
             )
             .unwrap()

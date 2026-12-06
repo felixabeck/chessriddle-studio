@@ -15,6 +15,7 @@ const defaultResizeObserver = globalThis.ResizeObserver;
 const mocks = vi.hoisted(() => ({
   getDatabases: vi.fn(),
   setDatabase: vi.fn(),
+  setDatabaseRevision: vi.fn(),
   clearDatabase: vi.fn(),
   database: undefined as SuccessDatabaseInfo | undefined,
   realStore: false,
@@ -119,6 +120,7 @@ vi.mock("@/state/store/database", async () => {
     clearDatabase: mocks.clearDatabase,
     setActiveTab: vi.fn(),
     setDatabase: mocks.setDatabase,
+    setDatabaseRevision: mocks.setDatabaseRevision,
   };
   return {
     defaultPlayersQueryOptions: actual.defaultPlayersQueryOptions,
@@ -223,7 +225,7 @@ const selectedDatabase: SuccessDatabaseInfo = {
   indexed: false,
 };
 
-test("a linked collection's resync under the open view resets it without landing", async () => {
+test("a linked collection's resync under the open view keeps the view and swaps only the database", async () => {
   const collection = (generation: string): CollectionDescriptor => ({
     id: "11111111-1111-4111-8111-111111111111",
     name: "games.pgn",
@@ -240,7 +242,8 @@ test("a linked collection's resync under the open view resets it without landing
   const resynced = { ...selectedDatabase, collection: collection("new") };
   mocks.getDatabases.mockResolvedValue({ databases: [resynced], unread: [] });
   await render(true, false);
-  expect(mocks.setDatabase).toHaveBeenCalledWith(resynced, { landing: false });
+  expect(mocks.setDatabaseRevision).toHaveBeenCalledWith(resynced);
+  expect(mocks.setDatabase).not.toHaveBeenCalled();
 });
 
 test("a displayed database table records its opaque database key once per visit", async () => {

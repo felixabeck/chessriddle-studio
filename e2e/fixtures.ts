@@ -29,6 +29,13 @@ type MockCommand = {
     /** Current database rows retain orientation writes and the returned CAS stamp. */
     databaseGames?: NormalizedGame[];
     /**
+     * A database's whole game list: `get_games` answers its requested page in the requested
+     * sort (id, date, white or event, ties by id in the sort direction, as the native list), and
+     * `get_game_position` the game's 1-based place in that order. `delete_db_game` removes the
+     * game from every command's list, `write_db_game_headers` updates its event and date.
+     */
+    gameList?: NormalizedGame[];
+    /**
      * Replies by the id of the database handle a command is asked of (its `file` argument), for
      * scenarios with more than one database. A database without an entry gets the usual reply.
      */
@@ -2343,6 +2350,64 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             throw failure.error;
         }
         if (outcome) return outcome.result;
+        if (response.gameList && (command === "get_games" || command === "get_game_position")) {
+            const options =
+                (
+                    args.query as {
+                        options?: {
+                            sort?: string;
+                            direction?: string;
+                            page?: number | null;
+                            pageSize?: number | null;
+                            skipCount?: boolean;
+                        };
+                    } | null
+                )?.options ?? {};
+            const sort = options.sort ?? "id";
+            const sign = (options.direction ?? "desc") === "asc" ? 1 : -1;
+            const key = (game: NormalizedGame) =>
+                sort === "date"
+                    ? (game.date ?? "")
+                    : sort === "white"
+                      ? game.white
+                      : sort === "event"
+                        ? (game.event ?? "")
+                        : game.id;
+            const rows = [...response.gameList].sort((left, right) => {
+                const a = key(left);
+                const b = key(right);
+                return sign * ((a < b ? -1 : a > b ? 1 : 0) || left.id - right.id);
+            });
+            if (command === "get_game_position") {
+                const index = rows.findIndex((game) => game.id === args.gameId);
+                return index < 0 ? null : index + 1;
+            }
+            // Without a page size the native list answers every game.
+            const size = options.pageSize ?? rows.length;
+            const page = options.page ?? 1;
+            return {
+                data: rows.slice((page - 1) * size, page * size),
+                count: options.skipCount ? null : rows.length,
+            };
+        }
+        if (command === "delete_db_game") {
+            for (const entry of Object.values(state.commands)) {
+                if (entry.gameList) {
+                    entry.gameList = entry.gameList.filter((game) => game.id !== args.gameId);
+                }
+            }
+        }
+        if (command === "write_db_game_headers") {
+            // The saved event and date show in every list of the game.
+            const headers = args.headers as { event?: string | null; date?: string | null };
+            for (const entry of Object.values(state.commands)) {
+                for (const game of entry.gameList ?? []) {
+                    if (game.id !== args.gameId) continue;
+                    if (headers.event != null) game.event = headers.event;
+                    if (headers.date != null) game.date = headers.date;
+                }
+            }
+        }
         if (command === "get_games" && response.lastGames) {
             const query = args.query as {
                 player1?: unknown;
