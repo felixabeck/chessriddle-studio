@@ -1,0 +1,194 @@
+import type { Page } from "@playwright/test";
+import type { Token } from "../src/bindings/generated";
+import {
+    activeWorkspaceTab,
+    expect,
+    filesWorkspaceCommands,
+    filesWorkspaceFixture,
+    playBoardMove,
+    preserveStorageForReload,
+    seedBoardLayouts,
+    selectFilesTreeRow,
+    test,
+    waitForFontsSettled,
+} from "./fixtures";
+
+const REVISION = "e2e-repertoire-lists-rev-1";
+
+const repertoireFile = {
+    ...filesWorkspaceFixture.pgnFile,
+    handle: { id: { id: "lists-repertoire" }, kind: "fileWorkspace" as const },
+    name: "White repertoire",
+    metadata: { type: "repertoire" as const, tags: [] },
+    gameCount: 1,
+};
+
+// 1. e4 (1. d4 d5) e5 (1... c5 2. Nf3) 2. Nf3 (2. Bc4 "Italian") Nc6: four lines from the start,
+// and two positions with two moves of White's own (the start, and after 1. e4 e5).
+const pgn =
+    '[Event "?"]\n[White "Repertoire"]\n[Result "*"]\n\n' +
+    "1. e4 (1. d4 d5) e5 (1... c5 2. Nf3) 2. Nf3 (2. Bc4 {[%crname Italian]}) Nc6 *";
+
+const san = (value: string): Token => ({ type: "San", value });
+const tokens: Token[] = [
+    { type: "Header", value: { tag: "Event", value: "?" } },
+    { type: "Header", value: { tag: "White", value: "Repertoire" } },
+    { type: "Header", value: { tag: "Result", value: "*" } },
+    san("e4"),
+    { type: "ParenOpen" },
+    san("d4"),
+    san("d5"),
+    { type: "ParenClose" },
+    san("e5"),
+    { type: "ParenOpen" },
+    san("c5"),
+    san("Nf3"),
+    { type: "ParenClose" },
+    san("Nf3"),
+    { type: "ParenOpen" },
+    san("Bc4"),
+    { type: "Comment", value: "[%crname Italian]" },
+    { type: "ParenClose" },
+    san("Nc6"),
+    { type: "Outcome", value: "*" },
+];
+
+function commands() {
+    const chapters = [{ pgn, stamp: "e".repeat(64), revision: REVISION, present: true }];
+    return filesWorkspaceCommands([[repertoireFile]], {
+        count_pgn_games: { result: 1 },
+        read_games: { pgnGames: chapters },
+        read_game: { pgnGames: chapters },
+        file_revision: { result: REVISION },
+        lex_pgn: { pgnTokens: { [pgn]: tokens } },
+    });
+}
+
+async function openRepertoire(page: Page) {
+    await seedBoardLayouts(page);
+    await page.addInitScript(() => {
+        localStorage.setItem("mantine-color-scheme", "light");
+        localStorage.setItem("letters", JSON.stringify("letters"));
+        localStorage.setItem("auto-save", "false");
+    });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await selectFilesTreeRow(page, repertoireFile.name);
+    await page.locator('[data-line-index="0"] [role="button"]').dblclick();
+    await expect(page).toHaveURL("/");
+}
+
+const panel = (page: Page) => page.locator("[data-repertoire-pane]");
+const workspaceTab = (page: Page, name: string) =>
+    page.locator("header [role='tablist'] [role='tab']").filter({ hasText: name });
+const lineRow = (page: Page, text: string) =>
+    panel(page).locator("[data-line-row]").filter({ hasText: text });
+
+test("repertoire-lists: Lines from here lists, opens and deletes lines with one undo", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({ commands: commands() });
+    await openRepertoire(page);
+    const repertoireTab = (await activeWorkspaceTab(page))!.name;
+    await panel(page).locator("[data-open-lines]").click();
+    const lines = panel(page).locator("[data-repertoire-lines]");
+    await expect(lines.locator("[data-line-row]")).toHaveCount(4);
+    await expect(lines.locator("[data-lines-count]")).toHaveText("4 lines");
+    await expect(lineRow(page, "Bc4")).toContainText("Italian");
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(lines).toHaveScreenshot("repertoire-lines-list.png");
+
+    // A double-click opens the line in a new analysis board, named after the line.
+    await lineRow(page, "Bc4").dblclick();
+    await expect.poll(async () => (await activeWorkspaceTab(page))?.name).toBe("Italian");
+    const opened = await activeWorkspaceTab(page);
+    expect(opened?.type).toBe("analysis");
+    expect(opened?.gameOrigin).toMatchObject({ kind: "none" });
+    const notation = page.locator("#bottomRight");
+    // Only the line, as its main line: no side line of the repertoire comes along.
+    await expect(notation).toContainText("Bc4");
+    for (const absent of ["Nc6", "d4", "c5"]) await expect(notation).not.toContainText(absent);
+    // The board opens on the position the list was shown for, the start; a move played there stays
+    // on that board.
+    await playBoardMove(page, page.locator("cg-board").first(), "c2", "c3");
+    await expect(notation).toContainText(/1\.\s?c3/);
+    await workspaceTab(page, repertoireTab).click();
+    await expect.poll(async () => (await activeWorkspaceTab(page))?.name).toBe(repertoireTab);
+    await expect(page.locator("#bottomRight")).not.toContainText("c3");
+
+    // Two lines selected and deleted together, then one undo brings both back.
+    await panel(page).locator("[data-open-lines]").click();
+    await lineRow(page, "Bc4").click();
+    await lineRow(page, "c5").click();
+    await panel(page).locator("[data-lines-delete]").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Delete 2 lines (3 moves) from the repertoire?");
+    await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+    const rowTexts = () => panel(page).locator("[data-line-row] [data-line-moves]");
+    await expect(rowTexts()).toHaveText(["1. e4 e5 2. Nf3 Nc6", "1. d4 d5"]);
+    // The closing dialog owns the keyboard until it is gone.
+    await expect(dialog).toHaveCount(0);
+    await page.keyboard.press("Control+z");
+    await expect(rowTexts()).toHaveText([
+        "1. e4 e5 2. Nf3 Nc6",
+        "1. e4 e5 2. Bc4",
+        "1. e4 c5 2. Nf3",
+        "1. d4 d5",
+    ]);
+});
+
+test("repertoire-lists: a line opened two moves deep starts the new board on that position", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({ commands: commands() });
+    await openRepertoire(page);
+    await panel(page).locator('[data-repertoire-row="e4"]').click();
+    await panel(page).locator('[data-repertoire-row="e5"]').click();
+    await panel(page).locator("[data-open-lines]").click();
+    const rowTexts = panel(page).locator("[data-line-row] [data-line-moves]");
+    await expect(rowTexts).toHaveText(["2. Nf3 Nc6", "2. Bc4"]);
+    await lineRow(page, "Bc4").dblclick();
+    await expect.poll(async () => (await activeWorkspaceTab(page))?.name).toBe("Italian");
+    // The board stands after 1. e4 e5: White's knight move there is move 2.
+    await playBoardMove(page, page.locator("cg-board").first(), "g1", "f3");
+    await expect(page.locator("#bottomRight")).toContainText(/2\.\s?Nf3/);
+});
+
+test("repertoire-lists: Several replies goes to a position, and a confirmed entry stays hidden", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({ commands: commands() });
+    await openRepertoire(page);
+    // Nothing about several replies shows before the list is opened.
+    await expect(panel(page)).not.toContainText("Show confirmed");
+    await expect(panel(page).locator("[data-open-several-replies]")).toHaveText("Several replies");
+    await panel(page).locator("[data-open-several-replies]").click();
+    const list = panel(page).locator("[data-several-replies]");
+    const entries = list.locator("[data-replies-entry]");
+    await expect(entries).toHaveCount(2);
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(list).toHaveScreenshot("repertoire-several-replies.png");
+
+    // A click on the entry moves the board there, and the list stays open.
+    const afterE5 = list.locator('[data-replies-entry="0.0"]');
+    await afterE5.locator("[data-replies-position]").click();
+    await expect(entries).toHaveCount(2);
+    await afterE5.locator("[data-replies-confirm]").click();
+    await expect(entries).toHaveCount(1);
+    await expect(list.locator("input[data-replies-show-confirmed]")).toHaveCount(1);
+    await list.locator("[data-repertoire-list-back]").click();
+    // The table shows White's moves after 1. e4 e5.
+    await expect(panel(page).locator('[data-repertoire-row="Nf3"]')).toHaveCount(1);
+    await expect(panel(page).locator('[data-repertoire-row="Bc4"]')).toHaveCount(1);
+
+    // After a reload the confirmed entry is still hidden.
+    await preserveStorageForReload(page);
+    await panel(page).locator("[data-open-several-replies]").click();
+    await expect(panel(page).locator("[data-replies-entry]")).toHaveCount(1);
+    await expect(panel(page).locator('[data-replies-entry="0.0"]')).toHaveCount(0);
+});

@@ -4,6 +4,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ## Unreleased
 
+### New
+
+- Lines from here: a button under the Repertoire panel's table lists every line below the current position, one row each, with its moves, its name and its length. Double-click a line to open it in a new analysis board. Select several lines (click, Shift+click or "Select all") and delete them together: the confirmation says how many lines and moves go, and Edit → Undo brings them back. This is also how you remove model games that came in with an imported repertoire.
+- Several replies: a second button lists the positions where your repertoire holds more than one move of yours. Click an entry or one of its moves to go there while the list stays open. "Confirm" hides an entry from this list only; your files and your practice stay as they are, and nothing outside the list counts these positions.
+
 ### Improved
 
 - Repertoire panel: a repertoire board opens on a new Repertoire panel in its tab strip. Its table lists the moves your repertoire holds in the current position with the reference database's share, games and results, the lines below each move, its name and your coverage; the database's other moves are one click away under "Other moves from the database". Everything Practice → Build showed is there (gaps, Start, named positions with "Train this part", Import PGN), and Practice is the training view alone. The opening tree above the notation and "Show opening tree" are gone: the Repertoire panel replaces them.
