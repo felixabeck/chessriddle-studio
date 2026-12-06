@@ -32351,3 +32351,19 @@ Red CI repaired in the commit after 6a24a4f89: the verdict captures use scrollba
 * **Failure scenario:** a Windows or Linux user deletes several lines in the Repertoire panel's "Lines from here" list; the confirmation says "Edit → Undo brings them back", but the window has no Edit menu. On macOS the Edit menu's Undo is a predefined native text item (`src/routes/__root.tsx:96-100`), and `src/state/keybinds.macos.test.tsx:82` asserts `firedByNativeMenu("UNDO")` is false, so choosing it does not restore the lines. The working route is the UNDO keybinding (`Ctrl/Cmd+Z`, `src/state/keybinds.ts:119-123`).
 * **Defect:** the hint names a menu path instead of the action that actually undoes a tree edit.
 * **Next:** name the UNDO shortcut from the keybinding store (the user may have rebound it) instead of a menu path, or give the confirmation an Undo action; update the 16 catalogues through `pnpm i18n:extract`. The v1.7.0 release notes already say "Undo (Ctrl/Cmd+Z)".
+
+---
+
+## 2026-12-07 — filed through the inbox spool
+
+### Two e2e tests time out at 45 s on the CI runner while they pass in about 8 s in the local container
+
+* **ID:** f-20261207-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 47707610658
+* **Repair owner:** released — the v1.7.0 release session (Claude Code, tuxedo) records it and does not take the repair.
+* **Found by:** the v1.7.0 release push, 2026-12-06.
+* **Where:** `e2e/board-keyboard.spec.ts:1252` "board-keyboard: overflowing chooser stays bounded and reaches lower continuations" (Test timeout of 45000ms); `e2e/database-files.spec.ts:3935` "database-files: windowed All mode bounds DOM across chunks, …" (timeout inside the `expect.poll` at line 4052, `viewport.evaluate` at 4064). Job e2e (2/3) 146265657955 of Test run 47707610658 on `0ffd0259a`.
+* **Failure scenario:** the push of `0ffd0259a` (CHANGELOG.md, package.json, Cargo.toml and Cargo.lock version strings only) turned e2e (2/3) red with these two timeouts; the same tests passed on the previous run 47701190545 (`4ea413776`, identical code). Locally, `node scripts/run-e2e-container.mjs --repeat-each=3 --grep "overflowing chooser stays bounded|windowed All mode bounds DOM" e2e/board-keyboard.spec.ts e2e/database-files.spec.ts` passed 6 of 6 in 7.5–8.4 s each. e2e shards have been red in 7 of the 25 newest Test runs on master (47698840119, 47697774477, 47687919887, 47682846894, 47682626644, 47663190038, 47660573820), so the runner-load sensitivity is broader than these two tests.
+* **Defect:** a test that needs about 8 s locally exceeds 45 s on the shared runner; either a wait inside the test depends on a timing that runner load stretches (the `expect.poll` around a scroll in database-files), or the runner stalls the page. Not caused by the release diff.
+* **Next:** read the two traces of job 146265657955 (artifacts `frontend-audit`) for where the 45 s went; compare with the other recent e2e shard reds to see whether they share a cause; fix at the cause, not with a longer timeout.
