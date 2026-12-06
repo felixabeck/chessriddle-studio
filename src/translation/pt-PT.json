@@ -540,7 +540,7 @@
     "Board.Repertoire.NoMoves": "O teu repertório ainda não tem nenhum lance nesta posição.",
     "Board.Repertoire.OtherMoves": "Outros lances da base ({{number}})",
     "Board.Repertoire.Threshold": "Limiar de cobertura",
-    "Board.Repertoire.ThresholdHelp": "Os lances do adversário jogados em menos partidas da base de referência não contam como lacunas.",
+    "Board.Repertoire.ThresholdHelp": "Os lances do adversário jogados em menos partidas da base de referência do que este número não contam como lacunas.",
     "Board.Save.NoMoves": "Adiciona pelo menos um lance antes de guardar.",
     "Board.SavedTo": "Guardado em {{target}}.",
     "Board.SaveStatus.Saved": "Guardado",

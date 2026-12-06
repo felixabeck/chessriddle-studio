@@ -540,7 +540,7 @@
     "Board.Repertoire.NoMoves": "Ton répertoire n'a encore aucun coup dans cette position.",
     "Board.Repertoire.OtherMoves": "Autres coups de la base ({{number}})",
     "Board.Repertoire.Threshold": "Seuil de couverture",
-    "Board.Repertoire.ThresholdHelp": "Les coups adverses joués dans moins de parties de la base de référence ne comptent pas comme des lacunes.",
+    "Board.Repertoire.ThresholdHelp": "Les coups adverses joués dans moins de parties de la base de référence que ce nombre ne comptent pas comme des lacunes.",
     "Board.Save.NoMoves": "Ajoutez au moins un coup avant d’enregistrer.",
     "Board.SavedTo": "Enregistré dans {{target}}.",
     "Board.SaveStatus.Saved": "Enregistré",

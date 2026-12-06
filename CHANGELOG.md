@@ -2,6 +2,18 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## Unreleased
+
+### Improved
+
+- Repertoire panel: a repertoire board opens on a new Repertoire panel in its tab strip. Its table lists the moves your repertoire holds in the current position with the reference database's share, games and results, the lines below each move, its name and your coverage; the database's other moves are one click away under "Other moves from the database". Everything Practice → Build showed is there (gaps, Start, named positions with "Train this part", Import PGN), and Practice is the training view alone. The opening tree above the notation and "Show opening tree" are gone: the Repertoire panel replaces them.
+- Coverage loads once per session: returning to the Repertoire panel from another panel, another tab or the Library shows the figures at once, and an edit loads only the positions it adds. The first load after starting Studio still takes its time.
+- The coverage threshold is set in the Repertoire panel, from the sliders button beside "Your coverage", and still in Settings.
+
+### Fixed
+
+- A database's game list in a narrow window no longer turns into stacked blocks after Settings was opened.
+
 ## 1.6.0
 
 The biggest part of this release is the Coach: your own games reviewed in the background, a notebook, game notes, training, and an optional personal AI coach. The Coach's data stays on this computer; only the optional personal coach sends to your AI provider.

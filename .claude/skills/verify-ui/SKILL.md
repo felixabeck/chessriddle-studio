@@ -99,9 +99,12 @@ now does (proof 2 below).
    `pnpm verify:app --repertoire-scale` opens a generated White single-tree repertoire
    (`[RepertoireLayout "tree"]`) of about 6,500 moves with nine named positions and a reference
    database: the Library card must list the named positions, the board must open them folded and
-   the Build view must list them; it then deletes the main line's last move five times with the
-   Build view open and five times with the Info tab open, saves and reloads, and prints the card,
-   open, coverage-request, per-edit, save and reload timings (`RS1`–`RS5`). Each edit must stay within
+   on its Repertoire panel, which must list them; returning to the panel from another panel,
+   another board tab and the Library must show the coverage without a loading line (`RS2c`); it
+   then steps through the tree reading the panel's move table, deletes the main line's last move
+   five times with the Repertoire panel open and five times with the Info tab open, saves and
+   reloads, and prints the card, open, coverage-request, return, per-edit, save and reload
+   timings (`RS1`–`RS5`). Each edit must stay within
    the edit bounds of `scripts/verify-app.mjs` (longest frame gap and notation frame, move-count
    frame; f-20261201-06), and `RS3c` asserts that the tree storage flush compressed in its worker.
    Open, save and reload have no time limit. Run it against a release build of the change.
@@ -110,8 +113,8 @@ now does (proof 2 below).
    start position, CRLF and a byte-order mark, one reviewed practice card) through the Library's
    "Combine into one repertoire…" dialog and checks the new file (one game, the RepertoireLayout
    tag, names, both differing own replies with no review or keep mark), the byte-identical
-   originals, the carried deck, the plain closing report, the new file's Library card, a Build
-   view without reply counts, and Add lines adding an own reply unmarked (`RC1`–`RC8`).
+   originals, the carried deck, the plain closing report, the new file's Library card, a Repertoire
+   panel without reply counts, and Add lines adding an own reply unmarked (`RC1`–`RC8`).
 
    Prerequisites, both one-off and named in the failure message if missing:
    `sudo apt install webkit2gtk-driver` (must match the installed

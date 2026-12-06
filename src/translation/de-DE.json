@@ -533,7 +533,7 @@
     "Board.Repertoire.NoMoves": "Dein Repertoire hat in dieser Stellung noch keinen Zug.",
     "Board.Repertoire.OtherMoves": "Weitere Züge aus der Datenbank ({{number}})",
     "Board.Repertoire.Threshold": "Schwelle der Abdeckung",
-    "Board.Repertoire.ThresholdHelp": "Gegnerzüge, die in der Referenzdatenbank in weniger Partien gespielt wurden, zählen nicht als Lücke.",
+    "Board.Repertoire.ThresholdHelp": "Gegnerzüge, die in der Referenzdatenbank in weniger Partien gespielt wurden als hier eingestellt, zählen nicht als Lücke.",
     "Board.Save.NoMoves": "Füge vor dem Speichern mindestens einen Zug hinzu.",
     "Board.SavedTo": "In {{target}} gespeichert.",
     "Board.SaveStatus.Saved": "Gespeichert",

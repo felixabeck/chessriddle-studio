@@ -540,7 +540,7 @@
     "Board.Repertoire.NoMoves": "Il tuo repertorio non ha ancora una mossa in questa posizione.",
     "Board.Repertoire.OtherMoves": "Altre mosse dal database ({{number}})",
     "Board.Repertoire.Threshold": "Soglia di copertura",
-    "Board.Repertoire.ThresholdHelp": "Le mosse dell'avversario giocate in meno partite del database di riferimento non contano come lacune.",
+    "Board.Repertoire.ThresholdHelp": "Le mosse dell'avversario giocate in meno partite del database di riferimento rispetto a questo numero non contano come lacune.",
     "Board.Save.NoMoves": "Aggiungi almeno una mossa prima di salvare.",
     "Board.SavedTo": "Salvato in {{target}}.",
     "Board.SaveStatus.Saved": "Salvato",

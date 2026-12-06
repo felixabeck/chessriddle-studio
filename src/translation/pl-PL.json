@@ -547,7 +547,7 @@
     "Board.Repertoire.NoMoves": "Twój repertuar nie ma jeszcze ruchu w tej pozycji.",
     "Board.Repertoire.OtherMoves": "Inne ruchy z bazy ({{number}})",
     "Board.Repertoire.Threshold": "Próg pokrycia",
-    "Board.Repertoire.ThresholdHelp": "Ruchy przeciwnika zagrane w mniejszej liczbie partii bazy referencyjnej nie liczą się jako luki.",
+    "Board.Repertoire.ThresholdHelp": "Ruchy przeciwnika zagrane w mniejszej liczbie partii bazy referencyjnej niż ta wartość nie liczą się jako luki.",
     "Board.Save.NoMoves": "Dodaj co najmniej jeden ruch przed zapisaniem.",
     "Board.SavedTo": "Zapisano w {{target}}.",
     "Board.SaveStatus.Saved": "Zapisano",

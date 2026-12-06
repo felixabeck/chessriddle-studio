@@ -540,7 +540,7 @@
     "Board.Repertoire.NoMoves": "Tu repertorio aún no tiene ninguna jugada en esta posición.",
     "Board.Repertoire.OtherMoves": "Otras jugadas de la base ({{number}})",
     "Board.Repertoire.Threshold": "Umbral de cobertura",
-    "Board.Repertoire.ThresholdHelp": "Las jugadas del rival jugadas en menos partidas de la base de referencia no cuentan como huecos.",
+    "Board.Repertoire.ThresholdHelp": "Las jugadas del rival jugadas en menos partidas de la base de referencia que este número no cuentan como huecos.",
     "Board.Save.NoMoves": "Añade al menos una jugada antes de guardar.",
     "Board.SavedTo": "Guardado en {{target}}.",
     "Board.SaveStatus.Saved": "Guardado",

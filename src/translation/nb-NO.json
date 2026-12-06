@@ -533,7 +533,7 @@
     "Board.Repertoire.NoMoves": "Repertoaret ditt har ikke noe trekk i denne stillingen ennå.",
     "Board.Repertoire.OtherMoves": "Andre trekk fra databasen ({{number}})",
     "Board.Repertoire.Threshold": "Terskel for dekning",
-    "Board.Repertoire.ThresholdHelp": "Motstanderens trekk som er spilt i færre partier i referansedatabasen, regnes ikke som hull.",
+    "Board.Repertoire.ThresholdHelp": "Motstanderens trekk som er spilt i færre partier i referansedatabasen enn dette, regnes ikke som hull.",
     "Board.Save.NoMoves": "Legg til minst ett trekk før du lagrer.",
     "Board.SavedTo": "Lagret i {{target}}.",
     "Board.SaveStatus.Saved": "Lagret",
