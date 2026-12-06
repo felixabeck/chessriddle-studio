@@ -614,7 +614,8 @@ async issuePgnWorkspace() : Promise<Result<FileWorkspaceDescriptor, ErrorPayload
 }
 },
 /**
- * Native-only save destination picker for database export. The selection is immediately
+ * Native-only save destination picker for a PGN export (a database, a selection of its games, a
+ * Library file), suggesting `suggested_name` as the file name. The selection is immediately
  * persisted as an exact ReadPgn+WritePgn workspace, so the renderer never receives a path and
  * can safely open the exported file after writing it.
  */
