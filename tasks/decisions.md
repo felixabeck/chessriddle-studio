@@ -12515,8 +12515,8 @@ Former private decision identifier: d-20261029-14
 * **Reason:** A calendar year is the same across import, edit and upgrade. Known limits, shown to Felix before the build: an event crossing New Year becomes two editions (2,675 adjacent pairs on Mega), and a name reused twice within one year stays one edition.
 * **Reversal path:** Add a schema version that merges editions by Name, reassigning Games.EventID to each name's largest edition and restoring UNIQUE(Name).
 * **Supersedes:** -
-* **Decided by:** Claude Code (Opus 5.5) build, plan approved by Felix 2026-11-08 ("Build it") · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":10,"effect_sha256":"37a521c47dce22684efc453f2740c13f5223595ff073ec8c5c9c66b361171739","input_sha256":"09e16d5fb52de2e31228e96323885da03e2422ff30ee2787a91e3ad577111354","kind":"mutation-receipt","operation":"3f4558778c98e72d909f544e838be5ef544ba3a1d486121c91ca008c6b9dd592","options":{"section":null},"request_id_sha256":null,"results":["d-20261108-19"],"target":"decisions-ledger","v":1} -->
+* **Decided by:** Claude Code (Opus 5.5) build, plan approved by Felix 2026-11-08 ("Build it") · **Superseded-by:** d-20261206-17
+<!-- ledger-meta {"command":"record-decision","effect_lines":10,"effect_sha256":"f3731470c0547ea3ba87844dfb1dfc3c7e255f704f2fe4a3b8b0da1c95325704","input_sha256":"09e16d5fb52de2e31228e96323885da03e2422ff30ee2787a91e3ad577111354","kind":"mutation-receipt","operation":"3f4558778c98e72d909f544e838be5ef544ba3a1d486121c91ca008c6b9dd592","options":{"section":null},"request_id_sha256":null,"results":["d-20261108-19"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261108-20 — How does the local frontend mutation gate stop costing 31 minutes per push?
 
