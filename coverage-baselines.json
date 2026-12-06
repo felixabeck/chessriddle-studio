@@ -225,6 +225,7 @@
           "src/components/panels/info/**",
           "src/components/tabs/**",
           "src/routes/**",
+          "src/utils/tabFiles.ts",
           "src/utils/tabs.ts"
         ]
       },

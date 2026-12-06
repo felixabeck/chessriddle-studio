@@ -1,6 +1,6 @@
 /** Per-tab board view and panel state. */
 import { atom, getDefaultStore, type SetStateAction, type WritableAtom } from "jotai";
-import { isRepertoireTab } from "@/utils/tabs";
+import { isRepertoireTab } from "@/utils/tabFiles";
 import { defaultPanelTabAtom, hidePreviewMovesAtom } from "./preferences";
 import { tabAtomFamily } from "./tabFamilies";
 import { currentTabAtom, tabsAtom } from "./tabs";

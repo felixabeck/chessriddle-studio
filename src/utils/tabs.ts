@@ -55,38 +55,28 @@ import { getFileFreshness, setFileFreshness } from "@/state/fileFreshness";
 import type { Workspace } from "@/state/workspace";
 import { gameSignature } from "@/state/gameSignature";
 export { getTabTreeKey, tabSchema, type GameOrigin, type Tab };
-
-export type FileBackedTab = Tab & {
-    gameOrigin: Extract<GameOrigin, { kind: "file" | "temp_file" }>;
+import {
+    getTabDestinationFile,
+    getTabFile,
+    getTabGameNumber,
+    isFileBackedTab,
+    isRepertoireTab,
+    type FileBackedTab,
+} from "./tabFiles";
+export {
+    getTabDestinationFile,
+    getTabFile,
+    getTabGameNumber,
+    isFileBackedTab,
+    isRepertoireTab,
+    type FileBackedTab,
 };
-
-export function isFileBackedTab(tab?: Tab | null): tab is FileBackedTab {
-    return !!tab && (tab.gameOrigin.kind === "file" || tab.gameOrigin.kind === "temp_file");
-}
 
 export function matchesFileGameTab(
     tab: Tab | undefined,
     origin: FileBackedTab["gameOrigin"],
 ): tab is FileBackedTab {
     return isFileBackedTab(tab) && sameFileGameOrigin(tab.gameOrigin, origin);
-}
-
-export function getTabFile(tab?: Tab | null): FileMetadata | undefined {
-    return isFileBackedTab(tab) ? tab.gameOrigin.file : undefined;
-}
-
-/** The file a tab's game belongs to, including a new game not yet stored in it. */
-export function getTabDestinationFile(tab?: Tab | null): FileMetadata | undefined {
-    if (tab?.gameOrigin.kind === "fileDraft") return tab.gameOrigin.file;
-    return getTabFile(tab);
-}
-
-export function isRepertoireTab(tab?: Tab | null): boolean {
-    return getTabDestinationFile(tab)?.metadata.type === "repertoire";
-}
-
-export function getTabGameNumber(tab?: Tab | null): number {
-    return isFileBackedTab(tab) ? tab.gameOrigin.gameNumber : 0;
 }
 
 /** Finds an open tab already showing the given file chapter. */
