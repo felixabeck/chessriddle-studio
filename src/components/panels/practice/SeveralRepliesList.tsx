@@ -85,9 +85,6 @@ export function SeveralRepliesList({
   return (
     <Stack gap="xs" h="100%" data-several-replies>
       <ListHeader title={t("Board.Repertoire.Replies.Title")} onBack={onBack} />
-      <Text fz="xs" c="dimmed" px="xs">
-        {t("Board.Repertoire.Replies.Desc")}
-      </Text>
       {confirmedCount > 0 && (
         <Switch
           size="xs"
@@ -175,6 +172,10 @@ export function SeveralRepliesList({
           </div>
         </div>
       )}
+      {/* Below the list, so a short panel shows the first entries first. */}
+      <Text fz="xs" c="dimmed" px="xs">
+        {t("Board.Repertoire.Replies.Desc")}
+      </Text>
     </Stack>
   );
 }

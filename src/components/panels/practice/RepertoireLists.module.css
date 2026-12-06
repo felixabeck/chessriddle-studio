@@ -1,7 +1,9 @@
-/* The scrolling body of a Repertoire list: takes the panel's remaining height. */
+/* The scrolling body of a Repertoire list: takes the panel's remaining height, and at least room
+   for several rows; in a shorter panel the pane scrolls as a whole, as the table view does. */
 .scroll {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
+  height: 0;
+  min-height: 15rem;
   overflow: auto;
   border-top: 1px solid var(--cf-border);
 }

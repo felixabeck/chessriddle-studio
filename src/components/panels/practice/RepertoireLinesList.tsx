@@ -197,9 +197,6 @@ export function RepertoireLinesList({
               {t("Board.Repertoire.Lines.Delete", { count: selected.size })}
             </Button>
           </Group>
-          <Text fz="xs" c="dimmed" px="xs">
-            {t("Board.Repertoire.Lines.Hint")}
-          </Text>
           <Box
             ref={scrollRef}
             className={classes.scroll}
@@ -274,6 +271,9 @@ export function RepertoireLinesList({
               })}
             </div>
           </Box>
+          <Text fz="xs" c="dimmed" px="xs">
+            {t("Board.Repertoire.Lines.Hint")}
+          </Text>
         </>
       )}
       <ConfirmModal

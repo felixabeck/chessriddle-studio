@@ -356,7 +356,7 @@ function RepertoireView() {
         h="100%"
         p="sm"
         className={`${paneClasses.root} ${paneClasses.content}`}
-        style={{ display: "flex", flexDirection: "column" }}
+        style={{ overflow: "auto" }}
         aria-busy={pending || undefined}
         data-repertoire-pane
       >
