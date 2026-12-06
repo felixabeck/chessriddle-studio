@@ -192,6 +192,7 @@
         "src/utils/engines.ts",
         "src/utils/engineInstall.ts",
         "src/utils/chessRiddleTraining.ts",
+        "src/utils/solutionMarks.ts",
         "src/utils/puzzles.ts",
         "src/utils/signedCatalog.ts"
       ]

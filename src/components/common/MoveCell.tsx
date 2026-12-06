@@ -1,6 +1,6 @@
 import { useTabAtom } from "@/state/tabScope";
-import { Box, rgba, useMantineTheme } from "@mantine/core";
-import { Flag } from "lucide-react";
+import { Box, rgba, useMantineTheme, VisuallyHidden } from "@mantine/core";
+import { Eye, Flag } from "lucide-react";
 import { useAtom } from "jotai";
 import type { MouseEvent, ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,6 +12,7 @@ import {
   annotationTextColor,
   formatNagGlyphs,
 } from "@/utils/annotation";
+import type { SolutionMark } from "@/utils/solutionMarks";
 import classes from "./MoveCell.module.css";
 
 /**
@@ -57,6 +58,8 @@ interface MoveCellProps {
   openVariation?: boolean;
   /** Flagged as unsure during an active scoresheet photo review. */
   unsure?: boolean;
+  /** A finished puzzle's verdict on this move (MoveCell.module.css draws it). */
+  solutionMark?: SolutionMark;
   ref?: RefObject<HTMLButtonElement>;
 }
 
@@ -89,7 +92,26 @@ function MoveCell(props: MoveCellProps) {
     hover = rgba(theme.colors[color][6], 0.1);
   }
 
-  // Every current move is gold, annotated or not, as [data-notation-current] .cell draws it.
+  // A finished puzzle's solution mark: a success or danger fill, and for a wrong move or a
+  // correction also that hue's text in place of the annotation hue (MoveCell.module.css draws the
+  // rings of a correction and a revealed move).
+  const markPalette =
+    props.solutionMark === "incorrect"
+      ? "danger"
+      : props.solutionMark === "correct" || props.solutionMark === "correction"
+        ? "success"
+        : undefined;
+  if (markPalette) {
+    background = `var(--mantine-color-${markPalette}-light)`;
+    hover = `var(--mantine-color-${markPalette}-light-hover)`;
+    if (props.solutionMark !== "correct") {
+      lightColor = `var(--mantine-color-${markPalette}-text)`;
+      darkColor = lightColor;
+    }
+  }
+
+  // Every current move is gold, annotated or not, as [data-notation-current] .cell draws it; a
+  // current wrong move or correction keeps its own hue there (MoveCell.module.css).
   if (props.isCurrentVariation) {
     background = "var(--move-current-fill)";
     hover = "var(--move-current-hover)";
@@ -102,6 +124,15 @@ function MoveCell(props: MoveCellProps) {
 
   const formattedMove = formatSan(props.move);
   const formattedNags = showAnnotations ? formatNagGlyphs(props.annotations) : "";
+  const solutionLabel =
+    props.solutionMark === "correct"
+      ? t("Notation.SolutionMark.Correct")
+      : props.solutionMark === "incorrect"
+        ? t("Notation.SolutionMark.Incorrect")
+        : props.solutionMark
+          ? t("Notation.SolutionMark.Solution")
+          : undefined;
+  const showsSolution = props.solutionMark === "correction" || props.solutionMark === "revealed";
   const title = props.unsure
     ? t("Notation.UnsureMove")
     : props.openVariation
@@ -116,6 +147,7 @@ function MoveCell(props: MoveCellProps) {
       data-notation-analysis={props.analysis ? "true" : undefined}
       data-notation-open-variation={props.openVariation ? "true" : undefined}
       data-notation-unsure={props.unsure ? "true" : undefined}
+      data-notation-solution-mark={props.solutionMark}
       title={title}
       aria-label={
         props.unsure
@@ -136,6 +168,8 @@ function MoveCell(props: MoveCellProps) {
         {props.isStart && <Flag style={{ marginRight: 5 }} size="0.875rem" />}
         {formattedMove}
         {formattedNags}
+        {showsSolution && <Eye aria-hidden="true" className={classes.solutionIcon} />}
+        {solutionLabel && <VisuallyHidden>{` ${solutionLabel}`}</VisuallyHidden>}
       </Box>
       {props.rightAccessory && (
         <Box component="span" className={classes.rightAccessory}>

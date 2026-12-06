@@ -32,6 +32,7 @@ import {
 
 import type { Annotation } from "@/utils/annotation";
 import { inlineMoveNumber } from "@/utils/format";
+import { type SolutionMarks, solutionMarkKey } from "@/utils/solutionMarks";
 import { isRepertoireTab } from "@/utils/tabs";
 import {
   getBoardState,
@@ -56,6 +57,8 @@ export type NotationMoveActions =
       delete: (path: number[]) => void;
     };
 export const NotationMoveActionsContext = createContext<NotationMoveActions | undefined>(undefined);
+/** Solution marks of a finished puzzle's notation; absent everywhere else. */
+export const NotationSolutionMarksContext = createContext<SolutionMarks | undefined>(undefined);
 
 type CompleteMoveCellProps = {
   halfMoves: number;
@@ -113,11 +116,13 @@ function CompleteMoveCell({
 }: CompleteMoveCellProps) {
   const store = useContext(TreeStateContext)!;
   const moveActions = useContext(NotationMoveActionsContext);
+  const solutionMarks = useContext(NotationSolutionMarksContext);
   const switchChapter = useFileChapterSwitch();
   const fileOccurrences = useFileOccurrences();
   const state = store.getState();
   const path = useMemo(() => pathForNotationNode(nodeIndex, node) ?? [], [node, nodeIndex]);
   const isCurrentVariation = providedIsCurrentVariation ?? node === state.currentNode();
+  const solutionMark = solutionMarks?.get(solutionMarkKey(path));
   const isStart = providedIsStart ?? equal(path, state.headers.start || []);
   const boardState = useMemo(() => getBoardState(fen), [fen]);
   const transpositionTarget = useMemo(() => {
@@ -179,6 +184,7 @@ function CompleteMoveCell({
       analysis={analysis}
       openVariation={openVariation}
       unsure={unsure}
+      solutionMark={solutionMark}
     />
   ) : null;
   // Outside the move button, like the clock: not part of the move's accessible name.

@@ -1,7 +1,7 @@
 import { makeUci, parseUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
 import { expect, test, vi } from "vitest";
-import type { TrainingPuzzle } from "@/bindings";
+import type { TrainingPuzzle, TrainingVerdict } from "@/bindings";
 import {
     canSubmitTraining,
     trainingDecision,
@@ -15,7 +15,7 @@ import {
 } from "./chessRiddleTraining";
 import { createTab } from "./tabs";
 import { deserializeStorageValue } from "@/state/store/debouncedStorage";
-import { treeIteratorMainLine, type TreeState } from "./treeReducer";
+import { treeIteratorMainLine, type TreeNode, type TreeState } from "./treeReducer";
 import { createStore } from "jotai";
 import { tabsAtom } from "@/state/atoms";
 vi.mock("@/platform/tauri", () => ({
@@ -159,7 +159,7 @@ test("verdict marks a canonical castling move reported with its rook gesture", (
         sideToMove: "white" as const,
     };
     const submittedRoot = trainingAnalysisTree(castlingPuzzle, ["e1g1"]).root;
-    const tree = trainingVerdictTree(castlingPuzzle, submittedRoot, {
+    const { tree, marks } = trainingVerdictTree(castlingPuzzle, submittedRoot, {
         isCorrect: false,
         tooShort: false,
         ratingChange: 0,
@@ -175,7 +175,83 @@ test("verdict marks a canonical castling move reported with its rook gesture", (
         incorrectMovePath: [-1],
     });
 
-    expect(tree.root.children[0].nags).toEqual([2]);
+    expect(tree.root.children[0].nags).toEqual([]);
+    expect(marks.get("0")).toBe("incorrect");
+    expect(marks.get("1")).toBe("correction");
+});
+
+const verdictBase: TrainingVerdict = {
+    isCorrect: true,
+    tooShort: false,
+    ratingChange: 8,
+    playerRating: 1508,
+    puzzleRating: 1500,
+    rated: true,
+    ratingPending: false,
+    feedbackCode: "correct",
+    feedbackContext: "analysis",
+    correctVariation: [],
+    incorrectMove: null,
+    correctMove: null,
+    incorrectMovePath: null,
+};
+
+const allNags = (node: TreeNode): number[] =>
+    node.children.flatMap((child) => [...child.nags, ...allNags(child)]);
+
+test("a correct verdict marks every entered move correct and the unplayed solution revealed", () => {
+    // The solver enters two defences of their own, 2.Bc4 Nf6 and 2.d4 exd4; the server's line
+    // runs 2.Nf3 Nc6 3.Bb5.
+    const submittedRoot = trainingAnalysisTree(puzzle, ["e7e5", "f1c4", "g8f6"]).root;
+    submittedRoot.children[0].children.push(
+        trainingAnalysisTree(puzzle, ["e7e5", "d2d4", "e5d4"]).root.children[0].children[0],
+    );
+    const { tree, marks } = trainingVerdictTree(puzzle, submittedRoot, {
+        ...verdictBase,
+        correctVariation: ["e7e5", "g1f3", "b8c6", "f1b5"],
+    });
+
+    expect(allNags(tree.root)).toEqual([]);
+    expect(tree.root.children[0].children.map((child) => child.san)).toEqual(["Bc4", "d4", "Nf3"]);
+    expect(Object.fromEntries(marks)).toEqual({
+        "0": "correct",
+        "0,0": "correct",
+        "0,0,0": "correct",
+        "0,1": "correct",
+        "0,1,0": "correct",
+        "0,2": "revealed",
+        "0,2,0": "revealed",
+        "0,2,0,0": "revealed",
+    });
+});
+
+test("a wrong verdict marks only the moves before the mistake correct", () => {
+    // 1...e5 2.Nf3 Nf6? with 2...Nc6 right; 2.Bc4 was entered too but never checked.
+    const submitted = trainingAnalysisTree(puzzle, ["e7e5", "g1f3", "g8f6"]);
+    const bishop = trainingAnalysisTree(puzzle, ["e7e5", "f1c4"]).root.children[0].children[0];
+    submitted.root.children[0].children.push(bishop);
+    const { tree, marks } = trainingVerdictTree(puzzle, submitted.root, {
+        ...verdictBase,
+        isCorrect: false,
+        feedbackCode: "incorrect",
+        correctVariation: ["e7e5", "g1f3", "b8c6", "f1b5"],
+        incorrectMove: "g8f6",
+        correctMove: "b8c6",
+        incorrectMovePath: [0, 0],
+    });
+
+    expect(allNags(tree.root)).toEqual([]);
+    expect(tree.root.children[0].children[0].children.map((child) => child.san)).toEqual([
+        "Nf6",
+        "Nc6",
+    ]);
+    expect(Object.fromEntries(marks)).toEqual({
+        "0": "correct",
+        "0,0": "correct",
+        "0,0,0": "incorrect",
+        "0,0,1": "correction",
+        "0,0,1,0": "revealed",
+    });
 });
 
 test.each([

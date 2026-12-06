@@ -5,6 +5,7 @@ import { makeSan } from "chessops/san";
 import type { TrainingPuzzle, TrainingTreeNode, TrainingVerdict } from "@/bindings";
 import { makeMove } from "@/state/store/tree";
 import { positionFromFen } from "./chessops";
+import { type SolutionMark, type SolutionMarks, solutionMarkKey } from "./solutionMarks";
 import { defaultTree, getBoardState, type TreeNode, type TreeState } from "./treeReducer";
 
 // Mirrors the native submission bound from the server contract.
@@ -118,26 +119,45 @@ export function trainingMoveNotice(
     return { move: parsed };
 }
 
-/** Optional annotations degrade independently of the already committed verdict. */
+/**
+ * The verdict's notation: the submitted tree plus the server's solution moves, with a solution marks
+ * per move (`SolutionMark`). Marks degrade independently of the already committed verdict:
+ * a server path or move that does not fit the tree leaves those moves unmarked.
+ */
 export function trainingVerdictTree(
     puzzle: TrainingPuzzle,
     submittedRoot: TreeNode,
     verdict: TrainingVerdict,
-): TreeState {
+): { tree: TreeState; marks: SolutionMarks } {
     const tree = defaultTree(puzzle.decisionFen);
     tree.headers.orientation = puzzle.sideToMove;
     tree.root = structuredClone(submittedRoot);
+    const marks = new Map<string, SolutionMark>();
+    const mark = (path: readonly number[], value: SolutionMark) =>
+        marks.set(solutionMarkKey(path), value);
     const follow = (path: number[]) => {
         let node: TreeNode | undefined = tree.root;
         for (const index of path) node = node?.children[index];
         return node;
     };
+    // An accepted submission makes every entered move correct, the opponent's replies included.
+    if (verdict.isCorrect) {
+        const visit = (node: TreeNode, path: number[]) =>
+            node.children.forEach((child, index) => {
+                const childPath = [...path, index];
+                mark(childPath, "correct");
+                visit(child, childPath);
+            });
+        visit(tree.root, []);
+    }
+    /** Plays `token` after `path`; `added` is false when the move was already in the tree. */
     const add = (path: number[], token: string) => {
         const parent = follow(path);
         if (!parent) return;
         const parsed = parseUci(token);
         const [pos] = positionFromFen(parent.fen);
         if (!parsed || !pos?.isLegal(parsed)) return;
+        const before = parent.children.length;
         tree.position = path;
         makeMove({
             state: tree,
@@ -146,12 +166,10 @@ export function trainingVerdictTree(
             sound: false,
             changeHeaders: false,
         });
-        const child = follow(tree.position);
-        if (child && !child.nags.includes(2)) child.nags = [1];
-        return [...tree.position];
+        return { path: [...tree.position], added: parent.children.length > before };
     };
     const serverPath = verdict.incorrectMovePath;
-    if (serverPath && verdict.incorrectMove && verdict.correctMove) {
+    if (!verdict.isCorrect && serverPath && verdict.incorrectMove && verdict.correctMove) {
         const path = serverPath.length === 1 && serverPath[0] === -1 ? [0] : [0, ...serverPath];
         const wrong = follow(path);
         const parent = follow(path.slice(0, -1));
@@ -163,17 +181,33 @@ export function trainingVerdictTree(
             pos?.isLegal(parsed) &&
             makeUci(canonicalMove(pos, wrong.move)) === makeUci(canonicalMove(pos, parsed))
         ) {
+            // Only the moves leading to the mistake were checked before it.
+            for (let length = 1; length < path.length; length++)
+                mark(path.slice(0, length), "correct");
+            mark(path, "incorrect");
             const correction = add(path.slice(0, -1), verdict.correctMove);
-            if (correction) wrong.nags = [2];
+            if (correction?.added) mark(correction.path, "correction");
         }
     }
-    let path: number[] | undefined = [];
+    // The solution line: a move already in the tree matches the solution and so is correct; from
+    // the first move the solver did not enter, the rest of the line is revealed.
+    let path: number[] = [];
+    let revealed = false;
     for (const token of verdict.correctVariation) {
-        if (!path) break;
-        path = add(path, token);
+        const step = add(path, token);
+        if (!step) break;
+        path = step.path;
+        const key = solutionMarkKey(path);
+        if (step.added || revealed) {
+            revealed = true;
+            if (!marks.has(key)) mark(path, "revealed");
+        } else if (marks.get(key) !== "incorrect") {
+            if (marks.get(key) === "correction") revealed = true;
+            else mark(path, "correct");
+        }
     }
     tree.position = [];
-    return tree;
+    return { tree, marks };
 }
 
 /** Build the analysis mainline locally, without crossing the native PGN lexer. */

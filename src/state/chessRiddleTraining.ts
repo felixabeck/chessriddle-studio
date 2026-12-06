@@ -12,6 +12,7 @@ import { trainingSummary } from "./chessRiddleTrainingSummary";
 import { createTreeStore, type TreeStore } from "./store/tree";
 import { defaultTree } from "@/utils/treeReducer";
 import { produce } from "immer";
+import type { SolutionMarks } from "@/utils/solutionMarks";
 import {
     MAX_TRAINING_SUBMISSION_PLIES,
     MAX_TRAINING_DURATION_MS,
@@ -45,6 +46,8 @@ export type TrainingSession = {
     phase: "idle" | "loading" | "solving" | "submitting" | "verdict" | "error" | "empty";
     elapsedStart: number | null;
     verdict: TrainingVerdict | null;
+    /** Solution marks of the verdict's notation, keyed by tree path; null before a verdict. */
+    solutionMarks: SolutionMarks | null;
     error: AccountError | null;
     failedOperation: Operation | null;
     frozenSubmission: TrainingSubmission | null;
@@ -98,6 +101,7 @@ export function createChessRiddleTrainingSessions(
                     phase: "idle",
                     elapsedStart: null,
                     verdict: null,
+                    solutionMarks: null,
                     error: null,
                     failedOperation: null,
                     frozenSubmission: null,
@@ -202,6 +206,7 @@ export function createChessRiddleTrainingSessions(
             inputNotice: null,
             rejectedTree: null,
             verdict: null,
+            solutionMarks: null,
             elapsedStart: null,
             error: null,
             failedOperation: null,
@@ -255,19 +260,19 @@ export function createChessRiddleTrainingSessions(
             // The server already recorded the attempt, and the summary is global across tabs.
             summary.record(verdict, accountIdentity);
             if (!current(tabId, entry, identity)) return;
+            let solutionMarks: SolutionMarks | null = null;
             if (!verdict.tooShort && entry.state.puzzle && entry.state.treeStore) {
-                entry.state.treeStore
-                    .getState()
-                    .setState(
-                        trainingVerdictTree(
-                            entry.state.puzzle,
-                            entry.state.treeStore.getState().root,
-                            verdict,
-                        ),
-                    );
+                const result = trainingVerdictTree(
+                    entry.state.puzzle,
+                    entry.state.treeStore.getState().root,
+                    verdict,
+                );
+                solutionMarks = result.marks;
+                entry.state.treeStore.getState().setState(result.tree);
             }
             publish(entry, {
                 verdict,
+                solutionMarks,
                 rejectedTree: verdict.tooShort ? JSON.stringify(request.tree) : null,
                 phase: verdict.tooShort ? "solving" : "verdict",
                 frozenSubmission: null,

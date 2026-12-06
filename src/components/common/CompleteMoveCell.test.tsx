@@ -153,6 +153,7 @@ vi.mock("./MoveCell", async (importOriginal) => {
           type="button"
           data-move={props.move}
           data-analysis={props.analysis ? "true" : undefined}
+          data-notation-solution-mark={props.solutionMark}
           onClick={props.onClick}
           onContextMenu={props.onContextMenu}
         >
@@ -187,6 +188,7 @@ vi.mock("@mantine/core", () => {
 
 import CompleteMoveCell, {
   NotationMoveActionsContext,
+  NotationSolutionMarksContext,
   type NotationMoveActions,
 } from "./CompleteMoveCell";
 import { MoveDeletionContext } from "./MoveDeletionContext";
@@ -255,6 +257,53 @@ afterEach(async () => {
   host.remove();
   resetFilePositionIndexForTests();
   removeFileFreshness("tab");
+});
+
+test("a move takes the solution mark the context keys by its own tree path", async () => {
+  const tree = defaultTree();
+  const e4 = createNode({ fen: "e4 b - - 0 1", move: parseUci("e2e4")!, san: "e4", halfMoves: 1 });
+  const d4 = createNode({ fen: "d4 b - - 0 1", move: parseUci("d2d4")!, san: "d4", halfMoves: 1 });
+  tree.root.children = [e4, d4];
+  const store = createTreeStore();
+  store.setState({ ...store.getState(), root: tree.root });
+  const index = createNotationNodeIndex(tree.root);
+  const cell = (node: TreeNode) => (
+    <CompleteMoveCell
+      node={node}
+      nodeIndex={index}
+      root={tree.root}
+      halfMoves={node.halfMoves}
+      move={node.san}
+      fen={node.fen}
+      comment=""
+      annotations={[]}
+      showComments={false}
+      isStart={false}
+      isCurrentVariation={false}
+    />
+  );
+  await act(async () => {
+    root.render(
+      <TreeStateContext.Provider value={store}>
+        <WorkspaceTabScope tabId="tab">
+          <NotationSolutionMarksContext.Provider value={new Map([["1", "revealed" as const]])}>
+            {cell(e4)}
+            {cell(d4)}
+          </NotationSolutionMarksContext.Provider>
+        </WorkspaceTabScope>
+      </TreeStateContext.Provider>,
+    );
+  });
+
+  expect(
+    [...host.querySelectorAll("[data-move]")].map((move) => [
+      move.getAttribute("data-move"),
+      move.getAttribute("data-notation-solution-mark"),
+    ]),
+  ).toEqual([
+    ["e4", null],
+    ["d4", "revealed"],
+  ]);
 });
 
 test("renders the starting comment before the move and updates it without changing the node", async () => {

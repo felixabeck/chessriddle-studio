@@ -723,10 +723,21 @@ test.each([false, true])(
         await sessions.submit("tab");
         expect(api.chessriddleTrainingSubmit.mock.calls[0][0].tree).toEqual(entered);
         const branches = store.getState().root.children[0].children;
-        expect(branches[0].children[0].nags).toEqual([1]);
-        expect(branches[1].children[0].nags).toEqual([2]);
         expect(branches[1].children[1].san).toBe("Nc6");
-        expect(branches[1].children[1].nags).toEqual([1]);
+        // Solution marks, never NAGs: the verdict does not annotate the solver's game.
+        expect(branches.flatMap((branch) => branch.children.map((child) => child.nags))).toEqual([
+            [],
+            [],
+            [],
+        ]);
+        expect(Object.fromEntries(sessions.get("tab")!.solutionMarks!)).toEqual({
+            "0": "correct",
+            "0,0": "correct",
+            "0,0,0": "correct",
+            "0,1": "correct",
+            "0,1,0": "incorrect",
+            "0,1,1": "correction",
+        });
         sessions.undo("tab", [0]);
         expect(store.getState().root.children).toHaveLength(1);
         function fillAfterFirst() {
@@ -744,6 +755,8 @@ test.each([[[9, 0]], [[0, 0]]])(
         fill(sessions);
         api.chessriddleTrainingSubmit.mockResolvedValueOnce({
             ...verdict,
+            isCorrect: false,
+            feedbackCode: "incorrect",
             incorrectMove: "b8c6",
             correctMove: "e7e4",
             incorrectMovePath,
@@ -755,7 +768,18 @@ test.each([[[9, 0]], [[0, 0]]])(
         expect(
             sessions.get("tab")!.treeStore!.getState().root.children[0].children[0].children[0]
                 .nags,
-        ).toEqual([1]);
+        ).toEqual([]);
+        // An unknown path marks no mistake; an illegal correction adds no move and no mark.
+        expect(Object.fromEntries(sessions.get("tab")!.solutionMarks!)).toEqual({
+            "0": "correct",
+            "0,0": "correct",
+            "0,0,0": incorrectMovePath[0] === 9 ? "correct" : "incorrect",
+        });
+        expect(
+            sessions.get("tab")!.treeStore!.getState().root.children[0].children[0].children,
+        ).toHaveLength(1);
+        await sessions.next("tab");
+        expect(sessions.get("tab")!.solutionMarks).toBeNull();
     },
 );
 

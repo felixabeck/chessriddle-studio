@@ -121,3 +121,40 @@
 .rightAccessory {
   flex-shrink: 0;
 }
+
+/* A finished puzzle's solution marks (DESIGN.md "Notation moves"), as the ChessRiddle website draws
+   them. MoveCell.tsx sets the fills and text: an accepted move takes the quiet success fill with
+   ordinary text, the first wrong move the danger text and fill, the correction at the mistake the
+   success text and fill. Here the correction adds a quiet ring, and a solution move the solver did
+   not enter is only a quiet success ring. Correction and revealed moves carry the eye icon. */
+.cell[data-notation-solution-mark="correction"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cf-move-correct) 30%, transparent);
+}
+
+.cell[data-notation-solution-mark="revealed"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cf-move-correct) 45%, transparent);
+}
+
+/* The current wrong move or correction keeps its own hue, stronger, instead of the gold fill, and a
+   current revealed move its ring, stronger, in every scheme (after the dark gold-ring rule). */
+[data-notation-current="true"] .cell[data-notation-solution-mark="revealed"] {
+  box-shadow: inset 0 0 0 1px var(--cf-move-correct);
+}
+
+[data-notation-current="true"] .cell[data-notation-solution-mark="incorrect"] {
+  background: var(--mantine-color-danger-light-hover);
+  box-shadow: inset 0 0 0 1px var(--cf-move-incorrect);
+}
+
+[data-notation-current="true"] .cell[data-notation-solution-mark="correction"] {
+  background: var(--mantine-color-success-light-hover);
+  box-shadow: inset 0 0 0 1px var(--cf-move-correct);
+}
+
+.solutionIcon {
+  width: 0.75em;
+  height: 0.75em;
+  margin-left: 4px;
+  flex-shrink: 0;
+  color: var(--mantine-color-dimmed);
+}

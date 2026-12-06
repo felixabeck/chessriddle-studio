@@ -1264,6 +1264,8 @@ for (const locale of ["en-US", "de-DE"] as const) {
                             result: {
                                 ...verdict,
                                 isCorrect: false,
+                                // 3.Bb5 is a solution move the solver did not enter.
+                                correctVariation: ["e7e5", "g1f3", "b8c6", "f1b5"],
                                 incorrectMove: "g8f6",
                                 correctMove: "b8c6",
                                 incorrectMovePath: [1, 0],
@@ -1384,18 +1386,54 @@ for (const locale of ["en-US", "de-DE"] as const) {
                         .locator("#bottomRight")
                         .getByRole("heading", { name: text("Training.Solution"), exact: true }),
                 ).toBeVisible();
+                // Solution marks as on chessriddle.com, never "!" or "?" NAGs: the moves before
+                // the mistake are correct, the mistake is wrong and its correction a solution move.
+                const solutionMark = (mark: string) =>
+                    page.locator(`#bottomRight [data-notation-solution-mark="${mark}"]`);
                 await expect(
-                    page.locator("#bottomRight").getByRole("button", { name: /^[N♘]f6\?$/ }),
+                    page.locator("#bottomRight").getByRole("button", {
+                        name: new RegExp(`^[N♘]f6 ${text("Notation.SolutionMark.Incorrect")}$`),
+                    }),
                 ).toBeVisible();
-                await expect(
-                    page.locator("#bottomRight").getByRole("button", { name: /^[N♘]c6!$/ }),
-                ).toHaveCount(2);
+                await expect(solutionMark("incorrect")).toHaveCount(1);
+                await expect(solutionMark("correction")).toHaveText(
+                    new RegExp(`^[N♘]c6 ${text("Notation.SolutionMark.Solution")}$`),
+                );
                 await expect(
                     notation
-                        .getByRole("button", { name: /^[N♘]c6!$/ })
-                        .first()
+                        .getByRole("button", {
+                            name: new RegExp(`^[N♘]c6 ${text("Notation.SolutionMark.Correct")}$`),
+                        })
                         .locator(".."),
-                ).toHaveText(/^2\.\.\.[N♘]c6!$/);
+                ).toHaveText(
+                    new RegExp(`^2\\.\\.\\.[N♘]c6 ${text("Notation.SolutionMark.Correct")}$`),
+                );
+                await expect(solutionMark("revealed")).toHaveText(
+                    new RegExp(`^[B♗]b5 ${text("Notation.SolutionMark.Solution")}$`),
+                );
+                await expect(page.locator("#bottomRight")).not.toContainText(/[!?]/);
+                // The revealed ring, and a current wrong move keeping its own hue over the gold.
+                const ring = (mark: string) =>
+                    solutionMark(mark).evaluate((cell) => getComputedStyle(cell).boxShadow);
+                const probe = (color: string) =>
+                    page.evaluate((value) => {
+                        const element = document.createElement("span");
+                        element.style.color = value;
+                        document.body.append(element);
+                        const resolved = getComputedStyle(element).color;
+                        element.remove();
+                        return resolved;
+                    }, color);
+                expect(await ring("revealed")).toContain("inset");
+                await solutionMark("incorrect").click();
+                expect(await ring("incorrect")).toContain(await probe("var(--cf-move-incorrect)"));
+                for (const mark of ["correction", "revealed"]) {
+                    await solutionMark(mark).click();
+                    expect(await ring(mark)).toContain(await probe("var(--cf-move-correct)"));
+                }
+                await page
+                    .getByRole("button", { name: text("Training.FirstPosition"), exact: true })
+                    .click();
                 await page
                     .getByRole("button", { name: text("Training.NextPosition"), exact: true })
                     .click();

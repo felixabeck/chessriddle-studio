@@ -8,7 +8,7 @@ vi.mock("jotai", () => ({
   useAtom: () => [true],
   useAtomValue: () => "english",
 }));
-vi.mock("lucide-react", () => ({ Flag: () => null }));
+vi.mock("lucide-react", () => ({ Flag: () => null, Eye: () => <svg data-testid="eye" /> }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ i18n: { language: "en-US" }, t: (key: string) => key }),
 }));
@@ -16,6 +16,7 @@ vi.mock("@mantine/core", () => ({
   Box: ({ component: Component = "div", children, ...props }: any) => (
     <Component {...props}>{children}</Component>
   ),
+  VisuallyHidden: ({ children }: any) => <span data-visually-hidden>{children}</span>,
   rgba: (color: string, alpha: number) => `rgba(${color}, ${alpha})`,
   useMantineTheme: () => ({
     colors: {
@@ -214,4 +215,63 @@ test("an unsure move carries data-notation-unsure and announces itself to assist
   expect(cell().getAttribute("data-notation-unsure")).toBe("true");
   expect(cell().getAttribute("title")).toBe("Notation.UnsureMove");
   expect(cell().getAttribute("aria-label")).toBe("Notation.UnsureMoveLabel");
+});
+
+test.each([
+  [
+    "correct",
+    "var(--mantine-color-success-light)",
+    "var(--cf-annotation-teal-text)",
+    false,
+    "Notation.SolutionMark.Correct",
+  ],
+  [
+    "incorrect",
+    "var(--mantine-color-danger-light)",
+    "var(--mantine-color-danger-text)",
+    false,
+    "Notation.SolutionMark.Incorrect",
+  ],
+  [
+    "correction",
+    "var(--mantine-color-success-light)",
+    "var(--mantine-color-success-text)",
+    true,
+    "Notation.SolutionMark.Solution",
+  ],
+  [
+    "revealed",
+    "transparent",
+    "var(--cf-annotation-teal-text)",
+    true,
+    "Notation.SolutionMark.Solution",
+  ],
+] as const)(
+  "a %s solution mark draws its fill, eye icon and spoken label over the move's NAG",
+  async (mark, fill, text, eye, label) => {
+    await act(async () =>
+      root.render(
+        <MoveCell
+          annotations={["!"]}
+          isStart={false}
+          isCurrentVariation={false}
+          move="Nf3"
+          onClick={onClick}
+          onContextMenu={() => {}}
+          solutionMark={mark}
+        />,
+      ),
+    );
+    expect(cell().getAttribute("data-notation-solution-mark")).toBe(mark);
+    expect(cell().style.getPropertyValue("--move-bg")).toBe(fill);
+    expect(cell().querySelector('[data-testid="eye"]') !== null).toBe(eye);
+    expect(cell().querySelector("[data-visually-hidden]")?.textContent).toBe(` ${label}`);
+    expect(cell().style.getPropertyValue("--light-color")).toBe(text);
+  },
+);
+
+test("a move without a solution mark carries no mark attribute, icon or spoken label", () => {
+  expect(cell().hasAttribute("data-notation-solution-mark")).toBe(false);
+  expect(cell().querySelector('[data-testid="eye"]')).toBeNull();
+  expect(cell().querySelector("[data-visually-hidden]")).toBeNull();
 });

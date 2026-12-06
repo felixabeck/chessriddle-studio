@@ -2,6 +2,7 @@ import { Button, Group, Kbd, Loader, Paper, Portal, Stack, Text, Title } from "@
 import { makeUci, parseUci } from "chessops";
 import { positionFromFen } from "@/utils/chessops";
 import GameNotation from "@/components/common/GameNotation";
+import { NotationSolutionMarksContext } from "@/components/common/CompleteMoveCell";
 import { TreeStateProvider } from "@/components/common/TreeStateContext";
 import {
   ChevronFirst,
@@ -478,16 +479,20 @@ export default function ChessRiddleTraining({
             {puzzle && treeStore && tree && (
               <>
                 <TreeStateProvider store={treeStore}>
-                  <GameNotation
-                    moveActions={
-                      solving
-                        ? {
-                            promote: (path) => sessions.promote(id, path),
-                            delete: (path) => sessions.undo(id, path),
-                          }
-                        : false
-                    }
-                  />
+                  <NotationSolutionMarksContext.Provider
+                    value={solution ? (state.solutionMarks ?? undefined) : undefined}
+                  >
+                    <GameNotation
+                      moveActions={
+                        solving
+                          ? {
+                              promote: (path) => sessions.promote(id, path),
+                              delete: (path) => sessions.undo(id, path),
+                            }
+                          : false
+                      }
+                    />
+                  </NotationSolutionMarksContext.Provider>
                 </TreeStateProvider>
                 <Group gap="xs" wrap="wrap">
                   <IconAction

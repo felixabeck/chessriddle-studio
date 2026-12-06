@@ -19,6 +19,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Fixed
 
+- ChessRiddle training: the solution no longer puts "!" behind every move of the server's line, opponent replies included. As on chessriddle.com, a solved puzzle shows every move you entered, your own defences included, on a quiet green background. A missed puzzle shows your moves before the mistake in green and the wrong move in red. The right move at that point is green with an eye icon, and solution moves you did not enter get a thin green frame and the eye icon.
 - Open variations: a side line one move long is no longer framed, counted or jumped to when its position goes on in another move order, in the same chapter or in another chapter of the same file.
 - A database's game list in a narrow window no longer turns into stacked blocks after Settings was opened.
 - A tournament whose games cross New Year, such as a club championship from October to May, is one event in a database's Events list, its tournament search and a player's Tournaments. A pause of more than about four months between games starts the tournament's next edition, so two seasons stay apart. Existing databases are updated once when they are opened.
