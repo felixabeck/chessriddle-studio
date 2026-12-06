@@ -32291,3 +32291,17 @@ Fixed by re-recording both snapshots in the e2e container (`run-e2e-container.mj
 * **Failure scenario:** a correct solution 31...Rf2 32.Ka2 Rf1 33.Qd2 Nb3 34.f6+ Kf7 shows "!" and the teal "!" colour on 31...Rf2, 32.Ka2, 32...Rf1 and the server's side line 33.Qxf1 Bxf1, the opponent's replies included, while the solver's own accepted defence 33.Qd2 Nb3 34.f6+ Kf7 stays plain. Felix: "Why does every move in the main line have an exclamation mark? … the green highlight should be every move that is correct."
 * **Defect:** `trainingVerdictTree` writes NAG 1 ("!") on every move of `verdict.correctVariation` and NAG 2 ("?") on the wrong move, so the notation's annotation colour stands in for correctness. Nothing marks the submitted moves the server accepted, and nothing separates the solver's moves from solution moves added afterwards.
 * **Proof:** the verdict tree carries no NAGs; a correct verdict marks every submitted move correct and unplayed solution moves revealed; a wrong verdict marks only the moves before the mistake correct, the mistake incorrect, the correction and the rest of the line as solution moves, as chessriddle.com's `completedReviewMarks.ts` and `solutionOverlay.ts` do.
+
+---
+
+## 2026-12-06 — filed through the inbox spool
+
+### CoachPage's repertoire-departure test fails under the full related-tests load with an engine-owner storage error
+
+* **ID:** f-20261206-09 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-06, related tests for the training solution marks (f-20261206-07) in a build worktree
+* **Where:** `src/components/coach/CoachPage.test.tsx:1406` ("a repertoire departure lists the window's games, and a game opens on the board (sheet row 58)"); the message comes from `src/state/engineOwnerStorage.ts:248`.
+* **Failure scenario:** `agent-gate pnpm exec vitest related --run …` over 365 files (9635 tests) fails this one test: `notificationsShow` was called once with `{ color: "danger", message: "refusing to persist an invalid engine owner record" }` instead of `{ color: "warning", message: "Coach.Insights.RepertoirePositionGone" }`. The same file passes 34/34 run alone, twice in the worktree and twice on master.
+* **Defect:** the test waits for the "Show in repertoire" chain with two `setTimeout(0)` ticks rather than for its result, and under load a different notification comes first: opening the game earlier in the test triggers an engine-owner record write that the test environment refuses. That stray danger notification is reachable in the test and possibly in the product when a game opens from the Coach page.
+* **Proof:** the test waits for the expected notification instead of a fixed number of ticks, and the engine-owner write either gets a valid record or stays out of the departure flow; `vitest related` over the same paths passes repeatedly.
