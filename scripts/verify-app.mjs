@@ -12671,8 +12671,15 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
              return true;`,
             [name],
           );
-        const repertoireTabName = `[...document.querySelectorAll('header [role="tab"]')]
-          .find((tab) => tab.textContent.includes('${REPERTOIRE_SCALE_NAME}'))`;
+        // The workspace tab carries the game's name, not the file's: the board tab is the selected
+        // workspace tab, remembered by its element id before another tab opens.
+        const workspaceTabs = `[...document.querySelectorAll('header [role="tablist"] [role="tab"]')]`;
+        const boardTabId = await session.execute(
+          `return ${workspaceTabs}.find((tab) => tab.getAttribute('aria-selected') === 'true')?.id ?? null;`,
+        );
+        if (!boardTabId)
+          throw new Error("the repertoire's board tab is not the selected workspace tab");
+        const repertoireTabName = `document.getElementById(${JSON.stringify(boardTabId)})`;
 
         await clickStrip("Info");
         await waitFor("the Info panel", () =>
@@ -12694,21 +12701,20 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
         );
         await waitFor("the new board tab", () =>
           session.execute(
-            `return [...document.querySelectorAll('header [role="tab"]')].length === 2 &&
+            `return ${workspaceTabs}.length === 2 &&
                ${repertoireTabName}?.getAttribute('aria-selected') !== 'true';`,
           ),
         );
         await measureReturn("another board tab", `${repertoireTabName}?.click();`);
         // The new tab is closed again, so the rest of the flow has the one board tab it expects.
         await session.execute(
-          `const tab = [...document.querySelectorAll('header [role="tab"]')]
-             .find((element) => !element.textContent.includes(arguments[0]));
+          `const tab = ${workspaceTabs}.find((element) => element.id !== arguments[0]);
            tab?.nextElementSibling?.click();
            return true;`,
-          [REPERTOIRE_SCALE_NAME],
+          [boardTabId],
         );
         await waitFor("one board tab", () =>
-          session.execute(`return document.querySelectorAll('header [role="tab"]').length === 1;`),
+          session.execute(`return ${workspaceTabs}.length === 1 && !!${repertoireTabName};`),
         );
 
         await showLibraryOverview(session);
