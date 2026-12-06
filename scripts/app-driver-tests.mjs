@@ -345,6 +345,25 @@ test("the --repertoire-scale tree has at least 6,000 moves and its movetext hold
   assert.equal(scaleRepertoireMovetext(scaleRepertoireTree().root), movetext);
 });
 
+test("the --repertoire-lists tree has above 9,800 moves and two White replies at ply 12 only", () => {
+  const { root, count } = scaleRepertoireTree({
+    maxPly: 15,
+    whiteWidth: (ply) => (ply === 12 ? 2 : 1),
+  });
+  assert.ok(count >= 9_800, `only ${count} moves`);
+  const widths = new Map();
+  const walk = (node, ply) => {
+    if (ply % 2 === 0 && node.children.length > 0) {
+      widths.set(ply, Math.max(widths.get(ply) ?? 0, node.children.length));
+    }
+    for (const child of node.children) walk(child, ply + 1);
+  };
+  walk(root, 0);
+  assert.equal(widths.get(12), 2);
+  for (const [ply, width] of widths) if (ply !== 12) assert.equal(width, 1, `ply ${ply}`);
+  assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--repertoire-lists"));
+});
+
 test("createScoresheetTestPng produces a valid 64x64 RGBA PNG with valid chunk CRCs and inflated scanlines", () => {
   const png = createScoresheetTestPng(64, 64);
   assert.deepEqual(

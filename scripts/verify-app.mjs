@@ -285,6 +285,8 @@ const databaseSelectionOnly = process.argv.includes("--database-selection");
 // A generated repertoire of at least 6,000 moves: open, coverage request, edits, save and reload,
 // with their timings printed.
 const repertoireScaleOnly = process.argv.includes("--repertoire-scale");
+// The Repertoire panel's lines and several-replies lists on a generated tree above 9,800 moves.
+const repertoireListsOnly = process.argv.includes("--repertoire-lists");
 // Combines fixture repertoire files in the Library root into one tree through the Library's dialog,
 // then keeps not-accepted replies and adds lines from another board.
 const repertoireCombineOnly = process.argv.includes("--repertoire-combine");
@@ -300,6 +302,7 @@ export const EXCLUSIVE_FLOW_FLAGS = [
   "--library-drag",
   "--progress-contract",
   "--repertoire-combine",
+  "--repertoire-lists",
   "--repertoire-scale",
   "--scoresheet-paste",
   "--timed-run",
@@ -11558,6 +11561,22 @@ async function writeFlowScreenshot(flow, directory, name, session) {
   console.log(`  .. ${flow} screenshot: ${path}`);
 }
 
+/** A flow's labelled check: a failed one leaves a screenshot named after its label's first word. */
+function flowAssertion(flow, screenshotDirectory, session) {
+  return async (label, action) => {
+    const passed = await assertion(label, action);
+    if (!passed) {
+      await writeFlowScreenshot(
+        flow,
+        screenshotDirectory,
+        `${label.split(" ")[0]}-fail.png`,
+        session,
+      ).catch((error) => console.log(`  .. screenshot unavailable: ${error.message}`));
+    }
+    return passed;
+  };
+}
+
 function appLogFile(profileDirectory) {
   return join(profileDirectory, ".local/share/com.chessriddle.studio/logs/chessriddle-studio.log");
 }
@@ -12313,12 +12332,18 @@ async function checkScaleNamedRows(session, place, named, everyMs) {
   return found.rows;
 }
 
-/** A deterministic White repertoire: `{ san, name?, children }` nodes under a root. */
-export function scaleRepertoireTree() {
+/**
+ * A deterministic White repertoire: `{ san, name?, children }` nodes under a root. Up to three Black
+ * moves at every Black turn and `whiteWidth(ply)` White moves at a White turn, to `maxPly`.
+ */
+export function scaleRepertoireTree({
+  maxPly = REPERTOIRE_SCALE_MAX_PLY,
+  whiteWidth = () => 1,
+} = {}) {
   let count = 0;
   let named = 0;
   const grow = (position, ply) => {
-    if (ply >= REPERTOIRE_SCALE_MAX_PLY) return [];
+    if (ply >= maxPly) return [];
     const moves = [];
     for (const [from, targets] of position.allDests()) {
       for (const to of targets) moves.push({ from, to });
@@ -12327,7 +12352,7 @@ export function scaleRepertoireTree() {
       .map((move) => ({ move, san: makeSan(position, move) }))
       .sort((a, b) => (a.san < b.san ? -1 : a.san > b.san ? 1 : 0));
     if (candidates.length === 0) return [];
-    const width = ply % 2 === 0 ? 1 : 3;
+    const width = ply % 2 === 0 ? whiteWidth(ply) : 3;
     const picked = [];
     for (let index = 0; index < Math.min(width, candidates.length); index++) {
       picked.push(candidates[(index * 7 + ply * 3) % candidates.length]);
@@ -12408,6 +12433,7 @@ const WEBDRIVER_KEY = {
   arrowRight: "\uE014",
   arrowDown: "\uE015",
   delete: "\uE017",
+  enter: "\uE007",
 };
 
 async function pressKeys(session, keys) {
@@ -12478,18 +12504,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
     createLogReader: () => createSinceOpenLogReader(appLogFile(profileDirectory)),
   });
   const timings = { moves: count, edits: [] };
-  const rs = async (label, action) => {
-    const passed = await assertion(label, action);
-    if (!passed) {
-      await writeFlowScreenshot(
-        "repertoire-scale",
-        screenshotDirectory,
-        `${label.split(" ")[0]}-fail.png`,
-        session,
-      ).catch((error) => console.log(`  .. screenshot unavailable: ${error.message}`));
-    }
-    return passed;
-  };
+  const rs = flowAssertion("repertoire-scale", screenshotDirectory, session);
   const totalMoves = () => session.execute(scaleTotalMovesScript);
   try {
     const opened = await rs(`RS1 a repertoire of ${count} moves opens in a board tab`, async () => {
@@ -13097,6 +13112,473 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
   }
 }
 
+// --repertoire-lists: the Repertoire panel's two lists (feedback rows 37 and 47) on a generated
+// White single tree of about 11,600 moves, above the friend's largest (9,800): two own replies at
+// every White turn of ply 12, so the several-replies list has hundreds of entries. Checks the lines
+// list at the root and three plies deep (shown count equal to the table's Lines column, rows
+// rendered at most REPERTOIRE_LISTS_MAX_ROWS, rows within REPERTOIRE_LISTS_SHOW_MS), opening a line
+// in a new analysis board, a delete of three selected lines and its one undo (move count and the
+// listed lines), the several-replies list, and that confirming an entry hides it (also after a page
+// reload), leaves the PGN file byte for byte as it was and leaves the practice deck file as it was.
+// Transpositions are covered by the unit and e2e tests; the generated tree is not built for them.
+const REPERTOIRE_LISTS_NAME = "verify-repertoire-lists";
+const REPERTOIRE_LISTS_FILE_ID = "verify-repertoire-lists-00000000-0000-4000-8000-000000000001";
+const REPERTOIRE_LISTS_ROOT_ID = "verify-repertoire-lists-db-root";
+const REPERTOIRE_LISTS_REFERENCE_NAME = "verify-repertoire-lists-reference";
+const REPERTOIRE_LISTS_MAX_PLY = 15;
+const REPERTOIRE_LISTS_TWO_REPLY_PLY = 12;
+const REPERTOIRE_LISTS_MIN_NODES = 9_800;
+const REPERTOIRE_LISTS_TIMEOUT_MS = 120_000;
+/** A list's rows must show within this time of the click, on a loaded machine too. */
+const REPERTOIRE_LISTS_SHOW_MS = 5_000;
+/** The virtualised list renders the rows in view plus an overscan: never the whole list. */
+const REPERTOIRE_LISTS_MAX_ROWS = 60;
+/** Lines selected and deleted together in RL4. */
+const REPERTOIRE_LISTS_DELETED = 3;
+/** After the Practice panel shows, a deck write would have come by now (sync debounce 250 ms). */
+const REPERTOIRE_LISTS_DECK_SETTLE_MS = 2_000;
+
+/** The open list's figures: count label, rendered rows and entries. */
+const LISTS_STATE_SCRIPT = `
+  const lines = document.querySelector('[data-repertoire-lines]');
+  const replies = document.querySelector('[data-several-replies]');
+  const count = lines?.querySelector('[data-lines-count]')?.textContent ?? null;
+  return {
+    lines: !!lines,
+    replies: !!replies,
+    count: count === null ? null : Number(count.replace(/[^0-9]/g, '')),
+    rows: lines ? lines.querySelectorAll('[data-line-row]').length : 0,
+    entries: replies ? replies.querySelectorAll('[data-replies-entry]').length : 0,
+    confirmedSwitch: !!document.querySelector('input[data-replies-show-confirmed]'),
+  };
+`;
+
+/** The sum of the Repertoire table's Lines column at the cursor. */
+const TABLE_LINES_SCRIPT = `
+  const cells = [...document.querySelectorAll('[data-repertoire-table] [data-in-repertoire] [data-move-row-lines]')];
+  if (cells.length === 0) return null;
+  return cells.reduce((sum, cell) => sum + Number(cell.textContent.replace(/[^0-9]/g, '') || 0), 0);
+`;
+
+async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
+  const fixtureDirectory = join(profileDirectory, "path-owner-fixture");
+  const filesWorkspace = join(fixtureDirectory, "files-workspace");
+  const practiceDirectory = join(profileDirectory, ".local/share/com.chessriddle.studio/practice");
+  const repertoirePath = join(filesWorkspace, `${REPERTOIRE_LISTS_NAME}.pgn`);
+  const { root, count } = scaleRepertoireTree({
+    maxPly: REPERTOIRE_LISTS_MAX_PLY,
+    whiteWidth: (ply) => (ply === REPERTOIRE_LISTS_TWO_REPLY_PLY ? 2 : 1),
+  });
+  if (count < REPERTOIRE_LISTS_MIN_NODES) {
+    throw new Error(
+      `the generated repertoire has ${count} moves, fewer than ${REPERTOIRE_LISTS_MIN_NODES}`,
+    );
+  }
+  const repertoirePgn = fixtureGamePgn(
+    "Lists repertoire",
+    "Lists repertoire",
+    "?",
+    `${scaleRepertoireMovetext(root)} *`,
+  ).replace('[Result "*"]', '[Result "*"]\n[RepertoireLayout "tree"]');
+  await mkdir(filesWorkspace, { recursive: true });
+  await writeFile(repertoirePath, repertoirePgn);
+  await writeFile(
+    join(filesWorkspace, `${REPERTOIRE_LISTS_NAME}.info`),
+    JSON.stringify({ type: "repertoire", tags: [] }),
+  );
+  await writeFile(
+    join(filesWorkspace, `${REPERTOIRE_LISTS_REFERENCE_NAME}.pgn`),
+    fixtureGamePgn("Lists reference", "Ref White", "Ref Black", "1. e4 e5 2. Nf3 Nc6 *"),
+  );
+  const leaves = scaleRepertoireLines(root).length;
+  console.log(
+    `  .. repertoire-lists: ${count} moves, ${leaves} lines, ${repertoirePgn.length} bytes`,
+  );
+  await seedDatabaseProfile(profileDirectory, {
+    flow: "repertoire-lists",
+    filesWorkspace,
+    rootId: REPERTOIRE_LISTS_ROOT_ID,
+    extraEntries: [
+      await pathAuthorityEntry(
+        REPERTOIRE_LISTS_FILE_ID,
+        REPERTOIRE_LISTS_NAME,
+        repertoirePath,
+        "pgnFile",
+        ["readPgn", "writePgn"],
+        false,
+      ),
+    ],
+    databaseFilename: "verify-repertoire-lists-reference.db3",
+    databaseTitle: "verify repertoire-lists reference",
+    seedPgnName: REPERTOIRE_LISTS_REFERENCE_NAME,
+    extraStorage: (reference) => ({ "reference-database": JSON.stringify(reference) }),
+  });
+
+  const { session } = await openAssertionSession({
+    label: "repertoire-lists",
+    createLogReader: () => createSinceOpenLogReader(appLogFile(profileDirectory)),
+  });
+  const timings = { moves: count, lines: leaves };
+  const rl = flowAssertion("repertoire-lists", screenshotDirectory, session);
+  const state = () => session.execute(LISTS_STATE_SCRIPT);
+  const clickSelector = async (label, selector) => {
+    const point = await reachableStableCoordinates(
+      session,
+      label,
+      `document.querySelector(${JSON.stringify(selector)})`,
+      [],
+      { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS },
+    );
+    await clickAt(session, point.x, point.y);
+  };
+  const totalMoves = () => session.execute(scaleTotalMovesScript);
+  // Opens the lines list and checks it: the shown count is the table's Lines sum, the rows come
+  // within the time bound, and only a window of them is rendered.
+  const checkLinesList = async (place) => {
+    const expected = await waitFor(`the table's lines ${place}`, () =>
+      session.execute(TABLE_LINES_SCRIPT),
+    );
+    const clicked = Date.now();
+    await clickSelector("the Lines from here button", "[data-open-lines]");
+    const shown = await waitFor(
+      `the lines list ${place}`,
+      async () => {
+        const now = await state();
+        return now.lines && now.rows > 0 ? now : false;
+      },
+      { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS, everyMs: 20 },
+    );
+    const ms = Date.now() - clicked;
+    timings[`lines ${place}`] = { ms, count: shown.count, rows: shown.rows };
+    if (shown.count !== expected) {
+      throw new Error(`the list ${place} shows ${shown.count} lines, the table ${expected}`);
+    }
+    if (shown.rows > REPERTOIRE_LISTS_MAX_ROWS) {
+      throw new Error(`the list ${place} renders ${shown.rows} rows`);
+    }
+    if (ms > REPERTOIRE_LISTS_SHOW_MS) {
+      throw new Error(`the list ${place} took ${ms} ms to show its rows`);
+    }
+    return shown;
+  };
+  try {
+    const opened = await rl(
+      `RL1 a repertoire of ${count} moves opens on its Repertoire panel`,
+      async () => {
+        await waitFor("repertoire-lists renderer startup", () =>
+          session.execute(closeControlProbe),
+        );
+        await session.call("POST", "/window/rect", { width: 1400, height: 900 });
+        const file = await filesRowCoordinates(session, REPERTOIRE_LISTS_NAME);
+        await clickAt(session, file.x, file.y);
+        const open = await reachableStableCoordinates(
+          session,
+          "the repertoire's Open game button",
+          `[...document.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Open game')`,
+          [],
+          { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS },
+        );
+        await clickAt(session, open.x, open.y);
+        await waitFor(
+          "the Repertoire panel's table",
+          () =>
+            session.execute(
+              `return !!document.querySelector('[data-repertoire-table] [data-in-repertoire]');`,
+            ),
+          { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS, everyMs: 50 },
+        );
+        const shown = await waitFor("the stats line's move count", totalMoves, {
+          timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS,
+        });
+        if (shown !== count)
+          throw new Error(`the stats line shows ${shown} moves, expected ${count}`);
+      },
+    );
+    const rootList = await rl(
+      "RL2 Lines from here at the root lists every line, windowed and in time",
+      async () => {
+        if (!opened) throw new Error("RL1 the repertoire did not open");
+        const shown = await checkLinesList("at the root");
+        if (shown.count !== leaves)
+          throw new Error(`the root list shows ${shown.count}, the tree has ${leaves}`);
+        await writeFlowScreenshot(
+          "repertoire-lists",
+          screenshotDirectory,
+          "lines-root.png",
+          session,
+        );
+      },
+    );
+    const tableRows =
+      "return JSON.stringify([...document.querySelectorAll('[data-repertoire-table] [data-repertoire-row]')].map((row) => row.dataset.repertoireRow))";
+    const workspaceTabs = `return [...document.querySelectorAll("header [role='tablist'] [role='tab']")].map((tab) => ({ name: tab.textContent.trim(), selected: tab.getAttribute('aria-selected') === 'true' }))`;
+    const deep = await rl(
+      "RL3 Lines from here three plies deep matches the table there, and a line opens in a new analysis board",
+      async () => {
+        if (!rootList) throw new Error("RL2 did not pass");
+        await clickSelector("the list's back button", "[data-repertoire-list-back]");
+        for (let ply = 1; ply <= 3; ply += 1) {
+          const before = await session.execute(tableRows);
+          await clickSelector(
+            `the table's first move at ply ${ply}`,
+            "[data-repertoire-table] [data-in-repertoire]",
+          );
+          await waitFor(
+            `the table after ply ${ply}`,
+            async () => (await session.execute(tableRows)) !== before,
+          );
+        }
+        await checkLinesList("three plies deep");
+        await writeFlowScreenshot(
+          "repertoire-lists",
+          screenshotDirectory,
+          "lines-ply3.png",
+          session,
+        );
+        // Enter on a clicked row opens its line in a new analysis board, selected.
+        const tabsBefore = await session.execute(workspaceTabs);
+        const repertoireTab = tabsBefore.find((tab) => tab.selected);
+        await clickSelector("line 1", '[data-line-row][data-index="0"] [data-line-moves]');
+        await pressKeys(session, [
+          { type: "keyDown", value: WEBDRIVER_KEY.enter },
+          { type: "keyUp", value: WEBDRIVER_KEY.enter },
+        ]);
+        const tabsAfter = await waitFor("the new analysis board", async () => {
+          const now = await session.execute(workspaceTabs);
+          return now.length === tabsBefore.length + 1 ? now : false;
+        });
+        const openedTab = tabsAfter.find((tab) => tab.selected);
+        if (!openedTab || openedTab.name === repertoireTab?.name) {
+          throw new Error(`the selected tab after Enter is ${JSON.stringify(openedTab)}`);
+        }
+        await waitFor("the opened line's board", () =>
+          session.execute("return !!document.querySelector('cg-board')"),
+        );
+        await writeFlowScreenshot(
+          "repertoire-lists",
+          screenshotDirectory,
+          "opened-line.png",
+          session,
+        );
+        timings.opened = { name: openedTab.name };
+        // Back to the repertoire's tab.
+        const back = await reachableStableCoordinates(
+          session,
+          "the repertoire's tab",
+          `[...document.querySelectorAll("header [role='tablist'] [role='tab']")].find((tab) => tab.textContent.trim() === ${JSON.stringify(repertoireTab?.name ?? "")})`,
+          [],
+        );
+        await clickAt(session, back.x, back.y);
+        // The tab comes back on its table, at the position the list was opened for.
+        await waitFor("the repertoire's table again", () =>
+          session.execute(
+            "return !!document.querySelector('[data-repertoire-table] [data-in-repertoire]')",
+          ),
+        );
+      },
+    );
+    await rl(
+      `RL4 deleting ${REPERTOIRE_LISTS_DELETED} selected lines is one edit, and one undo brings the same lines back`,
+      async () => {
+        if (!deep) throw new Error("RL3 did not pass");
+        // The stats line is part of the table view: moves are read with the list closed.
+        const movesBefore = await totalMoves();
+        const rowTexts = () =>
+          session.execute(
+            "return [...document.querySelectorAll('[data-line-row]')].map((row) => row.innerText)",
+          );
+        await clickSelector("the Lines from here button", "[data-open-lines]");
+        const listed = await waitFor("the lines list", async () => {
+          const now = await state();
+          return now.lines && now.rows >= REPERTOIRE_LISTS_DELETED ? now : false;
+        });
+        const textsBefore = await rowTexts();
+        for (let index = 0; index < REPERTOIRE_LISTS_DELETED; index += 1) {
+          await clickSelector(
+            `line ${index + 1}`,
+            `[data-line-row][data-index="${index}"] [data-line-moves]`,
+          );
+        }
+        await waitFor(`${REPERTOIRE_LISTS_DELETED} selected lines`, () =>
+          session.execute(
+            `return document.querySelectorAll('[data-line-row][aria-selected="true"]').length === ${REPERTOIRE_LISTS_DELETED}`,
+          ),
+        );
+        await clickSelector("the Delete button", "[data-lines-delete]");
+        const dialogText = await waitFor("the confirmation", () =>
+          session.execute("return document.querySelector('[role=\"dialog\"]')?.innerText ?? false"),
+        );
+        const match = new RegExp(
+          `Delete ${REPERTOIRE_LISTS_DELETED} lines \\((\\d+) moves?\\)`,
+        ).exec(dialogText);
+        if (!match) throw new Error(`the confirmation says: ${dialogText}`);
+        const confirm = await reachableStableCoordinates(
+          session,
+          "the confirmation's Delete button",
+          `[...document.querySelectorAll('[role="dialog"] button')].find((button) => button.textContent.trim() === 'Delete')`,
+          [],
+        );
+        await clickAt(session, confirm.x, confirm.y);
+        await waitFor(
+          "the lines removed",
+          async () => (await state()).count === listed.count - REPERTOIRE_LISTS_DELETED,
+        );
+        await waitFor("the dialog closed", () =>
+          session.execute("return !document.querySelector('[role=\"dialog\"]')"),
+        );
+        await clickSelector("the list's back button", "[data-repertoire-list-back]");
+        const movesAfter = await waitFor("the stats line after the delete", totalMoves);
+        timings.delete = {
+          lines: REPERTOIRE_LISTS_DELETED,
+          removed: Number(match[1]),
+          movesBefore,
+          movesAfter,
+        };
+        if (movesBefore - movesAfter !== Number(match[1])) {
+          throw new Error(
+            `the tree lost ${movesBefore - movesAfter} moves, the confirmation said ${match[1]}`,
+          );
+        }
+        await pressKeys(session, [
+          { type: "keyDown", value: WEBDRIVER_KEY.control },
+          { type: "keyDown", value: "z" },
+          { type: "keyUp", value: "z" },
+          { type: "keyUp", value: WEBDRIVER_KEY.control },
+        ]);
+        await waitFor("the undo", async () => (await totalMoves()) === movesBefore);
+        await clickSelector("the Lines from here button", "[data-open-lines]");
+        await waitFor("every line back", async () => (await state()).count === listed.count);
+        const textsAfter = await rowTexts();
+        if (JSON.stringify(textsAfter) !== JSON.stringify(textsBefore)) {
+          throw new Error(
+            `after the undo the list reads ${JSON.stringify(textsAfter.slice(0, 4))}, before ${JSON.stringify(textsBefore.slice(0, 4))}`,
+          );
+        }
+        await clickSelector("the list's back button", "[data-repertoire-list-back]");
+      },
+    );
+    await rl(
+      "RL5 Several replies lists the positions with two own replies; confirming one hides it, also after a reload, and changes neither the file nor the practice deck",
+      async () => {
+        if (!opened) throw new Error("RL1 the repertoire did not open");
+        const deckFile = join(
+          practiceDirectory,
+          `${practiceDeckHash(REPERTOIRE_LISTS_FILE_ID, 0)}-positions.json`,
+        );
+        const strip = (tab) =>
+          `[...document.querySelectorAll('#topRight [role="tab"]')].find((element) => element.textContent.trim() === '${tab}')`;
+        const showPanel = async (tab) => {
+          const point = await reachableStableCoordinates(session, `the ${tab} tab`, strip(tab), []);
+          await clickAt(session, point.x, point.y);
+        };
+        // The Practice panel builds and writes the deck; its file is read once it has settled.
+        const settledDeck = async (label) => {
+          await showPanel("Practice");
+          await waitFor(
+            `the practice deck ${label}`,
+            async () => {
+              try {
+                const envelope = JSON.parse(await readFile(deckFile, "utf8"));
+                return Array.isArray(envelope.positions) && envelope.positions.length > 0;
+              } catch {
+                return false;
+              }
+            },
+            { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS },
+          );
+          await session.execute(
+            `return new Promise((resolve) => setTimeout(() => resolve(true), ${REPERTOIRE_LISTS_DECK_SETTLE_MS}))`,
+          );
+          const bytes = await readFile(deckFile);
+          const { mtimeMs } = await stat(deckFile);
+          await showPanel("Repertoire");
+          return { bytes, mtimeMs };
+        };
+        const deckBefore = await settledDeck("before confirming");
+        const fileBefore = await readFile(repertoirePath);
+        await clickSelector("the Several replies button", "[data-open-several-replies]");
+        const before = await waitFor(
+          "the several-replies list",
+          async () => {
+            const now = await state();
+            return now.replies && now.entries > 0 ? now : false;
+          },
+          { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS },
+        );
+        if (before.confirmedSwitch)
+          throw new Error("the list offers confirmed entries before any was confirmed");
+        if (before.entries > REPERTOIRE_LISTS_MAX_ROWS)
+          throw new Error(`the list renders ${before.entries} entries`);
+        await writeFlowScreenshot(
+          "repertoire-lists",
+          screenshotDirectory,
+          "several-replies.png",
+          session,
+        );
+        const firstEntryPath = await session.execute(
+          "return document.querySelector('[data-replies-entry]').dataset.repliesEntry",
+        );
+        const firstShown = () =>
+          session.execute(
+            "return document.querySelector('[data-replies-entry]')?.dataset.repliesEntry ?? null",
+          );
+        await clickSelector(
+          "the first entry's Confirm button",
+          "[data-replies-entry] [data-replies-confirm]",
+        );
+        await waitFor(
+          "the confirmed entry hidden",
+          async () => (await state()).confirmedSwitch && (await firstShown()) !== firstEntryPath,
+        );
+        const stored = await session.execute(
+          "return JSON.parse(localStorage.getItem('repertoire-confirmed-replies') ?? '[]')",
+        );
+        if (!Array.isArray(stored) || stored.length !== 1)
+          throw new Error(`stored confirmations: ${JSON.stringify(stored)}`);
+        await writeFlowScreenshot(
+          "repertoire-lists",
+          screenshotDirectory,
+          "several-replies-confirmed.png",
+          session,
+        );
+        await clickSelector("the list's back button", "[data-repertoire-list-back]");
+        const deckAfter = await settledDeck("after confirming");
+        timings.practice = { deckBytes: deckBefore.bytes.length };
+        if (!deckAfter.bytes.equals(deckBefore.bytes) || deckAfter.mtimeMs !== deckBefore.mtimeMs) {
+          throw new Error("the practice deck file changed after confirming");
+        }
+        const fileAfter = await readFile(repertoirePath);
+        if (!fileAfter.equals(fileBefore))
+          throw new Error("confirming changed the repertoire's PGN file");
+        // The page reloads (the sentinel is gone only in the new document): still hidden.
+        await session.execute("window.__listsBeforeReload = true; location.reload(); return true;");
+        await waitFor(
+          "the reloaded Repertoire panel",
+          async () =>
+            (await session
+              .execute("return window.__listsBeforeReload !== true")
+              .catch(() => false)) &&
+            (await session
+              .execute("return !!document.querySelector('[data-open-several-replies]')")
+              .catch(() => false)),
+          { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS },
+        );
+        await clickSelector("the Several replies button", "[data-open-several-replies]");
+        await waitFor(
+          "the list after the reload",
+          async () => (await state()).confirmedSwitch && (await firstShown()) !== firstEntryPath,
+          { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS },
+        );
+      },
+    );
+  } finally {
+    console.log(`  .. repertoire-lists timings: ${JSON.stringify(timings)}`);
+    const quit = await session.quit();
+    if (!quit.released)
+      console.log(`  .. repertoire-lists WebDriver release returned: ${quit.error}`);
+  }
+}
+
 // --repertoire-combine: combining repertoire files into one tree (O7 of the single-tree plan) in
 // the real app. The fixture files lie in the Library root and are shaped like Felix's: overlapping
 // chapters, several own replies after one move (main moves, side lines, a mistake), a chapter of
@@ -13222,18 +13704,7 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
     label: "repertoire-combine",
     createLogReader: () => createSinceOpenLogReader(appLogFile(profileDirectory)),
   });
-  const rc = async (label, action) => {
-    const passed = await assertion(label, action);
-    if (!passed) {
-      await writeFlowScreenshot(
-        "repertoire-combine",
-        screenshotDirectory,
-        `${label.split(" ")[0]}-fail.png`,
-        session,
-      ).catch((error) => console.log(`  .. screenshot unavailable: ${error.message}`));
-    }
-    return passed;
-  };
+  const rc = flowAssertion("repertoire-combine", screenshotDirectory, session);
   const combinedPath = join(filesWorkspace, `${COMBINE_TREE_NAME}.pgn`);
   try {
     const dialog = await rc(
@@ -15872,6 +16343,11 @@ async function main() {
       await verifyTimedRun(profileDirectory, timedRunScreenshotDirectory);
     } else if (workspaceRestoreOnly) {
       await verifyWorkspaceRestore(profileDirectory);
+    } else if (repertoireListsOnly) {
+      await verifyRepertoireLists(
+        profileDirectory,
+        await flowScreenshotDirectory("repertoire-lists", screenshotDirectory),
+      );
     } else if (repertoireScaleOnly) {
       await verifyRepertoireScale(
         profileDirectory,
