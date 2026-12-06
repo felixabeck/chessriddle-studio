@@ -32264,3 +32264,16 @@ Fixed in the commit after 5c4b807ae: the eleven database-files snapshots that sh
 
 Fixed by re-recording both snapshots in the e2e container (`run-e2e-container.mjs` over saved-layouts and new-game-to-file, 5 passed); a side-by-side check shows only the two new buttons changed. agy lenses correctness and root-cause approved. CI proof: e2e (1/3) on the repair's Test run.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"062445fabad68d1f573cbfd867329187038bd20b5c0af2cb57c8c53c16259689","header_sha256":"497dc1c18684754aa1641477f206773a4cc921de2244bd1a20b9bdb4850421be","header_status":"handled","input_sha256":"58346473b89abf1cd427a63071072b684d2f61fba5c50d598631f7ee17e89fdc","kind":"mutation-receipt","operation":"88e0381452403838f9c1a3499edc1ba00d8c8111007549be3a7bd2f1d535a0eb","options":{"section":null},"request_id_sha256":null,"results":["f-20261206-06"],"target":"f-20261206-06","v":1} -->
+
+---
+
+## 2026-12-06 — filed through the inbox spool
+
+### 1. Windows CI: `fs::tests::extract_zip_non_archive_returns_fixed_error` fails with "Access is denied" on a fresh temp directory
+
+* **ID:** f-20261206-08 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **CI run:** 47692540170
+* **Repair owner:** Claude Code interactive session 4757561e-aa6f-4ec5-b051-c8cc715dd303 on tuxedo-atlas, 2026-12-06T20:10:00Z
+* **Where:** `src-tauri/src/fs.rs` test `extract_zip_non_archive_returns_fixed_error` (around line 5437: `crate::infra::fs::open_parent_no_follow(&parent.path().join("payload")).unwrap()` on a fresh `tempdir()`).
+* **Defect:** On the Windows runner the test panicked at `src\fs.rs:5437:45` with `called Result::unwrap() on an Err value: Os { code: 5, kind: PermissionDenied, message: "Access is denied." }`, and its nextest retry failed the same way (`0 passed; 1 failed; 3602 filtered out`). The job `rust-windows-test` (146218075426) of Test run 47692540170 on `0a804fe17` is red. That push changed renderer files only (no Rust); `fs.rs` last changed in `f70b2ca51`, and the same job was green on the previous master run 47688411189 (`65a0add35`). So the test is not deterministic on Windows: something holds or denies the fresh temp directory (a handle the test or a sibling test leaves open, or a scanner on the runner) at the moment `open_parent_no_follow` opens it.
+* **Next:** rerun the failed job once to classify; read `open_parent_no_follow`'s Windows open flags (share mode, `FILE_FLAG_BACKUP_SEMANTICS`) and whether the test's `tempfile()` or the `tempdir()` handle conflicts; reproduce with repeated runs on the Windows runner (probe branch) before changing code. Fix at the cause, not with a retry.
