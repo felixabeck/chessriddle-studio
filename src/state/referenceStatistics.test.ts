@@ -2,10 +2,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DatabaseHandle } from "@/bindings";
 import { errorUnlessCancelled } from "@/platform/errors";
 
-const mocks = vi.hoisted(() => ({ searchPositionsStats: vi.fn() }));
+const mocks = vi.hoisted(() => ({ searchPositionsCounts: vi.fn() }));
 vi.mock("@/platform/tauri", async (original) => {
     const actual = await original<typeof import("@/platform/tauri")>();
-    return { ...actual, tauri: { searchPositionsStats: mocks.searchPositionsStats } };
+    return { ...actual, tauri: { searchPositionsCounts: mocks.searchPositionsCounts } };
 });
 
 import {
@@ -36,7 +36,7 @@ let held: boolean;
 function reply(fens: string[]) {
     return fens.map((fen) => ({
         fen,
-        openings: [{ move: "e4", white: fen.length, draw: 0, black: 0 } as never],
+        moves: [{ move: "e4", white: fen.length, draw: 0, black: 0 }],
     }));
 }
 
@@ -44,13 +44,11 @@ beforeEach(() => {
     resetReferenceStatisticsForTests();
     calls = [];
     held = false;
-    mocks.searchPositionsStats.mockReset();
-    mocks.searchPositionsStats.mockImplementation(
+    mocks.searchPositionsCounts.mockReset();
+    mocks.searchPositionsCounts.mockImplementation(
         (
             _db: DatabaseHandle,
             fens: string[],
-            _filter: unknown,
-            _readOnly: boolean,
             progress: string,
             { signal }: { signal: AbortSignal },
         ) =>
@@ -113,21 +111,21 @@ test("after an edit only the positions not held are requested", async () => {
 
 test("positions a reply carries beyond the request are not held", async () => {
     // The reply also answers "b", which this call did not ask for.
-    mocks.searchPositionsStats.mockImplementationOnce(async () => reply(["a", "b"]));
+    mocks.searchPositionsCounts.mockImplementationOnce(async () => reply(["a", "b"]));
     const result = await request(["a"]);
     expect([...result.keys()]).toEqual(["a"]);
     expect(heldReferenceStatistics(identity, ["b"])).toBeNull();
     // "b" is asked for in its own call when it is needed.
     await request(["b"]);
-    expect(mocks.searchPositionsStats).toHaveBeenCalledTimes(2);
+    expect(mocks.searchPositionsCounts).toHaveBeenCalledTimes(2);
 });
 
 test("a position without a reply is held as one without games", async () => {
-    mocks.searchPositionsStats.mockImplementationOnce(async () => []);
+    mocks.searchPositionsCounts.mockImplementationOnce(async () => []);
     const result = await request(["a"]);
     expect(result.get("a")).toEqual({ moves: [], total: 0 });
     await request(["a"]);
-    expect(mocks.searchPositionsStats).toHaveBeenCalledTimes(1);
+    expect(mocks.searchPositionsCounts).toHaveBeenCalledTimes(1);
 });
 
 test("two concurrent requests for the same positions share one call", async () => {

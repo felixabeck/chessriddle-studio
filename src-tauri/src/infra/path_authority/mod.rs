@@ -2452,6 +2452,7 @@ pub(crate) enum AppOwnedDefaultRoot {
     ScoresheetPhotos,
     Coach,
     VersionHistory,
+    PositionStatistics,
     #[cfg(target_os = "macos")]
     EngineLaunch,
 }
@@ -2472,6 +2473,7 @@ impl AppOwnedDefaultRoot {
         Self::ScoresheetPhotos,
         Self::Coach,
         Self::VersionHistory,
+        Self::PositionStatistics,
         #[cfg(target_os = "macos")]
         Self::EngineLaunch,
     ];
@@ -2491,6 +2493,7 @@ impl AppOwnedDefaultRoot {
             Self::ScoresheetPhotos => "scoresheet-photos",
             Self::Coach => "coach",
             Self::VersionHistory => "version-history",
+            Self::PositionStatistics => "position-statistics",
             #[cfg(target_os = "macos")]
             Self::EngineLaunch => "engine-launch",
         }
@@ -2507,6 +2510,8 @@ impl AppOwnedDefaultRoot {
             Self::ScoresheetPhotos => Some(0o700),
             Self::Coach => Some(0o700),
             Self::VersionHistory => Some(0o700),
+            // The stored positions show what the user prepares.
+            Self::PositionStatistics => Some(0o700),
             #[cfg(target_os = "macos")]
             Self::EngineLaunch => Some(0o700),
             Self::Databases
@@ -6592,6 +6597,10 @@ const APP_OWNED_DEFAULT_ROOT_LEAVES: &[(AppOwnedDefaultRoot, &str)] = &[
     (AppOwnedDefaultRoot::ScoresheetPhotos, "scoresheet-photos"),
     (AppOwnedDefaultRoot::Coach, "coach"),
     (AppOwnedDefaultRoot::VersionHistory, "version-history"),
+    (
+        AppOwnedDefaultRoot::PositionStatistics,
+        "position-statistics",
+    ),
     #[cfg(target_os = "macos")]
     (AppOwnedDefaultRoot::EngineLaunch, "engine-launch"),
 ];

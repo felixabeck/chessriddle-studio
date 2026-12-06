@@ -18,9 +18,15 @@ import {
 import { createTreeStore } from "@/state/store/tree";
 import { openingLine } from "./tests/openingLine";
 
-const mocks = vi.hoisted(() => ({ searchPositionsStats: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+    searchPositionsStats: vi.fn(),
+    searchPositionsCounts: vi.fn(),
+}));
 vi.mock("@/platform/tauri", () => ({
-    tauri: { searchPositionsStats: mocks.searchPositionsStats },
+    tauri: {
+        searchPositionsStats: mocks.searchPositionsStats,
+        searchPositionsCounts: mocks.searchPositionsCounts,
+    },
 }));
 
 import {
@@ -32,12 +38,12 @@ import {
     reachWeightsChange,
     collectStatisticsFens,
     coverageFromStatistics,
+    fetchBatchCounts,
     fetchBatchStatistics,
     fetchTreesStatistics,
     findBiggestGap,
     getTreeStats,
     roundReachWeight,
-    treeStatisticsFromBatch,
 } from "./repertoire";
 
 const database: DatabaseHandle = { id: { id: "db" }, kind: "database" };
@@ -52,20 +58,8 @@ async function computeTreeCoverage(
     stateMoves: Map<string, Map<string, string>>,
     signal?: AbortSignal,
 ) {
-    const raw = await fetchBatchStatistics(
-        collectStatisticsFens(root, startPath),
-        db,
-        null,
-        signal,
-    );
-    return coverageFromStatistics(
-        root,
-        color,
-        treeStatisticsFromBatch(raw),
-        minGames,
-        startPath,
-        stateMoves,
-    );
+    const statistics = await fetchBatchCounts(collectStatisticsFens(root, startPath), db, signal);
+    return coverageFromStatistics(root, color, statistics, minGames, startPath, stateMoves);
 }
 
 beforeEach(() => vi.clearAllMocks());
@@ -190,10 +184,10 @@ test("a repetition line terminates coverage instead of recursing until the stack
     // After 1. Nf3 the opponent also plays 1... d5, which the repertoire does not answer, so the
     // start position's real coverage is 0.5 — distinguishable from the neutral placeholder.
     const afterNf3 = getBoardState(line[0].fen);
-    mocks.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
+    mocks.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
         fens.map((fen) => ({
             fen,
-            openings: [
+            moves: [
                 { move: nextSan.get(fen), white: 10, draw: 0, black: 0 },
                 ...(fen === afterNf3 ? [{ move: "d5", white: 10, draw: 0, black: 0 }] : []),
             ],
@@ -211,14 +205,13 @@ test("a repetition line terminates coverage instead of recursing until the stack
         signal,
     );
 
-    expect(mocks.searchPositionsStats).toHaveBeenCalledExactlyOnceWith(
+    expect(mocks.searchPositionsCounts).toHaveBeenCalledExactlyOnceWith(
         database,
         expect.arrayContaining([...nextSan.keys()]),
-        null,
-        false,
         expect.stringMatching(/^coverage-calc:/),
         { signal },
     );
+    expect(mocks.searchPositionsStats).not.toHaveBeenCalled();
     expect(coverageMap.get("")).toBe(0.5);
     expect(coverageMap.get("0,0,0,0")).toBe(0.5);
     expect(coverageMap.get("0")).toBe(0.5);
@@ -272,10 +265,10 @@ test.each(["KQkq e3", "HAha -"])(
         }
         const canonical = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -";
         const afterNf6 = getBoardState(root.children[0].fen);
-        mocks.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
+        mocks.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
             fens.map((key) => ({
                 fen: key,
-                openings: [
+                moves: [
                     ...[...(stateMoves.get(key)?.keys() ?? [])].map((move) => ({
                         move,
                         white: 10,
@@ -294,7 +287,7 @@ test.each(["KQkq e3", "HAha -"])(
         expect(result.gamesMap.get("0,0,0,0")).toBe(10);
         expect(result.dbMovesMap.get(canonical)?.moves[0].move).toBe("Nf6");
         expect(
-            mocks.searchPositionsStats.mock.calls
+            mocks.searchPositionsCounts.mock.calls
                 .flatMap(([, fens]) => fens)
                 .filter((key) => key === canonical),
         ).toHaveLength(1);
@@ -329,10 +322,10 @@ test.each([false, true])(
                 ),
             ]),
         );
-        mocks.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
+        mocks.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
             fens.map((fen) => ({
                 fen,
-                openings: (fen === getBoardState(root.fen)
+                moves: (fen === getBoardState(root.fen)
                     ? replies
                     : root.children.some((node) => getBoardState(node.fen) === fen)
                       ? ["Nf3"]
@@ -1123,6 +1116,41 @@ test("fetchBatchStatistics forwards the filter and keeps unknown, last_played an
         { signal },
     );
     expect(result.get(startFen)).toEqual(openings);
+    expect(mocks.searchPositionsCounts).not.toHaveBeenCalled();
+});
+
+test("fetchBatchCounts turns the counts into entries whose total includes games ending there", async () => {
+    const startFen = getBoardState(defaultTree().root.fen);
+    const signal = new AbortController().signal;
+    mocks.searchPositionsCounts.mockResolvedValueOnce([
+        {
+            fen: startFen,
+            moves: [
+                { move: "e4", white: 3, draw: 1, black: 2 },
+                { move: "*", white: 0, draw: 4, black: 1 },
+                { move: "d4", white: 0, draw: 0, black: 0 },
+            ],
+        },
+    ]);
+
+    const result = await fetchBatchCounts([startFen], database, signal, "coverage-calc:test");
+
+    expect(mocks.searchPositionsCounts).toHaveBeenCalledExactlyOnceWith(
+        database,
+        [startFen],
+        "coverage-calc:test",
+        { signal },
+    );
+    expect(mocks.searchPositionsStats).not.toHaveBeenCalled();
+    expect(result.get(startFen)).toEqual({
+        moves: [
+            { move: "e4", white: 3, draw: 1, black: 2 },
+            { move: "d4", white: 0, draw: 0, black: 0 },
+        ],
+        total: 11,
+    });
+    expect(await fetchBatchCounts([], database)).toEqual(new Map());
+    expect(mocks.searchPositionsCounts).toHaveBeenCalledOnce();
 });
 
 test("mergePositionStats merges 8 + 8 recent entries to the 10 newest using compareRecentGames", () => {
@@ -1189,11 +1217,11 @@ test("mergePositionStats merges 8 + 8 recent entries to the 10 newest using comp
     expect(rowB.recent).toHaveLength(8);
 });
 
-test("fetchTreesStatistics issues one searchPositionsStats call over the union of two trees", async () => {
+test("fetchTreesStatistics issues one searchPositionsCounts call over the union of two trees", async () => {
     const treeA = openingLine(["e4", "e5"]);
     const treeB = openingLine(["e4", "c5"]);
-    mocks.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
-        fens.map((fen) => ({ fen, openings: [] })),
+    mocks.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
+        fens.map((fen) => ({ fen, moves: [] })),
     );
     await fetchTreesStatistics(
         [
@@ -1202,8 +1230,8 @@ test("fetchTreesStatistics issues one searchPositionsStats call over the union o
         ],
         database,
     );
-    expect(mocks.searchPositionsStats).toHaveBeenCalledTimes(1);
-    const fens = mocks.searchPositionsStats.mock.calls[0][1] as string[];
+    expect(mocks.searchPositionsCounts).toHaveBeenCalledTimes(1);
+    const fens = mocks.searchPositionsCounts.mock.calls[0][1] as string[];
     expect(fens).toEqual(
         expect.arrayContaining([
             getBoardState(treeA.fen),
@@ -1236,10 +1264,10 @@ test("path-to-Start statistics fill dbMovesMap and leave coverage maps at Start"
     const stateMoves = new Map([
         [getBoardState(start.fen), new Map([["Nf3", getBoardState(below.fen)]])],
     ]);
-    mocks.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
+    mocks.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
         fens.map((fen) => ({
             fen,
-            openings: [{ move: "*", white: 10, draw: 0, black: 0 }],
+            moves: [{ move: "*", white: 10, draw: 0, black: 0 }],
         })),
     );
     const result = await computeTreeCoverage(root, "white", database, 1, startPath, stateMoves);

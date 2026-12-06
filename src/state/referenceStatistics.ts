@@ -3,8 +3,7 @@ import type { DatabaseHandle } from "@/bindings";
 import { errorUnlessCancelled } from "@/platform/errors";
 import { cancellationError } from "@/platform/tauri";
 import {
-    fetchBatchStatistics,
-    treeStatisticsFromBatch,
+    fetchBatchCounts,
     type TreeStatistics,
     type TreeStatisticsEntry,
 } from "@/utils/repertoire";
@@ -12,7 +11,8 @@ import {
 /**
  * Reference statistics kept for the session (d-20261206-03): per board state
  * (`getBoardState`) the compact entry the repertoire views use, for one reference identity at a
- * time. Nothing is persisted; the store lives as long as the renderer.
+ * time. The store lives as long as the renderer; the native counts it asks for survive a restart
+ * (`searchPositionsCounts`).
  *
  * Bound: at most `REFERENCE_STATISTICS_BOUND` positions, twice the repertoire tree bound of 100,000
  * nodes. An insert that would pass it first drops every position the waiting requests did not ask
@@ -131,20 +131,13 @@ function startBatch(
         for (const fen of fens) if (byPosition.get(fen) === batch) byPosition.delete(fen);
     };
     controller.signal.addEventListener("abort", release, { once: true });
-    batch.done = fetchBatchStatistics(
-        fens,
-        request.database,
-        null,
-        controller.signal,
-        batch.progressId,
-    )
-        .then((raw) => {
+    batch.done = fetchBatchCounts(fens, request.database, controller.signal, batch.progressId)
+        .then((converted) => {
             // A late reply for a cancelled batch or an old identity stores nothing.
             if (controller.signal.aborted || identity !== batch.identity) {
                 throw cancellationError();
             }
             // Only what was asked is kept; a position without a reply has no games.
-            const converted = treeStatisticsFromBatch(raw);
             const answered: TreeStatistics = new Map();
             for (const fen of fens) answered.set(fen, converted.get(fen) ?? EMPTY_ENTRY);
             keepAnswer(answered, batch.keep);

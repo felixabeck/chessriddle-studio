@@ -13,7 +13,7 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import {
   collectStatisticsFens,
   coverageFromStatistics,
-  treeStatisticsFromBatch,
+  treeStatisticsFromCounts,
 } from "@/utils/repertoire";
 import { getBoardState, getMemoizedBoardStateMap, type TreeState } from "@/utils/treeReducer";
 import { usePracticeStatistics, type PracticeStatistics } from "./usePracticeStatistics";
@@ -22,7 +22,7 @@ installMatchMediaStub();
 
 const mocks = vi.hoisted(() => ({
   collection: vi.fn(),
-  searchPositionsStats: vi.fn(),
+  searchPositionsCounts: vi.fn(),
   notificationShow: vi.fn(),
 }));
 
@@ -37,7 +37,7 @@ vi.mock("@/platform/tauri", async (original) => {
     ...actual,
     tauri: new Proxy(actual.tauri, {
       get(target, property, receiver) {
-        if (property === "searchPositionsStats") return mocks.searchPositionsStats;
+        if (property === "searchPositionsCounts") return mocks.searchPositionsCounts;
         if (property === "collectionForDatabase") return mocks.collection;
         return Reflect.get(target, property, receiver);
       },
@@ -79,12 +79,12 @@ beforeEach(() => {
   mocks.collection.mockImplementation(
     () => new Promise((resolve) => lookups.push(() => resolve(null))),
   );
-  mocks.searchPositionsStats.mockImplementation(
+  mocks.searchPositionsCounts.mockImplementation(
     (_db: unknown, fens: string[]) =>
       new Promise((resolve, reject) => {
         const call: Call = {
           fens,
-          resolve: () => resolve(fens.map((fen) => ({ fen, openings: openings(fen) }))),
+          resolve: () => resolve(fens.map((fen) => ({ fen, moves: openings(fen) }))),
           reject,
         };
         calls.push(call);
@@ -217,9 +217,7 @@ test("the figures equal coverage computed from the same statistics, and a thresh
   await render(jotai, initial, [probe]);
   await resolveLookups();
   const fens = collectStatisticsFens(initial.root, []);
-  const statistics = treeStatisticsFromBatch(
-    new Map(fens.map((fen) => [fen, openings(fen) as never])),
-  );
+  const statistics = treeStatisticsFromCounts(fens.map((fen) => ({ fen, moves: openings(fen) })));
   const stateMoves = new Map<string, Map<string, string>>();
   for (const [fen, entries] of Object.entries(getMemoizedBoardStateMap(initial.root, []))) {
     const moves = new Map<string, string>();

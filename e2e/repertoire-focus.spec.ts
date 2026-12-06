@@ -567,15 +567,15 @@ test("repertoire-focus: the Repertoire panel's table goes to a move, adds a data
                 },
             },
             // The store keeps only the positions each call asked for.
-            search_positions_stats: {
+            search_positions_counts: {
                 result: [
                     {
                         fen: rootFen,
-                        openings: [stats("e4", 1000), stats("c4", 300), stats("d4", 100)],
+                        moves: [stats("e4", 1000), stats("c4", 300), stats("d4", 100)],
                     },
                     {
                         fen: e4Fen,
-                        openings: [stats("e5", 500), stats("c5", 400), stats("e6", 100)],
+                        moves: [stats("e5", 500), stats("c5", 400), stats("e6", 100)],
                     },
                 ],
             },

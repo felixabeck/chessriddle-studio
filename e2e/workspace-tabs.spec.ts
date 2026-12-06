@@ -714,9 +714,9 @@ for (const surface of [
             "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -",
         ];
         const coverage = [
-            { fen: fens[0], openings: positionStats("e4") },
-            { fen: fens[1], openings: positionStats("c5") },
-            { fen: fens[2], openings: [] },
+            { fen: fens[0], moves: positionStats("e4") },
+            { fen: fens[1], moves: positionStats("c5") },
+            { fen: fens[2], moves: [] },
         ];
         await mockScenario({
             commands: filesWorkspaceCommands([[repertoireFile]], {
@@ -736,7 +736,7 @@ for (const surface of [
                     },
                 },
                 search_position: { result: [positionStats("e4"), []] },
-                search_positions_stats: {
+                search_positions_counts: {
                     outcomes: [
                         // The cursor's position is read on its own first.
                         { result: coverage },
@@ -772,7 +772,7 @@ for (const surface of [
             exact: true,
         });
         const prepared = build.locator('[data-repertoire-row="e4"]');
-        const queries = (command = "search_positions_stats") =>
+        const queries = (command = "search_positions_counts") =>
             page.evaluate(
                 (command) =>
                     window.__E2E_TAURI__.invocations().filter((call) => call.command === command),
@@ -1408,7 +1408,7 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
         },
         collection_for_database: { result: null },
         search_position: { result: [[], []] },
-        search_positions_stats: { result: [{ fen: rootFen, openings: [] }] },
+        search_positions_counts: { result: [{ fen: rootFen, moves: [] }] },
     });
     await mockScenario({ commands });
     await page.goto("/library");
@@ -1421,7 +1421,7 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
     const complete = build.getByText("No gaps found — your repertoire is complete!", {
         exact: true,
     });
-    const queries = (command = "search_positions_stats") =>
+    const queries = (command = "search_positions_counts") =>
         page.evaluate(
             (command) =>
                 window.__E2E_TAURI__.invocations().filter((call) => call.command === command),
@@ -1442,7 +1442,7 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
                 commands: {
                     ...commands,
                     search_position: { result: [openings, []] },
-                    search_positions_stats: { result: [{ fen: startFen, openings }] },
+                    search_positions_counts: { result: [{ fen: startFen, moves: openings }] },
                 },
             }),
         { commands, startFen, openings: positionStats("Bc5") },
@@ -1474,15 +1474,15 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
                 commands: {
                     ...commands,
                     search_position: { result: [openings, []] },
-                    search_positions_stats: { result: coverage },
+                    search_positions_counts: { result: coverage },
                 },
             }),
         {
             commands,
             openings: positionStats("d3"),
             coverage: [
-                { fen: startFen, openings: positionStats("Bc5") },
-                { fen: afterBc5Fen, openings: positionStats("d3") },
+                { fen: startFen, moves: positionStats("Bc5") },
+                { fen: afterBc5Fen, moves: positionStats("d3") },
             ],
         },
     );
@@ -1503,15 +1503,15 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
                 commands: {
                     ...commands,
                     search_position: { result: [[], []] },
-                    search_positions_stats: { result: coverage },
+                    search_positions_counts: { result: coverage },
                 },
             }),
         {
             commands,
             coverage: [
-                { fen: startFen, openings: positionStats("Bc5") },
-                { fen: afterBc5Fen, openings: positionStats("d3") },
-                { fen: afterD3Fen, openings: [] },
+                { fen: startFen, moves: positionStats("Bc5") },
+                { fen: afterBc5Fen, moves: positionStats("d3") },
+                { fen: afterD3Fen, moves: [] },
             ],
         },
     );

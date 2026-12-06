@@ -1,4 +1,11 @@
-import type { DatabaseHandle, PositionStats, PositionStatsFilter, RecentGame } from "@/bindings";
+import type {
+    DatabaseHandle,
+    MoveCounts,
+    PositionCountsForFen,
+    PositionStats,
+    PositionStatsFilter,
+    RecentGame,
+} from "@/bindings";
 import { tauri } from "@/platform/tauri";
 import { dateOrderKey } from "./pgnDate";
 import type { Position } from "./practicePosition";
@@ -25,7 +32,7 @@ export type PositionMove = {
     path: number[];
 };
 
-function positionMovesFromStats(openings: PositionStats[]) {
+function positionMovesFromCounts(openings: MoveCounts[]) {
     const summary = openings.find((op) => op.move === "*");
     const moves = openings
         .filter((op) => op.move !== "*")
@@ -163,10 +170,32 @@ export async function fetchBatchStatistics(
     return cache;
 }
 
-/** The compact entries (moves with results, total) of a batch reply. */
-export function treeStatisticsFromBatch(raw: Map<string, PositionStats[]>): TreeStatistics {
+/**
+ * The compact entries (moves with results, total) of the given positions, from the native counts
+ * that survive a restart (`searchPositionsCounts`): only positions the reference database or its
+ * sidecar changed for, or never asked before, are scanned.
+ */
+export async function fetchBatchCounts(
+    fenList: readonly string[],
+    dbPath: DatabaseHandle,
+    signal?: AbortSignal,
+    progressId?: string,
+): Promise<TreeStatistics> {
+    if (fenList.length === 0) return new Map();
+    return treeStatisticsFromCounts(
+        await tauri.searchPositionsCounts(
+            dbPath,
+            [...fenList],
+            progressId ?? `coverage-calc:${crypto.randomUUID()}`,
+            { signal },
+        ),
+    );
+}
+
+/** The compact entries (moves with results, total) of a counts reply. */
+export function treeStatisticsFromCounts(results: readonly PositionCountsForFen[]): TreeStatistics {
     const cache: TreeStatistics = new Map();
-    for (const [fen, openings] of raw) cache.set(fen, positionMovesFromStats(openings));
+    for (const { fen, moves } of results) cache.set(fen, positionMovesFromCounts(moves));
     return cache;
 }
 
@@ -180,7 +209,7 @@ export async function fetchTreesStatistics(
     for (const tree of trees) {
         for (const fen of collectStatisticsFens(tree.root, tree.startPath, signal)) fens.add(fen);
     }
-    return treeStatisticsFromBatch(await fetchBatchStatistics([...fens], dbPath, null, signal));
+    return fetchBatchCounts([...fens], dbPath, signal);
 }
 
 function opponentMoveFrequency(parent: TreeNode, child: TreeNode, stats: TreeStatistics): number {

@@ -33,6 +33,7 @@ use crate::{
         },
         get_db_or_create, get_pawn_home, load_and_normalize_games,
         models::*,
+        position_counts::{MoveCounts, PositionCountsForFen},
         schema::*,
         search_index::{GameResult, IndexSource, MmapSearchIndex, SearchGameEntryRef},
         DatabaseRepository,
@@ -165,6 +166,69 @@ impl ExactPositionIdentity {
             castling_rights: position.castles().castling_rights(),
             ep_square: position.ep_square(EnPassantMode::Legal),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_fen_for_test(fen: &str) -> Self {
+        match PositionQuery::exact_from_fen(fen).unwrap() {
+            PositionQuery::Exact(data) => Self::new(&data.position),
+            PositionQuery::Partial(_) => unreachable!("exact_from_fen builds an exact query"),
+        }
+    }
+
+    pub(crate) fn to_stored(&self) -> super::position_counts::StoredPosition {
+        let board = &self.board;
+        super::position_counts::StoredPosition {
+            roles: shakmaty::Role::ALL.map(|role| board.by_role(role).0),
+            colors: [board.white().0, board.black().0],
+            white_to_move: self.turn == Color::White,
+            castling_rights: self.castling_rights.0,
+            ep_square: self.ep_square.map(u8::from),
+        }
+    }
+
+    /// `None` for bitboards no board can have (a damaged store); never panics.
+    pub(crate) fn from_stored(stored: &super::position_counts::StoredPosition) -> Option<Self> {
+        let mut occupied = 0_u64;
+        for role in stored.roles {
+            if occupied & role != 0 {
+                return None;
+            }
+            occupied |= role;
+        }
+        let [white, black] = stored.colors;
+        if white & black != 0 || occupied != white | black {
+            return None;
+        }
+        let [pawn, knight, bishop, rook, queen, king] = stored.roles.map(Bitboard);
+        let board = shakmaty::Board::from_bitboards(
+            shakmaty::ByRole {
+                pawn,
+                knight,
+                bishop,
+                rook,
+                queen,
+                king,
+            },
+            shakmaty::ByColor {
+                white: Bitboard(white),
+                black: Bitboard(black),
+            },
+        );
+        let ep_square = match stored.ep_square {
+            Some(square) => Some(shakmaty::Square::try_from(square).ok()?),
+            None => None,
+        };
+        Some(Self {
+            board,
+            turn: if stored.white_to_move {
+                Color::White
+            } else {
+                Color::Black
+            },
+            castling_rights: Bitboard(stored.castling_rights),
+            ep_square,
+        })
     }
 }
 
@@ -366,24 +430,9 @@ fn load_search_index_with_build(
     cancellation: &CancellationToken,
     build: IndexBuild,
 ) -> Result<(SearchIndexIdentity, MmapSearchIndex), Error> {
-    if let Some(service) = authority.collections()? {
-        service.resolve_database(authority, handle, PathOperation::DatabaseRead, cancellation)?;
-    }
-    if cancellation.is_cancelled() {
-        return Err(Error::Cancellation);
-    }
-    // Snapshot before the identity probe for every attempt (plan O3 / d-20261005-06).
-    let probe_attempt = || {
-        let target = super::resolve_database(authority, handle, PathOperation::DatabaseRead)?;
-        let invalidation_snapshot = search_cache.invalidation_snapshot();
-        let db_identity = repository.database_identity_expected(
-            &target,
-            target.identity(),
-            Some(cancellation),
-        )?;
-        let expected_source = IndexSource::from_database_identity(&db_identity)?;
-        Ok::<_, Error>((target, invalidation_snapshot, db_identity, expected_source))
-    };
+    resolve_collection_for_read(authority, handle, cancellation)?;
+    let probe_attempt =
+        || probe_database_source(authority, repository, search_cache, handle, cancellation);
     let (read_target, invalidation_snapshot, _, expected_source) = probe_attempt()?;
     #[cfg(test)]
     run_after_fast_identity_probe_hook();
@@ -524,6 +573,77 @@ fn load_search_index_with_build(
     )
 }
 
+/// A linked collection is refreshed from its PGN (and a retired database refused) before any
+/// identity of it is probed.
+fn resolve_collection_for_read(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    handle: &DatabaseHandle,
+    cancellation: &CancellationToken,
+) -> Result<(), Error> {
+    if let Some(service) = authority.collections()? {
+        service.resolve_database(authority, handle, PathOperation::DatabaseRead, cancellation)?;
+    }
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
+    Ok(())
+}
+
+/// The database's current identity and the index source a valid sidecar must carry, with the
+/// search cache's invalidation snapshot taken before the probe (plan O3 / d-20261005-06).
+fn probe_database_source(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    repository: &DatabaseRepository,
+    search_cache: &SearchCache,
+    handle: &DatabaseHandle,
+    cancellation: &CancellationToken,
+) -> Result<
+    (
+        DatabaseFileTarget,
+        u64,
+        super::repository::DatabaseIdentity,
+        IndexSource,
+    ),
+    Error,
+> {
+    let target = super::resolve_database(authority, handle, PathOperation::DatabaseRead)?;
+    let invalidation_snapshot = search_cache.invalidation_snapshot();
+    let db_identity =
+        repository.database_identity_expected(&target, target.identity(), Some(cancellation))?;
+    let expected_source = IndexSource::from_database_identity(&db_identity)?;
+    Ok((target, invalidation_snapshot, db_identity, expected_source))
+}
+
+/// The front of an index load without mapping the index: the identity the index would have, and
+/// the invalidation snapshot taken before it was probed. `None` when there is no usable sidecar or
+/// the database is a linked collection, whose results are validated only inside the search
+/// transaction (`with_search_index`).
+fn probe_stored_counts_identity(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    repository: &DatabaseRepository,
+    search_cache: &SearchCache,
+    handle: &DatabaseHandle,
+    cancellation: &CancellationToken,
+) -> Result<Option<(SearchIndexIdentity, u64)>, Error> {
+    if let Some(service) = authority.collections()? {
+        if service.is_linked(handle)? {
+            return Ok(None);
+        }
+    }
+    resolve_collection_for_read(authority, handle, cancellation)?;
+    let (target, invalidation_snapshot, _, expected_source) =
+        probe_database_source(authority, repository, search_cache, handle, cancellation)?;
+    repository.check_target_not_quiesced(&target)?;
+    let Some(file) = open_preferred_sidecar(&target)? else {
+        return Ok(None);
+    };
+    let identity = SearchIndexIdentity::from_opened_sidecar(&target, expected_source, &file)?;
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
+    Ok(Some((identity, invalidation_snapshot)))
+}
+
 fn require_generation_object(
     target: &DatabaseFileTarget,
     expected_object: (u64, u64),
@@ -535,26 +655,36 @@ fn require_generation_object(
     Ok(())
 }
 
+/// The preferred sidecar opened read-only, or `None` when it is absent, a reparse point or
+/// malformed; any other open error fails the caller.
+fn open_preferred_sidecar(
+    target: &DatabaseFileTarget,
+) -> Result<Option<crate::infra::inode_ownership::OwnedFile>, Error> {
+    let leaf = preferred_sidecar_leaf(target.leaf());
+    match crate::infra::fs::open_regular_at(
+        target.parent(),
+        &leaf,
+        crate::infra::fs::RegularFileAccess::ReadOnly,
+    ) {
+        Ok(file) => Ok(Some(file)),
+        Err(error) => match classify_probe_error(&error, target.parent(), &leaf) {
+            ProbeErrorClass::NotFound | ProbeErrorClass::Reparse => Ok(None),
+            ProbeErrorClass::Malformed => Ok(None),
+            ProbeErrorClass::WrongKind | ProbeErrorClass::MappedFile | ProbeErrorClass::Other => {
+                Err(error)
+            }
+        },
+    }
+}
+
 pub(crate) fn open_valid_preferred(
     target: &DatabaseFileTarget,
     expected_source: &IndexSource,
     cancellation: &CancellationToken,
     cache: Option<(&SearchCache, u64)>,
 ) -> Result<Option<(SearchIndexIdentity, MmapSearchIndex)>, Error> {
-    let leaf = preferred_sidecar_leaf(target.leaf());
-    let file = match crate::infra::fs::open_regular_at(
-        target.parent(),
-        &leaf,
-        crate::infra::fs::RegularFileAccess::ReadOnly,
-    ) {
-        Ok(file) => file,
-        Err(error) => match classify_probe_error(&error, target.parent(), &leaf) {
-            ProbeErrorClass::NotFound | ProbeErrorClass::Reparse => return Ok(None),
-            ProbeErrorClass::Malformed => return Ok(None),
-            ProbeErrorClass::WrongKind | ProbeErrorClass::MappedFile | ProbeErrorClass::Other => {
-                return Err(error)
-            }
-        },
+    let Some(file) = open_preferred_sidecar(target)? else {
+        return Ok(None);
     };
     #[cfg(test)]
     AFTER_SIDECAR_OPEN_HOOK.with(|slot| {
@@ -982,6 +1112,8 @@ impl PositionStats {
     }
 }
 
+/// The counts recorded here are kept across restarts by `db::position_counts`: a change of what
+/// is counted, or how, bumps its `FORMAT_VERSION` so stored figures are dropped.
 fn record_opening<K: Eq + std::hash::Hash>(
     openings: &DashMap<K, PositionStats>,
     key: K,
@@ -1291,6 +1423,139 @@ pub async fn search_positions_stats(
 #[cfg(test)]
 thread_local! {
     static BATCH_CANCEL_AFTER_ENTRY: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    /// How many positions the last counts request on this thread scanned (`None`: no scan).
+    static COUNTS_SCANNED: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// The requested FENs as exact positions: one key per FEN in request order, and each distinct
+/// position once with its query.
+type ExactRequest = (
+    Vec<ExactPositionIdentity>,
+    HashMap<ExactPositionIdentity, PositionQuery>,
+);
+
+fn exact_positions(
+    fens: &[String],
+    cancellation: &CancellationToken,
+) -> Result<ExactRequest, Error> {
+    let mut input_keys = Vec::with_capacity(fens.len());
+    let mut unique = HashMap::new();
+    for fen in fens {
+        if cancellation.is_cancelled() {
+            return Err(Error::Cancellation);
+        }
+        let query = PositionQuery::exact_from_fen(fen)
+            .map_err(|error| Error::InvalidInput(format!("invalid exact position FEN: {error}")))?;
+        if let PositionQuery::Exact(data) = &query {
+            let key = ExactPositionIdentity::new(&data.position);
+            input_keys.push(key.clone());
+            unique.entry(key).or_insert(query);
+        }
+    }
+    Ok((input_keys, unique))
+}
+
+/// Test-only inputs of one scan, taken from the calling test's thread before the scan starts.
+#[cfg(test)]
+struct ScanTestHooks {
+    instrument: bool,
+    moves_override: Option<&'static [u8]>,
+    cancel_after: Option<usize>,
+}
+
+#[cfg(test)]
+impl ScanTestHooks {
+    fn take() -> Self {
+        Self {
+            instrument: SEARCH_POSITION_INSTRUMENT.get(),
+            moves_override: SEARCH_ENTRY_MOVES_OVERRIDE.take(),
+            cancel_after: BATCH_CANCEL_AFTER_ENTRY.take(),
+        }
+    }
+}
+
+/// One pass over every game of the index for `queries` (exact positions), counting the move
+/// played from each matched position. The result is grouped by query index; a query without a
+/// match has no entry. Both batch commands scan through here.
+fn scan_position_stats<R: tauri::Runtime>(
+    index: &MmapSearchIndex,
+    queries: &[PositionQuery],
+    filter_query: &GameQuery,
+    progress: (&tauri::AppHandle<R>, &ProgressLease),
+    cancellation: &CancellationToken,
+    #[cfg(test)] hooks: &ScanTestHooks,
+) -> Result<HashMap<usize, Vec<PositionStats>>, Error> {
+    let (app, lease) = progress;
+    let matcher = ReplayQueries::new(queries);
+    let openings: DashMap<(usize, String), PositionStats> = DashMap::new();
+    let processed = AtomicUsize::new(0);
+    let progress_error_diagnosed = AtomicBool::new(false);
+    index
+        .par_iter()
+        .map_init(
+            || cancellation.child_token(),
+            |token, entry| {
+                #[cfg(test)]
+                let entry = SearchGameEntryRef {
+                    moves: hooks.moves_override.unwrap_or(entry.moves),
+                    ..entry
+                };
+                #[cfg(test)]
+                if hooks.instrument {
+                    PROCESS_ENTRY_CALLS.fetch_add(1, Ordering::SeqCst);
+                }
+                if token.is_cancelled() {
+                    return Err(Error::Cancellation);
+                }
+                let count = processed.fetch_add(1, Ordering::Relaxed) + 1;
+                #[cfg(test)]
+                if hooks.cancel_after == Some(count) {
+                    cancellation.cancel();
+                }
+                report_position_search_progress(
+                    count,
+                    index.len(),
+                    app,
+                    lease,
+                    "position statistics search",
+                    &progress_error_diagnosed,
+                    cancellation,
+                    #[cfg(test)]
+                    None,
+                )?;
+                if !matches_search_metadata(entry, filter_query, None, None, None) {
+                    return Ok(());
+                }
+                let candidates = queries
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, query)| query.can_reach(entry.pawn_home).then_some(i))
+                    .collect::<Vec<_>>();
+                if candidates.is_empty() {
+                    return Ok(());
+                }
+                for (i, continuation) in replay_position_matches(
+                    entry.id,
+                    entry.moves,
+                    entry.fen,
+                    &matcher,
+                    candidates,
+                    token,
+                    #[cfg(test)]
+                    hooks.instrument,
+                )? {
+                    record_opening(&openings, (i, continuation), entry);
+                }
+                Ok(())
+            },
+        )
+        .try_for_each(|result| result)?;
+    let mut grouped: HashMap<usize, Vec<PositionStats>> = HashMap::new();
+    for ((query_index, move_), mut stats) in openings {
+        stats.move_ = move_;
+        grouped.entry(query_index).or_default().push(stats);
+    }
+    Ok(grouped)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1313,30 +1578,13 @@ fn search_positions_stats_blocking<R: tauri::Runtime>(
     let effective_filter = filter.filter(|item| !item.is_empty());
     let use_cache = effective_filter.is_none();
     let filter_query = effective_filter.map(GameQuery::from).unwrap_or_default();
-    let mut input_keys = Vec::with_capacity(fens.len());
-    let mut unique = HashMap::new();
-    for fen in &fens {
-        if cancellation.is_cancelled() {
-            return Err(Error::Cancellation);
-        }
-        let query = PositionQuery::exact_from_fen(fen)
-            .map_err(|error| Error::InvalidInput(format!("invalid exact position FEN: {error}")))?;
-        if let PositionQuery::Exact(data) = &query {
-            let key = ExactPositionIdentity::new(&data.position);
-            input_keys.push(key.clone());
-            unique.entry(key).or_insert(query);
-        }
-    }
+    let (input_keys, unique) = exact_positions(&fens, cancellation)?;
     if fens.is_empty() {
         return Ok(Vec::new());
     }
     let target = resolve_search_target(authority, &file)?;
     #[cfg(test)]
-    let instrument = SEARCH_POSITION_INSTRUMENT.get();
-    #[cfg(test)]
-    let moves_override = SEARCH_ENTRY_MOVES_OVERRIDE.take();
-    #[cfg(test)]
-    let cancel_after = BATCH_CANCEL_AFTER_ENTRY.take();
+    let hooks = ScanTestHooks::take();
     with_search_index(
         authority,
         repository,
@@ -1364,78 +1612,16 @@ fn search_positions_stats_blocking<R: tauri::Runtime>(
                 queries.push(query);
             }
             if !misses.is_empty() {
-                let matcher = ReplayQueries::new(&queries);
-                let openings: DashMap<(usize, String), PositionStats> = DashMap::new();
-                let processed = AtomicUsize::new(0);
-                let progress_error_diagnosed = AtomicBool::new(false);
-                index
-                    .par_iter()
-                    .map_init(
-                        || cancellation.child_token(),
-                        |token, entry| {
-                            #[cfg(test)]
-                            let entry = SearchGameEntryRef {
-                                moves: moves_override.unwrap_or(entry.moves),
-                                ..entry
-                            };
-                            #[cfg(test)]
-                            if instrument {
-                                PROCESS_ENTRY_CALLS.fetch_add(1, Ordering::SeqCst);
-                            }
-                            if token.is_cancelled() {
-                                return Err(Error::Cancellation);
-                            }
-                            let count = processed.fetch_add(1, Ordering::Relaxed) + 1;
-                            #[cfg(test)]
-                            if cancel_after == Some(count) {
-                                cancellation.cancel();
-                            }
-                            report_position_search_progress(
-                                count,
-                                index.len(),
-                                &app,
-                                &lease,
-                                "position statistics search",
-                                &progress_error_diagnosed,
-                                cancellation,
-                                #[cfg(test)]
-                                None,
-                            )?;
-                            if !matches_search_metadata(entry, &filter_query, None, None, None) {
-                                return Ok(());
-                            }
-                            let candidates = queries
-                                .iter()
-                                .enumerate()
-                                .filter_map(|(i, query)| {
-                                    query.can_reach(entry.pawn_home).then_some(i)
-                                })
-                                .collect::<Vec<_>>();
-                            if candidates.is_empty() {
-                                return Ok(());
-                            }
-                            for (i, continuation) in replay_position_matches(
-                                entry.id,
-                                entry.moves,
-                                entry.fen,
-                                &matcher,
-                                candidates,
-                                token,
-                                #[cfg(test)]
-                                instrument,
-                            )? {
-                                record_opening(&openings, (i, continuation), entry);
-                            }
-                            Ok(())
-                        },
-                    )
-                    .try_for_each(|result| result)?;
+                let mut grouped = scan_position_stats(
+                    index,
+                    &queries,
+                    &filter_query,
+                    (&app, &lease),
+                    cancellation,
+                    #[cfg(test)]
+                    &hooks,
+                )?;
                 validate()?;
-                let mut grouped: HashMap<usize, Vec<PositionStats>> = HashMap::new();
-                for ((query_index, move_), mut stats) in openings {
-                    stats.move_ = move_;
-                    grouped.entry(query_index).or_default().push(stats);
-                }
                 for (index, position) in misses.into_iter().enumerate() {
                     let stats = grouped.remove(&index).unwrap_or_default();
                     if use_cache {
@@ -1463,6 +1649,173 @@ fn search_positions_stats_blocking<R: tauri::Runtime>(
                 .collect())
         },
     )
+}
+
+/// The moves played from each position with their results, for consumers that need counts only
+/// (the repertoire views). Answered from the stored counts that survive a restart
+/// (`db::position_counts`) when the database and its sidecar are unchanged; otherwise only the
+/// positions not stored are scanned, and then kept. Never reads or fills the full statistics
+/// cache of `search_positions_stats`.
+#[tauri::command]
+#[specta::specta]
+pub async fn search_positions_counts(
+    file: DatabaseHandle,
+    fens: Vec<String>,
+    app: tauri::AppHandle,
+    tab_id: String,
+    ticket: Option<String>,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<PositionCountsForFen>, Error> {
+    dispatch_position_search(
+        "search_positions_counts",
+        tab_id,
+        ticket,
+        app,
+        window,
+        state,
+        move |authority, repository, search_cache, permit, lease, app, token| {
+            search_positions_counts_blocking(
+                &authority,
+                &repository,
+                &search_cache,
+                permit,
+                lease,
+                app,
+                file,
+                fens,
+                token,
+            )
+        },
+    )
+    .await
+}
+
+fn counts_in_request_order(
+    fens: Vec<String>,
+    input_keys: Vec<ExactPositionIdentity>,
+    answers: &HashMap<ExactPositionIdentity, Vec<MoveCounts>>,
+) -> Vec<PositionCountsForFen> {
+    fens.into_iter()
+        .zip(input_keys)
+        .map(|(fen, key)| PositionCountsForFen {
+            fen,
+            moves: answers.get(&key).cloned().unwrap_or_default(),
+        })
+        .collect()
+}
+
+fn move_counts(stats: Vec<PositionStats>) -> Vec<MoveCounts> {
+    stats
+        .into_iter()
+        .map(|stats| MoveCounts {
+            move_: stats.move_,
+            white: stats.white,
+            draw: stats.draw,
+            black: stats.black,
+        })
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn search_positions_counts_blocking<R: tauri::Runtime>(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    repository: &DatabaseRepository,
+    search_cache: &Arc<SearchCache>,
+    _permit: OwnedSemaphorePermit,
+    lease: ProgressLease,
+    app: tauri::AppHandle<R>,
+    file: DatabaseHandle,
+    fens: Vec<String>,
+    cancellation: &CancellationToken,
+) -> Result<Vec<PositionCountsForFen>, Error> {
+    #[cfg(test)]
+    COUNTS_SCANNED.set(None);
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
+    let (input_keys, unique) = exact_positions(&fens, cancellation)?;
+    if fens.is_empty() {
+        return Ok(Vec::new());
+    }
+    let target = resolve_search_target(authority, &file)?;
+    let store = &search_cache.position_counts;
+    let positions = unique.keys().collect::<Vec<_>>();
+
+    // Every position stored for the unchanged database and sidecar: no index is mapped.
+    if let Some((identity, snapshot)) =
+        probe_stored_counts_identity(authority, repository, search_cache, &file, cancellation)?
+    {
+        let found = store.get(&identity, &positions);
+        if found.iter().all(Option::is_some) && search_cache.invalidation_snapshot() == snapshot {
+            if cancellation.is_cancelled() {
+                return Err(Error::Cancellation);
+            }
+            let answers = positions
+                .iter()
+                .map(|position| (*position).clone())
+                .zip(found.into_iter().flatten())
+                .collect::<HashMap<_, _>>();
+            return Ok(counts_in_request_order(fens, input_keys, &answers));
+        }
+    }
+
+    #[cfg(test)]
+    let hooks = ScanTestHooks::take();
+    let (reply, scanned) = with_search_index(
+        authority,
+        repository,
+        search_cache,
+        &target,
+        &file,
+        cancellation,
+        IndexBuild::Allowed,
+        |_db, identity, index, validate| {
+            let found = store.get(&identity, &positions);
+            let mut answers = HashMap::new();
+            let mut misses = Vec::new();
+            let mut queries = Vec::new();
+            for (position, stored) in positions.iter().zip(found) {
+                match stored {
+                    Some(moves) => {
+                        answers.insert((*position).clone(), moves);
+                    }
+                    None => {
+                        misses.push((*position).clone());
+                        queries.push(unique[*position].clone());
+                    }
+                }
+            }
+            let mut scanned = Vec::with_capacity(misses.len());
+            if !misses.is_empty() {
+                #[cfg(test)]
+                COUNTS_SCANNED.set(Some(misses.len()));
+                let mut grouped = scan_position_stats(
+                    index,
+                    &queries,
+                    &GameQuery::default(),
+                    (&app, &lease),
+                    cancellation,
+                    #[cfg(test)]
+                    &hooks,
+                )?;
+                validate()?;
+                for (query_index, position) in misses.into_iter().enumerate() {
+                    let moves = move_counts(grouped.remove(&query_index).unwrap_or_default());
+                    answers.insert(position.clone(), moves.clone());
+                    scanned.push((position, moves));
+                }
+            }
+            validate()?;
+            let reply = counts_in_request_order(fens, input_keys, &answers);
+            Ok((reply, (identity, scanned)))
+        },
+    )?;
+    // Kept only after the whole search, its revision check and its validation succeeded.
+    let (identity, scanned) = scanned;
+    let keep = unique.into_keys().collect::<HashSet<_>>();
+    store.insert(&identity, scanned, &keep);
+    Ok(reply)
 }
 
 #[tauri::command]
@@ -2300,12 +2653,13 @@ mod descriptor_identity_tests {
         );
         assert_eq!(identity.length, original_metadata.len());
         assert_eq!(
-            identity.modified,
+            identity.modified_nanos,
             original_metadata
                 .modified()
                 .unwrap()
                 .duration_since(std::time::SystemTime::UNIX_EPOCH)
                 .unwrap()
+                .as_nanos()
         );
         assert_eq!(
             identity.parent_object,
@@ -2797,6 +3151,350 @@ pub(crate) mod imported_search_tests {
             Err(_) => ProgressState::Failed,
         });
         result
+    }
+
+    /// One counts request on the test thread against `search_cache` (a restart is a new cache on
+    /// the same store directory). Returns the reply and how many positions it scanned.
+    fn run_counts(
+        app: &tauri::AppHandle<tauri::test::MockRuntime>,
+        search_cache: &Arc<SearchCache>,
+        handle: &DatabaseHandle,
+        fens: &[&str],
+    ) -> (Vec<PositionCountsForFen>, Option<usize>) {
+        let state = app.state::<AppState>();
+        let progress = JobProgress::new(app.clone(), "counts-test".into()).unwrap();
+        let result = search_positions_counts_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            search_cache,
+            state.new_request.clone().try_acquire_owned().unwrap(),
+            progress.lease(),
+            app.clone(),
+            handle.clone(),
+            fens.iter().map(|fen| (*fen).to_owned()).collect(),
+            &CancellationToken::new(),
+        );
+        progress.complete(ProgressState::Succeeded);
+        (result.unwrap(), COUNTS_SCANNED.get())
+    }
+
+    fn counts_cache(store_root: &std::path::Path) -> Arc<SearchCache> {
+        let cache = SearchCache::default();
+        cache.position_counts.attach_directory(
+            crate::infra::path_authority::ensure_app_owned_default_dir(
+                &crate::infra::path_authority::AppDataDir::for_test(store_root),
+                crate::infra::path_authority::AppOwnedDefaultRoot::PositionStatistics,
+            )
+            .unwrap(),
+        );
+        Arc::new(cache)
+    }
+
+    fn sorted(mut moves: Vec<MoveCounts>) -> Vec<MoveCounts> {
+        moves.sort_by(|a, b| a.move_.cmp(&b.move_));
+        moves
+    }
+
+    const COUNTS_PGN: &str = concat!(
+        "[Event \"A\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n\n",
+        "[Event \"B\"]\n[Result \"0-1\"]\n\n1. Nf3 Nc6 2. e4 e5 0-1\n\n",
+        "[Event \"C\"]\n[Result \"1/2-1/2\"]\n\n1. e4 1/2-1/2\n\n",
+        "[Event \"D\"]\n[Result \"*\"]\n\n1. d4 d5 *\n\n",
+        "[Event \"E\"]\n[Result \"1-0\"]\n\n1. e4 d5 2. e5 f5 3. exf6 1-0\n",
+    );
+    const START_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const TRANSPOSED_FEN: &str = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
+    const EP_FEN: &str = "rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3";
+    /// Game D ends here with an unknown result: a `*` row without results.
+    const ENDED_FEN: &str = "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2";
+
+    fn counts_fens() -> Vec<&'static str> {
+        vec![
+            START_FEN,
+            AFTER_E4_FEN,
+            TRANSPOSED_FEN,
+            EP_FEN,
+            ENDED_FEN,
+            ABSENT_FEN,
+            START_FEN,
+        ]
+    }
+
+    /// The counts are the scan's own figures: the four fields of `search_positions_stats` for the
+    /// same positions, in request order (a repeated FEN answered twice).
+    #[test]
+    fn counts_equal_the_full_statistics_of_the_same_positions() {
+        let (dir, app, handle, _database) = imported_search_database(COUNTS_PGN);
+        let cache = counts_cache(dir.path());
+        let fens = counts_fens();
+        let (counts, scanned) = run_counts(&app, &cache, &handle, &fens);
+        assert_eq!(scanned, Some(fens.len() - 1));
+        let owned = fens.iter().map(|fen| (*fen).to_owned()).collect::<Vec<_>>();
+        let token = CancellationToken::new();
+        let stats =
+            run_batch_built(&app, &handle, &owned, None, IndexBuild::Allowed, &token).unwrap();
+        assert_eq!(counts.len(), stats.len());
+        for (counts, stats) in counts.into_iter().zip(stats) {
+            assert_eq!(counts.fen, stats.fen);
+            assert_eq!(
+                sorted(counts.moves),
+                sorted(move_counts(stats.openings)),
+                "{}",
+                counts.fen
+            );
+        }
+        let (again, _) = run_counts(&app, &cache, &handle, &[START_FEN]);
+        assert!(again[0]
+            .moves
+            .iter()
+            .any(|row| row.move_ == "e4" && row.white == 2));
+    }
+
+    /// A restart (a new search cache on the same store directory) answers every stored position
+    /// without mapping the index; a new position among them is the only one scanned.
+    #[test]
+    fn a_restart_answers_stored_positions_without_the_index_and_scans_only_new_ones() {
+        let (dir, app, handle, _database) = imported_search_database(COUNTS_PGN);
+        let fens = counts_fens();
+        let (first, _) = run_counts(&app, &counts_cache(dir.path()), &handle, &fens[..4]);
+
+        let restarted = counts_cache(dir.path());
+        let (second, scanned) = run_counts(&app, &restarted, &handle, &fens[..4]);
+        assert_eq!(scanned, None, "nothing scanned");
+        assert_eq!(restarted.cached_index_count(), 0, "no index mapped");
+        for (first, second) in first.iter().zip(&second) {
+            assert_eq!(sorted(first.moves.clone()), sorted(second.moves.clone()));
+        }
+        // The counts command never reads or fills the full statistics cache.
+        assert!(restarted
+            .position_stats
+            .lock()
+            .unwrap()
+            .entries
+            .values
+            .is_empty());
+
+        let restarted = counts_cache(dir.path());
+        let (_, scanned) = run_counts(&app, &restarted, &handle, &fens[..5]);
+        assert_eq!(scanned, Some(1), "only the new position");
+    }
+
+    /// The counts command leaves an entry of the full statistics cache alone and adds none.
+    #[test]
+    fn counts_neither_read_nor_fill_the_full_statistics_cache() {
+        let (dir, app, handle, _database) = imported_search_database(COUNTS_PGN);
+        let state = app.state::<AppState>();
+        let token = CancellationToken::new();
+        run_batch_built(
+            &app,
+            &handle,
+            &[START_FEN.to_owned()],
+            None,
+            IndexBuild::Allowed,
+            &token,
+        )
+        .unwrap();
+        let before = state
+            .search_cache
+            .position_stats
+            .lock()
+            .unwrap()
+            .entries
+            .values
+            .len();
+        assert_eq!(before, 1);
+        let shared = Arc::clone(&state.search_cache);
+        shared.position_counts.attach_directory(
+            crate::infra::path_authority::ensure_app_owned_default_dir(
+                &crate::infra::path_authority::AppDataDir::for_test(dir.path()),
+                crate::infra::path_authority::AppOwnedDefaultRoot::PositionStatistics,
+            )
+            .unwrap(),
+        );
+        let (_, scanned) = run_counts(&app, &shared, &handle, &counts_fens());
+        assert_eq!(
+            scanned,
+            Some(counts_fens().len() - 1),
+            "the start position was scanned too"
+        );
+        assert_eq!(
+            state
+                .search_cache
+                .position_stats
+                .lock()
+                .unwrap()
+                .entries
+                .values
+                .len(),
+            before
+        );
+    }
+
+    /// A changed database (a new data revision) and a replaced sidecar are new identities: their
+    /// positions are scanned again and the new figures returned.
+    #[test]
+    fn a_changed_database_or_replaced_sidecar_is_scanned_again() {
+        let (dir, app, handle, database) = imported_search_database(COUNTS_PGN);
+        let (before, _) = run_counts(&app, &counts_cache(dir.path()), &handle, &[START_FEN]);
+        assert!(before[0]
+            .moves
+            .iter()
+            .any(|row| row.move_ == "e4" && row.white == 2));
+
+        let token = CancellationToken::new();
+        let mut connection = SqliteConnection::establish(database.to_str().unwrap()).unwrap();
+        connection
+            .transaction::<_, Error, _>(|db| {
+                super::super::bump_revision_in_transaction(db, &database, &token, |db| {
+                    diesel::update(games::table)
+                        .set(games::result.eq("0-1"))
+                        .execute(db)?;
+                    Ok(())
+                })
+            })
+            .unwrap();
+        drop(connection);
+        let restarted = counts_cache(dir.path());
+        let (after, scanned) = run_counts(&app, &restarted, &handle, &[START_FEN]);
+        assert_eq!(scanned, Some(1));
+        let e4 = after[0].moves.iter().find(|row| row.move_ == "e4").unwrap();
+        assert_eq!((e4.white, e4.draw, e4.black), (0, 0, 3));
+
+        // The same database with a rebuilt sidecar: the stored figures are not used. The cache
+        // that mapped the old sidecar goes first (Windows refuses to delete a mapped file).
+        drop(restarted);
+        let sidecar = get_index_path(&database);
+        std::fs::remove_file(&sidecar).unwrap();
+        let restarted = counts_cache(dir.path());
+        let (rebuilt, scanned) = run_counts(&app, &restarted, &handle, &[START_FEN]);
+        assert!(sidecar.is_file());
+        assert_eq!(scanned, Some(1));
+        assert_eq!(
+            sorted(rebuilt[0].moves.clone()),
+            sorted(after[0].moves.clone())
+        );
+    }
+
+    /// A database in a directory the app cannot write keeps its counts in the app's own store.
+    #[cfg(unix)]
+    #[test]
+    fn a_database_in_a_read_only_directory_is_answered_from_the_app_store() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, app, handle, database) = imported_search_database(COUNTS_PGN);
+        // The sidecar exists; the counts are then scanned and stored while the database's
+        // directory refuses every write, and answered from the store after a restart.
+        let token = CancellationToken::new();
+        let start = [START_FEN.to_owned()];
+        run_batch_built(&app, &handle, &start, None, IndexBuild::Allowed, &token).unwrap();
+        let store_root = tempfile::tempdir().unwrap();
+        let parent = database.parent().unwrap().to_path_buf();
+        let before = std::fs::read_dir(&parent).unwrap().count();
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let first = run_counts(
+                &app,
+                &counts_cache(store_root.path()),
+                &handle,
+                &[START_FEN],
+            );
+            let restarted = run_counts(
+                &app,
+                &counts_cache(store_root.path()),
+                &handle,
+                &[START_FEN],
+            );
+            (first, restarted)
+        }));
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let ((_, first_scanned), (counts, scanned)) = result.unwrap();
+        assert_eq!(first_scanned, Some(1));
+        assert_eq!(scanned, None);
+        assert!(counts[0].moves.iter().any(|row| row.move_ == "e4"));
+        assert_eq!(std::fs::read_dir(&parent).unwrap().count(), before);
+        drop(dir);
+    }
+
+    /// A scan cancelled midway stores nothing: a restart scans the positions again.
+    #[test]
+    fn a_cancelled_scan_stores_nothing() {
+        let (dir, app, handle, _database) = imported_search_database(COUNTS_PGN);
+        let state = app.state::<AppState>();
+        let cache = counts_cache(dir.path());
+        BATCH_CANCEL_AFTER_ENTRY.set(Some(1));
+        let progress = JobProgress::new(app.clone(), "counts-cancel".into()).unwrap();
+        let result = search_positions_counts_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &cache,
+            state.new_request.clone().try_acquire_owned().unwrap(),
+            progress.lease(),
+            app.clone(),
+            handle.clone(),
+            vec![START_FEN.to_owned()],
+            &CancellationToken::new(),
+        );
+        progress.complete(ProgressState::Cancelled);
+        assert!(matches!(result, Err(Error::Cancellation)), "{result:?}");
+        let (_, scanned) = run_counts(&app, &counts_cache(dir.path()), &handle, &[START_FEN]);
+        assert_eq!(scanned, Some(1));
+    }
+
+    /// Clearing the search cache, and invalidating the database, drop its loaded counts from
+    /// memory; the stored file answers the next request.
+    #[test]
+    fn clearing_or_invalidating_the_search_cache_drops_loaded_counts() {
+        let (dir, app, handle, _database) = imported_search_database(COUNTS_PGN);
+        let state = app.state::<AppState>();
+        let cache = counts_cache(dir.path());
+        run_counts(&app, &cache, &handle, &[START_FEN]);
+        assert_eq!(cache.position_counts.loaded_identities().len(), 1);
+        cache.clear();
+        assert!(cache.position_counts.loaded_identities().is_empty());
+        let (_, scanned) = run_counts(&app, &cache, &handle, &[START_FEN]);
+        assert_eq!(scanned, None);
+        assert_eq!(cache.position_counts.loaded_identities().len(), 1);
+        let target = super::super::resolve_database(
+            &state.pgn_path_authority,
+            &handle,
+            PathOperation::DatabaseRead,
+        )
+        .unwrap();
+        cache.invalidate_database(&target);
+        assert!(cache.position_counts.loaded_identities().is_empty());
+    }
+
+    /// A linked collection is never answered from stored counts without the search transaction,
+    /// whose validation checks the collection's generation.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_collection_takes_the_full_path() {
+        let fixture = super::super::linked_collections::tests::Fixture::new();
+        fixture.create(
+            "linked",
+            &super::super::linked_collections::tests::game(None, "e4 e5", "counts"),
+            crate::file_workspace::WorkspaceFileType::Game,
+        );
+        let database = fixture.list().pop().unwrap().database.unwrap();
+        let state = &fixture.state;
+        assert!(fixture.service.is_linked(&database).unwrap());
+        // With its sidecar built, only the linked check keeps the probe from an identity.
+        load_search_index_cancellable(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &state.search_cache,
+            &database,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let probed = probe_stored_counts_identity(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &state.search_cache,
+            &database,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert!(probed.is_none());
     }
 
     /// Only an explicit `read_only: true` refuses the index build; an older renderer sends none.

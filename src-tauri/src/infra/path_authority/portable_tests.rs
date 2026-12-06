@@ -1492,7 +1492,8 @@ pub(super) fn get_or_create_app_owned_test_root(
         | AppOwnedDefaultRoot::LibrarySync
         | AppOwnedDefaultRoot::ScoresheetPhotos
         | AppOwnedDefaultRoot::Coach
-        | AppOwnedDefaultRoot::VersionHistory => {
+        | AppOwnedDefaultRoot::VersionHistory
+        | AppOwnedDefaultRoot::PositionStatistics => {
             panic!("only database, engine and puzzle roots have a persistent root entry")
         }
         #[cfg(target_os = "macos")]
@@ -1526,7 +1527,8 @@ pub(super) fn set_active_app_owned_test_root(
         | AppOwnedDefaultRoot::LibrarySync
         | AppOwnedDefaultRoot::ScoresheetPhotos
         | AppOwnedDefaultRoot::Coach
-        | AppOwnedDefaultRoot::VersionHistory => {
+        | AppOwnedDefaultRoot::VersionHistory
+        | AppOwnedDefaultRoot::PositionStatistics => {
             panic!("only database, engine and puzzle roots have a persistent root entry")
         }
         #[cfg(target_os = "macos")]
@@ -1559,7 +1561,8 @@ pub(super) fn active_app_owned_test_root(
         | AppOwnedDefaultRoot::LibrarySync
         | AppOwnedDefaultRoot::ScoresheetPhotos
         | AppOwnedDefaultRoot::Coach
-        | AppOwnedDefaultRoot::VersionHistory => {
+        | AppOwnedDefaultRoot::VersionHistory
+        | AppOwnedDefaultRoot::PositionStatistics => {
             panic!("only database, engine and puzzle roots have a persistent root entry")
         }
         #[cfg(target_os = "macos")]

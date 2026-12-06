@@ -2164,6 +2164,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             },
         },
         search_positions_stats: { result: [] },
+        search_positions_counts: { result: [] },
         list_puzzle_databases: { result: [] },
         kill_engines: { result: null },
         kill_engine: { result: null },

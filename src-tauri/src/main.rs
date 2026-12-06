@@ -88,8 +88,8 @@ use crate::db::{
     delete_indexes, export_to_pgn, fill_player_elos, get_player, get_player_elo_games,
     get_player_tournaments, get_players_game_info, get_tournaments, merge_databases,
     move_database_entry, preload_reference_db, prepare_conversion, release_conversion,
-    rename_database_folder, renumber_games, search_position, search_positions_stats,
-    MmapSearchIndex,
+    rename_database_folder, renumber_games, search_position, search_positions_counts,
+    search_positions_stats, MmapSearchIndex,
 };
 use crate::error::Error;
 use crate::game::{
@@ -205,14 +205,16 @@ fn estimated_search_result_bytes(value: &SearchResult) -> usize {
     position_bytes.saturating_add(game_bytes)
 }
 
-/// A cache identity bound to the authorized database and mapped sidecar descriptor.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+/// A cache identity bound to the authorized database and mapped sidecar descriptor. It is also
+/// the key of the stored position counts (`db::position_counts`), which survive a restart: every
+/// field must be stable across processes for the same, unchanged database and sidecar.
+#[derive(Clone, Debug, Eq, Hash, PartialEq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub(crate) struct SearchIndexIdentity {
     parent_object: (u64, u64),
     sidecar_object: (u64, u64),
     source: IndexSource,
     length: u64,
-    modified: Duration,
+    modified_nanos: u128,
 }
 
 impl SearchIndexIdentity {
@@ -232,11 +234,35 @@ impl SearchIndexIdentity {
             sidecar_object,
             source,
             length: metadata.len(),
-            modified: metadata
+            modified_nanos: metadata
                 .modified()?
                 .duration_since(SystemTime::UNIX_EPOCH)
-                .map_err(io::Error::other)?,
+                .map_err(io::Error::other)?
+                .as_nanos(),
         })
+    }
+
+    /// The database's parent directory object and its own object: one database location, whose
+    /// stored position counts live in one file.
+    pub(crate) fn database_location(&self) -> ((u64, u64), (u64, u64)) {
+        (self.parent_object, self.source.object)
+    }
+
+    /// An identity for a database location that need not exist (store tests).
+    #[cfg(test)]
+    pub(crate) fn for_test_location(location: u64, revision: u64) -> Self {
+        Self {
+            parent_object: (1, location),
+            sidecar_object: (1, location + 1_000),
+            source: IndexSource {
+                object: (1, location + 2_000),
+                revision,
+                database_length: 4_096,
+                database_modified_nanos: 1,
+            },
+            length: 8_192,
+            modified_nanos: 2,
+        }
     }
 
     #[cfg(test)]
@@ -254,7 +280,11 @@ impl SearchIndexIdentity {
 
     // A simultaneous replacement and spelling change can leave cached entries
     // under the old object and sidecar. Invalidate the whole parent to cover them.
-    fn matches_invalidation_scope(&self, parent: Option<(u64, u64)>, object: (u64, u64)) -> bool {
+    pub(crate) fn matches_invalidation_scope(
+        &self,
+        parent: Option<(u64, u64)>,
+        object: (u64, u64),
+    ) -> bool {
         parent.is_none_or(|parent| self.parent_object == parent || self.source.object == object)
     }
 }
@@ -420,6 +450,8 @@ pub(crate) struct SearchCache {
     /// registered before a barrier (and waited for) or refused by it.
     barrier: Mutex<SearchBarrierState>,
     collisions: KeyedLocks<(GameQuery, (u64, u64)), parking_lot::Mutex<()>>,
+    /// Position counts that survive a restart, keyed by index identity (`search_positions_counts`).
+    pub(crate) position_counts: db::position_counts::PositionCountsStore,
     generation_locks: KeyedLocks<(u64, u64), parking_lot::Mutex<()>>,
     /// Global invalidation sequence: one atomic, no per-database registry. A load of
     /// another database may skip caching once when any database is invalidated.
@@ -476,6 +508,7 @@ impl SearchCache {
             .position_stats
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = Default::default();
+        self.position_counts.clear_loaded();
         let evicted =
             std::mem::take(&mut *self.indexes.lock().expect("search index cache poisoned"));
         drop(evicted);
@@ -616,6 +649,8 @@ impl SearchCache {
                 !key.identity
                     .matches_invalidation_scope(parent, target.identity())
             });
+        self.position_counts
+            .drop_loaded(|identity| identity.matches_invalidation_scope(parent, target.identity()));
         self.results
             .lock()
             .expect("search result cache poisoned")
@@ -2047,6 +2082,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             get_adjacent_game,
             search_position,
             search_positions_stats,
+            search_positions_counts,
             get_players,
             get_puzzle_themes,
             get_themes_for_puzzle,
@@ -2360,6 +2396,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 app.state::<AppState>()
                     .database_repository
                     .initialize_version_history(store);
+            }
+            // Stored position counts are optional: without their directory the counts are kept
+            // for the session only.
+            match crate::infra::path_authority::ensure_app_owned_default_dir(
+                &app_data,
+                crate::infra::path_authority::AppOwnedDefaultRoot::PositionStatistics,
+            ) {
+                Ok(directory) => app
+                    .state::<AppState>()
+                    .search_cache
+                    .position_counts
+                    .attach_directory(directory),
+                Err(error) => {
+                    log::warn!("stored position statistics are unavailable: {error}");
+                }
             }
             #[cfg(target_os = "macos")]
             let mut authority = {
@@ -5743,7 +5794,11 @@ mod blocking_offload_scans {
         );
         let search_runner = body_at_indent(search, "async fn offload_position_search<R, T, F>(");
         assert_body_offloads(search_runner, "offload_position_search", "worker");
-        for name in ["search_position", "search_positions_stats"] {
+        for name in [
+            "search_position",
+            "search_positions_stats",
+            "search_positions_counts",
+        ] {
             let wrapper = body_at_indent(search, &format!("pub async fn {name}("));
             let call = format!("{name}_blocking(");
             assert_eq!(wrapper.matches(&call).count(), 1, "{wrapper}");
@@ -5833,11 +5888,16 @@ mod blocking_offload_scans {
             search_blocking.contains("ProgressLease"),
             "search_position_blocking must take ProgressLease: {search_blocking}"
         );
-        let batch_blocking = body_at_indent(
-            search,
+        // Both batch commands scan through `scan_position_stats`, which reports the progress.
+        for name in [
             "fn search_positions_stats_blocking<R: tauri::Runtime>(",
-        );
-        for body in [search_blocking, batch_blocking] {
+            "fn search_positions_counts_blocking<R: tauri::Runtime>(",
+        ] {
+            let batch = body_at_indent(search, name);
+            assert_eq!(batch.matches("scan_position_stats(").count(), 1, "{batch}");
+        }
+        let batch_scan = body_at_indent(search, "fn scan_position_stats<R: tauri::Runtime>(");
+        for body in [search_blocking, batch_scan] {
             assert!(
                 body.contains("report_position_search_progress("),
                 "both position scans must use shared progress reporting: {body}"
@@ -6751,6 +6811,7 @@ mod blocking_offload_scans {
         let delegated_choke_points: &[(&str, &str)] = &[
             ("convert_pgn", "convert_pgn_command_core("),
             ("search_positions_stats", "dispatch_position_search("),
+            ("search_positions_counts", "dispatch_position_search("),
             ("search_position", "dispatch_position_search("),
             (
                 "install_engine_workflow",

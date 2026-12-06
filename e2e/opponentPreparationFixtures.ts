@@ -81,6 +81,28 @@ export function preparationCommands(
 ): NonNullable<MockScenario["commands"]> {
     const pgn = uncolored ? uncoloredChapter0Pgn : chapter0Pgn;
     const chapters = [{ pgn, stamp: "a".repeat(64), revision, present: true }];
+    const positionRows = [
+        {
+            fen: START,
+            openings: [stat("e4", 12, 4, 3, "2026.09.10"), stat("d4", 4, 2, 1, "2026.06.05")],
+        },
+        {
+            fen: AFTER_E4,
+            openings: [stat("c5", 8, 2, 2, "2026.09.10")],
+        },
+        {
+            fen: AFTER_E4_C5,
+            openings: [stat("Nf3", 5, 1, 1, "2026.09.10"), stat("Nc3", 2, 1, 1, "2026.08.15")],
+        },
+        {
+            fen: AFTER_NF3,
+            openings: [stat("d6", 4, 1, 1, "2026.09.10")],
+        },
+        {
+            fen: AFTER_D6,
+            openings: [stat("Bb5+", 4, 1, 1, "2026.09.10")],
+        },
+    ];
     return {
         ...databaseLayoutCommands,
         ...filesWorkspaceCommands([[repertoireFile]], {
@@ -96,35 +118,10 @@ export function preparationCommands(
             },
         }),
         get_progress: { result: null },
-        search_positions_stats: {
-            result: [
-                {
-                    fen: START,
-                    openings: [
-                        stat("e4", 12, 4, 3, "2026.09.10"),
-                        stat("d4", 4, 2, 1, "2026.06.05"),
-                    ],
-                },
-                {
-                    fen: AFTER_E4,
-                    openings: [stat("c5", 8, 2, 2, "2026.09.10")],
-                },
-                {
-                    fen: AFTER_E4_C5,
-                    openings: [
-                        stat("Nf3", 5, 1, 1, "2026.09.10"),
-                        stat("Nc3", 2, 1, 1, "2026.08.15"),
-                    ],
-                },
-                {
-                    fen: AFTER_NF3,
-                    openings: [stat("d6", 4, 1, 1, "2026.09.10")],
-                },
-                {
-                    fen: AFTER_D6,
-                    openings: [stat("Bb5+", 4, 1, 1, "2026.09.10")],
-                },
-            ],
+        search_positions_stats: { result: positionRows },
+        // The repertoire views read the same rows as counts.
+        search_positions_counts: {
+            result: positionRows.map(({ fen, openings }) => ({ fen, moves: openings })),
         },
     };
 }

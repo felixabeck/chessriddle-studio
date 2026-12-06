@@ -161,6 +161,7 @@ const mocks = vi.hoisted(() => ({
     getGames: vi.fn(),
     getGamePosition: vi.fn(),
     searchPositionsStats: vi.fn(),
+    searchPositionsCounts: vi.fn(),
     getDbGame: vi.fn(),
     inferGameOrientation: vi.fn(),
     countPgnGames: vi.fn(),
@@ -1159,6 +1160,7 @@ vi.mock("@/bindings/generated", () => ({
         getGames: mocks.getGames,
         getGamePosition: mocks.getGamePosition,
         searchPositionsStats: mocks.searchPositionsStats,
+        searchPositionsCounts: mocks.searchPositionsCounts,
         getDbGame: mocks.getDbGame,
         inferGameOrientation: mocks.inferGameOrientation,
         countPgnGames: mocks.countPgnGames,
@@ -1260,6 +1262,7 @@ describe("tauri command facade", () => {
         }
         mocks.getGames.mockReset();
         mocks.searchPositionsStats.mockReset();
+        mocks.searchPositionsCounts.mockReset();
         mocks.countPgnGames.mockReset();
         mocks.fileRevision.mockReset();
         mocks.readGame.mockReset();
@@ -2030,6 +2033,34 @@ describe("tauri command facade", () => {
         finishCommand({ status: "ok", data: [] });
         await expect(result).rejects.toMatchObject({ details: { category: "cancelled" } });
         expect(mocks.cancelNativeRead).toHaveBeenCalledExactlyOnceWith("coverage-ticket");
+    });
+
+    test("counts batch routes its tab id and abort options to its own native ticket", async () => {
+        const controller = new AbortController();
+        const database = { id: { id: "coverage-db" }, kind: "database" } as const;
+        const fens = ["coverage-fen"];
+        mocks.prepareNativeRead.mockResolvedValue({ status: "ok", data: "counts-ticket" });
+        mocks.cancelNativeRead.mockResolvedValue({ status: "ok", data: null });
+        let finishCommand!: (value: unknown) => void;
+        mocks.searchPositionsCounts.mockReturnValue(
+            new Promise((resolve) => {
+                finishCommand = resolve;
+            }),
+        );
+        const result = tauri.searchPositionsCounts(database, fens, "coverage-calc:test", {
+            signal: controller.signal,
+        });
+        await Promise.resolve();
+        expect(mocks.searchPositionsCounts).toHaveBeenCalledExactlyOnceWith(
+            database,
+            fens,
+            "coverage-calc:test",
+            "counts-ticket",
+        );
+        controller.abort();
+        finishCommand({ status: "ok", data: [] });
+        await expect(result).rejects.toMatchObject({ details: { category: "cancelled" } });
+        expect(mocks.cancelNativeRead).toHaveBeenCalledExactlyOnceWith("counts-ticket");
     });
 
     test("simultaneous owners cancel independently", async () => {

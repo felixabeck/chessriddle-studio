@@ -39,7 +39,7 @@ import type { TreeCoverage } from "@/utils/repertoire";
 const mocks = vi.hoisted(() => ({
   repertoireFileColor: vi.fn(async (): Promise<"white" | "black" | null> => null),
   searchPosition: vi.fn(),
-  searchPositionsStats: vi.fn(),
+  searchPositionsCounts: vi.fn(),
   notificationShow: vi.fn(),
   playSound: vi.fn(),
   collection: vi.fn<typeof import("@/platform/tauri").tauri.collectionForDatabase>(
@@ -73,7 +73,7 @@ vi.mock("@/platform/tauri", async (original) => {
     ...actual,
     tauri: new Proxy(actual.tauri, {
       get(target, property, receiver) {
-        if (property === "searchPositionsStats") return mocks.searchPositionsStats;
+        if (property === "searchPositionsCounts") return mocks.searchPositionsCounts;
         return property === "collectionForDatabase"
           ? mocks.collection
           : Reflect.get(target, property, receiver);
@@ -162,8 +162,8 @@ beforeEach(() => {
   mocks.progress.ids = [];
   localStorage.clear();
   sessionStorage.clear();
-  mocks.searchPositionsStats.mockImplementation(async (_db: unknown, fens: string[]) =>
-    fens.map((fen) => ({ fen, openings: [] })),
+  mocks.searchPositionsCounts.mockImplementation(async (_db: unknown, fens: string[]) =>
+    fens.map((fen) => ({ fen, moves: [] })),
   );
   host = document.createElement("div");
   document.body.append(host);
@@ -262,21 +262,14 @@ type StatisticsCall = {
 };
 
 /**
- * Answers `searchPositionsStats` from `replies` (board state → moves, each played in `games`
+ * Answers `searchPositionsCounts` from `replies` (board state → moves, each played in `games`
  * games). While held, a call waits for `release` or `fail`.
  */
 function statisticsFixture(replies: Map<string, string[]>, games = 100) {
   const calls: StatisticsCall[] = [];
   let hold = false;
-  mocks.searchPositionsStats.mockImplementation(
-    (
-      _database: unknown,
-      fens: string[],
-      _filter: unknown,
-      _readOnly: boolean,
-      operation: string,
-      options?: { signal?: AbortSignal },
-    ) =>
+  mocks.searchPositionsCounts.mockImplementation(
+    (_database: unknown, fens: string[], operation: string, options?: { signal?: AbortSignal }) =>
       new Promise((resolve, reject) => {
         const call: StatisticsCall = {
           fens,
@@ -286,7 +279,7 @@ function statisticsFixture(replies: Map<string, string[]>, games = 100) {
             resolve(
               fens.map((fen) => ({
                 fen,
-                openings: (replies.get(fen) ?? []).map((move) => ({
+                moves: (replies.get(fen) ?? []).map((move) => ({
                   move,
                   white: games,
                   draw: 0,
@@ -724,7 +717,7 @@ test("a new linked generation or database requests the statistics again, a dirty
   await act(async () => focus());
   await flush();
   expect(fixture.calls.length).toBeGreaterThan(secondLoad);
-  expect(mocks.searchPositionsStats.mock.calls.at(-1)![0]).toEqual(replacement);
+  expect(mocks.searchPositionsCounts.mock.calls.at(-1)![0]).toEqual(replacement);
   expect(tree.getState().dirty).toBe(true);
   expect(mocks.notificationShow).not.toHaveBeenCalled();
 });
@@ -839,7 +832,7 @@ test.each(["missing", "preservedOriginal"] as const)(
     await flush();
     expect(host.textContent).toContain("Collections.Unavailable");
     expect(host.textContent).not.toContain("Board.Practice.Build.NoRefDb");
-    expect(mocks.searchPositionsStats).not.toHaveBeenCalled();
+    expect(mocks.searchPositionsCounts).not.toHaveBeenCalled();
   },
 );
 
@@ -947,10 +940,10 @@ test.each([true, false])(
     const initial = builder.getState();
     const rootFen = getBoardState(initial.root.fen);
     const d4Fen = getBoardState(initial.root.children[1].fen);
-    mocks.searchPositionsStats.mockImplementation(async (_db: unknown, fens: string[]) =>
+    mocks.searchPositionsCounts.mockImplementation(async (_db: unknown, fens: string[]) =>
       fens.map((fen) => ({
         fen,
-        openings:
+        moves:
           fen === rootFen
             ? [
                 { move: "e4", white: 100, draw: 0, black: 0 },
@@ -1154,10 +1147,10 @@ test.each([100, 9])(
       builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bc4"] }).success,
     ).toBe(true);
     const startFen = getBoardState(builder.getState().currentNode().fen);
-    mocks.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
+    mocks.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
       fens.map((fen) => ({
         fen,
-        openings: fen === startFen ? [{ move: "Bc5", white: games, draw: 0, black: 0 }] : [],
+        moves: fen === startFen ? [{ move: "Bc5", white: games, draw: 0, black: 0 }] : [],
       })),
     );
     let tree!: TreeStore;
@@ -1198,9 +1191,9 @@ test.each([100, 9])(
     expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
     expect(host.textContent).not.toContain("Board.Practice.Build.NextGap");
     expect(host.textContent).not.toContain("Board.Practice.Build.BiggestGap");
-    const calls = mocks.searchPositionsStats.mock.calls.length;
+    const calls = mocks.searchPositionsCounts.mock.calls.length;
     await act(async () => tree.getState().save());
-    expect(mocks.searchPositionsStats).toHaveBeenCalledTimes(calls);
+    expect(mocks.searchPositionsCounts).toHaveBeenCalledTimes(calls);
     expect(host.textContent?.includes("Board.Practice.Build.NoGapsFound")).toBe(games < 10);
   },
 );
@@ -1222,10 +1215,10 @@ test("ten fully covered fractional continuations admit healthy completeness and 
   const initial = builder.getState();
   const startNode = getNodeAtPath(initial.root, start);
   const continuations = new Set(startNode.children.map((node) => getBoardState(node.fen)));
-  mocks.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
+  mocks.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
     fens.map((fen) => ({
       fen,
-      openings: (fen === getBoardState(startNode.fen)
+      moves: (fen === getBoardState(startNode.fen)
         ? replies
         : continuations.has(fen)
           ? ["d3"]
@@ -1265,10 +1258,10 @@ test("move row result bar renders W/D/L sections, >20 bare integer labels, and R
   builder.getState().makeMove({ payload: "e4", changePosition: false });
   const initial = builder.getState();
   const rootFen = getBoardState(initial.root.fen);
-  mocks.searchPositionsStats.mockImplementation(async (_db: unknown, fens: string[]) =>
+  mocks.searchPositionsCounts.mockImplementation(async (_db: unknown, fens: string[]) =>
     fens.map((fen) => ({
       fen,
-      openings: fen === rootFen ? [{ move: "e4", white: 45, draw: 35, black: 20 }] : [],
+      moves: fen === rootFen ? [{ move: "e4", white: 45, draw: 35, black: 20 }] : [],
     })),
   );
 
@@ -1415,10 +1408,10 @@ test("database moves below the threshold dim their SAN, and they are listed with
   expect(builder.getState().makeMoves({ payload: ["e4"] }).success).toBe(true);
   const initial = builder.getState();
   const afterE4Fen = getBoardState(initial.root.children[0].fen);
-  mocks.searchPositionsStats.mockImplementation(async (_db: unknown, fens: string[]) =>
+  mocks.searchPositionsCounts.mockImplementation(async (_db: unknown, fens: string[]) =>
     fens.map((fen) => ({
       fen,
-      openings:
+      moves:
         fen === afterE4Fen
           ? [
               { move: "e5", white: 50, draw: 0, black: 0 },
@@ -1561,10 +1554,10 @@ test("Build shows lines and due cards per repertoire move and lists the named po
   ]);
   // 1... d5 is in the repertoire but rare in the reference database.
   const rare = new Set([`${getBoardState(d4.fen)} d5`]);
-  mocks.searchPositionsStats.mockImplementation(async (_database, fens: string[]) =>
+  mocks.searchPositionsCounts.mockImplementation(async (_database, fens: string[]) =>
     fens.map((fen) => ({
       fen,
-      openings: (replies.get(fen) ?? []).map((move) => ({
+      moves: (replies.get(fen) ?? []).map((move) => ({
         move,
         white: rare.has(`${fen} ${move}`) ? 1 : 100,
         draw: 0,
@@ -2150,10 +2143,10 @@ test("the other moves' expander is remembered across a remount", async () => {
   builder.getState().goToStart();
   builder.getState().save();
   const rootFen = getBoardState(builder.getState().root.fen);
-  mocks.searchPositionsStats.mockImplementation(async (_db: unknown, fens: string[]) =>
+  mocks.searchPositionsCounts.mockImplementation(async (_db: unknown, fens: string[]) =>
     fens.map((fen) => ({
       fen,
-      openings:
+      moves:
         fen === rootFen
           ? [
               { move: "e4", white: 100, draw: 0, black: 0 },
@@ -2199,10 +2192,10 @@ test("the tree's moves are listed most played first, then the moves without game
   const builder = treeOf([["e4"], ["d4"], ["c4"], ["Nf3"]]);
   builder.getState().save();
   const rootFen = getBoardState(builder.getState().root.fen);
-  mocks.searchPositionsStats.mockImplementation(async (_db: unknown, fens: string[]) =>
+  mocks.searchPositionsCounts.mockImplementation(async (_db: unknown, fens: string[]) =>
     fens.map((fen) => ({
       fen,
-      openings:
+      moves:
         fen === rootFen
           ? [
               { move: "c4", white: 50, draw: 0, black: 0 },

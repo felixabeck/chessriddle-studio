@@ -55,6 +55,7 @@ mod test_support;
 pub(crate) use repository::cancel_snapshot_copy_after_chunks;
 #[cfg(test)]
 pub(crate) use repository::test_target;
+pub(crate) mod position_counts;
 mod schema;
 mod search;
 #[cfg(test)]
@@ -154,10 +155,10 @@ pub use self::models::Puzzle;
 pub use self::schema::puzzle_themes;
 pub use self::schema::puzzles;
 pub use self::schema::themes;
-pub use self::search::search_positions_stats;
 pub(crate) use self::search::ExactPositionIdentity;
 pub(crate) use self::search::{position_stats_for_operation, IndexBuild, PositionStatsFilter};
 pub use self::search::{search_position, PositionQueryJs, PositionStats};
+pub use self::search::{search_positions_counts, search_positions_stats};
 
 const INDEXES_SQL: &str = include_str!("indexes.sql");
 

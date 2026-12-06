@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => ({
     syncPracticePositions: vi.fn(),
     loadPracticeReviews: vi.fn(),
     listPracticeDecks: vi.fn(),
-    searchPositionsStats: vi.fn(),
+    searchPositionsCounts: vi.fn(),
     collectionForDatabase: vi.fn(async () => null),
   },
   notificationShow: vi.fn(),
@@ -116,8 +116,8 @@ beforeEach(() => {
     async (_file, _game, _generation, revision) => revision + 1,
   );
   mocks.native.collectionForDatabase.mockResolvedValue(null);
-  mocks.native.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
-    fens.map((fen) => ({ fen, openings: [] })),
+  mocks.native.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
+    fens.map((fen) => ({ fen, moves: [] })),
   );
   host = document.createElement("div");
   document.body.append(host);
@@ -190,12 +190,12 @@ function deckIdentity() {
 }
 
 test("Practice writes weights from one batch that includes the path to Start", async () => {
-  mocks.native.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
-    fens.map((fen) => ({ fen, openings: distinctiveOpenings(fen, 30) })),
+  mocks.native.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
+    fens.map((fen) => ({ fen, moves: distinctiveOpenings(fen, 30) })),
   );
   await mountPanel([0, 0]);
-  await vi.waitFor(() => expect(mocks.native.searchPositionsStats).toHaveBeenCalledOnce());
-  const fens = mocks.native.searchPositionsStats.mock.calls[0][1] as string[];
+  await vi.waitFor(() => expect(mocks.native.searchPositionsCounts).toHaveBeenCalledOnce());
+  const fens = mocks.native.searchPositionsCounts.mock.calls[0][1] as string[];
   expect(fens).toEqual(
     expect.arrayContaining([
       getBoardState(tree.getState().root.fen),
@@ -207,24 +207,17 @@ test("Practice writes weights from one batch that includes the path to Start", a
     const deck = atoms.get(deckAtomFamily(deckIdentity()));
     expect(deck.positions.some((position) => position.weight === 0.3)).toBe(true);
   });
-  expect(mocks.native.searchPositionsStats).toHaveBeenCalledOnce();
+  expect(mocks.native.searchPositionsCounts).toHaveBeenCalledOnce();
 });
 
 test("a change of Start cancels the in-flight request and drops a late result", async () => {
   const pending: { signal: AbortSignal; resolve: (e5Games: number) => void }[] = [];
-  mocks.native.searchPositionsStats.mockImplementation(
-    async (
-      _db,
-      fens: string[],
-      _filter: unknown,
-      _readOnly: boolean,
-      _operation: string,
-      { signal }: { signal: AbortSignal },
-    ) => {
+  mocks.native.searchPositionsCounts.mockImplementation(
+    async (_db, fens: string[], _operation: string, { signal }: { signal: AbortSignal }) => {
       const e5Games = await new Promise<number>((resolve) => {
         pending.push({ signal, resolve });
       });
-      return fens.map((fen) => ({ fen, openings: distinctiveOpenings(fen, e5Games) }));
+      return fens.map((fen) => ({ fen, moves: distinctiveOpenings(fen, e5Games) }));
     },
   );
   await mountPanel([]);
@@ -253,16 +246,16 @@ test("a change of Start cancels the in-flight request and drops a late result", 
 });
 
 test("a notation focus leaves the coverage request and the reach weights unchanged", async () => {
-  mocks.native.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
-    fens.map((fen) => ({ fen, openings: distinctiveOpenings(fen, 30) })),
+  mocks.native.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
+    fens.map((fen) => ({ fen, moves: distinctiveOpenings(fen, 30) })),
   );
   await mountPanel([]);
-  await vi.waitFor(() => expect(mocks.native.searchPositionsStats).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(mocks.native.searchPositionsCounts).toHaveBeenCalledOnce());
   await vi.waitFor(() => {
     const deck = atoms.get(deckAtomFamily(deckIdentity()));
     expect(deck.positions.some((position) => position.weight === 0.3)).toBe(true);
   });
-  const requested = mocks.native.searchPositionsStats.mock.calls[0][1];
+  const requested = mocks.native.searchPositionsCounts.mock.calls[0][1];
   const weights = atoms
     .get(deckAtomFamily(deckIdentity()))
     .positions.map((position) => [position.fen, position.weight]);
@@ -278,8 +271,8 @@ test("a notation focus leaves the coverage request and the reach weights unchang
     tree.getState().goToMove([0, 0, 0]);
   });
 
-  expect(mocks.native.searchPositionsStats).toHaveBeenCalledOnce();
-  expect(mocks.native.searchPositionsStats.mock.calls[0][1]).toEqual(requested);
+  expect(mocks.native.searchPositionsCounts).toHaveBeenCalledOnce();
+  expect(mocks.native.searchPositionsCounts.mock.calls[0][1]).toEqual(requested);
   expect(
     atoms
       .get(deckAtomFamily(deckIdentity()))

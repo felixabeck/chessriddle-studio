@@ -2061,6 +2061,21 @@ async searchPositionsStats(file: DatabaseHandle, fens: string[], filter: Positio
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * The moves played from each position with their results, for consumers that need counts only
+ * (the repertoire views). Answered from the stored counts that survive a restart
+ * (`db::position_counts`) when the database and its sidecar are unchanged; otherwise only the
+ * positions not stored are scanned, and then kept. Never reads or fills the full statistics
+ * cache of `search_positions_stats`.
+ */
+async searchPositionsCounts(file: DatabaseHandle, fens: string[], tabId: string, ticket: string | null) : Promise<Result<PositionCountsForFen[], ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("search_positions_counts", { file, fens, tabId, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getPlayers(file: DatabaseHandle, query: PlayerQuery, ticket: string | null) : Promise<Result<QueryResponse<Player[]>, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_players", { file, query, ticket }) };
@@ -3872,6 +3887,10 @@ export type ModelList = { models: ModelInfo[];
  * The provider listed more than [`MAX_MODELS`] models and the rest was dropped.
  */
 truncated: boolean }
+/**
+ * One move played from a position (`*` for games that end there) with its results.
+ */
+export type MoveCounts = { move: string; white: number; draw: number; black: number }
 export type NormalizedGame = { orientation?: BoardOrientation; scoresheet_photos?: string | null; stamp?: string | null; linked?: LinkedGameLocator | null; id: number; fen: string; event: string; event_id: number; site: string; site_id: number; date?: string | null; time?: string | null; round?: string | null; white: string; white_id: number; white_elo?: number | null; black: string; black_id: number; black_elo?: number | null; result: Outcome; time_control?: string | null; eco?: string | null; ply_count?: number | null; moves: string }
 /**
  * Recovery options inspected when the notebook store is in the `Damaged` state (N5).
@@ -4334,6 +4353,10 @@ player_elo: number | null;
  */
 rated_opponent_elos: number[] }
 export type PlayersTime = { white: number; black: number; winc: number; binc: number }
+/**
+ * The counts of one requested position, in request order.
+ */
+export type PositionCountsForFen = { fen: string; moves: MoveCounts[] }
 export type PositionQueryJs = { fen: string; type_: string }
 /**
  * What the reading of one picture is asked with. Unknown fields are refused.

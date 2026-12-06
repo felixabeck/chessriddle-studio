@@ -35,7 +35,7 @@ const mocks = vi.hoisted(() => ({
     syncPracticePositions: vi.fn(),
     loadPracticeReviews: vi.fn(),
     listPracticeDecks: vi.fn(),
-    searchPositionsStats: vi.fn(),
+    searchPositionsCounts: vi.fn(),
     collectionForDatabase: vi.fn(async () => null),
   },
   notificationShow: vi.fn(),
@@ -90,8 +90,8 @@ beforeEach(() => {
   mocks.native.syncPracticePositions.mockImplementation(
     async (_file, _game, _generation, revision) => revision + 1,
   );
-  mocks.native.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
-    fens.map((fen) => ({ fen, openings: [] })),
+  mocks.native.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
+    fens.map((fen) => ({ fen, moves: [] })),
   );
   host = document.createElement("div");
   document.body.append(host);

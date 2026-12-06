@@ -250,6 +250,7 @@ export type NativeReadOptions = { signal?: AbortSignal };
 type NativeReadCommandName =
     | "searchPosition"
     | "searchPositionsStats"
+    | "searchPositionsCounts"
     | "getPlayersGameInfo"
     | "preloadReferenceDb"
     | "getGames"
@@ -309,6 +310,7 @@ type TauriCommands = Omit<
 const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     searchPosition: 3,
     searchPositionsStats: 5,
+    searchPositionsCounts: 3,
     getPlayersGameInfo: 3,
     preloadReferenceDb: 1,
     getGames: 2,

@@ -943,7 +943,12 @@ fn probe_error_caller_rows_keep_the_split_explicit() {
     );
 
     let search_source = source_for("db/search.rs");
-    let loader = compact(&search_source[braced_body(search_source, "fn open_valid_preferred(")]);
+    let valid = compact(&search_source[braced_body(search_source, "fn open_valid_preferred(")]);
+    assert!(
+        valid.contains("open_preferred_sidecar(target)?"),
+        "the loader opens the sidecar through the shared probe: {valid}"
+    );
+    let loader = compact(&search_source[braced_body(search_source, "fn open_preferred_sidecar(")]);
     assert!(
         loader.contains("ProbeErrorClass::NotFound|ProbeErrorClass::Reparse"),
         "loader must swallow NotFound and Reparse"
@@ -957,7 +962,7 @@ fn probe_error_caller_rows_keep_the_split_explicit() {
         "loader must swallow Malformed"
     );
     assert!(
-        loader.contains("ProbeErrorClass::MappedFile|ProbeErrorClass::Other=>{returnErr(error)"),
+        loader.contains("ProbeErrorClass::MappedFile|ProbeErrorClass::Other=>{Err(error)"),
         "loader must propagate MappedFile and Other"
     );
 
@@ -3685,11 +3690,13 @@ fn assert_no_mapping_gate_symbols() {
 #[test]
 fn search_index_reader_opens_preferred_leaf_before_cancellable_mapping() {
     let source = source_for("db/search.rs");
+    let sidecar = compact(&source[braced_body(source, "fn open_preferred_sidecar(")]);
+    assert!(sidecar.contains("open_regular_at("), "{sidecar}");
     let open = compact(&source[braced_body(source, "fn open_valid_preferred(")]);
     assert_in_order(
         &open,
         &[
-            "open_regular_at(",
+            "open_preferred_sidecar(target)?",
             "SearchIndexIdentity::from_opened_sidecar(target,expected_source.clone(),&file)?",
             "MmapSearchIndex::open_file_cancellable(file,cancellation)",
         ],
@@ -3714,15 +3721,17 @@ fn search_index_loader_snapshots_only_in_the_attempt_probe() {
     let wrapper = compact(&source[braced_body(source, "fn load_search_index_cancellable(")]);
     assert!(wrapper.contains("IndexBuild::Allowed"), "{wrapper}");
     let body = compact(&source[braced_body(source, "fn load_search_index_with_build(")]);
-    let helper = compact(&source[braced_body(source, "let probe_attempt =")]);
+    // The attempt probe is shared with the stored-counts probe of `search_positions_counts`.
+    let helper = compact(&source[braced_body(source, "fn probe_database_source(")]);
     assert_in_order(
         &helper,
         &["invalidation_snapshot()", "database_identity_expected("],
     );
     for needle in ["invalidation_snapshot()", "database_identity_expected("] {
         assert_eq!(helper.matches(needle).count(), 1, "{helper}");
-        assert_eq!(body.matches(needle).count(), 1, "{body}");
+        assert_eq!(body.matches(needle).count(), 0, "{body}");
     }
+    assert_eq!(body.matches("probe_database_source(").count(), 1, "{body}");
     assert_eq!(body.matches("probe_attempt(").count(), 3, "{body}");
 }
 
