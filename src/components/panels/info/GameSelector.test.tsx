@@ -1980,14 +1980,35 @@ describe("the list stays within the native read limit", () => {
   test("row parses still waiting when the list closes start already cancelled", async () => {
     const games = manyGames(40);
     trackNativeReads(games);
+    // The first parses hold their places until the list has closed, so the later ones are still
+    // waiting then whatever the timer order; a parse that finished freed its place for the next,
+    // which made the count started before the close vary (f-20261206-02).
+    const held = deferred<void>();
+    mocks.parsePGN.mockImplementation(
+      async (pgn: string, _fen: undefined, options?: { signal?: AbortSignal }) => {
+        if (options?.signal) parseSignals.push(options.signal);
+        native.inFlight += 1;
+        native.max = Math.max(native.max, native.inFlight);
+        try {
+          await held.promise;
+          return { headers: { event: pgn } };
+        } finally {
+          native.inFlight -= 1;
+        }
+      },
+    );
     mocks.visibleIndices = games.map((_, index) => index);
     await act(async () => root.render(<List total={40} />));
-    // Let the page reads finish and the first parses start, then close the list.
-    while (parseSignals.length === 0) await act(async () => tick());
+    // Let the page reads finish and the parses fill the limit, then close the list.
+    for (let round = 0; round < 100 && parseSignals.length < 4; round += 1) {
+      await act(async () => tick());
+    }
     const startedOpen = parseSignals.length;
+    expect(startedOpen).toBe(4);
     await act(async () => root.unmount());
+    held.resolve();
     await settle();
-    expect(startedOpen).toBeLessThanOrEqual(4);
+    expect(native.max).toBeLessThanOrEqual(4);
     const startedAfterClose = parseSignals.slice(startedOpen);
     expect(startedAfterClose.length).toBeGreaterThan(0);
     expect(startedAfterClose.every((signal) => signal.aborted)).toBe(true);
