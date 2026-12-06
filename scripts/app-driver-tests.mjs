@@ -287,7 +287,7 @@ test("a --repertoire-scale step fails the first bound it exceeds and passes with
   );
   assert.equal(
     repertoireScaleStepExceeded({ ...within, tableMs: null }, bounds),
-    "never showed the new position's moves in the opening tree",
+    "never showed the new position's moves in the Repertoire panel's table",
   );
   // The step bounds are the edit's notation and gap bounds, and its count bound for the table.
   assert.deepEqual(REPERTOIRE_SCALE_STEP_BOUNDS, {
