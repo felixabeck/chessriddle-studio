@@ -893,6 +893,52 @@ test("files-preview: the card fills the window and shows the whole board and its
     await expect(page).toHaveScreenshot("files-preview.png");
 });
 
+test("files-preview: Export to PGN saves the file under its name where the user picks", async ({
+    page,
+    mockScenario,
+}) => {
+    const repertoire = {
+        ...filesWorkspaceFixture.pgnFile,
+        name: "Sicilian",
+        metadata: { type: "repertoire", tags: [] },
+    };
+    const exportGrant = {
+        handle: { id: { id: "export-grant" }, kind: "fileWorkspace" },
+        displayName: "Sicilian.pgn",
+        availability: "available",
+    };
+    await mockScenario({
+        commands: filesWorkspaceCommands([[repertoire]], {
+            ...pgnFileCommands,
+            issue_pgn_export_destination: { result: exportGrant },
+            export_pgn_file: { result: null },
+        }),
+    });
+    await page.goto("/library");
+    await page.getByRole("button", { name: /choose folder/i }).click();
+    await selectFilesTreeRow(page, repertoire.name);
+    const exportButton = page.getByRole("button", { name: "Export to PGN", exact: true });
+    await expect(exportButton).toBeVisible();
+    await waitForFontsSettled(page);
+    await expect(exportButton.locator("xpath=..")).toHaveScreenshot("files-export-pgn-actions.png");
+
+    await exportButton.click();
+    const calls = (command: string) =>
+        page.evaluate(
+            (wanted) =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .filter((call) => call.command === wanted)
+                    .map((call) => call.args),
+            command,
+        );
+    await expect
+        .poll(() => calls("export_pgn_file"))
+        .toEqual([{ file: repertoire.handle, destination: exportGrant.handle }]);
+    expect(await calls("issue_pgn_export_destination")).toEqual([{ suggestedName: "Sicilian" }]);
+    await expect(exportButton).toBeEnabled();
+});
+
 test("files-preview: a right click on the board offers flip, copy PGN and copy FEN", async ({
     page,
     mockScenario,

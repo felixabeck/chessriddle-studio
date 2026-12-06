@@ -85,7 +85,7 @@ export async function pickPgnFile(
     try {
         descriptor =
             destination === "export"
-                ? await tauri.issuePgnExportDestination()
+                ? await tauri.issuePgnExportDestination(null)
                 : await pickPgnWorkspace();
     } catch (error) {
         if (errorUnlessCancelled(error) === null) return null;

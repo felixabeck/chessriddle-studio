@@ -1517,3 +1517,11 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-06):** "Yes, do as you recommend." (on the order: rows 37 and 47 after the statistics step, row 47 as a list on demand that never affects practice, where "confirmed" only hides the entry); "I don't want to check this myself. I want him to check it."
 - **The design is the agents', not Felix's wording:** plan `tasks/plans/2026-12-06-repertoire-lists.md` (agy-reviewed in two rounds, all lenses approved) and the build session's implementation; the friend checks the result after the next release.
 - **Date:** 2026-12-06.
+
+## 2026-12-06 — Export a repertoire to PGN from the Library (feedback sheet row 59)
+
+- **Question:** The friend's row 59: "In der Repertoire-Vorschau will ich einen Button " Repertoire in PGN exportieren" wie bei Datenbanken." Felix asked whether it was worth adding before the release.
+- **Choice (proposed by the orchestrating session, accepted by Felix):** add it before the release, as a button that saves an identical copy of the repertoire file (one game with all its variations) to a place the user picks, with the save dialog the database export uses. Not one game per line.
+- **Felix's words (verbatim, 2026-12-06):** "This one is new I think, right? Is it worth adding it now, before we release?" and, after reading the proposal, "y".
+- **Details decided by the implementing session (not Felix's words):** the button is "Export to PGN" / „In PGN exportieren“, the database button's own label, in the preview's action row after Rename and Move; it shows for every PGN file in the Library, because the copy is the same for a game file and a condition would only take it away from those; a linked collection's file keeps the one Export to PGN its collection panel already has. The Save dialog suggests the file's name. While an open board tab holds unsaved work in the file (or a new game drafted for it), the button refuses with "Save or close this game's open tab first." instead of exporting the saved file without that work.
+- **Date:** 2026-12-06.

@@ -170,7 +170,7 @@ export function LinkedCollection({
           disabled={!ready || pending}
           onClick={() =>
             void run(async () => {
-              const destination = await tauri.issuePgnExportDestination();
+              const destination = await tauri.issuePgnExportDestination(null);
               if (current.database)
                 await tauri.exportToPgn(current.database, destination.handle, null);
             })

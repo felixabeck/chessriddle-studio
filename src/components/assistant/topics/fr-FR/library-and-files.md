@@ -2,7 +2,7 @@
 id: library-and-files
 title: Fichiers et Bibliothèque
 summary: Configurez un dossier de travail, créez et organisez des fichiers PGN, ouvrez et enregistrez des parties et gérez la corbeille.
-source: 77647d7f4b376f85
+source: 8ba8f8cacb76446a
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) rassemble les fichiers PGN de votre espace de travail (parties, répertoires, tournois, problèmes et autres fichiers) ainsi que vos bases de parties.
@@ -13,6 +13,7 @@ Sur [[page:library]] :
 - Cliquez sur {{label:Files.CreateFile}} pour créer un nouveau fichier PGN ou sur {{label:Files.CreateFolder}} pour organiser vos fichiers en sous-dossiers.
 - Utilisez le champ {{label:Common.Search}} et le menu {{label:Files.FileType}} pour filtrer par type de fichier ou par {{label:Library.GamesDatabase}}.
 - Sélectionnez un fichier pour prévisualiser ses parties (l’aperçu peut masquer les coups avec le bouton œil, [[setting:hide-preview-moves]]), l’ouvrir sur l’échiquier d’analyse ou utiliser {{label:Files.Rename}}, {{label:Files.Move}} et {{label:Files.Trash}}.
+- {{label:Databases.Settings.ExportPGN}} dans l’aperçu d’un fichier enregistre une copie identique du fichier, par exemple un répertoire avec toutes ses variantes, à l’emplacement de votre choix.
 - Faites glisser un fichier PGN ou une seule partie sur une base de données pour les y copier. Déposez des fichiers PGN depuis le gestionnaire de fichiers sur une base de données pour les importer, ou ailleurs pour les ouvrir dans des onglets d’échiquier.
 - {{label:Library.Folders.NewInDatabases}} crée un dossier pour vos bases de données. Faites-y glisser des bases de données et des dossiers, ou utilisez {{label:Files.Move}}. Ces dossiers sont de vrais dossiers dans votre dossier de bases de données. Les nouveaux téléchargements de vos propres parties en ligne vont dans {{label:Library.Folders.OnlineGames}}, les parties d’un adversaire dans {{label:Library.Folders.Opponents}} ; vous pouvez les déplacer où vous voulez.
 

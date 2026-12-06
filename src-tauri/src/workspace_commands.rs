@@ -113,21 +113,24 @@ pub(crate) fn issue_pgn_workspace_blocking(
     })?
 }
 
-/// Native-only save destination picker for database export. The selection is immediately
+/// Native-only save destination picker for a PGN export (a database, a selection of its games, a
+/// Library file), suggesting `suggested_name` as the file name. The selection is immediately
 /// persisted as an exact ReadPgn+WritePgn workspace, so the renderer never receives a path and
 /// can safely open the exported file after writing it.
 #[tauri::command]
 #[specta::specta]
 pub async fn issue_pgn_export_destination(
+    suggested_name: Option<String>,
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<crate::infra::path_authority::FileWorkspaceDescriptor, Error> {
     use tauri_plugin_dialog::DialogExt;
+    let file_name = pgn_export_file_name(suggested_name.as_deref());
     let path = tokio::task::spawn_blocking(move || {
         app.dialog()
             .file()
             .add_filter("PGN", &["pgn"])
-            .set_file_name("games.pgn")
+            .set_file_name(file_name)
             .blocking_save_file()
             .ok_or(Error::Cancellation)?
             .into_path()
@@ -142,6 +145,35 @@ pub async fn issue_pgn_export_destination(
         move || issue_pgn_export_destination_blocking(&authority, path),
     )
     .await
+}
+
+/// The longest suggested name in UTF-8 bytes before `.pgn`; file systems allow 255 bytes.
+const PGN_EXPORT_NAME_MAX_BYTES: usize = 200;
+
+/// The name the Save dialog suggests: `suggested` as a `.pgn` file name, with path separators and
+/// the other characters Windows refuses in a file name replaced, or `games.pgn` when nothing
+/// usable is left. The user can still change it in the dialog.
+fn pgn_export_file_name(suggested: Option<&str>) -> String {
+    let mut stem = String::new();
+    for c in suggested.unwrap_or_default().trim().chars() {
+        let c = if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+            || c.is_control()
+        {
+            '_'
+        } else {
+            c
+        };
+        if stem.len() + c.len_utf8() > PGN_EXPORT_NAME_MAX_BYTES {
+            break;
+        }
+        stem.push(c);
+    }
+    let stem = stem.trim_end();
+    if stem.is_empty() {
+        "games.pgn".into()
+    } else {
+        format!("{stem}.pgn")
+    }
 }
 
 fn issue_pgn_export_destination_blocking(
@@ -1944,6 +1976,23 @@ mod tests {
     use crate::file_workspace::canonical_shell_path;
     use crate::infra::blocking::source_scan::body_at_indent;
     use std::time::Duration;
+
+    #[test]
+    fn pgn_export_file_name_suggests_the_file_name_as_a_pgn_file() {
+        assert_eq!(pgn_export_file_name(Some("Sicilian")), "Sicilian.pgn");
+        assert_eq!(pgn_export_file_name(Some("a/b\\c:d?")), "a_b_c_d_.pgn");
+        assert_eq!(pgn_export_file_name(Some("  .hidden ")), ".hidden.pgn");
+        assert_eq!(pgn_export_file_name(Some(" ")), "games.pgn");
+        assert_eq!(pgn_export_file_name(None), "games.pgn");
+        // Three bytes per character: the name stops at a character, within the byte limit.
+        let long = "棋".repeat(PGN_EXPORT_NAME_MAX_BYTES);
+        let name = pgn_export_file_name(Some(&long));
+        assert_eq!(
+            name,
+            format!("{}.pgn", "棋".repeat(PGN_EXPORT_NAME_MAX_BYTES / 3))
+        );
+        assert!(name.len() <= 255, "{}", name.len());
+    }
 
     #[test]
     fn database_and_engine_workspace_descriptors_preserve_selected_names_and_handles() {

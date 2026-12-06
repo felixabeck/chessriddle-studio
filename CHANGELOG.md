@@ -8,6 +8,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 - Lines from here: a button under the Repertoire panel's table lists every line below the current position, one row each, with its moves, its name and its length. Double-click a line to open it in a new analysis board. Select several lines (click, Shift+click or "Select all") and delete them together: the confirmation says how many lines and moves go, and Edit → Undo brings them back. This is also how you remove model games that came in with an imported repertoire.
 - Several replies: a second button lists the positions where your repertoire holds more than one move of yours. Click an entry or one of its moves to go there while the list stays open. "Confirm" hides an entry from this list only; your files and your practice stay as they are, and nothing outside the list counts these positions.
+- Export to PGN for a Library file: select a repertoire or any other PGN file in the Library and click "Export to PGN" beside Rename and Move. Studio saves an identical copy of the file where you choose, named after the file; a repertoire stays one game with all its variations. While a board tab holds unsaved changes to the file, Studio asks you to save or close it first.
 
 ### Improved
 

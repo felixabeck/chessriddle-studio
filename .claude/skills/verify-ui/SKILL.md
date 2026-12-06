@@ -117,7 +117,9 @@ now does (proof 2 below).
    "Combine into one repertoire…" dialog and checks the new file (one game, the RepertoireLayout
    tag, names, both differing own replies with no review or keep mark), the byte-identical
    originals, the carried deck, the plain closing report, the new file's Library card, a Repertoire
-   panel without reply counts, and Add lines adding an own reply unmarked (`RC1`–`RC8`).
+   panel without reply counts, Add lines adding an own reply unmarked, and the Library preview's
+   Export to PGN button with a byte-identical copy of the CRLF/BOM file through `export_pgn_file`
+   into a Library file, since the button's native Save dialog cannot be driven (`RC1`–`RC9`).
 
    Prerequisites, both one-off and named in the failure message if missing:
    `sudo apt install webkit2gtk-driver` (must match the installed

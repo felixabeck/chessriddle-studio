@@ -2,7 +2,7 @@
 id: library-and-files
 title: 파일 및 라이브러리
 summary: 작업 폴더 설정, PGN 파일 생성 및 정리, 대국 열기와 저장, 휴지통 관리.
-source: 77647d7f4b376f85
+source: 8ba8f8cacb76446a
 ---
 
 [[page:library]] ({{label:SideBar.Library}})에는 작업 공간의 PGN 파일(대국, 레퍼토리, 토너먼트, 퍼즐 및 기타 파일)과 기보 데이터베이스가 함께 모여 있습니다.
@@ -13,6 +13,7 @@ source: 77647d7f4b376f85
 - {{label:Files.CreateFile}}을(를) 클릭해 새 PGN 파일을 만들거나 {{label:Files.CreateFolder}}을(를) 클릭해 하위 폴더로 파일을 정리합니다.
 - {{label:Common.Search}} 입력란과 {{label:Files.FileType}} 드롭다운을 사용해 파일 유형이나 {{label:Library.GamesDatabase}}별로 필터링합니다.
 - 파일을 선택하면 포함된 대국을 미리 보거나(미리보기는 눈 버튼으로 수를 숨길 수 있습니다, [[setting:hide-preview-moves]]), 분석 보드에서 열거나, {{label:Files.Rename}}, {{label:Files.Move}}, {{label:Files.Trash}} 작업을 실행할 수 있습니다.
+- 파일 미리보기의 {{label:Databases.Settings.ExportPGN}}은(는) 파일과 똑같은 사본(예: 모든 변화가 포함된 레퍼토리)을 원하는 위치에 저장합니다.
 - PGN 파일이나 대국 하나를 데이터베이스로 끌어다 놓으면 복사됩니다. 파일 관리자의 PGN 파일을 데이터베이스에 놓으면 가져오고, 그 밖의 곳에 놓으면 보드 탭으로 열립니다.
 - {{label:Library.Folders.NewInDatabases}}로 데이터베이스용 폴더를 만듭니다. 데이터베이스와 폴더를 끌어다 넣거나 {{label:Files.Move}}를 사용하세요. 이 폴더는 데이터베이스 폴더 안의 실제 폴더입니다. 내 온라인 대국을 새로 다운로드하면 {{label:Library.Folders.OnlineGames}}에, 상대의 대국은 {{label:Library.Folders.Opponents}}에 저장되며 원하는 곳으로 옮길 수 있습니다.
 

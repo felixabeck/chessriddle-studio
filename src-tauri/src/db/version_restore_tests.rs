@@ -486,6 +486,12 @@ async fn exporting_over_a_library_file_saves_it_and_a_dialog_destination_still_e
         })
         .unwrap();
     assert_eq!(saved, previous);
+    // The capability follows the replaced file: the Library still reads it.
+    state
+        .pgn_path_authority
+        .with_mut(|authority| authority.resolve(library.path_ref(), PathOperation::ReadPgn, &[]))
+        .unwrap()
+        .expect("the exported Library file stays readable");
 
     // A write-only destination (a Save dialog grant) is exported exactly as before.
     let dialog_path = dir.path().join("dialog.pgn");
@@ -502,6 +508,45 @@ async fn exporting_over_a_library_file_saves_it_and_a_dialog_destination_still_e
     assert!(std::fs::read_to_string(&dialog_path)
         .unwrap()
         .contains("Exported"));
+}
+
+#[tokio::test]
+async fn exporting_a_library_file_copies_its_bytes_and_versions_a_library_destination() {
+    let (dir, app, _handle, _database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let store = store_for(dir.path(), &state);
+    state
+        .pgn_repository
+        .initialize_version_history(Arc::clone(&store))
+        .unwrap();
+    let operations = vec![PathOperation::ReadPgn, PathOperation::WritePgn];
+    let source_path = dir.path().join("repertoire.pgn");
+    let content = "\u{feff}[Event \"Rep\"]\r\n\r\n1. e4 (1. d4 d5) e5 { note } *";
+    std::fs::write(&source_path, content).unwrap();
+    let source = grant_pgn_file(&app, &source_path, "repertoire.pgn", operations.clone());
+    let library_path = dir.path().join("library.pgn");
+    let previous = "[Event \"Before\"]\n\n1. c4 *\n";
+    std::fs::write(&library_path, previous).unwrap();
+    let library = grant_pgn_file(&app, &library_path, "library.pgn", operations);
+
+    crate::pgn::export_pgn_file(source.clone(), library.clone(), app.state::<AppState>())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&library_path).unwrap(), content.as_bytes());
+    let key = state
+        .pgn_path_authority
+        .with_mut(|authority| authority.practice_storage_key(library.path_ref()))
+        .unwrap()
+        .unwrap();
+    let versions = store.list(&key).unwrap();
+    assert_eq!(versions.len(), 1, "the replaced content is saved first");
+
+    // The capability follows the replaced file: exporting to it again works.
+    std::fs::write(&source_path, "1. d4 *\n").unwrap();
+    crate::pgn::export_pgn_file(source, library, app.state::<AppState>())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&library_path).unwrap(), b"1. d4 *\n");
 }
 
 #[test]

@@ -165,9 +165,8 @@ function GameTable() {
     const selected = selection.native();
     if (!selected) return;
     void runPgnExport({
-      issueDestination: () => tauri.issuePgnExportDestination(),
-      exportToPgn: (source, handle) => tauri.exportToPgn(source, handle, selected),
-      file,
+      issueDestination: () => tauri.issuePgnExportDestination(null),
+      write: (destination) => tauri.exportToPgn(file, destination, selected),
       notifyTitle: t("Databases.Selection.ExportFailed"),
       setLoading: setExporting,
     });

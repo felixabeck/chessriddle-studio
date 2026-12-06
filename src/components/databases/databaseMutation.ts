@@ -179,10 +179,14 @@ export async function deleteDatabaseAndInvalidate(
     );
 }
 
+/**
+ * An export to a PGN file the user picks in the Save dialog: a database, a selection of its games,
+ * or a Library file. The button shows loading until it ends; a closed dialog ends it silently and
+ * any other failure is notified under `notifyTitle`.
+ */
 export async function runPgnExport(args: {
     issueDestination: () => Promise<{ handle: FileWorkspaceHandle }>;
-    exportToPgn: (file: DatabaseHandle, handle: FileWorkspaceHandle) => Promise<unknown>;
-    file: DatabaseHandle;
+    write: (destination: FileWorkspaceHandle) => Promise<unknown>;
     notifyTitle: string;
     setLoading: (loading: boolean) => void;
 }): Promise<void> {
@@ -190,7 +194,7 @@ export async function runPgnExport(args: {
     try {
         await runUnlessCancelled(args.notifyTitle, async () => {
             const destination = await args.issueDestination();
-            await args.exportToPgn(args.file, destination.handle);
+            await args.write(destination.handle);
         });
     } finally {
         args.setLoading(false);

@@ -5,9 +5,12 @@ import VersionHistoryModal from "@/components/library/VersionHistoryModal";
 import { formatNumber } from "@/utils/format";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { Box, Button, Center, Group, Stack, Text } from "@mantine/core";
+import { useStore } from "jotai";
 import { useState } from "react";
+import { tabsAtom } from "@/state/atoms";
 import CombineRepertoireModal from "../tabs/CombineRepertoireModal";
 import { useTranslation } from "react-i18next";
+import { exportLibraryFile } from "./exportLibraryFile";
 import { type Entry, type FileMetadata, parentFolderOf } from "./file";
 import FileCard from "./FileCard";
 import type { FileWorkspace } from "./useFileWorkspace";
@@ -62,6 +65,8 @@ export function FileWorkspaceDetail({ files }: { files: FileWorkspace }) {
   const { t } = useTranslation();
   const { selected } = files;
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const store = useStore();
   const workspace = files.workspace;
   return (
     <>
@@ -86,6 +91,23 @@ export function FileWorkspaceDetail({ files }: { files: FileWorkspace }) {
             >
               {t("Files.Move", { defaultValue: "Move" })}
             </Button>
+            {!files.linkedCollection && (
+              <Button
+                size="xs"
+                {...libraryButtonProps}
+                loading={exporting}
+                onClick={() =>
+                  void exportLibraryFile({
+                    file: selected,
+                    tabs: store.get(tabsAtom),
+                    t,
+                    setLoading: setExporting,
+                  })
+                }
+              >
+                {t("Databases.Settings.ExportPGN")}
+              </Button>
+            )}
             <Button size="xs" {...libraryButtonProps} onClick={() => setHistoryOpen(true)}>
               {t("VersionHistory.Open", { defaultValue: "Version history" })}
             </Button>
@@ -131,7 +153,7 @@ export function FileWorkspaceDetail({ files }: { files: FileWorkspace }) {
             <FileCard
               key={`file:${fileWorkspaceKey(selected.handle)}`}
               selected={selected}
-              omitNewGame={files.omitNewGame}
+              omitNewGame={files.linkedCollection}
               onEditMetadata={() => {
                 files.editMetadata();
               }}

@@ -363,7 +363,6 @@ describe("database deletion transaction", () => {
 });
 
 describe("PGN export picker", () => {
-    const file = database("export-me");
     const destination = { handle: { id: { id: "pgn-out" }, kind: "fileWorkspace" as const } };
 
     beforeEach(() => {
@@ -372,32 +371,30 @@ describe("PGN export picker", () => {
 
     it("exports to the issued destination and always clears loading", async () => {
         const setLoading = vi.fn();
-        const exportToPgn = vi.fn().mockResolvedValue(undefined);
+        const write = vi.fn().mockResolvedValue(undefined);
         await runPgnExport({
             issueDestination: async () => destination,
-            exportToPgn,
-            file,
+            write,
             notifyTitle: "Common.Error",
             setLoading,
         });
-        expect(exportToPgn).toHaveBeenCalledWith(file, destination.handle);
+        expect(write).toHaveBeenCalledWith(destination.handle);
         expect(setLoading.mock.calls.map((call) => call[0])).toEqual([true, false]);
         expect(notify).not.toHaveBeenCalled();
     });
 
     it("stays silent on Cancellation and re-enables the button", async () => {
         const setLoading = vi.fn();
-        const exportToPgn = vi.fn();
+        const write = vi.fn();
         await runPgnExport({
             issueDestination: async () => {
                 throw new Error("Cancellation");
             },
-            exportToPgn,
-            file,
+            write,
             notifyTitle: "Common.Error",
             setLoading,
         });
-        expect(exportToPgn).not.toHaveBeenCalled();
+        expect(write).not.toHaveBeenCalled();
         expect(notify).not.toHaveBeenCalled();
         expect(setLoading.mock.calls.map((call) => call[0])).toEqual([true, false]);
     });
@@ -408,8 +405,7 @@ describe("PGN export picker", () => {
             issueDestination: async () => {
                 throw new Error("permission denied");
             },
-            exportToPgn: vi.fn(),
-            file,
+            write: vi.fn(),
             notifyTitle: "Common.Error",
             setLoading,
         });

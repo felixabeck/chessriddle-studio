@@ -150,41 +150,29 @@ pub async fn export_to_pgn(
     let cancellation = operation.token();
     let authority = state.pgn_path_authority.clone();
     let repository = Arc::clone(&state.database_repository);
-    // Exporting over a Library PGN file replaces it whole, so the file's current content is saved
-    // as a version first (d-20261201-07). Any other destination (a Save dialog grant) is written
-    // exactly as before; resolving it here would consume a one-shot grant.
-    let versioned =
-        authority.with_mut(|authority| authority.is_versionable_pgn(destination.path_ref()))?;
-    let overwrite = if versioned {
-        Some((
-            crate::pgn::resolve_pgn(&state, &destination, PathOperation::WritePgn)?,
-            state.pgn_repository.clone(),
-            crate::pgn::PgnCapabilityRebind::new(authority.clone(), &destination),
-        ))
-    } else {
-        None
-    };
-    let export = move |cancellation: CancellationToken| async move {
-        BLOCKING_GATEWAY
-            .spawn_cancellable(cancellation, move |token| {
-                export_to_pgn_blocking(&authority, &repository, file, destination, selection, token)
-            })
-            .await
-    };
+    let state = state.inner().clone();
     crate::infra::operations::run_native_operation(operation, "export_to_pgn", async move {
-        match overwrite {
-            Some((resolved, pgn_repository, rebind)) => {
-                crate::pgn::with_pgn_overwrite(
-                    resolved,
-                    pgn_repository,
-                    rebind,
-                    cancellation,
-                    export,
-                )
-                .await
-            }
-            None => export(cancellation).await,
-        }
+        let target = destination.clone();
+        crate::pgn::run_pgn_export(
+            &state,
+            &target,
+            cancellation,
+            move |cancellation| async move {
+                BLOCKING_GATEWAY
+                    .spawn_cancellable(cancellation, move |token| {
+                        export_to_pgn_blocking(
+                            &authority,
+                            &repository,
+                            file,
+                            destination,
+                            selection,
+                            token,
+                        )
+                    })
+                    .await
+            },
+        )
+        .await
     })
     .await
 }
@@ -200,11 +188,7 @@ pub(super) fn export_to_pgn_blocking(
     #[cfg(test)]
     database_command_checkpoint("export_to_pgn", &file);
     let target = resolve_database(authority, &file, PathOperation::DatabaseExport)?;
-    let (mut resolved, snapshot) = authority.with_mut(|authority| {
-        let resolved = authority.resolve(destination.path_ref(), PathOperation::WritePgn, &[])?;
-        let snapshot = resolved.pgn_snapshot()?;
-        Ok::<_, Error>((resolved, snapshot))
-    })??;
+    let export_target = crate::pgn::PgnExportTarget::prepare(authority, &destination)?;
 
     // A linked index exports its source text (the selected games' text through
     // `write_selection_pgn`).
@@ -216,16 +200,6 @@ pub(super) fn export_to_pgn_blocking(
             .flatten(),
         Some(_) => None,
     };
-    if authority
-        .collections()?
-        .map(|service| service.contains_source(&destination))
-        .transpose()?
-        .unwrap_or(false)
-    {
-        return Err(Error::Conflict(
-            "choose an export destination outside active collections".into(),
-        ));
-    }
     let mut database_connection = if collection_source.is_none() && selection.is_none() {
         Some(get_db_or_create(
             repository,
@@ -238,34 +212,29 @@ pub(super) fn export_to_pgn_blocking(
         None
     };
 
-    let installed = resolved.replace_pgn_atomic(snapshot, cancellation, |_, temporary| {
-        if let Some(source) = &collection_source {
-            let mut bytes = source.file.try_clone()?;
-            crate::pgn::copy_range(&mut bytes, temporary, 0, source.revision.size, cancellation)?;
-            if source.current_revision()? != source.revision {
-                return Err(Error::StaleGame);
-            }
-            return Ok(());
-        }
-        if let Some(query) = &selection {
-            return write_selection_pgn(
-                authority,
-                repository,
-                &file,
-                query.clone(),
-                temporary,
-                cancellation,
-            )
-            .map(|_| ());
-        }
-        let db = &mut **database_connection
-            .as_mut()
-            .ok_or_else(|| Error::Conflict("database export source is unavailable".into()))?;
-        stream_database_to_pgn(db, temporary, false, cancellation, None)
-    })?;
-    crate::infra::fs::require_durable(
-        installed.outcome,
+    export_target.replace(
+        cancellation,
         crate::error::DurabilityStage::DatabasePgnReplacement,
+        |temporary| {
+            if let Some(source) = &collection_source {
+                return crate::pgn::copy_pgn_snapshot(source, temporary, cancellation);
+            }
+            if let Some(query) = &selection {
+                return write_selection_pgn(
+                    authority,
+                    repository,
+                    &file,
+                    query.clone(),
+                    temporary,
+                    cancellation,
+                )
+                .map(|_| ());
+            }
+            let db = &mut **database_connection
+                .as_mut()
+                .ok_or_else(|| Error::Conflict("database export source is unavailable".into()))?;
+            stream_database_to_pgn(db, temporary, false, cancellation, None)
+        },
     )
 }
 

@@ -2,7 +2,7 @@
 id: library-and-files
 title: File e Biblioteca
 summary: Configura una cartella di lavoro, crea e organizza file PGN, apri e salva partite e gestisci il cestino.
-source: 77647d7f4b376f85
+source: 8ba8f8cacb76446a
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) riunisce i file PGN del tuo spazio di lavoro (partite, repertori, tornei, puzzle e altri file) e i tuoi database di partite.
@@ -13,6 +13,7 @@ Su [[page:library]]:
 - Fai clic su {{label:Files.CreateFile}} per creare un nuovo file PGN o su {{label:Files.CreateFolder}} per organizzare i file in sottocartelle.
 - Usa il campo {{label:Common.Search}} e il menu {{label:Files.FileType}} per filtrare per tipo di file o {{label:Library.GamesDatabase}}.
 - Seleziona un file per visualizzarne l’anteprima delle partite (l’anteprima può nascondere le mosse con il pulsante a forma di occhio, [[setting:hide-preview-moves]]), aprirlo sulla scacchiera di analisi oppure usare {{label:Files.Rename}}, {{label:Files.Move}} e {{label:Files.Trash}}.
+- {{label:Databases.Settings.ExportPGN}} nell’anteprima di un file salva una copia identica del file, ad esempio un repertorio con tutte le sue varianti, nella posizione che scegli.
 - Trascina un file PGN o una singola partita su un database per copiarli al suo interno. Rilascia file PGN dal gestore dei file su un database per importarli, oppure in qualsiasi altro punto per aprirli come schede scacchiera.
 - {{label:Library.Folders.NewInDatabases}} crea una cartella per i tuoi database. Trascina al suo interno database e cartelle oppure usa {{label:Files.Move}}. Le cartelle sono vere cartelle nella tua cartella dei database. I nuovi download delle tue partite online finiscono in {{label:Library.Folders.OnlineGames}}, le partite di un avversario in {{label:Library.Folders.Opponents}}; puoi spostarle dove vuoi.
 

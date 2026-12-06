@@ -109,7 +109,7 @@ export default function LibraryPage() {
   const databaseFolders = useDatabaseFolders(databases);
   const selectedLibraryFile =
     selection?.kind === "workspace" && selection.entry?.type === "file" ? selection.entry : null;
-  const omitNewGame =
+  const linkedCollection =
     selectedLibraryFile != null &&
     collectionsByFile(databases.collections).has(fileWorkspaceKey(selectedLibraryFile.handle));
   const files = useFileWorkspace(
@@ -124,7 +124,7 @@ export default function LibraryPage() {
       );
     },
     selection?.kind === "workspace" ? selection.workspaceKey : undefined,
-    omitNewGame,
+    linkedCollection,
   );
   const workspaceKey = files.workspace ? fileWorkspaceKey(files.workspace) : null;
   useEffect(() => {

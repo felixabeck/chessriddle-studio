@@ -117,8 +117,8 @@ use crate::oauth::{
     remove_lichess_account, revoke_legacy_lichess_token,
 };
 use crate::pgn::{
-    count_pgn_games, delete_game, file_revision, move_games, read_game, read_games,
-    set_game_orientation, set_game_section, write_game,
+    count_pgn_games, delete_game, export_pgn_file, file_revision, move_games, read_game,
+    read_games, set_game_orientation, set_game_section, write_game,
 };
 use crate::practice::{
     acknowledge_practice_orphans, list_practice_decks, load_practice_deck, load_practice_reviews,
@@ -2031,6 +2031,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             is_bmi2_compatible,
             delete_game,
             move_games,
+            export_pgn_file,
             delete_duplicated_games,
             delete_empty_games,
             clear_games,
@@ -7516,6 +7517,10 @@ mod blocking_offload_scans {
             ("move_games", "writes non-migrating PGN FileWorkspaceHandle"),
             ("delete_game", "writes non-migrating PGN FileWorkspaceHandle"),
             ("write_game", "writes non-migrating PGN FileWorkspaceHandle"),
+            (
+                "export_pgn_file",
+                "copies a non-migrating PGN FileWorkspaceHandle to a PGN export destination",
+            ),
             (
                 "set_game_section",
                 "writes non-migrating PGN FileWorkspaceHandle",

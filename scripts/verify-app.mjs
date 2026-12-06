@@ -14042,6 +14042,54 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
         );
       },
     );
+    await rc(
+      "RC9 a repertoire's Library preview offers Export to PGN, and the export copies the file byte for byte",
+      async () => {
+        await showLibraryOverview(session);
+        const fileRow = await filesRowCoordinates(session, "Open games");
+        await clickAt(session, fileRow.x, fileRow.y);
+        // The button opens the native Save dialog, which WebDriver cannot drive: the export runs
+        // through the same command with a Library file as its destination, as WD does for databases.
+        await reachableStableCoordinates(
+          session,
+          "the preview's Export to PGN button",
+          `[...document.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Export to PGN')`,
+          [],
+          { timeoutMs: COMBINE_TIMEOUT_MS },
+        );
+        await writeFlowScreenshot(
+          "repertoire-combine",
+          screenshotDirectory,
+          "export-button.png",
+          session,
+        );
+        const invoke = (command, args) =>
+          invokeIpc(session, "__verifyRepertoireExportIPC", command, args);
+        const workspace = { id: { id: filesWorkspaceId }, kind: "fileWorkspace" };
+        const source = (await listFixtureEntries(invoke)).find(
+          (entry) => entry.name.replace(/\.pgn$/i, "") === "Open games",
+        );
+        if (!source) throw new Error("the Library lists no Open games file");
+        const destination = await createWorkspacePgnFixture(
+          invoke,
+          workspace,
+          "Open games export",
+          "",
+        );
+        // RC8 added lines to Open games: the copy is of the file as saved now, BOM and CRLF kept.
+        const saved = await readFile(join(filesWorkspace, "Open games.pgn"));
+        if (saved[0] !== 0xef || !saved.includes("\r\n")) {
+          throw new Error("Open games lost its byte-order mark or CRLF before the export");
+        }
+        await invoke("export_pgn_file", { file: source.handle, destination: destination.handle });
+        const exported = await readFile(join(filesWorkspace, "Open games export.pgn"));
+        if (!exported.equals(saved)) {
+          throw new Error(
+            `the export differs: ${exported.length} bytes against the saved file's ${saved.length}`,
+          );
+        }
+      },
+    );
   } finally {
     const quit = await session.quit();
     if (!quit.released)

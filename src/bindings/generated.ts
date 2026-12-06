@@ -618,9 +618,9 @@ async issuePgnWorkspace() : Promise<Result<FileWorkspaceDescriptor, ErrorPayload
  * persisted as an exact ReadPgn+WritePgn workspace, so the renderer never receives a path and
  * can safely open the exported file after writing it.
  */
-async issuePgnExportDestination() : Promise<Result<FileWorkspaceDescriptor, ErrorPayload>> {
+async issuePgnExportDestination(suggestedName: string | null) : Promise<Result<FileWorkspaceDescriptor, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("issue_pgn_export_destination") };
+    return { status: "ok", data: await TAURI_INVOKE("issue_pgn_export_destination", { suggestedName }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1624,6 +1624,18 @@ async deleteGame(file: FileWorkspaceHandle, n: number, stamp: string, revision: 
 async moveGames(file: FileWorkspaceHandle, gameMove: PgnLineMove, revision: string) : Promise<Result<GameMoveResult, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("move_games", { file, gameMove, revision }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Saves a byte-identical copy of the Library PGN file `file` to `destination`, the file chosen in
+ * the Save dialog of `issue_pgn_export_destination`.
+ */
+async exportPgnFile(file: FileWorkspaceHandle, destination: FileWorkspaceHandle) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("export_pgn_file", { file, destination }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };

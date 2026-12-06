@@ -2627,9 +2627,10 @@ async fn run_after_whole_file_replace(
     BLOCKING_GATEWAY.spawn(move || after(current_count)).await
 }
 
-/// Runs a whole-file overwrite owned by another subsystem (a database export into an existing
-/// PGN file) under the PGN practice and edit locks, after taking a version of the file's current
-/// content. The byte-offset cache is invalidated afterwards, whatever the overwrite returned.
+/// Runs a whole-file overwrite owned by an export (`run_pgn_export`: a database export or a Library
+/// file's copy into an existing PGN file) under the PGN practice and edit locks, after taking a
+/// version of the file's current content. The byte-offset cache is invalidated afterwards,
+/// whatever the overwrite returned.
 pub(crate) async fn with_pgn_overwrite<T, F>(
     resolved: crate::infra::path_authority::ResolvedPath,
     repository: PgnRepository,
@@ -2694,6 +2695,190 @@ where
         log::warn!("PGN cache invalidation after an overwrite failed: {error}");
     }
     result
+}
+
+/// Runs `export`, which replaces the PGN file `destination` whole (a database export, a Library
+/// file's copy). Exporting over a Library PGN file saves its current content as a version first
+/// (d-20261201-07), under the locks of [`with_pgn_overwrite`]. Any other destination (a Save dialog
+/// grant) is written as is: resolving it here would consume a one-shot grant.
+pub(crate) async fn run_pgn_export<T, F>(
+    state: &AppState,
+    destination: &crate::infra::path_authority::FileWorkspaceHandle,
+    cancellation: CancellationToken,
+    export: impl FnOnce(CancellationToken) -> F,
+) -> Result<T, Error>
+where
+    F: std::future::Future<Output = Result<T, Error>>,
+{
+    let authority = state.pgn_path_authority.clone();
+    let versioned =
+        authority.with_mut(|authority| authority.is_versionable_pgn(destination.path_ref()))?;
+    if !versioned {
+        return export(cancellation).await;
+    }
+    let resolved = resolve_pgn(
+        state,
+        destination,
+        crate::infra::path_authority::PathOperation::WritePgn,
+    )?;
+    with_pgn_overwrite(
+        resolved,
+        state.pgn_repository.clone(),
+        PgnCapabilityRebind::new(authority, destination),
+        cancellation,
+        export,
+    )
+    .await
+}
+
+/// Saves a byte-identical copy of the Library PGN file `file` to `destination`, the file chosen in
+/// the Save dialog of `issue_pgn_export_destination`.
+#[tauri::command]
+#[specta::specta]
+pub async fn export_pgn_file(
+    file: crate::infra::path_authority::FileWorkspaceHandle,
+    destination: crate::infra::path_authority::FileWorkspaceHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), Error> {
+    let operation = state.operations.accept("export_pgn_file")?;
+    let cancellation = operation.token();
+    let state = state.inner().clone();
+    crate::infra::operations::run_native_operation(operation, "export_pgn_file", async move {
+        let authority = state.pgn_path_authority.clone();
+        let target = destination.clone();
+        run_pgn_export(
+            &state,
+            &target,
+            cancellation,
+            move |cancellation| async move {
+                BLOCKING_GATEWAY
+                    .spawn_cancellable(cancellation, move |token| {
+                        export_pgn_file_blocking(&authority, &file, &destination, token)
+                    })
+                    .await
+            },
+        )
+        .await
+    })
+    .await
+}
+
+/// The copy reads one snapshot of `file` and is refused as stale when the file changed while it
+/// was copied, so the destination never holds a mix of two versions.
+pub(crate) fn export_pgn_file_blocking(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    file: &crate::infra::path_authority::FileWorkspaceHandle,
+    destination: &crate::infra::path_authority::FileWorkspaceHandle,
+    cancellation: &CancellationToken,
+) -> Result<(), Error> {
+    let source = authority.with_mut(|authority| {
+        authority.ensure_pgn_not_trashed(file)?;
+        authority
+            .resolve(
+                file.path_ref(),
+                crate::infra::path_authority::PathOperation::ReadPgn,
+                &[],
+            )?
+            .pgn_snapshot()
+    })??;
+    PgnExportTarget::prepare(authority, destination)?.replace(
+        cancellation,
+        crate::error::DurabilityStage::NativeExport,
+        // Moved in, so the source closes before the rename: Windows' classic rename refuses
+        // to replace a file that is still open, as when a file is exported onto itself.
+        move |temporary| copy_pgn_snapshot(&source, temporary, cancellation),
+    )
+}
+
+/// Copies all of `source` into `target`, refused as stale when the file changed meanwhile.
+pub(crate) fn copy_pgn_snapshot(
+    source: &crate::infra::path_authority::PgnSnapshot,
+    target: &mut impl Write,
+    cancellation: &CancellationToken,
+) -> Result<(), Error> {
+    let mut bytes = source.file.try_clone()?;
+    copy_range(&mut bytes, target, 0, source.revision.size, cancellation)?;
+    if source.current_revision()? != source.revision {
+        return Err(Error::StaleGame);
+    }
+    Ok(())
+}
+
+/// The PGN file an export replaces whole (a database export, a Library file's copy), resolved
+/// and snapshotted before the export reads its source.
+pub(crate) struct PgnExportTarget<'a> {
+    authority: &'a crate::infra::path_authority::SharedPathAuthority,
+    destination: &'a crate::infra::path_authority::FileWorkspaceHandle,
+    resolved: crate::infra::path_authority::ResolvedPath,
+    snapshot: crate::infra::path_authority::PgnSnapshot,
+}
+
+impl<'a> PgnExportTarget<'a> {
+    /// An active linked collection's source file is refused: its index would no longer match it.
+    pub(crate) fn prepare(
+        authority: &'a crate::infra::path_authority::SharedPathAuthority,
+        destination: &'a crate::infra::path_authority::FileWorkspaceHandle,
+    ) -> Result<Self, Error> {
+        let (resolved, snapshot) = authority.with_mut(|authority| {
+            let resolved = authority.resolve(
+                destination.path_ref(),
+                crate::infra::path_authority::PathOperation::WritePgn,
+                &[],
+            )?;
+            let snapshot = resolved.pgn_snapshot()?;
+            Ok::<_, Error>((resolved, snapshot))
+        })??;
+        if authority
+            .collections()?
+            .map(|service| service.contains_source(destination))
+            .transpose()?
+            .unwrap_or(false)
+        {
+            return Err(Error::Conflict(
+                "choose an export destination outside active collections".into(),
+            ));
+        }
+        Ok(Self {
+            authority,
+            destination,
+            resolved,
+            snapshot,
+        })
+    }
+
+    /// Replaces the file with what `write` produces and rebinds the destination's capability to
+    /// the installed file, so the Library, a version taken before and a later export still reach
+    /// it. A failure after the replacement is reported as committed but uncertain.
+    pub(crate) fn replace(
+        mut self,
+        cancellation: &CancellationToken,
+        stage: crate::error::DurabilityStage,
+        write: impl FnOnce(&mut crate::infra::inode_ownership::OwnedFile) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let expected = self.snapshot.identity.pair();
+        let installed =
+            self.resolved
+                .replace_pgn_atomic(self.snapshot, cancellation, |_, temporary| write(temporary))?;
+        let durable = crate::infra::fs::require_durable(installed.outcome, stage);
+        let rebound = self
+            .authority
+            .with_mut(|authority| {
+                authority.rebind_pgn_file_after_replace(
+                    self.destination.path_ref(),
+                    expected,
+                    installed.identity,
+                )
+            })
+            .map_err(Error::from)
+            .and_then(|rebind| rebind)
+            .map_err(|error| {
+                log::warn!("PGN export capability rebind failed after replacing the file: {error}");
+                Error::CommittedDurabilityUncertain(
+                    crate::error::DurabilityStage::PgnCapabilityRebind,
+                )
+            });
+        durable.and(rebound)
+    }
 }
 
 /// Restores version `id` of the PGN file in place: the current state is saved as a version
@@ -5466,6 +5651,157 @@ mod tests {
         time::Duration,
     };
     use tauri::Manager;
+
+    #[test]
+    #[cfg(unix)]
+    fn export_pgn_file_copies_the_file_byte_for_byte() {
+        use crate::{db::linked_collections::tests::Fixture, file_workspace::WorkspaceFileType};
+
+        let fixture = Fixture::new();
+        // A BOM, CRLF line ends, a comment before the tags and no final newline: a re-serialised
+        // game would lose each of them.
+        let content = "\u{feff}% kept\r\n[Event \"Rep\"]\r\n\r\n1. e4 (1. d4 d5) e5 { note } *";
+        let source = fixture.create("repertoire", content, WorkspaceFileType::Repertoire);
+        let destination = fixture.create(
+            "copy",
+            "[Event \"Old\"]\n\n1. c4 *\n",
+            WorkspaceFileType::Other,
+        );
+        export_pgn_file_blocking(
+            &fixture.state.pgn_path_authority,
+            &source,
+            &destination,
+            &CancellationToken::new(),
+        )
+        .expect("export the file");
+        assert_eq!(
+            std::fs::read(fixture.path("copy")).unwrap(),
+            std::fs::read(fixture.path("repertoire")).unwrap()
+        );
+        assert_eq!(
+            std::fs::read(fixture.path("copy")).unwrap(),
+            content.as_bytes()
+        );
+
+        // The destination's capability follows the replaced file: a second export to it works.
+        export_pgn_file_blocking(
+            &fixture.state.pgn_path_authority,
+            &source,
+            &destination,
+            &CancellationToken::new(),
+        )
+        .expect("export to the same destination again");
+
+        // Choosing the file itself as the destination keeps its bytes and its handle.
+        export_pgn_file_blocking(
+            &fixture.state.pgn_path_authority,
+            &source,
+            &source,
+            &CancellationToken::new(),
+        )
+        .expect("export onto itself");
+        assert_eq!(
+            std::fs::read(fixture.path("repertoire")).unwrap(),
+            content.as_bytes()
+        );
+        export_pgn_file_blocking(
+            &fixture.state.pgn_path_authority,
+            &source,
+            &destination,
+            &CancellationToken::new(),
+        )
+        .expect("the file is still readable through its handle");
+
+        let untouched = fixture.create("untouched", "1. c4 *\n", WorkspaceFileType::Other);
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        let error = export_pgn_file_blocking(
+            &fixture.state.pgn_path_authority,
+            &source,
+            &untouched,
+            &cancelled,
+        )
+        .unwrap_err();
+        assert!(matches!(error, Error::Cancellation), "{error:?}");
+        assert_eq!(
+            std::fs::read(fixture.path("untouched")).unwrap(),
+            b"1. c4 *\n"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn export_pgn_file_refuses_an_active_collections_source_file() {
+        use crate::{db::linked_collections::tests::Fixture, file_workspace::WorkspaceFileType};
+
+        let fixture = Fixture::new();
+        let source = fixture.create("repertoire", "1. e4 *\n", WorkspaceFileType::Repertoire);
+        // A Game file in the Library is the source of an active linked collection.
+        let games = fixture.create("games", "1. d4 *\n", WorkspaceFileType::Game);
+        assert_eq!(fixture.list().len(), 1);
+        let error = export_pgn_file_blocking(
+            &fixture.state.pgn_path_authority,
+            &source,
+            &games,
+            &CancellationToken::new(),
+        )
+        .unwrap_err();
+        assert!(matches!(error, Error::Conflict(_)), "{error:?}");
+        assert_eq!(std::fs::read(fixture.path("games")).unwrap(), b"1. d4 *\n");
+    }
+
+    #[test]
+    fn copy_pgn_snapshot_refuses_a_file_changed_after_its_snapshot() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("source.pgn");
+        std::fs::write(&path, "1. e4 *\n").unwrap();
+        let snapshot = snapshot_for(&directory, &path);
+        let mut copied = Vec::new();
+        copy_pgn_snapshot(&snapshot, &mut copied, &CancellationToken::new())
+            .expect("copy the unchanged file");
+        assert_eq!(copied, b"1. e4 *\n");
+
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b"\n1. d4 *\n")
+            .unwrap();
+        let error =
+            copy_pgn_snapshot(&snapshot, &mut Vec::new(), &CancellationToken::new()).unwrap_err();
+        assert!(matches!(error, Error::StaleGame), "{error:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn export_pgn_file_refuses_a_trashed_file_and_keeps_the_destination() {
+        use crate::{
+            db::linked_collections::tests::Fixture,
+            file_workspace::{trash_entry, WorkspaceFileType},
+        };
+
+        let fixture = Fixture::new();
+        let source = fixture.create("repertoire", "1. e4 *\n", WorkspaceFileType::Repertoire);
+        let destination = fixture.create("copy", "1. c4 *\n", WorkspaceFileType::Other);
+        let state = &fixture.state;
+        trash_entry(
+            &state.pgn_path_authority,
+            &state.workspace_mutation,
+            &fixture.workspace,
+            &source,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let error = export_pgn_file_blocking(
+            &state.pgn_path_authority,
+            &source,
+            &destination,
+            &CancellationToken::new(),
+        )
+        .unwrap_err();
+        assert!(matches!(error, Error::FileTrashed), "{error:?}");
+        assert_eq!(std::fs::read(fixture.path("copy")).unwrap(), b"1. c4 *\n");
+    }
 
     #[tokio::test]
     #[cfg(unix)]
