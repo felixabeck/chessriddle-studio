@@ -6,6 +6,7 @@ import { deckAtomFamily, type TimedRunChapter } from "@/state/atoms";
 import type { PracticeDeckKey, PracticeDeckValue } from "@/state/practiceStorage";
 import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
 import { abortError, subscribeUntil } from "@/state/subscribeUntil";
+import { createConcurrencyLimit } from "@/utils/concurrency";
 import {
     classifyChapterNodes,
     type PreparationColor,
@@ -258,18 +259,15 @@ export async function readPreparationDecks(
         seen.add(id);
         queue.push(key);
     }
-    if (queue.length === 0) return results;
-
-    let nextIndex = 0;
-    const workerCount = Math.min(PREPARATION_DECK_CONCURRENCY, queue.length);
-    const worker = async () => {
-        while (nextIndex < queue.length) {
-            if (signal.aborted) throw abortError();
-            const item = queue[nextIndex++];
-            const deck = await readSingleDeck(store, item, signal);
-            results.set(preparationDeckKey(item.file, item.game), deck);
-        }
-    };
-    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    const run = createConcurrencyLimit(PREPARATION_DECK_CONCURRENCY);
+    await Promise.all(
+        queue.map((item) =>
+            run(async () => {
+                if (signal.aborted) throw abortError();
+                const deck = await readSingleDeck(store, item, signal);
+                results.set(preparationDeckKey(item.file, item.game), deck);
+            }),
+        ),
+    );
     return results;
 }

@@ -208,6 +208,7 @@
           "src/components/common/wrappingButton.ts",
           "src/components/feedback/**",
           "src/components/icons/**",
+          "src/utils/concurrency.ts",
           "src/utils/format.ts",
           "src/utils/unwrap.tsx"
         ]

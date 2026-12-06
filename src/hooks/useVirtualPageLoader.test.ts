@@ -20,7 +20,7 @@ test("deduplicates ranges and discards a late response after identity switch", a
     const merge = vi.fn();
     let request: ((start: number, end: number) => Promise<void> | undefined) | undefined;
     function Harness({ identity }: { identity: string }) {
-        request = useVirtualPageLoader(identity, load, merge);
+        request = useVirtualPageLoader(identity, load, merge).loadRange;
         return null;
     }
     const container = document.createElement("div");
@@ -60,7 +60,7 @@ test("deduplicates an unchanged visible range while loading a changed range", as
     const merge = vi.fn();
     let request: ((start: number, end: number) => Promise<void> | undefined) | undefined;
     function Harness() {
-        request = useVirtualPageLoader("file", load, merge);
+        request = useVirtualPageLoader("file", load, merge).loadRange;
         return null;
     }
     const root = createRoot(document.createElement("div"));
@@ -107,7 +107,7 @@ test("unmount aborts outstanding request signals", async () => {
     const merge = vi.fn();
     let request: ((start: number, end: number) => Promise<void> | undefined) | undefined;
     function Harness() {
-        request = useVirtualPageLoader("file-unmount", load, merge);
+        request = useVirtualPageLoader("file-unmount", load, merge).loadRange;
         return null;
     }
     const root = createRoot(document.createElement("div"));
@@ -141,7 +141,7 @@ test("rapid identity switch aborts previous signals and rejects publication of s
     const merge = vi.fn();
     let request: ((start: number, end: number) => Promise<void> | undefined) | undefined;
     function Harness({ identity }: { identity: string }) {
-        request = useVirtualPageLoader(identity, load, merge);
+        request = useVirtualPageLoader(identity, load, merge).loadRange;
         return null;
     }
     const root = createRoot(document.createElement("div"));
@@ -193,7 +193,7 @@ test("cancelled reads do not throw unhandled rejections or fail silently", async
     const merge = vi.fn();
     let request: ((start: number, end: number) => Promise<void> | undefined) | undefined;
     function Harness() {
-        request = useVirtualPageLoader("file-cancelled", load, merge);
+        request = useVirtualPageLoader("file-cancelled", load, merge).loadRange;
         return null;
     }
     const root = createRoot(document.createElement("div"));
@@ -228,7 +228,7 @@ test("old aborted generation settlement after new same-range dispatch preserves 
     const merge = vi.fn();
     let request: ((start: number, end: number) => Promise<void> | undefined) | undefined;
     function Harness({ identity }: { identity: string }) {
-        request = useVirtualPageLoader(identity, load, merge);
+        request = useVirtualPageLoader(identity, load, merge).loadRange;
         return null;
     }
     const root = createRoot(document.createElement("div"));
@@ -281,5 +281,72 @@ test("old aborted generation settlement after new same-range dispatch preserves 
     await act(async () => {
         resolvers[1](["new-game"]);
         await second!;
+    });
+});
+
+test("abortOutside cancels only ranges sharing no row with the visible one and frees them for a new request", async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const signals: Array<{ start: number; signal: AbortSignal }> = [];
+    const resolvers: Array<(values: readonly string[]) => void> = [];
+    const load = vi.fn((start: number, _end: number, options?: { signal?: AbortSignal }) => {
+        signals.push({ start, signal: options!.signal! });
+        return new Promise<readonly string[]>((resolve) => {
+            resolvers.push(resolve);
+        });
+    });
+    const merge = vi.fn();
+    let loader: ReturnType<typeof useVirtualPageLoader> | undefined;
+    function Harness() {
+        loader = useVirtualPageLoader("file-scroll", load, merge);
+        return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => {
+        root.render(createElement(Harness));
+    });
+    let below: Promise<void>;
+    act(() => {
+        below = loader!.loadRange(0, 20)!;
+        void loader!.loadRange(15, 35);
+        void loader!.loadRange(40, 60);
+        void loader!.loadRange(70, 90);
+    });
+
+    act(() => loader!.abortOutside(30, 45));
+    // Ranges wholly below (scrolled down past) and wholly above (scrolled up past) are cancelled.
+    expect(signals.map(({ start, signal }) => [start, signal.aborted])).toEqual([
+        [0, true],
+        [15, false],
+        [40, false],
+        [70, true],
+    ]);
+
+    // A cancelled range is not deduplicated against its dead request.
+    let again: Promise<void>;
+    act(() => {
+        again = loader!.loadRange(0, 20)!;
+    });
+    expect(load).toHaveBeenCalledTimes(5);
+    expect(signals[4]).toMatchObject({ start: 0 });
+    expect(signals[4].signal.aborted).toBe(false);
+
+    // The dead request settling late, in the same generation, leaves the new one in place.
+    await act(async () => {
+        resolvers[0](["late"]);
+        await below!;
+    });
+    expect(merge).not.toHaveBeenCalled();
+    act(() => {
+        expect(loader!.loadRange(0, 20)).toBe(again);
+    });
+    expect(load).toHaveBeenCalledTimes(5);
+
+    await act(async () => {
+        resolvers[4](["fresh"]);
+        await again!;
+    });
+    expect(merge).toHaveBeenCalledWith(0, ["fresh"]);
+    await act(async () => {
+        root.unmount();
     });
 });

@@ -22,6 +22,7 @@ import { useVirtualPageLoader } from "@/hooks/useVirtualPageLoader";
 import { errorUnlessCancelled } from "@/platform/errors";
 import { fontSizeAtom } from "@/state/atoms";
 import { parsePGN } from "@/utils/chess";
+import { createConcurrencyLimit } from "@/utils/concurrency";
 import { advanceRowsAfterTagWrite, certainWriteIdentity } from "@/utils/fileGameWrite";
 import { formatNumber } from "@/utils/format";
 import { getGameName } from "@/utils/treeReducer";
@@ -33,6 +34,10 @@ import { attachLineDragController, type DraggedLine } from "./lineDragController
 const INITIAL_LOAD_ROWS = 11;
 // Maximum rows per read. The request's end index is inclusive.
 const READ_PAGE_SIZE_ROWS = 1000;
+// Row titles parsed at once by one list, across all its loading ranges. Each parse is one native
+// read, and the native side refuses reads past a fixed limit shared by the whole window
+// (`MAX_NATIVE_READS`), so a page of hundreds of rows must never parse all at once.
+const ROW_PARSE_CONCURRENCY = 4;
 // Row height at 100 % font size.
 const ROW_HEIGHT_PX = 30;
 // Space a section adds above its first line at 100 % font size.
@@ -108,6 +113,7 @@ export default function GameSelector({
   const listGeneration = useRef(reloadGeneration);
   listGeneration.current = reloadGeneration;
   const reloading = useRef(false);
+  const [parseLimit] = useState(() => createConcurrencyLimit(ROW_PARSE_CONCURRENCY));
   const loadPage = useCallback(
     async (startIndex: number, stopIndex: number, options?: { signal?: AbortSignal }) => {
       const generation = listGeneration.current;
@@ -123,36 +129,38 @@ export default function GameSelector({
           );
           if (data.length === 0) break;
           const page = await Promise.all(
-            data.map(async (game, index) => {
-              const identity = { stamp: game.stamp, revision: game.revision };
-              if (game.omission === "tooLarge") {
-                return [
-                  next + index,
-                  { name: t("Files.GameTooLarge"), omission: game.omission, identity },
-                ] as const;
-              }
-              try {
-                const { headers } = await parsePGN(game.pgn, undefined, options);
-                const title = repertoire ? lineTitleOf(headers) : { name: getGameName(headers) };
-                return [
-                  next + index,
-                  {
-                    ...title,
-                    name: title.name ?? "",
-                    section: lineSectionOf(headers),
-                    identity: game.present ? identity : undefined,
-                  },
-                ] as const;
-              } catch (error) {
-                if (options?.signal?.aborted || errorUnlessCancelled(error) === null) {
-                  throw error;
+            data.map((game, index) =>
+              parseLimit(async () => {
+                const identity = { stamp: game.stamp, revision: game.revision };
+                if (game.omission === "tooLarge") {
+                  return [
+                    next + index,
+                    { name: t("Files.GameTooLarge"), omission: game.omission, identity },
+                  ] as const;
                 }
-                return [
-                  next + index,
-                  { name: t("Files.GameUnreadable"), omission: "unreadable", identity },
-                ] as const;
-              }
-            }),
+                try {
+                  const { headers } = await parsePGN(game.pgn, undefined, options);
+                  const title = repertoire ? lineTitleOf(headers) : { name: getGameName(headers) };
+                  return [
+                    next + index,
+                    {
+                      ...title,
+                      name: title.name ?? "",
+                      section: lineSectionOf(headers),
+                      identity: game.present ? identity : undefined,
+                    },
+                  ] as const;
+                } catch (error) {
+                  if (options?.signal?.aborted || errorUnlessCancelled(error) === null) {
+                    throw error;
+                  }
+                  return [
+                    next + index,
+                    { name: t("Files.GameUnreadable"), omission: "unreadable", identity },
+                  ] as const;
+                }
+              }),
+            ),
           );
           entries.push(...page);
           next += page.length;
@@ -163,9 +171,9 @@ export default function GameSelector({
         return [];
       }
     },
-    [path, t, repertoire],
+    [path, t, repertoire, parseLimit],
   );
-  const loadMoreRows = useVirtualPageLoader(
+  const { loadRange: loadMoreRows, abortOutside } = useVirtualPageLoader(
     `${path.id.id}:${reloadGeneration}:${repertoire}:${verifiedRevision ?? ""}`,
     loadPage,
     (_startIndex, entries) => {
@@ -346,10 +354,13 @@ export default function GameSelector({
   };
 
   useEffect(() => {
-    if (games.size === 0) {
+    const hasVisibleRange = visibleStart >= 0 && visibleEnd >= visibleStart;
+    // Rows scrolled past stop loading, so the rows on screen are next in line.
+    if (hasVisibleRange) abortOutside(visibleStart, visibleEnd);
+    if (games.size === 0 && (!hasVisibleRange || visibleStart < INITIAL_LOAD_ROWS)) {
       void loadMoreRows(0, Math.min(INITIAL_LOAD_ROWS - 1, total - 1));
     }
-    if (visibleStart >= 0 && visibleEnd >= visibleStart) {
+    if (hasVisibleRange) {
       let hasUnloadedRow = false;
       for (let index = visibleStart; index <= visibleEnd; index += 1) {
         if (!currentRow(games.get(index))) {
@@ -359,7 +370,7 @@ export default function GameSelector({
       }
       if (hasUnloadedRow) void loadMoreRows(visibleStart, visibleEnd);
     }
-  }, [games, loadMoreRows, total, visibleStart, visibleEnd, currentRow]);
+  }, [games, loadMoreRows, abortOutside, total, visibleStart, visibleEnd, currentRow]);
 
   return (
     <ScrollArea

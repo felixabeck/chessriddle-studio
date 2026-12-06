@@ -5,6 +5,7 @@ import type {
     NormalizedGame,
     QueryResponse,
 } from "@/bindings";
+import { createConcurrencyLimit } from "@/utils/concurrency";
 import { canonicalPgnDate } from "@/utils/pgnDate";
 
 export const OWN_GAMES_PAGE_SIZE = 25;
@@ -137,43 +138,39 @@ export class OwnGamesFeed {
                 const pending = this.cursors.filter(
                     (cursor) => !cursor.exhausted && !cursor.buffer.length,
                 );
-                let next = 0;
+                const run = createConcurrencyLimit(OWN_GAMES_CONCURRENCY);
                 await Promise.all(
-                    Array.from(
-                        { length: Math.min(OWN_GAMES_CONCURRENCY, pending.length) },
-                        async () => {
-                            while (!this.controller.signal.aborted) {
-                                const cursor = pending[next++];
-                                if (!cursor) return;
-                                try {
-                                    const result = await this.load(
-                                        cursor.collection.database!,
-                                        {
-                                            playerName: boundPlayerQuery(this.query) || undefined,
-                                            options: {
-                                                sort: "newest",
-                                                direction: "desc",
-                                                page: cursor.page,
-                                                pageSize: OWN_GAMES_PAGE_SIZE,
-                                                skipCount: true,
-                                            },
+                    pending.map((cursor) =>
+                        run(async () => {
+                            if (this.controller.signal.aborted) return;
+                            try {
+                                const result = await this.load(
+                                    cursor.collection.database!,
+                                    {
+                                        playerName: boundPlayerQuery(this.query) || undefined,
+                                        options: {
+                                            sort: "newest",
+                                            direction: "desc",
+                                            page: cursor.page,
+                                            pageSize: OWN_GAMES_PAGE_SIZE,
+                                            skipCount: true,
                                         },
-                                        { signal: this.controller.signal },
-                                    );
-                                    if (this.controller.signal.aborted) return;
-                                    cursor.page++;
-                                    cursor.buffer = result.data.map((game) => ({
-                                        collection: cursor.collection,
-                                        game,
-                                    }));
-                                    cursor.exhausted = result.data.length < OWN_GAMES_PAGE_SIZE;
-                                } catch {
-                                    if (this.controller.signal.aborted) return;
-                                    cursor.failed = true;
-                                    cursor.exhausted = true;
-                                }
+                                    },
+                                    { signal: this.controller.signal },
+                                );
+                                if (this.controller.signal.aborted) return;
+                                cursor.page++;
+                                cursor.buffer = result.data.map((game) => ({
+                                    collection: cursor.collection,
+                                    game,
+                                }));
+                                cursor.exhausted = result.data.length < OWN_GAMES_PAGE_SIZE;
+                            } catch {
+                                if (this.controller.signal.aborted) return;
+                                cursor.failed = true;
+                                cursor.exhausted = true;
                             }
-                        },
+                        }),
                     ),
                 );
                 if (this.controller.signal.aborted) return;

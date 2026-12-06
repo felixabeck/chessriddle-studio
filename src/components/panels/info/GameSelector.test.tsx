@@ -713,7 +713,7 @@ const secondGame: StampedGame = {
 };
 
 function pendingRange(start: number, end: number): Promise<void> {
-  const request = mocks.useVirtualPageLoader.mock.results.at(-1)!.value;
+  const request = mocks.useVirtualPageLoader.mock.results.at(-1)!.value.loadRange;
   return request(start, end);
 }
 
@@ -1854,5 +1854,126 @@ describe("line drag to a database", () => {
     await renderList({ onCopyGame });
     expect((await dragTo(line(index), databaseRow, 500)).preview).toBe(false);
     expect(onCopyGame).not.toHaveBeenCalled();
+  });
+});
+
+describe("row titles stay within the native read limit", () => {
+  const manyGames = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      ...firstGame,
+      pgn: `Game ${index}`,
+      stamp: `stamp-${index}`,
+    }));
+  const parses = { inFlight: 0, max: 0 };
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  function trackParses() {
+    parses.inFlight = 0;
+    parses.max = 0;
+    mocks.parsePGN.mockReset().mockImplementation(async (pgn: string) => {
+      parses.inFlight += 1;
+      parses.max = Math.max(parses.max, parses.inFlight);
+      await tick();
+      parses.inFlight -= 1;
+      return { headers: { event: pgn } };
+    });
+  }
+
+  async function settle() {
+    await act(async () => {
+      for (let round = 0; round < 500; round += 1) {
+        await tick();
+        if (parses.inFlight === 0 && round > 5) break;
+      }
+    });
+  }
+
+  function List({
+    total,
+    generation = 0,
+    initial = new Map<number, GameSelectorRow>(),
+  }: {
+    total: number;
+    generation?: number;
+    initial?: Map<number, GameSelectorRow>;
+  }) {
+    const [rows, setRows] = useState(initial);
+    return (
+      <GameSelector
+        games={rows}
+        setGames={setRows}
+        setPage={vi.fn()}
+        total={total}
+        path={path}
+        activePage={0}
+        reloadGeneration={generation}
+      />
+    );
+  }
+
+  test("a first load of many rows parses a few at a time and finishes every row", async () => {
+    const games = manyGames(40);
+    mocks.readGames.mockImplementation(async (_path, start: number, end: number) =>
+      games.slice(start, end + 1),
+    );
+    mocks.visibleIndices = games.map((_, index) => index);
+    trackParses();
+    await act(async () => root.render(<List total={40} />));
+    await settle();
+    expect(parses.inFlight).toBe(0);
+    expect(parses.max).toBeGreaterThan(1);
+    expect(parses.max).toBeLessThanOrEqual(4);
+    expect(host.textContent).toContain("Game 0");
+    expect(host.textContent).toContain("Game 39");
+  });
+
+  test("a reload re-parses every loaded row a few at a time", async () => {
+    const games = manyGames(40);
+    mocks.readGames.mockImplementation(async (_path, start: number, end: number) =>
+      games.slice(start, end + 1),
+    );
+    mocks.visibleIndices = games.map((_, index) => index);
+    const loaded = new Map(games.map((_, index) => [index, { name: `Old ${index}` }]));
+    trackParses();
+    await act(async () => root.render(<List total={40} initial={loaded} />));
+    expect(mocks.parsePGN).not.toHaveBeenCalled();
+    await act(async () => root.render(<List total={40} initial={loaded} generation={1} />));
+    await settle();
+    expect(mocks.parsePGN).toHaveBeenCalledTimes(40);
+    expect(parses.max).toBeGreaterThan(1);
+    expect(parses.max).toBeLessThanOrEqual(4);
+    expect(host.textContent).toContain("Game 39");
+    expect(host.textContent).not.toContain("Old 39");
+  });
+
+  test("scrolling away cancels the loads of rows no longer on screen", async () => {
+    const reads: { start: number; signal: AbortSignal }[] = [];
+    mocks.readGames.mockImplementation(
+      (_path, start: number, _end: number, options: { signal: AbortSignal }) => {
+        reads.push({ start, signal: options.signal });
+        return new Promise(() => {});
+      },
+    );
+    mocks.visibleIndices = Array.from({ length: 10 }, (_, index) => index);
+    await act(async () => root.render(<List total={200} />));
+    const early = reads.filter(({ start }) => start === 0);
+    expect(early.length).toBeGreaterThan(0);
+    expect(early.every(({ signal }) => !signal.aborted)).toBe(true);
+
+    mocks.visibleIndices = Array.from({ length: 10 }, (_, index) => 100 + index);
+    await act(async () => mocks.notify());
+    expect(early.every(({ signal }) => signal.aborted)).toBe(true);
+    const onScreen = reads.filter(({ start }) => start === 100);
+    expect(onScreen).toHaveLength(1);
+    expect(onScreen[0].signal.aborted).toBe(false);
+  });
+
+  test("a list first shown below its opening rows does not read the opening rows", async () => {
+    mocks.readGames.mockImplementation(() => new Promise(() => {}));
+    mocks.visibleIndices = Array.from({ length: 10 }, (_, index) => 50 + index);
+    await act(async () => root.render(<List total={200} />));
+    const starts = mocks.readGames.mock.calls.map((call) => call[1]);
+    expect(starts).toContain(50);
+    expect(starts).not.toContain(0);
   });
 });
