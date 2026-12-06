@@ -12,15 +12,37 @@ vi.mock("lucide-react", async (importOriginal) => ({
   Brain: () => null,
   User: () => null,
 }));
-vi.mock("@/components/common/GoModeInput", () => ({
-  default: ({ goMode, help }: { goMode: unknown; help?: React.ReactNode }) => (
-    <>
-      <div data-testid="go-mode">{JSON.stringify(goMode)}</div>
-      <p data-testid="go-help">{help}</p>
-    </>
-  ),
+const inputs = vi.hoisted(() => ({
+  goMode: null as { timeDefault?: number; timeUnit?: string } | null,
+  // TimeInput props by unit label: the clock's time field and its increment field.
+  time: new Map<string, { setValue: (v: unknown) => void; onTypeChange?: (t: string) => void }>(),
 }));
-vi.mock("@/components/common/TimeInput", () => ({ default: () => null }));
+vi.mock("@/components/common/GoModeInput", () => ({
+  default: (props: {
+    goMode: unknown;
+    help?: React.ReactNode;
+    timeDefault?: number;
+    timeUnit?: string;
+  }) => {
+    inputs.goMode = props;
+    return (
+      <>
+        <div data-testid="go-mode">{JSON.stringify(props.goMode)}</div>
+        <p data-testid="go-help">{props.help}</p>
+      </>
+    );
+  },
+}));
+vi.mock("@/components/common/TimeInput", () => ({
+  default: (props: {
+    unitLabel: string;
+    setValue: (v: unknown) => void;
+    onTypeChange?: (t: string) => void;
+  }) => {
+    inputs.time.set(props.unitLabel, props);
+    return null;
+  },
+}));
 vi.mock("@/components/panels/analysis/EngineSettingsForm", () => ({ default: () => null }));
 const picker = vi.hoisted(() => ({ setEngine: null as ((engine: unknown) => void) | null }));
 vi.mock("./EnginesSelect", () => ({
@@ -66,6 +88,8 @@ let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  inputs.goMode = null;
+  inputs.time.clear();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -76,18 +100,36 @@ afterEach(() => {
   host.remove();
 });
 
-function renderOpponent(opponent: OpponentSettings) {
+const humanClock: OpponentSettings = {
+  type: "human",
+  name: "Ann",
+  timeControl: { seconds: 1_800_000, increment: 0 },
+  timeUnit: "m",
+  incrementUnit: "s",
+};
+
+function renderOpponent(
+  opponent: OpponentSettings,
+  {
+    other = humanClock,
+    sameTimeControl = false,
+  }: { other?: OpponentSettings; sameTimeControl?: boolean } = {},
+) {
   let current = opponent;
+  let currentOther = other;
   const setOpponent = vi.fn((update: React.SetStateAction<OpponentSettings>) => {
     current = typeof update === "function" ? update(current) : update;
   });
-  const setOtherOpponent = vi.fn();
+  const setOtherOpponent = vi.fn((update: React.SetStateAction<OpponentSettings>) => {
+    currentOther = typeof update === "function" ? update(currentOther) : update;
+  });
   const onTypeSwitch = vi.fn();
   act(() => {
     root.render(
       <OpponentForm
-        sameTimeControl={false}
+        sameTimeControl={sameTimeControl}
         opponent={opponent}
+        otherOpponent={other}
         setOpponent={setOpponent}
         setOtherOpponent={setOtherOpponent}
         onTypeSwitch={onTypeSwitch}
@@ -95,7 +137,13 @@ function renderOpponent(opponent: OpponentSettings) {
       />,
     );
   });
-  return { getCurrent: () => current, setOpponent, onTypeSwitch };
+  return {
+    getCurrent: () => current,
+    getOther: () => currentOther,
+    setOpponent,
+    setOtherOpponent,
+    onTypeSwitch,
+  };
 }
 
 const typeOption = (value: "human" | "engine") =>
@@ -135,13 +183,13 @@ test("the engine picker's own selection is no type switch", () => {
   expect(onTypeSwitch).not.toHaveBeenCalled();
 });
 
-test("an unlimited engine opponent shows Infinite go as a depth limit", () => {
+test("an engine opponent without a clock shows Infinite go as the default move time", () => {
   renderOpponent({
     type: "engine",
     engine: null,
     go: { t: "Infinite" },
   });
-  expect(host.querySelector("[data-testid='go-mode']")?.textContent).toBe('{"t":"Depth","c":24}');
+  expect(host.querySelector("[data-testid='go-mode']")?.textContent).toBe('{"t":"Time","c":3000}');
 });
 
 test("the engine opponent explains its limit per move it plays", () => {
@@ -149,14 +197,14 @@ test("the engine opponent explains its limit per move it plays", () => {
   expect(host.querySelector("[data-testid='go-help']")?.textContent).toBe(
     "GoMode.Help.Opponent.Nodes",
   );
-  // An unlimited stored limit plays as depth 24, so the help line follows the depth shown.
+  // An unlimited stored limit plays as the default move time, so the help line explains time.
   renderOpponent({ type: "engine", engine: null, go: { t: "Infinite" } });
   expect(host.querySelector("[data-testid='go-help']")?.textContent).toBe(
-    "GoMode.Help.Opponent.Depth",
+    "GoMode.Help.Opponent.Time",
   );
 });
 
-test("human to engine creates the exact engine branch", () => {
+test("human to engine creates an engine that thinks a fixed time per move, without a clock", () => {
   const { getCurrent, setOpponent } = renderOpponent({
     type: "human",
     name: "Alice",
@@ -171,8 +219,7 @@ test("human to engine creates the exact engine branch", () => {
   expect(getCurrent()).toEqual({
     type: "engine",
     engine: null,
-    go: { t: "Depth", c: 24 },
-    timeControl: { seconds: 30, increment: 2 },
+    go: { t: "Time", c: 3_000 },
     timeUnit: "s",
     incrementUnit: "s",
   });
@@ -240,4 +287,163 @@ test("a refreshed record for the same engine keeps the per-game settings", () =>
   // Clearing the selection clears the overrides with it.
   act(() => picker.setEngine?.(null));
   expect(getCurrent()).toMatchObject({ engine: null, engineSettings: undefined });
+});
+
+const perMoveEngine: OpponentSettings = {
+  type: "engine",
+  engine: null,
+  go: { t: "Time", c: 3_000 },
+};
+
+test("an engine without a clock offers Per move and Clock and shows its move limit", () => {
+  renderOpponent(perMoveEngine);
+  const perMove = host.querySelector<HTMLButtonElement>('[data-option="perMove"]')!;
+  expect(perMove.parentElement?.dataset.value).toBe("perMove");
+  expect(host.querySelector('[data-option="clock"]')).not.toBeNull();
+  expect(host.querySelector('[data-option="unlimited"]')).toBeNull();
+  expect(host.querySelector("[data-testid='go-mode']")?.textContent).toBe('{"t":"Time","c":3000}');
+});
+
+test("an engine on a clock hides its move limit", () => {
+  renderOpponent({ ...perMoveEngine, timeControl: { seconds: 180_000, increment: 2_000 } });
+  expect(host.querySelector('[data-option="clock"]')?.parentElement?.dataset.value).toBe("clock");
+  expect(host.querySelector("[data-testid='go-mode']")).toBeNull();
+});
+
+test("a linked human clock change leaves an engine that plays per move alone", () => {
+  const { getCurrent, getOther } = renderOpponent(
+    { ...humanClock, timeControl: undefined },
+    { other: perMoveEngine, sameTimeControl: true },
+  );
+
+  act(() => host.querySelector<HTMLButtonElement>('[data-option="time"]')!.click());
+
+  expect(getCurrent().timeControl).toEqual({ seconds: 180_000, increment: 2_000 });
+  expect(getOther()).toEqual(perMoveEngine);
+});
+
+test("a linked human clock change reaches an engine on a clock", () => {
+  const timedEngine: OpponentSettings = {
+    ...perMoveEngine,
+    timeControl: { seconds: 60_000, increment: 0 },
+  };
+  const { getOther } = renderOpponent(
+    { ...humanClock, timeControl: undefined },
+    { other: timedEngine, sameTimeControl: true },
+  );
+
+  act(() => host.querySelector<HTMLButtonElement>('[data-option="time"]')!.click());
+
+  expect(getOther().timeControl).toEqual({ seconds: 180_000, increment: 2_000 });
+});
+
+test("a linked engine switching to Clock joins the other clock without changing it", () => {
+  const { getCurrent, setOtherOpponent } = renderOpponent(perMoveEngine, {
+    other: humanClock,
+    sameTimeControl: true,
+  });
+
+  act(() => host.querySelector<HTMLButtonElement>('[data-option="clock"]')!.click());
+
+  expect(getCurrent()).toMatchObject({
+    timeControl: humanClock.timeControl,
+    timeUnit: "m",
+    incrementUnit: "s",
+  });
+  expect(setOtherOpponent).not.toHaveBeenCalled();
+});
+
+test("an unlinked engine switching to Clock takes the default clock", () => {
+  const { getCurrent } = renderOpponent(perMoveEngine, { other: humanClock });
+
+  act(() => host.querySelector<HTMLButtonElement>('[data-option="clock"]')!.click());
+
+  expect(getCurrent().timeControl).toEqual({ seconds: 180_000, increment: 2_000 });
+});
+
+test("an engine switching to Per move drops its clock and leaves the other player alone", () => {
+  const { getCurrent, setOtherOpponent } = renderOpponent(
+    { ...perMoveEngine, timeControl: { seconds: 180_000, increment: 2_000 } },
+    { other: humanClock, sameTimeControl: true },
+  );
+
+  act(() => host.querySelector<HTMLButtonElement>('[data-option="perMove"]')!.click());
+
+  expect(getCurrent().timeControl).toBeUndefined();
+  expect(setOtherOpponent).not.toHaveBeenCalled();
+});
+
+test("the engine's move limit starts at 3 s and is shown in seconds", () => {
+  renderOpponent(perMoveEngine);
+  expect(inputs.goMode).toMatchObject({ timeDefault: 3_000, timeUnit: "s" });
+});
+
+function editLinkedHumanClock(other: OpponentSettings) {
+  const rendered = renderOpponent(humanClock, { other, sameTimeControl: true });
+  act(() => inputs.time.get("Board.Opponent.TimeUnit")!.setValue({ t: "Time", c: 600_000 }));
+  act(() => inputs.time.get("Board.Opponent.IncrementUnit")!.setValue({ t: "Time", c: 5_000 }));
+  act(() => inputs.time.get("Board.Opponent.TimeUnit")!.onTypeChange!("s"));
+  act(() => inputs.time.get("Board.Opponent.IncrementUnit")!.onTypeChange!("m"));
+  // Each edit is computed from the rendered player, so the last one carries the unit change.
+  expect(rendered.getCurrent().incrementUnit).toBe("m");
+  return rendered;
+}
+
+test("linked clock edits never reach an engine that plays per move", () => {
+  const { getOther } = editLinkedHumanClock(perMoveEngine);
+  expect(getOther()).toEqual(perMoveEngine);
+});
+
+test("each linked clock edit reaches an engine on a clock", () => {
+  const { getOther } = renderOpponent(humanClock, {
+    other: { ...perMoveEngine, timeControl: { seconds: 60_000, increment: 0 } },
+    sameTimeControl: true,
+  });
+  // The form is not re-rendered here, so each edit starts from the rendered human clock.
+  act(() => inputs.time.get("Board.Opponent.TimeUnit")!.setValue({ t: "Time", c: 600_000 }));
+  expect(getOther().timeControl).toEqual({ seconds: 600_000, increment: 0 });
+  act(() => inputs.time.get("Board.Opponent.IncrementUnit")!.setValue({ t: "Time", c: 5_000 }));
+  expect(getOther().timeControl).toEqual({ seconds: 1_800_000, increment: 5_000 });
+  act(() => inputs.time.get("Board.Opponent.TimeUnit")!.onTypeChange!("s"));
+  expect(getOther()).toMatchObject({ timeUnit: "s" });
+  act(() => inputs.time.get("Board.Opponent.IncrementUnit")!.onTypeChange!("m"));
+  expect(getOther()).toMatchObject({ timeUnit: "m", incrementUnit: "m" });
+});
+
+test("a linked human going Unlimited leaves an engine's clock as it is", () => {
+  const timedEngine: OpponentSettings = {
+    ...perMoveEngine,
+    timeControl: { seconds: 60_000, increment: 0 },
+  };
+  const { getOther } = renderOpponent(humanClock, { other: timedEngine, sameTimeControl: true });
+
+  act(() => host.querySelector<HTMLButtonElement>('[data-option="unlimited"]')!.click());
+
+  expect(getOther()).toEqual(timedEngine);
+});
+
+test("a linked engine switching to Clock beside an Unlimited human takes the default clock", () => {
+  const { getCurrent } = renderOpponent(perMoveEngine, {
+    other: { type: "human", name: "Ann" },
+    sameTimeControl: true,
+  });
+
+  act(() => host.querySelector<HTMLButtonElement>('[data-option="clock"]')!.click());
+
+  expect(getCurrent().timeControl).toEqual({ seconds: 180_000, increment: 2_000 });
+});
+
+test("a linked engine switched back to a human takes the other human's clock", () => {
+  const { getCurrent } = renderOpponent(perMoveEngine, {
+    other: humanClock,
+    sameTimeControl: true,
+  });
+
+  act(() => typeOption("human").click());
+
+  expect(getCurrent()).toMatchObject({
+    type: "human",
+    timeControl: humanClock.timeControl,
+    timeUnit: "m",
+  });
 });

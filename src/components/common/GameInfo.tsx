@@ -24,6 +24,7 @@ import type { Outcome } from "@/bindings";
 import type { Color } from "chessops";
 import {
   formatTimeControl,
+  NO_TIME_CONTROL_TAG,
   parseTimeControl,
   resolveTimeControl,
   resolveTimeControlTag,
@@ -848,8 +849,12 @@ function sideDisplayText(
 ): string {
   const resolved = resolveTimeControl(headers, side);
   if (resolved) return formatTimeControl(resolved, t);
-  if (resolvedOnly) return t("GameInfo.TimeControlUnknown");
   const sideTag = side === "white" ? headers.white_time_control : headers.black_time_control;
+  // PGN's "-" is a side without a clock, such as an engine that plays a fixed time per move.
+  if ((sideTag || headers.time_control) === NO_TIME_CONTROL_TAG) {
+    return t("GameInfo.TimeControlNone");
+  }
+  if (resolvedOnly) return t("GameInfo.TimeControlUnknown");
   return sideTag || headers.time_control || t("GameInfo.TimeControlUnknown");
 }
 

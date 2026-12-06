@@ -238,6 +238,21 @@ test("Time mode names the limit Select, the time field, and the unit Select", ()
   expect(selects[1]!.getAttribute("aria-label")).toBe("GoMode.TimeUnit");
 });
 
+test("a Time limit is shown in the unit the place asks for, milliseconds otherwise", () => {
+  act(() => {
+    root.render(<GoModeInput goMode={{ t: "Time", c: 3_000 }} timeUnit="s" setGoMode={vi.fn()} />);
+  });
+  expect(host.querySelector("input")!.value).toBe("3");
+  expect(host.querySelectorAll("select")[1]!.value).toBe("s");
+
+  act(() => root.unmount());
+  root = createRoot(host);
+  act(() => {
+    root.render(<GoModeInput goMode={{ t: "Time", c: 3_000 }} setGoMode={vi.fn()} />);
+  });
+  expect(host.querySelector("input")!.value).toBe("3000");
+});
+
 test.each([true, false])("the type Select cannot be deselected with gameMode %s", (gameMode) => {
   act(() => {
     root.render(

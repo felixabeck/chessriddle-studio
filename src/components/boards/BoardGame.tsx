@@ -73,6 +73,8 @@ import {
   type GameCommandError,
 } from "./gameCommandError";
 import { OpponentForm, type OpponentSettings } from "./OpponentForm";
+import { withLinkedTimeControl } from "@/state/opponentSettings";
+import { NO_TIME_CONTROL_TAG } from "@/utils/clock";
 import { hasStartableTimeControl, toPlayerConfig } from "./playerConfig";
 import { PRODUCT_NAME } from "@/utils/product.json";
 import { pgnDateTags } from "@/utils/pgnDate";
@@ -577,7 +579,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
         }
 
         const formatTimeControl = (settings: OpponentSettings): string => {
-          if (!settings.timeControl) return "-";
+          if (!settings.timeControl) return NO_TIME_CONTROL_TAG;
           const seconds = settings.timeControl.seconds / 1000;
           const increment = (settings.timeControl.increment ?? 0) / 1000;
           return increment ? `${seconds}+${increment}` : `${seconds}`;
@@ -595,12 +597,15 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
           date: dateTags.date,
           time: dateTags.utcTime,
           other: { ...store.getState().headers.other, UTCDate: dateTags.utcDate },
+          // A previous game's tags must not outlive it: per-side tags win over time_control.
           time_control: undefined,
+          white_time_control: undefined,
+          black_time_control: undefined,
           orientation: boardOrientation,
         };
 
         if (sameTimeControl) {
-          if (whiteTimeControl !== "-") {
+          if (whiteTimeControl !== NO_TIME_CONTROL_TAG) {
             newHeaders.time_control = whiteTimeControl;
           }
         } else {
@@ -1174,6 +1179,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
                           <OpponentForm
                             sameTimeControl={sameTimeControl}
                             opponent={player1Settings}
+                            otherOpponent={player2Settings}
                             setOpponent={setPlayer1Settings}
                             setOtherOpponent={setPlayer2Settings}
                             onTypeSwitch={pinSeat}
@@ -1183,6 +1189,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
                           <OpponentForm
                             sameTimeControl={sameTimeControl}
                             opponent={player2Settings}
+                            otherOpponent={player1Settings}
                             setOpponent={setPlayer2Settings}
                             setOtherOpponent={setPlayer1Settings}
                             onTypeSwitch={pinSeat}
@@ -1200,12 +1207,9 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
                               const checked = e.target.checked;
                               setSameTimeControl(checked);
                               if (checked) {
-                                setPlayer2Settings((prev) => ({
-                                  ...prev,
-                                  timeControl: player1Settings.timeControl,
-                                  timeUnit: player1Settings.timeUnit,
-                                  incrementUnit: player1Settings.incrementUnit,
-                                }));
+                                setPlayer2Settings((prev) =>
+                                  withLinkedTimeControl(prev, player1Settings),
+                                );
                               }
                             }}
                           />

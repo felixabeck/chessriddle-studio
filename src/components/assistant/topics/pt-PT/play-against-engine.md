@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Jogar contra um motor
 summary: Configure uma partida contra um motor local ou outro humano, defina controlos de tempo e livros de aberturas e jogue a partir de qualquer posição.
-source: fdf83213bad7625d
+source: d1a33227c979f2cf
 ---
 
 Para iniciar uma partida, abra [[page:new-tab]] e clique em {{label:Home.Card.PlayChess.Button}}. Também pode jogar a partir de qualquer posição num tabuleiro de análise clicando em {{label:Board.Action.PlayFromHere}} na barra superior do tabuleiro ou clicando com o botão direito num lance da notação.
@@ -10,7 +10,7 @@ Para iniciar uma partida, abra [[page:new-tab]] e clique em {{label:Home.Card.Pl
 Antes de iniciar a partida:
 - Para cada lado, escolha {{label:Board.Opponent.Human}} (com um nome) ou {{label:Common.Engine}} (selecione um motor instalado de [[page:engines]] e ajuste as opções UCI para esta partida).
 - Clique em {{label:Board.Action.ChangeColors}} para trocar Brancas e Pretas.
-- Em {{label:Board.Opponent.TimeSettings}}, escolha {{label:GoMode.Time}} (com {{label:GoMode.Time}} e {{label:Board.Opponent.Increment}}) ou {{label:Board.Opponent.Unlimited}}. Marque {{label:Board.Opponent.SameTimeControl}} para partilhar as mesmas definições de relógio em ambos os lados.
+- Em {{label:Board.Opponent.TimeSettings}}, um lado humano escolhe {{label:GoMode.Time}} (com {{label:GoMode.Time}} e {{label:Board.Opponent.Increment}}) ou {{label:Board.Opponent.Unlimited}}. Um lado de motor escolhe {{label:Board.Opponent.PerMove}}, em que pensa um tempo fixo em cada lance (3 segundos se não o alterar, ou em vez disso uma profundidade ou um número de nós), ou {{label:Board.Opponent.Clock}}, em que joga com relógio como uma pessoa. {{label:Board.Opponent.SameTimeControl}} dá o mesmo relógio a ambos os lados; um motor em {{label:Board.Opponent.PerMove}} mantém o seu próprio tempo.
 - Opcionalmente marque {{label:Board.Opponent.EnableOpeningBook}}, escolha um {{label:Board.Opponent.OpeningBookFile}} e defina {{label:Board.Opponent.OpeningBookMaxPlies}}.
 - Utilize {{label:Board.Action.EditPosition}} no menu {{label:Board.Action.More}} da barra superior do tabuleiro (ou prima `E`) antes de começar se quiser jogar a partir de uma posição personalizada.
 - Clique em {{label:Board.Opponent.StartGame}} para começar.

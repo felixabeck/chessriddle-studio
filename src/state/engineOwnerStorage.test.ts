@@ -676,11 +676,11 @@ test("owner branch transitions persist exact unions, retain siblings, and report
         type: "human" as const,
     });
     const enginePlayer = switchOpponentType(human, "engine");
+    // A new engine opponent starts without a clock, thinking a fixed time per move.
     expect(enginePlayer).toEqual({
         type: "engine",
         engine: null,
-        go: { t: "Depth", c: 24 },
-        timeControl: human.timeControl,
+        go: { t: "Time", c: 3_000 },
         timeUnit: human.timeUnit,
         incrementUnit: human.incrementUnit,
     });
@@ -716,10 +716,11 @@ test("owner branch transitions persist exact unions, retain siblings, and report
     });
     expect(hydratedEngine).toEqual(enginePlayer);
     const humanPlayer = switchOpponentType(hydratedEngine, "human");
+    // The engine had no clock to hand back, so the human gets the default clock again.
     expect(humanPlayer).toEqual({
         type: "human",
         name: "Player",
-        timeControl: human.timeControl,
+        timeControl: { seconds: 180_000, increment: 2_000 },
         timeUnit: human.timeUnit,
         incrementUnit: human.incrementUnit,
     });

@@ -167,7 +167,9 @@ vi.mock("@mantine/core", () => {
         {children}
       </button>
     ),
-    Checkbox: () => null,
+    Checkbox: ({ label, checked, onChange }: any) => (
+      <input type="checkbox" aria-label={label} checked={!!checked} onChange={onChange} />
+    ),
     Divider: () => null,
     Group: Box,
     // Controlled like Mantine's: the shown text is the `value` prop, a cleared field reports "".
@@ -215,10 +217,25 @@ function queuePointerPremove() {
   fixtures.storedPremove = true;
 }
 
-const opponentForms = vi.hoisted(() => ({ onTypeSwitch: [] as Array<() => void> }));
+const opponentForms = vi.hoisted(() => ({
+  onTypeSwitch: [] as Array<() => void>,
+  // The latest props of each side's form, keyed by side label.
+  props: new Map<string, { opponent: unknown; otherOpponent: unknown }>(),
+}));
 vi.mock("./OpponentForm", () => ({
-  OpponentForm: ({ sideLabel, onTypeSwitch }: { sideLabel: string; onTypeSwitch: () => void }) => {
+  OpponentForm: ({
+    sideLabel,
+    onTypeSwitch,
+    opponent,
+    otherOpponent,
+  }: {
+    sideLabel: string;
+    onTypeSwitch: () => void;
+    opponent: unknown;
+    otherOpponent: unknown;
+  }) => {
     opponentForms.onTypeSwitch.push(onTypeSwitch);
+    opponentForms.props.set(sideLabel, { opponent, otherOpponent });
     return <div data-side={sideLabel} />;
   },
 }));
@@ -2533,6 +2550,46 @@ test("StrictMode setup replay restores the mounted owner", async () => {
   expect(fixtures.startGame).toHaveBeenCalledOnce();
   expect(store.get(gameStateFamily("tab-a"))).toBe("playing");
   expect(store.get(gameIdFamily("tab-a"))).not.toBeNull();
+});
+
+test("each opponent form is given the other player, and the link leaves a per-move engine alone", async () => {
+  const human = { type: "human" as const, timeControl: { seconds: 600_000, increment: 0 } };
+  const engine = { type: "engine" as const, engine: null, go: { t: "Time" as const, c: 3_000 } };
+  store.set(gameSameTimeControlAtom, false);
+  store.set(gamePlayer1SettingsAtom, human);
+  store.set(gamePlayer2SettingsAtom, engine);
+  opponentForms.props.clear();
+  await render();
+  const forms = [...opponentForms.props.values()];
+  expect(forms).toHaveLength(2);
+  expect(forms[0]).toMatchObject({ opponent: human, otherOpponent: engine });
+  expect(forms[1]).toMatchObject({ opponent: engine, otherOpponent: human });
+
+  const link = host.querySelector<HTMLInputElement>(
+    'input[aria-label="Board.Opponent.SameTimeControl"]',
+  )!;
+  await act(async () => link.click());
+  expect(store.get(gameSameTimeControlAtom)).toBe(true);
+  expect(store.get(gamePlayer2SettingsAtom)).toEqual(engine);
+
+  // A second human does join the first player's clock.
+  await act(async () => link.click());
+  store.set(gamePlayer2SettingsAtom, { type: "human", name: "Bo" });
+  await act(async () => link.click());
+  expect(store.get(gamePlayer2SettingsAtom)).toMatchObject({ timeControl: human.timeControl });
+});
+
+test("starting a game clears the previous game's per-side time control tags", async () => {
+  fixtures.tree.headers = { white_time_control: "180+2", black_time_control: "-" };
+  store.set(gameSameTimeControlAtom, true);
+  for (const atom of [gamePlayer1SettingsAtom, gamePlayer2SettingsAtom]) {
+    store.set(atom, { type: "human", timeControl: { seconds: 600_000, increment: 0 } });
+  }
+  await render();
+  await start();
+  expect(fixtures.tree.headers.time_control).toBe("600");
+  expect(fixtures.tree.headers.white_time_control).toBeUndefined();
+  expect(fixtures.tree.headers.black_time_control).toBeUndefined();
 });
 
 test("initialization restores setup moves into the reset live tree and keeps metadata", async () => {

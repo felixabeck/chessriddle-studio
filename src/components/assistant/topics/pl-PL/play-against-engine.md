@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Gra przeciwko silnikowi
 summary: Skonfiguruj partię przeciwko lokalnemu silnikowi lub innemu graczowi, ustaw kontrolę czasu oraz księgę debiutów i graj od dowolnej pozycji.
-source: fdf83213bad7625d
+source: d1a33227c979f2cf
 ---
 
 Aby rozpocząć partię, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.PlayChess.Button}}. Możesz też zagrać od dowolnej pozycji na tablicy analizy, klikając {{label:Board.Action.PlayFromHere}} na górnym pasku szachownicy lub klikając prawym przyciskiem ruch w notacji.
@@ -10,7 +10,7 @@ Aby rozpocząć partię, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.Pl
 Przed rozpoczęciem partii:
 - Dla każdej ze stron wybierz {{label:Board.Opponent.Human}} (z nazwą) lub {{label:Common.Engine}} (wskaż zainstalowany silnik z [[page:engines]] i dostosuj jego opcje UCI dla tej partii).
 - Kliknij {{label:Board.Action.ChangeColors}}, aby zamienić Białe i Czarne.
-- W sekcji {{label:Board.Opponent.TimeSettings}} wybierz {{label:GoMode.Time}} (z {{label:GoMode.Time}} i {{label:Board.Opponent.Increment}}) albo {{label:Board.Opponent.Unlimited}}. Zaznacz {{label:Board.Opponent.SameTimeControl}}, aby ustawić taki sam zegar dla obu stron.
+- W {{label:Board.Opponent.TimeSettings}} strona ludzka wybiera {{label:GoMode.Time}} (z {{label:GoMode.Time}} i {{label:Board.Opponent.Increment}}) albo {{label:Board.Opponent.Unlimited}}. Strona silnika wybiera {{label:Board.Opponent.PerMove}}: myśli wtedy stały czas nad każdym ruchem (3 sekundy, jeśli tego nie zmienisz, albo zamiast tego głębokość lub liczbę węzłów), albo {{label:Board.Opponent.Clock}}: gra wtedy z zegarem jak człowiek. {{label:Board.Opponent.SameTimeControl}} daje obu stronom ten sam zegar; silnik z {{label:Board.Opponent.PerMove}} zachowuje własny czas.
 - Opcjonalnie zaznacz {{label:Board.Opponent.EnableOpeningBook}}, wybierz {{label:Board.Opponent.OpeningBookFile}} i ustaw {{label:Board.Opponent.OpeningBookMaxPlies}}.
 - Użyj {{label:Board.Action.EditPosition}} w menu {{label:Board.Action.More}} na górnym pasku szachownicy (lub naciśnij `E`) przed startem, jeśli chcesz zagrać z własnej pozycji.
 - Kliknij {{label:Board.Opponent.StartGame}}, aby rozpocząć.

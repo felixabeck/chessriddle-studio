@@ -86,20 +86,57 @@ export function upgradeOpponentEngine(
     };
 }
 
-/** Switches discriminated branches without carrying fields owned by the previous branch. */
+/**
+ * Whether the "Same time control" link reaches this player. A human always has a clock setting
+ * (a time or Unlimited); an engine without a clock plays each move within its own search limit,
+ * which no human clock overwrites.
+ */
+function sharesTimeControl(opponent: OpponentSettings): boolean {
+    return opponent.type === "human" || opponent.timeControl !== undefined;
+}
+
+/**
+ * Copies `source`'s clock onto `target` under "Same time control", when both take part in it.
+ * An engine has no Unlimited: an Unlimited human leaves an engine's clock as it is, since a timed
+ * engine against an untimed human is a valid game (d-20261109-07).
+ */
+export function withLinkedTimeControl(
+    target: OpponentSettings,
+    source: OpponentSettings,
+): OpponentSettings {
+    if (!sharesTimeControl(target) || !sharesTimeControl(source)) return target;
+    if (target.type === "engine" && source.timeControl === undefined) return target;
+    return {
+        ...target,
+        timeControl: source.timeControl,
+        timeUnit: source.timeUnit,
+        incrementUnit: source.incrementUnit,
+    };
+}
+
+/**
+ * Switches discriminated branches without carrying fields owned by the previous branch. A new
+ * engine starts without a clock, thinking a fixed time per move; a new human gets a clock again.
+ */
 export function switchOpponentType(
     opponent: OpponentSettings,
     type: "engine" | "human",
 ): OpponentSettings {
-    const shared = {
-        ...(opponent.timeControl ? { timeControl: opponent.timeControl } : {}),
+    const units = {
         ...(opponent.timeUnit ? { timeUnit: opponent.timeUnit } : {}),
         ...(opponent.incrementUnit ? { incrementUnit: opponent.incrementUnit } : {}),
     };
-    if (type === "human") return { type: "human", ...shared, name: "Player" };
+    if (type === "human") {
+        return {
+            type: "human",
+            timeControl: opponent.timeControl ?? DEFAULT_TIME_CONTROL,
+            ...units,
+            name: "Player",
+        };
+    }
     return {
         type: "engine",
-        ...shared,
+        ...units,
         engine: null,
         go: opponent.type === "engine" ? opponent.go : { ...DEFAULT_GAME_ENGINE_GO },
     };

@@ -144,11 +144,9 @@ test("play form: an engine opponent without a clock explains its search limit", 
     await page.goto("/");
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await page.getByText("Engine", { exact: true }).last().click();
-    await page.getByText("Unlimited", { exact: true }).last().click();
-    const help = page.getByText(
-        "How many half-moves ahead the engine looks before each move. A lower depth makes it play weaker.",
-        { exact: true },
-    );
+    // A new engine opponent plays per move, without a clock, and thinks 3 seconds by default.
+    await expect(page.getByText("Per move", { exact: true })).toBeVisible();
+    const help = page.getByText("Thinking time for each move the engine plays.", { exact: true });
     await expect(help).toBeVisible();
     // The first Stack is the search-limit control with its help line, the second the engine
     // opponent's settings that hold it, so the shot keeps the line between its neighbours.

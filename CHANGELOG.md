@@ -15,6 +15,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Coverage loads once and is kept: returning to the Repertoire panel from another panel, another tab or the Library shows the figures at once, an edit loads only the positions it adds, and after you restart Studio the figures appear without searching the reference database again. Studio searches it again for positions it has not kept, after the reference database or its search index changed, and once after an update of Studio.
 - The coverage threshold is set in the Repertoire panel, from the sliders button beside "Your coverage", and still in Settings.
 - Coach: click a repertoire departure point under Insights to show that position in your repertoire, or to open one of the games that left it there. The game opens on the board at the position before the departing move, with its review in front. If your repertoire no longer has the position, Studio says so.
+- Playing against an engine: an engine now thinks a fixed time per move, 3 seconds by default, so you can take as long as you like over your own moves, as with the computer on Lichess or Chess.com. Under Time Settings an engine chooses "Per move" (a time, depth or node limit for each move) or "Clock" (it plays on a clock like a human). "Same time control" no longer puts an engine that plays per move on your clock. A side without a clock reads "None" in the game's time control instead of "unknown".
 
 ### Fixed
 

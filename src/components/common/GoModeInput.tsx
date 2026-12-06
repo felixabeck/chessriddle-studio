@@ -6,7 +6,7 @@ import type { GoMode } from "@/bindings";
 import { MAX_GO_NODES, MAX_GO_TIME_OR_DEPTH } from "@/utils/engines";
 import DraftNumberInput from "./DraftNumberInput";
 import { displayedGoKind } from "./searchLimitHelp";
-import TimeInput from "./TimeInput";
+import TimeInput, { type TimeType } from "./TimeInput";
 
 // Native GoMode::validate rejects a zero limit.
 const MIN_LIMIT = 1;
@@ -20,12 +20,15 @@ function GoModeInput({
   setGoMode,
   gameMode,
   timeDefault = 8000,
+  timeUnit,
   help,
 }: {
   goMode: GoMode | null;
   setGoMode: (v: GoMode) => void;
   gameMode?: boolean;
   timeDefault?: number;
+  /** The unit a Time limit is first shown in; milliseconds when omitted. */
+  timeUnit?: TimeType;
   /** What the shown limit means in this place, read under the row. */
   help?: ReactNode;
 }) {
@@ -84,6 +87,7 @@ function GoModeInput({
         .with({ t: "Time" }, (v) => (
           <TimeInput
             value={v.c}
+            defaultType={timeUnit}
             ariaLabel={t("GoMode.Time")}
             unitLabel={t("GoMode.TimeUnit")}
             setValue={(next) =>

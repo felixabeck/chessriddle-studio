@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Гульня супраць рухавіка
 summary: Налада партыі супраць лакальнага рухавіка або іншага чалавека, выбар кантролю часу і дэбютных кніг, а таксама гульня з любой пазіцыі.
-source: fdf83213bad7625d
+source: d1a33227c979f2cf
 ---
 
 Каб пачаць партыю, адкрыйце [[page:new-tab]] і націсніце {{label:Home.Card.PlayChess.Button}}. Вы таксама можаце згуляць з любой пазіцыі на дошцы аналізу, націснуўшы {{label:Board.Action.PlayFromHere}} на верхняй панэлі дошкі або пстрыкнуўшы правай кнопкай па ходзе ў натацыі.
@@ -10,7 +10,7 @@ source: fdf83213bad7625d
 Перад пачаткам гульні:
 - Для кожнага боку выберыце {{label:Board.Opponent.Human}} (з імем) або {{label:Common.Engine}} (выберыце ўсталяваны рухавік са старонкі [[page:engines]] і наладзьце яго параметры UCI для гэтай гульні).
 - Націсніце {{label:Board.Action.ChangeColors}}, каб памяняць белых і чорных месцамі.
-- У раздзеле {{label:Board.Opponent.TimeSettings}} выберыце {{label:GoMode.Time}} (указаўшы {{label:GoMode.Time}} і {{label:Board.Opponent.Increment}}) або {{label:Board.Opponent.Unlimited}}. Адзначце {{label:Board.Opponent.SameTimeControl}}, каб выкарыстоўваць аднолькавыя налады гадзінніка для абодвух бакоў.
+- У {{label:Board.Opponent.TimeSettings}} бок чалавека выбірае {{label:GoMode.Time}} (з {{label:GoMode.Time}} і {{label:Board.Opponent.Increment}}) або {{label:Board.Opponent.Unlimited}}. Бок рухавіка выбірае {{label:Board.Opponent.PerMove}}: ён думае над кожным ходам фіксаваны час (3 секунды, калі вы гэта не зменіце, або замест гэтага глыбіню ці колькасць вузлоў). Або {{label:Board.Opponent.Clock}}: тады ён гуляе з гадзіннікам, як чалавек. {{label:Board.Opponent.SameTimeControl}} дае абодвум бакам аднолькавы гадзіннік; рухавік з {{label:Board.Opponent.PerMove}} захоўвае свой час.
 - Па жаданні адзначце {{label:Board.Opponent.EnableOpeningBook}}, выберыце {{label:Board.Opponent.OpeningBookFile}} і задайце {{label:Board.Opponent.OpeningBookMaxPlies}}.
 - Выкарыстоўвайце {{label:Board.Action.EditPosition}} у меню {{label:Board.Action.More}} верхняй панэлі дошкі (або націсніце `E`) перад стартам, калі хочаце згуляць з адвольнай пазіцыі.
 - Націсніце {{label:Board.Opponent.StartGame}}, каб пачаць.

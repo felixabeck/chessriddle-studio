@@ -2,7 +2,7 @@
 id: play-against-engine
 title: 엔진과 대국하기
 summary: 로컬 엔진 또는 다른 사람과의 대국 설정, 시간 제어 및 오프닝 북 지정, 임의의 포지션에서 대국 시작하기.
-source: fdf83213bad7625d
+source: d1a33227c979f2cf
 ---
 
 대국을 시작하려면 [[page:new-tab]]을 열고 {{label:Home.Card.PlayChess.Button}}을(를) 클릭하세요. 분석 보드 상단 표시줄의 {{label:Board.Action.PlayFromHere}}을(를) 클릭하거나 기보의 수를 마우스 오른쪽 버튼으로 클릭해 원하는 포지션에서 바로 대국할 수도 있습니다.
@@ -10,7 +10,7 @@ source: fdf83213bad7625d
 대국을 시작하기 전에:
 - 각 진영에 대해 {{label:Board.Opponent.Human}}(이름 입력) 또는 {{label:Common.Engine}}([[page:engines]]에서 설치된 엔진을 선택하고 해당 대국용 UCI 옵션 조정)을 선택하세요.
 - 백과 흑을 바꾸려면 {{label:Board.Action.ChangeColors}}을(를) 클릭하세요.
-- {{label:Board.Opponent.TimeSettings}}에서 {{label:GoMode.Time}}({{label:GoMode.Time}} 및 {{label:Board.Opponent.Increment}} 포함) 또는 {{label:Board.Opponent.Unlimited}}을(를) 선택하세요. 양쪽에 같은 시계 설정을 적용하려면 {{label:Board.Opponent.SameTimeControl}}을(를) 선택합니다.
+- {{label:Board.Opponent.TimeSettings}}에서 사람 쪽은 {{label:GoMode.Time}}({{label:GoMode.Time}} 및 {{label:Board.Opponent.Increment}} 포함) 또는 {{label:Board.Opponent.Unlimited}}을(를) 선택합니다. 엔진 쪽은 {{label:Board.Opponent.PerMove}}을(를) 선택하면 매 수마다 정해진 시간 동안 생각하고(바꾸지 않으면 3초, 또는 시간 대신 깊이나 노드 수), {{label:Board.Opponent.Clock}}을(를) 선택하면 사람처럼 시계를 사용해 둡니다. {{label:Board.Opponent.SameTimeControl}}은(는) 양쪽에 같은 시계를 적용하며, {{label:Board.Opponent.PerMove}}인 엔진은 자신의 시간을 유지합니다.
 - 필요에 따라 {{label:Board.Opponent.EnableOpeningBook}}을(를) 선택하고 {{label:Board.Opponent.OpeningBookFile}}을(를) 고른 뒤 {{label:Board.Opponent.OpeningBookMaxPlies}}을(를) 설정하세요.
 - 사용자 지정 포지션에서 시작하려면 대국 시작 전에 보드 상단 표시줄의 {{label:Board.Action.More}} 메뉴에서 {{label:Board.Action.EditPosition}}을(를) 사용하거나 `E`를 누르세요.
 - {{label:Board.Opponent.StartGame}}을(를) 클릭해 대국을 시작합니다.

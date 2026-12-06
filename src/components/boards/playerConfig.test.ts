@@ -152,9 +152,9 @@ test("a time control hands the go mode to the backend instead of fixing it here"
     }
 });
 
-test("an Infinite engine go without a time control is sent as a depth limit", () => {
+test("an Infinite engine go without a time control is sent as the default move time", () => {
     expect(toPlayerConfig(engineOpponent({ go: { t: "Infinite" } }), registered)).toMatchObject({
-        go: { t: "Depth", c: 24 },
+        go: { t: "Time", c: 3_000 },
     });
     expect(
         toPlayerConfig(

@@ -109,6 +109,7 @@ test("Play-setup opponent fields expose accessible names", async () => {
       <MantineProvider env="test">
         <OpponentForm
           sameTimeControl={false}
+          otherOpponent={felixSettings}
           opponent={felixSettings}
           setOpponent={vi.fn()}
           setOtherOpponent={vi.fn()}
@@ -133,6 +134,7 @@ test("each side group scopes its name, time, increment, and unit fields", async 
       <MantineProvider env="test">
         <OpponentForm
           sameTimeControl={false}
+          otherOpponent={felixSettings}
           opponent={felixSettings}
           setOpponent={vi.fn()}
           setOtherOpponent={vi.fn()}
@@ -141,6 +143,7 @@ test("each side group scopes its name, time, increment, and unit fields", async 
         />
         <OpponentForm
           sameTimeControl={false}
+          otherOpponent={felixSettings}
           opponent={{
             ...felixSettings,
             name: "Anna",

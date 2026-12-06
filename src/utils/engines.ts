@@ -89,7 +89,12 @@ export const boundedGoModeSchema = z.union([
 ]);
 export type BoundedGoMode = z.infer<typeof boundedGoModeSchema>;
 
-export const DEFAULT_GAME_ENGINE_GO: BoundedGoMode = { t: "Depth", c: 24 };
+/** An engine opponent without a clock thinks this long per move, as Lichess and Chess.com computers do. */
+export const DEFAULT_GAME_ENGINE_MOVE_TIME_MS = 3_000;
+export const DEFAULT_GAME_ENGINE_GO: BoundedGoMode = {
+    t: "Time",
+    c: DEFAULT_GAME_ENGINE_MOVE_TIME_MS,
+};
 
 export function effectiveGameGo(go: GoMode | null | undefined): BoundedGoMode {
     const parsed = boundedGoModeSchema.safeParse(go);

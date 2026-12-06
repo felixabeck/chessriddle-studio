@@ -9,7 +9,7 @@ To start a game, open [[page:new-tab]] and click {{label:Home.Card.PlayChess.But
 Before starting the game:
 - For each side, choose {{label:Board.Opponent.Human}} (with a name) or {{label:Common.Engine}} (pick an installed engine from [[page:engines]] and adjust its per-game UCI options).
 - Click {{label:Board.Action.ChangeColors}} to swap White and Black.
-- Under {{label:Board.Opponent.TimeSettings}}, choose {{label:GoMode.Time}} (with {{label:GoMode.Time}} and {{label:Board.Opponent.Increment}}) or {{label:Board.Opponent.Unlimited}}. Check {{label:Board.Opponent.SameTimeControl}} to share the same clock settings on both sides.
+- Under {{label:Board.Opponent.TimeSettings}}, a human side chooses {{label:GoMode.Time}} (with {{label:GoMode.Time}} and {{label:Board.Opponent.Increment}}) or {{label:Board.Opponent.Unlimited}}. An engine side chooses {{label:Board.Opponent.PerMove}}, where it thinks a fixed time for each move (3 seconds unless you change it, or a depth or a number of nodes instead), or {{label:Board.Opponent.Clock}}, where it plays on a clock like a human. {{label:Board.Opponent.SameTimeControl}} gives both sides the same clock; an engine on {{label:Board.Opponent.PerMove}} keeps its own time.
 - Optionally check {{label:Board.Opponent.EnableOpeningBook}}, choose an {{label:Board.Opponent.OpeningBookFile}}, and set {{label:Board.Opponent.OpeningBookMaxPlies}}.
 - Use {{label:Board.Action.EditPosition}} in the {{label:Board.Action.More}} menu of the board's top bar (or press `E`) before starting if you want to play from a custom position.
 - Click {{label:Board.Opponent.StartGame}} to begin.

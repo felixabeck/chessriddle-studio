@@ -914,6 +914,28 @@ test("displays both-sides-unresolved and one-side-unresolved per-side texts", as
   expect(host.textContent).toContain("minutes=10");
 });
 
+test("a side without a clock reads None, in the editor and read-only", async () => {
+  // A game against an engine that plays per move: the human's clock and "-" for the engine.
+  const headers = {
+    ...defaultTree().headers,
+    white_time_control: "180+2",
+    black_time_control: "-",
+  };
+  store.getState().setHeaders(headers);
+  await act(async () => root.render(<Editor />));
+  expect(host.textContent).toContain("black=GameInfo.TimeControlNone");
+  expect(host.textContent).not.toContain("GameInfo.TimeControlUnknown");
+
+  await act(async () =>
+    root.render(
+      <MantineProvider env="test">
+        <GameInfo headers={headers} />
+      </MantineProvider>,
+    ),
+  );
+  expect(host.textContent).toContain("black=GameInfo.TimeControlNone");
+});
+
 test("read-only GameInfo (without store and with timeControlReadOnly) hides dropdown and shows only resolved controls", async () => {
   // Without tree store, no tag -> nothing shown
   await act(async () =>

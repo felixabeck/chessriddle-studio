@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Motora karşı oynama
 summary: Yerel bir motora veya başka bir insana karşı oyun yapılandırma, zaman kontrollerini ve açılış kitaplarını ayarlama ve herhangi bir konumdan oynama.
-source: fdf83213bad7625d
+source: d1a33227c979f2cf
 ---
 
 Bir oyun başlatmak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.PlayChess.Button}} düğmesine tıklayın. Ayrıca tahtanın üst çubuğundaki {{label:Board.Action.PlayFromHere}} düğmesine tıklayarak veya notasyondaki bir hamleye sağ tıklayarak analiz tahtasındaki herhangi bir konumdan oynayabilirsiniz.
@@ -10,7 +10,7 @@ Bir oyun başlatmak için [[page:new-tab]] sayfasını açın ve {{label:Home.Ca
 Oyuna başlamadan önce:
 - Her taraf için {{label:Board.Opponent.Human}} (bir adla birlikte) veya {{label:Common.Engine}} ([[page:engines]] üzerinden yüklü bir motor seçip oyun içi UCI seçeneklerini ayarlayın) seçin.
 - Beyaz ve Siyah tarafları değiştirmek için {{label:Board.Action.ChangeColors}} düğmesine tıklayın.
-- {{label:Board.Opponent.TimeSettings}} altında {{label:GoMode.Time}} ({{label:GoMode.Time}} ve {{label:Board.Opponent.Increment}} ile) veya {{label:Board.Opponent.Unlimited}} seçin. Her iki tarafta aynı saat ayarlarını kullanmak için {{label:Board.Opponent.SameTimeControl}} kutusunu işaretleyin.
+- {{label:Board.Opponent.TimeSettings}} altında insan tarafı {{label:GoMode.Time}} ({{label:GoMode.Time}} ve {{label:Board.Opponent.Increment}} ile) veya {{label:Board.Opponent.Unlimited}} seçer. Motor tarafı {{label:Board.Opponent.PerMove}} seçerse her hamlede sabit bir süre düşünür (değiştirmezseniz 3 saniye ya da bunun yerine bir derinlik veya düğüm sayısı); {{label:Board.Opponent.Clock}} seçerse bir insan gibi saatle oynar. {{label:Board.Opponent.SameTimeControl}} iki tarafa aynı saati verir; {{label:Board.Opponent.PerMove}} ayarındaki bir motor kendi süresini korur.
 - İsteğe bağlı olarak {{label:Board.Opponent.EnableOpeningBook}} kutusunu işaretleyin, bir {{label:Board.Opponent.OpeningBookFile}} seçin ve {{label:Board.Opponent.OpeningBookMaxPlies}} değerini ayarlayın.
 - Özel bir konumdan oynamak istiyorsanız başlamadan önce tahtanın üst çubuğundaki {{label:Board.Action.More}} menüsünden {{label:Board.Action.EditPosition}} seçeneğini kullanın (veya `E` tuşuna basın).
 - Başlamak için {{label:Board.Opponent.StartGame}} düğmesine tıklayın.

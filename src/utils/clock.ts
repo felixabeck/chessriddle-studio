@@ -146,6 +146,9 @@ export function resolveTimeControlTag(
     return sideTag && parseTimeControl(sideTag) ? sideTag : headers.time_control;
 }
 
+/** PGN's `TimeControl` value for a side that plays without a clock. */
+export const NO_TIME_CONTROL_TAG = "-";
+
 /** Resolves the parsed time control for one side: side-specific tag if valid, else shared tag. */
 export function resolveTimeControl(
     headers: TimeControlHeaders,

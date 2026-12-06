@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Гра проти рушія
 summary: Налаштування партії проти локального рушія чи іншої людини, вибір контролю часу та дебютних книг і гра з будь-якої позиції.
-source: fdf83213bad7625d
+source: d1a33227c979f2cf
 ---
 
 Щоб розпочати партію, відкрийте [[page:new-tab]] та натисніть {{label:Home.Card.PlayChess.Button}}. Ви також можете зіграти з будь-якої позиції на дошці аналізу, натиснувши {{label:Board.Action.PlayFromHere}} на верхній панелі дошки або клацнувши правою кнопкою по ходу в нотації.
@@ -10,7 +10,7 @@ source: fdf83213bad7625d
 Перед початком гри:
 - Для кожної сторони виберіть {{label:Board.Opponent.Human}} (з іменем) або {{label:Common.Engine}} (виберіть установлений рушій зі сторінки [[page:engines]] та налаштуйте його параметри UCI для цієї партії).
 - Натисніть {{label:Board.Action.ChangeColors}}, щоб поміняти білих і чорних місцями.
-- У розділі {{label:Board.Opponent.TimeSettings}} виберіть {{label:GoMode.Time}} (вказавши {{label:GoMode.Time}} і {{label:Board.Opponent.Increment}}) або {{label:Board.Opponent.Unlimited}}. Позначте {{label:Board.Opponent.SameTimeControl}}, щоб застосувати однакові налаштування годинника для обох сторін.
+- У {{label:Board.Opponent.TimeSettings}} сторона людини вибирає {{label:GoMode.Time}} (з {{label:GoMode.Time}} і {{label:Board.Opponent.Increment}}) або {{label:Board.Opponent.Unlimited}}. Сторона рушія вибирає {{label:Board.Opponent.PerMove}}: він думає над кожним ходом фіксований час (3 секунди, якщо ви це не зміните, або замість цього глибину чи кількість вузлів), або {{label:Board.Opponent.Clock}}: тоді він грає з годинником, як людина. {{label:Board.Opponent.SameTimeControl}} дає обом сторонам однаковий годинник; рушій із {{label:Board.Opponent.PerMove}} зберігає свій час.
 - За потреби позначте {{label:Board.Opponent.EnableOpeningBook}}, виберіть {{label:Board.Opponent.OpeningBookFile}} і задайте {{label:Board.Opponent.OpeningBookMaxPlies}}.
 - Використовуйте {{label:Board.Action.EditPosition}} у меню {{label:Board.Action.More}} верхньої панелі дошки (або натисніть `E`) перед початком, якщо хочете зіграти з довільної позиції.
 - Натисніть {{label:Board.Opponent.StartGame}}, щоб почати.

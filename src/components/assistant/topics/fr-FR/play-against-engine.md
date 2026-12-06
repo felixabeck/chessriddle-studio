@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Jouer contre un moteur
 summary: Configurez une partie contre un moteur local ou un autre joueur humain, réglez les cadences et livres d’ouvertures et jouez depuis n’importe quelle position.
-source: fdf83213bad7625d
+source: d1a33227c979f2cf
 ---
 
 Pour démarrer une partie, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.PlayChess.Button}}. Vous pouvez aussi jouer à partir de n’importe quelle position sur un échiquier d’analyse en cliquant sur {{label:Board.Action.PlayFromHere}} dans la barre supérieure de l’échiquier ou en faisant un clic droit sur un coup dans la notation.
@@ -10,7 +10,7 @@ Pour démarrer une partie, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.C
 Avant de lancer la partie :
 - Pour chaque camp, choisissez {{label:Board.Opponent.Human}} (avec un nom) ou {{label:Common.Engine}} (sélectionnez un moteur installé depuis [[page:engines]] et ajustez ses options UCI pour cette partie).
 - Cliquez sur {{label:Board.Action.ChangeColors}} pour inverser les Blancs et les Noirs.
-- Sous {{label:Board.Opponent.TimeSettings}}, choisissez {{label:GoMode.Time}} (avec {{label:GoMode.Time}} et {{label:Board.Opponent.Increment}}) ou {{label:Board.Opponent.Unlimited}}. Cochez {{label:Board.Opponent.SameTimeControl}} pour appliquer la même pendule aux deux camps.
+- Sous {{label:Board.Opponent.TimeSettings}}, un camp humain choisit {{label:GoMode.Time}} (avec {{label:GoMode.Time}} et {{label:Board.Opponent.Increment}}) ou {{label:Board.Opponent.Unlimited}}. Un camp moteur choisit {{label:Board.Opponent.PerMove}} : il réfléchit un temps fixe à chaque coup (3 secondes si vous ne le changez pas, ou à la place une profondeur ou un nombre de nœuds), ou {{label:Board.Opponent.Clock}} : il joue alors à la pendule comme un humain. {{label:Board.Opponent.SameTimeControl}} donne la même pendule aux deux camps ; un moteur en {{label:Board.Opponent.PerMove}} garde son propre temps.
 - Cochez éventuellement {{label:Board.Opponent.EnableOpeningBook}}, choisissez un {{label:Board.Opponent.OpeningBookFile}} et définissez {{label:Board.Opponent.OpeningBookMaxPlies}}.
 - Utilisez {{label:Board.Action.EditPosition}} dans le menu {{label:Board.Action.More}} de la barre supérieure de l’échiquier (ou appuyez sur `E`) avant de commencer si vous souhaitez jouer à partir d’une position personnalisée.
 - Cliquez sur {{label:Board.Opponent.StartGame}} pour commencer.

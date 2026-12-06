@@ -17,9 +17,10 @@ import EngineSettingsForm from "@/components/panels/analysis/EngineSettingsForm"
 import {
   DEFAULT_TIME_CONTROL,
   switchOpponentType,
+  withLinkedTimeControl,
   type OpponentSettings,
 } from "@/state/opponentSettings";
-import { effectiveGameGo } from "@/utils/engines";
+import { DEFAULT_GAME_ENGINE_MOVE_TIME_MS, effectiveGameGo } from "@/utils/engines";
 import { EnginesSelect } from "./EnginesSelect";
 
 export { DEFAULT_TIME_CONTROL, type OpponentSettings } from "@/state/opponentSettings";
@@ -27,6 +28,7 @@ export { DEFAULT_TIME_CONTROL, type OpponentSettings } from "@/state/opponentSet
 export function OpponentForm({
   sameTimeControl,
   opponent,
+  otherOpponent,
   setOpponent,
   setOtherOpponent,
   onTypeSwitch,
@@ -34,6 +36,8 @@ export function OpponentForm({
 }: {
   sameTimeControl: boolean;
   opponent: OpponentSettings;
+  /** The other player, whose clock this player joins under "Same time control". */
+  otherOpponent: OpponentSettings;
   setOpponent: React.Dispatch<React.SetStateAction<OpponentSettings>>;
   setOtherOpponent: React.Dispatch<React.SetStateAction<OpponentSettings>>;
   /** Called just before the user switches this player between human and engine. */
@@ -44,10 +48,27 @@ export function OpponentForm({
   const timeId = useId();
   const incrementId = useId();
 
+  /**
+   * Changes this player's clock and, under "Same time control", the other player's clock with it.
+   * An engine that plays per move keeps its own limit (see `withLinkedTimeControl`).
+   */
+  function updateClock(update: (prev: OpponentSettings) => OpponentSettings) {
+    setOpponent(update);
+    if (sameTimeControl) {
+      const next = update(opponent);
+      setOtherOpponent((prev) => withLinkedTimeControl(prev, next));
+    }
+  }
+
+  /** Under "Same time control", a player entering the link takes the other player's clock. */
+  function joinOther(next: OpponentSettings): OpponentSettings {
+    return sameTimeControl ? withLinkedTimeControl(next, otherOpponent) : next;
+  }
+
   function updateType(type: "engine" | "human") {
     if (type === opponent.type) return;
     onTypeSwitch();
-    setOpponent((prev) => switchOpponentType(prev, type));
+    setOpponent((prev) => joinOther(switchOpponentType(prev, type)));
   }
 
   return (
@@ -110,120 +131,105 @@ export function OpponentForm({
       )}
 
       <Divider variant="dashed" label={t("Board.Opponent.TimeSettings")} />
-      <SegmentedControl
-        data={[
-          { value: "time", label: t("GoMode.Time") },
-          { value: "unlimited", label: t("Board.Opponent.Unlimited") },
-        ]}
-        value={opponent.timeControl ? "time" : "unlimited"}
-        onChange={(v) => {
-          setOpponent((prev) => ({
-            ...prev,
-            timeControl: v === "time" ? DEFAULT_TIME_CONTROL : undefined,
-          }));
-          if (sameTimeControl) {
-            setOtherOpponent((prev) => ({
+      {opponent.type === "engine" ? (
+        <SegmentedControl
+          data={[
+            { value: "perMove", label: t("Board.Opponent.PerMove") },
+            { value: "clock", label: t("Board.Opponent.Clock") },
+          ]}
+          value={opponent.timeControl ? "clock" : "perMove"}
+          onChange={(v) => {
+            if (v === "perMove") {
+              setOpponent((prev) => ({ ...prev, timeControl: undefined }));
+              return;
+            }
+            // A clock joins the other player's clock under "Same time control", or starts at
+            // the default when there is none to join; the other player is not changed by it.
+            setOpponent((prev) => joinOther({ ...prev, timeControl: DEFAULT_TIME_CONTROL }));
+          }}
+        />
+      ) : (
+        <SegmentedControl
+          data={[
+            { value: "time", label: t("GoMode.Time") },
+            { value: "unlimited", label: t("Board.Opponent.Unlimited") },
+          ]}
+          value={opponent.timeControl ? "time" : "unlimited"}
+          onChange={(v) =>
+            updateClock((prev) => ({
               ...prev,
               timeControl: v === "time" ? DEFAULT_TIME_CONTROL : undefined,
-            }));
+            }))
           }
-        }}
-      />
-      <Group grow wrap="nowrap">
-        {opponent.timeControl && (
-          <>
-            <InputWrapper label={t("GoMode.Time")} id={timeId}>
-              <TimeInput
-                id={timeId}
-                unitLabel={t("Board.Opponent.TimeUnit")}
-                defaultType="m"
-                type={opponent.timeUnit}
-                onTypeChange={(unit) => {
-                  setOpponent((prev) => ({ ...prev, timeUnit: unit }));
-                  if (sameTimeControl) {
-                    setOtherOpponent((prev) => ({ ...prev, timeUnit: unit }));
-                  }
-                }}
-                value={opponent.timeControl.seconds}
-                setValue={(v) => {
-                  setOpponent((prev) => ({
-                    ...prev,
-                    timeControl: {
-                      seconds: v.t === "Time" ? v.c : 0,
-                      increment: prev.timeControl?.increment ?? 0,
-                    },
-                  }));
-                  if (sameTimeControl) {
-                    setOtherOpponent((prev) => ({
-                      ...prev,
-                      timeControl: {
-                        seconds: v.t === "Time" ? v.c : 0,
-                        increment: prev.timeControl?.increment ?? 0,
-                      },
-                    }));
-                  }
-                }}
-              />
-            </InputWrapper>
-            <InputWrapper label={t("Board.Opponent.Increment")} id={incrementId}>
-              <TimeInput
-                id={incrementId}
-                unitLabel={t("Board.Opponent.IncrementUnit")}
-                defaultType="s"
-                type={opponent.incrementUnit}
-                onTypeChange={(unit) => {
-                  setOpponent((prev) => ({ ...prev, incrementUnit: unit }));
-                  if (sameTimeControl) {
-                    setOtherOpponent((prev) => ({ ...prev, incrementUnit: unit }));
-                  }
-                }}
-                value={opponent.timeControl.increment ?? 0}
-                setValue={(v) => {
-                  setOpponent((prev) => ({
-                    ...prev,
-                    timeControl: {
-                      seconds: prev.timeControl?.seconds ?? 0,
-                      increment: v.t === "Time" ? v.c : 0,
-                    },
-                  }));
-                  if (sameTimeControl) {
-                    setOtherOpponent((prev) => ({
-                      ...prev,
-                      timeControl: {
-                        seconds: prev.timeControl?.seconds ?? 0,
-                        increment: v.t === "Time" ? v.c : 0,
-                      },
-                    }));
-                  }
-                }}
-              />
-            </InputWrapper>
-          </>
-        )}
-      </Group>
+        />
+      )}
+      {opponent.type === "engine" && !opponent.timeControl && (
+        <GoModeInput
+          gameMode
+          goMode={effectiveGameGo(opponent.go)}
+          timeDefault={DEFAULT_GAME_ENGINE_MOVE_TIME_MS}
+          timeUnit="s"
+          help={searchLimitHelp(t, "opponent", effectiveGameGo(opponent.go), {
+            gameMode: true,
+          })}
+          setGoMode={(go) =>
+            setOpponent((prev) => {
+              if (prev.type === "human") {
+                return prev;
+              }
+              return {
+                ...prev,
+                go,
+              };
+            })
+          }
+        />
+      )}
+      {opponent.timeControl && (
+        <Group grow wrap="nowrap">
+          <InputWrapper label={t("GoMode.Time")} id={timeId}>
+            <TimeInput
+              id={timeId}
+              unitLabel={t("Board.Opponent.TimeUnit")}
+              defaultType="m"
+              type={opponent.timeUnit}
+              onTypeChange={(unit) => updateClock((prev) => ({ ...prev, timeUnit: unit }))}
+              value={opponent.timeControl.seconds}
+              setValue={(v) =>
+                updateClock((prev) => ({
+                  ...prev,
+                  timeControl: {
+                    seconds: v.t === "Time" ? v.c : 0,
+                    increment: prev.timeControl?.increment ?? 0,
+                  },
+                }))
+              }
+            />
+          </InputWrapper>
+          <InputWrapper label={t("Board.Opponent.Increment")} id={incrementId}>
+            <TimeInput
+              id={incrementId}
+              unitLabel={t("Board.Opponent.IncrementUnit")}
+              defaultType="s"
+              type={opponent.incrementUnit}
+              onTypeChange={(unit) => updateClock((prev) => ({ ...prev, incrementUnit: unit }))}
+              value={opponent.timeControl.increment ?? 0}
+              setValue={(v) =>
+                updateClock((prev) => ({
+                  ...prev,
+                  timeControl: {
+                    seconds: prev.timeControl?.seconds ?? 0,
+                    increment: v.t === "Time" ? v.c : 0,
+                  },
+                }))
+              }
+            />
+          </InputWrapper>
+        </Group>
+      )}
 
       {opponent.type === "engine" && (
         <Stack>
-          {!opponent.timeControl && (
-            <GoModeInput
-              gameMode
-              goMode={effectiveGameGo(opponent.go)}
-              help={searchLimitHelp(t, "opponent", effectiveGameGo(opponent.go), {
-                gameMode: true,
-              })}
-              setGoMode={(go) =>
-                setOpponent((prev) => {
-                  if (prev.type === "human") {
-                    return prev;
-                  }
-                  return {
-                    ...prev,
-                    go,
-                  };
-                })
-              }
-            />
-          )}
           <Divider variant="dashed" label={t("Board.Opponent.EngineSettings", "Engine Settings")} />
           {opponent.engine && (
             <EngineSettingsForm
