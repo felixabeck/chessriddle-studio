@@ -32287,7 +32287,7 @@ Fixed by re-recording both snapshots in the e2e container (`run-e2e-container.mj
 
 ### ChessRiddle training's solution puts "!" on every server move and leaves the solver's accepted moves unmarked
 
-* **ID:** f-20261206-07 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261206-07 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Felix's screenshot 2026-12-06 (Puzzle Training, puzzle rated 2325, verdict Correct)
 * **Where:** `src/utils/chessRiddleTraining.ts` `trainingVerdictTree`; `src/components/chessriddle/ChessRiddleTraining.tsx` Solution panel.
@@ -32296,7 +32296,13 @@ Fixed by re-recording both snapshots in the e2e container (`run-e2e-container.mj
 * **Proof:** the verdict tree carries no NAGs; a correct verdict marks every submitted move correct and unplayed solution moves revealed; a wrong verdict marks only the moves before the mistake correct, the mistake incorrect, the correction and the rest of the line as solution moves, as chessriddle.com's `completedReviewMarks.ts` and `solutionOverlay.ts` do.
 
 Fixed in f60ac89b5 (d-20261206-22): the verdict writes no NAGs; `trainingVerdictTree` returns solution marks per move path (correct / incorrect / correction / revealed) as chessriddle.com does, kept in the in-memory training session and drawn by the notation through `NotationSolutionMarksContext` (success or danger fill, ring and eye icon for solution moves, spoken label per mark). Proof: unit tests for a correct verdict with two own defences and an unentered solution line, a wrong verdict with an unchecked sibling, an unknown server path and an illegal correction (disabling the wrong-verdict branch turns 3 tests red); `MoveCell` and `CompleteMoveCell` tests for each mark and the context path key; the e2e verdict flow asserts every mark's spoken label, no "!"/"?" in the Solution panel, the revealed ring and the current-move rings (deleting the current-state CSS rules fails all six); six verdict snapshots re-recorded in the container, only the Solution notation differs; `vitest related` 9634 passed. Reviewed by agy lenses (correctness, root-cause, tests, code-quality, minimalism, persisted-state; closure rounds 2 and 3 approved).
-<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"a66687c3b35ef397ed818ed18e7199bfb1cfa5fc0566af08308687ade5ef2f23","header_sha256":"d9c9e2ee9f814338c82b2470534033acb1e251d8963110872fc31cc14111f8e3","header_status":"handled","input_sha256":"15924c85b13484a332becfaa5a3c6a7cf19838b2fd43191b1a996899c4e909e7","kind":"mutation-receipt","operation":"acfb7fa71cdb4a026d4c8b17f7a06c349f98388b2d9d78810e6f8b32a7228f21","options":{"section":null},"request_id_sha256":null,"results":["f-20261206-07"],"target":"f-20261206-07","v":1} -->
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"a66687c3b35ef397ed818ed18e7199bfb1cfa5fc0566af08308687ade5ef2f23","header_sha256":"b010d2fae996d2852d7530147802d24babfc37bf3f0de1490f9a33e65e358c7a","header_status":"open","input_sha256":"15924c85b13484a332becfaa5a3c6a7cf19838b2fd43191b1a996899c4e909e7","kind":"mutation-receipt","operation":"acfb7fa71cdb4a026d4c8b17f7a06c349f98388b2d9d78810e6f8b32a7228f21","options":{"section":null},"request_id_sha256":null,"results":["f-20261206-07"],"target":"f-20261206-07","v":1} -->
+
+* **CI run:** 47697774477
+* **Repair owner:** b00f9a74-5c48-4e0c-ad4b-abbf90cf47ef on tuxedo-atlas, 2026-12-06T21:56:16+01:00
+
+e2e (1/3) of Test run 47697774477 on eff9dd58c failed: en-US-scaled-verdict differs by 656 pixels, Mantine's hover scrollbar thumb in the Solution notation. The verdict test now clicks the correction and the revealed 3.Bb5, which scrolls the notation at 200% font size, and the thumb can still show at the capture. Repair: the verdict captures use scrollbarFreeScreenshot; the two scaled snapshots re-recorded without the thumb.
+<!-- ledger-meta {"command":"set-header","effect_lines":4,"effect_sha256":"c9dbb8a33eb714f0f52d3f8d47e74a740366cb31ca28b41450cf231852bdd112","header_sha256":"b010d2fae996d2852d7530147802d24babfc37bf3f0de1490f9a33e65e358c7a","header_status":"open","input_sha256":"b28803a3a2b4acff172020e4642ef2362d9df6bcaf7c5a0cecac75de2b18d6c3","kind":"mutation-receipt","operation":"47463950c8d406d75eff3a8bb2ef5c623fa83d712f607ff1e509577ff0316a68","options":{"headers":{"Status":"open"},"section":null},"request_id_sha256":null,"results":["f-20261206-07"],"target":"f-20261206-07","v":1} -->
 
 ---
 
