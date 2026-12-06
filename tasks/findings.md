@@ -32252,7 +32252,7 @@ Fixed in the commit after 5c4b807ae: the eleven database-files snapshots that sh
 
 ### The Repertoire panel's two new list buttons turn two older snapshots red after fbb2d07ce
 
-* **ID:** f-20261206-06 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261206-06 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-06, Test run of fbb2d07ce
 * **Where:** `e2e/saved-layouts.spec.ts` (`saved-layouts-repertoire-preset.png`), `e2e/new-game-to-file.spec.ts` (`file-new-game-name-dialog.png`).
@@ -32261,3 +32261,6 @@ Fixed in the commit after 5c4b807ae: the eleven database-files snapshots that sh
 * **Failure scenario:** `e2e (1/3)` fails on fbb2d07ce and 68517eaf1: the repertoire preset snapshot differs by 639 pixels and the new-game naming dialog snapshot by 2397 pixels, both where the Repertoire panel now shows the "Lines from here" and "Several replies" buttons under its table.
 * **Defect:** the repertoire-lists change added the two buttons and re-recorded only its own spec's snapshots, not the older specs whose screenshots include the Repertoire panel.
 * **Proof:** both snapshots re-recorded in the e2e container differ from the old ones only by the two buttons (side-by-side check); `e2e (1/3)` green on the repair's Test run.
+
+Fixed by re-recording both snapshots in the e2e container (`run-e2e-container.mjs` over saved-layouts and new-game-to-file, 5 passed); a side-by-side check shows only the two new buttons changed. agy lenses correctness and root-cause approved. CI proof: e2e (1/3) on the repair's Test run.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"062445fabad68d1f573cbfd867329187038bd20b5c0af2cb57c8c53c16259689","header_sha256":"497dc1c18684754aa1641477f206773a4cc921de2244bd1a20b9bdb4850421be","header_status":"handled","input_sha256":"58346473b89abf1cd427a63071072b684d2f61fba5c50d598631f7ee17e89fdc","kind":"mutation-receipt","operation":"88e0381452403838f9c1a3499edc1ba00d8c8111007549be3a7bd2f1d535a0eb","options":{"section":null},"request_id_sha256":null,"results":["f-20261206-06"],"target":"f-20261206-06","v":1} -->
