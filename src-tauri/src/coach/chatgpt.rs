@@ -12,7 +12,7 @@
 
 use std::{
     sync::{Arc, Mutex},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 use base64::Engine as _;
@@ -190,31 +190,49 @@ fn plain(text: &str) -> Option<String> {
     super::plain(text, MAX_IDENTITY_CHARS).then(|| text.to_owned())
 }
 
-/// Checks the ID token by its claims: issuer, audience, expiry and the nonce of this attempt. It
-/// came straight from the token endpoint over TLS and only says who signed in; its signature is
-/// not checked separately (decision d-20261122-18).
+/// The check an ID token failed. The log names the check, never a claim's value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IdentityRefusal {
+    Unreadable,
+    Issuer,
+    Audience,
+    Nonce,
+    Subject,
+}
+
+/// Checks the ID token by its claims: issuer, audience, the nonce of this attempt and a subject. It came
+/// straight from the token endpoint over TLS a moment ago and only says who signed in, so neither
+/// its signature (decision d-20261122-18) nor its expiry is checked: the expiry could only be read
+/// against this computer's clock, and a clock running ahead refused every sign-in
+/// (decision d-20261206-09).
 fn identity(
     id_token: &str,
     issuer: &str,
     client_id: &str,
     nonce: &str,
-    now: u64,
-) -> Option<Identity> {
-    let claims = id_token_claims(id_token)?;
-    let for_this_client = match claims.get("aud")? {
-        Value::String(audience) => audience == client_id,
-        Value::Array(audiences) => audiences.iter().any(|audience| audience == client_id),
+) -> Result<Identity, IdentityRefusal> {
+    let claims = id_token_claims(id_token).ok_or(IdentityRefusal::Unreadable)?;
+    if claims.get("iss").and_then(Value::as_str) != Some(issuer) {
+        return Err(IdentityRefusal::Issuer);
+    }
+    let for_this_client = match claims.get("aud") {
+        Some(Value::String(audience)) => audience == client_id,
+        Some(Value::Array(audiences)) => audiences.iter().any(|audience| audience == client_id),
         _ => false,
     };
-    if claims.get("iss")?.as_str()? != issuer
-        || !for_this_client
-        || claims.get("exp")?.as_u64()? <= now
-        || claims.get("nonce")?.as_str()? != nonce
-    {
-        return None;
+    if !for_this_client {
+        return Err(IdentityRefusal::Audience);
     }
-    Some(Identity {
-        subject: plain(claims.get("sub")?.as_str()?)?,
+    if claims.get("nonce").and_then(Value::as_str) != Some(nonce) {
+        return Err(IdentityRefusal::Nonce);
+    }
+    let subject = claims
+        .get("sub")
+        .and_then(Value::as_str)
+        .and_then(plain)
+        .ok_or(IdentityRefusal::Subject)?;
+    Ok(Identity {
+        subject,
         email: display_email(&claims),
     })
 }
@@ -251,12 +269,6 @@ fn issued_client(client_id: &str) -> Option<String> {
         && client_id.len() <= MAX_CLIENT_ID_CHARS
         && client_id.bytes().all(|byte| byte.is_ascii_graphic()))
     .then(|| client_id.to_owned())
-}
-
-fn now_seconds() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
 }
 
 /// Opens `url` in the system browser if it is a plain `https` link on `host`.
@@ -325,13 +337,24 @@ impl ChatGpt {
         let request = self.http.post(&self.endpoints.token).form(form);
         let (status, body) = send_bounded(request, MAX_TOKEN_RESPONSE_BYTES)
             .await
-            .map_err(TokenFailure::Other)?;
+            .map_err(|error| {
+                log::warn!("coach: the ChatGPT token request failed: {error:?}");
+                TokenFailure::Other(error)
+            })?;
         match status {
             200 => serde_json::from_slice::<TokenResponse>(&body)
                 .ok()
                 .filter(TokenResponse::valid)
-                .ok_or(TokenFailure::Other(CoachError::ProviderFailure)),
-            429 => Err(TokenFailure::Other(CoachError::RateLimited)),
+                .ok_or_else(|| {
+                    log::warn!(
+                        "coach: the ChatGPT token endpoint answered HTTP 200 without valid tokens"
+                    );
+                    TokenFailure::Other(CoachError::ProviderFailure)
+                }),
+            429 => {
+                log::warn!("coach: the ChatGPT token endpoint answered HTTP 429");
+                Err(TokenFailure::Other(CoachError::RateLimited))
+            }
             400 | 401 | 403 => {
                 let code = error_code(&body).unwrap_or_else(|| "unknown".into());
                 match refusal_description(&body, form) {
@@ -455,12 +478,27 @@ impl ChatGpt {
                 let returned = grant.client_id.as_deref();
                 let client_id = match (known, returned) {
                     // A reauthorization may leave the id out, but must not name another one.
-                    (Some(known), Some(returned)) if known != returned => None,
+                    (Some(known), Some(returned)) if known != returned => {
+                        log::warn!(
+                            "coach: the ChatGPT sign-in returned another client id than this installation's"
+                        );
+                        None
+                    }
                     (Some(known), _) => Some(known.to_owned()),
                     // A first sign-in without an issued id is an incomplete registration.
-                    (None, returned) => returned.and_then(issued_client),
+                    (None, returned) => {
+                        let issued = returned.and_then(issued_client);
+                        if issued.is_none() {
+                            log::warn!("coach: the ChatGPT sign-in returned no usable client id");
+                        }
+                        issued
+                    }
                 };
-                let (Some(client_id), Some(redirect)) = (client_id, client.redirect_url()) else {
+                let Some(client_id) = client_id else {
+                    return Err(fail(CoachError::SignInFailed));
+                };
+                let Some(redirect) = client.redirect_url() else {
+                    log::error!("coach: the ChatGPT sign-in had no redirect address");
                     return Err(fail(CoachError::SignInFailed));
                 };
                 let form = [
@@ -494,28 +532,28 @@ impl ChatGpt {
                 cause.into_inner().unwrap_or(CoachError::SignInFailed)
             });
         }
-        let (client_id, tokens) = granted.ok_or(CoachError::SignInFailed)?;
+        let Some((client_id, tokens)) = granted else {
+            log::error!("coach: the ChatGPT sign-in ended without its tokens");
+            return Err(CoachError::SignInFailed);
+        };
         let direct = tokens
             .scope
             .as_deref()
             .is_some_and(|scope| scope.split(' ').any(|granted| granted == DIRECT_SCOPE));
         if !direct {
             // Signed in, but without leave to use the plan from this app.
+            log::warn!("coach: the ChatGPT sign-in was granted without the plan scope");
             return Err(CoachError::SubscriptionNotEligible);
         }
-        let identity = tokens
-            .id_token
-            .as_deref()
-            .and_then(|id_token| {
-                identity(
-                    id_token,
-                    &self.endpoints.issuer,
-                    &client_id,
-                    &nonce,
-                    now_seconds(),
-                )
-            })
-            .ok_or(CoachError::SignInFailed)?;
+        let Some(id_token) = tokens.id_token.as_deref() else {
+            log::warn!("coach: the ChatGPT token endpoint answered without an ID token");
+            return Err(CoachError::SignInFailed);
+        };
+        let identity =
+            identity(id_token, &self.endpoints.issuer, &client_id, &nonce).map_err(|refusal| {
+                log::warn!("coach: the ChatGPT ID token failed its {refusal:?} check");
+                CoachError::SignInFailed
+            })?;
         let saved = connections
             .save_chatgpt(ChatGptSecret {
                 client_id: client_id.clone(),
@@ -755,7 +793,7 @@ pub(crate) mod tests {
                 let claims = serde_json::json!({
                     "iss": "https://auth.openai.com",
                     "aud": client_id,
-                    "exp": now_seconds() + 600,
+                    "exp": 1,
                     "nonce": query["nonce"],
                     "sub": "user-123",
                     "email": "player@example.com",
@@ -922,10 +960,11 @@ pub(crate) mod tests {
     ) -> impl Fn(&HashMap<String, String>) + Send + Sync + 'static {
         let token = provider.token.clone();
         move |query| {
+            // Its expiry lies long before this computer's clock: a sign-in does not read it.
             let claims = serde_json::json!({
                 "iss": "https://auth.openai.com",
                 "aud": client_id,
-                "exp": now_seconds() + 600,
+                "exp": 1,
                 "nonce": query["nonce"],
                 "sub": "user-123",
                 "email": "player@example.com",
@@ -1050,7 +1089,7 @@ pub(crate) mod tests {
             serde_json::json!({
                 "iss": "https://auth.openai.com",
                 "aud": "oaiapp_issued",
-                "exp": now_seconds() + 600,
+                "exp": 1,
                 "nonce": query["nonce"],
                 "sub": "user-123",
             })
@@ -1065,7 +1104,7 @@ pub(crate) mod tests {
                 );
             })
         };
-        let cases: Vec<(&str, Browser, Answer, CoachError)> = vec![
+        let cases: Vec<(&str, Browser, Answer, CoachError, &str)> = vec![
             (
                 "the plan scope was not granted",
                 approve(Some("oaiapp_issued")),
@@ -1076,30 +1115,28 @@ pub(crate) mod tests {
                     );
                 }),
                 CoachError::SubscriptionNotEligible,
+                "granted without the plan scope",
             ),
             (
                 "another attempt's nonce",
                 approve(Some("oaiapp_issued")),
                 with(|claims| claims["nonce"] = "someone-else".into()),
                 CoachError::SignInFailed,
+                "failed its Nonce check",
             ),
             (
                 "an ID token for another client",
                 approve(Some("oaiapp_issued")),
                 with(|claims| claims["aud"] = "oaiapp_other".into()),
                 CoachError::SignInFailed,
+                "failed its Audience check",
             ),
             (
                 "an ID token from another issuer",
                 approve(Some("oaiapp_issued")),
                 with(|claims| claims["iss"] = "https://auth.example.com".into()),
                 CoachError::SignInFailed,
-            ),
-            (
-                "an expired ID token",
-                approve(Some("oaiapp_issued")),
-                with(|claims| claims["exp"] = 1.into()),
-                CoachError::SignInFailed,
+                "failed its Issuer check",
             ),
             (
                 "no ID token at all",
@@ -1108,18 +1145,21 @@ pub(crate) mod tests {
                     provider.answer(StatusCode::OK, tokens(1, None, ALL_SCOPES));
                 }),
                 CoachError::SignInFailed,
+                "answered without an ID token",
             ),
             (
                 "a registration that issued no client id",
                 approve(None),
                 with(|_| {}),
                 CoachError::SignInFailed,
+                "returned no usable client id",
             ),
             (
                 "the registration door returned as the issued id",
                 approve(Some("dynamic_agent_client")),
                 with(|_| {}),
                 CoachError::SignInFailed,
+                "returned no usable client id",
             ),
             (
                 "the user declined",
@@ -1131,6 +1171,7 @@ pub(crate) mod tests {
                 }),
                 with(|_| {}),
                 CoachError::SignInFailed,
+                "rejected or cancelled",
             ),
             (
                 "the code was refused",
@@ -1142,6 +1183,7 @@ pub(crate) mod tests {
                     );
                 }),
                 CoachError::SignInFailed,
+                "refused with HTTP 400: invalid_grant",
             ),
             (
                 "the code was refused because the account may not use its plan here",
@@ -1155,6 +1197,7 @@ pub(crate) mod tests {
                     );
                 }),
                 CoachError::SubscriptionNotEligible,
+                "refused with HTTP 403: subscription_sharing_user_not_eligible",
             ),
             (
                 "the token endpoint's gateway timed out",
@@ -1163,6 +1206,7 @@ pub(crate) mod tests {
                     provider.answer(StatusCode::GATEWAY_TIMEOUT, Value::Null);
                 }),
                 CoachError::ProviderTimeout,
+                "answered HTTP 504",
             ),
             (
                 "the token endpoint is limiting requests",
@@ -1171,6 +1215,7 @@ pub(crate) mod tests {
                     provider.answer(StatusCode::TOO_MANY_REQUESTS, Value::Null);
                 }),
                 CoachError::RateLimited,
+                "answered HTTP 429",
             ),
             (
                 "a token answer without tokens",
@@ -1179,16 +1224,61 @@ pub(crate) mod tests {
                     provider.answer(StatusCode::OK, serde_json::json!({ "ok": true }));
                 }),
                 CoachError::ProviderFailure,
+                "HTTP 200 without valid tokens",
+            ),
+            (
+                "an ID token without a subject",
+                approve(Some("oaiapp_issued")),
+                with(|claims| claims["sub"] = "".into()),
+                CoachError::SignInFailed,
+                "failed its Subject check",
+            ),
+            (
+                "an ID token that cannot be read",
+                approve(Some("oaiapp_issued")),
+                Box::new(|provider, _| {
+                    provider.answer(
+                        StatusCode::OK,
+                        tokens(1, Some("a.!!!.c".to_owned()), ALL_SCOPES),
+                    );
+                }),
+                CoachError::SignInFailed,
+                "failed its Unreadable check",
+            ),
+            (
+                "a token answer too large to read",
+                approve(Some("oaiapp_issued")),
+                Box::new(|provider, _| {
+                    provider.answer(
+                        StatusCode::OK,
+                        serde_json::json!({ "padding": "x".repeat(MAX_TOKEN_RESPONSE_BYTES) }),
+                    );
+                }),
+                CoachError::ProviderFailure,
+                "token request failed: ProviderFailure",
             ),
         ];
-        for (name, browser, answer, expected) in cases {
+        for (name, browser, answer, expected, logged) in cases {
             let fixture = Arc::new(fixture(Duration::from_secs(10)));
             let scripted = fixture.clone();
+            let capture = crate::error::LogCaptureScope::start();
             let (result, _) = sign_in(&fixture, &CancellationToken::new(), browser, move |query| {
                 answer(&scripted.provider, query)
             })
             .await;
             assert_eq!(result.err(), Some(expected), "{name}");
+            // The log names the reason and never a value of the sign-in.
+            let messages = capture.messages();
+            assert!(
+                messages.iter().any(|message| message.contains(logged)),
+                "{name}: {messages:?}"
+            );
+            for secret in ["oaiapp_", "the-code", "access-", "refresh-", "user-123"] {
+                assert!(
+                    messages.iter().all(|message| !message.contains(secret)),
+                    "{name}: {messages:?}"
+                );
+            }
             no_connection(&fixture).await;
             assert!(fixture.chatgpt.attempts.is_idle().await, "{name}");
         }
@@ -1302,6 +1392,7 @@ pub(crate) mod tests {
         )
         .await;
         let handle = first.unwrap().connection.handle;
+        let capture = crate::error::LogCaptureScope::start();
         let (second, _) = sign_in(
             &fixture,
             &CancellationToken::new(),
@@ -1310,6 +1401,10 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(second.err(), Some(CoachError::SignInFailed));
+        assert!(capture
+            .messages()
+            .iter()
+            .any(|message| message.contains("another client id than this installation's")));
         // Nothing was exchanged for the refused callback, and the stored sign-in is untouched.
         assert_eq!(fixture.provider.forms.lock().unwrap().len(), 1);
         assert_eq!(stored(&fixture, &handle)["refreshToken"], "refresh-1");
@@ -1476,25 +1571,45 @@ pub(crate) mod tests {
             "email": "not an address",
         });
         let token = id_token(claims.clone());
-        let read =
-            |token: &str| identity(token, "https://auth.openai.com", "oaiapp_issued", "n", 1000);
+        let read = |token: &str| identity(token, "https://auth.openai.com", "oaiapp_issued", "n");
         let found = read(&token).expect("an audience list that names the client is accepted");
         assert_eq!(found.subject, "user-123");
         assert_eq!(found.email, None, "a value that is no address is not shown");
-        assert!(read(&format!("{token}.extra")).is_none());
-        assert!(read("only.two").is_none());
-        assert!(read("a.!!!.c").is_none());
-        let mut nameless = claims;
-        nameless["sub"] = "".into();
-        assert!(read(&id_token(nameless)).is_none());
-        // Exactly at its expiry the token is over.
-        assert!(identity(
-            &token,
-            "https://auth.openai.com",
-            "oaiapp_issued",
-            "n",
-            2000
-        )
-        .is_none());
+        let refused = |change: fn(&mut Value)| {
+            let mut changed = claims.clone();
+            change(&mut changed);
+            read(&id_token(changed)).err()
+        };
+        // Each failed check is named for the log.
+        assert_eq!(
+            read(&format!("{token}.extra")).err(),
+            Some(IdentityRefusal::Unreadable)
+        );
+        assert_eq!(read("only.two").err(), Some(IdentityRefusal::Unreadable));
+        assert_eq!(read("a.!!!.c").err(), Some(IdentityRefusal::Unreadable));
+        assert_eq!(
+            refused(|c| c["iss"] = "https://auth.example.com".into()),
+            Some(IdentityRefusal::Issuer)
+        );
+        assert_eq!(
+            refused(|c| c["aud"] = "oaiapp_other".into()),
+            Some(IdentityRefusal::Audience)
+        );
+        assert_eq!(
+            refused(|c| c["nonce"] = "m".into()),
+            Some(IdentityRefusal::Nonce)
+        );
+        assert_eq!(
+            refused(|c| c["sub"] = "".into()),
+            Some(IdentityRefusal::Subject)
+        );
+        // Its expiry is not read: a clock running ahead of the provider's refuses nothing.
+        assert_eq!(refused(|c| c["exp"] = 1.into()), None);
+        assert_eq!(
+            refused(|c| {
+                c.as_object_mut().map(|claims| claims.remove("exp"));
+            }),
+            None
+        );
     }
 }
