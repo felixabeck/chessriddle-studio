@@ -13,6 +13,7 @@ import {
   tabsAtom,
 } from "@/state/atoms";
 import { resetPracticeMigrationForTests } from "@/state/practiceStorage";
+import { resetReferenceStatisticsForTests } from "@/state/referenceStatistics";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -119,6 +120,7 @@ beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   resetPracticeMigrationForTests();
+  resetReferenceStatisticsForTests();
   mocks.native.listPracticeDecks.mockResolvedValue({ decks: [], anomalies: [] });
   mocks.native.syncPracticePositions.mockImplementation(
     async (_file, _game, _generation, revision) => revision + 1,
@@ -197,14 +199,19 @@ function deckIdentity() {
   return { file: fileWorkspaceKey(getTabFile(owner)!.handle), game: 0 };
 }
 
-test("Train shown issues one batch request that feeds coverage and weights and includes the path to Start", async () => {
+test("Train shown reads the cursor's position, then one batch that feeds coverage and weights and includes the path to Start", async () => {
   mocks.native.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
     fens.map((fen) => ({ fen, openings: distinctiveOpenings(fen, 30) })),
   );
   await mountPanel([0, 0]);
   expect(host.textContent).toContain("Board.Practice.Train");
-  await vi.waitFor(() => expect(mocks.native.searchPositionsStats).toHaveBeenCalledOnce());
-  const fens = mocks.native.searchPositionsStats.mock.calls[0][1] as string[];
+  await vi.waitFor(() => expect(mocks.native.searchPositionsStats).toHaveBeenCalledTimes(2));
+  // The Build view's cursor position is read alone first; the tree's batch leaves it out.
+  const cursor = mocks.native.searchPositionsStats.mock.calls[0][1] as string[];
+  expect(cursor).toEqual([getBoardState(tree.getState().currentNode().fen)]);
+  const batch = mocks.native.searchPositionsStats.mock.calls[1][1] as string[];
+  expect(batch).not.toContain(cursor[0]);
+  const fens = [...cursor, ...batch];
   expect(fens).toEqual(
     expect.arrayContaining([
       getBoardState(tree.getState().root.fen),
@@ -221,7 +228,7 @@ test("Train shown issues one batch request that feeds coverage and weights and i
   });
   expect(host.textContent).toContain("c5");
   expect(host.textContent).toContain("70%");
-  expect(mocks.native.searchPositionsStats).toHaveBeenCalledOnce();
+  expect(mocks.native.searchPositionsStats).toHaveBeenCalledTimes(2);
 });
 
 test("Train writes weights from one batch when Build is not mounted", async () => {
@@ -241,6 +248,7 @@ test("Train writes weights from one batch when Build is not mounted", async () =
 });
 
 test("a change of Start cancels the in-flight request and drops a late result", async () => {
+  mocks.hideRepertoireInfo = true;
   const pending: { signal: AbortSignal; resolve: (e5Games: number) => void }[] = [];
   mocks.native.searchPositionsStats.mockImplementation(
     async (
@@ -283,6 +291,7 @@ test("a change of Start cancels the in-flight request and drops a late result", 
 });
 
 test("a notation focus leaves the coverage request and the reach weights unchanged", async () => {
+  mocks.hideRepertoireInfo = true;
   mocks.native.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
     fens.map((fen) => ({ fen, openings: distinctiveOpenings(fen, 30) })),
   );

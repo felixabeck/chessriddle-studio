@@ -1,7 +1,5 @@
-import type { LocalOptions } from "@/components/panels/database/DatabasePanel";
 import type { DatabaseHandle, PositionStats, PositionStatsFilter, RecentGame } from "@/bindings";
 import { tauri } from "@/platform/tauri";
-import { searchPosition } from "./db";
 import { dateOrderKey } from "./pgnDate";
 import type { Position } from "./practicePosition";
 import { validWeight } from "./practicePosition";
@@ -26,29 +24,6 @@ export type PositionMove = {
     coverage: number;
     path: number[];
 };
-
-export async function fetchPositionMoves(
-    dbPath: DatabaseHandle,
-    fen: string,
-    signal?: AbortSignal,
-): Promise<{
-    moves: { move: string; white: number; draw: number; black: number }[];
-    total: number;
-}> {
-    const [openings] = await searchPosition(
-        {
-            path: dbPath,
-            type: "exact",
-            fen,
-            color: "white",
-            player: null,
-            result: "any",
-        } as LocalOptions,
-        `coverage-calc:${crypto.randomUUID()}`,
-        signal,
-    );
-    return positionMovesFromStats(openings);
-}
 
 function positionMovesFromStats(openings: PositionStats[]) {
     const summary = openings.find((op) => op.move === "*");
@@ -134,7 +109,11 @@ function moveGames(move: { white: number; draw: number; black: number }): number
     return move.white + move.draw + move.black;
 }
 
-function collectStatisticsFens(
+/**
+ * The board states a tree's statistics need: the positions on the path to Start and every position
+ * below Start (the whole tree without a Start).
+ */
+export function collectStatisticsFens(
     root: TreeNode,
     startPath: number[],
     signal?: AbortSignal,
@@ -184,26 +163,11 @@ export async function fetchBatchStatistics(
     return cache;
 }
 
-function treeStatisticsFromBatch(raw: Map<string, PositionStats[]>): TreeStatistics {
+/** The compact entries (moves with results, total) of a batch reply. */
+export function treeStatisticsFromBatch(raw: Map<string, PositionStats[]>): TreeStatistics {
     const cache: TreeStatistics = new Map();
     for (const [fen, openings] of raw) cache.set(fen, positionMovesFromStats(openings));
     return cache;
-}
-
-export async function fetchTreeStatistics(
-    root: TreeNode,
-    startPath: number[],
-    dbPath: DatabaseHandle,
-    signal?: AbortSignal,
-): Promise<TreeStatistics> {
-    return treeStatisticsFromBatch(
-        await fetchBatchStatistics(
-            collectStatisticsFens(root, startPath, signal),
-            dbPath,
-            null,
-            signal,
-        ),
-    );
 }
 
 /** One batch statistics request over every tree's reach positions. */
@@ -468,24 +432,25 @@ function buildPathMaps(
     return { coverageMap, gamesMap, missingGamesMap, dbMovesMap };
 }
 
-export async function computeTreeCoverage(
-    root: TreeNode,
-    userColor: "white" | "black",
-    dbPath: DatabaseHandle,
-    minGames: number,
-    startPath: number[],
-    stateMoves: Map<string, Map<string, string>>,
-    signal?: AbortSignal,
-): Promise<{
+export type TreeCoverage = {
     coverageMap: Map<string, number>;
     gamesMap: Map<string, number>;
     missingGamesMap: Map<string, number>;
     dbMovesMap: TreeStatistics;
-}> {
-    const dbCache = await fetchTreeStatistics(root, startPath, dbPath, signal);
+};
 
-    if (signal?.aborted) throw new DOMException("Cancellation", "AbortError");
-
+/**
+ * Coverage, games and gap figures of a tree from the reference statistics of its positions
+ * (`collectStatisticsFens`). A position without an entry counts as having no games.
+ */
+export function coverageFromStatistics(
+    root: TreeNode,
+    userColor: "white" | "black",
+    dbCache: TreeStatistics,
+    minGames: number,
+    startPath: number[],
+    stateMoves: Map<string, Map<string, string>>,
+): TreeCoverage {
     const memo = new Map<string, { coverage: number; missing: number }>();
     for (const fen of dbCache.keys()) {
         computeCoverageForFen(fen, dbCache, stateMoves, userColor, minGames, memo);

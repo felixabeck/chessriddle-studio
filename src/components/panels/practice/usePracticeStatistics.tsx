@@ -1,72 +1,95 @@
 import { useAtomValue } from "jotai";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import type { CollectionDescriptor, DatabaseHandle } from "@/bindings";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { DatabaseHandle } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
+import { markErrorReported } from "@/platform/errors";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { useProgress } from "@/hooks/useProgress";
+import { useDatabaseWriteRevision } from "@/platform/databaseWrites";
 import { isTreeViewDeferred, useSettledTree } from "@/state/deferredTreeView";
 import { coverageMinGamesAtom } from "@/state/atoms";
+import {
+  heldReferenceStatistics,
+  referenceStatisticsIdentity,
+  requestReferenceStatistics,
+  useReferenceStatisticsVersion,
+} from "@/state/referenceStatistics";
 import { useReferenceResolution } from "./useReferenceResolution";
 import { isPrefix } from "@/utils/misc";
-import { computeTreeCoverage } from "@/utils/repertoire";
+import {
+  collectStatisticsFens,
+  coverageFromStatistics,
+  type TreeCoverage,
+  type TreeStatistics,
+  type TreeStatisticsEntry,
+} from "@/utils/repertoire";
 import { getBoardState, getMemoizedBoardStateMap } from "@/utils/treeReducer";
 import { useTranslation } from "react-i18next";
 
-/** Lifecycle of the shared statistics batch (Build coverage and Train weights). */
-export type CoverageStatus = "absent" | "loading" | "error" | "success";
+/**
+ * Lifecycle of the reference statistics (coverage and Train weights). "pending" while the selected
+ * reference is still being resolved, "absent" without a usable reference database.
+ */
+export type CoverageStatus = "absent" | "pending" | "loading" | "error" | "success";
 
-/** Shared statistics batch for Build coverage and Train weights, including the path to Start. */
+/** Reference statistics for coverage and Train weights, including the path to Start. */
 export type PracticeStatistics = {
-  statisticsResult: Awaited<ReturnType<typeof computeTreeCoverage>> | null;
+  statisticsResult: TreeCoverage | null;
   statisticsStatus: CoverageStatus;
   coverageMap: Map<string, number> | undefined;
   retryStatistics: () => void;
+  /** Percent of the running statistics batch while loading, null without a progress report. */
+  loadingProgress: number | null;
   referenceDb: DatabaseHandle | null;
   selectedReference: DatabaseHandle | null;
-  selectedReferenceKey: string | null;
-  referenceKey: string | null;
-  currencyGeneration: CollectionDescriptor["generation"] | undefined;
-  currencyStatus: CollectionDescriptor["status"] | undefined;
-  currencyError: unknown;
-  currencyPending: boolean;
+  /** The reference's content identity in the statistics store, null while there is none. */
+  statisticsIdentity: string | null;
 };
 
-export const PracticeStatisticsContext = createContext<PracticeStatistics | null>(null);
-
-export function usePracticeStatisticsContext(): PracticeStatistics | null {
-  return useContext(PracticeStatisticsContext);
+/** Same entries for every position: the earlier map, so the figures are not computed again. */
+function sameStatistics(left: TreeStatistics, right: TreeStatistics) {
+  if (left.size !== right.size) return false;
+  for (const [fen, entry] of right) if (left.get(fen) !== entry) return false;
+  return true;
 }
 
-export function usePracticeStatistics(): PracticeStatistics {
+function useStatisticsFailureReport() {
   const { t } = useTranslation();
   const errorTitle = t("Common.Error");
   const errorTitleRef = useRef(errorTitle);
   errorTitleRef.current = errorTitle;
+  return useCallback((error: unknown) => notifyUnlessCancelled(errorTitleRef.current, error), []);
+}
 
+/** The resolved reference and its identity in the statistics store. */
+function useStatisticsReference() {
+  const resolution = useReferenceResolution();
+  const writes = useDatabaseWriteRevision(resolution.referenceDb);
+  const statisticsIdentity =
+    resolution.referenceDb && resolution.referenceKey
+      ? referenceStatisticsIdentity(resolution.referenceKey, resolution.currencyGeneration, writes)
+      : null;
+  return { ...resolution, statisticsIdentity };
+}
+
+export function usePracticeStatistics(): PracticeStatistics {
+  const reportFailure = useStatisticsFailureReport();
   const store = useContext(TreeStateContext)!;
   const { root, headers } = useSettledTree(store);
 
   const {
     selectedReference,
-    selectedReferenceKey,
     referenceDb,
-    referenceKey,
-    currencyGeneration,
-    currencyStatus,
     currencyError,
     currencyPending,
-  } = useReferenceResolution();
+    statisticsIdentity: identity,
+  } = useStatisticsReference();
   useEffect(() => {
-    if (currencyError) notifyUnlessCancelled(errorTitleRef.current, currencyError);
-  }, [currencyError]);
+    if (!currencyError) return;
+    reportFailure(currencyError);
+    // The Repertoire and Practice panels each resolve the reference: one notice per failure.
+    markErrorReported(currencyError);
+  }, [currencyError, reportFailure]);
 
   const minGames = useAtomValue(coverageMinGamesAtom);
   const orientation = useMemo(() => headers.orientation || "white", [headers.orientation]);
@@ -95,105 +118,153 @@ export function usePracticeStatistics(): PracticeStatistics {
     return movesMap;
   }, [boardStateMap, startPath]);
 
-  const [coverageRetry, setCoverageRetry] = useState(0);
-  const coverageInput = useMemo(
-    () => ({
-      root,
-      orientation,
-      referenceDb,
-      selectedReferenceKey,
-      generation: currencyGeneration,
-      status: currencyStatus,
-      error: currencyError,
-      pending: currencyPending,
-      minGames,
-      startPath,
-      startStateMoves,
-      retry: coverageRetry,
-    }),
-    [
-      root,
-      orientation,
-      referenceDb,
-      selectedReferenceKey,
-      currencyGeneration,
-      currencyStatus,
-      currencyError,
-      currencyPending,
-      minGames,
-      startPath,
-      startStateMoves,
-      coverageRetry,
-    ],
+  // The positions the tree needs under its current Start; a whole-tree walk of the settled tree.
+  const neededFens = useMemo(
+    () => (isTreeViewDeferred(store) ? null : collectStatisticsFens(root, startPath)),
+    [root, startPath, store],
   );
-  type CoverageOutcome = { input: typeof coverageInput } & (
-    | { status: "loading" | "error" }
-    | { status: "success"; result: Awaited<ReturnType<typeof computeTreeCoverage>> }
+
+  const query = useReferenceStatisticsQuery(identity, referenceDb, neededFens, false);
+  const statistics = query.statistics;
+
+  const statisticsResult = useMemo(
+    () =>
+      statistics
+        ? coverageFromStatistics(
+            root,
+            orientation,
+            statistics,
+            minGames,
+            startPath,
+            startStateMoves,
+          )
+        : null,
+    [statistics, root, orientation, minGames, startPath, startStateMoves],
   );
-  const [coverageOutcome, setCoverageOutcome] = useState<CoverageOutcome | null>(null);
-  const liveCoverageInput = useRef(coverageInput);
-  liveCoverageInput.current = coverageInput;
-  const currentCoverage = coverageOutcome?.input === coverageInput ? coverageOutcome : null;
-  const statisticsResult = currentCoverage?.status === "success" ? currentCoverage.result : null;
-  const statisticsStatus: CoverageStatus = !referenceDb
+  const statisticsStatus: CoverageStatus = !selectedReference
     ? "absent"
-    : (currentCoverage?.status ?? "loading");
-  const coverageMap = statisticsResult?.coverageMap;
-  const retryStatistics = useCallback(() => setCoverageRetry((attempt) => attempt + 1), []);
+    : currencyPending
+      ? "pending"
+      : !referenceDb
+        ? "absent"
+        : statisticsResult
+          ? "success"
+          : query.failed
+            ? "error"
+            : "loading";
 
-  useEffect(() => {
-    // fetchTreeStatistics walks the whole tree before its first await. Keep that walk off this React render.
-    if (isTreeViewDeferred(store)) return;
-    if (!coverageInput.referenceDb) return;
-    const controller = new AbortController();
-    const isCurrent = () =>
-      !controller.signal.aborted && liveCoverageInput.current === coverageInput;
-    setCoverageOutcome({ input: coverageInput, status: "loading" });
-
-    computeTreeCoverage(
-      coverageInput.root,
-      coverageInput.orientation,
-      coverageInput.referenceDb,
-      coverageInput.minGames,
-      coverageInput.startPath,
-      coverageInput.startStateMoves,
-      controller.signal,
-    )
-      .then((result) => {
-        if (isCurrent()) {
-          setCoverageOutcome({ input: coverageInput, status: "success", result });
-        }
-      })
-      .catch((error) => {
-        if (isCurrent()) {
-          setCoverageOutcome({ input: coverageInput, status: "error" });
-          notifyUnlessCancelled(errorTitleRef.current, error);
-        }
-      });
-    return () => controller.abort();
-  }, [coverageInput, store]);
+  const loading = statisticsStatus === "loading";
+  const { item: progressItem } = useProgress(loading ? query.progressId : null);
 
   return {
     statisticsResult,
     statisticsStatus,
-    coverageMap,
-    retryStatistics,
+    coverageMap: statisticsResult?.coverageMap,
+    retryStatistics: query.retry,
+    loadingProgress:
+      loading && progressItem && !progressItem.finished ? progressItem.progress : null,
     referenceDb,
     selectedReference,
-    selectedReferenceKey,
-    referenceKey,
-    currencyGeneration,
-    currencyStatus,
-    currencyError,
-    currencyPending,
+    statisticsIdentity: identity,
   };
 }
 
-export function PracticeStatisticsProvider({ children }: { children: ReactNode }) {
-  const value = usePracticeStatistics();
-  return (
-    <PracticeStatisticsContext.Provider value={value}>
-      {children}
-    </PracticeStatisticsContext.Provider>
+/**
+ * Reads `fens` from the statistics store and, while it does not hold them all, requests them: the
+ * held figures, or this hook's own last answer for a reply the store's bound did not keep. A
+ * request that ends without an answer (a failure, or a cancellation this hook did not cause) is a
+ * terminal failure until Retry; a new identity or position set starts over.
+ */
+function useReferenceStatisticsQuery(
+  identity: string | null,
+  referenceDb: DatabaseHandle | null,
+  fens: readonly string[] | null,
+  priority: boolean,
+) {
+  const reportFailure = useStatisticsFailureReport();
+  // Every requested position the store holds, re-read whenever its content changes.
+  const storeVersion = useReferenceStatisticsVersion();
+  const previousHeld = useRef<TreeStatistics | null>(null);
+  const held = useMemo(() => {
+    void storeVersion;
+    const next = identity && fens ? heldReferenceStatistics(identity, fens) : null;
+    const previous = previousHeld.current;
+    return next && previous && sameStatistics(previous, next) ? previous : next;
+  }, [identity, fens, storeVersion]);
+  previousHeld.current = held;
+
+  const [retry, setRetry] = useState(0);
+  type Outcome = { identity: string; fens: readonly string[]; retry: number } & (
+    | { statistics: TreeStatistics }
+    | { failed: true }
+    | { progressId: string }
   );
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const current =
+    outcome !== null &&
+    outcome.identity === identity &&
+    outcome.fens === fens &&
+    outcome.retry === retry
+      ? outcome
+      : null;
+  const statistics = held ?? (current && "statistics" in current ? current.statistics : null);
+  const hasStatistics = statistics !== null;
+
+  useEffect(() => {
+    if (!identity || !referenceDb || !fens || hasStatistics) return;
+    const controller = new AbortController();
+    const key = { identity, fens, retry };
+    requestReferenceStatistics({
+      identity,
+      database: referenceDb,
+      fens,
+      signal: controller.signal,
+      priority,
+      onFailure: reportFailure,
+      onProgressId: (progressId) => {
+        if (!controller.signal.aborted) setOutcome({ ...key, progressId });
+      },
+    })
+      .then((result) => {
+        if (!controller.signal.aborted) setOutcome({ ...key, statistics: result });
+      })
+      .catch(() => {
+        // A failure was reported by the store; a cancellation this hook did not cause (native,
+        // or another identity) also ends here, without a notice, so the panel offers Retry.
+        if (!controller.signal.aborted) setOutcome({ ...key, failed: true });
+      });
+    return () => controller.abort();
+  }, [identity, referenceDb, fens, hasStatistics, retry, priority, reportFailure]);
+
+  return {
+    statistics,
+    failed: !hasStatistics && current !== null && "failed" in current,
+    progressId: current && "progressId" in current ? current.progressId : null,
+    retry: useCallback(() => setRetry((attempt) => attempt + 1), []),
+  };
+}
+
+export type PositionStatisticsStatus = "absent" | "loading" | "error" | "success";
+
+/**
+ * The reference statistics of one position (the cursor's). Read from the store; when the store
+ * does not hold it, a one-position request of its own that a tree request waits for.
+ */
+export function usePositionStatistics(
+  fen: string,
+  identity: string | null,
+  referenceDb: DatabaseHandle | null,
+): { entry: TreeStatisticsEntry | undefined; status: PositionStatisticsStatus; retry: () => void } {
+  const boardFen = getBoardState(fen);
+  const fens = useMemo(() => [boardFen], [boardFen]);
+  const query = useReferenceStatisticsQuery(identity, referenceDb, fens, true);
+  const entry = query.statistics?.get(boardFen);
+  const status: PositionStatisticsStatus = !identity
+    ? "absent"
+    : entry
+      ? "success"
+      : query.failed
+        ? "error"
+        : "loading";
+  return { entry, status, retry: query.retry };
 }

@@ -1,7 +1,7 @@
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { MantineProvider } from "@mantine/core";
 import { Provider, createStore } from "jotai";
-import { act, StrictMode, useContext, useLayoutEffect } from "react";
+import { act, useContext, useLayoutEffect } from "react";
 import { useStore } from "zustand";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -25,13 +25,17 @@ import { parseUci } from "chessops";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import type { Tab } from "@/utils/tabs";
 import RepertoireInfo from "./RepertoireInfo";
-import { PracticeStatisticsContext, type PracticeStatistics } from "./usePracticeStatistics";
 import { startFileRevisionPoll } from "@/state/fileFreshness";
+import {
+  heldReferenceStatistics,
+  referenceStatisticsIdentity,
+  resetReferenceStatisticsForTests,
+} from "@/state/referenceStatistics";
+import { capabilityKey } from "@/utils/pathCapabilities";
+import type { TreeCoverage } from "@/utils/repertoire";
 
 const mocks = vi.hoisted(() => ({
   repertoireFileColor: vi.fn(async (): Promise<"white" | "black" | null> => null),
-  computeTreeCoverage: vi.fn(),
-  fetchPositionMoves: vi.fn(),
   searchPosition: vi.fn(),
   searchPositionsStats: vi.fn(),
   notificationShow: vi.fn(),
@@ -40,7 +44,17 @@ const mocks = vi.hoisted(() => ({
     async () => null,
   ),
   placePracticeCards: { spy: null as null | ReturnType<typeof vi.fn> },
+  coverage: { spy: null as null | ReturnType<typeof vi.fn> },
   findNextGap: vi.fn(),
+  progress: {
+    item: null as null | { progress: number; finished: boolean },
+    ids: [] as (string | null | undefined)[],
+    listeners: new Set<() => void>(),
+    set(item: null | { progress: number; finished: boolean }) {
+      this.item = item;
+      for (const listener of this.listeners) listener();
+    },
+  },
 }));
 
 vi.mock("react-i18next", () => ({
@@ -65,6 +79,20 @@ vi.mock("@/platform/tauri", async (original) => {
     }),
   };
 });
+vi.mock("@/hooks/useProgress", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    mocks.progress.listeners.add(listener);
+    return () => mocks.progress.listeners.delete(listener);
+  };
+  return {
+    useProgress: (id: string | null | undefined) => {
+      mocks.progress.ids.push(id);
+      const item = useSyncExternalStore(subscribe, () => mocks.progress.item);
+      return { item: id ? item : null };
+    },
+  };
+});
 vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.notificationShow },
 }));
@@ -79,10 +107,12 @@ vi.mock("@/utils/repertoireCounts", async () => {
 });
 vi.mock("@/utils/repertoire", async () => {
   const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
+  // A spy whose own implementation is the real function, so resetting mocks keeps it working.
+  const coverage = vi.fn(actual.coverageFromStatistics);
+  mocks.coverage.spy = coverage;
   return {
     ...actual,
-    computeTreeCoverage: mocks.computeTreeCoverage,
-    fetchPositionMoves: mocks.fetchPositionMoves,
+    coverageFromStatistics: coverage,
     findNextGap: mocks.findNextGap.mockImplementation(actual.findNextGap),
   };
 });
@@ -112,12 +142,6 @@ const readyReference: import("@/bindings").CollectionDescriptor = {
   retiredDatabase: null,
   fetchSinceMs: null,
 };
-const emptyCoverage = {
-  coverageMap: new Map<string, number>(),
-  gamesMap: new Map<string, number>(),
-  missingGamesMap: new Map<string, number>(),
-  dbMovesMap: new Map(),
-};
 
 let root: Root;
 let host: HTMLDivElement;
@@ -125,10 +149,14 @@ let host: HTMLDivElement;
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.collection.mockResolvedValue(null);
+  resetReferenceStatisticsForTests();
+  mocks.progress.item = null;
+  mocks.progress.ids = [];
   localStorage.clear();
   sessionStorage.clear();
-  mocks.fetchPositionMoves.mockResolvedValue({ moves: [], total: 0 });
-  mocks.computeTreeCoverage.mockResolvedValue(emptyCoverage);
+  mocks.searchPositionsStats.mockImplementation(async (_db: unknown, fens: string[]) =>
+    fens.map((fen) => ({ fen, openings: [] })),
+  );
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -203,6 +231,64 @@ function CoverageCommitProbe({ onCommit }: { onCommit?: () => void }) {
   return null;
 }
 
+type StatisticsCall = {
+  fens: string[];
+  operation: string;
+  signal: AbortSignal | undefined;
+  release: () => void;
+  fail: (error: unknown) => void;
+};
+
+/**
+ * Answers `searchPositionsStats` from `replies` (board state → moves, each played in `games`
+ * games). While held, a call waits for `release` or `fail`.
+ */
+function statisticsFixture(replies: Map<string, string[]>, games = 100) {
+  const calls: StatisticsCall[] = [];
+  let hold = false;
+  mocks.searchPositionsStats.mockImplementation(
+    (
+      _database: unknown,
+      fens: string[],
+      _filter: unknown,
+      _readOnly: boolean,
+      operation: string,
+      options?: { signal?: AbortSignal },
+    ) =>
+      new Promise((resolve, reject) => {
+        const call: StatisticsCall = {
+          fens,
+          operation,
+          signal: options?.signal,
+          release: () =>
+            resolve(
+              fens.map((fen) => ({
+                fen,
+                openings: (replies.get(fen) ?? []).map((move) => ({
+                  move,
+                  white: games,
+                  draw: 0,
+                  black: 0,
+                })),
+              })),
+            ),
+          fail: reject,
+        };
+        // A cancelled call stays open until the test answers it, so a late reply reaches the
+        // store's own guard.
+        calls.push(call);
+        if (!hold) call.release();
+      }),
+  );
+  return {
+    calls,
+    hold: (value = true) => {
+      hold = value;
+    },
+  };
+}
+
+/** 1.e4 e5 2.Nf3 with 1.d4 beside it, the cursor at the root; the database answers every move. */
 async function realCoverageFixture() {
   const builder = createTreeStore();
   expect(builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] }).success).toBe(true);
@@ -220,31 +306,13 @@ async function realCoverageFixture() {
     [getBoardState(e5.fen), ["Nf3"]],
     [getBoardState(d4.fen), ["d5"]],
   ]);
-  const pending: { signal: AbortSignal; release: () => void; reject: (error: Error) => void }[] =
-    [];
-  let hold = false;
-  mocks.searchPositionsStats.mockImplementation(
-    async (
-      _database,
-      fens: string[],
-      _filter: unknown,
-      _readOnly: boolean,
-      _operation: string,
-      { signal }: { signal: AbortSignal },
-    ) => {
-      if (hold && fens.includes(getBoardState(initial.root.fen))) {
-        // Hold the real algorithm at its database boundary, including late obsolete replies.
-        await new Promise<void>((release, reject) => pending.push({ signal, release, reject }));
-      }
-      return fens.map((fen) => ({
-        fen,
-        openings: (replies.get(fen) ?? []).map((move) => ({ move, white: 100, draw: 0, black: 0 })),
-      }));
-    },
-  );
-  const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
-  mocks.computeTreeCoverage.mockImplementation(actual.computeTreeCoverage);
-  return { initial, pending, hold: () => (hold = true) };
+  return { initial, replies, ...statisticsFixture(replies) };
+}
+
+async function flush() {
+  await act(async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  });
 }
 
 function moveRow(san: string) {
@@ -262,66 +330,172 @@ function renderedCoverage(san: string) {
     ?.getAttribute("aria-valuenow");
 }
 
-test.each(["Save", "autosave"])(
-  "%s during actual promoted coverage preserves current paths and reaches terminal loading",
-  async (saveKind) => {
-    const fixture = await realCoverageFixture();
-    let tree!: TreeStore;
-    await renderRepertoireInfo(fixture.initial, `coverage-promote-${saveKind}`, (value) => {
-      tree = value;
-    });
-    expect(tree.getState().dirty).toBe(false);
-    expect(renderedCoverage("e4")).toBe("100");
-    expect(renderedCoverage("d4")).toBe("3");
-    expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
+function retryButton() {
+  const button = [...host.querySelectorAll("button")].find(
+    (element) => element.textContent === "Common.Retry",
+  );
+  expect(button).toBeDefined();
+  return button!;
+}
 
-    fixture.hold();
-    await act(async () => tree.getState().promoteVariation([1]));
-    expect(fixture.pending).toHaveLength(1);
-    expect(tree.getState().root.children.map((node) => node.san)).toEqual(["d4", "e4"]);
-    expect(tree.getState().dirty).toBe(true);
-    expect(host.textContent).toContain("Board.Practice.Build.Loading");
-    await act(async () => {
-      // Both saveToFile routes finish through this store action. Autosave supplies the write stamp.
-      tree.getState().save(saveKind === "autosave" ? "b".repeat(64) : undefined);
-    });
-    expect(tree.getState().dirty).toBe(false);
-    await act(async () => {
-      for (const request of fixture.pending) request.release();
-    });
+function expectUnknownCoverage() {
+  expect(host.textContent).not.toContain("Board.Practice.Build.NoGapsFound");
+  expect(host.textContent).not.toContain("Board.Practice.Build.NextGap");
+  expect(host.textContent).not.toContain("Board.Practice.Build.BiggestGap");
+  for (const row of host.querySelectorAll("button")) {
+    expect(row.querySelectorAll('[role="progressbar"]').length).toBeLessThanOrEqual(3);
+  }
+}
 
-    // Coverage must follow the move's meaning at its newly derived path.
-    expect(renderedCoverage("d4")).toBe("3");
-    expect(renderedCoverage("e4")).toBe("100");
-    expect(
-      moveRow("e4").querySelectorAll('[role="progressbar"]').item(3)?.getAttribute("aria-label"),
-    ).toBe("Board.Practice.Build.YourCoverage");
-    expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
-    const result = await mocks.computeTreeCoverage.mock.results.at(-1)!.value;
-    expect([...result.coverageMap.entries()]).toEqual(
-      expect.arrayContaining([
-        ["0", 0],
-        ["1", 1],
-        ["1,0", 1],
-        ["1,0,0", 1],
-      ]),
-    );
-    await act(async () => moveRow("e4").click());
-    expect(tree.getState().position).toEqual([1]);
-    expect(mocks.notificationShow).not.toHaveBeenCalled();
-  },
-);
+const lastCoverage = () => mocks.coverage.spy!.mock.results.at(-1)!.value as TreeCoverage;
 
-test("unchanged coverage inputs preserve completed work across dirty, Save and navigation", async () => {
+test("on a first load the cursor's position is read alone, its figures show while the tree's request runs, and the tree's request leaves it out", async () => {
+  const fixture = await realCoverageFixture();
+  fixture.hold();
+  const rootFen = getBoardState(fixture.initial.root.fen);
+  await renderRepertoireInfo(fixture.initial, "first-load-cursor");
+  await flush();
+  expect(fixture.calls.map((call) => call.fens)).toEqual([[rootFen]]);
+  // The table is busy while the position's own figures load.
+  expect(moveRow("e4").closest('[aria-busy="true"]')).not.toBeNull();
+
+  await act(async () => fixture.calls[0].release());
+  await flush();
+  expect(fixture.calls).toHaveLength(2);
+  expect(fixture.calls[1].fens).not.toContain(rootFen);
+  expect(fixture.calls[1].fens.length).toBeGreaterThan(1);
+  // The table has the position's figures; the coverage is still loading.
+  expect(moveRow("e4").textContent).toContain("100");
+  expect(host.textContent).toContain("Board.Practice.Build.Loading");
+  expect(renderedCoverage("e4")).toBeUndefined();
+
+  await act(async () => fixture.calls[1].release());
+  await flush();
+  expect(renderedCoverage("e4")).toBe("100");
+  expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
+  expect(mocks.searchPosition).not.toHaveBeenCalled();
+});
+
+test("a failed cursor read shows the table's error with Retry instead of zero games, the tree's request sends its position, and Retry reads it again", async () => {
+  const fixture = await realCoverageFixture();
+  fixture.hold();
+  const rootFen = getBoardState(fixture.initial.root.fen);
+  await renderRepertoireInfo(fixture.initial, "failed-cursor");
+  await flush();
+  await act(async () => fixture.calls[0].fail(new Error("position query failed")));
+  await flush();
+  expect(host.querySelector("[data-position-statistics-error]")).not.toBeNull();
+  expect(host.textContent).toContain("Board.Practice.Build.PositionFailed");
+  const games = [...moveRow("e4").querySelectorAll("p")].map((label) => label.textContent);
+  expect(games).not.toContain("0");
+  expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith({
+    title: "Common.Error",
+    message: "position query failed",
+    color: "danger",
+  });
+  // The tree's request does not leave the failed position out (CR-1).
+  expect(fixture.calls).toHaveLength(2);
+  expect(fixture.calls[1].fens).toContain(rootFen);
+
+  const retry = host
+    .querySelector("[data-position-statistics-error]")!
+    .querySelector("button") as HTMLButtonElement;
+  await act(async () => retry.click());
+  await flush();
+  expect(fixture.calls).toHaveLength(3);
+  expect(fixture.calls[2].fens).toEqual([rootFen]);
+  await act(async () => fixture.calls[2].release());
+  await flush();
+  expect(host.querySelector("[data-position-statistics-error]")).toBeNull();
+  expect(moveRow("e4").textContent).toContain("100");
+});
+
+test("with the tree's positions held a cursor inside the tree makes no call; outside Start it reads exactly its position", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  const initial = { ...fixture.initial, headers: { ...fixture.initial.headers, start: [0, 0] } };
+  await renderRepertoireInfo(initial, "cursor-inside-tree", (value) => {
+    tree = value;
+  });
+  await flush();
+  const before = fixture.calls.length;
+  // On the path to Start and below it.
+  await act(async () => tree.getState().goToMove([0]));
+  await flush();
+  await act(async () => tree.getState().goToMove([0, 0, 0]));
+  await flush();
+  expect(fixture.calls).toHaveLength(before);
+
+  // 1.d4 branches off the path to Start: its position is not part of the tree's request.
+  await act(async () => tree.getState().goToMove([1]));
+  await flush();
+  expect(fixture.calls).toHaveLength(before + 1);
+  expect(fixture.calls.at(-1)!.fens).toEqual([getBoardState(fixture.initial.root.children[1].fen)]);
+  expect(mocks.searchPosition).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("1... d5");
+});
+
+test("the coverage loading line shows the running request's percentage and the plain line without one", async () => {
+  const fixture = await realCoverageFixture();
+  fixture.hold();
+  await renderRepertoireInfo(fixture.initial, "coverage-progress");
+  await flush();
+  await act(async () => fixture.calls[0].release());
+  await flush();
+  expect(host.textContent).toContain("Board.Practice.Build.Loading");
+  expect(host.textContent).not.toContain("Board.Practice.Build.LoadingProgress");
+  expect(mocks.progress.ids).toContain(fixture.calls[1].operation);
+
+  mocks.progress.item = { progress: 42, finished: false };
+  await act(async () => mocks.progress.set({ progress: 42, finished: false }));
+  expect(host.textContent).toContain("Board.Practice.Build.LoadingProgress");
+  await act(async () => fixture.calls[1].release());
+  await flush();
+  expect(host.querySelector("[data-coverage-loading]")).toBeNull();
+});
+
+test("a promotion recomputes the coverage at the new paths with no call", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "coverage-promote", (value) => {
+    tree = value;
+  });
+  await flush();
+  expect(renderedCoverage("e4")).toBe("100");
+  expect(renderedCoverage("d4")).toBe("3");
+  const calls = fixture.calls.length;
+
+  await act(async () => tree.getState().promoteVariation([1]));
+  await act(async () => tree.getState().save());
+  await flush();
+  expect(tree.getState().root.children.map((node) => node.san)).toEqual(["d4", "e4"]);
+  expect(fixture.calls).toHaveLength(calls);
+  expect(renderedCoverage("d4")).toBe("3");
+  expect(renderedCoverage("e4")).toBe("100");
+  expect([...lastCoverage().coverageMap.entries()]).toEqual(
+    expect.arrayContaining([
+      ["0", 0],
+      ["1", 1],
+      ["1,0", 1],
+      ["1,0,0", 1],
+    ]),
+  );
+  expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
+  await act(async () => moveRow("e4").click());
+  expect(tree.getState().position).toEqual([1]);
+  expect(mocks.notificationShow).not.toHaveBeenCalled();
+});
+
+test("unchanged positions make no call across a dirty edit, Save and navigation", async () => {
   const fixture = await realCoverageFixture();
   let tree!: TreeStore;
   tabStorage.seed("coverage-unchanged", fixture.initial);
   await renderRepertoireInfo(defaultTree(), "coverage-unchanged", (value) => {
     tree = value;
   });
-  const originalRoot = tree.getState().root;
+  await flush();
   expect(renderedCoverage("e4")).toBe("100");
-  const computations = mocks.computeTreeCoverage.mock.calls.length;
+  const calls = fixture.calls.length;
   await act(async () => {
     tree.getState().setHeaders({ ...tree.getState().headers, event: "Metadata edit" });
   });
@@ -329,111 +503,11 @@ test("unchanged coverage inputs preserve completed work across dirty, Save and n
   await act(async () => tree.getState().save());
   await act(async () => tree.getState().goToMove([0]));
   await act(async () => tree.getState().goToStart());
-  expect(tree.getState().root).toBe(originalRoot);
-  expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(computations);
+  await flush();
+  expect(fixture.calls).toHaveLength(calls);
   expect(renderedCoverage("e4")).toBe("100");
   expect(renderedCoverage("d4")).toBe("3");
   expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
-});
-
-test("superseded actual tree computations cannot publish after a newer promotion", async () => {
-  const fixture = await realCoverageFixture();
-  let tree!: TreeStore;
-  await renderRepertoireInfo(fixture.initial, "coverage-superseded", (value) => {
-    tree = value;
-  });
-  fixture.hold();
-  await act(async () => tree.getState().promoteVariation([1]));
-  const obsolete = fixture.pending[0];
-  await act(async () => tree.getState().promoteVariation([1]));
-  expect(fixture.pending).toHaveLength(2);
-  expect(obsolete.signal.aborted).toBe(true);
-  await act(async () => tree.getState().save());
-  await act(async () => obsolete.release());
-  expect(host.textContent).toContain("Board.Practice.Build.Loading");
-  expect(renderedCoverage("e4")).toBeUndefined();
-  await act(async () => fixture.pending[1].release());
-  expect(renderedCoverage("e4")).toBe("100");
-  expect(renderedCoverage("d4")).toBe("3");
-  expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
-  expect(mocks.notificationShow).not.toHaveBeenCalled();
-});
-
-test("reference loss cancels actual coverage and clean recovery recomputes current paths", async () => {
-  const fixture = await realCoverageFixture();
-  let tree!: TreeStore;
-  const atoms = await renderRepertoireInfo(fixture.initial, "coverage-reference-loss", (value) => {
-    tree = value;
-  });
-  fixture.hold();
-  await act(async () => tree.getState().promoteVariation([1]));
-  await act(async () => tree.getState().save());
-  await act(async () => atoms.set(referenceDbAtom, null));
-  expect(fixture.pending[0].signal.aborted).toBe(true);
-  await act(async () => fixture.pending[0].release());
-  expect(host.textContent).toContain("Board.Practice.Build.NoRefDb");
-  await act(async () => atoms.set(referenceDbAtom, database));
-  expect(fixture.pending).toHaveLength(2);
-  await act(async () => fixture.pending[1].release());
-  expect(renderedCoverage("d4")).toBe("3");
-  expect(renderedCoverage("e4")).toBe("100");
-  expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
-  expect(mocks.notificationShow).not.toHaveBeenCalled();
-});
-
-test("a new linked generation supersedes actual clean coverage and settles only its own work", async () => {
-  const fixture = await realCoverageFixture();
-  const collection: import("@/bindings").CollectionDescriptor = {
-    id: "22222222-2222-4222-8222-222222222222",
-    name: "Reference",
-    file: { id: { id: "source" }, kind: "fileWorkspace" },
-    database,
-    status: "ready",
-    generation: "first",
-    omitted: 0,
-    account: null,
-    retiredDatabase: null,
-    fetchSinceMs: null,
-  };
-  mocks.collection.mockResolvedValue(collection);
-  let focus!: () => void;
-  const stop = startFileRevisionPoll({
-    getTabs: () => [],
-    fileRevision: vi.fn(),
-    subscribeFocus: (callback) => {
-      focus = callback;
-      return () => undefined;
-    },
-  });
-  try {
-    let tree!: TreeStore;
-    const atoms = await renderRepertoireInfo(
-      fixture.initial,
-      "coverage-clean-generation",
-      (value) => {
-        tree = value;
-      },
-    );
-    expect(renderedCoverage("d4")).toBe("3");
-    fixture.hold();
-    await act(async () => atoms.set(coverageMinGamesAtom, 101));
-    expect(fixture.pending).toHaveLength(1);
-    const obsolete = fixture.pending[0];
-    mocks.collection.mockResolvedValue({ ...collection, generation: "second" });
-    await act(async () => focus());
-    expect(fixture.pending).toHaveLength(2);
-    expect(obsolete.signal.aborted).toBe(true);
-    await act(async () => obsolete.release());
-    expect(host.textContent).toContain("Board.Practice.Build.Loading");
-    await act(async () => fixture.pending[1].release());
-    expect(tree.getState().dirty).toBe(false);
-    expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
-    const result = await mocks.computeTreeCoverage.mock.results.at(-1)!.value;
-    expect(result.coverageMap.get("1")).toBe(1);
-    expect(mocks.notificationShow).not.toHaveBeenCalled();
-  } finally {
-    stop();
-  }
 });
 
 test.each([
@@ -464,13 +538,14 @@ test.each([
     rootIncluded: false,
     d4Coverage: undefined,
   },
-])("clean coverage recomputes after $input changes", async ({ input, ...expected }) => {
+])("coverage recomputes after $input changes with no call", async ({ input, ...expected }) => {
   const fixture = await realCoverageFixture();
   let tree!: TreeStore;
   const atoms = await renderRepertoireInfo(fixture.initial, `coverage-input-${input}`, (value) => {
     tree = value;
   });
-  const computations = mocks.computeTreeCoverage.mock.calls.length;
+  await flush();
+  const calls = fixture.calls.length;
   await act(async () => {
     if (input === "orientation") {
       tree.getState().setHeaders({ ...tree.getState().headers, orientation: "black" });
@@ -481,20 +556,270 @@ test.each([
     }
     tree.getState().save();
   });
-  expect(tree.getState().dirty).toBe(false);
-  expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(computations + 1);
-  const args = mocks.computeTreeCoverage.mock.calls.at(-1)!;
-  const result = await mocks.computeTreeCoverage.mock.results.at(-1)!.value;
+  await flush();
+  expect(fixture.calls).toHaveLength(calls);
+  const args = mocks.coverage.spy!.mock.calls.at(-1)!;
+  const result = lastCoverage();
   expect({
     orientation: args[1],
     minGames: args[3],
     startPath: args[4],
     paths: [...result.coverageMap.keys()],
-    rootIncluded: args[5].has(getBoardState(fixture.initial.root.fen)),
+    rootIncluded: (args[5] as Map<string, unknown>).has(getBoardState(fixture.initial.root.fen)),
     d4Coverage: result.coverageMap.get("1"),
   }).toEqual(expected);
   expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
 });
+
+test("an edit that adds a position requests only it and never shows the old coverage as the edited tree's", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "coverage-edit", (value) => {
+    tree = value;
+  });
+  await flush();
+  expect(renderedCoverage("e4")).toBe("100");
+  fixture.hold();
+  await act(async () => {
+    tree.getState().goToMove([1]);
+  });
+  await flush();
+  const before = fixture.calls.length;
+  await act(async () => {
+    tree.getState().makeMove({ payload: "d5", changePosition: false });
+  });
+  await flush();
+  const d5 = tree.getState().root.children[1].children[0];
+  expect(fixture.calls).toHaveLength(before + 1);
+  expect(fixture.calls.at(-1)!.fens).toEqual([getBoardState(d5.fen)]);
+  expect(host.textContent).toContain("Board.Practice.Build.Loading");
+  expectUnknownCoverage();
+  await act(async () => fixture.calls.at(-1)!.release());
+  await flush();
+  expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
+});
+
+test("a superseded edit's request is cancelled and its late reply keeps nothing", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "coverage-superseded", (value) => {
+    tree = value;
+  });
+  await flush();
+  fixture.hold();
+  const before = fixture.calls.length;
+  await act(async () => tree.getState().makeMove({ payload: "c4", changePosition: false }));
+  await flush();
+  const obsolete = fixture.calls.at(-1)!;
+  expect(fixture.calls).toHaveLength(before + 1);
+  await act(async () => tree.getState().makeMove({ payload: "Nf3", changePosition: false }));
+  await flush();
+  expect(obsolete.signal?.aborted).toBe(true);
+  const current = fixture.calls.at(-1)!;
+  expect(current).not.toBe(obsolete);
+  expect(current.fens).toHaveLength(2);
+  await act(async () => obsolete.release());
+  await flush();
+  expect(host.textContent).toContain("Board.Practice.Build.Loading");
+  // The late reply kept nothing: the store does not hold 1.c4's position.
+  const c4 = tree.getState().root.children.find((node) => node.san === "c4")!;
+  const identity = referenceStatisticsIdentity(capabilityKey(database), undefined, 0);
+  expect(heldReferenceStatistics(identity, [getBoardState(c4.fen)])).toBeNull();
+  await act(async () => current.release());
+  await flush();
+  expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
+  expect(mocks.notificationShow).not.toHaveBeenCalled();
+});
+
+test("reference loss cancels the request and choosing it again requests only what is missing", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  const atoms = await renderRepertoireInfo(fixture.initial, "coverage-reference-loss", (value) => {
+    tree = value;
+  });
+  await flush();
+  fixture.hold();
+  await act(async () => tree.getState().makeMove({ payload: "c4", changePosition: false }));
+  await flush();
+  const pending = fixture.calls.at(-1)!;
+  await act(async () => atoms.set(referenceDbAtom, null));
+  await flush();
+  expect(pending.signal?.aborted).toBe(true);
+  expect(host.textContent).toContain("Board.Practice.Build.NoRefDb");
+  const calls = fixture.calls.length;
+  await act(async () => atoms.set(referenceDbAtom, database));
+  await flush();
+  expect(fixture.calls).toHaveLength(calls + 1);
+  expect(fixture.calls.at(-1)!.fens).toEqual([getBoardState(tree.getState().root.children[2].fen)]);
+  await act(async () => fixture.calls.at(-1)!.release());
+  await flush();
+  expect(renderedCoverage("e4")).toBe("100");
+  expect(mocks.notificationShow).not.toHaveBeenCalled();
+});
+
+test("a new linked generation or database requests the statistics again, a dirty tree stays dirty", async () => {
+  const fixture = await realCoverageFixture();
+  const collection: import("@/bindings").CollectionDescriptor = {
+    ...readyReference,
+    generation: "first",
+  };
+  mocks.collection.mockResolvedValue(collection);
+  let focus!: () => void;
+  const stop = startFileRevisionPoll({
+    getTabs: () => [],
+    fileRevision: vi.fn(),
+    subscribeFocus: (callback) => {
+      focus = callback;
+      return () => undefined;
+    },
+  });
+  onTestFinished(stop);
+  let tree!: TreeStore;
+  await renderRepertoireInfo(
+    { ...fixture.initial, dirty: true },
+    "coverage-generation",
+    (value) => {
+      tree = value;
+    },
+  );
+  await flush();
+  expect(renderedCoverage("d4")).toBe("3");
+  const firstLoad = fixture.calls.length;
+
+  mocks.collection.mockResolvedValue({ ...collection, generation: "second" });
+  await act(async () => focus());
+  await flush();
+  expect(fixture.calls.length).toBeGreaterThan(firstLoad);
+  const secondLoad = fixture.calls.length;
+  expect(renderedCoverage("d4")).toBe("3");
+
+  const replacement = { id: { id: "replacement-reference" }, kind: "database" as const };
+  mocks.collection.mockResolvedValue({
+    ...collection,
+    generation: "second",
+    database: replacement,
+  });
+  await act(async () => focus());
+  await flush();
+  expect(fixture.calls.length).toBeGreaterThan(secondLoad);
+  expect(mocks.searchPositionsStats.mock.calls.at(-1)![0]).toEqual(replacement);
+  expect(tree.getState().dirty).toBe(true);
+  expect(mocks.notificationShow).not.toHaveBeenCalled();
+});
+
+test("a failed request shows Retry without claiming completeness; Save does not retry, Retry does", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "coverage-failure", (value) => {
+    tree = value;
+  });
+  await flush();
+  expect(host.textContent).toContain("Board.Practice.Build.NoGapsFound");
+  fixture.hold();
+  await act(async () => tree.getState().makeMove({ payload: "c4", changePosition: false }));
+  await flush();
+  await act(async () => fixture.calls.at(-1)!.fail(new Error("Edited search failed")));
+  await flush();
+  expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith({
+    title: "Common.Error",
+    message: "Edited search failed",
+    color: "danger",
+  });
+  expectUnknownCoverage();
+  expect(renderedCoverage("e4")).toBeUndefined();
+  expect(moveRow("e4").textContent).toContain("100");
+  expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
+  const calls = fixture.calls.length;
+  await act(async () => tree.getState().save());
+  await flush();
+  expect(fixture.calls).toHaveLength(calls);
+  fixture.hold(false);
+  await act(async () => retryButton().click());
+  await flush();
+  expect(fixture.calls).toHaveLength(calls + 1);
+  expect(renderedCoverage("e4")).toBe("100");
+  expect(host.textContent).not.toContain("Common.Retry");
+  expect(mocks.notificationShow).toHaveBeenCalledTimes(1);
+});
+
+test("a reference still being checked keeps the panel busy without a notice; a failed check is unavailable and recovers", async () => {
+  const fixture = await realCoverageFixture();
+  let rejectCheck!: (error: unknown) => void;
+  mocks.collection.mockReturnValueOnce(
+    new Promise((_resolve, reject) => {
+      rejectCheck = reject;
+    }),
+  );
+  let focus!: () => void;
+  const stop = startFileRevisionPoll({
+    getTabs: () => [],
+    fileRevision: vi.fn(),
+    subscribeFocus: (callback) => {
+      focus = callback;
+      return () => undefined;
+    },
+  });
+  onTestFinished(stop);
+  let tree!: TreeStore;
+  await renderRepertoireInfo(
+    { ...fixture.initial, dirty: true },
+    "unavailable-reference",
+    (value) => {
+      tree = value;
+    },
+  );
+  await flush();
+  expect(fixture.calls).toHaveLength(0);
+  expect(host.textContent).not.toContain("Collections.Unavailable");
+  expect(host.textContent).not.toContain("Board.Practice.Build.NoRefDb");
+  expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
+  expect(host.querySelector('[aria-busy="true"]')).not.toBeNull();
+  // The repertoire's own rows are there while it is busy.
+  expect(moveRow("e4")).toBeDefined();
+
+  await act(async () => rejectCheck(new Error("reference currency failed")));
+  await flush();
+  expect(host.textContent).toContain("Collections.Unavailable");
+  expect(mocks.notificationShow).toHaveBeenCalledWith({
+    title: "Common.Error",
+    message: "reference currency failed",
+    color: "danger",
+  });
+  mocks.collection.mockResolvedValue(null);
+  await act(async () => focus());
+  await flush();
+  expect(host.textContent).not.toContain("Collections.Unavailable");
+  expect(fixture.calls.length).toBeGreaterThan(0);
+  expect(tree.getState().dirty).toBe(true);
+});
+
+test("at a position without moves the table is busy, not empty, while the reference is resolved", async () => {
+  const fixture = await realCoverageFixture();
+  let resolveCheck!: (value: null) => void;
+  mocks.collection.mockReturnValueOnce(new Promise((resolve) => (resolveCheck = resolve)));
+  const leaf = { ...fixture.initial, position: [0, 0, 0] };
+  await renderRepertoireInfo(leaf, "pending-leaf");
+  await flush();
+  expect(host.textContent).not.toContain("Board.Practice.Build.NoMovesFound");
+  expect(host.textContent).not.toContain("Collections.Unavailable");
+  expect(host.querySelector('[aria-busy="true"]')).not.toBeNull();
+  expect(fixture.calls).toHaveLength(0);
+  await act(async () => resolveCheck(null));
+  await flush();
+  expect(fixture.calls.length).toBeGreaterThan(0);
+});
+
+test.each(["missing", "preservedOriginal"] as const)(
+  "a selected %s reference reports unavailable rather than asking for a new selection",
+  async (status) => {
+    mocks.collection.mockResolvedValue({ ...readyReference, status });
+    await renderRepertoireInfo();
+    await flush();
+    expect(host.textContent).toContain("Collections.Unavailable");
+    expect(host.textContent).not.toContain("Board.Practice.Build.NoRefDb");
+    expect(mocks.searchPositionsStats).not.toHaveBeenCalled();
+  },
+);
 
 test("receives the complete memoized board-state map for transposed nodes", async () => {
   const initial = defaultTree();
@@ -529,12 +854,9 @@ test("receives the complete memoized board-state map for transposed nodes", asyn
   initial.root.children = [first, second];
 
   await renderRepertoireInfo(initial, "repertoire-info-transpositions");
-  await vi.waitFor(() => expect(mocks.computeTreeCoverage).toHaveBeenCalled());
+  await vi.waitFor(() => expect(mocks.coverage.spy).toHaveBeenCalled());
 
-  const stateMoves = mocks.computeTreeCoverage.mock.calls.at(-1)![5] as Map<
-    string,
-    Map<string, string>
-  >;
+  const stateMoves = mocks.coverage.spy!.mock.calls.at(-1)![5] as Map<string, Map<string, string>>;
   expect(stateMoves.get(getBoardState(first.fen))).toEqual(
     new Map([
       ["e5", getBoardState(first.children[0].fen)],
@@ -562,7 +884,8 @@ test.each(["KQkq e3", "HAha -"])(
         tree = value;
       },
     );
-    const stateMoves = mocks.computeTreeCoverage.mock.calls.at(-1)![5] as Map<
+    await flush();
+    const stateMoves = mocks.coverage.spy!.mock.calls.at(-1)![5] as Map<
       string,
       Map<string, string>
     >;
@@ -662,550 +985,6 @@ test("renders exact White and Black move labels", async () => {
   expect(renderedLabels()).toContain("1... e5");
 });
 
-function retryButton() {
-  const button = [...host.querySelectorAll("button")].find(
-    (element) => element.textContent === "Common.Retry",
-  );
-  expect(button).toBeDefined();
-  return button!;
-}
-
-function expectUnknownCoverage() {
-  expect(host.textContent).not.toContain("Board.Practice.Build.NoGapsFound");
-  expect(host.textContent).not.toContain("Board.Practice.Build.NextGap");
-  expect(host.textContent).not.toContain("Board.Practice.Build.BiggestGap");
-  for (const row of host.querySelectorAll("button")) {
-    expect(row.querySelectorAll('[role="progressbar"]').length).toBeLessThanOrEqual(3);
-  }
-}
-
-test("initial ready-reference cache reset can deliver the second native query failure to position statistics", async () => {
-  const fixture = await realCoverageFixture();
-  mocks.collection.mockResolvedValue(readyReference);
-  const { commands } = await vi.importActual<{ commands: typeof import("@/bindings").commands }>(
-    "@/bindings/generated",
-  );
-  const actualDb = await vi.importActual<typeof import("@/utils/db")>("@/utils/db");
-  const actualPlatform =
-    await vi.importActual<typeof import("@/platform/tauri")>("@/platform/tauri");
-  const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
-  let ticket = 0;
-  const prepare = vi.spyOn(commands, "prepareNativeRead").mockImplementation(async () => ({
-    status: "ok",
-    data: `coverage-initial-${++ticket}`,
-  }));
-  const cancel = vi
-    .spyOn(commands, "cancelNativeRead")
-    .mockResolvedValue({ status: "ok", data: null });
-  const stats = (
-    move: string,
-  ): [import("@/bindings").PositionStats[], import("@/bindings").NormalizedGame[]] => [
-    [
-      {
-        move,
-        white: 100,
-        draw: 0,
-        black: 0,
-        unknown: 0,
-        last_played: null,
-        year_counts: [],
-        recent: [],
-      },
-    ],
-    [],
-  ];
-  const query = vi
-    .spyOn(commands, "searchPosition")
-    .mockResolvedValueOnce({
-      status: "error",
-      error: {
-        tag: "backend-error",
-        category: "database",
-        message: "Repertoire coverage query failed",
-      },
-    })
-    .mockResolvedValue({ status: "ok", data: [[], []] });
-  // The original six native replies included one current-position error. The other five
-  // were coverage replies: e4, e4, c5, empty, empty, in DFS order root, d4, e4, e5, Nf3.
-  const coverageReplies = [stats("e4")[0], stats("e4")[0], stats("c5")[0]];
-  const batch = vi
-    .spyOn(commands, "searchPositionsStats")
-    .mockImplementation(async (_db, fens) => ({
-      status: "ok",
-      data: fens.map((fen, index) => ({
-        fen,
-        openings: coverageReplies[index] ?? [],
-      })),
-    }));
-  onTestFinished(() => {
-    prepare.mockRestore();
-    cancel.mockRestore();
-    query.mockRestore();
-    batch.mockRestore();
-  });
-  mocks.searchPosition.mockImplementation(actualDb.searchPosition);
-  mocks.searchPositionsStats.mockImplementation(actualPlatform.tauri.searchPositionsStats);
-  mocks.fetchPositionMoves.mockImplementation(actual.fetchPositionMoves);
-  mocks.computeTreeCoverage.mockImplementation(actual.computeTreeCoverage);
-  let tree!: TreeStore;
-  await renderRepertoireInfo(fixture.initial, "coverage-initial-native-order", (value) => {
-    tree = value;
-  });
-  expect(mocks.computeTreeCoverage).toHaveBeenCalledOnce();
-  expect(mocks.fetchPositionMoves).toHaveBeenCalledTimes(2);
-  expect(cancel).toHaveBeenCalledWith("coverage-initial-1");
-  expect(query).toHaveBeenCalledOnce();
-  expect(batch).toHaveBeenCalledOnce();
-  expect(batch.mock.calls[0][1].slice(0, 3)).toEqual([
-    getBoardState(fixture.initial.root.fen),
-    getBoardState(fixture.initial.root.children[1].fen),
-    getBoardState(fixture.initial.root.children[0].fen),
-  ]);
-  expect(query.mock.calls[0][3]).not.toBe(batch.mock.calls[0][4]);
-  const result = await mocks.computeTreeCoverage.mock.results[0].value;
-  expect(result.coverageMap.size).toBeGreaterThan(0);
-  expect(host.textContent).not.toContain("Common.Retry");
-  expect(host.textContent).toContain("Board.Practice.Build.BiggestGap");
-  expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith({
-    title: "Common.Error",
-    message: "Repertoire coverage query failed",
-    color: "danger",
-  });
-
-  // Once metadata and the independent cache are ready, the same-FEN ordinary edit owns
-  // one new coverage request. Its failure stays current until the explicit Retry.
-  batch.mockResolvedValueOnce({
-    status: "error",
-    error: { tag: "backend-error", category: "database", message: "Stable edited coverage failed" },
-  });
-  await act(async () => tree.getState().setComment("edited"));
-  expect(tree.getState()).toMatchObject({ dirty: true, root: { comment: "edited" } });
-  expect(batch).toHaveBeenCalledTimes(2);
-  expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(2);
-  expect(mocks.fetchPositionMoves).toHaveBeenCalledTimes(2);
-  expectUnknownCoverage();
-  await act(async () => tree.getState().save());
-  expect(batch).toHaveBeenCalledTimes(2);
-  expect(retryButton().disabled).toBe(false);
-  batch.mockImplementation(async (_db, fens) => ({
-    status: "ok",
-    data: fens.map((fen) => ({ fen, openings: [] })),
-  }));
-  await act(async () => retryButton().click());
-  expect(batch).toHaveBeenCalledTimes(3);
-  expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(3);
-  expect(mocks.fetchPositionMoves).toHaveBeenCalledTimes(2);
-  expect(host.textContent).not.toContain("Common.Retry");
-  expect(host.textContent).toContain("Board.Practice.Build.NoGapsFound");
-  expect(mocks.notificationShow).toHaveBeenCalledTimes(2);
-});
-
-test.each(["success", "error"] as const)(
-  "fresh native metadata with equivalent capabilities preserves failed coverage until Retry, stale %s stays retired",
-  async (staleOutcome) => {
-    const fixture = await realCoverageFixture();
-    const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
-    const actualDb = await vi.importActual<typeof import("@/utils/db")>("@/utils/db");
-    const actualPlatform =
-      await vi.importActual<typeof import("@/platform/tauri")>("@/platform/tauri");
-    const { commands } = await vi.importActual<{ commands: typeof import("@/bindings").commands }>(
-      "@/bindings/generated",
-    );
-    let metadata = readyReference;
-    const decoded: import("@/bindings").CollectionDescriptor[] = [];
-    let ticket = 0;
-    const prepare = vi.spyOn(commands, "prepareNativeRead").mockImplementation(async () => ({
-      status: "ok",
-      data: `metadata-coverage-${++ticket}`,
-    }));
-    const cancel = vi
-      .spyOn(commands, "cancelNativeRead")
-      .mockResolvedValue({ status: "ok", data: null });
-    const read = vi.spyOn(commands, "collectionForDatabase").mockImplementation(async () => {
-      // Model native IPC decoding, not the browser fixture's shared object reference.
-      const value = structuredClone(metadata);
-      decoded.push(value);
-      return { status: "ok", data: value };
-    });
-    const e4 = fixture.initial.root.children[0];
-    const replies = new Map([
-      [getBoardState(fixture.initial.root.fen), ["e4", "d4"]],
-      [getBoardState(e4.fen), ["e5"]],
-      [getBoardState(e4.children[0].fen), ["Nf3"]],
-      [getBoardState(fixture.initial.root.children[1].fen), ["d5"]],
-    ]);
-    const positionQuery = vi
-      .spyOn(commands, "searchPosition")
-      .mockImplementation(async (_file, request) => ({
-        status: "ok",
-        data: [
-          (replies.get(request.position?.fen ?? "") ?? []).map((move) => ({
-            move,
-            white: 100,
-            draw: 0,
-            black: 0,
-            unknown: 0,
-            last_played: null,
-            year_counts: [],
-            recent: [],
-          })),
-          [],
-        ],
-      }));
-    const query = vi
-      .spyOn(commands, "searchPositionsStats")
-      .mockImplementation(async (_file, fens) => ({
-        status: "ok",
-        data: fens.map((fen) => ({
-          fen,
-          openings: (replies.get(fen) ?? []).map((move) => ({
-            move,
-            white: 100,
-            draw: 0,
-            black: 0,
-            unknown: 0,
-            last_played: null,
-            year_counts: [],
-            recent: [],
-          })),
-        })),
-      }));
-    mocks.collection.mockImplementation(actualPlatform.tauri.collectionForDatabase);
-    mocks.searchPosition.mockImplementation(actualDb.searchPosition);
-    mocks.searchPositionsStats.mockImplementation(actualPlatform.tauri.searchPositionsStats);
-    mocks.fetchPositionMoves.mockImplementation(actual.fetchPositionMoves);
-    mocks.computeTreeCoverage.mockImplementation(actual.computeTreeCoverage);
-    vi.useFakeTimers();
-    let focus!: () => void;
-    const stop = startFileRevisionPoll({
-      getTabs: () => [],
-      fileRevision: vi.fn(),
-      subscribeFocus: (callback) => {
-        focus = callback;
-        return () => undefined;
-      },
-    });
-    onTestFinished(() => {
-      stop();
-      prepare.mockRestore();
-      cancel.mockRestore();
-      read.mockRestore();
-      query.mockRestore();
-      positionQuery.mockRestore();
-      vi.useRealTimers();
-    });
-    let tree!: TreeStore;
-    const atoms = await renderRepertoireInfo(
-      fixture.initial,
-      `coverage-native-metadata-${staleOutcome}`,
-      (value) => {
-        tree = value;
-      },
-    );
-    expect(read).toHaveBeenCalledOnce();
-    expect(mocks.computeTreeCoverage).toHaveBeenCalledOnce();
-    expect(query).toHaveBeenCalledTimes(1);
-    expect(renderedCoverage("e4")).toBe("100");
-
-    query.mockResolvedValueOnce({
-      status: "error",
-      error: {
-        tag: "backend-error",
-        category: "database",
-        message: "Current edited coverage failed",
-      },
-    });
-    await act(async () => tree.getState().setComment("edited"));
-    expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(2);
-    expect(query).toHaveBeenCalledTimes(2);
-    expectUnknownCoverage();
-    expect(retryButton().disabled).toBe(false);
-    expect(moveRow("e4").textContent).toContain("100");
-    expect(mocks.notificationShow).toHaveBeenCalledTimes(1);
-    const positionReads = mocks.fetchPositionMoves.mock.calls.length;
-    for (const count of [2, 3]) {
-      await act(async () => vi.advanceTimersByTimeAsync(2_000));
-      expect(read).toHaveBeenCalledTimes(count);
-      expect(decoded.at(-1)).not.toBe(decoded.at(-2));
-      expect(decoded.at(-1)?.database).not.toBe(decoded.at(-2)?.database);
-      expect(decoded.at(-1)?.database).toEqual(database);
-      expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(2);
-      expect(query).toHaveBeenCalledTimes(2);
-      expect(mocks.fetchPositionMoves).toHaveBeenCalledTimes(positionReads);
-      expect(mocks.notificationShow).toHaveBeenCalledTimes(1);
-      expectUnknownCoverage();
-      expect(retryButton().disabled).toBe(false);
-      expect(moveRow("e4").textContent).toContain("100");
-    }
-    await act(async () => atoms.set(referenceDbAtom, structuredClone(database)));
-    expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(2);
-    expect(query).toHaveBeenCalledTimes(2);
-    await act(async () => retryButton().click());
-    expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(3);
-    expect(query).toHaveBeenCalledTimes(3);
-    expect(renderedCoverage("e4")).toBe("100");
-    expect(mocks.fetchPositionMoves).toHaveBeenCalledTimes(positionReads);
-
-    // A real capability replacement must retire the cache even with unchanged generation.
-    const held = Promise.withResolvers<Awaited<ReturnType<typeof commands.searchPositionsStats>>>();
-    query.mockReturnValueOnce(held.promise);
-    metadata = { ...metadata, database: { id: { id: "replacement-reference" }, kind: "database" } };
-    await act(async () => focus());
-    expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(4);
-    const obsolete = mocks.computeTreeCoverage.mock.calls.at(-1)![6] as AbortSignal;
-    expect(obsolete.aborted).toBe(false);
-    expect(mocks.fetchPositionMoves).toHaveBeenCalledTimes(positionReads + 1);
-    expect(query.mock.calls.at(-1)![0]).toEqual(metadata.database);
-    expectUnknownCoverage();
-    metadata = { ...metadata, generation: "next-generation" };
-    await act(async () => focus());
-    expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(5);
-    expect(obsolete.aborted).toBe(true);
-    expect(renderedCoverage("e4")).toBe("100");
-    const currentQueries = query.mock.calls.length;
-    await act(async () =>
-      held.resolve(
-        staleOutcome === "success"
-          ? { status: "ok", data: [] }
-          : {
-              status: "error",
-              error: {
-                tag: "backend-error",
-                category: "database",
-                message: "Obsolete native error",
-              },
-            },
-      ),
-    );
-    expect(query).toHaveBeenCalledTimes(currentQueries);
-    expect(mocks.notificationShow).toHaveBeenCalledTimes(1);
-    expect(renderedCoverage("e4")).toBe("100");
-
-    metadata = { ...metadata, status: "unavailable" };
-    await act(async () => focus());
-    expect(host.textContent).toContain("Collections.Unavailable");
-    expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(5);
-    metadata = { ...metadata, status: "ready" };
-    await act(async () => focus());
-    expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(6);
-    expect(renderedCoverage("e4")).toBe("100");
-    expect(mocks.notificationShow).toHaveBeenCalledTimes(1);
-  },
-);
-
-test.each([
-  { empty: false, orientation: "white" as const },
-  { empty: false, orientation: "black" as const },
-  { empty: true, orientation: "white" as const },
-  { empty: true, orientation: "black" as const },
-])(
-  "current search failure is unknown and explicit Retry recovers, empty=$empty orientation=$orientation",
-  async ({ empty, orientation }) => {
-    const fixture = await realCoverageFixture();
-    mocks.collection.mockResolvedValue(readyReference);
-    const initial = empty
-      ? defaultTree()
-      : { ...fixture.initial, headers: { ...fixture.initial.headers } };
-    initial.headers.orientation = orientation;
-    let tree!: TreeStore;
-    await renderRepertoireInfo(initial, `coverage-failure-${empty}-${orientation}`, (value) => {
-      tree = value;
-    });
-    expect(host.textContent?.includes("Board.Practice.Build.BiggestGap")).toBe(
-      !empty && orientation === "black",
-    );
-    const before = mocks.computeTreeCoverage.mock.calls.length;
-    const failure = new Error("Current coverage search refused");
-    mocks.searchPositionsStats.mockRejectedValueOnce(failure);
-    await act(async () => tree.getState().setComment("Ordinary edited repertoire"));
-    expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(before + 1);
-    expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith({
-      title: "Common.Error",
-      message: failure.message,
-      color: "danger",
-    });
-    expect(host.textContent).not.toContain("Collections.Unavailable");
-    expect(host.textContent).toContain("Common.Error");
-    expectUnknownCoverage();
-    expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
-    expect(host.textContent).toContain("1. e4");
-    const queriesAfterFailure = mocks.searchPositionsStats.mock.calls.length;
-    await act(async () => {
-      tree.getState().save();
-      await Promise.resolve();
-    });
-    expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(before + 1);
-    expect(mocks.searchPositionsStats).toHaveBeenCalledTimes(queriesAfterFailure);
-    await act(async () => retryButton().click());
-    expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(before + 2);
-    expect(host.textContent).not.toContain("Common.Retry");
-    expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
-    const result = await mocks.computeTreeCoverage.mock.results.at(-1)!.value;
-    expect(result.coverageMap.size).toBeGreaterThan(0);
-    expect(mocks.notificationShow).toHaveBeenCalledTimes(1);
-  },
-);
-
-test.each(["white", "black"] as const)(
-  "empty MovesView feedback permits explicit Retry for %s without inventing completeness",
-  async (orientation) => {
-    await realCoverageFixture();
-    mocks.collection.mockResolvedValue(readyReference);
-    mocks.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
-      fens.map((fen) => ({ fen, openings: [] })),
-    );
-    const initial = defaultTree();
-    initial.headers.orientation = orientation;
-    let tree!: TreeStore;
-    await renderRepertoireInfo(initial, `coverage-no-position-moves-${orientation}`, (value) => {
-      tree = value;
-    });
-    expect(host.textContent).toContain("Board.Practice.Build.NoMovesFound");
-    mocks.searchPositionsStats.mockRejectedValueOnce(new Error("Empty coverage search failed"));
-    await act(async () => tree.getState().setComment("Empty repertoire edit"));
-    expectUnknownCoverage();
-    expect(host.textContent).toContain("Board.Practice.Build.NoMovesFound");
-    expect(retryButton().disabled).toBe(false);
-    const attempts = mocks.searchPositionsStats.mock.calls.length;
-    await act(async () => tree.getState().save());
-    expect(mocks.searchPositionsStats).toHaveBeenCalledTimes(attempts);
-    await act(async () => retryButton().click());
-    expect(mocks.searchPositionsStats).toHaveBeenCalledTimes(attempts + 1);
-    expect(host.textContent).toContain("Board.Practice.Build.NoMovesFound");
-    expect(host.textContent).not.toContain("Common.Retry");
-    expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
-    expect(host.textContent).not.toContain("Board.Practice.Build.NoGapsFound");
-  },
-);
-
-test("coverage failure after an ordinary edit cannot claim completeness and Retry restores real success", async () => {
-  const fixture = await realCoverageFixture();
-  mocks.collection.mockResolvedValue(readyReference);
-  let tree!: TreeStore;
-  await renderRepertoireInfo(fixture.initial, "coverage-completeness-recovery", (value) => {
-    tree = value;
-  });
-  expect(host.textContent).toContain("Board.Practice.Build.NoGapsFound");
-  mocks.searchPositionsStats.mockRejectedValueOnce(new Error("Edited search failed"));
-  await act(async () => tree.getState().deleteMove([1]));
-  expectUnknownCoverage();
-  expect(renderedCoverage("e4")).toBeUndefined();
-  expect(moveRow("e4").textContent).toContain("100");
-  expect(retryButton().disabled).toBe(false);
-  await act(async () => retryButton().click());
-  expect(renderedCoverage("e4")).toBe("100");
-  expect(host.textContent).toContain("Board.Practice.Build.NoGapsFound");
-  expect(host.textContent).not.toContain("Common.Retry");
-});
-
-test("old coverage success is never presented as the edited tree's coverage", async () => {
-  const fixture = await realCoverageFixture();
-  let tree!: TreeStore;
-  const committedCoverage: { coverage: string | undefined | null; busy: boolean }[] = [];
-  await renderRepertoireInfo(
-    fixture.initial,
-    "coverage-before-passive-effect",
-    (value) => {
-      tree = value;
-    },
-    () => {
-      const row = [...host.querySelectorAll("button")].find((button) =>
-        button.textContent?.includes("1. e4"),
-      );
-      committedCoverage.push({
-        coverage: row
-          ?.querySelectorAll('[role="progressbar"]')
-          .item(3)
-          ?.getAttribute("aria-valuenow"),
-        busy: row?.closest('[aria-busy="true"]') != null,
-      });
-    },
-  );
-  expect(renderedCoverage("e4")).toBe("100");
-  fixture.hold();
-  await act(async () => tree.getState().promoteVariation([1]));
-  // The commit of the edit itself still shows the tree before it (the Build view follows the
-  // settled tree), and marks it busy; the settled render then shows the edited tree without the
-  // old coverage.
-  const editCommit = committedCoverage.at(-1)!;
-  expect(editCommit).toEqual({ coverage: "100", busy: true });
-  expect(host.querySelector('[aria-busy="true"]')).toBeNull();
-  expectUnknownCoverage();
-  await act(async () => fixture.pending[0].release());
-  expect(renderedCoverage("e4")).toBe("100");
-});
-
-test.each(["success", "error"] as const)(
-  "stale %s cannot publish or notify over a newer explicit Retry",
-  async (staleOutcome) => {
-    const fixture = await realCoverageFixture();
-    let tree!: TreeStore;
-    await renderRepertoireInfo(fixture.initial, `coverage-stale-${staleOutcome}`, (value) => {
-      tree = value;
-    });
-    const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
-    let releaseOld!: () => void;
-    let oldSignal!: AbortSignal;
-    mocks.computeTreeCoverage.mockImplementationOnce(
-      async (...args: Parameters<typeof actual.computeTreeCoverage>) => {
-        oldSignal = args[6]!;
-        const result = await actual.computeTreeCoverage(...args);
-        return new Promise((resolve, reject) => {
-          releaseOld = () =>
-            staleOutcome === "success"
-              ? resolve(result)
-              : reject(new Error("Obsolete coverage failure"));
-        });
-      },
-    );
-    await act(async () => tree.getState().setComment("Earlier edit"));
-    expect(releaseOld).toBeTypeOf("function");
-    mocks.searchPositionsStats.mockRejectedValueOnce(
-      new Error("Current retryable coverage failure"),
-    );
-    await act(async () => tree.getState().setComment("Current edit"));
-    expect(oldSignal.aborted).toBe(true);
-    expectUnknownCoverage();
-    fixture.hold();
-    await act(async () => retryButton().click());
-    expect(fixture.pending).toHaveLength(1);
-    await act(async () => releaseOld());
-    expectUnknownCoverage();
-    expect(host.textContent).toContain("Board.Practice.Build.Loading");
-    expect(mocks.notificationShow).toHaveBeenCalledTimes(1);
-    await act(async () => fixture.pending[0].release());
-    expect(renderedCoverage("e4")).toBe("100");
-    expect(host.textContent).toContain("Board.Practice.Build.NoGapsFound");
-    expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
-    expect(mocks.notificationShow).toHaveBeenCalledTimes(1);
-  },
-);
-
-test("a canceled Retry cannot replace or notify over a successful newer tree", async () => {
-  const fixture = await realCoverageFixture();
-  let tree!: TreeStore;
-  await renderRepertoireInfo(fixture.initial, "coverage-canceled-retry", (value) => {
-    tree = value;
-  });
-  mocks.searchPositionsStats.mockRejectedValueOnce(new Error("Retryable coverage error"));
-  await act(async () => tree.getState().setComment("Current coverage edit"));
-  fixture.hold();
-  await act(async () => retryButton().click());
-  const retry = fixture.pending[0];
-  await act(async () => tree.getState().promoteVariation([1]));
-  expect(retry.signal.aborted).toBe(true);
-  expect(fixture.pending).toHaveLength(2);
-  await act(async () => fixture.pending[1].release());
-  expect(renderedCoverage("e4")).toBe("100");
-  expect(renderedCoverage("d4")).toBe("3");
-  await act(async () => retry.reject(new Error("Canceled Retry failure")));
-  expect(renderedCoverage("e4")).toBe("100");
-  expect(renderedCoverage("d4")).toBe("3");
-  expect(host.textContent).not.toContain("Common.Retry");
-  expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
-  expect(mocks.notificationShow).toHaveBeenCalledTimes(1);
-});
-
 test("a refused Italian preset preserves the reported black-to-move tree and all user state", async () => {
   const initial = defaultTree("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
   let tree!: TreeStore;
@@ -1282,181 +1061,6 @@ test.each([
   },
 );
 
-test("reports the current-position query failure", async () => {
-  mocks.fetchPositionMoves.mockRejectedValue(new Error("position query failed"));
-  await renderRepertoireInfo();
-  await vi.waitFor(() =>
-    expect(mocks.notificationShow).toHaveBeenCalledWith({
-      title: "Common.Error",
-      message: "position query failed",
-      color: "danger",
-    }),
-  );
-});
-
-test("reports the current coverage query failure", async () => {
-  let rejectCoverage!: (error: unknown) => void;
-  let coverageSignal!: AbortSignal;
-  mocks.computeTreeCoverage.mockImplementation((...args: unknown[]) => {
-    coverageSignal = args[6] as AbortSignal;
-    return new Promise((_resolve, reject) => (rejectCoverage = reject));
-  });
-  await renderRepertoireInfo();
-  await vi.waitFor(() => expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(1));
-  expect(coverageSignal.aborted).toBe(false);
-  await act(async () => rejectCoverage(new Error("coverage query failed")));
-  await vi.waitFor(() =>
-    expect(mocks.notificationShow).toHaveBeenCalledWith({
-      title: "Common.Error",
-      message: "coverage query failed",
-      color: "danger",
-    }),
-  );
-});
-
-test("coverage completion leaves dirty edits dirty", async () => {
-  const initial = defaultTree();
-  initial.dirty = true;
-  initial.headers.event = "Unsaved user edit";
-  let store: TreeStore | undefined;
-  await renderRepertoireInfo(initial, "coverage-dirty-stays", (captured) => {
-    store = captured;
-  });
-  await vi.waitFor(() => expect(mocks.computeTreeCoverage).toHaveBeenCalledOnce());
-  await act(async () => Promise.resolve());
-
-  expect(store?.getState()).toMatchObject({ dirty: true, headers: { event: "Unsaved user edit" } });
-});
-
-test("linked reference changes cancel earlier coverage while preserving the live dirty repertoire", async () => {
-  const collection: import("@/bindings").CollectionDescriptor = {
-    id: "22222222-2222-4222-8222-222222222222",
-    name: "Reference",
-    file: { id: { id: "source" }, kind: "fileWorkspace" },
-    database,
-    status: "ready",
-    generation: "first",
-    omitted: 0,
-    account: null,
-    retiredDatabase: null,
-    fetchSinceMs: null,
-  };
-  mocks.collection.mockResolvedValue(collection);
-  const requests: { signal: AbortSignal; resolve: (value: typeof emptyCoverage) => void }[] = [];
-  mocks.computeTreeCoverage.mockImplementation(
-    (...args: unknown[]) =>
-      new Promise((resolve) => requests.push({ signal: args[6] as AbortSignal, resolve })),
-  );
-  let focus!: () => void;
-  const stop = startFileRevisionPoll({
-    getTabs: () => [],
-    fileRevision: vi.fn(),
-    subscribeFocus: (callback) => {
-      focus = callback;
-      return () => undefined;
-    },
-  });
-  try {
-    const initial = defaultTree();
-    initial.dirty = true;
-    initial.headers.event = "Live repertoire edits";
-    let tree!: TreeStore;
-    await renderRepertoireInfo(initial, "linked-coverage-generation", (value) => {
-      tree = value;
-    });
-    await vi.waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    const old = requests.at(-1)!;
-    expect(old.signal.aborted).toBe(false);
-    mocks.collection.mockResolvedValue({ ...collection, generation: "second" });
-    await act(async () => {
-      focus();
-      for (let i = 0; i < 8; i++) await Promise.resolve();
-    });
-    expect(old.signal.aborted).toBe(true);
-    await act(async () => {
-      for (const request of requests) request.resolve(emptyCoverage);
-    });
-    expect(tree.getState()).toMatchObject({
-      dirty: true,
-      headers: { event: "Live repertoire edits" },
-    });
-    expect(mocks.notificationShow).not.toHaveBeenCalled();
-  } finally {
-    stop();
-  }
-});
-
-test("an unchecked or failed selected reference is unavailable and recovers through the shared focus check without losing dirty edits", async () => {
-  let rejectCheck!: (error: unknown) => void;
-  mocks.collection.mockReturnValueOnce(
-    new Promise((_resolve, reject) => {
-      rejectCheck = reject;
-    }),
-  );
-  const initial = defaultTree();
-  initial.dirty = true;
-  initial.headers.event = "Live unavailable repertoire";
-  let tree!: TreeStore;
-  let focus!: () => void;
-  const stop = startFileRevisionPoll({
-    getTabs: () => [],
-    fileRevision: vi.fn(),
-    subscribeFocus: (callback) => {
-      focus = callback;
-      return () => undefined;
-    },
-  });
-  try {
-    await renderRepertoireInfo(initial, "unavailable-reference", (value) => {
-      tree = value;
-    });
-    // Unverified references must not dispatch coverage.
-    expect(mocks.computeTreeCoverage).not.toHaveBeenCalled();
-    expect(mocks.fetchPositionMoves).not.toHaveBeenCalled();
-    expect(host.textContent).toContain("Collections.Unavailable");
-    expect(host.textContent).not.toContain("Board.Practice.Build.NoRefDb");
-    await act(async () => rejectCheck(new Error("reference currency failed")));
-    expect(host.textContent).toContain("Collections.Unavailable");
-    expect(mocks.notificationShow).toHaveBeenCalledWith({
-      title: "Common.Error",
-      message: "reference currency failed",
-      color: "danger",
-    });
-    mocks.collection.mockResolvedValue(null);
-    await act(async () => focus());
-    expect(host.textContent).not.toContain("Collections.Unavailable");
-    expect(mocks.computeTreeCoverage).toHaveBeenCalledOnce();
-    expect(tree.getState()).toMatchObject({
-      dirty: true,
-      headers: { event: "Live unavailable repertoire" },
-    });
-  } finally {
-    stop();
-  }
-});
-
-test.each(["missing", "preservedOriginal"] as const)(
-  "a selected %s reference reports unavailable rather than asking for a new selection",
-  async (status) => {
-    mocks.collection.mockResolvedValue({
-      id: "22222222-2222-4222-8222-222222222222",
-      name: "Reference",
-      file: { id: { id: "source" }, kind: "fileWorkspace" },
-      database,
-      status,
-      generation: "first",
-      omitted: 0,
-      account: null,
-      retiredDatabase: null,
-      fetchSinceMs: null,
-    });
-    await renderRepertoireInfo();
-    expect(host.textContent).toContain("Collections.Unavailable");
-    expect(host.textContent).not.toContain("Board.Practice.Build.NoRefDb");
-    expect(mocks.computeTreeCoverage).not.toHaveBeenCalled();
-  },
-);
-
 test("shared teardown clears the debounce scheduled by repertoire edits", async () => {
   let store: TreeStore | undefined;
   await renderRepertoireInfo(defaultTree(), "repertoire-teardown", (captured) => {
@@ -1491,12 +1095,6 @@ test.each([100, 9])(
       builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bc4"] }).success,
     ).toBe(true);
     const startFen = getBoardState(builder.getState().currentNode().fen);
-    mocks.computeTreeCoverage.mockImplementation(actual.computeTreeCoverage);
-    mocks.fetchPositionMoves.mockImplementation(actual.fetchPositionMoves);
-    mocks.searchPosition.mockImplementation(async ({ fen }: { fen: string }) => [
-      fen === startFen ? [{ move: "Bc5", white: games, draw: 0, black: 0 }] : [],
-      [],
-    ]);
     mocks.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
       fens.map((fen) => ({
         fen,
@@ -1516,7 +1114,8 @@ test.each([100, 9])(
     const start = state.headers.start!;
     expect(state.currentNode().san).toBe("Bc4");
     expect(state.position).toEqual(start);
-    const result = await mocks.computeTreeCoverage.mock.results.at(-1)!.value;
+    await flush();
+    const result = lastCoverage();
     expect(result.coverageMap.get(start.join(","))).toBe(games >= 10 ? 0 : 1);
     expect(result.missingGamesMap.get(start.join(","))).toBe(games >= 10 ? games : 0);
     expect(result.gamesMap.get(start.join(","))).toBe(games);
@@ -1540,15 +1139,14 @@ test.each([100, 9])(
     expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
     expect(host.textContent).not.toContain("Board.Practice.Build.NextGap");
     expect(host.textContent).not.toContain("Board.Practice.Build.BiggestGap");
-    const computations = mocks.computeTreeCoverage.mock.calls.length;
+    const calls = mocks.searchPositionsStats.mock.calls.length;
     await act(async () => tree.getState().save());
-    expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(computations);
+    expect(mocks.searchPositionsStats).toHaveBeenCalledTimes(calls);
     expect(host.textContent?.includes("Board.Practice.Build.NoGapsFound")).toBe(games < 10);
   },
 );
 
 test("ten fully covered fractional continuations admit healthy completeness and a real missing branch removes it", async () => {
-  const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
   const builder = createTreeStore();
   expect(builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bc4"] }).success).toBe(
     true,
@@ -1565,12 +1163,6 @@ test("ten fully covered fractional continuations admit healthy completeness and 
   const initial = builder.getState();
   const startNode = getNodeAtPath(initial.root, start);
   const continuations = new Set(startNode.children.map((node) => getBoardState(node.fen)));
-  mocks.searchPosition.mockImplementation(async ({ fen }: { fen: string }) => [
-    (fen === getBoardState(startNode.fen) ? replies : continuations.has(fen) ? ["d3"] : []).map(
-      (move) => ({ move, white: 10, draw: 0, black: 0 }),
-    ),
-    [],
-  ]);
   mocks.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
     fens.map((fen) => ({
       fen,
@@ -1582,19 +1174,19 @@ test("ten fully covered fractional continuations admit healthy completeness and 
       ).map((move) => ({ move, white: 10, draw: 0, black: 0 })),
     })),
   );
-  mocks.computeTreeCoverage.mockImplementation(actual.computeTreeCoverage);
-  mocks.fetchPositionMoves.mockImplementation(actual.fetchPositionMoves);
   let tree!: TreeStore;
   const atoms = await renderRepertoireInfo(initial, "fractional-complete-start", (value) => {
     tree = value;
   });
   await act(async () => atoms.set(coverageMinGamesAtom, 10));
   expect(host.textContent).toContain("Board.Practice.Build.NoGapsFound");
-  let result = await mocks.computeTreeCoverage.mock.results.at(-1)!.value;
+  await flush();
+  let result = lastCoverage();
   expect(result.coverageMap.get(start.join(","))).toBe(1);
   expect(result.missingGamesMap.get(start.join(","))).toBe(0);
   await act(async () => tree.getState().deleteMove([...start, 9]));
-  result = await mocks.computeTreeCoverage.mock.results.at(-1)!.value;
+  await flush();
+  result = lastCoverage();
   expect(result.coverageMap.get(start.join(","))).toBeLessThan(1);
   expect(result.missingGamesMap.get(start.join(","))).toBe(10);
   expect(host.textContent).not.toContain("Board.Practice.Build.NoGapsFound");
@@ -1604,6 +1196,7 @@ test("ten fully covered fractional continuations admit healthy completeness and 
     expect(tree.getState().makeMoves({ payload: ["b6", "d3"] }).success).toBe(true);
     tree.getState().goToMove(start);
   });
+  await flush();
   expect(host.textContent).toContain("Board.Practice.Build.NoGapsFound");
   expect(mocks.notificationShow).not.toHaveBeenCalled();
 });
@@ -1613,17 +1206,15 @@ test("move row result bar renders W/D/L sections, >20 bare integer labels, and R
   builder.getState().makeMove({ payload: "e4", changePosition: false });
   const initial = builder.getState();
   const rootFen = getBoardState(initial.root.fen);
-  const dbMoves = {
-    moves: [{ move: "e4", white: 45, draw: 35, black: 20 }],
-    total: 100,
-  };
-  mocks.fetchPositionMoves.mockResolvedValue(dbMoves);
-  mocks.computeTreeCoverage.mockResolvedValue({
-    ...emptyCoverage,
-    dbMovesMap: new Map([[rootFen, dbMoves]]),
-  });
+  mocks.searchPositionsStats.mockImplementation(async (_db: unknown, fens: string[]) =>
+    fens.map((fen) => ({
+      fen,
+      openings: fen === rootFen ? [{ move: "e4", white: 45, draw: 35, black: 20 }] : [],
+    })),
+  );
 
   await renderRepertoireInfo(initial, "move-row-result-bar");
+  await flush();
 
   const row = moveRow("e4");
   const resultBar = row.querySelector<HTMLElement>(".mantine-Progress-root")!;
@@ -1659,73 +1250,6 @@ test("move row result bar renders W/D/L sections, >20 bare integer labels, and R
     );
     expect(tooltips).toContain("Board.Practice.ResultDistribution");
   });
-});
-
-test("StrictMode remount under an existing success owner seeds the reference move row", async () => {
-  const builder = createTreeStore();
-  expect(builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] }).success).toBe(true);
-  builder.getState().goToMove([0]);
-  const initial = builder.getState();
-  const e4Fen = getBoardState(initial.root.children[0].fen);
-  const statistics: PracticeStatistics = {
-    statisticsResult: {
-      coverageMap: new Map(),
-      gamesMap: new Map(),
-      missingGamesMap: new Map(),
-      dbMovesMap: new Map([
-        [
-          e4Fen,
-          {
-            moves: [
-              { move: "e5", white: 30, draw: 0, black: 0 },
-              { move: "c5", white: 70, draw: 0, black: 0 },
-            ],
-            total: 100,
-          },
-        ],
-      ]),
-    },
-    statisticsStatus: "success",
-    coverageMap: new Map(),
-    retryStatistics: () => undefined,
-    referenceDb: database,
-    selectedReference: database,
-    selectedReferenceKey: "db:reference",
-    referenceKey: "db:reference",
-    currencyGeneration: undefined,
-    currencyStatus: undefined,
-    currencyError: undefined,
-    currencyPending: false,
-  };
-  mocks.fetchPositionMoves.mockResolvedValue({ moves: [], total: 0 });
-  const store = createStore();
-  // These tests read moves in English SAN; the notation setting has its own tests.
-  store.set(moveNotationTypeAtom, "english");
-  store.set(tabsAtom, [
-    { name: "Repertoire", value: "tab", type: "analysis", gameOrigin: { kind: "none" } },
-  ]);
-  store.set(activeTabAtom, "tab");
-  store.set(referenceDbAtom, database);
-  await act(async () => {
-    root.render(
-      <StrictMode>
-        <MantineProvider>
-          <Provider store={store}>
-            <TreeStateProvider id="seed-on-remount" initial={initial}>
-              <WorkspaceTabScope tabId="tab">
-                <PracticeStatisticsContext.Provider value={statistics}>
-                  <RepertoireInfo />
-                </PracticeStatisticsContext.Provider>
-              </WorkspaceTabScope>
-            </TreeStateProvider>
-          </Provider>
-        </MantineProvider>
-      </StrictMode>,
-    );
-  });
-  expect(host.textContent).toContain("c5");
-  expect(host.textContent).toContain("70%");
-  expect(mocks.computeTreeCoverage).not.toHaveBeenCalled();
 });
 
 test("Import PGN button is rendered both without and with a reference database (empty and non-empty)", async () => {
@@ -1834,18 +1358,18 @@ test("rare opponent move row dims its SAN via Mantine dimmed colour instead of b
   expect(builder.getState().makeMoves({ payload: ["e4"] }).success).toBe(true);
   const initial = builder.getState();
   const afterE4Fen = getBoardState(initial.root.children[0].fen);
-  const dbMoves = {
-    moves: [
-      { move: "e5", white: 50, draw: 0, black: 0 },
-      { move: "c5", white: 2, draw: 0, black: 0 },
-    ],
-    total: 52,
-  };
-  mocks.fetchPositionMoves.mockResolvedValue(dbMoves);
-  mocks.computeTreeCoverage.mockResolvedValue({
-    ...emptyCoverage,
-    dbMovesMap: new Map([[afterE4Fen, dbMoves]]),
-  });
+  mocks.searchPositionsStats.mockImplementation(async (_db: unknown, fens: string[]) =>
+    fens.map((fen) => ({
+      fen,
+      openings:
+        fen === afterE4Fen
+          ? [
+              { move: "e5", white: 50, draw: 0, black: 0 },
+              { move: "c5", white: 2, draw: 0, black: 0 },
+            ]
+          : [],
+    })),
+  );
 
   const store = await renderRepertoireInfo(initial, "rare-move-dimmed");
   await act(async () => store.set(coverageMinGamesAtom, 10));
@@ -1994,8 +1518,6 @@ test("Build shows lines and due cards per repertoire move and lists the named po
       })),
     })),
   );
-  const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
-  mocks.computeTreeCoverage.mockImplementation(actual.computeTreeCoverage);
 
   const dueCard = { ...createEmptyCard(), reps: 1, due: new Date(Date.now() - 60_000) };
   const deck = buildFromTree(initial.root, "white", []).map((position) =>

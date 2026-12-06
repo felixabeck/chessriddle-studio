@@ -82,13 +82,6 @@ vi.mock("@/utils/repertoire", async (original) => {
   return {
     ...actual,
     getTreeStats: vi.fn(actual.getTreeStats),
-    computeTreeCoverage: vi.fn(async () => ({
-      coverageMap: new Map(),
-      gamesMap: new Map(),
-      missingGamesMap: new Map(),
-      dbMovesMap: new Map(),
-    })),
-    fetchPositionMoves: vi.fn(async () => ({ moves: [], total: 0 })),
   };
 });
 vi.mock("@/utils/treeReducer", async (original) => {

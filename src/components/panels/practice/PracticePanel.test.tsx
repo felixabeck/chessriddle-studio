@@ -255,23 +255,12 @@ vi.mock("./usePracticeStatistics", () => {
     statisticsStatus: "absent" as const,
     coverageMap: undefined,
     retryStatistics: () => undefined,
+    loadingProgress: null,
     referenceDb: null,
     selectedReference: null,
-    selectedReferenceKey: null,
-    referenceKey: null,
-    currencyGeneration: undefined,
-    currencyStatus: undefined,
-    currencyError: undefined,
-    currencyPending: false,
+    statisticsIdentity: null,
   };
-  return {
-    PracticeStatisticsContext: {
-      Provider: ({ children }: { children: React.ReactNode }) => children,
-    },
-    PracticeStatisticsProvider: ({ children }: { children: React.ReactNode }) => children,
-    usePracticeStatistics: () => statistics,
-    usePracticeStatisticsContext: () => statistics,
-  };
+  return { usePracticeStatistics: () => statistics };
 });
 vi.mock("./useDeckWeights", () => ({ useDeckWeights: vi.fn() }));
 vi.mock("lucide-react", async (importOriginal) => {

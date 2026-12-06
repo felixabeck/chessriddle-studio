@@ -64,14 +64,10 @@ function successStatistics(dbMovesMap: TreeStatistics): PracticeStatistics {
     statisticsStatus: "success",
     coverageMap: new Map(),
     retryStatistics: () => undefined,
+    loadingProgress: null,
     referenceDb: { id: { id: "reference" }, kind: "database" },
     selectedReference: { id: { id: "reference" }, kind: "database" },
-    selectedReferenceKey: "db:reference",
-    referenceKey: "db:reference",
-    currencyGeneration: undefined,
-    currencyStatus: undefined,
-    currencyError: undefined,
-    currencyPending: false,
+    statisticsIdentity: "reference",
   };
 }
 

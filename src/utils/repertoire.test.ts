@@ -18,8 +18,7 @@ import {
 import { createTreeStore } from "@/state/store/tree";
 import { openingLine } from "./tests/openingLine";
 
-const mocks = vi.hoisted(() => ({ searchPosition: vi.fn(), searchPositionsStats: vi.fn() }));
-vi.mock("./db", () => ({ searchPosition: mocks.searchPosition }));
+const mocks = vi.hoisted(() => ({ searchPositionsStats: vi.fn() }));
 vi.mock("@/platform/tauri", () => ({
     tauri: { searchPositionsStats: mocks.searchPositionsStats },
 }));
@@ -31,17 +30,43 @@ import {
     mergePositionStats,
     RECENT_GAMES_LIMIT,
     reachWeightsChange,
-    computeTreeCoverage,
+    collectStatisticsFens,
+    coverageFromStatistics,
     fetchBatchStatistics,
-    fetchPositionMoves,
-    fetchTreeStatistics,
     fetchTreesStatistics,
     findBiggestGap,
     getTreeStats,
     roundReachWeight,
+    treeStatisticsFromBatch,
 } from "./repertoire";
 
 const database: DatabaseHandle = { id: { id: "db" }, kind: "database" };
+
+/** The coverage of a tree from one statistics batch over the positions it needs. */
+async function computeTreeCoverage(
+    root: TreeNode,
+    color: "white" | "black",
+    db: DatabaseHandle,
+    minGames: number,
+    startPath: number[],
+    stateMoves: Map<string, Map<string, string>>,
+    signal?: AbortSignal,
+) {
+    const raw = await fetchBatchStatistics(
+        collectStatisticsFens(root, startPath),
+        db,
+        null,
+        signal,
+    );
+    return coverageFromStatistics(
+        root,
+        color,
+        treeStatisticsFromBatch(raw),
+        minGames,
+        startPath,
+        stateMoves,
+    );
+}
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -124,133 +149,6 @@ test("iterative tree stats match the previous varied-tree counts", () => {
     expect(getTreeStats(answered).openVariations).toBe(0);
 });
 
-test.each(["forward", "reverse"] as const)(
-    "overlapping identical-position fetches keep distinct operation ids and results in %s completion order",
-    async (completionOrder) => {
-        type SearchResult = Awaited<ReturnType<typeof import("./db").searchPosition>>;
-        let resolveFirst!: (result: SearchResult) => void;
-        let resolveSecond!: (result: SearchResult) => void;
-        const firstSearch = new Promise<SearchResult>((resolve) => {
-            resolveFirst = resolve;
-        });
-        const secondSearch = new Promise<SearchResult>((resolve) => {
-            resolveSecond = resolve;
-        });
-        mocks.searchPosition
-            .mockImplementationOnce(() => firstSearch)
-            .mockImplementationOnce(() => secondSearch);
-        const firstSignal = new AbortController().signal;
-        const secondSignal = new AbortController().signal;
-        const fen = defaultTree().root.fen;
-
-        const first = fetchPositionMoves(database, fen, firstSignal);
-        const second = fetchPositionMoves(database, fen, secondSignal);
-
-        expect(mocks.searchPosition).toHaveBeenCalledTimes(2);
-        const [firstCall, secondCall] = mocks.searchPosition.mock.calls;
-        const options = {
-            path: database,
-            type: "exact",
-            fen,
-            color: "white",
-            player: null,
-            result: "any",
-        };
-        expect(firstCall[0]).toEqual(options);
-        expect(secondCall[0]).toEqual(options);
-        expect(firstCall[2]).toBe(firstSignal);
-        expect(secondCall[2]).toBe(secondSignal);
-        expect(firstSignal).not.toBe(secondSignal);
-        expect(firstCall[1]).not.toBe(secondCall[1]);
-        expect(firstCall[1]).toMatch(/^coverage-calc:.+$/);
-        expect(secondCall[1]).toMatch(/^coverage-calc:.+$/);
-
-        const firstMove = { move: "e4", white: 10, draw: 2, black: 3 };
-        const secondMove = { move: "d4", white: 4, draw: 5, black: 6 };
-        const firstData: SearchResult = [
-            [
-                { ...firstMove, unknown: 0, last_played: null, year_counts: [], recent: [] },
-                {
-                    move: "*",
-                    white: 1,
-                    draw: 2,
-                    black: 3,
-                    unknown: 0,
-                    last_played: null,
-                    year_counts: [],
-                    recent: [],
-                },
-            ],
-            [],
-        ];
-        const secondData: SearchResult = [
-            [{ ...secondMove, unknown: 0, last_played: null, year_counts: [], recent: [] }],
-            [],
-        ];
-        const firstOperation = {
-            resolve: resolveFirst,
-            data: firstData,
-            promise: first,
-            expected: { moves: [firstMove], total: 21 },
-        };
-        const secondOperation = {
-            resolve: resolveSecond,
-            data: secondData,
-            promise: second,
-            expected: { moves: [secondMove], total: 15 },
-        };
-        const [earlier, later] =
-            completionOrder === "reverse"
-                ? [secondOperation, firstOperation]
-                : [firstOperation, secondOperation];
-        earlier.resolve(earlier.data);
-        await expect(earlier.promise).resolves.toEqual(earlier.expected);
-        later.resolve(later.data);
-        await expect(later.promise).resolves.toEqual(later.expected);
-
-        mocks.searchPosition.mockResolvedValueOnce([[], []]);
-        await expect(fetchPositionMoves(database, fen)).resolves.toEqual({ moves: [], total: 0 });
-        expect(mocks.searchPosition).toHaveBeenCalledTimes(3);
-        const [repeatedOptions, repeatedId, repeatedSignal] = mocks.searchPosition.mock.calls[2];
-        expect(repeatedOptions).toEqual(options);
-        expect(repeatedId).not.toBe(firstCall[1]);
-        expect(repeatedId).not.toBe(secondCall[1]);
-        expect(repeatedId).toMatch(/^coverage-calc:.+$/);
-        expect(repeatedSignal).toBeUndefined();
-        expect(firstSignal.aborted).toBe(false);
-        expect(secondSignal.aborted).toBe(false);
-    },
-);
-
-test("native cancellation propagates even when the renderer signal itself was not aborted", async () => {
-    mocks.searchPosition.mockRejectedValue({
-        tag: "backend-error",
-        category: "cancellation",
-        message: "native owner cancelled",
-    });
-    const signal = new AbortController().signal;
-    await expect(fetchPositionMoves(database, "fen", signal)).rejects.toMatchObject({
-        category: "cancellation",
-    });
-    expect(signal.aborted).toBe(false);
-});
-
-test("renderer cancellation never becomes empty repertoire success", async () => {
-    const controller = new AbortController();
-    const failure = new DOMException("Cancellation", "AbortError");
-    mocks.searchPosition.mockImplementation(async () => {
-        controller.abort();
-        throw failure;
-    });
-    await expect(fetchPositionMoves(database, "fen", controller.signal)).rejects.toBe(failure);
-});
-
-test("ordinary search failure rejects instead of publishing empty full coverage", async () => {
-    const failure = new Error("database unavailable");
-    mocks.searchPosition.mockRejectedValue(failure);
-    await expect(fetchPositionMoves(database, "fen")).rejects.toBe(failure);
-});
-
 test("a repetition line terminates coverage instead of recursing until the stack overflows", async () => {
     // 1. Nf3 Nf6 2. Ng1 Ng8 returns to the start position; with the clocks stripped both visits
     // share one board-state key, so stateMoves closes a cycle.
@@ -321,7 +219,6 @@ test("a repetition line terminates coverage instead of recursing until the stack
         expect.stringMatching(/^coverage-calc:/),
         { signal },
     );
-    expect(mocks.searchPosition).not.toHaveBeenCalled();
     expect(coverageMap.get("")).toBe(0.5);
     expect(coverageMap.get("0,0,0,0")).toBe(0.5);
     expect(coverageMap.get("0")).toBe(0.5);
@@ -1318,13 +1215,9 @@ test("fetchTreesStatistics issues one searchPositionsStats call over the union o
     expect(new Set(fens).size).toBe(fens.length);
 });
 
-test("the statistics request includes the path from the root to Start", async () => {
+test("the statistics a tree needs include the path from the root to Start", () => {
     const root = openingLine(["e4", "e5", "Nf3"]);
-    mocks.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
-        fens.map((fen) => ({ fen, openings: [] })),
-    );
-    await fetchTreeStatistics(root, [0, 0], database);
-    const fens = mocks.searchPositionsStats.mock.calls[0][1] as string[];
+    const fens = collectStatisticsFens(root, [0, 0]);
     expect(fens).toEqual(
         expect.arrayContaining([
             getBoardState(root.fen),

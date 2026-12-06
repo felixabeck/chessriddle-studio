@@ -53,12 +53,12 @@ import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import { useNotationFocus } from "@/components/boards/useNotationFocus";
 import { useSingleTreeTab } from "@/components/boards/useSingleTreeTab";
 import { NamedPositionList, type NamedPositionEntry } from "./NamedPositionList";
-import { getBoardState, getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
-import { useReferenceMoves } from "./useReferenceMoves";
+import { getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 import {
-  PracticeStatisticsProvider,
-  usePracticeStatisticsContext,
+  usePositionStatistics,
+  usePracticeStatistics,
   type CoverageStatus,
+  type PositionStatisticsStatus,
 } from "./usePracticeStatistics";
 import { getTabDestinationFile } from "@/utils/tabs";
 import { ChapterColorNotice } from "./ChapterColorNotice";
@@ -86,20 +86,7 @@ type RepertoireInfoProps = {
   onTrainPart?: (path: number[]) => void;
 };
 
-function RepertoireInfo(props: RepertoireInfoProps) {
-  const statistics = usePracticeStatisticsContext();
-  if (!statistics) {
-    // Standalone mount (no Practice panel above) owns the statistics fetch here.
-    return (
-      <PracticeStatisticsProvider>
-        <RepertoireInfoView {...props} />
-      </PracticeStatisticsProvider>
-    );
-  }
-  return <RepertoireInfoView {...props} />;
-}
-
-function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireInfoProps) {
+function RepertoireInfo({ deckPositions, nextDue, onTrainPart }: RepertoireInfoProps) {
   const { t } = useTranslation();
   const errorTitle = t("Common.Error");
   const commonErrorRef = useRef(errorTitle);
@@ -132,42 +119,28 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
   const makeMoves = useStore(store, (s) => s.makeMoves);
   const setStart = useStore(store, (s) => s.setStart);
 
-  const statistics = usePracticeStatisticsContext()!;
   const {
     statisticsResult: coverageResult,
     statisticsStatus: coverageStatus,
     coverageMap,
     retryStatistics: retryCoverage,
+    loadingProgress,
     referenceDb,
     selectedReference,
-    selectedReferenceKey,
-    referenceKey,
-    currencyGeneration,
-    currencyStatus,
-    currencyError,
-    currencyPending,
-  } = statistics;
+    statisticsIdentity,
+  } = usePracticeStatistics();
   const [currentTab] = useOwnerTab();
   const minGames = useAtomValue(coverageMinGamesAtom);
 
   const orientation = useMemo(() => headers.orientation || "white", [headers.orientation]);
 
-  const { dbMovesMap, replaceMoves } = useReferenceMoves({
-    currentFen: currentNode.fen,
-    referenceDb,
-    selectedReferenceKey,
-    referenceKey,
-    currencyGeneration,
-    currencyStatus,
-    currencyError,
-    currencyPending,
-    errorTitle,
-  });
-  const seededCoverageResult = useRef<typeof coverageResult>(null);
-  if (coverageResult && seededCoverageResult.current !== coverageResult) {
-    seededCoverageResult.current = coverageResult;
-    replaceMoves(coverageResult.dbMovesMap);
-  }
+  // The cursor's statistics: from the store, or a one-position read of their own that never waits
+  // for the whole tree's request.
+  const {
+    entry: positionEntry,
+    status: positionStatus,
+    retry: retryPosition,
+  } = usePositionStatistics(currentNode.fen, statisticsIdentity, referenceDb);
 
   const startPath = useMemo(() => headers.start || [], [headers.start]);
   const hasStart = headers.start != null && headers.start.length > 0;
@@ -211,10 +184,8 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
   );
 
   const positionMoves = useMemo(() => {
-    const boardFen = getBoardState(currentNode.fen);
-    const dbData = dbMovesMap.get(boardFen);
-    const movesFromDb = dbData?.moves ?? [];
-    const total = dbData?.total ?? 0;
+    const movesFromDb = positionEntry?.moves ?? [];
+    const total = positionEntry?.total ?? 0;
 
     const dbMoveMap = new Map(movesFromDb.map((m) => [m.move, m]));
 
@@ -262,7 +233,7 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
     }
 
     return allMoves.sort((a, b) => b.frequency - a.frequency);
-  }, [currentNode.fen, dbMovesMap, repertoireMoves, coverageMap]);
+  }, [positionEntry, repertoireMoves, coverageMap]);
 
   const isUserTurn = isUserToMove(currentNode.halfMoves, orientation);
 
@@ -340,7 +311,7 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
 
   return (
     <>
-      {!referenceDb ? (
+      {coverageStatus === "absent" ? (
         // Without a reference database nothing fills the pane: it scrolls as a whole, so a long
         // named-position list neither squeezes nor is squeezed by its neighbours.
         <Stack
@@ -369,7 +340,7 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
           p="sm"
           gap={0}
           className={`${paneClasses.root} ${paneClasses.content}`}
-          aria-busy={pending || undefined}
+          aria-busy={pending || coverageStatus === "pending" || undefined}
         >
           {colorNotice}
           {isBeforeStart && (
@@ -485,7 +456,11 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
             positionMoves={positionMoves}
             coverageMap={coverageMap}
             coverageStatus={coverageStatus}
+            coverageProgress={loadingProgress}
             onRetryCoverage={retryCoverage}
+            // While the reference is resolved the position's figures are on their way too.
+            positionStatus={coverageStatus === "pending" ? "loading" : positionStatus}
+            onRetryPosition={retryPosition}
             root={root}
             nextGap={nextGap}
             biggestGap={biggestGap}
@@ -528,7 +503,10 @@ function MovesView({
   positionMoves,
   coverageMap,
   coverageStatus,
+  coverageProgress,
   onRetryCoverage,
+  positionStatus,
+  onRetryPosition,
   root,
   nextGap,
   biggestGap,
@@ -547,7 +525,12 @@ function MovesView({
   positionMoves: PositionMove[];
   coverageMap: Map<string, number> | undefined;
   coverageStatus: CoverageStatus;
+  /** Percent of the running statistics request, null without a progress report. */
+  coverageProgress: number | null;
   onRetryCoverage: () => void;
+  /** The cursor position's own statistics: busy columns while loading, Retry when failed. */
+  positionStatus: PositionStatisticsStatus;
+  onRetryPosition: () => void;
   root: TreeNode;
   nextGap: number[] | null;
   biggestGap: number[] | null;
@@ -621,6 +604,7 @@ function MovesView({
   const feedback = (
     <CoverageFeedback
       status={coverageStatus}
+      progress={coverageProgress}
       onRetry={onRetryCoverage}
       nextGap={nextGap}
       biggestGap={biggestGap}
@@ -633,6 +617,14 @@ function MovesView({
     />
   );
 
+  const positionFailure = positionStatus === "error" && (
+    <RetryAlert
+      title={t("Board.Practice.Build.PositionFailed")}
+      onRetry={onRetryPosition}
+      data-position-statistics-error
+    />
+  );
+
   if (positionMoves.length === 0 && !hasResponses) {
     return (
       <ScrollArea
@@ -641,11 +633,17 @@ function MovesView({
         pt="sm"
       >
         <Stack gap="md">
-          <Stack align="center" py="xl">
-            <Text c="dimmed" fz="sm">
-              {t("Board.Practice.Build.NoMovesFound")}
-            </Text>
-          </Stack>
+          {positionFailure || (
+            <Stack align="center" py="xl" aria-busy={positionStatus === "loading" || undefined}>
+              {positionStatus === "loading" ? (
+                <Loader size={16} />
+              ) : (
+                <Text c="dimmed" fz="sm">
+                  {t("Board.Practice.Build.NoMovesFound")}
+                </Text>
+              )}
+            </Stack>
+          )}
           {feedback}
           {footer}
         </Stack>
@@ -660,7 +658,8 @@ function MovesView({
       pt="sm"
     >
       <Stack gap="md">
-        <Stack gap={0}>
+        {positionFailure}
+        <Stack gap={0} aria-busy={positionStatus === "loading" || undefined}>
           <Group justify="space-between" mb={4} px="xs">
             <Text fz="xs" fw={600} style={{ flex: 1 }}>
               {title}
@@ -795,6 +794,7 @@ function MovesView({
 
 function CoverageFeedback({
   status,
+  progress,
   onRetry,
   nextGap,
   biggestGap,
@@ -806,6 +806,7 @@ function CoverageFeedback({
   t,
 }: {
   status: CoverageStatus;
+  progress: number | null;
   onRetry: () => void;
   nextGap: number[] | null;
   biggestGap: number[] | null;
@@ -816,40 +817,23 @@ function CoverageFeedback({
   goToMove: (path: number[]) => void;
   t: ReturnType<typeof useTranslation>["t"];
 }) {
-  if (status === "absent") return null;
+  if (status === "absent" || status === "pending") return null;
   if (status === "loading") {
     return (
       <>
         <Divider />
-        <Group justify="center" py="sm" gap="xs">
+        <Group justify="center" py="sm" gap="xs" data-coverage-loading>
           <Loader size={12} />
           <Text fz="xs" c="dimmed">
-            {t("Board.Practice.Build.Loading")}
+            {progress !== null
+              ? t("Board.Practice.Build.LoadingProgress", { percent: Math.floor(progress) })
+              : t("Board.Practice.Build.Loading")}
           </Text>
         </Group>
       </>
     );
   }
-  if (status === "error") {
-    return (
-      <Alert
-        className={paneClasses.feedback}
-        classNames={{ body: paneClasses.feedbackBody }}
-        color="danger"
-        title={t("Common.Error")}
-      >
-        <Button
-          className={paneClasses.feedbackButton}
-          classNames={{ label: paneClasses.feedbackLabel }}
-          variant="light"
-          size="xs"
-          onClick={onRetry}
-        >
-          {t("Common.Retry")}
-        </Button>
-      </Alert>
-    );
-  }
+  if (status === "error") return <RetryAlert title={t("Common.Error")} onRetry={onRetry} />;
   if (nextGap || biggestGap) {
     return (
       <>
@@ -888,6 +872,38 @@ function CoverageFeedback({
         </Group>
       </Paper>
     </>
+  );
+}
+
+/** A failed read with its Retry, in the pane's feedback style. */
+function RetryAlert({
+  title,
+  onRetry,
+  ...data
+}: {
+  title: string;
+  onRetry: () => void;
+  "data-position-statistics-error"?: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Alert
+      className={paneClasses.feedback}
+      classNames={{ body: paneClasses.feedbackBody }}
+      color="danger"
+      title={title}
+      {...data}
+    >
+      <Button
+        className={paneClasses.feedbackButton}
+        classNames={{ label: paneClasses.feedbackLabel }}
+        variant="light"
+        size="xs"
+        onClick={onRetry}
+      >
+        {t("Common.Retry")}
+      </Button>
+    </Alert>
   );
 }
 

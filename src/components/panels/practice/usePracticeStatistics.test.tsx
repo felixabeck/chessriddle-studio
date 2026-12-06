@@ -1,56 +1,96 @@
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { MantineProvider } from "@mantine/core";
 import { Provider, createStore } from "jotai";
-import { act } from "react";
+import { act, useContext } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { TreeStateProvider } from "@/components/common/TreeStateContext";
-import { closeTreeStore } from "@/state/store/tree";
+import { TreeStateContext, TreeStateProvider } from "@/components/common/TreeStateContext";
+import { closeTreeStore, createTreeStore, type TreeStore } from "@/state/store/tree";
 import { activeTabAtom, coverageMinGamesAtom, referenceDbAtom, tabsAtom } from "@/state/atoms";
-import type { computeTreeCoverage } from "@/utils/repertoire";
+import { resetReferenceStatisticsForTests } from "@/state/referenceStatistics";
+import { cancellationError } from "@/platform/tauri";
 import { installMatchMediaStub } from "@/tests/matchMedia";
-import { defaultTree } from "@/utils/treeReducer";
-import { usePracticeStatistics } from "./usePracticeStatistics";
+import {
+  collectStatisticsFens,
+  coverageFromStatistics,
+  treeStatisticsFromBatch,
+} from "@/utils/repertoire";
+import { getBoardState, getMemoizedBoardStateMap, type TreeState } from "@/utils/treeReducer";
+import { usePracticeStatistics, type PracticeStatistics } from "./usePracticeStatistics";
 
 installMatchMediaStub();
 
 const mocks = vi.hoisted(() => ({
-  computeTreeCoverage: vi.fn(),
+  collection: vi.fn(),
+  searchPositionsStats: vi.fn(),
   notificationShow: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("@/hooks/useProgress", () => ({ useProgress: () => ({ item: null }) }));
 vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.notificationShow },
 }));
-vi.mock("@/utils/repertoire", async () => {
-  const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
-  return {
-    ...actual,
-    computeTreeCoverage: mocks.computeTreeCoverage,
-  };
-});
 vi.mock("@/platform/tauri", async (original) => {
   const actual = await original<typeof import("@/platform/tauri")>();
   return {
     ...actual,
-    tauri: { ...actual.tauri, collectionForDatabase: vi.fn(async () => null) },
+    tauri: new Proxy(actual.tauri, {
+      get(target, property, receiver) {
+        if (property === "searchPositionsStats") return mocks.searchPositionsStats;
+        if (property === "collectionForDatabase") return mocks.collection;
+        return Reflect.get(target, property, receiver);
+      },
+    }),
   };
 });
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-type CoverageResult = Awaited<ReturnType<typeof computeTreeCoverage>>;
-
 const database = { id: { id: "reference" }, kind: "database" as const };
+const TREE_ID = "practice-statistics";
 
+type Call = { fens: string[]; resolve: () => void; reject: (error: unknown) => void };
+let calls: Call[];
+let holdCalls: boolean;
+let lookups: (() => void)[];
 let root: Root;
 let host: HTMLDivElement;
 
+function openings(fen: string) {
+  // A deterministic reply per position: three moves, each played in 10, 20 and 30 games.
+  void fen;
+  return [
+    { move: "e4", white: 10, draw: 0, black: 0 },
+    { move: "d4", white: 0, draw: 20, black: 0 },
+    { move: "c4", white: 0, draw: 0, black: 30 },
+  ];
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
+  resetReferenceStatisticsForTests();
+  calls = [];
+  holdCalls = false;
+  lookups = [];
   localStorage.clear();
   sessionStorage.clear();
+  // The real collection resolution over a lookup that resolves when the test says so.
+  mocks.collection.mockImplementation(
+    () => new Promise((resolve) => lookups.push(() => resolve(null))),
+  );
+  mocks.searchPositionsStats.mockImplementation(
+    (_db: unknown, fens: string[]) =>
+      new Promise((resolve, reject) => {
+        const call: Call = {
+          fens,
+          resolve: () => resolve(fens.map((fen) => ({ fen, openings: openings(fen) }))),
+          reject,
+        };
+        calls.push(call);
+        if (!holdCalls) call.resolve();
+      }),
+  );
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -59,136 +99,270 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  closeTreeStore("practice-statistics");
-  closeTreeStore("practice-statistics-retry");
-  closeTreeStore("practice-statistics-reference");
+  closeTreeStore(TREE_ID);
+  resetReferenceStatisticsForTests();
   localStorage.clear();
   sessionStorage.clear();
 });
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
+/** 1.e4 e5 2.Nf3 with 1.d4 d5 beside it. */
+function repertoireTree(start?: number[]): TreeState {
+  const builder = createTreeStore();
+  expect(builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] }).success).toBe(true);
+  builder.getState().goToStart();
+  expect(builder.getState().makeMoves({ payload: ["d4", "d5"] }).success).toBe(true);
+  builder.getState().goToStart();
+  if (start) builder.getState().setStart(start);
+  builder.getState().save();
+  return builder.getState();
+}
+
+type Probe = { results: PracticeStatistics[]; statuses: string[] };
+
+function Hook({ probe, onStore }: { probe: Probe; onStore?: (store: TreeStore) => void }) {
+  const result = usePracticeStatistics();
+  onStore?.(useContext(TreeStateContext)!);
+  probe.results.push(result);
+  probe.statuses.push(result.statisticsStatus);
+  return null;
+}
+
+function newProbe(): Probe {
+  return { results: [], statuses: [] };
+}
+
+const latest = (probe: Probe) => probe.results.at(-1)!;
+
+async function settle() {
+  await act(async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
   });
-  return { promise, resolve, reject };
 }
 
-function makeCoverageResult(label: string): CoverageResult {
-  return {
-    coverageMap: new Map([[label, 1]]),
-    gamesMap: new Map([[label, 100]]),
-    missingGamesMap: new Map(),
-    dbMovesMap: new Map([[label, { moves: [], total: 100 }]]),
-  };
+async function resolveLookups() {
+  await act(async () => {
+    await Promise.resolve();
+    for (const resolve of lookups.splice(0)) resolve();
+  });
+  await settle();
 }
 
-async function renderStatistics(id = "practice-statistics") {
-  const store = createStore();
-  store.set(tabsAtom, [
-    { name: "Repertoire", value: "tab", type: "analysis", gameOrigin: { kind: "none" } },
-  ]);
-  store.set(activeTabAtom, "tab");
-  const result = { current: undefined as unknown as ReturnType<typeof usePracticeStatistics> };
-  function Harness() {
-    result.current = usePracticeStatistics();
-    return null;
-  }
+async function render(
+  jotai: ReturnType<typeof createStore>,
+  initial: TreeState,
+  probes: Probe[],
+  onStore?: (store: TreeStore) => void,
+) {
   await act(async () => {
     root.render(
       <MantineProvider>
-        <Provider store={store}>
-          <TreeStateProvider id={id} initial={defaultTree()}>
+        <Provider store={jotai}>
+          <TreeStateProvider id={TREE_ID} initial={initial}>
             <WorkspaceTabScope tabId="tab">
-              <Harness />
+              {probes.map((probe, index) => (
+                <Hook key={index} probe={probe} onStore={index === 0 ? onStore : undefined} />
+              ))}
             </WorkspaceTabScope>
           </TreeStateProvider>
         </Provider>
       </MantineProvider>,
     );
-    await Promise.resolve();
   });
-  await act(async () => store.set(referenceDbAtom, database));
-  return { result, store };
+  await settle();
 }
 
-test("an outcome from a superseded input is discarded", async () => {
-  const first = createDeferred<CoverageResult>();
-  const second = createDeferred<CoverageResult>();
-  const signals: (AbortSignal | undefined)[] = [];
-  mocks.computeTreeCoverage
-    .mockImplementationOnce((_root, _orient, _db, _min, _start, _moves, signal?: AbortSignal) => {
-      signals.push(signal);
-      return first.promise;
-    })
-    .mockImplementationOnce((_root, _orient, _db, _min, _start, _moves, signal?: AbortSignal) => {
-      signals.push(signal);
-      return second.promise;
-    });
+function jotaiStore(withReference = true) {
+  const store = createStore();
+  store.set(tabsAtom, [
+    { name: "Repertoire", value: "tab", type: "analysis", gameOrigin: { kind: "none" } },
+  ]);
+  store.set(activeTabAtom, "tab");
+  if (withReference) store.set(referenceDbAtom, database);
+  return store;
+}
 
-  const { result, store } = await renderStatistics();
-  expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(1);
-  expect(result.current.statisticsStatus).toBe("loading");
-
-  await act(async () => store.set(coverageMinGamesAtom, 100));
-  expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(2);
-  expect(signals[0]?.aborted).toBe(true);
-  expect(signals[1]?.aborted).toBe(false);
-
-  const staleResult = makeCoverageResult("stale");
-  await act(async () => {
-    first.resolve(staleResult);
-    await first.promise;
+function boardStates(state: TreeState, ...paths: number[][]) {
+  return paths.map((path) => {
+    let node = state.root;
+    for (const index of path) node = node.children[index];
+    return getBoardState(node.fen);
   });
+}
 
-  expect(result.current.statisticsStatus).toBe("loading");
-  expect(result.current.statisticsResult).toBeNull();
+test("a remount with an unchanged tree and reference is pending, then succeeds with no call and no loading line", async () => {
+  const jotai = jotaiStore();
+  const initial = repertoireTree();
+  const first = newProbe();
+  await render(jotai, initial, [first]);
+  await resolveLookups();
+  expect(latest(first).statisticsStatus).toBe("success");
+  expect(calls).toHaveLength(1);
 
-  const freshResult = makeCoverageResult("fresh");
-  await act(async () => {
-    second.resolve(freshResult);
-    await second.promise;
-  });
-
-  expect(result.current.statisticsStatus).toBe("success");
-  expect(result.current.statisticsResult).toBe(freshResult);
+  await act(async () => root.render(null));
+  const second = newProbe();
+  await render(jotai, initial, [second]);
+  // Busy until the reference is resolved, never "absent" (which shows a notice).
+  expect(second.statuses[0]).toBe("pending");
+  expect(second.statuses).not.toContain("absent");
+  await resolveLookups();
+  expect(latest(second).statisticsStatus).toBe("success");
+  expect(second.statuses).not.toContain("loading");
+  expect(calls).toHaveLength(1);
 });
 
-test("retryStatistics re-runs coverage computation after failure", async () => {
-  const recovered = makeCoverageResult("recovered");
-  mocks.computeTreeCoverage
-    .mockRejectedValueOnce(new Error("transient failure"))
-    .mockResolvedValueOnce(recovered);
+test("the figures equal coverage computed from the same statistics, and a threshold change recomputes with no call", async () => {
+  const jotai = jotaiStore();
+  const initial = repertoireTree();
+  const probe = newProbe();
+  await render(jotai, initial, [probe]);
+  await resolveLookups();
+  const fens = collectStatisticsFens(initial.root, []);
+  const statistics = treeStatisticsFromBatch(
+    new Map(fens.map((fen) => [fen, openings(fen) as never])),
+  );
+  const stateMoves = new Map<string, Map<string, string>>();
+  for (const [fen, entries] of Object.entries(getMemoizedBoardStateMap(initial.root, []))) {
+    const moves = new Map<string, string>();
+    for (const { node } of entries) {
+      for (const child of node.children) moves.set(child.san!, getBoardState(child.fen));
+    }
+    if (moves.size > 0) stateMoves.set(fen, moves);
+  }
+  const before = latest(probe).statisticsResult!;
+  expect(before).toEqual(
+    coverageFromStatistics(initial.root, "white", statistics, 50, [], stateMoves),
+  );
 
-  const { result } = await renderStatistics("practice-statistics-retry");
-  expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(1);
-  expect(result.current.statisticsStatus).toBe("error");
-  expect(result.current.statisticsResult).toBeNull();
+  await act(async () => jotai.set(coverageMinGamesAtom, 15));
+  const after = latest(probe).statisticsResult!;
+  expect(after).not.toBe(before);
+  expect(after).toEqual(
+    coverageFromStatistics(initial.root, "white", statistics, 15, [], stateMoves),
+  );
+  expect(calls).toHaveLength(1);
+});
+
+test("an edit that adds one position requests exactly that position", async () => {
+  const jotai = jotaiStore();
+  let tree!: TreeStore;
+  const probe = newProbe();
+  await render(jotai, repertoireTree(), [probe], (store) => (tree = store));
+  await resolveLookups();
+  expect(calls).toHaveLength(1);
+
+  await act(async () => {
+    tree.getState().goToMove([1, 0]);
+    tree.getState().makeMove({ payload: "c4" });
+  });
+  await settle();
+  expect(calls).toHaveLength(2);
+  expect(calls[1].fens).toEqual(boardStates(tree.getState(), [1, 0, 0]));
+  expect(latest(probe).statisticsStatus).toBe("success");
+});
+
+test("a cleared or moved Start requests exactly the newly needed positions and never reports them covered before the answer", async () => {
+  const jotai = jotaiStore();
+  let tree!: TreeStore;
+  const probe = newProbe();
+  const initial = repertoireTree([0, 0]);
+  await render(jotai, initial, [probe], (store) => (tree = store));
+  await resolveLookups();
+  expect(new Set(calls[0].fens)).toEqual(new Set(boardStates(initial, [], [0], [0, 0], [0, 0, 0])));
+
+  // Moving Start to the 1.d4 branch needs its two positions only.
+  holdCalls = true;
+  await act(async () => tree.getState().setStart([1]));
+  await settle();
+  expect(calls).toHaveLength(2);
+  expect(new Set(calls[1].fens)).toEqual(new Set(boardStates(initial, [1], [1, 0])));
+  expect(latest(probe).statisticsStatus).toBe("loading");
+  expect(latest(probe).coverageMap).toBeUndefined();
+  await act(async () => calls[1].resolve());
+  await settle();
+  expect(latest(probe).statisticsStatus).toBe("success");
+
+  // Every position is held now: clearing Start and narrowing it again make no call.
+  await act(async () => tree.getState().setStart([]));
+  await settle();
+  await act(async () => tree.getState().setStart([0, 0]));
+  await settle();
+  expect(calls).toHaveLength(2);
+  expect(latest(probe).statisticsStatus).toBe("success");
+});
+
+test("clearing a Start requests the branches outside it", async () => {
+  const jotai = jotaiStore();
+  let tree!: TreeStore;
+  const probe = newProbe();
+  const initial = repertoireTree([0, 0]);
+  await render(jotai, initial, [probe], (store) => (tree = store));
+  await resolveLookups();
+  await act(async () => tree.getState().setStart([]));
+  await settle();
+  expect(calls).toHaveLength(2);
+  expect(new Set(calls[1].fens)).toEqual(new Set(boardStates(initial, [1], [1, 0])));
+});
+
+test("a failure shows the retry state, Retry requests again, and two hooks on one batch are notified once", async () => {
+  const jotai = jotaiStore();
+  holdCalls = true;
+  const left = newProbe();
+  const right = newProbe();
+  await render(jotai, repertoireTree(), [left, right]);
+  await resolveLookups();
+  expect(calls).toHaveLength(1);
+  await act(async () => calls[0].reject(new Error("index unavailable")));
+  await settle();
+  expect(latest(left).statisticsStatus).toBe("error");
+  expect(latest(right).statisticsStatus).toBe("error");
   expect(mocks.notificationShow).toHaveBeenCalledTimes(1);
 
-  await act(async () => {
-    result.current.retryStatistics();
-  });
-
-  expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(2);
-  expect(result.current.statisticsStatus).toBe("success");
-  expect(result.current.statisticsResult).toBe(recovered);
+  await act(async () => latest(left).retryStatistics());
+  await settle();
+  expect(calls).toHaveLength(2);
+  await act(async () => calls[1].resolve());
+  await settle();
+  expect(latest(left).statisticsStatus).toBe("success");
+  // The other hook follows the store without a Retry of its own.
+  expect(latest(right).statisticsStatus).toBe("success");
+  expect(calls).toHaveLength(2);
 });
 
-test("a change of reference cancels the in-flight request", async () => {
-  const first = createDeferred<CoverageResult>();
-  const signals: (AbortSignal | undefined)[] = [];
-  mocks.computeTreeCoverage.mockImplementation(
-    (_root, _orient, _db, _min, _start, _moves, signal?: AbortSignal) => {
-      signals.push(signal);
-      return first.promise;
-    },
+test("a cancellation this hook did not cause ends in the retry state without a notice", async () => {
+  const jotai = jotaiStore();
+  holdCalls = true;
+  const probe = newProbe();
+  await render(jotai, repertoireTree(), [probe]);
+  await resolveLookups();
+  // Native cancels the read (the renderer's signal stays live).
+  await act(async () => calls[0].reject(cancellationError()));
+  await settle();
+  expect(latest(probe).statisticsStatus).toBe("error");
+  expect(mocks.notificationShow).not.toHaveBeenCalled();
+  holdCalls = false;
+  await act(async () => latest(probe).retryStatistics());
+  await settle();
+  expect(latest(probe).statisticsStatus).toBe("success");
+});
+
+test("one failed reference lookup is notified once with two hooks mounted", async () => {
+  mocks.collection.mockImplementation(
+    () => new Promise((_resolve, reject) => lookups.push(() => reject(new Error("lookup failed")))),
   );
-  const { store } = await renderStatistics("practice-statistics-reference");
-  expect(signals[0]?.aborted).toBe(false);
-  await act(async () => store.set(referenceDbAtom, { id: { id: "other" }, kind: "database" }));
-  expect(signals[0]?.aborted).toBe(true);
-  expect(mocks.computeTreeCoverage).toHaveBeenCalledTimes(2);
+  const left = newProbe();
+  const right = newProbe();
+  await render(jotaiStore(), repertoireTree(), [left, right]);
+  await resolveLookups();
+  expect(latest(left).statisticsStatus).toBe("absent");
+  expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ message: "lookup failed" }),
+  );
+});
+
+test("without a selected reference the status is absent and nothing is requested", async () => {
+  const probe = newProbe();
+  await render(jotaiStore(false), repertoireTree(), [probe]);
+  await resolveLookups();
+  expect(latest(probe).statisticsStatus).toBe("absent");
+  expect(calls).toHaveLength(0);
 });
