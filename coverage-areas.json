@@ -119,6 +119,7 @@
         "src/utils/repertoireCounts.ts",
         "src/utils/repertoireImport.ts",
         "src/utils/repertoireLayout.ts",
+        "src/utils/repertoireLines.ts",
         "src/utils/score.ts",
         "src/utils/scoresheet.ts",
         "src/utils/textField.ts",

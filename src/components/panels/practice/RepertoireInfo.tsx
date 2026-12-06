@@ -57,9 +57,9 @@ import {
   countRepertoireParts,
   lineAlong,
   placePracticeCards,
-  repertoireMovesAt,
   type PartCount,
 } from "@/utils/repertoireCounts";
+import { tableMovesAt } from "@/utils/repertoireLines";
 import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import { useNotationFocus } from "@/components/boards/useNotationFocus";
 import { useSingleTreeTab } from "@/components/boards/useSingleTreeTab";
@@ -86,9 +86,6 @@ function numberedMoveText(
 ): string {
   return `${formatMoveNumber(halfMoves)} ${formatSan(san)}`;
 }
-
-/** The table lists the whole tree's moves at the position; Start limits coverage and practice. */
-const WHOLE_TREE: readonly number[] = [];
 
 /** A row of the Repertoire panel's table. */
 type TableRow = PositionMove & {
@@ -224,18 +221,11 @@ function RepertoireView() {
     });
   }, [deckPositions, nextDueTime, placedCards, root]);
 
-  // Every move the tree holds at the cursor's position, on either turn and also before or outside
-  // Start: the opening tree's derivation (d-20261202-87). With the cursor inside Start a move held
-  // inside Start is the row (its coverage, lines and click stay inside Start); an occurrence outside
-  // Start only adds the moves Start does not hold.
-  const repertoireMoves = useMemo(() => {
-    if (isTreeViewDeferred(store)) return [];
-    const wholeTree = repertoireMovesAt(root, position, WHOLE_TREE);
-    if (startPath.length === 0 || !isPrefix(startPath, position)) return wholeTree;
-    const insideStart = repertoireMovesAt(root, position, startPath);
-    const held = new Set(insideStart.map((move) => move.san));
-    return [...insideStart, ...wholeTree.filter((move) => !held.has(move.san))];
-  }, [position, root, startPath, store]);
+  // Every move the tree holds at the cursor's position (`tableMovesAt`, d-20261202-87).
+  const repertoireMoves = useMemo(
+    () => (isTreeViewDeferred(store) ? [] : tableMovesAt(root, position, startPath)),
+    [position, root, startPath, store],
+  );
 
   const { heldRows, otherRows } = useMemo(() => {
     const movesFromDb = positionEntry?.moves ?? [];

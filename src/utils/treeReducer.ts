@@ -505,24 +505,94 @@ export function lineToTree(
 ): TreeState {
     const tree = defaultTree(root.fen);
     tree.headers.orientation = orientation;
-    let dest = tree.root;
-    const resolvedLength = getResolvedPathLength(root, position);
-    const mainline: number[] = [];
-    for (let depth = 1; depth <= resolvedLength; depth++) {
-        const source = getNodeAtPath(root, position.slice(0, depth));
-        if (source.move === null || source.san === null) break;
-        const copy = createNode({
+    const sources = lineNodes(root, position);
+    tree.position = copyLine(tree.root, sources, (source) =>
+        createNode({
             fen: source.fen,
-            move: source.move,
-            san: source.san,
+            move: source.move!,
+            san: source.san!,
             halfMoves: source.halfMoves,
-        });
-        dest.children = [copy];
-        dest = copy;
-        mainline.push(0);
-    }
-    tree.position = mainline;
+        }),
+    );
     return tree;
+}
+
+/**
+ * A new tree whose mainline is the whole path from `root` to `position`, as the tree holds it:
+ * every field a PGN keeps on the root and on each move (comments, NAGs, shapes, commands, clocks,
+ * evaluations, diagram, game end, names) is copied, the session-only ones are not, and sibling
+ * variations are dropped. The start position is `root`'s; `orientation` and `variant` come from
+ * `headers`; the cursor sits on the line's move at `cursorDepth`. `null` when `position` does not resolve
+ * completely or `cursorDepth` lies outside the line.
+ */
+export function annotatedLineToTree(
+    root: TreeNode,
+    headers: Pick<GameHeaders, "orientation" | "variant">,
+    position: readonly number[],
+    cursorDepth: number,
+): TreeState | null {
+    if (getResolvedPathLength(root, position) !== position.length) return null;
+    if (!Number.isSafeInteger(cursorDepth) || cursorDepth < 0 || cursorDepth > position.length) {
+        return null;
+    }
+    const sources = lineNodes(root, position);
+    if (sources.length !== position.length) return null;
+    const tree = defaultTree(root.fen);
+    tree.headers.orientation = headers.orientation;
+    if (headers.variant) tree.headers.variant = headers.variant;
+    tree.root = { ...persistedNodeFields(root), children: [] };
+    copyLine(tree.root, sources, (source) => ({ ...persistedNodeFields(source), children: [] }));
+    tree.position = Array<number>(cursorDepth).fill(0);
+    return tree;
+}
+
+/** The moves on the resolved part of `position`, stopping at the first node without a move. */
+function lineNodes(root: TreeNode, position: readonly number[]): TreeNode[] {
+    const nodes: TreeNode[] = [];
+    let node = root;
+    for (const index of position) {
+        const child = node.children[index];
+        if (!child || child.move === null || child.san === null) break;
+        nodes.push(child);
+        node = child;
+    }
+    return nodes;
+}
+
+/** Hangs a copy of each of `sources` below the previous one, from `root`; the mainline path. */
+function copyLine(
+    root: TreeNode,
+    sources: readonly TreeNode[],
+    copy: (source: TreeNode) => TreeNode,
+): number[] {
+    let dest = root;
+    for (const source of sources) {
+        const next = copy(source);
+        dest.children = [next];
+        dest = next;
+    }
+    return sources.map(() => 0);
+}
+
+/** A node's fields without its children and the session-only ones a PGN never holds. */
+function persistedNodeFields(node: TreeNode): Omit<TreeNode, "children"> {
+    const {
+        children: _children,
+        engineScore: _engineScore,
+        reportLine: _reportLine,
+        reportMark: _reportMark,
+        reportMarkOverridden: _reportMarkOverridden,
+        unsure: _unsure,
+        ...kept
+    } = node;
+    return {
+        ...kept,
+        nags: [...kept.nags],
+        shapes: kept.shapes.map((shape) =>
+            shape.modifiers ? { ...shape, modifiers: { ...shape.modifiers } } : { ...shape },
+        ),
+        ...(kept.gameEnd ? { gameEnd: { ...kept.gameEnd } } : {}),
+    };
 }
 
 type PathWalkNode = { readonly children: readonly PathWalkNode[] };

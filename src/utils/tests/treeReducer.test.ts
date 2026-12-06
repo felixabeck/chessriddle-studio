@@ -20,6 +20,7 @@ import {
     getNodeAtPath,
     getResolvedPathLength,
     isOneMoveSideLine,
+    annotatedLineToTree,
     lineToTree,
     nextInNotationOrder,
     normalizeTreeHalfMoves,
@@ -160,6 +161,97 @@ describe("game display name", () => {
         );
         expect(getGameName({ ...headers, white: "?", black: "?", event: "" })).toBe("Unknown");
     });
+});
+
+test("annotatedLineToTree keeps everything a PGN holds on the line and lands on the depth", () => {
+    const fen = "8/8/8/8/8/8/8/K6k b - - 0 23";
+    const tree = defaultTree(fen);
+    tree.root.comment = "root note";
+    tree.root.commands = "[%evp 1]";
+    const first = createNode({
+        fen: "after-first",
+        move: parseUci("h1h2")!,
+        san: "Kh2",
+        halfMoves: 46,
+    });
+    first.comment = "first note";
+    first.nags = [1];
+    first.score = { value: { type: "cp", value: 34 }, wdl: null };
+    first.depth = 20;
+    first.shapes = [{ orig: "h1", dest: "h2", brush: "green" }];
+    first.commands = "[%timestamp 3]";
+    first.clock = 61;
+    first.diagram = true;
+    first.positionName = "Corner";
+    first.engineScore = { value: { type: "cp", value: 99 }, wdl: null };
+    first.reportMark = 2;
+    first.unsure = true;
+    const main = createNode({
+        fen: "after-main",
+        move: parseUci("a1a2")!,
+        san: "Ka2",
+        halfMoves: 47,
+    });
+    const side = createNode({
+        fen: "after-side",
+        move: parseUci("a1b1")!,
+        san: "Kb1",
+        halfMoves: 47,
+    });
+    side.startingComment = "{why}";
+    side.reportLine = true;
+    side.gameEnd = { termination: "agreed" };
+    first.children = [main, side];
+    tree.root.children = [first];
+
+    const copied = annotatedLineToTree(
+        tree.root,
+        { orientation: "black", variant: "Chess960" },
+        [0, 1],
+        1,
+    );
+
+    expect(copied).not.toBeNull();
+    expect(copied!.headers.fen).toBe(fen);
+    expect(copied!.headers.orientation).toBe("black");
+    expect(copied!.headers.variant).toBe("Chess960");
+    expect(copied!.headers.start).toBeUndefined();
+    expect(copied!.position).toEqual([0]);
+    expect(copied!.root.comment).toBe("root note");
+    expect(copied!.root.commands).toBe("[%evp 1]");
+    const [move] = copied!.root.children;
+    expect(copied!.root.children).toHaveLength(1);
+    expect(move).toMatchObject({
+        san: "Kh2",
+        comment: "first note",
+        nags: [1],
+        depth: 20,
+        commands: "[%timestamp 3]",
+        clock: 61,
+        diagram: true,
+        positionName: "Corner",
+    });
+    expect(move.score).toEqual(first.score);
+    expect(move.shapes).toEqual(first.shapes);
+    expect(move.shapes).not.toBe(first.shapes);
+    expect(move.engineScore).toBeUndefined();
+    expect(move.reportMark).toBeUndefined();
+    expect(move.unsure).toBeUndefined();
+    expect(move.children).toHaveLength(1);
+    const [end] = move.children;
+    expect(end).toMatchObject({
+        san: "Kb1",
+        startingComment: "{why}",
+        gameEnd: { termination: "agreed" },
+    });
+    expect(end.reportLine).toBeUndefined();
+    expect(end.children).toEqual([]);
+    // The source tree is untouched.
+    expect(first.children).toHaveLength(2);
+
+    expect(annotatedLineToTree(tree.root, {}, [0, 2], 0)).toBeNull();
+    expect(annotatedLineToTree(tree.root, {}, [0, 1], 3)).toBeNull();
+    expect(annotatedLineToTree(tree.root, {}, [0, 1], 2)!.position).toEqual([0, 0]);
 });
 
 test("lineToTree copies only the path to a variation node onto a new mainline", () => {

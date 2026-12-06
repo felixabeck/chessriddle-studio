@@ -192,6 +192,12 @@ export interface TreeStoreState extends TreeState {
         changeHeaders?: boolean;
     }) => MoveSequenceResult;
     deleteMove: (path?: number[]) => void;
+    /**
+     * Deletes the subtrees at `paths` as one edit: repeated paths and paths below another path of
+     * the batch count once, a path that does not resolve completely (or the root) is skipped.
+     * Returns the number of moves removed; marks the tree unsaved only when it removed one.
+     */
+    deleteMoves: (paths: readonly (readonly number[])[]) => number;
     /** Deletes the whole side line `path` lies in, from its first move; a no-op on the main line. */
     deleteVariation: (path: number[]) => void;
     /** Deletes every move after `path`, keeping the move itself. */
@@ -593,6 +599,7 @@ type TreeMutationActions = Pick<
     | "appendMove"
     | "makeMoves"
     | "deleteMove"
+    | "deleteMoves"
     | "deleteVariation"
     | "deleteMovesAfter"
     | "promoteVariation"
@@ -923,6 +930,21 @@ function treeMutationActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMu
                     deleteMove(state, path ?? state.position);
                 }),
             ),
+        deleteMoves: (paths) => {
+            const targets = deletionTargets(get().root, paths);
+            if (targets.length === 0) return 0;
+            let removed = 0;
+            set(
+                produce((state) => {
+                    for (const path of targets) {
+                        removed += countNodes(getNodeAtPath(state.root, path));
+                        deleteMove(state, path);
+                    }
+                    state.dirty = true;
+                }),
+            );
+            return removed;
+        },
         deleteVariation: (path) =>
             set(
                 produce((state) => {
@@ -1366,6 +1388,7 @@ const UNDOABLE_EDITS = [
     "appendMove",
     "makeMoves",
     "deleteMove",
+    "deleteMoves",
     "deleteVariation",
     "deleteMovesAfter",
     "promoteVariation",
@@ -1843,6 +1866,41 @@ function rebaseTrackedPaths(
     if (state.headers.start) state.headers.start = rebase(state.headers.start) ?? fallback.start;
     if (state.practicePath != null)
         state.practicePath = rebase(state.practicePath) ?? fallback.practicePath;
+}
+
+/**
+ * The paths of `paths` that `deleteMoves` removes, in an order where no removal shifts a later
+ * one: complete, non-root paths of `root`, each once, none below another, deepest-last sibling
+ * first (numeric, element by element, descending).
+ */
+function deletionTargets(root: TreeNode, paths: readonly (readonly number[])[]): number[][] {
+    const resolved = paths.filter(
+        (path) => path.length > 0 && getResolvedPathLength(root, [...path]) === path.length,
+    );
+    const unique = [...new Map(resolved.map((path) => [path.join("."), [...path]])).values()];
+    const outermost = unique.filter(
+        (path) => !unique.some((other) => other !== path && isPrefix(other, path)),
+    );
+    return outermost.sort(comparePathsDescending);
+}
+
+function comparePathsDescending(a: readonly number[], b: readonly number[]): number {
+    for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
+        if (a[index] !== b[index]) return b[index] - a[index];
+    }
+    return b.length - a.length;
+}
+
+/** Nodes at and below `node`, counted without recursion. */
+function countNodes(node: TreeNode): number {
+    let count = 0;
+    const stack = [node];
+    while (stack.length > 0) {
+        const next = stack.pop()!;
+        count += 1;
+        stack.push(...next.children);
+    }
+    return count;
 }
 
 function deleteMove(state: TreeStoreState, path: number[]) {

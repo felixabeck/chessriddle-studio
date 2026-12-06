@@ -2004,6 +2004,72 @@ test("deleteVariation on the main line changes nothing", () => {
     expect(store.getState().dirty).toBe(false);
 });
 
+test("deleteMoves removes several subtrees as one undo step and rebases the cursor and Start", () => {
+    const { store, deepB, deepC } = threeBranchStore();
+    store.getState().goToMove([2, 0]);
+    store.getState().setStart([1, 0]);
+    store.setState({ dirty: false });
+    const before = store.getState().root;
+    const steps = store.getState().history.past.length;
+
+    // Repeated, nested and stale paths count once or not at all.
+    const removed = store.getState().deleteMoves([[0], [0], [0, 0], [1, 5], [], [2, 0, 3]]);
+
+    const state = store.getState();
+    expect(removed).toBe(2);
+    expect(state.root.children).toHaveLength(2);
+    expect(getNodeAtPath(state.root, state.position)).toBe(deepC);
+    expect(getNodeAtPath(state.root, state.headers.start!)).toBe(deepB);
+    expect(state.dirty).toBe(true);
+    expect(state.history.past).toHaveLength(steps + 1);
+
+    store.getState().undo();
+    expect(store.getState().root).toEqual(before);
+    expect(store.getState().history.past).toHaveLength(steps);
+});
+
+test("deleteMoves removes subtrees in different branches as one undo step", () => {
+    const { store, deepB } = threeBranchStore();
+    store.getState().goToMove([1, 0]);
+    const before = store.getState().root;
+    const steps = store.getState().history.past.length;
+
+    expect(store.getState().deleteMoves([[0], [2, 0]])).toBe(3);
+
+    const state = store.getState();
+    expect(state.root.children).toHaveLength(2);
+    expect(state.root.children[1].children).toEqual([]);
+    expect(getNodeAtPath(state.root, state.position)).toBe(deepB);
+    expect(state.history.past).toHaveLength(steps + 1);
+    store.getState().undo();
+    expect(store.getState().root).toEqual(before);
+});
+
+test("deleteMoves removes exactly the named siblings of a node with many children", () => {
+    const tree = defaultTree();
+    tree.root.children = Array.from({ length: 12 }, (_, index) => fixtureNode(`m${index}`));
+    const store = createTreeStore(undefined, tree);
+    const kept = tree.root.children.filter((_, index) => index !== 2 && index !== 10);
+
+    expect(store.getState().deleteMoves([[2], [10]])).toBe(2);
+
+    expect(store.getState().root.children).toEqual(kept);
+});
+
+test("deleteMoves without a path that resolves changes nothing and records no step", () => {
+    const { store } = threeBranchStore();
+    store.setState({ dirty: false });
+    const before = store.getState().root;
+    const steps = store.getState().history.past.length;
+
+    expect(store.getState().deleteMoves([])).toBe(0);
+    expect(store.getState().deleteMoves([[], [7], [0, 0, 0]])).toBe(0);
+
+    expect(store.getState().root).toBe(before);
+    expect(store.getState().dirty).toBe(false);
+    expect(store.getState().history.past).toHaveLength(steps);
+});
+
 test("promoteVariation on the main line leaves the game unmodified", () => {
     const store = nestedPracticePathStore();
     store.setState({ dirty: false });

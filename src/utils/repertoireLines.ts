@@ -1,0 +1,277 @@
+import { hasMistakeNag } from "./annotation";
+import { turnFromFen } from "./chessops";
+import { isPrefix } from "./misc";
+import type { LineMove } from "./namedPositionLines";
+import {
+    lineAlong,
+    repertoireMovesAt,
+    subtreeCountsFor,
+    type RepertoireMove,
+} from "./repertoireCounts";
+import { getBoardState, getMemoizedBoardStateMap, type TreeNode } from "./treeReducer";
+
+/** The whole tree: the moves held anywhere, before or outside Start too. */
+const WHOLE_TREE: readonly number[] = [];
+
+/**
+ * The moves the Repertoire table lists at the position `path`: every move the tree holds there, on
+ * either turn and also before or outside Start (d-20261202-87). With the position inside Start a
+ * move held inside Start comes first (its coverage, lines and click stay inside Start); an
+ * occurrence outside Start only adds the moves Start does not hold.
+ */
+export function tableMovesAt(
+    root: TreeNode,
+    path: readonly number[],
+    startPath: readonly number[],
+): RepertoireMove[] {
+    const wholeTree = repertoireMovesAt(root, path, WHOLE_TREE);
+    if (startPath.length === 0 || !isPrefix([...startPath], [...path])) return wholeTree;
+    const insideStart = repertoireMovesAt(root, path, startPath);
+    const held = new Set(insideStart.map((move) => move.san));
+    return [...insideStart, ...wholeTree.filter((move) => !held.has(move.san))];
+}
+
+/**
+ * The first moves of the lines from the position `path`: the table's moves, without a move whose
+ * node lies on the path itself (a repetition reaches the position again below one of its
+ * ancestors) and without a move whose node lies below another listed move. The remaining moves'
+ * subtrees are disjoint and never contain the position's node or an ancestor of it.
+ */
+export function lineFirstMoves(
+    root: TreeNode,
+    path: readonly number[],
+    startPath: readonly number[],
+): RepertoireMove[] {
+    const offPath = tableMovesAt(root, path, startPath).filter(
+        (move) => !isPrefix(move.path, [...path]),
+    );
+    return offPath.filter(
+        (move) => !offPath.some((other) => other !== move && isPrefix(other.path, move.path)),
+    );
+}
+
+/** One line from a position: a path from one of its first moves down to a leaf. */
+export type RepertoireLine = {
+    /** The leaf's path: the line's identity (first-move subtrees are disjoint). */
+    key: string;
+    leafPath: number[];
+    first: RepertoireMove;
+    /** Moves from the first move to the leaf, both included. */
+    moves: number;
+    /** The deepest named position on the whole path from the root to the leaf. */
+    name?: string;
+    /** The leaf's position goes on elsewhere in the tree (a transposition). */
+    continues: boolean;
+};
+
+/**
+ * Every line from the position `path`, in tree order: the own moves' lines, then the transposed
+ * ones, each move's leaves depth first. One pass over the subtrees below the first moves.
+ */
+export function linesFrom(
+    root: TreeNode,
+    path: readonly number[],
+    startPath: readonly number[],
+): RepertoireLine[] {
+    const occurrences = getMemoizedBoardStateMap(root, []);
+    // A move of another occurrence goes on from the leaf's position; a move back along the leaf's
+    // own path (a repetition) does not.
+    const continuesElsewhere = (leaf: TreeNode, leafPath: number[]) =>
+        (occurrences[getBoardState(leaf.fen)] ?? []).some((occurrence) =>
+            occurrence.node.children.some(
+                (_, index) => !isPrefix([...occurrence.path, index], leafPath),
+            ),
+        );
+    const lines: RepertoireLine[] = [];
+    for (const first of lineFirstMoves(root, path, startPath)) {
+        const nameAbove = deepestNameAbove(root, first.path);
+        const stack: { node: TreeNode; path: number[]; name?: string }[] = [
+            { node: first.node, path: first.path, name: first.node.positionName ?? nameAbove },
+        ];
+        while (stack.length > 0) {
+            const frame = stack.pop()!;
+            const { node } = frame;
+            if (node.children.length === 0) {
+                lines.push({
+                    key: frame.path.join("."),
+                    leafPath: frame.path,
+                    first,
+                    moves: frame.path.length - first.path.length + 1,
+                    name: frame.name,
+                    continues: continuesElsewhere(node, frame.path),
+                });
+                continue;
+            }
+            for (let index = node.children.length - 1; index >= 0; index -= 1) {
+                const child = node.children[index];
+                stack.push({
+                    node: child,
+                    path: [...frame.path, index],
+                    name: child.positionName ?? frame.name,
+                });
+            }
+        }
+    }
+    return lines;
+}
+
+/** The deepest name on the path from the root down to the parent of the node at `path`. */
+function deepestNameAbove(root: TreeNode, path: readonly number[]): string | undefined {
+    let name: string | undefined;
+    let node = root;
+    for (const index of path.slice(0, -1)) {
+        node = node.children[index];
+        if (!node) break;
+        if (node.positionName !== undefined) name = node.positionName;
+    }
+    return name;
+}
+
+/**
+ * The moves of `line` from its first move to its leaf, numbered from the position the line is
+ * listed at (`fromHalfMoves`, that node's ply): a transposed line keeps the numbers of here, not
+ * those of the move order the tree holds it in (d-20261202-87).
+ */
+export function lineMovesFromHere(
+    root: TreeNode,
+    line: RepertoireLine,
+    fromHalfMoves: number,
+): LineMove[] {
+    return lineAlong(root, line.leafPath)
+        .slice(line.first.path.length - 1)
+        .map((move, index) => ({ san: move.san, halfMoves: fromHalfMoves + 1 + index }));
+}
+
+/** What deleting a selection of lines removes. */
+export type LineDeletion = {
+    /** The highest nodes all of whose lines are selected: the subtrees to remove. */
+    paths: number[][];
+    /** Selected lines. */
+    lines: number;
+    /** Nodes in the removed subtrees. */
+    moves: number;
+    /** Selected lines whose first move is held after another move order. */
+    transposed: number;
+};
+
+/**
+ * The subtrees that deleting `selected` (lines of one `linesFrom` result of `root`) removes: for
+ * each selected line the highest node on it, from its first move down, all of whose lines are
+ * selected. Never a node above a line's first move, so never the position's node or an ancestor.
+ */
+export function lineDeletion(
+    root: TreeNode,
+    lines: readonly RepertoireLine[],
+    selected: ReadonlySet<string>,
+): LineDeletion {
+    const counts = subtreeCountsFor(root);
+    const chosen = lines.filter((line) => selected.has(line.key));
+    // Selected lines below each node from a first move down, keyed by the node's path.
+    const selectedBelow = new Map<string, number>();
+    for (const line of chosen) {
+        for (let depth = line.first.path.length; depth <= line.leafPath.length; depth += 1) {
+            const key = line.leafPath.slice(0, depth).join(".");
+            selectedBelow.set(key, (selectedBelow.get(key) ?? 0) + 1);
+        }
+    }
+    const roots = new Map<string, number[]>();
+    let moves = 0;
+    for (const line of chosen) {
+        let node: TreeNode = line.first.node;
+        for (let depth = line.first.path.length; depth <= line.leafPath.length; depth += 1) {
+            if (depth > line.first.path.length) node = node.children[line.leafPath[depth - 1]];
+            const path = line.leafPath.slice(0, depth);
+            const key = path.join(".");
+            const below = counts.get(node);
+            if (below && selectedBelow.get(key) === below.lines) {
+                if (!roots.has(key)) {
+                    roots.set(key, path);
+                    moves += below.nodes;
+                }
+                break;
+            }
+        }
+    }
+    return {
+        paths: [...roots.values()],
+        lines: chosen.length,
+        moves,
+        transposed: chosen.filter((line) => line.first.transposed).length,
+    };
+}
+
+/** An own reply held at a position, where a click on it goes. */
+export type HeldReply = { san: string; node: TreeNode; path: number[] };
+
+/** A position where the repertoire holds several own replies. */
+export type SeveralRepliesEntry = {
+    /** `confirmationKey` of the position and its replies. */
+    key: string;
+    /** The first occurrence in tree order (d-20261201-15). */
+    path: number[];
+    node: TreeNode;
+    /** Its own replies, each once, first occurrence first; never one marked ?, ?? or ?!. */
+    replies: HeldReply[];
+    /** The deepest named position on the path from the root to the position, the position too. */
+    name?: string;
+};
+
+/**
+ * Every position of `root` where `color` is to move and the tree holds two or more own replies,
+ * over all occurrences of the position (a reply marked ?, ?? or ?! is a "why not" line and does
+ * not count, d-20261202-79). One entry per position at its first occurrence, in tree order.
+ */
+export function severalReplies(root: TreeNode, color: "white" | "black"): SeveralRepliesEntry[] {
+    const entries: SeveralRepliesEntry[] = [];
+    for (const [boardState, occurrences] of Object.entries(getMemoizedBoardStateMap(root, []))) {
+        const replies: HeldReply[] = [];
+        const seen = new Set<string>();
+        for (const occurrence of occurrences) {
+            occurrence.node.children.forEach((child, index) => {
+                if (child.san === null || seen.has(child.san) || hasMistakeNag(child.nags)) return;
+                seen.add(child.san);
+                replies.push({ san: child.san, node: child, path: [...occurrence.path, index] });
+            });
+        }
+        if (replies.length < 2) continue;
+        const first = occurrences[0];
+        if (turnFromFen(first.node.fen) !== color) continue;
+        entries.push({
+            key: confirmationKey(
+                boardState,
+                replies.map((reply) => reply.san),
+            ),
+            path: first.path,
+            node: first.node,
+            replies,
+            name: first.node.positionName ?? deepestNameAbove(root, first.path),
+        });
+    }
+    return entries;
+}
+
+/** Length of a confirmation key: 16 hexadecimal digits. */
+export const CONFIRMATION_KEY_LENGTH = 16;
+
+/**
+ * The stored key of a confirmed position: a fixed-length digest of the position (`getBoardState`)
+ * and its set of own replies, so another reply set is another key and every key has one shape.
+ */
+export function confirmationKey(boardState: string, sans: readonly string[]): string {
+    return digest64(`${boardState}|${[...new Set(sans)].sort().join(",")}`);
+}
+
+/** A 64-bit non-cryptographic digest of `text` as 16 hexadecimal digits (two seeded 32-bit mixes). */
+function digest64(text: string): string {
+    let h1 = 0xdeadbeef;
+    let h2 = 0x41c6ce57;
+    for (let index = 0; index < text.length; index += 1) {
+        const code = text.charCodeAt(index);
+        h1 = Math.imul(h1 ^ code, 2654435761);
+        h2 = Math.imul(h2 ^ code, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    const hex = (value: number) => (value >>> 0).toString(16).padStart(8, "0");
+    return hex(h2) + hex(h1);
+}
