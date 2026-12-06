@@ -105,33 +105,70 @@ pub(crate) fn capture_database_before_mutation(
     target: &DatabaseFileTarget,
     cancellation: &CancellationToken,
 ) {
-    let Some(store) = store else {
-        return;
-    };
-    let result = (|| -> Result<Option<StoredVersion>, Error> {
-        let key =
-            authority.with_mut(|authority| authority.practice_storage_key(file.path_ref()))??;
-        if !store.database_enabled(&key)? {
-            return Ok(None);
-        }
-        capture_database(
-            store,
-            &key,
-            target,
-            CaptureMode::Throttled,
-            VersionReason::Edit,
-            None,
-            cancellation,
-        )
-    })();
+    let result = capture_database_if_enabled(
+        store,
+        authority,
+        file,
+        target,
+        CaptureMode::Throttled,
+        cancellation,
+    );
     match result {
-        Ok(_) | Err(Error::Cancellation) => {}
+        Ok(()) | Err(Error::Cancellation) => {}
         Err(Error::Conflict(message)) if message == UNINITIALISED_DATABASE => {}
         Err(error) => log::warn!(
             "database version could not be taken: {}",
             error.diagnostic()
         ),
     }
+}
+
+/// Saves the database as a version before a change that rewrites all of it (a renumber), when
+/// version history is on for it. Unlike `capture_database_before_mutation` it is not throttled,
+/// and a failed capture is returned so the change does not run without its version.
+pub(crate) fn capture_database_before_rewrite(
+    store: Option<&Arc<VersionStore>>,
+    authority: &SharedPathAuthority,
+    file: &DatabaseHandle,
+    target: &DatabaseFileTarget,
+    cancellation: &CancellationToken,
+) -> Result<(), Error> {
+    capture_database_if_enabled(
+        store,
+        authority,
+        file,
+        target,
+        CaptureMode::Forced,
+        cancellation,
+    )
+}
+
+/// Captures `target` as an edit version in `mode` when history is on for the database.
+fn capture_database_if_enabled(
+    store: Option<&Arc<VersionStore>>,
+    authority: &SharedPathAuthority,
+    file: &DatabaseHandle,
+    target: &DatabaseFileTarget,
+    mode: CaptureMode,
+    cancellation: &CancellationToken,
+) -> Result<(), Error> {
+    let Some(store) = store else {
+        return Ok(());
+    };
+    let key = authority.with_mut(|authority| authority.practice_storage_key(file.path_ref()))??;
+    if !store.database_enabled(&key)? {
+        return Ok(());
+    }
+    capture_database(
+        store,
+        &key,
+        target,
+        mode,
+        VersionReason::Edit,
+        None,
+        cancellation,
+    )
+    .map(|_| ())
 }
 
 #[allow(clippy::too_many_arguments)]

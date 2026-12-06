@@ -335,6 +335,7 @@ mod tests {
                 &state.database_repository,
                 fixture.database.clone(),
                 destination.clone(),
+                None,
                 token,
             )
         });

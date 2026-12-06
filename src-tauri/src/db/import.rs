@@ -459,8 +459,12 @@ pub(crate) enum ImportSource {
     /// A workspace file, resolved and opened through the path authority.
     Workspace(FileWorkspaceHandle),
     /// An open file the caller owns, read from its current position as plain PGN. `name` labels
-    /// it in progress and diagnostics.
-    Staged { name: String, file: std::fs::File },
+    /// it in progress and diagnostics; without one, the progress entry keeps the label the
+    /// renderer gave it.
+    Staged {
+        name: Option<String>,
+        file: std::fs::File,
+    },
 }
 
 /// Games between two `ConvertProgress` frames.
@@ -650,7 +654,7 @@ pub(crate) fn convert_sources_blocking<R: tauri::Runtime, T>(
                             decompressing_reader(context.display_name.as_deref(), file)?
                         }
                         ImportSource::Staged { name, file } => {
-                            context.display_name = Some(name);
+                            context.display_name = name;
                             Box::new(file)
                         }
                     };

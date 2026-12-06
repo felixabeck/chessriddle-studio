@@ -91,8 +91,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.linkedId.mockImplementation((name) => (name === "Me" ? "1503014" : undefined));
   historyFn.mockResolvedValue(history);
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: [], next_after: null });
-  mocks.fillPlayerElos.mockImplementation(async (_file, _id, fills: EloFill[]) => fills.length);
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [], next_after: null, numbering: "0" });
+  mocks.fillPlayerElos.mockImplementation(
+    async (_file, _id, _numbering, fills: EloFill[]) => fills.length,
+  );
   mocks.refresh.mockResolvedValue(undefined);
   host = document.createElement("div");
   document.body.append(host);
@@ -172,9 +174,13 @@ test("the whole flow pages through each source, confirms the count and writes in
     async (file: DatabaseHandle, _id: number, _scope: string, after: number | null) => {
       if (file === fileA)
         return after === null
-          ? { entries: many.slice(0, RATING_FILL_BATCH), next_after: RATING_FILL_BATCH }
-          : { entries: many.slice(RATING_FILL_BATCH), next_after: null };
-      return { entries: [entry(1, { time_control: "180+2" })], next_after: null };
+          ? {
+              entries: many.slice(0, RATING_FILL_BATCH),
+              next_after: RATING_FILL_BATCH,
+              numbering: "0",
+            }
+          : { entries: many.slice(RATING_FILL_BATCH), next_after: null, numbering: "0" };
+      return { entries: [entry(1, { time_control: "180+2" })], next_after: null, numbering: "0" };
     },
   );
   await render([sourceA, sourceB]);
@@ -202,7 +208,11 @@ test("the whole flow pages through each source, confirms the count and writes in
 
   await confirm();
   expect(
-    mocks.fillPlayerElos.mock.calls.map(([file, id, fills]) => [file, id, fills.length]),
+    mocks.fillPlayerElos.mock.calls.map(([file, id, _numbering, fills]) => [
+      file,
+      id,
+      fills.length,
+    ]),
   ).toEqual([
     [fileA, 7, RATING_FILL_BATCH],
     [fileA, 7, 2],
@@ -228,7 +238,11 @@ test("a failed history lookup is reported and the button can be used again", asy
   expect(dialog()).toBeNull();
   expect(button()!.disabled).toBe(false);
 
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [entry(1)],
+    next_after: null,
+    numbering: "0",
+  });
   await clickFill();
   expect(historyFn).toHaveBeenCalledTimes(2);
   expect(dialog()).not.toBeNull();
@@ -238,7 +252,7 @@ test("a failed source is reported by name and the others continue", async () => 
   const failure = new Error("database is locked");
   mocks.getPlayerEloGames.mockImplementation(async (file: DatabaseHandle) => {
     if (file === fileA) throw failure;
-    return { entries: [entry(9)], next_after: null };
+    return { entries: [entry(9)], next_after: null, numbering: "0" };
   });
   await render([sourceA, sourceB]);
   await clickFill();
@@ -264,6 +278,7 @@ test("nothing to fill shows an information instead of a confirmation", async () 
   mocks.getPlayerEloGames.mockResolvedValue({
     entries: [entry(1, { date: null })],
     next_after: null,
+    numbering: "0",
   });
   await render([sourceA]);
   await clickFill();
@@ -272,7 +287,7 @@ test("nothing to fill shows an information instead of a confirmation", async () 
     expect.objectContaining({ message: "Databases.FIDE.NothingToFill(system=FIDE,count=1)" }),
   );
 
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: [], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [], next_after: null, numbering: "0" });
   await clickFill();
   expect(mocks.show).toHaveBeenLastCalledWith(
     expect.objectContaining({ message: "Databases.FIDE.NoMissingRatings" }),
@@ -281,7 +296,7 @@ test("nothing to fill shows an information instead of a confirmation", async () 
 
 test("a failed second batch stops that source, names the games already filled and refreshes", async () => {
   const many = Array.from({ length: RATING_FILL_BATCH + 1 }, (_, index) => entry(index + 1));
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: many, next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: many, next_after: null, numbering: "0" });
   const failure = new Error("disk full");
   mocks.fillPlayerElos.mockResolvedValueOnce(RATING_FILL_BATCH).mockRejectedValueOnce(failure);
   await render([sourceA]);
@@ -301,7 +316,11 @@ test("a failed second batch stops that source, names the games already filled an
 });
 
 test("a durability-uncertain write warns not to retry and still refreshes", async () => {
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [entry(1)],
+    next_after: null,
+    numbering: "0",
+  });
   mocks.fillPlayerElos.mockRejectedValueOnce({
     tag: "backend-error",
     category: "durability",
@@ -324,7 +343,11 @@ test("a durability-uncertain write warns not to retry and still refreshes", asyn
 });
 
 test("a fill that finds every rating filled meanwhile says so instead of a success", async () => {
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [entry(1)],
+    next_after: null,
+    numbering: "0",
+  });
   mocks.fillPlayerElos.mockResolvedValueOnce(0);
   await render([sourceA]);
   await clickFill();
@@ -376,7 +399,11 @@ test.each([
   mocks.linkedId.mockImplementation((name) =>
     name === "Me" || name === "Other" ? "1503014" : undefined,
   );
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [entry(1)],
+    next_after: null,
+    numbering: "0",
+  });
   await render([sourceA]);
   await clickFill();
   expect(dialog()).not.toBeNull();
@@ -404,7 +431,11 @@ test("switching player while reading aborts that read", async () => {
 });
 
 test("a write keeps going and reports its result after the card closed mid-write", async () => {
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [entry(1)],
+    next_after: null,
+    numbering: "0",
+  });
   let release!: (count: number) => void;
   mocks.fillPlayerElos.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
   await render([sourceA]);
@@ -423,7 +454,11 @@ test("a write keeps going and reports its result after the card closed mid-write
 });
 
 test("a failed first batch reports its database and shows no count and no all-done information", async () => {
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [entry(1)],
+    next_after: null,
+    numbering: "0",
+  });
   const failure = new Error("database is locked");
   mocks.fillPlayerElos.mockRejectedValueOnce(failure);
   await render([sourceA]);
@@ -441,14 +476,18 @@ test("a failed first batch reports its database and shows no count and no all-do
 test("every database with fills is written and refreshed, and the sum is reported", async () => {
   mocks.getPlayerEloGames.mockImplementation(async (file: DatabaseHandle) =>
     file === fileA
-      ? { entries: [entry(1), entry(2)], next_after: null }
-      : { entries: [entry(5, { side: "black" })], next_after: null },
+      ? { entries: [entry(1), entry(2)], next_after: null, numbering: "0" }
+      : { entries: [entry(5, { side: "black" })], next_after: null, numbering: "0" },
   );
   await render([sourceA, sourceB]);
   await clickFill();
   await confirm();
   expect(
-    mocks.fillPlayerElos.mock.calls.map(([file, id, fills]) => [file, id, fills.length]),
+    mocks.fillPlayerElos.mock.calls.map(([file, id, _numbering, fills]) => [
+      file,
+      id,
+      fills.length,
+    ]),
   ).toEqual([
     [fileA, 7, 2],
     [fileB, 3, 1],
@@ -460,7 +499,11 @@ test("every database with fills is written and refreshed, and the sum is reporte
 });
 
 test("a card remounted while its write runs stays busy until the write ends", async () => {
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [entry(1)],
+    next_after: null,
+    numbering: "0",
+  });
   let release!: (count: number) => void;
   mocks.fillPlayerElos.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
   await render([sourceA]);
@@ -484,7 +527,11 @@ test("a card remounted while its write runs stays busy until the write ends", as
 });
 
 test("two clicks before the next render start one run", async () => {
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [entry(1)],
+    next_after: null,
+    numbering: "0",
+  });
   await render([sourceA]);
   await act(async () => {
     button()!.click();
@@ -497,14 +544,16 @@ test("two clicks before the next render start one run", async () => {
 test("a database whose write fails does not stop the next one", async () => {
   mocks.getPlayerEloGames.mockImplementation(async (file: DatabaseHandle) =>
     file === fileA
-      ? { entries: [entry(1)], next_after: null }
-      : { entries: [entry(5, { side: "black" })], next_after: null },
+      ? { entries: [entry(1)], next_after: null, numbering: "0" }
+      : { entries: [entry(5, { side: "black" })], next_after: null, numbering: "0" },
   );
   const failure = new Error("database is locked");
-  mocks.fillPlayerElos.mockImplementation(async (file: DatabaseHandle, _id, fills: EloFill[]) => {
-    if (file === fileA) throw failure;
-    return fills.length;
-  });
+  mocks.fillPlayerElos.mockImplementation(
+    async (file: DatabaseHandle, _id, _numbering, fills: EloFill[]) => {
+      if (file === fileA) throw failure;
+      return fills.length;
+    },
+  );
   await render([sourceA, sourceB]);
   await clickFill();
   await confirm();
@@ -521,7 +570,11 @@ test("a database whose write fails does not stop the next one", async () => {
 });
 
 test("after Cancel the button starts a new run", async () => {
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [entry(1)],
+    next_after: null,
+    numbering: "0",
+  });
   await render([sourceA]);
   await clickFill();
   const cancel = [...dialog()!.querySelectorAll("button")].find(
@@ -536,7 +589,11 @@ test("after Cancel the button starts a new run", async () => {
 });
 
 test("after a finished write the same card starts a new run", async () => {
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [entry(1)],
+    next_after: null,
+    numbering: "0",
+  });
   await render([sourceA]);
   await clickFill();
   await confirm();
@@ -587,6 +644,7 @@ test("Replace reads every rated game, names the changes and both skip reasons, a
       entry(5, { elo: 1600, date: null }),
     ],
     next_after: null,
+    numbering: "0",
   });
   await render([sourceA], "Me", "replace");
   expect(button()!.textContent).toBe("Databases.FIDE.ReplaceAll(system=FIDE)");
@@ -597,7 +655,7 @@ test("Replace reads every rated game, names the changes and both skip reasons, a
   expect(text).toContain("Databases.FIDE.ReplaceSkipped(system=FIDE,count=1)");
   expect(text).toContain("Databases.FIDE.ReplaceSkippedOnline(count=2)");
   await confirm("Databases.FIDE.Replace");
-  expect(mocks.fillPlayerElos).toHaveBeenCalledExactlyOnceWith(fileA, 7, [
+  expect(mocks.fillPlayerElos).toHaveBeenCalledExactlyOnceWith(fileA, 7, "0", [
     { game_id: 1, side: "white", expected: 1750, elo: 1900 },
   ]);
   expect(mocks.show).toHaveBeenLastCalledWith(
@@ -616,6 +674,7 @@ test("Replace with nothing to change shows an information instead of a confirmat
       entry(2, { elo: 1500, site: "https://lichess.org/AbCdEfGh" }),
     ],
     next_after: null,
+    numbering: "0",
   });
   await render([sourceA], "Me", "replace");
   await clickFill();
@@ -629,6 +688,7 @@ test("a replacement that finds every rating changed meanwhile says so", async ()
   mocks.getPlayerEloGames.mockResolvedValue({
     entries: [entry(1, { elo: 1750 })],
     next_after: null,
+    numbering: "0",
   });
   mocks.fillPlayerElos.mockResolvedValueOnce(0);
   await render([sourceA], "Me", "replace");
@@ -640,7 +700,11 @@ test("a replacement that finds every rating changed meanwhile says so", async ()
 });
 
 test("while a fill writes, the Replace action of the same card is busy too", async () => {
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [entry(1)],
+    next_after: null,
+    numbering: "0",
+  });
   let release!: (count: number) => void;
   mocks.fillPlayerElos.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
   await render([sourceA]);
@@ -653,7 +717,11 @@ test("while a fill writes, the Replace action of the same card is busy too", asy
 });
 
 test("a confirmation stays open and cannot be confirmed while the card's other action writes", async () => {
-  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [entry(1)],
+    next_after: null,
+    numbering: "0",
+  });
   let release!: (count: number) => void;
   mocks.fillPlayerElos.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
   await act(async () => {
@@ -685,4 +753,48 @@ test("a confirmation stays open and cannot be confirmed while the card's other a
   expect(replace.disabled).toBe(false);
   await act(async () => replace.click());
   expect(mocks.fillPlayerElos).toHaveBeenCalledTimes(2);
+});
+
+test("pages read under different game numberings stop that database as renumbered", async () => {
+  mocks.getPlayerEloGames.mockImplementation(
+    async (file: DatabaseHandle, _id: number, _scope: string, after: number | null) => {
+      if (file === fileA)
+        return after === null
+          ? { entries: [entry(1)], next_after: 1, numbering: "0" }
+          : { entries: [entry(2)], next_after: null, numbering: "1" };
+      return { entries: [entry(3)], next_after: null, numbering: "4" };
+    },
+  );
+  await render([sourceA, sourceB]);
+  await clickFill();
+  expect(mocks.show).toHaveBeenCalledWith(
+    expect.objectContaining({
+      title: "Databases.FIDE.FillSourceFailed(database=Club)",
+      message: "Databases.FIDE.Renumbered",
+    }),
+  );
+  await confirm();
+  expect(mocks.fillPlayerElos.mock.calls.map(([file, , numbering]) => [file, numbering])).toEqual([
+    [fileB, "4"],
+  ]);
+});
+
+test("a write refused because the database was renumbered says so", async () => {
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [entry(1)],
+    next_after: null,
+    numbering: "2",
+  });
+  mocks.fillPlayerElos.mockRejectedValueOnce({
+    tag: "backend-error",
+    category: "stale-game",
+    message: "The game changed on disk",
+  });
+  await render([sourceA]);
+  await clickFill();
+  await confirm();
+  expect(mocks.fillPlayerElos).toHaveBeenCalledWith(fileA, 7, "2", expect.any(Array));
+  expect(mocks.show).toHaveBeenCalledWith(
+    expect.objectContaining({ message: "Databases.FIDE.Renumbered" }),
+  );
 });

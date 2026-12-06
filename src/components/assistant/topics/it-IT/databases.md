@@ -2,7 +2,7 @@
 id: databases
 title: Database, esploratore, ricerca di posizione, giocatori e tornei
 summary: Aggiungi o scarica database di partite, scegli un database di riferimento, cerca posizioni nell’esploratore e sfoglia partite, giocatori e tornei.
-source: 1157c916e38ead30
+source: b0fbc9368f4ebbf4
 ---
 
 I database si trovano in [[page:library]] ({{label:SideBar.Library}}) insieme ai tuoi file PGN e sono archiviati in [[setting:databases-directory]].
@@ -20,6 +20,8 @@ Seleziona un database in [[page:library]] per gestirlo:
 
 All’interno della vista tabellare del database, passa tra {{label:Common.Games}}, {{label:Databases.Card.Players}} e {{label:Databases.Settings.Events}}:
 - Cerca e ordina le partite, visualizza un’anteprima (l’anteprima può nascondere le mosse con il pulsante a forma di occhio, [[setting:hide-preview-moves]]) o apri una partita sulla scacchiera di analisi. Fai clic su {{label:Common.MoreOptions}} per altri filtri, tra cui {{label:Databases.Game.Event}} (ogni edizione di un torneo ricorrente compare con il suo anno); quando sono nascosti, un punto sul pulsante indica che uno di essi è impostato. {{label:Databases.Game.SearchByPosition}} apre una scacchiera il cui pannello {{label:Board.Tabs.Database}} mostra le partite di questo database per la posizione che vi imposti o giochi.
+- Selezionare più partite: Ctrl/Cmd-clic aggiunge o toglie una partita, Maiusc-clic seleziona le righe intermedie, Ctrl/Cmd+A seleziona tutti i risultati della ricerca ed Esc annulla la selezione. La barra sopra l'elenco offre {{label:Databases.Selection.Export}} e {{label:Databases.Selection.Copy}}; puoi anche trascinare la selezione su un database nel pannello che si apre a destra. Le partite vengono scritte nell'ordine dell'elenco.
+- {{label:Databases.Renumber.Action}} nel menu ⋯ ({{label:Databases.Menu.Label}}) assegna a tutte le partite del database i numeri da 1 a N nell'ordinamento attuale di {{label:Common.Games}}. I filtri di ricerca non si applicano. Per una raccolta collegata il file PGN viene riscritto in quell'ordine; con la cronologia delle versioni attiva, lo stato precedente viene prima salvato come versione.
 - In {{label:Databases.Card.Players}}, seleziona un giocatore per consultare {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} e {{label:Home.Personal.Openings}} (un albero delle aperture interattivo), oltre alle informazioni FIDE tramite {{label:Databases.FIDE.Info}}. Usa {{label:Databases.OpeningTree.Prepare}} in {{label:Home.Personal.Openings}} per mantenere la variante, il colore e il periodo {{label:Databases.OpeningTree.Since}} selezionati.
 - Per vedere i punteggi FIDE ufficiali di un giocatore, apri {{label:Databases.FIDE.Info}} e scegli il giocatore giusto con {{label:Databases.FIDE.ThisIsThePlayer}}. Studio ricorda la scelta, mostra i punteggi FIDE attuali sotto il nome del giocatore e lo storico del punteggio in {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} e {{label:Databases.FIDE.Unlink}} correggono la scelta.
 - Per un giocatore collegato, i dati della partita in {{label:Board.Tabs.Info}} e in {{label:Databases.Game.EditData}} mostrano sotto il suo campo Elo il punteggio FIDE del mese della partita; {{label:Databases.FIDE.UseRating}} lo inserisce. La cadenza decide tra standard, rapid e blitz. Nella scheda del giocatore, {{label:Databases.FIDE.FillMissing}} inserisce il punteggio FIDE del mese di ogni partita in tutte le sue partite senza punteggio, dopo una conferma con il numero di partite.

@@ -280,6 +280,8 @@ const workspaceRestoreOnly = process.argv.includes("--workspace-restore");
 // Real pointer drags in the Library: a game row onto a database, a file row onto a folder, a
 // database into a new database folder.
 const libraryDragOnly = process.argv.includes("--library-drag");
+// Ctrl/Shift selection, Copy to database and Renumber games on a real database page.
+const databaseSelectionOnly = process.argv.includes("--database-selection");
 // A generated repertoire of at least 6,000 moves: open, coverage request, edits, save and reload,
 // with their timings printed.
 const repertoireScaleOnly = process.argv.includes("--repertoire-scale");
@@ -291,6 +293,7 @@ export const EXCLUSIVE_FLOW_FLAGS = [
   "--board-paste",
   "--coach-notebook",
   "--coach-review",
+  "--database-selection",
   "--external-link",
   "--fallback-engine-install",
   "--game-report",
@@ -13936,6 +13939,407 @@ ${libraryDragPgn(LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_COPIED_MOVES)}`;
   }
 }
 
+const DATABASE_SELECTION_ROOT_ID = "verify-database-selection-root";
+const DATABASE_SELECTION_TITLE = "verify selection source";
+const DATABASE_SELECTION_TARGET_FILENAME = "verify-selection-target.db3";
+const DATABASE_SELECTION_SEED_NAME = "verify-selection-seed";
+const DATABASE_SELECTION_TARGET_SEED_NAME = "verify-selection-target-seed";
+const DATABASE_SELECTION_TARGET_TITLE = "verify selection target";
+// Imported in this order, so game 1 is Delta; sorted by White the order is Alpha … Delta.
+const DATABASE_SELECTION_WHITES = ["Sel Delta", "Sel Alpha", "Sel Charlie", "Sel Bravo"];
+const databaseSelectionRow = (white) =>
+  `[...document.querySelectorAll('[data-database-pane="table"] tbody tr')].find(row => row.textContent.includes(${JSON.stringify(white)}) && row.getBoundingClientRect().width > 0)`;
+
+/** A click at (x, y) with `key` (a WebDriver key code) held down. */
+async function modifierClickAt(session, x, y, key) {
+  await session.call("POST", "/actions", {
+    actions: [
+      {
+        type: "key",
+        id: "keyboard",
+        actions: [
+          { type: "keyDown", value: key },
+          { type: "pause", duration: 0 },
+          { type: "pause", duration: 0 },
+          { type: "pause", duration: 0 },
+          { type: "keyUp", value: key },
+        ],
+      },
+      {
+        type: "pointer",
+        id: "mouse",
+        parameters: { pointerType: "mouse" },
+        actions: [
+          { type: "pause", duration: 0 },
+          { type: "pointerMove", duration: 0, x, y, origin: "viewport" },
+          { type: "pointerDown", button: 0 },
+          { type: "pointerUp", button: 0 },
+          { type: "pause", duration: 0 },
+        ],
+      },
+    ],
+  });
+}
+
+// --database-selection: friend-feedback rows 32 and 41 in the real app. Ctrl- and Shift-clicks
+// select games of a database, the selection bar copies them into another database of the Library,
+// Renumber games in the database menu gives the games the numbers of the list's White sort, and a
+// game opened in a tab before the renumber is saved afterwards under its new number.
+async function verifyDatabaseSelection(profileDirectory, screenshotDirectory) {
+  const filesWorkspace = join(profileDirectory, "path-owner-fixture", "files-workspace");
+  await mkdir(filesWorkspace, { recursive: true });
+  await writeFile(
+    join(filesWorkspace, `${DATABASE_SELECTION_SEED_NAME}.pgn`),
+    DATABASE_SELECTION_WHITES.map((white) =>
+      fixtureGamePgn("verify:database-selection", white, "Sel Black", "1. e4 e5 *"),
+    ).join("\n"),
+  );
+  await writeFile(
+    join(filesWorkspace, `${DATABASE_SELECTION_TARGET_SEED_NAME}.pgn`),
+    fixtureGamePgn("verify:database-selection", "Target Seed", "Sel Black", "1. d4 d5 *"),
+  );
+  const database = await seedDatabaseProfile(profileDirectory, {
+    flow: "database-selection",
+    filesWorkspace,
+    rootId: DATABASE_SELECTION_ROOT_ID,
+    databaseFilename: "verify-selection-source.db3",
+    databaseTitle: DATABASE_SELECTION_TITLE,
+    seedPgnName: DATABASE_SELECTION_SEED_NAME,
+  });
+
+  const { session, readLogSinceOpen } = await openAssertionSession({
+    label: "database-selection",
+    createLogReader: () => createSinceOpenLogReader(appLogFile(profileDirectory)),
+  });
+  const invoke = (command, args) =>
+    invokeIpc(session, "__verifyDatabaseSelectionIPC", command, args);
+  const whitesById = async (file) => {
+    const games = await invoke("get_games", {
+      file,
+      query: {
+        sides: "WhiteBlack",
+        options: { page: 1, pageSize: 25, sort: "id", direction: "asc", skipCount: false },
+      },
+      ticket: null,
+    });
+    return games.data.map((game) => `${game.id}:${game.white}`);
+  };
+  const pageState = () =>
+    session.execute(
+      `const rows = [...document.querySelectorAll('[data-database-pane="table"] tbody tr')]
+         .filter(row => row.getBoundingClientRect().width > 0);
+       const seen = new Set();
+       return {
+         path: location.pathname,
+         rows: rows.map(row => ({ text: row.textContent, selected: row.getAttribute('aria-selected') }))
+           .filter(row => !seen.has(row.text) && seen.add(row.text)),
+         bar: document.querySelector('[role="toolbar"][aria-label="Selected games"]')?.textContent ?? null,
+         notifications: [...document.querySelectorAll('.mantine-Notification-root')]
+           .map(node => node.innerText.replace(/\\s+/g, ' ').trim()),
+       };`,
+    );
+  const rowAt = (white) =>
+    reachableStableCoordinates(session, `game row ${white}`, databaseSelectionRow(white), [], {
+      leftInset: 60,
+    });
+  const ds = async (label, action) => {
+    const passed = await assertion(label, action);
+    if (!passed) {
+      try {
+        console.log(`  .. database-selection state: ${JSON.stringify(await pageState())}`);
+        await writeFlowScreenshot(
+          "database-selection",
+          screenshotDirectory,
+          `${label.split(" ")[0]}-fail.png`,
+          session,
+        );
+      } catch (error) {
+        console.log(`  .. ${label} failure evidence unavailable: ${error.message}`);
+      }
+    }
+    return passed;
+  };
+  try {
+    let target;
+    const opened = await ds("DS1 the database page lists the four seeded games", async () => {
+      await waitFor("database-selection renderer startup", () =>
+        session.execute(closeControlProbe),
+      );
+      await session.call("POST", "/window/rect", { width: 1400, height: 900 });
+      const root = (await invoke("get_database_workspace", {})).root;
+      target = await invoke("create_workspace_database", {
+        root,
+        filename: DATABASE_SELECTION_TARGET_FILENAME,
+        target: { kind: "root" },
+      });
+      // A database is listed as a copy target once it holds games.
+      const targetSeed = (await listFixtureEntries(invoke)).find(
+        (entry) => entry.name === DATABASE_SELECTION_TARGET_SEED_NAME,
+      );
+      if (!targetSeed) throw new Error("the target seed PGN is not in the files workspace");
+      await invoke("convert_pgn", {
+        progressId: `verify-database-selection:${randomUUID()}`,
+        files: [targetSeed.handle],
+        database: target,
+        title: DATABASE_SELECTION_TARGET_TITLE,
+        description: "database-selection target",
+        ticket: null,
+      });
+      await showLibraryOverview(session);
+      const opener = await reachableStableCoordinates(
+        session,
+        "Open database button",
+        `[...(document.querySelector(arguments[0])?.querySelectorAll('button') ?? [])].find(node => node.textContent.trim() === 'Open database')`,
+        [`[role="treeitem"][aria-label="${DATABASE_SELECTION_TITLE}"]`],
+      );
+      await clickAt(session, opener.x, opener.y);
+      await waitFor("the database page with four rows", async () => {
+        const state = await pageState();
+        return state.path === `/databases/${database.id.id}` && state.rows.length === 4;
+      });
+    });
+    const selected = await ds(
+      "DS2 a click, a Shift-click and a Ctrl-click select two games and show the bar",
+      async () => {
+        if (!opened) throw new Error("DS1 the database page did not open");
+        // Imported order: Delta 1, Alpha 2, Charlie 3, Bravo 4.
+        const alpha = await rowAt("Sel Alpha");
+        await clickAt(session, alpha.x, alpha.y);
+        const bravo = await rowAt("Sel Bravo");
+        await modifierClickAt(session, bravo.x, bravo.y, WEBDRIVER_KEY.shift);
+        await waitFor("three games selected", async () =>
+          (await pageState()).bar?.includes("3 games selected"),
+        );
+        const charlie = await rowAt("Sel Charlie");
+        await modifierClickAt(session, charlie.x, charlie.y, WEBDRIVER_KEY.control);
+        await waitFor("two games selected", async () =>
+          (await pageState()).bar?.includes("2 games selected"),
+        );
+        const state = await pageState();
+        const marked = state.rows.filter((row) => row.selected === "true").map((row) => row.text);
+        if (
+          marked.length !== 2 ||
+          !marked.some((text) => text.includes("Sel Alpha")) ||
+          !marked.some((text) => text.includes("Sel Bravo"))
+        ) {
+          throw new Error(`selected rows were ${JSON.stringify(marked)}`);
+        }
+        await writeFlowScreenshot(
+          "database-selection",
+          screenshotDirectory,
+          "selection-bar.png",
+          session,
+        );
+      },
+    );
+    await ds("DS3 Copy to database… copies the two games into the other database", async () => {
+      if (!selected) throw new Error("DS2 the games were not selected");
+      const copy = await reachableStableCoordinates(
+        session,
+        "Copy to database button",
+        `[...document.querySelectorAll('[role="toolbar"][aria-label="Selected games"] button')].find(node => node.textContent.trim() === 'Copy to database…')`,
+      );
+      await clickAt(session, copy.x, copy.y);
+      const choice = await reachableStableCoordinates(
+        session,
+        "target database in the picker",
+        `[...document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent.includes(arguments[0]))`,
+        [DATABASE_SELECTION_TARGET_TITLE],
+      );
+      await writeFlowScreenshot("database-selection", screenshotDirectory, "picker.png", session);
+      await clickAt(session, choice.x, choice.y);
+      await waitFor(
+        "the copy notification",
+        async () =>
+          (await pageState()).notifications.some((message) => message.includes("2 games copied")),
+        { timeoutMs: FILES_PROBE_TIMEOUT_MS },
+      );
+      const copied = (await whitesById(target)).map((entry) => entry.split(":")[1]);
+      if (JSON.stringify(copied) !== JSON.stringify(["Target Seed", "Sel Alpha", "Sel Bravo"])) {
+        throw new Error(`target database games were ${JSON.stringify(copied)}`);
+      }
+      console.log(`  .. copied games: ${copied.join(", ")}`);
+    });
+    const workspaceTabs = `[...document.querySelectorAll('header [role="tablist"] [role="tab"]')]`;
+    let gameTabId = null;
+    const gameOpened = await ds("DS4 Sel Delta (game 1) opens in a tab of its own", async () => {
+      if (!opened) throw new Error("DS1 the database page did not open");
+      await pressKeys(session, [
+        { type: "keyDown", value: "\uE00C" },
+        { type: "keyUp", value: "\uE00C" },
+      ]);
+      const delta = await rowAt("Sel Delta");
+      await clickAt(session, delta.x, delta.y);
+      const open = await reachableStableCoordinates(
+        session,
+        "Open game button",
+        `[...document.querySelectorAll('button')].find(node => node.textContent.trim() === 'Open game' && !node.disabled)`,
+      );
+      await clickAt(session, open.x, open.y);
+      gameTabId = await waitFor("the game's board tab", () =>
+        session.execute(
+          `const tab = ${workspaceTabs}.find((tab) => tab.getAttribute('aria-selected') === 'true');
+           return document.querySelector('cg-board') && tab && tab.textContent.includes('Sel Delta') ? tab.id : false;`,
+        ),
+      );
+      // The Library page link, left of the workspace tabs; it may come back on the overview.
+      const library = await reachableStableCoordinates(
+        session,
+        "Library page link",
+        `[...document.querySelectorAll('header a, header button, header [role="tab"]')].find((node) => node.textContent.trim() === 'Library')`,
+      );
+      await clickAt(session, library.x, library.y);
+      await waitFor("the Library page", () =>
+        session.execute(
+          "return location.pathname === '/library' || location.pathname.startsWith('/databases/')",
+        ),
+      );
+      if ((await pageState()).path === "/library") {
+        const opener = await reachableStableCoordinates(
+          session,
+          "Open database button",
+          `[...(document.querySelector(arguments[0])?.querySelectorAll('button') ?? [])].find(node => node.textContent.trim() === 'Open database')`,
+          [`[role="treeitem"][aria-label="${DATABASE_SELECTION_TITLE}"]`],
+        );
+        await clickAt(session, opener.x, opener.y);
+      }
+      await waitFor("the database page again", async () => (await pageState()).rows.length === 4);
+    });
+    const renumbered = await ds(
+      "DS5 Renumber games gives the games the numbers of the White sort",
+      async () => {
+        if (!opened) throw new Error("DS1 the database page did not open");
+        const firstRow = async () => (await pageState()).rows[0]?.text ?? "";
+        for (let attempt = 0; attempt < 3 && !(await firstRow()).includes("Sel Alpha"); attempt++) {
+          const header = await reachableStableCoordinates(
+            session,
+            "White column header",
+            `[...document.querySelectorAll('[data-database-pane="table"] thead th')].find(node => node.textContent.trim() === 'White' && node.getBoundingClientRect().width > 0)`,
+          );
+          await clickAt(session, header.x, header.y);
+          await sleep(500);
+        }
+        if (!(await firstRow()).includes("Sel Alpha")) {
+          throw new Error(`the White sort did not put Alpha first: ${await firstRow()}`);
+        }
+        const menu = await reachableStableCoordinates(
+          session,
+          "Database actions button",
+          `document.querySelector('button[aria-label="Database actions"]')`,
+        );
+        await clickAt(session, menu.x, menu.y);
+        const item = await reachableStableCoordinates(
+          session,
+          "Renumber games menu item",
+          `[...document.querySelectorAll('[role="menuitem"]')].find(node => node.textContent.includes('Renumber games'))`,
+        );
+        await clickAt(session, item.x, item.y);
+        const confirm = await reachableStableCoordinates(
+          session,
+          "Renumber confirm button",
+          `[...document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent.trim() === 'Renumber')`,
+        );
+        await writeFlowScreenshot(
+          "database-selection",
+          screenshotDirectory,
+          "confirm.png",
+          session,
+        );
+        await clickAt(session, confirm.x, confirm.y);
+        await waitFor(
+          "the renumber notification",
+          async () =>
+            (await pageState()).notifications.some((message) =>
+              message.includes("4 games renumbered"),
+            ),
+          { timeoutMs: FILES_PROBE_TIMEOUT_MS },
+        );
+        const byId = await whitesById(database);
+        const expected = ["1:Sel Alpha", "2:Sel Bravo", "3:Sel Charlie", "4:Sel Delta"];
+        if (JSON.stringify(byId) !== JSON.stringify(expected)) {
+          throw new Error(`games by number were ${JSON.stringify(byId)}`);
+        }
+        await writeFlowScreenshot(
+          "database-selection",
+          screenshotDirectory,
+          "renumbered.png",
+          session,
+        );
+        console.log(`  .. games by number after renumbering: ${byId.join(", ")}`);
+      },
+    );
+    await ds(
+      "DS6 the game tab opened before the renumber saves into its game's new number",
+      async () => {
+        if (!gameOpened || !renumbered) throw new Error("DS4 or DS5 did not pass");
+        const tab = await reachableStableCoordinates(
+          session,
+          "the game's tab",
+          `document.getElementById(arguments[0])`,
+          [gameTabId],
+        );
+        await clickAt(session, tab.x, tab.y);
+        await waitFor("the game's board", () =>
+          session.execute("return !!document.querySelector('cg-board')"),
+        );
+        await playPracticeBoardMove(session, "g1f3", "mouse");
+        await session.execute("document.activeElement?.blur(); return true;");
+        await pressKeys(session, [
+          { type: "keyDown", value: WEBDRIVER_KEY.control },
+          { type: "keyDown", value: "s" },
+          { type: "keyUp", value: "s" },
+          { type: "keyUp", value: WEBDRIVER_KEY.control },
+        ]);
+        const movesById = async () => {
+          const games = await invoke("get_games", {
+            file: database,
+            query: {
+              sides: "WhiteBlack",
+              options: { page: 1, pageSize: 25, sort: "id", direction: "asc", skipCount: false },
+            },
+            ticket: null,
+          });
+          return games.data.map((game) => `${game.id}:${game.white}:${game.moves}`);
+        };
+        const saved = await waitFor(
+          "the move saved into game 4",
+          async () => {
+            const rows = await movesById();
+            return rows.some((row) => row.startsWith("4:Sel Delta:") && row.includes("Nf3"))
+              ? rows
+              : false;
+          },
+          { timeoutMs: FILES_PROBE_TIMEOUT_MS },
+        );
+        const others = saved.filter((row) => !row.startsWith("4:"));
+        if (others.some((row) => row.includes("Nf3")) || saved.length !== 4) {
+          throw new Error(`games after the save were ${JSON.stringify(saved)}`);
+        }
+        await writeFlowScreenshot("database-selection", screenshotDirectory, "saved.png", session);
+        console.log(`  .. games after the save: ${saved.join(" | ")}`);
+      },
+    );
+    await ds("DS-Close database-selection application exits cleanly", async () => {
+      const closed = await closeApplicationThroughTitlebar(session, "database-selection");
+      if (!closed.gone || closed.survivors.length > 0) {
+        throw new Error(
+          `database-selection processes survived close: ${closed.survivors.join(", ")}`,
+        );
+      }
+    });
+  } finally {
+    const log = await collectIndependently(readLogSinceOpen);
+    console.log(
+      `  .. database-selection application-log ERROR/WARN:\n${
+        log.ok
+          ? formatSinceOpenLog(log.value).lines.join("\n") || "(none)"
+          : `unavailable (${log.error})`
+      }`,
+    );
+    await releaseSession(session, "database-selection");
+  }
+}
+
 function pngChunk(type, data) {
   const typeBytes = Buffer.from(type, "ascii");
   const length = Buffer.allocUnsafe(4);
@@ -15477,6 +15881,11 @@ async function main() {
       await verifyRepertoireCombine(
         profileDirectory,
         await flowScreenshotDirectory("repertoire-combine", screenshotDirectory),
+      );
+    } else if (databaseSelectionOnly) {
+      await verifyDatabaseSelection(
+        profileDirectory,
+        await flowScreenshotDirectory("database-selection", screenshotDirectory),
       );
     } else if (libraryDragOnly) {
       await verifyLibraryDrag(

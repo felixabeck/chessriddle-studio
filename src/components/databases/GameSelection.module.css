@@ -1,0 +1,91 @@
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  margin-bottom: var(--mantine-spacing-xs);
+  border: 1px solid var(--cf-border);
+  border-radius: var(--mantine-radius-md);
+  background: var(--cf-surface-inset);
+  flex-wrap: wrap;
+}
+
+.count {
+  font-weight: 500;
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.targets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.folder {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  padding: 6px 8px 2px;
+}
+
+.target {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: var(--mantine-radius-sm);
+  color: var(--cf-foreground);
+}
+
+.target:not(:disabled):hover {
+  background: var(--cf-primary-row-hover);
+}
+
+.target:disabled {
+  color: var(--mantine-color-dimmed);
+  cursor: default;
+}
+
+/* The database a drag would drop onto: the Library's drop ring. */
+.target[data-drop-highlight] {
+  background: color-mix(in srgb, var(--cf-primary) 12%, transparent);
+  box-shadow: inset 0 0 0 2px var(--cf-primary);
+}
+
+/* The databases a dragged selection can be dropped on, at the window's right edge. */
+.dropPanel {
+  position: fixed;
+  top: 72px;
+  right: var(--mantine-spacing-md);
+  max-height: calc(100vh - 72px - var(--mantine-spacing-md));
+  width: min(22rem, 40vw);
+  z-index: 300;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-sm);
+  overflow-y: auto;
+  background: var(--cf-card);
+  border: 1px solid var(--cf-primary);
+  border-radius: var(--mantine-radius-lg);
+  box-shadow: var(--cf-shadow-elevated);
+}
+
+.dropTitle {
+  font-weight: 600;
+}
+
+.dragPreview {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  padding: 4px 10px;
+  background: var(--cf-card);
+  color: var(--cf-card-foreground);
+  border: 1px solid var(--cf-primary);
+  border-radius: var(--mantine-radius-sm);
+  box-shadow: var(--cf-shadow-elevated);
+  font-size: var(--mantine-font-size-sm);
+  white-space: nowrap;
+}

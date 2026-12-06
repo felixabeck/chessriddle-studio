@@ -59,6 +59,10 @@ pub struct PlayerEloPage {
     pub entries: Vec<PlayerEloGame>,
     /// Pass as `after_game_id` for the next page; absent when no later game is left.
     pub next_after: Option<i32>,
+    /// The database's game numbering (`Info.GameNumbering`). Every page of one read must carry
+    /// the same value, and `fill_player_elos` refuses a different one: a renumber in between gave
+    /// the read game IDs to other games.
+    pub numbering: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Type)]
@@ -229,6 +233,7 @@ pub(super) fn get_player_elo_games_blocking(
         Ok(PlayerEloPage {
             entries,
             next_after,
+            numbering: super::renumber::game_numbering(db)?.to_string(),
         })
     })
 }
@@ -238,6 +243,7 @@ pub(super) fn get_player_elo_games_blocking(
 pub async fn fill_player_elos(
     file: DatabaseHandle,
     player_id: i32,
+    numbering: String,
     fills: Vec<EloFill>,
     state: tauri::State<'_, AppState>,
 ) -> Result<u32, Error> {
@@ -266,6 +272,7 @@ pub async fn fill_player_elos(
                     &search_cache,
                     file,
                     player_id,
+                    &numbering,
                     fills,
                     token,
                 )
@@ -296,12 +303,14 @@ fn validate_elo_fills(fills: &[EloFill]) -> Result<(), Error> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)] // The shared stores, the request and the operation's context.
 pub(super) fn fill_player_elos_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     repository: &DatabaseRepository,
     search_cache: &SearchCache,
     file: DatabaseHandle,
     player_id: i32,
+    numbering: &str,
     fills: Vec<EloFill>,
     cancellation: &CancellationToken,
 ) -> Result<u32, Error> {
@@ -319,6 +328,9 @@ pub(super) fn fill_player_elos_blocking(
         authority,
         &file,
         |db| {
+            if super::renumber::game_numbering(db)?.to_string() != numbering {
+                return Err(Error::StaleGame);
+            }
             filled = write_elo_fills(db, player_id, &fills, cancellation)?;
             if filled > 0 {
                 super::deletion::refresh_derived_database_data(db)?;

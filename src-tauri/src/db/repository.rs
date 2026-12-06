@@ -10100,6 +10100,7 @@ mod bound_sqlite_witnesses {
                 &repository,
                 protected.clone(),
                 output,
+                None,
                 &CancellationToken::new(),
             );
             assert_sqlite_shared_read_lock_is_held(&probe);

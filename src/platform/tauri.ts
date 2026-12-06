@@ -380,6 +380,8 @@ const DATABASE_WRITE_ARGUMENTS: ReadonlyMap<PropertyKey, number> = new Map([
     ["restoreCollectionArchive", 1],
     ["migrateLinkedCollection", 2],
     ["restoreDatabaseVersion", 0],
+    ["copyGamesToDatabase", 3],
+    ["renumberGames", 0],
 ]);
 
 function collectDatabaseWriteHandles(

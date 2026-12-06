@@ -134,8 +134,11 @@ impl PgnGame {
 pub async fn export_to_pgn(
     file: DatabaseHandle,
     destination: FileWorkspaceHandle,
+    selection: Option<GameSelection>,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), Error> {
+    // A selection is checked before the save dialog's grant is consumed.
+    let selection = selection.map(GameSelection::into_query).transpose()?;
     state
         .folder_switch
         .wait_for_migration(
@@ -164,7 +167,7 @@ pub async fn export_to_pgn(
     let export = move |cancellation: CancellationToken| async move {
         BLOCKING_GATEWAY
             .spawn_cancellable(cancellation, move |token| {
-                export_to_pgn_blocking(&authority, &repository, file, destination, token)
+                export_to_pgn_blocking(&authority, &repository, file, destination, selection, token)
             })
             .await
     };
@@ -191,6 +194,7 @@ pub(super) fn export_to_pgn_blocking(
     repository: &DatabaseRepository,
     file: DatabaseHandle,
     destination: FileWorkspaceHandle,
+    selection: Option<GameQuery>,
     cancellation: &CancellationToken,
 ) -> Result<(), Error> {
     #[cfg(test)]
@@ -202,11 +206,16 @@ pub(super) fn export_to_pgn_blocking(
         Ok::<_, Error>((resolved, snapshot))
     })??;
 
-    let collection_source = authority
-        .collections()?
-        .map(|service| service.export_snapshot(authority, &file, cancellation))
-        .transpose()?
-        .flatten();
+    // A linked index exports its source text (the selected games' text through
+    // `write_selection_pgn`).
+    let collection_source = match &selection {
+        None => authority
+            .collections()?
+            .map(|service| service.export_snapshot(authority, &file, cancellation))
+            .transpose()?
+            .flatten(),
+        Some(_) => None,
+    };
     if authority
         .collections()?
         .map(|service| service.contains_source(&destination))
@@ -217,7 +226,7 @@ pub(super) fn export_to_pgn_blocking(
             "choose an export destination outside active collections".into(),
         ));
     }
-    let mut database_connection = if collection_source.is_none() {
+    let mut database_connection = if collection_source.is_none() && selection.is_none() {
         Some(get_db_or_create(
             repository,
             &target,
@@ -237,6 +246,17 @@ pub(super) fn export_to_pgn_blocking(
                 return Err(Error::StaleGame);
             }
             return Ok(());
+        }
+        if let Some(query) = &selection {
+            return write_selection_pgn(
+                authority,
+                repository,
+                &file,
+                query.clone(),
+                temporary,
+                cancellation,
+            )
+            .map(|_| ());
         }
         let db = &mut **database_connection
             .as_mut()
@@ -267,6 +287,131 @@ pub(super) fn is_export_game_invalid_input(error: &Error) -> bool {
     )
 }
 
+/// One exported game: its row, both players, its event and site, and its scoresheet photos.
+type ExportRow = (Game, Player, Player, Event, Site, Option<String>);
+
+/// The joins every exported game is read with: both players, the event and the site.
+macro_rules! export_joins {
+    ($white:ident, $black:ident) => {
+        games::table
+            .inner_join($white.on(games::white_id.eq($white.field(players::id))))
+            .inner_join($black.on(games::black_id.eq($black.field(players::id))))
+            .inner_join(events::table.on(games::event_id.eq(events::id)))
+            .inner_join(sites::table.on(games::site_id.eq(sites::id)))
+    };
+}
+
+/// Games read per statement while exporting a selection.
+const EXPORT_SELECTION_BATCH: usize = 500;
+
+/// Writes the games of database `file` that `query` lists (a selection, see
+/// `GameSelection::into_query`) as PGN, in the list's order, and returns how many: a linked
+/// index writes each game's source text, any other database its stored games. Export and copy
+/// both write a selection through here.
+pub(super) fn write_selection_pgn<W: Write>(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    repository: &DatabaseRepository,
+    file: &DatabaseHandle,
+    query: GameQuery,
+    mut destination: W,
+    cancellation: &CancellationToken,
+) -> Result<usize, Error> {
+    if let Some(service) = authority.collections()? {
+        if let Some(mut listed) =
+            service.listed_sources(authority, file, query.clone(), cancellation)?
+        {
+            if listed.games.is_empty() {
+                return Err(Error::InvalidInput(NO_GAMES_SELECTED.into()));
+            }
+            listed.write_games(&mut destination, cancellation)?;
+            return Ok(listed.games.len());
+        }
+    }
+    let target = resolve_database(authority, file, PathOperation::DatabaseExport)?;
+    let mut connection =
+        get_db_or_create(repository, &target, Some(cancellation), authority, file)?;
+    stream_selection_to_pgn(
+        &mut connection,
+        authority,
+        file,
+        query,
+        destination,
+        cancellation,
+    )
+}
+
+fn stream_selection_to_pgn<W: Write>(
+    db: &mut SqliteConnection,
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    file: &DatabaseHandle,
+    query: GameQuery,
+    mut destination: W,
+    cancellation: &CancellationToken,
+) -> Result<usize, Error> {
+    // One read transaction: the IDs and every batch come from the same snapshot.
+    db.transaction::<_, Error, _>(|db| {
+        let ids = queries::game_list_ids(db, authority, file, query, cancellation)?;
+        if ids.is_empty() {
+            return Err(Error::InvalidInput(NO_GAMES_SELECTED.into()));
+        }
+        for batch in ids.chunks(EXPORT_SELECTION_BATCH) {
+            let rows = load_export_rows(db, batch, cancellation)?;
+            write_pgn_rows_with_photos(
+                &mut destination,
+                rows.into_iter().map(Ok::<_, Error>),
+                cancellation,
+                None,
+            )?;
+        }
+        Ok(ids.len())
+    })
+}
+
+pub(crate) const NO_GAMES_SELECTED: &str = "no games selected";
+
+/// The export rows of `ids`, in that order. A game deleted since the IDs were read is a stale
+/// selection.
+fn load_export_rows(
+    db: &mut SqliteConnection,
+    ids: &[i32],
+    cancellation: &CancellationToken,
+) -> Result<Vec<ExportRow>, Error> {
+    let (white_players, black_players) = diesel::alias!(players as white, players as black);
+    let base = export_joins!(white_players, black_players).filter(games::id.eq_any(ids));
+    let rows: Vec<ExportRow> = if scoresheet_photos_table_exists(db)? {
+        let query = base
+            .left_join(scoresheet_photos::table.on(games::id.eq(scoresheet_photos::game_id)))
+            .select((
+                games::all_columns,
+                white_players.fields(players::all_columns),
+                black_players.fields(players::all_columns),
+                events::all_columns,
+                sites::all_columns,
+                scoresheet_photos::photos.nullable(),
+            ));
+        sqlite_cancellation::with_sqlite_cancellation(cancellation, || query.load(db))?
+    } else {
+        let query = base.select((
+            games::all_columns,
+            white_players.fields(players::all_columns),
+            black_players.fields(players::all_columns),
+            events::all_columns,
+            sites::all_columns,
+        ));
+        sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
+            query.load::<(Game, Player, Player, Event, Site)>(db)
+        })?
+        .into_iter()
+        .map(|(game, white, black, event, site)| (game, white, black, event, site, None))
+        .collect()
+    };
+    let mut by_id: std::collections::HashMap<i32, ExportRow> =
+        rows.into_iter().map(|row| (row.0.id, row)).collect();
+    ids.iter()
+        .map(|id| by_id.remove(id).ok_or(Error::StaleGame))
+        .collect()
+}
+
 pub(crate) fn stream_database_to_pgn<W: Write>(
     db: &mut SqliteConnection,
     destination: W,
@@ -275,11 +420,7 @@ pub(crate) fn stream_database_to_pgn<W: Write>(
     max_games: Option<usize>,
 ) -> Result<(), Error> {
     let (white_players, black_players) = diesel::alias!(players as white, players as black);
-    let base = games::table
-        .inner_join(white_players.on(games::white_id.eq(white_players.field(players::id))))
-        .inner_join(black_players.on(games::black_id.eq(black_players.field(players::id))))
-        .inner_join(events::table.on(games::event_id.eq(events::id)))
-        .inner_join(sites::table.on(games::site_id.eq(sites::id)));
+    let base = export_joins!(white_players, black_players);
     if scoresheet_photos_table_exists(db)? {
         let mut query = base
             .left_join(scoresheet_photos::table.on(games::id.eq(scoresheet_photos::game_id)))
@@ -331,7 +472,7 @@ where
     )
 }
 
-pub(super) fn write_pgn_rows_with_photos<W, I>(
+pub(super) fn write_pgn_rows_with_photos<W, I, E>(
     destination: W,
     rows: I,
     cancellation: &CancellationToken,
@@ -339,9 +480,8 @@ pub(super) fn write_pgn_rows_with_photos<W, I>(
 ) -> Result<(), Error>
 where
     W: Write,
-    I: IntoIterator<
-        Item = diesel::QueryResult<(Game, Player, Player, Event, Site, Option<String>)>,
-    >,
+    I: IntoIterator<Item = Result<ExportRow, E>>,
+    E: Into<Error>,
 {
     let mut writer = BufWriter::new(destination);
     let mut rows = rows.into_iter();
@@ -351,7 +491,7 @@ where
             return Err(Error::Cancellation);
         }
         let Some(row) = rows.next() else { break };
-        let (game, white, black, event, site, scoresheet_photos) = row.map_err(Error::from)?;
+        let (game, white, black, event, site, scoresheet_photos) = row.map_err(Into::into)?;
         if let Some(limit) = max_games {
             if written_games >= limit {
                 return Err(Error::ResourceLimit(EXPORT_TOO_MANY_GAMES.into()));

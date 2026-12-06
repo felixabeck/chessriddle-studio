@@ -638,6 +638,7 @@ impl CollectionService {
             self.pgn_repository.clone(),
             pgn::PgnCapabilityRebind::new(authority.clone(), &record.file).qualified(binding),
             cancellation.clone(),
+            pgn::WholeFileVersion::Edit,
             move |source, ranges, target, token| {
                 #[cfg(test)]
                 let _fault = prepared_service

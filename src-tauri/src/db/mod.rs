@@ -11,20 +11,24 @@ pub use database_folders::{
 };
 mod deletion;
 mod export;
+mod game_selection;
 mod import;
 mod merge;
 mod player_elo_fill;
 mod player_statistics;
 mod player_tournaments;
 mod queries;
+mod renumber;
 pub use self::deletion::*;
 pub use self::export::*;
+pub use self::game_selection::*;
 pub use self::import::*;
 pub use self::merge::*;
 pub use self::player_elo_fill::*;
 pub use self::player_statistics::*;
 pub use self::player_tournaments::*;
 pub use self::queries::*;
+pub use self::renumber::*;
 mod content_validation;
 pub(crate) use content_validation::rebind_stamp_at;
 #[cfg(test)]
@@ -397,28 +401,78 @@ fn with_validated_mutation(
     file: &DatabaseHandle,
     operation: impl FnOnce(&mut SqliteConnection) -> Result<(), Error>,
 ) -> Result<(), Error> {
+    with_versioned_mutation(
+        repository,
+        search_cache,
+        target,
+        cancellation,
+        authority,
+        file,
+        MutationVersion::BeforeEdit,
+        operation,
+    )
+}
+
+/// Which version a database mutation saves first.
+#[derive(Clone, Copy)]
+enum MutationVersion {
+    /// The throttled version of an ordinary edit; a failed capture is logged.
+    BeforeEdit,
+    /// An unthrottled version; a failed capture refuses the mutation (a renumber).
+    BeforeRewrite,
+}
+
+#[allow(clippy::too_many_arguments)] // The shared stores, the database and the operation.
+fn with_versioned_mutation(
+    repository: &DatabaseRepository,
+    search_cache: &SearchCache,
+    target: &DatabaseFileTarget,
+    cancellation: &CancellationToken,
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    file: &DatabaseHandle,
+    version: MutationVersion,
+    operation: impl FnOnce(&mut SqliteConnection) -> Result<(), Error>,
+) -> Result<(), Error> {
     #[cfg(test)]
     database_command_checkpoint("mutation_owner", file);
     let result = repository.with_write_lock_cancellable(target, cancellation, || {
         guard_database_mutation(authority, file, PathOperation::DatabaseMutate)?;
         #[cfg(test)]
         database_command_checkpoint("mutation_owned", file);
-        crate::version_history::capture_database_before_mutation(
-            repository.version_store(),
-            authority,
-            file,
-            target,
-            cancellation,
-        );
+        match version {
+            MutationVersion::BeforeEdit => {
+                crate::version_history::capture_database_before_mutation(
+                    repository.version_store(),
+                    authority,
+                    file,
+                    target,
+                    cancellation,
+                )
+            }
+            MutationVersion::BeforeRewrite => {
+                crate::version_history::capture_database_before_rewrite(
+                    repository.version_store(),
+                    authority,
+                    file,
+                    target,
+                    cancellation,
+                )?
+            }
+        }
         repository.ensure_schema_current(target, Some(cancellation))?;
         let mut connection = repository.initialization_connection(target, Some(cancellation))?;
-        connection.transaction::<_, Error, _>(|db| {
-            bump_revision_in_transaction(db, target.path(), cancellation, |db| {
+        // An interrupted write makes SQLite roll back by itself; the transaction's own ROLLBACK
+        // then fails, and that failure must not hide the cancellation.
+        let mut cancelled = false;
+        let outcome = connection.transaction::<_, Error, _>(|db| {
+            let result = bump_revision_in_transaction(db, target.path(), cancellation, |db| {
                 migrations::check_current_database(db)?;
                 operation(db)
-            })
-        })?;
-        Ok(())
+            });
+            cancelled = matches!(result, Err(Error::Cancellation));
+            result
+        });
+        sqlite_cancellation::classify_transaction_outcome(outcome, cancelled)
     });
     finish_search_cache_after_transaction(result, search_cache, target)
 }
@@ -1381,6 +1435,24 @@ fn database_app_with_grant(
     (app.handle().clone(), DatabaseHandle::new(commit.id))
 }
 
+/// Grants `path` as a database with every database operation, named after its file.
+#[cfg(test)]
+fn grant_database(
+    app: &tauri::AppHandle<tauri::test::MockRuntime>,
+    path: &std::path::Path,
+) -> DatabaseHandle {
+    use tauri::Manager;
+    let state = app.state::<AppState>();
+    let mut guard = state.pgn_path_authority.raw_for_test().lock().unwrap();
+    let authority = guard.as_mut().unwrap();
+    let commit = authority.grant_persistent_file_for_test(
+        path,
+        &path.file_name().unwrap().to_string_lossy(),
+        full_database_operations(),
+    );
+    DatabaseHandle::new(commit.id)
+}
+
 #[cfg(test)]
 fn grant_pgn_file(
     app: &tauri::AppHandle<tauri::test::MockRuntime>,
@@ -1448,6 +1520,8 @@ mod conversion_cancellation_tests;
 mod game_cas_tests;
 #[cfg(test)]
 mod merge_tests;
+#[cfg(test)]
+mod renumber_tests;
 #[cfg(test)]
 use game_cas_tests::test_game_stamp;
 #[cfg(test)]
@@ -4265,8 +4339,9 @@ mod tests {
         // present-arm re-resolve, the single-game recent lookup's read resolution, and
         // the owner-orientation inference's read resolution, the rating fill's read and
         // mutation resolutions, the Coach's check of its look-up databases (step 18), and the
-        // conversion core's check before its empty-sources return beside the shared writer's.
-        assert_eq!(production.matches("resolve_database(").count(), 31);
+        // conversion core's check before its empty-sources return beside the shared writer's,
+        // and the selection writer's read resolution shared by selection export and copy.
+        assert_eq!(production.matches("resolve_database(").count(), 32);
         // The conversion core refuses an unwritable target before it returns for no sources.
         let core = production
             .split("pub(crate) fn convert_sources_blocking<")
@@ -6259,6 +6334,7 @@ mod tests {
                 &state.database_repository,
                 handle,
                 destination,
+                None,
                 &CancellationToken::new(),
             )
         })
@@ -6503,6 +6579,7 @@ mod tests {
                     &app.state::<AppState>().database_repository,
                     handle,
                     destination,
+                    None,
                     &CancellationToken::new(),
                 )
             },
@@ -6945,6 +7022,7 @@ mod tests {
                     &app.state::<AppState>().database_repository,
                     handle,
                     destination,
+                    None,
                     &CancellationToken::new(),
                 )
             },
@@ -6990,6 +7068,7 @@ mod tests {
                     &app.state::<AppState>().database_repository,
                     handle,
                     destination,
+                    None,
                     &CancellationToken::new(),
                 )
             },
@@ -7342,7 +7421,7 @@ mod tests {
             }
             DatabaseCommandCase::DeleteEmptyGames => delete_empty_games(handle, state).await,
             DatabaseCommandCase::ExportToPgn => {
-                export_to_pgn(handle, inputs.destination.unwrap(), state).await
+                export_to_pgn(handle, inputs.destination.unwrap(), None, state).await
             }
             DatabaseCommandCase::DeleteDbGame => {
                 delete_db_game(handle, inputs.game_id, state).await
@@ -7907,6 +7986,7 @@ mod tests {
                 &state.database_repository,
                 handle,
                 destination,
+                None,
                 &worker_cancellation,
             );
             EXPORT_ROW_COUNT.with(|current| current.borrow_mut().take());
@@ -7943,6 +8023,7 @@ mod tests {
             &state.database_repository,
             handle,
             destination,
+            None,
             &cancellation,
         );
         drop(injector);
@@ -7975,6 +8056,7 @@ mod tests {
             &state.database_repository,
             handle,
             destination,
+            None,
             &cancellation,
         );
         drop(injector);
@@ -8032,6 +8114,7 @@ mod tests {
             &state.database_repository,
             handle,
             destination,
+            None,
             &cancellation,
         );
         drop(injector);
@@ -8135,6 +8218,7 @@ mod tests {
             &state.database_repository,
             handle,
             destination,
+            None,
             &CancellationToken::new(),
         )
         .unwrap();
@@ -8177,6 +8261,7 @@ mod tests {
                 &state.database_repository,
                 handle,
                 destination,
+                None,
                 &CancellationToken::new(),
             );
             drop(injector);
@@ -8212,6 +8297,7 @@ mod tests {
                 &state.database_repository,
                 handle,
                 destination,
+                None,
                 &CancellationToken::new(),
             );
             drop(injector);
@@ -8260,6 +8346,7 @@ mod tests {
                 &state.database_repository,
                 handle,
                 destination,
+                None,
                 &CancellationToken::new(),
             )
         });
@@ -8322,6 +8409,7 @@ mod tests {
             &state.database_repository,
             handle,
             destination,
+            None,
             &CancellationToken::new(),
         )
         .unwrap();
@@ -8396,6 +8484,7 @@ mod tests {
                 &state.database_repository,
                 handle,
                 destination,
+                None,
                 &CancellationToken::new(),
             )
             .is_err());
@@ -8490,6 +8579,7 @@ mod tests {
                 &state.database_repository,
                 handle,
                 destination,
+                None,
                 &CancellationToken::new(),
             )
         });
@@ -8949,6 +9039,7 @@ mod tests {
             &state.database_repository,
             handle,
             grant_pgn_destination(&app, &destination_path),
+            None,
             &CancellationToken::new(),
         )
         .unwrap();
@@ -9046,6 +9137,7 @@ mod tests {
             &state.database_repository,
             handle,
             destination,
+            None,
             &CancellationToken::new(),
         )
         .unwrap();

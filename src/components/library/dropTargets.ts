@@ -15,8 +15,9 @@ export type DatabaseDropTarget = {
 
 export type DatabaseDropHit = DatabaseDropTarget & { element: HTMLElement };
 
-// Owned by the Library page: it registers its rows and removes them again, so the registry is empty
-// while the page is not shown and holds at most one entry per listed database.
+// Filled by whoever shows database rows a drag can reach (the Library page, a database page's drop
+// panel): each registers its rows and removes them again on unmount, so the registry holds at most
+// one entry per shown database row.
 const targets = new Map<string, DatabaseDropTarget>();
 
 export function registerDatabaseDropTargets(entries: readonly DatabaseDropTarget[]): () => void {
@@ -46,7 +47,11 @@ export function databaseDropAt(
     const hit = databaseRowAt(x, y);
     if (!hit) return null;
     const { element, ...target } = hit;
-    return libraryDropAction(payload, { kind: "database", eligible: target.eligible })
+    return libraryDropAction(payload, {
+        kind: "database",
+        key: target.key,
+        eligible: target.eligible,
+    })
         ? { element, target }
         : null;
 }
@@ -66,6 +71,8 @@ export type LibraryDragPayload =
     | { kind: "file"; key: string; canCopyToDatabase: boolean }
     /** One line row of a PGN file. Section headings carry no game. */
     | { kind: "game" }
+    /** Games selected in a database's game list; never dropped onto the database they came from. */
+    | { kind: "databaseGames"; sourceKey: string }
     /** A database of the Databases tree; `parentKey` is its folder, `null` in the root. */
     | { kind: "database"; key: string; parentKey: string | null }
     /** A folder of the Databases tree; `blockedKeys` are its own key and those of its subfolders. */
@@ -78,13 +85,14 @@ export type LibraryDragPayload =
 
 export type LibraryDropPlace =
     | { kind: "folder"; key: string }
-    | { kind: "database"; eligible: boolean }
+    /** `key` is the database's `data-database-drop` key. */
+    | { kind: "database"; key: string; eligible: boolean }
     /** A folder of the Databases tree. */
     | { kind: "databaseFolder"; key: string }
     /** The Databases root, reached through the Databases section heading. */
     | { kind: "databaseRoot" };
 
-export type LibraryDropAction = "move" | "copyFile" | "copyGame";
+export type LibraryDropAction = "move" | "copyFile" | "copyGame" | "copyGames";
 
 /** What releasing `payload` over `place` does. Only a place with an action is highlighted. */
 export function libraryDropAction(
@@ -94,6 +102,10 @@ export function libraryDropAction(
     if (!place) return null;
     const fromDatabaseTree = payload.kind === "database" || payload.kind === "databaseFolder";
     // Databases and PGN files live in different folders on disk: neither drops into the other.
+    if (payload.kind === "databaseGames")
+        return place.kind === "database" && place.eligible && place.key !== payload.sourceKey
+            ? "copyGames"
+            : null;
     if (place.kind === "folder")
         return payload.kind !== "game" && !fromDatabaseTree && payload.key !== place.key
             ? "move"

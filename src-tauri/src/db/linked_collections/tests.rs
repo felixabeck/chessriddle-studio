@@ -1665,6 +1665,7 @@ mod native_tests {
                 &fixture.state.database_repository,
                 database.clone(),
                 expected,
+                None,
                 &CancellationToken::new(),
             )
             .unwrap();
@@ -1832,6 +1833,7 @@ mod native_tests {
             &case.fixture.state.database_repository,
             case.destination.clone(),
             exported,
+            None,
             &CancellationToken::new(),
         )
         .unwrap();
@@ -1899,6 +1901,7 @@ mod native_tests {
             &fixture.state.database_repository,
             database.clone(),
             expected_database,
+            None,
             &CancellationToken::new(),
         )
         .unwrap();
@@ -1993,6 +1996,7 @@ mod native_tests {
             &fixture.state.database_repository,
             restored,
             restored_export,
+            None,
             &CancellationToken::new(),
         )
         .unwrap();
@@ -9072,6 +9076,7 @@ mod native_tests {
             &fixture.state.database_repository,
             collection.database.clone().unwrap(),
             exported,
+            None,
             &CancellationToken::new(),
         )
         .unwrap();
@@ -9111,6 +9116,7 @@ mod native_tests {
             &fixture.state.database_repository,
             restored,
             archive_export,
+            None,
             &CancellationToken::new(),
         )
         .unwrap();
@@ -10307,5 +10313,318 @@ mod native_tests {
             migrated_pgn.contains(&format!("[ScoresheetPhotos \"{photos}\"]")),
             "migrated linked collection PGN must keep ScoresheetPhotos tag: {migrated_pgn}"
         );
+    }
+
+    fn white_game(white: &str, newline: &str) -> String {
+        format!(
+            "[Event \"Club\"]{newline}[White \"{white}\"]{newline}[Black \"B\"]{newline}[Result \"*\"]{newline}{newline}1. e4 e5 *{newline}{newline}"
+        )
+    }
+
+    async fn reorder(
+        fixture: &Fixture,
+        collection: &CollectionDescriptor,
+        direction: SortDirection,
+    ) -> Result<Vec<i32>, Error> {
+        reorder_linked_collection(
+            Arc::clone(&fixture.service),
+            fixture.state.pgn_path_authority.clone(),
+            collection.database.clone().unwrap(),
+            GameOrder {
+                sort: GameSort::White,
+                direction,
+            },
+            CancellationToken::new(),
+        )
+        .await
+    }
+
+    /// A collection of `source` whose index numbers its `games` games above 1…N, as after an
+    /// edit of the file: an ordinary rebuild keeps counting.
+    fn numbered_above_n(fixture: &Fixture, source: &str, games: i32) -> CollectionDescriptor {
+        fixture.create("games", &format!("{source}\n"), WorkspaceFileType::Game);
+        let collection = fixture.list().pop().unwrap();
+        std::fs::write(fixture.path("games"), source).unwrap();
+        fixture
+            .service
+            .rebuild_index(
+                &fixture.state.pgn_path_authority,
+                uuid::Uuid::parse_str(&collection.id).unwrap(),
+                false,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        let ids: Vec<i32> = whites_by_id(fixture)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(ids.len(), games as usize);
+        assert!(ids.iter().all(|id| *id > games), "{ids:?}");
+        fixture.list().pop().unwrap()
+    }
+
+    fn whites_by_id(fixture: &Fixture) -> Vec<(i32, String)> {
+        let mut rows: Vec<(i32, String)> = fixture
+            .rows(&fixture.list().pop().unwrap())
+            .into_iter()
+            .map(|row| (row.id, row.white))
+            .collect();
+        rows.sort();
+        rows
+    }
+
+    #[tokio::test]
+    async fn a_linked_renumber_rewrites_the_file_in_order_and_numbers_the_games_one_to_n() {
+        let fixture = Fixture::new();
+        let source = format!(
+            "\u{feff}\n{}{}{}",
+            white_game("Bravo", "\n"),
+            white_game("Charlie", "\n"),
+            white_game("Alpha", "\n").trim_end()
+        );
+        let collection = numbered_above_n(&fixture, &source, 3);
+        let ordered = reorder(&fixture, &collection, SortDirection::Desc)
+            .await
+            .unwrap();
+        assert_eq!(ordered.len(), 3);
+        assert_eq!(
+            std::fs::read_to_string(fixture.path("games")).unwrap(),
+            format!(
+                "\u{feff}\n{}{}{}",
+                white_game("Charlie", "\n"),
+                white_game("Bravo", "\n"),
+                white_game("Alpha", "\n")
+            )
+        );
+        assert_eq!(
+            whites_by_id(&fixture),
+            [
+                (1, "Charlie".to_owned()),
+                (2, "Bravo".to_owned()),
+                (3, "Alpha".to_owned()),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_linked_renumber_of_a_file_already_in_order_still_numbers_one_to_n() {
+        let fixture = Fixture::new();
+        let source = format!("{}{}", white_game("Alpha", "\n"), white_game("Bravo", "\n"));
+        let collection = numbered_above_n(&fixture, &source, 2);
+        reorder(&fixture, &collection, SortDirection::Asc)
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(fixture.path("games")).unwrap(),
+            source
+        );
+        assert_eq!(
+            whites_by_id(&fixture),
+            [(1, "Alpha".to_owned()), (2, "Bravo".to_owned())]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_linked_renumber_keeps_line_endings_and_tagless_games_separate() {
+        let fixture = Fixture::new();
+        // A tagless first game, then CRLF games; the tagless game sorts last by White ("?").
+        let source = format!(
+            "1. d4 d5 *\r\n\r\n{}{}",
+            white_game("Bravo", "\r\n"),
+            white_game("Alpha", "\r\n")
+        );
+        fixture.create("games", &source, WorkspaceFileType::Game);
+        let collection = fixture.list().pop().unwrap();
+        let before = fixture.rows(&collection).len();
+        reorder(&fixture, &collection, SortDirection::Desc)
+            .await
+            .unwrap();
+        let written = std::fs::read_to_string(fixture.path("games")).unwrap();
+        assert!(
+            !written.contains("\n\n\n") && written.contains("\r\n\r\n"),
+            "{written:?}"
+        );
+        // The tagless game, written after another one, got a tag line and stayed its own game.
+        assert_eq!(fixture.rows(&fixture.list().pop().unwrap()).len(), before);
+        assert!(
+            written.contains("[Event \"?\"]\r\n\r\n1. d4 d5 *")
+                || written.starts_with("1. d4 d5 *"),
+            "{written:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_linked_renumber_keeps_a_one_line_tagged_first_game_separate() {
+        let fixture = Fixture::new();
+        // Tags and moves on one line: the scanner starts the first game on any line, a later one
+        // only on a tag line, which this is not.
+        let source = format!(
+            "[White \"Zulu\"] [Black \"B\"] [Result \"*\"] 1. d4 d5 *\n\n{}",
+            white_game("Alpha", "\n")
+        );
+        fixture.create("games", &source, WorkspaceFileType::Game);
+        let collection = fixture.list().pop().unwrap();
+        let before = fixture.rows(&collection).len();
+        reorder(&fixture, &collection, SortDirection::Asc)
+            .await
+            .unwrap();
+        let written = std::fs::read_to_string(fixture.path("games")).unwrap();
+        assert!(
+            written.ends_with(
+                "[Event \"?\"]\n[White \"Zulu\"] [Black \"B\"] [Result \"*\"] 1. d4 d5 *\n\n"
+            ),
+            "{written:?}"
+        );
+        assert_eq!(fixture.rows(&fixture.list().pop().unwrap()).len(), before);
+    }
+
+    #[tokio::test]
+    async fn a_failed_rebuild_after_a_linked_renumber_is_reported() {
+        let fixture = Fixture::new();
+        fixture.create(
+            "games",
+            &format!("{}{}", white_game("Bravo", "\n"), white_game("Alpha", "\n")),
+            WorkspaceFileType::Game,
+        );
+        let collection = fixture.list().pop().unwrap();
+        *fixture.service.rebuild_hook.lock().unwrap() = Some(Box::new(|| {
+            Err(Error::Conflict("injected rebuild failure".into()))
+        }));
+        let result = reorder(&fixture, &collection, SortDirection::Asc).await;
+        *fixture.service.rebuild_hook.lock().unwrap() = None;
+        // The file is rewritten; the failed rebuild is reported as a change that was made but
+        // could not be completed, not as a success and not as a refusal.
+        assert!(
+            matches!(result, Err(Error::CommittedDurabilityUncertain(_))),
+            "{result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_linked_renumber_of_a_file_without_games_leaves_its_text() {
+        let fixture = Fixture::new();
+        let source = "\u{feff}; only a note\n\n";
+        fixture.create("games", source, WorkspaceFileType::Game);
+        let collection = fixture.list().pop().unwrap();
+        let ordered = reorder(&fixture, &collection, SortDirection::Asc)
+            .await
+            .unwrap();
+        assert!(ordered.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(fixture.path("games")).unwrap(),
+            source
+        );
+    }
+
+    #[tokio::test]
+    async fn a_linked_renumber_keeps_unreadable_games_after_the_ordered_ones() {
+        let fixture = Fixture::new();
+        let lost = unindexable_game(None, "kept verbatim");
+        let source = format!(
+            "{}{}{}",
+            white_game("Bravo", "\n"),
+            lost,
+            white_game("Alpha", "\n")
+        );
+        fixture.create("games", &source, WorkspaceFileType::Game);
+        let collection = fixture.list().pop().unwrap();
+        assert_eq!(collection.omitted, 1);
+        reorder(&fixture, &collection, SortDirection::Asc)
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(fixture.path("games")).unwrap(),
+            format!(
+                "{}{}{}",
+                white_game("Alpha", "\n"),
+                white_game("Bravo", "\n"),
+                lost
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_linked_renumber_saves_a_version_every_time() {
+        use crate::infra::path_authority::{
+            ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot,
+        };
+        let fixture = Fixture::new();
+        fixture.create(
+            "games",
+            &format!("{}{}", white_game("Bravo", "\n"), white_game("Alpha", "\n")),
+            WorkspaceFileType::Game,
+        );
+        let collection = fixture.list().pop().unwrap();
+        let history = tempfile::tempdir().unwrap();
+        let store = Arc::new(crate::version_history::store::VersionStore::open(
+            ensure_app_owned_default_dir(
+                &AppDataDir::for_test(history.path()),
+                AppOwnedDefaultRoot::VersionHistory,
+            )
+            .unwrap(),
+        ));
+        fixture
+            .state
+            .pgn_repository
+            .initialize_version_history(Arc::clone(&store))
+            .unwrap();
+        reorder(&fixture, &collection, SortDirection::Asc)
+            .await
+            .unwrap();
+        // A second renumber inside the throttle window still saves the file before it.
+        reorder(&fixture, &collection, SortDirection::Desc)
+            .await
+            .unwrap();
+        let key = collection.file.path_ref().id.clone();
+        assert_eq!(store.list(&key).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_linked_selection_exports_the_file_text_in_list_order() {
+        let fixture = Fixture::new();
+        let noted = game(None, "e4 e5", "a comment that stays");
+        fixture.create(
+            "games",
+            &format!(
+                "{noted}{}{}",
+                white_game("Bravo", "\n"),
+                white_game("Alpha", "\n")
+            ),
+            WorkspaceFileType::Game,
+        );
+        let collection = fixture.list().pop().unwrap();
+        let ids = whites_by_id(&fixture);
+        let id_of = |white: &str| ids.iter().find(|(_, name)| name == white).unwrap().0;
+        let selection = crate::db::GameSelection {
+            query: crate::db::GameListQuery {
+                options: Some(QueryOptions {
+                    skip_count: true,
+                    page: Some(1),
+                    page_size: Some(25),
+                    sort: GameSort::White,
+                    direction: SortDirection::Asc,
+                }),
+                ..crate::db::GameListQuery::default()
+            },
+            games: crate::db::SelectedGames::Only {
+                ids: vec![id_of("Player"), id_of("Alpha")],
+            },
+        };
+        let exported = fixture.create("selection", "", WorkspaceFileType::Other);
+        export_to_pgn_blocking(
+            &fixture.state.pgn_path_authority,
+            &fixture.state.database_repository,
+            collection.database.clone().unwrap(),
+            exported,
+            Some(selection.into_query().unwrap()),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(fixture.path("selection")).unwrap();
+        // White order: Alpha before Player; the comment of the file's text comes along.
+        let alpha = text.find("[White \"Alpha\"]").unwrap();
+        let player = text.find("{a comment that stays}").unwrap();
+        assert!(alpha < player, "{text}");
+        assert!(!text.contains("Bravo"), "{text}");
     }
 }

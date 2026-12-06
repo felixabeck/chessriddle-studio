@@ -2,7 +2,7 @@
 id: databases
 title: 資料庫、開局探索器、局面搜尋、棋手與賽事
 summary: 新增或下載棋局資料庫、選取參考資料庫、在探索器中搜尋局面，以及瀏覽對局、棋手與賽事。
-source: 1157c916e38ead30
+source: b0fbc9368f4ebbf4
 ---
 
 資料庫與您的 PGN 檔案一同位在 [[page:library]] ({{label:SideBar.Library}}) 中，並儲存於 [[setting:databases-directory]]。
@@ -20,6 +20,8 @@ source: 1157c916e38ead30
 
 在資料庫表格檢視中，可在 {{label:Common.Games}}、{{label:Databases.Card.Players}} 與 {{label:Databases.Settings.Events}} 之間切換：
 - 搜尋與排序對局、預覽對局（預覽可用眼睛按鈕隱藏著法，[[setting:hide-preview-moves]]），或在分析棋盤上開啟。 點擊{{label:Common.MoreOptions}}可使用更多篩選條件，其中包括{{label:Databases.Game.Event}}（定期舉辦的賽事每一屆都標有年份）；這些條件收起時，按鈕上的圓點表示其中有條件已設定。{{label:Databases.Game.SearchByPosition}}會開啟一個棋盤，其{{label:Board.Tabs.Database}}面板顯示本資料庫中與你在棋盤上擺出或下到的局面相符的對局。
+- 選取多盤對局：Ctrl/Cmd 點按可加入或移除一盤對局，Shift 點按可選取其間的列，Ctrl/Cmd+A 選取搜尋的全部結果，Escape 清除選取。清單上方的工具列提供{{label:Databases.Selection.Export}}和{{label:Databases.Selection.Copy}}；也可以把所選對局拖到右側開啟的面板中的某個資料庫上。對局依清單顯示的順序寫入。
+- ⋯ 選單（{{label:Databases.Menu.Label}}）中的{{label:Databases.Renumber.Action}}會依{{label:Common.Games}}目前的排序，為資料庫中的所有對局編號 1 到 N。搜尋篩選不適用。對於連結的集合，PGN 檔案會依此順序重寫；如果開啟了版本紀錄，會先將先前的狀態儲存為一個版本。
 - 在 {{label:Databases.Card.Players}} 中選取一位棋手，可檢視 {{label:Home.Personal.Overview}}、{{label:Home.Personal.Ratings}} 與 {{label:Home.Personal.Openings}}（互動式開局樹），以及透過 {{label:Databases.FIDE.Info}} 查看國際棋總（FIDE）資訊。在 {{label:Home.Personal.Openings}} 分頁中使用 {{label:Databases.OpeningTree.Prepare}} 會帶入所選變化、棋色與 {{label:Databases.OpeningTree.Since}} 期間。
 - 要查看棋手的官方 FIDE 等級分，請開啟 {{label:Databases.FIDE.Info}}，用 {{label:Databases.FIDE.ThisIsThePlayer}} 選擇對應的棋手。Studio 會記住這個選擇，在棋手姓名下方顯示目前的 FIDE 等級分，並在 {{label:Databases.FIDE.Info}} 中顯示等級分歷史。用 {{label:Databases.FIDE.Change}} 和 {{label:Databases.FIDE.Unlink}} 更正選擇。
 - 對於已連結的棋手，{{label:Board.Tabs.Info}} 和 {{label:Databases.Game.EditData}} 中的對局資訊會在其等級分欄下方顯示對局當月的 FIDE 等級分；用 {{label:Databases.FIDE.UseRating}} 填入。用時決定使用標準棋、快棋還是超快棋等級分。在棋手卡片上，{{label:Databases.FIDE.FillMissing}} 會在顯示對局數量的確認後，把每盤對局當月的 FIDE 等級分填入該棋手所有沒有等級分的對局。

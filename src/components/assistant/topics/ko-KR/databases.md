@@ -2,7 +2,7 @@
 id: databases
 title: 데이터베이스, 탐색기, 포지션 검색, 선수 및 토너먼트
 summary: 기보 데이터베이스 추가 또는 다운로드, 참조 데이터베이스 지정, 탐색기에서 포지션 검색, 대국·선수·토너먼트 탐색하기.
-source: 1157c916e38ead30
+source: b0fbc9368f4ebbf4
 ---
 
 데이터베이스는 PGN 파일과 함께 [[page:library]] ({{label:SideBar.Library}})에 표시되며 [[setting:databases-directory]]에 저장됩니다.
@@ -20,6 +20,8 @@ source: 1157c916e38ead30
 
 데이터베이스 표 보기에서는 {{label:Common.Games}}, {{label:Databases.Card.Players}}, {{label:Databases.Settings.Events}} 사이를 전환할 수 있습니다:
 - 대국을 검색 및 정렬하고, 미리 보거나(미리보기는 눈 버튼으로 수를 숨길 수 있습니다, [[setting:hide-preview-moves]]) 분석 보드에서 엽니다. {{label:Common.MoreOptions}}를 누르면 {{label:Databases.Game.Event}} 등 다른 필터가 나옵니다(반복 개최되는 대회는 회차마다 연도와 함께 표시됩니다). 필터가 접혀 있을 때 버튼의 점은 그중 하나가 설정되어 있음을 뜻합니다. {{label:Databases.Game.SearchByPosition}}는 보드를 열고, 그 보드의 {{label:Board.Tabs.Database}} 패널은 거기서 배치하거나 둔 포지션에 대한 이 데이터베이스의 게임을 보여 줍니다.
+- 여러 게임 선택: Ctrl/Cmd-클릭으로 게임을 추가하거나 빼고, Shift-클릭으로 그 사이의 행을 선택하며, Ctrl/Cmd+A로 검색 결과 전체를 선택하고, Escape로 선택을 해제합니다. 목록 위의 막대에서 {{label:Databases.Selection.Export}}와 {{label:Databases.Selection.Copy}}를 사용할 수 있고, 오른쪽에 열리는 패널의 데이터베이스로 선택을 끌어다 놓을 수도 있습니다. 게임은 목록에 보이는 순서대로 기록됩니다.
+- ⋯ 메뉴({{label:Databases.Menu.Label}})의 {{label:Databases.Renumber.Action}}는 데이터베이스의 모든 게임에 {{label:Common.Games}}의 현재 정렬 순서대로 1부터 N까지 번호를 매깁니다. 검색 필터는 적용되지 않습니다. 연결된 컬렉션은 PGN 파일이 그 순서로 다시 기록되며, 버전 기록이 켜져 있으면 이전 상태가 먼저 버전으로 저장됩니다.
 - {{label:Databases.Card.Players}}에서 선수를 선택하면 {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}}, {{label:Home.Personal.Openings}}(대화형 오프닝 트리)와 {{label:Databases.FIDE.Info}}를 통한 FIDE 정보를 볼 수 있습니다. {{label:Home.Personal.Openings}} 탭에서 {{label:Databases.OpeningTree.Prepare}}을(를) 사용하면 선택한 수순, 색상, {{label:Databases.OpeningTree.Since}} 기간을 그대로 이어서 엽니다.
 - 선수의 공식 FIDE 레이팅을 보려면 {{label:Databases.FIDE.Info}}를 열고 {{label:Databases.FIDE.ThisIsThePlayer}}로 맞는 선수를 선택하세요. Studio는 선택을 기억하고, 현재 FIDE 레이팅을 선수 이름 아래에, 레이팅 기록을 {{label:Databases.FIDE.Info}}에 표시합니다. {{label:Databases.FIDE.Change}}와 {{label:Databases.FIDE.Unlink}}로 선택을 바로잡을 수 있습니다.
 - 연결된 선수의 경우 {{label:Board.Tabs.Info}}와 {{label:Databases.Game.EditData}}의 대국 정보가 그 선수의 Elo 칸 아래에 대국한 달의 FIDE 레이팅을 보여 주며, {{label:Databases.FIDE.UseRating}}로 넣을 수 있습니다. 시간 제한에 따라 스탠더드, 래피드, 블리츠가 정해집니다. 선수 카드에서 {{label:Databases.FIDE.FillMissing}}를 누르면 대국 수를 확인한 뒤 그 선수의 레이팅 없는 모든 대국에 각 대국한 달의 FIDE 레이팅을 넣습니다.

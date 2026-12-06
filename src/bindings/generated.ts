@@ -1744,9 +1744,34 @@ async moveDatabaseEntry(entry: DatabaseTreeEntry, destination: DatabaseFolderHan
     else return { status: "error", error: e  as any };
 }
 },
-async exportToPgn(file: DatabaseHandle, destination: FileWorkspaceHandle) : Promise<Result<null, ErrorPayload>> {
+async exportToPgn(file: DatabaseHandle, destination: FileWorkspaceHandle, selection: GameSelection | null) : Promise<Result<null, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("export_to_pgn", { file, destination }) };
+    return { status: "ok", data: await TAURI_INVOKE("export_to_pgn", { file, destination, selection }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Copies the selected games of `source` into `target` in the list's order, as Add games adds a
+ * PGN: one transaction, a version first, progress frames under `progress_id`, Cancel through the
+ * conversion ticket, duplicates added. Returns how many games were added.
+ */
+async copyGamesToDatabase(progressId: string, source: DatabaseHandle, selection: GameSelection, target: DatabaseHandle, ticket: string | null) : Promise<Result<number, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("copy_games_to_database", { progressId, source, selection, target, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Gives every game of `file` the number of its place in `order` (filters do not apply), 1 to N.
+ * A linked collection's PGN file is rewritten in that order instead, and its index rebuilt.
+ */
+async renumberGames(file: DatabaseHandle, order: GameOrder, tracked: TrackedGame[]) : Promise<Result<RenumberResult, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("renumber_games", { file, order, tracked }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1964,9 +1989,9 @@ async getPlayerEloGames(file: DatabaseHandle, playerId: number, scope: EloGameSc
     else return { status: "error", error: e  as any };
 }
 },
-async fillPlayerElos(file: DatabaseHandle, playerId: number, fills: EloFill[]) : Promise<Result<number, ErrorPayload>> {
+async fillPlayerElos(file: DatabaseHandle, playerId: number, numbering: string, fills: EloFill[]) : Promise<Result<number, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("fill_player_elos", { file, playerId, fills }) };
+    return { status: "ok", data: await TAURI_INVOKE("fill_player_elos", { file, playerId, numbering, fills }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3525,8 +3550,16 @@ export type GameNoteTakeaway = { id: string; movesBefore: number | null; positio
  */
 export type GameNotesSaveResult = { saved: number; leftOut: number }
 export type GameOmission = "tooLarge"
+/**
+ * The order a renumber gives the games: a game list's sort and direction.
+ */
+export type GameOrder = { sort: GameSort; direction: SortDirection }
 export type GameOverEvent = { gameId: string; session: bigint; revision: bigint; result: GameResult; moves: GameMove[] }
 export type GameResult = { type: "whiteWins"; reason: GameEndReason } | { type: "blackWins"; reason: GameEndReason } | { type: "draw"; reason: DrawReason } | { type: "interrupted"; reason: GameInterruptionReason; snapshot?: EngineTerminalSnapshot | null }
+/**
+ * A selection in a game list: the list's search (its page fields are ignored) and the games.
+ */
+export type GameSelection = { query: GameListQuery; games: SelectedGames }
 /**
  * One game's sheet as the reviewer writes it (step 4b L1): the text the Coach reads and the few
  * fields a search and the activity line need. The opponent's and the opening's names are stored
@@ -4267,7 +4300,13 @@ export type PlayerEloPage = { entries: PlayerEloGame[];
 /**
  * Pass as `after_game_id` for the next page; absent when no later game is left.
  */
-next_after: number | null }
+next_after: number | null; 
+/**
+ * The database's game numbering (`Info.GameNumbering`). Every page of one read must carry
+ * the same value, and `fill_player_elos` refuses a different one: a renumber in between gave
+ * the read game IDs to other games.
+ */
+numbering: string }
 export type PlayerGameInfo = { site_stats_data: SiteStatsData[] }
 export type PlayerNameMatch = "contains" | "exact"
 /**
@@ -4446,6 +4485,19 @@ export type RecentGame = { date: string; game_id: number }
 export type ReconcileSourceResult = { pending: PendingGame[]; counts: ReviewCacheCounts }
 export type RemoteHttpRejection = { status: number; authorizationSent: boolean }
 export type RemovedFileVersions = { bucket: string; kind: VersionKind; displayName: string; bytes: number; versions: FileVersion[] }
+export type RenumberResult = { 
+/**
+ * How many games the database holds, now numbered 1 to `games`.
+ */
+games: number; 
+/**
+ * The tracked games that still exist, with their new numbers.
+ */
+renumbered: RenumberedGame[] }
+/**
+ * A tracked game's new number, and its new stamp when the tracked stamp was still current.
+ */
+export type RenumberedGame = { old: number; new: number; stamp: string | null }
 /**
  * One mainline position of a report: entry `i` of [`GameAnalysis::positions`] is the position
  * after `i` mainline moves. `best` is White-relative; a terminal position is never searched and
@@ -4590,6 +4642,10 @@ export type Segment = { type: "text"; text: string } |
  */
 { type: "line"; san: string[]; uci: string[] }
 /**
+ * The games a user selected in a game list: every result of its search but some, or a list.
+ */
+export type SelectedGames = { kind: "all"; except: number[] } | { kind: "only"; ids: number[] }
+/**
  * The result of a game from the player's side, as a game sheet stores it (step 4b L1).
  */
 export type SheetUserResult = "win" | "draw" | "loss" | 
@@ -4635,6 +4691,10 @@ export type TournamentQuery = { options: QueryOptions<TournamentSort>; name: str
  */
 id?: number | null }
 export type TournamentSort = "name" | "date" | "players" | "games" | "avgElo"
+/**
+ * A game the renderer refers to by number, with the stamp it holds for it, if any.
+ */
+export type TrackedGame = { id: number; stamp?: string | null }
 export type TrainingArea = { id: string; name: string; weeklyTargetMinutes: number | null; sortOrder: number }
 export type TrainingAreaMinutes = { areaId: string; minutes: number }
 export type TrainingFeedbackCode = "correct" | "incorrect" | "lineTooShort"

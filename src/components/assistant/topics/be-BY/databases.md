@@ -2,7 +2,7 @@
 id: databases
 title: Базы дадзеных, аглядальнік, пошук пазіцый, гульцы і турніры
 summary: Даданне або спампоўка баз партый, выбар даведачнай базы, пошук пазіцый у аглядальніку, а таксама прагляд партый, гульцоў і турніраў.
-source: 1157c916e38ead30
+source: b0fbc9368f4ebbf4
 ---
 
 Базы дадзеных знаходзяцца ў [[page:library]] ({{label:SideBar.Library}}) побач з вашымі файламі PGN і захоўваюцца ў [[setting:databases-directory]].
@@ -20,6 +20,8 @@ source: 1157c916e38ead30
 
 У таблічным праглядзе базы дадзеных пераключайцеся паміж {{label:Common.Games}}, {{label:Databases.Card.Players}} і {{label:Databases.Settings.Events}}:
 - Шукайце і сартуйце партыі, праглядайце партыю (папярэдні прагляд можа схаваць хады кнопкай-вокам, [[setting:hide-preview-moves]]) або адкрывайце яе на дошцы аналізу. Націсніце {{label:Common.MoreOptions}}, каб убачыць іншыя фільтры, сярод іх {{label:Databases.Game.Event}} (кожны выпуск турніру, які праводзіцца рэгулярна, паказаны з годам); калі яны схаваныя, кропка на кнопцы паказвае, што адзін з іх зададзены. {{label:Databases.Game.SearchByPosition}} адкрывае дошку, дзе панэль {{label:Board.Tabs.Database}} паказвае гульні гэтай базы для пазіцыі, якую вы там расстаўляеце або разыгрываеце.
+- Выбар некалькіх партый: Ctrl/Cmd-пстрычка дадае або прыбірае партыю, Shift-пстрычка вылучае радкі паміж імі, Ctrl/Cmd+A выбірае ўсе вынікі пошуку, а Escape здымае вылучэнне. Панэль над спісам прапануе {{label:Databases.Selection.Export}} і {{label:Databases.Selection.Copy}}; вылучэнне можна таксама перацягнуць на базу ў панэлі, якая адкрываецца справа. Партыі запісваюцца ў парадку спіса.
+- {{label:Databases.Renumber.Action}} у меню ⋯ ({{label:Databases.Menu.Label}}) дае ўсім партыям базы нумары ад 1 да N у бягучым сартаванні {{label:Common.Games}}. Фільтры пошуку не ўлічваюцца. Для звязанай калекцыі PGN-файл перапісваецца ў гэтым парадку; калі ўключана гісторыя версій, папярэдні стан спачатку захоўваецца як версія.
 - У раздзеле {{label:Databases.Card.Players}} выберыце гульца, каб праглядзець {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} і {{label:Home.Personal.Openings}} (інтэрактыўнае дрэва дэбютаў), а таксама звесткі ФІДЭ праз {{label:Databases.FIDE.Info}}. Кнопка {{label:Databases.OpeningTree.Prepare}} у {{label:Home.Personal.Openings}} пераносіць абраны варыянт, колер і перыяд {{label:Databases.OpeningTree.Since}}.
 - Каб убачыць афіцыйныя рэйтынгі FIDE гульца, адкрыйце {{label:Databases.FIDE.Info}} і выберыце патрэбнага гульца кнопкай {{label:Databases.FIDE.ThisIsThePlayer}}. Studio запомніць выбар, пакажа бягучыя рэйтынгі FIDE пад імем гульца і гісторыю рэйтынгу ў {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} і {{label:Databases.FIDE.Unlink}} выпраўляюць выбар.
 - Для звязанага гульца даныя партыі ў {{label:Board.Tabs.Info}} і ў {{label:Databases.Game.EditData}} паказваюць пад яго полем Эла рэйтынг FIDE за месяц партыі; {{label:Databases.FIDE.UseRating}} упісвае яго. Кантроль часу выбірае паміж класікай, рапідам і бліцам. На картцы гульца {{label:Databases.FIDE.FillMissing}} упісвае рэйтынг FIDE за месяц кожнай партыі ва ўсе яго партыі без рэйтынгу пасля пацверджання з колькасцю партый.

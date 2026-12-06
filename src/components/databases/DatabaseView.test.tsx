@@ -107,6 +107,7 @@ vi.mock("@/components/common/IconAction", () => ({
   ),
 }));
 vi.mock("./GameTable", () => ({ default: () => <div>games table</div> }));
+vi.mock("./DatabaseMenu", () => ({ DatabaseMenu: () => null }));
 vi.mock("./PlayerTable", () => ({ default: () => <div>players table</div> }));
 vi.mock("./TournamentTable", () => ({ default: () => <div>tournaments table</div> }));
 vi.mock("@/state/store/database", async () => {

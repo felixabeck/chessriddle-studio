@@ -167,7 +167,7 @@ export function useDatabaseLibrary(
     function exportPgn(database: SuccessDatabaseInfo) {
         void runPgnExport({
             issueDestination: () => tauri.issuePgnExportDestination(),
-            exportToPgn: (file, handle) => tauri.exportToPgn(file, handle),
+            exportToPgn: (file, handle) => tauri.exportToPgn(file, handle, null),
             file: database.file,
             notifyTitle: t("Common.Error"),
             setLoading: setExportLoading,

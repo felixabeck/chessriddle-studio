@@ -9,6 +9,7 @@ import { lastOpenedDatabaseGame, lastOpenedDatabaseGameEntry } from "@/state/las
 import {
     type activeDatabaseViewStore,
     type GamesRevealIntent,
+    gamesListIdentity,
     gamesRevealStore,
     requestGamesReveal,
 } from "@/state/store/database";
@@ -35,13 +36,6 @@ function lastOpenedStamp(record: Record<string, number>, database: string): stri
 /** Ends `intent` if it is still the store's intent. */
 function finishReveal(intent: GamesRevealIntent) {
     if (gamesRevealStore.getState().intent === intent) gamesRevealStore.setState({ intent: null });
-}
-
-function queryWithoutPage(view: ReturnType<ViewStore["getState"]>) {
-    const { options, ...filters } = view.games.query;
-    if (!options) return { filters, listMode: view.games.listMode };
-    const { page: _page, ...rest } = options;
-    return { filters, options: rest, listMode: view.games.listMode };
 }
 
 /**
@@ -115,7 +109,7 @@ export function useGamesReveal({
     const ownPageTurn = useRef<number | null>(null);
     useEffect(() => {
         if (!ownIntent) return;
-        const start = JSON.stringify(queryWithoutPage(store.getState()));
+        const start = gamesListIdentity(store.getState().games);
         let page = store.getState().games.query.options?.page ?? 1;
         return store.subscribe((next) => {
             const database = next.database?.file;
@@ -125,7 +119,7 @@ export function useGamesReveal({
             if (
                 !database ||
                 capabilityKey(database) !== ownIntent.database ||
-                JSON.stringify(queryWithoutPage(next)) !== start ||
+                gamesListIdentity(next.games) !== start ||
                 pageTurnedByUser
             ) {
                 finishReveal(ownIntent);

@@ -95,7 +95,10 @@ now does (proof 2 below).
    from the native picker. `pnpm verify:app --library-drag`
    proves a real WebKitGTK pointer drag of a game onto a database and of a file onto a folder,
    then makes a database folder, drags the database into it, opens it, and moves it back
-   through the Move dialog.
+   through the Move dialog. `pnpm verify:app --database-selection` selects games on a real
+   database page with a click, Shift-click and Ctrl-click, copies them into a second database
+   through the selection bar, and renumbers the database in the White sort; Export as PGN needs
+   the native save dialog and is left to e2e.
    `pnpm verify:app --repertoire-scale` opens a generated White single-tree repertoire
    (`[RepertoireLayout "tree"]`) of about 6,500 moves with nine named positions and a reference
    database: the Library card must list the named positions, the board must open them folded and

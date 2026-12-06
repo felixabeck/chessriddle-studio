@@ -2,7 +2,7 @@
 id: databases
 title: Bases de datos, explorador, búsqueda de posición, jugadores y torneos
 summary: Añade o descarga bases de datos de partidas, elige una base de referencia, busca posiciones en el explorador y consulta partidas, jugadores y torneos.
-source: 1157c916e38ead30
+source: b0fbc9368f4ebbf4
 ---
 
 Las bases de datos viven en [[page:library]] ({{label:SideBar.Library}}) junto a tus archivos PGN y se guardan en [[setting:databases-directory]].
@@ -20,6 +20,8 @@ Selecciona una base de datos en [[page:library]] para gestionarla:
 
 Dentro de la vista de tabla de la base de datos, cambia entre {{label:Common.Games}}, {{label:Databases.Card.Players}} y {{label:Databases.Settings.Events}}:
 - Busca y ordena partidas, previsualiza una partida (la vista previa puede ocultar las jugadas con el botón del ojo, [[setting:hide-preview-moves]]) o ábrela en el tablero de análisis. Pulsa {{label:Common.MoreOptions}} para ver más filtros, entre ellos {{label:Databases.Game.Event}} (cada edición de un torneo que se repite aparece con su año); mientras están ocultos, un punto en el botón indica que alguno está activo. {{label:Databases.Game.SearchByPosition}} abre un tablero cuyo panel {{label:Board.Tabs.Database}} muestra las partidas de esta base de datos para la posición que montes o juegues allí.
+- Seleccionar varias partidas: Ctrl/Cmd-clic añade o quita una partida, Mayús-clic selecciona las filas intermedias, Ctrl/Cmd+A selecciona todos los resultados de la búsqueda y Escape quita la selección. La barra sobre la lista ofrece {{label:Databases.Selection.Export}} y {{label:Databases.Selection.Copy}}; también puedes arrastrar la selección sobre una base de datos del panel que se abre a la derecha. Las partidas se escriben en el orden de la lista.
+- {{label:Databases.Renumber.Action}} en el menú ⋯ ({{label:Databases.Menu.Label}}) da a todas las partidas de la base de datos los números del 1 al N en el orden actual de {{label:Common.Games}}. Los filtros de búsqueda no se aplican. En una colección vinculada, el archivo PGN se reescribe en ese orden; con el historial de versiones activado, el estado anterior se guarda primero como versión.
 - En {{label:Databases.Card.Players}}, selecciona un jugador para ver {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} y {{label:Home.Personal.Openings}} (un árbol de aperturas interactivo), además de datos de la FIDE mediante {{label:Databases.FIDE.Info}}. Usa {{label:Databases.OpeningTree.Prepare}} en {{label:Home.Personal.Openings}} para conservar la línea, el color y el periodo {{label:Databases.OpeningTree.Since}} seleccionados.
 - Para ver las puntuaciones FIDE oficiales de un jugador, abre {{label:Databases.FIDE.Info}} y elige el jugador correcto con {{label:Databases.FIDE.ThisIsThePlayer}}. Studio recuerda la elección, muestra las puntuaciones FIDE actuales bajo el nombre del jugador y el historial de puntuación en {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} y {{label:Databases.FIDE.Unlink}} corrigen la elección.
 - Para un jugador vinculado, los datos de la partida en {{label:Board.Tabs.Info}} y en {{label:Databases.Game.EditData}} muestran bajo su campo Elo la puntuación FIDE del mes de la partida; {{label:Databases.FIDE.UseRating}} la pone. El ritmo decide entre estándar, rápidas y blitz. En la tarjeta del jugador, {{label:Databases.FIDE.FillMissing}} pone la puntuación FIDE del mes de cada partida en todas sus partidas sin puntuación, tras una confirmación con el número de partidas.

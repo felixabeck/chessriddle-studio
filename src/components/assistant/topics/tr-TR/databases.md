@@ -2,7 +2,7 @@
 id: databases
 title: Veritabanları, gezgin, konum arama, oyuncular ve turnuvalar
 summary: Oyun veritabanları ekleme veya indirme, referans veritabanı seçme, gezginde konum arama ve oyunları, oyuncuları ve turnuvaları inceleme.
-source: 1157c916e38ead30
+source: b0fbc9368f4ebbf4
 ---
 
 Veritabanları PGN dosyalarınızla birlikte [[page:library]] ({{label:SideBar.Library}}) içinde yer alır ve [[setting:databases-directory]] konumunda saklanır.
@@ -20,6 +20,8 @@ Yönetmek için [[page:library]] içinde bir veritabanı seçin:
 
 Veritabanı tablo görünümünde {{label:Common.Games}}, {{label:Databases.Card.Players}} ve {{label:Databases.Settings.Events}} arasında geçiş yapın:
 - Oyunları arayın ve sıralayın, bir oyunu önizleyin (önizleme, göz düğmesiyle hamleleri gizleyebilir, [[setting:hide-preview-moves]]) veya analiz tahtasında açın. Diğer filtreler için {{label:Common.MoreOptions}} düğmesine tıklayın; bunlardan biri {{label:Databases.Game.Event}} (düzenli yapılan bir turnuvanın her edisyonu yılıyla listelenir). Filtreler gizliyken düğmedeki nokta, birinin ayarlı olduğunu gösterir. {{label:Databases.Game.SearchByPosition}}, {{label:Board.Tabs.Database}} panelinde orada kurduğunuz ya da oynadığınız pozisyon için bu veritabanının oyunlarını gösteren bir tahta açar.
+- Birden çok oyun seçmek: Ctrl/Cmd-tıklama bir oyun ekler veya çıkarır, Shift-tıklama aradaki satırları seçer, Ctrl/Cmd+A aramanın tüm sonuçlarını seçer ve Escape seçimi temizler. Listenin üstündeki çubuk {{label:Databases.Selection.Export}} ve {{label:Databases.Selection.Copy}} sunar; seçimi sağda açılan paneldeki bir veritabanına da sürükleyebilirsiniz. Oyunlar listenin gösterdiği sırayla yazılır.
+- ⋯ menüsündeki ({{label:Databases.Menu.Label}}) {{label:Databases.Renumber.Action}}, veritabanındaki tüm oyunlara {{label:Common.Games}} listesinin geçerli sıralamasında 1'den N'ye kadar numara verir. Arama filtreleri uygulanmaz. Bağlı bir koleksiyonda PGN dosyası bu sırayla yeniden yazılır; sürüm geçmişi açıksa önceki durum önce bir sürüm olarak kaydedilir.
 - {{label:Databases.Card.Players}} bölümünde bir oyuncu seçerek {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} ve {{label:Home.Personal.Openings}} (etkileşimli açılış ağacı) sekmelerini ve ayrıca {{label:Databases.FIDE.Info}} üzerinden FIDE bilgilerini görüntüleyin. {{label:Home.Personal.Openings}} sekmesindeki {{label:Databases.OpeningTree.Prepare}} düğmesi seçilen hattı, rengi ve {{label:Databases.OpeningTree.Since}} dönemini aktarır.
 - Bir oyuncunun resmî FIDE ratinglerini görmek için {{label:Databases.FIDE.Info}} bölümünü açın ve doğru oyuncuyu {{label:Databases.FIDE.ThisIsThePlayer}} ile seçin. Studio seçimi hatırlar, güncel FIDE ratinglerini oyuncunun adının altında ve rating geçmişini {{label:Databases.FIDE.Info}} içinde gösterir. {{label:Databases.FIDE.Change}} ve {{label:Databases.FIDE.Unlink}} seçimi düzeltir.
 - Bağlantılı bir oyuncu için {{label:Board.Tabs.Info}} ve {{label:Databases.Game.EditData}} içindeki oyun bilgileri, oyuncunun Elo alanının altında oyunun ayına ait FIDE ratingini gösterir; {{label:Databases.FIDE.UseRating}} onu yazar. Süre kontrolü klasik, rapid ve blitz arasında seçim yapar. Oyuncunun kartında {{label:Databases.FIDE.FillMissing}}, oyunların sayısını gösteren bir onaydan sonra oyuncunun ratingi olmayan tüm oyunlarına her oyunun ayına ait FIDE ratingini yazar.

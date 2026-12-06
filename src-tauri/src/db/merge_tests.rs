@@ -16,21 +16,6 @@ struct Case {
     source_path: std::path::PathBuf,
 }
 
-fn grant_database(
-    app: &tauri::AppHandle<tauri::test::MockRuntime>,
-    path: &std::path::Path,
-) -> DatabaseHandle {
-    let state = app.state::<AppState>();
-    let mut guard = state.pgn_path_authority.raw_for_test().lock().unwrap();
-    let authority = guard.as_mut().unwrap();
-    let commit = authority.grant_persistent_file_for_test(
-        path,
-        &path.file_name().unwrap().to_string_lossy(),
-        full_database_operations(),
-    );
-    DatabaseHandle::new(commit.id)
-}
-
 /// Imports `pgn` into the empty database `handle` through the PGN importer.
 fn import(
     case_app: &tauri::AppHandle<tauri::test::MockRuntime>,

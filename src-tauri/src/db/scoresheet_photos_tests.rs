@@ -256,6 +256,7 @@ fn legacy_database_without_table_reads_exports_saves_and_creates_table_lazily() 
         &state.database_repository,
         handle.clone(),
         export_handle,
+        None,
         &token,
     )
     .unwrap();
@@ -468,6 +469,7 @@ fn export_to_pgn_streams_scoresheet_photos_when_table_exists() {
         &state.database_repository,
         handle.clone(),
         export_handle,
+        None,
         &token,
     );
     export::EXPORT_ROW_COUNT.with(|slot| *slot.borrow_mut() = None);
@@ -893,6 +895,7 @@ fn invalid_row_present_in_scoresheet_photos_table_is_dropped_on_read_and_export(
         &state.database_repository,
         handle.clone(),
         export_handle,
+        None,
         &token,
     )
     .unwrap();

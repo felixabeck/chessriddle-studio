@@ -29,8 +29,19 @@ export type RatingFillSource = {
 /** The most fills one native call writes (`MAX_ELO_FILLS` in `player_elo_fill.rs`). */
 export const RATING_FILL_BATCH = 5_000;
 
-/** The ratings to write for one player id in one database. */
-type PlannedFills = { source: RatingFillSource; playerId: number; fills: EloFill[] };
+/**
+ * The ratings to write for one player id in one database, and the database's game numbering they
+ * were read under: a renumber in between makes the write refuse them.
+ */
+type PlannedFills = {
+  source: RatingFillSource;
+  playerId: number;
+  numbering: string;
+  fills: EloFill[];
+};
+
+/** A database's pages were read under different game numberings: it was renumbered meanwhile. */
+class RenumberedDuringRead extends Error {}
 
 /**
  * `missing` fills only the games without a rating. `replace` writes the system's rating over any
@@ -162,13 +173,24 @@ async function writeRatingFills({
     try {
       for (const entry of entries) {
         for (const batch of ratingFillBatches(entry.fills)) {
-          sourceFilled += await tauri.fillPlayerElos(source.file, entry.playerId, batch);
+          sourceFilled += await tauri.fillPlayerElos(
+            source.file,
+            entry.playerId,
+            entry.numbering,
+            batch,
+          );
           wrote = true;
         }
       }
     } catch (error) {
       failed += 1;
-      if (normalizeError(error).backendCategory === "durability") {
+      if (normalizeError(error).backendCategory === "stale-game") {
+        notifications.show({
+          color: "danger",
+          title: failedTitle,
+          message: t("Databases.FIDE.Renumbered"),
+        });
+      } else if (normalizeError(error).backendCategory === "durability") {
         wrote = true;
         notifications.show({
           color: "warning",
@@ -318,6 +340,8 @@ function FillRun({
       let sourceSkipped = 0;
       let sourceOnline = 0;
       try {
+        // Every page of one database must come from the same game numbering.
+        let numbering: string | null = null;
         for (const playerId of source.playerIds) {
           const fills: EloFill[] = [];
           let after: number | null = null;
@@ -330,16 +354,28 @@ function FillRun({
               { signal: controller.signal },
             );
             if (!current()) return;
+            if (numbering !== null && page.numbering !== numbering)
+              throw new RenumberedDuringRead();
+            numbering = page.numbering;
             const result = ratingFillsFor(system, history, page.entries, mode);
             fills.push(...result.fills);
             sourceSkipped += result.skipped;
             sourceOnline += result.online;
             after = page.next_after;
           } while (after !== null);
-          if (fills.length > 0) found.push({ source, playerId, fills });
+          if (fills.length > 0 && numbering !== null)
+            found.push({ source, playerId, numbering, fills });
         }
       } catch (error) {
         if (!current()) return;
+        if (error instanceof RenumberedDuringRead) {
+          notifications.show({
+            color: "danger",
+            title: t("Databases.FIDE.FillSourceFailed", { database: source.databaseTitle }),
+            message: t("Databases.FIDE.Renumbered"),
+          });
+          continue;
+        }
         if (errorUnlessCancelled(error) === null) {
           finish({ kind: "idle" });
           return;

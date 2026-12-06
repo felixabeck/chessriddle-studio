@@ -222,7 +222,7 @@ pub struct WriteStamp {
     pub linked: Option<crate::db::linked_collections::LinkedGameLocator>,
 }
 
-const MAX_LINE_LEN: usize = 1024 * 1024;
+pub(crate) const MAX_LINE_LEN: usize = 1024 * 1024;
 const MAX_PAGE_LEN: usize = 1_000;
 const MAX_PGN_BYTES: usize = 10 * 1024 * 1024;
 const MAX_SECTION_UTF16_UNITS: usize = 80;
@@ -2434,10 +2434,20 @@ type AfterWholeFileReplace = Box<dyn FnOnce(usize) -> Result<(), Error> + Send>;
 
 /// How a whole-file replacement treats version history.
 struct WholeFileVersioning {
-    /// A restore must save the current state first and stops when that fails; an ordinary
-    /// bulk edit takes a throttled, best-effort version.
-    before_restore: bool,
+    version: WholeFileVersion,
     after: Option<AfterWholeFileReplace>,
+}
+
+/// Which change a whole-file edit is, which decides the version it saves first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WholeFileVersion {
+    /// An ordinary bulk edit: a throttled, best-effort version.
+    Edit,
+    /// A restore saves the current state first and stops when that fails.
+    Restore,
+    /// A rewrite of every game's place (a renumber) saves an unthrottled version and stops when
+    /// that fails.
+    Rewrite,
 }
 
 /// One streamed bulk edit uses the same lock, snapshot check, replacement and committed-error
@@ -2448,6 +2458,7 @@ pub(crate) async fn transform_file_core<T: Send + 'static>(
     repository: PgnRepository,
     rebind: PgnCapabilityRebind,
     cancellation: CancellationToken,
+    version: WholeFileVersion,
     transform: impl FnOnce(
             &mut crate::infra::inode_ownership::OwnedFile,
             &[GameRange],
@@ -2465,7 +2476,7 @@ pub(crate) async fn transform_file_core<T: Send + 'static>(
         cancellation,
         transform,
         WholeFileVersioning {
-            before_restore: false,
+            version,
             after: None,
         },
     )
@@ -2513,14 +2524,20 @@ async fn transform_file_core_with<T: Send + 'static>(
         return Err(Error::StaleGame);
     }
     let current_count = scanned_games.len();
-    if versioning.before_restore {
+    if versioning.version != WholeFileVersion::Edit {
+        let reason = match versioning.version {
+            WholeFileVersion::Restore => {
+                crate::version_history::store::VersionReason::BeforeRestore
+            }
+            _ => crate::version_history::store::VersionReason::Edit,
+        };
         capture_pgn_version_with(
             &repository,
             Some(&rebind),
             &resolved,
             current_count,
             crate::version_history::store::CaptureMode::Forced,
-            crate::version_history::store::VersionReason::BeforeRestore,
+            reason,
             &cancellation,
         )
         .await?;
@@ -2715,7 +2732,7 @@ pub(crate) async fn restore_pgn_version_core(
         cancellation,
         move |_, _, replacement, token| copy_range(&mut payload, replacement, 0, size, token),
         WholeFileVersioning {
-            before_restore: true,
+            version: WholeFileVersion::Restore,
             after: Some(Box::new(move |current_count| {
                 let Some((directory, file_id)) = practice else {
                     return Ok(());
@@ -5384,6 +5401,7 @@ mod tests {
                 state.pgn_repository.clone(),
                 PgnCapabilityRebind::new(state.pgn_path_authority.clone(), &handle),
                 CancellationToken::new(),
+                WholeFileVersion::Edit,
                 |_, _, _, _| -> Result<(), Error> {
                     panic!("damaged map must refuse before transform")
                 },

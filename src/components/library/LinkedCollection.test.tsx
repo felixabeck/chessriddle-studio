@@ -165,7 +165,7 @@ test("linked controls dispatch file-domain append, lossless export, bulk edits, 
   expect(mocks.appendCollectionGames).toHaveBeenCalledWith(collection.id, source.handle);
   expect(host.textContent).toContain(label("Collections.CommittedPending"));
   await act(async () => button("Databases.Settings.ExportPGN").click());
-  expect(mocks.exportToPgn).toHaveBeenCalledWith(collection.database, source.handle);
+  expect(mocks.exportToPgn).toHaveBeenCalledWith(collection.database, source.handle, null);
   await act(async () => button("Databases.Settings.RemoveEmpty").click());
   await act(async () => button("Databases.Settings.RemoveDup").click());
   expect(mocks.editLinkedCollection).toHaveBeenCalledWith(collection.id, collection.generation, {

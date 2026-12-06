@@ -290,7 +290,7 @@ async fn insert_db_game_escaped_headers_preserve_native_spelling_and_export_vali
         let path = _dir.path().join("escaped.pgn");
         std::fs::write(&path, b"old").unwrap();
         let destination = grant_pgn_file(&app, &path, "escaped.pgn", vec![PathOperation::WritePgn]);
-        export_to_pgn(handle.clone(), destination, app.state::<AppState>())
+        export_to_pgn(handle.clone(), destination, None, app.state::<AppState>())
             .await
             .unwrap();
         let exported = std::fs::read_to_string(path).unwrap();

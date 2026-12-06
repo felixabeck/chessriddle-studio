@@ -240,7 +240,13 @@ pub fn with_sqlite_cancellation_transaction<T>(
     classify_transaction_outcome(result, cancelled)
 }
 
-fn classify_transaction_outcome<T>(result: Result<T, Error>, cancelled: bool) -> Result<T, Error> {
+/// The outcome of a transaction whose body may have been cancelled: SQLite rolls an interrupted
+/// write back by itself, so the transaction's own ROLLBACK fails with "no transaction is active";
+/// that failure is reported as the cancellation it follows.
+pub(crate) fn classify_transaction_outcome<T>(
+    result: Result<T, Error>,
+    cancelled: bool,
+) -> Result<T, Error> {
     if cancelled {
         if let Err(Error::Diesel(error)) = &result {
             if let diesel::result::Error::DatabaseError(

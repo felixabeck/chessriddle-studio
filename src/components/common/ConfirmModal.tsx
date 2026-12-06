@@ -44,6 +44,7 @@ function ConfirmModal({
   onClose,
   onConfirm,
   confirmLabel,
+  irreversible = true,
 }: {
   title: string;
   description: string;
@@ -51,6 +52,8 @@ function ConfirmModal({
   onClose: () => void;
   onConfirm: () => Promise<void> | void;
   confirmLabel?: string;
+  /** Whether to say the action cannot be undone; false for one a saved version can undo. */
+  irreversible?: boolean;
 }) {
   const { t } = useTranslation();
   const [pending, setPending] = useState(false);
@@ -83,7 +86,7 @@ function ConfirmModal({
       <Stack>
         <div>
           <Text>{description}</Text>
-          <Text>{t("Common.CannotUndo")}</Text>
+          {irreversible && <Text>{t("Common.CannotUndo")}</Text>}
           {error && (
             <Text c="danger" role="alert">
               {error}

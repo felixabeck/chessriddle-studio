@@ -20,8 +20,8 @@ const payloads = {
 
 const places = {
     "another folder": { kind: "folder", key: "directory:b" },
-    "an eligible database": { kind: "database", eligible: true },
-    "an ineligible database": { kind: "database", eligible: false },
+    "an eligible database": { kind: "database", key: "db", eligible: true },
+    "an ineligible database": { kind: "database", key: "db", eligible: false },
     "anything else": null,
 } satisfies Record<string, LibraryDropPlace | null>;
 
@@ -56,7 +56,7 @@ test("Databases tree rows move only within the Databases tree, never onto their 
     expect(libraryDropAction(database, { kind: "databaseRoot" })).toBe("move");
     expect(libraryDropAction(database, { kind: "databaseFolder", key: "online" })).toBeNull();
     expect(libraryDropAction(database, { kind: "folder", key: "directory:b" })).toBeNull();
-    expect(libraryDropAction(database, { kind: "database", eligible: true })).toBeNull();
+    expect(libraryDropAction(database, { kind: "database", key: "db", eligible: true })).toBeNull();
     expect(libraryDropAction(folder, { kind: "databaseRoot" })).toBeNull();
     expect(libraryDropAction(folder, { kind: "databaseFolder", key: "online-2025" })).toBeNull();
     expect(libraryDropAction(folder, { kind: "databaseFolder", key: "opponents" })).toBe("move");
@@ -130,4 +130,19 @@ test("only one row is highlighted at a time", () => {
     expect(second.hasAttribute("data-drop-highlight")).toBe(true);
     setDropHighlight(null);
     expect(second.hasAttribute("data-drop-highlight")).toBe(false);
+});
+
+test("games selected in a database list are copied onto an eligible database row and nowhere else", () => {
+    const payload = { kind: "databaseGames", sourceKey: "source" } as const;
+    expect(libraryDropAction(payload, { kind: "database", key: "db", eligible: true })).toBe(
+        "copyGames",
+    );
+    expect(libraryDropAction(payload, { kind: "database", key: "db", eligible: false })).toBeNull();
+    expect(libraryDropAction(payload, { kind: "folder", key: "any" })).toBeNull();
+    expect(libraryDropAction(payload, { kind: "databaseFolder", key: "any" })).toBeNull();
+    expect(libraryDropAction(payload, { kind: "databaseRoot" })).toBeNull();
+    // Never back onto the database the games came from.
+    expect(
+        libraryDropAction(payload, { kind: "database", key: "source", eligible: true }),
+    ).toBeNull();
 });

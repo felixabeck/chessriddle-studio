@@ -2,22 +2,34 @@ import { Box, Collapse, Flex, Group, Indicator, InputWrapper, Select, Stack } fr
 import { DateInput } from "@mantine/dates";
 import { Bookmark, EllipsisVertical, ScanSearch } from "lucide-react";
 import dayjs from "dayjs";
-import { useAtomValue } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import { DataTable } from "mantine-datatable";
-import { useContext, useMemo, useRef } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSWRConfig } from "swr";
 import { useStore } from "zustand";
-import type { GameSort, NormalizedGame, Outcome } from "@/bindings";
+import type { DatabaseHandle, GameSort, NormalizedGame, Outcome } from "@/bindings";
 import { EloRangeSlider } from "@/components/common/EloRangeSlider";
 import { IconAction } from "@/components/common/IconAction";
+import { attachPointerDrag } from "@/components/common/pointerDrag";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
-import { lastOpenedAtom } from "@/state/atoms";
+import { databaseDropAt, setDropHighlight } from "@/components/library/dropTargets";
+import { publishDatabaseList } from "@/hooks/useDatabaseList";
+import { tauri } from "@/platform/tauri";
+import {
+  databaseConversionRefreshFailedAtom,
+  databaseConversionStateAtom,
+  lastOpenedAtom,
+} from "@/state/atoms";
 import { lastOpenedDatabaseGame } from "@/state/lastOpened";
 import { hasMoreOptionsGamesFilter, requestGamesReveal } from "@/state/store/database";
 import { databaseGameListSnapshot } from "@/utils/databaseGame";
-import { query_games, sameDatabaseHandle } from "@/utils/db";
+import { databaseHandleKey, query_games, sameDatabaseHandle } from "@/utils/db";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { DatabaseListFooter } from "./DatabaseListFooter";
+import { CopyGamesModal, GamesDropPanel } from "./CopyGamesModal";
+import { runPgnExport } from "./databaseMutation";
+import { copyGamesToDatabase } from "./gameSelectionActions";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import { dateColumn, displayedRound, numericColumn, truncatedTextColumn } from "./databaseColumns";
 import { EditGameDataModal } from "./EditGameDataModal";
@@ -33,7 +45,10 @@ import classes from "./styles.module.css";
 import { useDatabaseListQuery } from "./useDatabaseListQuery";
 import { useDatabaseListTable } from "./useDatabaseListTable";
 import { useEditGameData } from "./useEditGameData";
+import { useGameSelection } from "./useGameSelection";
 import { useGamesReveal } from "./useGamesReveal";
+import { GameSelectionBar } from "./GameSelectionBar";
+import selectionClasses from "./GameSelection.module.css";
 import { usePositionSearchBoard } from "./usePositionSearchBoard";
 
 const gameSortByAccessor = {
@@ -113,6 +128,94 @@ function GameTable() {
     [lastOpened, fileKey],
   );
 
+  const selection = useGameSelection({
+    file,
+    query,
+    listMode,
+    records: list.records,
+    count: list.count,
+    selectedGameId,
+    setSelectedGameId,
+    isActive,
+  });
+  const { mutate } = useSWRConfig();
+  const setConversionState = useSetAtom(databaseConversionStateAtom);
+  const setRefreshFailed = useSetAtom(databaseConversionRefreshFailedAtom);
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  /** The count a running drag carries (null: every result, count unknown); undefined: no drag. */
+  const [dragging, setDragging] = useState<number | null | undefined>(undefined);
+  const copyTo = (
+    selected: ReturnType<typeof selection.native>,
+    target: Parameters<typeof copyGamesToDatabase>[0]["target"],
+    source: DatabaseHandle = file,
+  ) => {
+    if (!selected) return;
+    void copyGamesToDatabase({
+      source,
+      selection: selected,
+      target,
+      refresh: () => publishDatabaseList(mutate),
+      setConversionState,
+      setRefreshFailed,
+      t,
+    });
+  };
+  const exportSelection = () => {
+    const selected = selection.native();
+    if (!selected) return;
+    void runPgnExport({
+      issueDestination: () => tauri.issuePgnExportDestination(),
+      exportToPgn: (source, handle) => tauri.exportToPgn(source, handle, selected),
+      file,
+      notifyTitle: t("Databases.Selection.ExportFailed"),
+      setLoading: setExporting,
+    });
+  };
+
+  // Dragging rows: the selection when the row is selected, else that one game. The databases it
+  // can be dropped on are shown at the right edge for as long as the drag lasts.
+  const viewport = useRef<HTMLDivElement>(null);
+  // What the drag reads at its start and its release; refreshed on every render, so a drag
+  // started after a switch to another database copies from that one.
+  const dragState = useRef({ selection, file, copyTo, t });
+  dragState.current = { selection, file, copyTo, t };
+  useEffect(() => {
+    const root = viewport.current;
+    if (!root) return;
+    return attachPointerDrag(root, (_event, target) => {
+      const row = target.closest<HTMLElement>("tr[data-record-id]");
+      if (!row || !root.contains(row)) return null;
+      const { selection: current, file: source, t: translate } = dragState.current;
+      const carried = current.dragged(Number(row.dataset.recordId));
+      const payload = { kind: "databaseGames" as const, sourceKey: databaseHandleKey(source) };
+      const preview = document.createElement("div");
+      preview.className = selectionClasses.dragPreview;
+      preview.textContent =
+        carried.count === null
+          ? translate("Databases.Selection.AllSelected")
+          : translate("Databases.Selection.Count", { count: carried.count });
+      return {
+        preview,
+        activate: () => setDragging(carried.count),
+        move: (x, y) => setDropHighlight(databaseDropAt(payload, x, y)?.element ?? null),
+        drop: (x, y) => {
+          const hit = databaseDropAt(payload, x, y);
+          if (hit)
+            dragState.current.copyTo(
+              carried.selection,
+              { file: hit.target.database, title: hit.target.title },
+              source,
+            );
+        },
+        end: () => {
+          setDropHighlight(null);
+          setDragging(undefined);
+        },
+      };
+    });
+  }, []);
+
   const { tableProps, footerProps, revealRow } = useDatabaseListTable({
     list,
     isActive,
@@ -125,6 +228,7 @@ function GameTable() {
     sortOf: (accessor) => (isGameSortAccessor(accessor) ? gameSortByAccessor[accessor] : undefined),
     emptyText: t("Databases.Game.NoGamesFound"),
     activate: gameOpen.activate,
+    multiSelect: selection,
   });
   useGamesReveal({ file, store, list, isActive, revealRow });
 
@@ -276,7 +380,27 @@ function GameTable() {
       }
       table={
         <>
-          <Box className={layoutClasses.tableViewport}>
+          {selection.multiple && (
+            <GameSelectionBar
+              count={selection.selectedCount}
+              exporting={exporting}
+              onExport={exportSelection}
+              onCopy={() => setCopyOpen(true)}
+              onClear={selection.clear}
+            />
+          )}
+          <CopyGamesModal
+            opened={copyOpen}
+            source={file}
+            count={selection.selectedCount}
+            onClose={() => setCopyOpen(false)}
+            onPick={(target) => {
+              setCopyOpen(false);
+              copyTo(selection.native(), target);
+            }}
+          />
+          {dragging !== undefined && <GamesDropPanel source={file} count={dragging} />}
+          <Box ref={viewport} className={layoutClasses.tableViewport}>
             <DataTable<NormalizedGame>
               {...tableProps}
               rowClassName={(record) =>

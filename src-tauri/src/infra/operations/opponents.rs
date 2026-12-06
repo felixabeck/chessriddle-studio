@@ -456,7 +456,11 @@ fn import_staged_blocking<R: tauri::Runtime>(
         file.rewind()?;
         let account = &request.accounts[index];
         sources.push(crate::db::ImportSource::Staged {
-            name: format!("{} ({})", account.username, account.provider.label()),
+            name: Some(format!(
+                "{} ({})",
+                account.username,
+                account.provider.label()
+            )),
             file,
         });
         indexes.push(index);

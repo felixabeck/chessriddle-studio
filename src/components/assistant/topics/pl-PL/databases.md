@@ -2,7 +2,7 @@
 id: databases
 title: Bazy danych, eksplorator, wyszukiwanie pozycji, gracze i turnieje
 summary: Dodawaj lub pobieraj bazy partii, wybieraj bazę odniesienia, wyszukuj pozycje w eksploratorze i przeglądaj partie, graczy oraz turnieje.
-source: 1157c916e38ead30
+source: b0fbc9368f4ebbf4
 ---
 
 Bazy danych znajdują się w [[page:library]] ({{label:SideBar.Library}}) obok plików PGN i są przechowywane w [[setting:databases-directory]].
@@ -20,6 +20,8 @@ Wybierz bazę danych w [[page:library]], aby nią zarządzać:
 
 W widoku tabeli bazy danych przełączaj się między {{label:Common.Games}}, {{label:Databases.Card.Players}} i {{label:Databases.Settings.Events}}:
 - Wyszukuj i sortuj partie, podejrzyj partię (podgląd może ukryć ruchy przyciskiem oka, [[setting:hide-preview-moves]]) lub otwórz ją na tablicy analizy. Kliknij {{label:Common.MoreOptions}}, aby zobaczyć więcej filtrów, w tym {{label:Databases.Game.Event}} (każda edycja cyklicznego turnieju jest pokazana z rokiem); gdy są zwinięte, kropka na przycisku oznacza, że któryś z nich jest ustawiony. {{label:Databases.Game.SearchByPosition}} otwiera szachownicę, której panel {{label:Board.Tabs.Database}} pokazuje partie z tej bazy dla pozycji ustawionej lub rozegranej na niej.
+- Zaznaczanie wielu partii: Ctrl/Cmd-kliknięcie dodaje lub usuwa partię, Shift-kliknięcie zaznacza wiersze pomiędzy, Ctrl/Cmd+A zaznacza wszystkie wyniki wyszukiwania, a Escape czyści zaznaczenie. Pasek nad listą oferuje {{label:Databases.Selection.Export}} i {{label:Databases.Selection.Copy}}; zaznaczenie można też przeciągnąć na bazę w panelu, który otwiera się po prawej. Partie są zapisywane w kolejności listy.
+- {{label:Databases.Renumber.Action}} w menu ⋯ ({{label:Databases.Menu.Label}}) nadaje wszystkim partiom bazy numery od 1 do N w bieżącym sortowaniu {{label:Common.Games}}. Filtry wyszukiwania nie mają zastosowania. W przypadku powiązanej kolekcji plik PGN zostaje zapisany na nowo w tej kolejności; przy włączonej historii wersji poprzedni stan jest najpierw zapisywany jako wersja.
 - W {{label:Databases.Card.Players}} wybierz gracza, aby zobaczyć {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} i {{label:Home.Personal.Openings}} (interaktywne drzewo debiutowe), a także informacje FIDE poprzez {{label:Databases.FIDE.Info}}. Przycisk {{label:Databases.OpeningTree.Prepare}} w {{label:Home.Personal.Openings}} przenosi wybrany wariant, kolor oraz okres {{label:Databases.OpeningTree.Since}}.
 - Aby zobaczyć oficjalne rankingi FIDE zawodnika, otwórz {{label:Databases.FIDE.Info}} i wybierz właściwego zawodnika przyciskiem {{label:Databases.FIDE.ThisIsThePlayer}}. Studio zapamięta wybór, pokaże aktualne rankingi FIDE pod nazwiskiem zawodnika i historię rankingu w {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} i {{label:Databases.FIDE.Unlink}} poprawiają wybór.
 - Dla powiązanego zawodnika dane partii w {{label:Board.Tabs.Info}} i w {{label:Databases.Game.EditData}} pokazują pod jego polem Elo ranking FIDE z miesiąca partii; {{label:Databases.FIDE.UseRating}} go wpisuje. Tempo gry decyduje między klasycznym, szybkim i błyskawicznym. Na karcie zawodnika {{label:Databases.FIDE.FillMissing}} wpisuje ranking FIDE z miesiąca każdej partii do wszystkich jego partii bez rankingu, po potwierdzeniu z liczbą partii.

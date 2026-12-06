@@ -16,6 +16,17 @@ import type { DatabaseListQueryResult } from "./useDatabaseListQuery";
 import { useWindowedTableRows } from "./useWindowedTableRows";
 
 type ListQuery = { options?: QueryOptions<unknown> | null };
+
+type ClickModifiers = { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean };
+
+/** Several selected rows (the game list): see `useGameSelection`. */
+export type ListMultiSelect = {
+    isSelected: (id: number) => boolean;
+    /** A click with Ctrl/Cmd or Shift; false leaves it a plain click. */
+    clickWithModifier: (id: number, event: ClickModifiers) => boolean;
+    /** A plain click or an arrow key made `id` the one selected row. */
+    selectOnly: (id: number) => void;
+};
 type SortOf<Q extends ListQuery> = NonNullable<Q["options"]>["sort"];
 
 /**
@@ -35,6 +46,7 @@ export function useDatabaseListTable<R extends { id: number }, Q extends ListQue
     sortOf,
     emptyText,
     activate,
+    multiSelect,
 }: {
     list: DatabaseListQueryResult<R>;
     /** Whether this list's tab is currently visible; hidden keepMounted tabs ignore arrow keys. */
@@ -51,6 +63,7 @@ export function useDatabaseListTable<R extends { id: number }, Q extends ListQue
     emptyText: string;
     /** Double-click or Enter on a row. */
     activate: (record: R) => void | Promise<void>;
+    multiSelect?: ListMultiSelect;
 }) {
     const { t } = useTranslation();
     const {
@@ -74,10 +87,13 @@ export function useDatabaseListTable<R extends { id: number }, Q extends ListQue
         resetKey: identity,
     });
 
+    const isSelected = (id: number) => id === selectedId || !!multiSelect?.isSelected(id);
+
     const step = (direction: -1 | 1) => {
         const id = getAdjacentRecordId(records, selectedId ?? undefined, direction);
         if (id != null) {
             setSelectedId(id);
+            multiSelect?.selectOnly(id);
             const nextIndex = records.findIndex((record) => record.id === id);
             if (nextIndex >= 0) windowing.scrollToIndex(nextIndex);
         }
@@ -112,10 +128,16 @@ export function useDatabaseListTable<R extends { id: number }, Q extends ListQue
         onScrollToBottom: mode === "all" ? loadMore : undefined,
         customRowAttributes: (record: R) => ({
             ...gameRowActivation(record, activate),
-            "aria-selected": record.id === selectedId,
+            "aria-selected": isSelected(record.id),
             "data-record-id": record.id,
+            // Shift-click extends the selection; it must not select the rows' text.
+            ...(multiSelect && {
+                onMouseDown: (event: React.MouseEvent) => {
+                    if (event.shiftKey) event.preventDefault();
+                },
+            }),
         }),
-        rowClassName: (record: R) => (record.id === selectedId ? classes.selected : ""),
+        rowClassName: (record: R) => (isSelected(record.id) ? classes.selected : ""),
         noRecordsText:
             inlineFailureMessage(error, "database", t("Databases.LoadError.Title")) ?? emptyText,
         sortStatus: {
@@ -126,7 +148,11 @@ export function useDatabaseListTable<R extends { id: number }, Q extends ListQue
             const sort = sortOf(String(status.columnAccessor));
             if (sort !== undefined) setOptions({ sort, direction: status.direction });
         },
-        onRowClick: ({ record }: { record: R }) => setSelectedId(record.id),
+        onRowClick: ({ record, event }: { record: R; event?: React.MouseEvent }) => {
+            if (event && multiSelect?.clickWithModifier(record.id, event)) return;
+            setSelectedId(record.id);
+            multiSelect?.selectOnly(record.id);
+        },
     };
 
     const footerProps: DatabaseListFooterProps = {

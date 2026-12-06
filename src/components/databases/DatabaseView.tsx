@@ -16,6 +16,7 @@ import {
   defaultPlayersQueryOptions,
   useActiveDatabaseViewStore,
 } from "@/state/store/database";
+import { DatabaseMenu } from "./DatabaseMenu";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import TournamentTable from "./TournamentTable";
 import { useDatabaseList } from "@/hooks/useDatabaseList";
@@ -240,9 +241,10 @@ function DatabaseView() {
               >
                 <ArrowLeft size="1rem" />
               </IconAction>
-              <Title miw={0} className="wrap-anywhere">
+              <Title miw={0} className="wrap-anywhere" style={{ flex: 1 }}>
                 {databaseForRoute.title}
               </Title>
+              <DatabaseMenu database={databaseForRoute} />
             </Group>
             <Tabs
               value={mode}

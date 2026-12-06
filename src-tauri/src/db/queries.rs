@@ -230,6 +230,50 @@ pub struct GameQuery {
     #[serde(skip)]
     #[specta(skip)]
     pub id_bound: Option<GameIdBound>,
+    /// Internal restriction to the games a user selected in the list. Never read from IPC.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub selected: Option<SelectedGames>,
+}
+
+/// The games a user selected in a game list: every result of its search but some, or a list.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq, Hash, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SelectedGames {
+    All { except: Vec<i32> },
+    Only { ids: Vec<i32> },
+}
+
+/// The most games a selection may name: the rows an "All" list loads (`ALL_RECORDS_MAX_ROWS`).
+pub(crate) const MAX_SELECTION_IDS: usize = 10_000;
+
+/// A selection in a game list: the list's search (its page fields are ignored) and the games.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GameSelection {
+    pub query: GameListQuery,
+    pub games: SelectedGames,
+}
+
+impl GameSelection {
+    /// The list's query restricted to the selected games, without a page.
+    pub(super) fn into_query(self) -> Result<GameQuery, Error> {
+        let named = match &self.games {
+            SelectedGames::All { except } => except.len(),
+            SelectedGames::Only { ids } => ids.len(),
+        };
+        if named > MAX_SELECTION_IDS {
+            return Err(Error::ResourceLimit("too many selected games".into()));
+        }
+        let mut query: GameQuery = self.query.into();
+        if let Some(options) = query.options.as_mut() {
+            options.page = None;
+            options.page_size = None;
+            options.skip_count = true;
+        }
+        query.selected = Some(self.games);
+        Ok(query)
+    }
 }
 
 /// Keeps only games whose id lies strictly above or below the given id.
@@ -1081,7 +1125,7 @@ pub(super) fn load_games(
         cancellation,
     )? {
         GameListResult::Page(page) => Ok(page),
-        GameListResult::Position(_) => Err(Error::Conflict(MISMATCHED_GAME_LIST_READ.into())),
+        _ => Err(Error::Conflict(MISMATCHED_GAME_LIST_READ.into())),
     }
 }
 
@@ -1129,22 +1173,48 @@ pub(super) fn game_list_position(
         cancellation,
     )? {
         GameListResult::Position(position) => Ok(position),
-        GameListResult::Page(_) => Err(Error::Conflict(MISMATCHED_GAME_LIST_READ.into())),
+        _ => Err(Error::Conflict(MISMATCHED_GAME_LIST_READ.into())),
     }
 }
 
+/// Every game `query` lists, as IDs in the list's order (its filters, sort, direction and
+/// tie-break), without a page.
+pub(super) fn game_list_ids(
+    db: &mut SqliteConnection,
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    file: &DatabaseHandle,
+    query: GameQuery,
+    cancellation: &CancellationToken,
+) -> Result<Vec<i32>, Error> {
+    match game_list(
+        db,
+        authority,
+        file,
+        query,
+        None,
+        GameListOutput::Ids,
+        cancellation,
+    )? {
+        GameListResult::Ids(ids) => Ok(ids),
+        _ => Err(Error::Conflict(MISMATCHED_GAME_LIST_READ.into())),
+    }
+}
+
+#[derive(Clone, Copy)]
 enum GameListOutput {
     Page,
     Position(i32),
+    Ids,
 }
 
 enum GameListResult {
     Page(QueryResponse<Vec<NormalizedGame>>),
     Position(Option<u32>),
+    Ids(Vec<i32>),
 }
 
-/// The one definition of the game list's filters, joins and order, read as a page or walked for
-/// one game's place.
+/// The one definition of the game list's filters, joins and order, read as a page, walked for
+/// one game's place, or read whole as the ordered game IDs (a selection, a renumber).
 fn game_list(
     db: &mut SqliteConnection,
     authority: &crate::infra::path_authority::SharedPathAuthority,
@@ -1155,9 +1225,10 @@ fn game_list(
     cancellation: &CancellationToken,
 ) -> Result<GameListResult, Error> {
     let position_of = match output {
-        GameListOutput::Page => None,
         GameListOutput::Position(target) => Some(target),
+        GameListOutput::Page | GameListOutput::Ids => None,
     };
+    let all_ids = matches!(output, GameListOutput::Ids);
     db.transaction::<_, Error, _>(|db| {
         let query_options = query.options.clone().unwrap_or_default();
         let name_patterns = query
@@ -1172,6 +1243,15 @@ fn game_list(
                 let mut filtered = $games;
                 if let Some(id) = game_id {
                     filtered = filtered.filter(games::id.eq(id));
+                }
+                match &query.selected {
+                    Some(SelectedGames::Only { ids }) => {
+                        filtered = filtered.filter(games::id.eq_any(ids.clone()))
+                    }
+                    Some(SelectedGames::All { except }) if !except.is_empty() => {
+                        filtered = filtered.filter(games::id.ne_all(except.clone()))
+                    }
+                    _ => {}
                 }
                 match query.id_bound {
                     Some(GameIdBound::Above(id)) => filtered = filtered.filter(games::id.gt(id)),
@@ -1290,28 +1370,31 @@ fn game_list(
                 )?;
             return Ok(GameListResult::Position(u32::try_from(before + 1).ok()));
         }
-        // A position walk reads the whole ordered list, so it has no page and needs no count.
+        // A position walk and an ID read take the whole ordered list: no page and no count.
         let (limit, offset) = match (position_of, query.window) {
             (Some(_), _) => (None, None),
+            (None, _) if all_ids => (None, None),
             (None, Some((limit, offset))) => (Some(limit), Some(offset)),
             (None, None) => pagination_limit_offset(query_options.page, query_options.page_size)?,
         };
         let name_index = name_sort_index(&query_options.sort);
         // A name sort needs the match count to choose its plan, even when the caller skips it.
-        let matches =
-            if position_of.is_none() && (!query_options.skip_count || name_index.is_some()) {
-                let count_query = filter_games!(games::table.into_boxed());
-                Some(sqlite_cancellation::with_sqlite_cancellation(
-                    cancellation,
-                    || {
-                        count_query
-                            .select(diesel::dsl::count(games::id))
-                            .first::<i64>(db)
-                    },
-                )?)
-            } else {
-                None
-            };
+        let matches = if position_of.is_none()
+            && !all_ids
+            && (!query_options.skip_count || name_index.is_some())
+        {
+            let count_query = filter_games!(games::table.into_boxed());
+            Some(sqlite_cancellation::with_sqlite_cancellation(
+                cancellation,
+                || {
+                    count_query
+                        .select(diesel::dsl::count(games::id))
+                        .first::<i64>(db)
+                },
+            )?)
+        } else {
+            None
+        };
         let walk_name_index = match (name_index, matches) {
             (Some(index), Some(matches)) if !pins_sorted_key(&query_options.sort, &query) => {
                 name_index_walk_is_cheaper(db, index, matches, limit, offset, cancellation)?
@@ -1416,6 +1499,22 @@ fn game_list(
                 }
                 walked => walked.map(GameListResult::Position),
             };
+        }
+        if all_ids {
+            let ordered = sql_query.select(games::id);
+            return sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
+                let mut ids = Vec::new();
+                for (index, id) in ordered
+                    .load_iter::<i32, DefaultLoadingMode>(db)?
+                    .enumerate()
+                {
+                    if index % POSITION_WALK_CANCELLATION_INTERVAL == 0 {
+                        cancellation_check(cancellation)?;
+                    }
+                    ids.push(id?);
+                }
+                Ok::<_, Error>(GameListResult::Ids(ids))
+            });
         }
         let count = matches.filter(|_| !query_options.skip_count);
         #[cfg(all(test, unix))]

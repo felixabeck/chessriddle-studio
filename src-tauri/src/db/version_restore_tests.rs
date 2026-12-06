@@ -460,9 +460,14 @@ async fn exporting_over_a_library_file_saves_it_and_a_dialog_destination_still_e
         .pgn_path_authority
         .with_mut(|authority| authority.is_versionable_pgn(library.path_ref()))
         .unwrap());
-    export_to_pgn(handle.clone(), library.clone(), app.state::<AppState>())
-        .await
-        .unwrap();
+    export_to_pgn(
+        handle.clone(),
+        library.clone(),
+        None,
+        app.state::<AppState>(),
+    )
+    .await
+    .unwrap();
     assert!(std::fs::read_to_string(&library_path)
         .unwrap()
         .contains("Exported"));
@@ -491,7 +496,7 @@ async fn exporting_over_a_library_file_saves_it_and_a_dialog_destination_still_e
         "dialog.pgn",
         vec![PathOperation::WritePgn],
     );
-    export_to_pgn(handle.clone(), dialog, app.state::<AppState>())
+    export_to_pgn(handle.clone(), dialog, None, app.state::<AppState>())
         .await
         .unwrap();
     assert!(std::fs::read_to_string(&dialog_path)

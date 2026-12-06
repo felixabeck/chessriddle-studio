@@ -2742,6 +2742,20 @@ impl CollectionService {
         id: Uuid,
         cancellation: &CancellationToken,
     ) -> Result<(String, i32), Error> {
+        self.rebuild_index(authority, id, false, cancellation)
+    }
+
+    /// `refresh`, and with `renumber` the rebuild of a renumber: it runs even when the index
+    /// already holds the file's current generation (a reorder that left the bytes unchanged) and
+    /// numbers the games 1…N. An ordinary rebuild keeps counting, so a number a reader still
+    /// holds never names another game.
+    fn rebuild_index(
+        &self,
+        authority: &SharedPathAuthority,
+        id: Uuid,
+        renumber: bool,
+        cancellation: &CancellationToken,
+    ) -> Result<(String, i32), Error> {
         let record = self.current_record(authority, id, cancellation)?;
         if !matches!(
             record.purpose,
@@ -2757,12 +2771,15 @@ impl CollectionService {
                 let snapshot = Self::snapshot(&record, authority)?;
                 let generation = pgn::revision_string(&snapshot);
                 let prior = if has_info_table(&mut db)? { linked_metadata(&mut db)? } else { None };
-                if let Some((revision, omitted)) = prior { if revision == generation { return Ok((generation, omitted)); } }
+                if let Some((revision, omitted)) = prior { if !renumber && revision == generation { return Ok((generation, omitted)); } }
                 let mut source = snapshot.file.try_clone()?;
                 let (_, ranges) = pgn::scan_current_blocking(snapshot, &self.pgn_repository, cancellation)?;
                 let result = db.transaction::<_, Error, _>(|db| {
                     migrations::prepare_database_with_validation(db, &record.database_title(), "")?;
                     db.batch_execute("DROP TABLE IF EXISTS LinkedSource; CREATE TABLE LinkedSource (GameID INTEGER PRIMARY KEY, Ordinal INTEGER NOT NULL, Stamp TEXT NOT NULL); DELETE FROM Games;")?;
+                    if renumber {
+                        db.batch_execute("DELETE FROM sqlite_sequence WHERE name='Games'")?;
+                    }
                     let mut omitted = 0;
                     for (ordinal, range) in ranges.iter().enumerate() {
                         cancellation_check(cancellation)?;
@@ -2897,10 +2914,7 @@ impl CollectionService {
     }
 
     pub(crate) fn is_linked(&self, file: &DatabaseHandle) -> Result<bool, Error> {
-        Ok(Self::state(&mut *self.lock(&CancellationToken::new())?)?
-            .records
-            .iter()
-            .any(|record| record.database.as_ref() == Some(file)))
+        self.is_linked_index(file, &CancellationToken::new())
     }
 
     pub(crate) fn guard_database_target(
@@ -3369,6 +3383,107 @@ pub(crate) async fn migrate_linked_collection(
     .await
 }
 
+/// Rewrites the PGN file of the linked index `file` with its games in `order` (a renumber of a
+/// linked collection), then rebuilds the index, whose numbers follow the file. Text before the
+/// first game stays first; text after a game (up to the next game, or the end of the file) travels
+/// with that game; games the index omitted (unreadable) follow the ordered games in their file
+/// order. A file without games is written back unchanged.
+/// Returns the index's game IDs in their new order: the rebuilt index numbers them 1…N.
+pub(crate) async fn reorder_linked_collection(
+    service: Arc<CollectionService>,
+    authority: SharedPathAuthority,
+    file: DatabaseHandle,
+    order: super::GameOrder,
+    cancellation: CancellationToken,
+) -> Result<Vec<i32>, Error> {
+    let query = order.into_query();
+    let listing_service = Arc::clone(&service);
+    let listing_authority = authority.clone();
+    let listed = BLOCKING_GATEWAY
+        .spawn_cancellable(cancellation.clone(), move |token| {
+            listing_service.listed_sources(&listing_authority, &file, query, token)
+        })
+        .await?
+        .ok_or_else(|| Error::Conflict("collection index is retired".into()))?;
+    let ListedSources {
+        record,
+        generation,
+        ranges: listed_ranges,
+        games,
+        ids,
+        source: _,
+    } = listed;
+    let resolved = authority.with_mut(|authority| {
+        authority.resolve(record.file.path_ref(), PathOperation::WritePgn, &[])
+    })??;
+    pgn::transform_file_core(
+        resolved,
+        generation,
+        service.pgn_repository.clone(),
+        pgn::PgnCapabilityRebind::new(authority.clone(), &record.file).qualified(record.binding()),
+        cancellation.clone(),
+        pgn::WholeFileVersion::Rewrite,
+        move |source, ranges, target, token| {
+            if ranges.len() != listed_ranges.len() {
+                return Err(Error::StaleGame);
+            }
+            let Some(first) = ranges.first() else {
+                // No game to move: the text (a byte-order mark, comments) stays as it is.
+                return pgn::copy_range(source, target, 0, source.metadata()?.len(), token);
+            };
+            // The bytes before the first game (a byte-order mark, blank lines) stay first.
+            pgn::copy_range(source, target, 0, first.start, token)?;
+            let mut listed = vec![false; ranges.len()];
+            let mut written = 0usize;
+            for (ordinal, stamp) in &games {
+                let place = listed.get_mut(*ordinal).ok_or(Error::StaleGame)?;
+                if std::mem::replace(place, true) {
+                    return Err(Error::StaleGame);
+                }
+                cancellation_check(token)?;
+                write_source_game(
+                    source,
+                    ranges[*ordinal],
+                    Some(stamp),
+                    written == 0,
+                    target,
+                    token,
+                )?;
+                written += 1;
+            }
+            // Games the index could not read keep their file order after the ordered ones.
+            for ordinal in (0..ranges.len()).filter(|ordinal| !listed[*ordinal]) {
+                cancellation_check(token)?;
+                write_source_game(source, ranges[ordinal], None, written == 0, target, token)?;
+                written += 1;
+            }
+            Ok(())
+        },
+    )
+    .await?;
+    // The index is rebuilt even when the bytes did not change, so its numbers become 1…N. The
+    // file is already rewritten; a failed rebuild is reported, and the next read retries it.
+    let id = record.id;
+    BLOCKING_GATEWAY
+        .spawn_cancellable(CancellationToken::new(), move |token| {
+            service.rebuild_index(&authority, id, true, token)
+        })
+        .await
+        .map_err(|error| {
+            log::warn!(
+                "collection {id} post-reorder rebuild failed: {}",
+                error.diagnostic()
+            );
+            match error {
+                Error::Cancellation => error,
+                _ => Error::CommittedDurabilityUncertain(
+                    crate::error::DurabilityStage::CollectionIndexRefresh,
+                ),
+            }
+        })?;
+    Ok(ids)
+}
+
 #[derive(Clone, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum CollectionEdit {
@@ -3414,6 +3529,7 @@ pub(crate) async fn edit_linked_collection(
                 pgn::PgnCapabilityRebind::new(authority.clone(), &record.file)
                     .qualified(record.binding()),
                 cancellation.clone(),
+                pgn::WholeFileVersion::Edit,
                 move |source, ranges, target, token| {
                     let scratch = tempfile::NamedTempFile::new()?;
                     let projection = rusqlite::Connection::open(scratch.path()).map_err(|_| {
@@ -3600,6 +3716,19 @@ pub(crate) struct LinkedGameLocator {
     pub ordinal: i32,
     pub stamp: String,
 }
+
+#[derive(QueryableByName)]
+struct ListedSourceRow {
+    #[diesel(sql_type = diesel::sql_types::Integer)]
+    game_id: i32,
+    #[diesel(sql_type = diesel::sql_types::Integer)]
+    ordinal: i32,
+    #[diesel(sql_type = Text)]
+    stamp: String,
+}
+
+/// Games looked up per statement when listing a linked index's sources.
+const LISTED_SOURCE_BATCH: usize = 500;
 
 #[derive(QueryableByName)]
 struct LocatorRow {
@@ -4084,7 +4213,221 @@ pub(crate) struct OpenedLinkedGame {
     pub num_games: i32,
 }
 
+/// The source games a linked index lists for a query, in the list's order, read against one
+/// generation of its PGN file.
+pub(crate) struct ListedSources {
+    record: Record,
+    pub(crate) generation: String,
+    pub(crate) ranges: Arc<[pgn::GameRange]>,
+    /// `(ordinal, stamp)` of each listed game, in list order.
+    pub(crate) games: Vec<(usize, String)>,
+    /// The index's game IDs of `games`, in the same order.
+    pub(crate) ids: Vec<i32>,
+    source: crate::infra::inode_ownership::OwnedFile,
+}
+
+impl ListedSources {
+    /// Writes each listed game's source text in list order, separated by one blank line. A game
+    /// whose bytes no longer match its stamp is a stale list.
+    pub(crate) fn write_games(
+        &mut self,
+        target: &mut impl Write,
+        token: &CancellationToken,
+    ) -> Result<(), Error> {
+        for (index, (ordinal, stamp)) in self.games.iter().enumerate() {
+            cancellation_check(token)?;
+            let range = *self.ranges.get(*ordinal).ok_or(Error::StaleGame)?;
+            write_source_game(
+                &mut self.source,
+                range,
+                Some(stamp),
+                index == 0,
+                target,
+                token,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// Bytes read at a time from a game's start or end.
+const GAME_PROBE: u64 = 4096;
+
+/// The first line of a game range that is not blank, with its line break, at most
+/// `pgn::MAX_LINE_LEN` bytes (the scanner's own line bound).
+fn first_content_line(
+    source: &mut (impl std::io::Read + std::io::Seek),
+    range: pgn::GameRange,
+    token: &CancellationToken,
+) -> Result<Vec<u8>, Error> {
+    let mut line = Vec::new();
+    let mut at = range.start;
+    while at < range.end {
+        let chunk_end = (at + GAME_PROBE).min(range.end);
+        let chunk = pgn::read_range_bytes(
+            source,
+            pgn::GameRange {
+                start: at,
+                end: chunk_end,
+            },
+            token,
+        )?;
+        at = chunk_end;
+        for byte in chunk {
+            line.push(byte);
+            if byte == b'\n' {
+                if line.iter().all(u8::is_ascii_whitespace) {
+                    line.clear();
+                    continue;
+                }
+                return Ok(line);
+            }
+        }
+        if line.len() > pgn::MAX_LINE_LEN {
+            break;
+        }
+    }
+    Ok(line)
+}
+
+/// Writes one source game of a PGN file (export of a linked selection, reorder of a linked file):
+/// its bytes without trailing line breaks, then one blank line in the game's line ending. Only a
+/// file's first game may start without a tag line (`PgnGameBoundaryState::feed_line` starts a
+/// later game only on a line `pgn::tag_value_spans` accepts), so a game written after another one
+/// whose first line is not such a line gets `[Event "?"]` before it. With a stamp, the game is read
+/// whole and must still match it; without one it is streamed.
+fn write_source_game(
+    source: &mut (impl std::io::Read + std::io::Seek),
+    range: pgn::GameRange,
+    stamp: Option<&str>,
+    first: bool,
+    target: &mut impl Write,
+    token: &CancellationToken,
+) -> Result<(), Error> {
+    let first_line = first_content_line(source, range, token)?;
+    let tagged = pgn::tag_value_spans(&first_line).is_some();
+    let tail_start = range.end - (range.end - range.start).min(GAME_PROBE);
+    let tail = pgn::read_range_bytes(
+        source,
+        pgn::GameRange {
+            start: tail_start,
+            end: range.end,
+        },
+        token,
+    )?;
+    let kept = tail
+        .iter()
+        .rposition(|byte| !matches!(byte, b'\n' | b'\r'))
+        .map_or(0, |last| last + 1);
+    let end = tail_start + kept as u64;
+    let newline: &[u8] = if first_line.ends_with(b"\r\n") {
+        b"\r\n"
+    } else {
+        b"\n"
+    };
+    if !first && !tagged {
+        target.write_all(b"[Event \"?\"]")?;
+        target.write_all(newline)?;
+        // A first line that starts like a tag line stays in the header section; anything else
+        // is movetext after the header's blank line.
+        if !first_line.trim_ascii_start().starts_with(b"[") {
+            target.write_all(newline)?;
+        }
+    }
+    match stamp {
+        Some(stamp) => {
+            let bytes = pgn::read_range_bytes(source, range, token)?;
+            if pgn::game_stamp(&bytes) != stamp {
+                return Err(Error::StaleGame);
+            }
+            target.write_all(
+                &bytes[..usize::try_from(end - range.start).map_err(|_| Error::StaleGame)?],
+            )?;
+        }
+        None => pgn::copy_range(source, target, range.start, end, token)?,
+    }
+    target.write_all(newline)?;
+    target.write_all(newline)?;
+    Ok(())
+}
+
 impl CollectionService {
+    /// Whether `file` is the index of a linked collection.
+    pub(crate) fn is_linked_index(
+        &self,
+        file: &DatabaseHandle,
+        token: &CancellationToken,
+    ) -> Result<bool, Error> {
+        Ok(CollectionService::state(&mut *self.lock(token)?)?
+            .records
+            .iter()
+            .any(|record| record.database.as_ref() == Some(file)))
+    }
+
+    /// The source games of the linked index `file` that `query` lists, in the list's order, or
+    /// `None` when `file` is not a linked index.
+    pub(crate) fn listed_sources(
+        &self,
+        authority: &SharedPathAuthority,
+        file: &DatabaseHandle,
+        query: GameQuery,
+        token: &CancellationToken,
+    ) -> Result<Option<ListedSources>, Error> {
+        self.guard_database(file, PathOperation::DatabaseRead)?;
+        let records = CollectionService::state(&mut *self.lock(token)?)?
+            .records
+            .clone();
+        let Some(record) = records
+            .iter()
+            .find(|record| record.database.as_ref() == Some(file))
+        else {
+            return Ok(None);
+        };
+        let (generation, _) = self.refresh(authority, record.id, token)?;
+        let target = self.target(record)?;
+        let mut db = self.repository.connection(&target, Some(token))?;
+        let ids = super::queries::game_list_ids(&mut db, authority, file, query, token)?;
+        let mut sources = std::collections::HashMap::with_capacity(ids.len());
+        for batch in ids.chunks(LISTED_SOURCE_BATCH) {
+            cancellation_check(token)?;
+            let placeholders = vec!["?"; batch.len()].join(",");
+            let mut statement = sql_query(format!(
+                "SELECT GameID AS game_id,Ordinal AS ordinal,Stamp AS stamp FROM LinkedSource WHERE GameID IN ({placeholders})"
+            ))
+            .into_boxed::<diesel::sqlite::Sqlite>();
+            for id in batch {
+                statement = statement.bind::<diesel::sql_types::Integer, _>(*id);
+            }
+            for row in statement.load::<ListedSourceRow>(&mut *db)? {
+                sources.insert(row.game_id, (row.ordinal, row.stamp));
+            }
+        }
+        let games = ids
+            .iter()
+            .map(|id| {
+                let (ordinal, stamp) = sources.remove(id).ok_or(Error::StaleGame)?;
+                Ok((
+                    usize::try_from(ordinal).map_err(|_| Error::StaleGame)?,
+                    stamp,
+                ))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let snapshot = CollectionService::snapshot(record, authority)?;
+        if pgn::revision_string(&snapshot) != generation {
+            return Err(Error::StaleGame);
+        }
+        let source = snapshot.file.try_clone()?;
+        let (_, ranges) = pgn::scan_current_blocking(snapshot, &self.pgn_repository, token)?;
+        Ok(Some(ListedSources {
+            record: record.clone(),
+            generation,
+            ranges,
+            games,
+            ids,
+            source,
+        }))
+    }
+
     fn resolve_game(
         &self,
         authority: &SharedPathAuthority,

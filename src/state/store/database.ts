@@ -133,6 +133,39 @@ export function requestGamesReveal(intent: GamesRevealIntent) {
     gamesRevealStore.setState({ intent: { ...intent } });
 }
 
+/**
+ * The games selected in the open database's game list beyond the single selected row: explicit
+ * rows, or every result of the search but some. In memory only (a selection can name 10,000
+ * games, and a restored one would point at a list the user no longer sees). `database` and
+ * `list` name the database and the search it was made in; a selection made for another one is
+ * treated as none and cleared.
+ */
+export type GameSelectionGames =
+    | { kind: "ids"; ids: readonly number[]; anchor: number | null }
+    | { kind: "all"; except: readonly number[] };
+export type StoredGameSelection = { database: string; list: string; games: GameSelectionGames };
+export const gameSelectionStore = createStore<{ selection: StoredGameSelection | null }>(() => ({
+    selection: null,
+}));
+
+/**
+ * The identity of the game list a view shows, without its page: its filters, sort, page size and
+ * mode. A page turn keeps it; any other change of the search makes a new one.
+ */
+export function gamesListIdentity(
+    games: Pick<DatabaseViewStore["games"], "query" | "listMode">,
+): string {
+    const { options, ...filters } = games.query;
+    if (!options) return JSON.stringify({ filters, listMode: games.listMode });
+    const { page: _page, ...rest } = options;
+    return JSON.stringify({ filters, options: rest, listMode: games.listMode });
+}
+
+export function clearGameSelection() {
+    if (gameSelectionStore.getState().selection !== null)
+        gameSelectionStore.setState({ selection: null });
+}
+
 export const defaultPlayersQueryOptions: QueryOptions<PlayerSort> = {
     page: 1,
     pageSize: 25,
@@ -430,6 +463,7 @@ const databaseViewStore = createStore<DatabaseViewStore>()<[["zustand/persist", 
                     }),
                 );
                 if (admitted) {
+                    clearGameSelection();
                     requestGamesReveal({
                         database: capabilityKey(database.file),
                         target: { kind: "lastOpened" },
@@ -439,6 +473,9 @@ const databaseViewStore = createStore<DatabaseViewStore>()<[["zustand/persist", 
                 return admitted;
             },
             setDatabaseRevision: (database: SuccessDatabaseInfo) => {
+                // A rebuilt linked collection numbers its games anew: selected numbers would name
+                // other games.
+                clearGameSelection();
                 const admitted = admit(
                     produce((state: Draft<DatabaseViewStore>) => {
                         state.database = database;
@@ -463,6 +500,7 @@ const databaseViewStore = createStore<DatabaseViewStore>()<[["zustand/persist", 
                 return admitted;
             },
             clearDatabase: () => {
+                clearGameSelection();
                 return admit(
                     produce((state: Draft<DatabaseViewStore>) => {
                         state.database = undefined;

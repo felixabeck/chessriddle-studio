@@ -2,7 +2,7 @@
 id: databases
 title: Базы данных, обозреватель, поиск позиций, игроки и турниры
 summary: Добавление и загрузка баз партий, выбор справочной базы, поиск позиций в обозревателе, а также просмотр партий, игроков и турниров.
-source: 1157c916e38ead30
+source: b0fbc9368f4ebbf4
 ---
 
 Базы данных находятся в [[page:library]] ({{label:SideBar.Library}}) рядом с вашими PGN-файлами и хранятся в каталоге [[setting:databases-directory]].
@@ -20,6 +20,8 @@ source: 1157c916e38ead30
 
 В табличном просмотре базы данных переключайтесь между разделами {{label:Common.Games}}, {{label:Databases.Card.Players}} и {{label:Databases.Settings.Events}}:
 - Ищите и сортируйте партии, просматривайте партию в предпросмотре (предпросмотр может скрыть ходы кнопкой-глазом, [[setting:hide-preview-moves]]) или открывайте её на доске анализа. Нажмите {{label:Common.MoreOptions}}, чтобы открыть другие фильтры, в том числе {{label:Databases.Game.Event}} (каждый выпуск регулярного турнира показан со своим годом); когда они свёрнуты, точка на кнопке показывает, что один из них задан. {{label:Databases.Game.SearchByPosition}} открывает доску, на панели {{label:Board.Tabs.Database}} которой видны партии этой базы для позиции, которую вы там расставите или разыграете.
+- Выбор нескольких партий: Ctrl/Cmd-щелчок добавляет или убирает партию, Shift-щелчок выделяет строки между ними, Ctrl/Cmd+A выбирает все результаты поиска, а Escape снимает выделение. Панель над списком предлагает {{label:Databases.Selection.Export}} и {{label:Databases.Selection.Copy}}; выделение можно также перетащить на базу в панели, которая открывается справа. Партии записываются в порядке списка.
+- {{label:Databases.Renumber.Action}} в меню ⋯ ({{label:Databases.Menu.Label}}) даёт всем партиям базы номера от 1 до N в текущей сортировке {{label:Common.Games}}. Фильтры поиска не учитываются. Для связанной коллекции PGN-файл переписывается в этом порядке; если включена история версий, прежнее состояние сначала сохраняется как версия.
 - В разделе {{label:Databases.Card.Players}} выберите игрока, чтобы увидеть вкладки {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} и {{label:Home.Personal.Openings}} (интерактивное дерево дебютов), а также данные ФИДЕ через {{label:Databases.FIDE.Info}}. Кнопка {{label:Databases.OpeningTree.Prepare}} во вкладке {{label:Home.Personal.Openings}} переносит выбранный вариант, цвет и период {{label:Databases.OpeningTree.Since}}.
 - Чтобы увидеть официальные рейтинги FIDE игрока, откройте {{label:Databases.FIDE.Info}} и выберите нужного игрока кнопкой {{label:Databases.FIDE.ThisIsThePlayer}}. Studio запомнит выбор, покажет текущие рейтинги FIDE под именем игрока и историю рейтинга в {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} и {{label:Databases.FIDE.Unlink}} исправляют выбор.
 - Для связанного игрока данные партии в {{label:Board.Tabs.Info}} и в {{label:Databases.Game.EditData}} показывают под его полем Эло рейтинг FIDE за месяц партии; {{label:Databases.FIDE.UseRating}} вписывает его. Контроль времени выбирает между классикой, рапидом и блицем. На карточке игрока {{label:Databases.FIDE.FillMissing}} вписывает рейтинг FIDE за месяц каждой партии во все его партии без рейтинга после подтверждения с числом партий.

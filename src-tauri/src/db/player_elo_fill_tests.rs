@@ -83,6 +83,7 @@ impl Case {
             &state.search_cache,
             self.handle.clone(),
             player_id,
+            "0",
             fills,
             &CancellationToken::new(),
         )
