@@ -7,7 +7,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 ### Improved
 
 - Repertoire panel: a repertoire board opens on a new Repertoire panel in its tab strip. Its table lists the moves your repertoire holds in the current position with the reference database's share, games and results, the lines below each move, its name and your coverage; the database's other moves are one click away under "Other moves from the database". Everything Practice → Build showed is there (gaps, Start, named positions with "Train this part", Import PGN), and Practice is the training view alone. The opening tree above the notation and "Show opening tree" are gone: the Repertoire panel replaces them.
-- Coverage loads once per session: returning to the Repertoire panel from another panel, another tab or the Library shows the figures at once, and an edit loads only the positions it adds. The first load after starting Studio still takes its time.
+- Coverage loads once and is kept: returning to the Repertoire panel from another panel, another tab or the Library shows the figures at once, an edit loads only the positions it adds, and after you restart Studio the figures appear without searching the reference database again. Studio searches it again for positions it has not kept, after the reference database or its search index changed, and once after an update of Studio.
 - The coverage threshold is set in the Repertoire panel, from the sliders button beside "Your coverage", and still in Settings.
 
 ### Fixed
