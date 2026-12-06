@@ -208,6 +208,30 @@ describe("paged merge", () => {
         expect(publish).toHaveBeenCalledTimes(1);
     });
 
+    test("collections still waiting for a place when the feed is disposed are never loaded", async () => {
+        const pending: Array<ReturnType<typeof deferred<{ data: NormalizedGame[]; count: null }>>> =
+            [];
+        const feed = new OwnGamesFeed(
+            Array.from({ length: OWN_GAMES_CONCURRENCY * 2 }, (_, index) =>
+                collection(`c${index}`),
+            ),
+            "",
+            async () => {
+                const page = deferred<{ data: NormalizedGame[]; count: null }>();
+                pending.push(page);
+                return page.promise;
+            },
+            vi.fn(),
+        );
+        const loading = feed.showMore();
+        await flush();
+        expect(pending).toHaveLength(OWN_GAMES_CONCURRENCY);
+        feed.dispose();
+        for (const page of pending) page.resolve({ data: [], count: null });
+        await loading;
+        expect(pending).toHaveLength(OWN_GAMES_CONCURRENCY);
+    });
+
     test("retains successful results when another collection fails, and counts non-ready descriptors before loading", async () => {
         const publish = vi.fn<(snapshot: OwnGamesSnapshot) => void>();
         const feed = new OwnGamesFeed(

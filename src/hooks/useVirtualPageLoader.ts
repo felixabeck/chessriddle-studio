@@ -1,13 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { normalizeError } from "@/platform/errors";
-
-type PendingRange = { controller: AbortController; start: number; end: number };
 
 /**
  * Shared virtual-list loading contract. A path change invalidates every
  * outstanding response; concurrent requests for the same range share work.
- * `abortOutside` cancels the loads of ranges the list has scrolled past, so
- * fast scrolling never piles up native reads for rows nobody sees.
  */
 export function useVirtualPageLoader<T>(
     identity: string,
@@ -16,7 +12,7 @@ export function useVirtualPageLoader<T>(
 ) {
     const generation = useRef(0);
     const pending = useRef(new Map<string, Promise<void>>());
-    const controllers = useRef(new Map<string, PendingRange>());
+    const controllers = useRef(new Map<string, AbortController>());
     const loadRef = useRef(load);
     const mergeRef = useRef(merge);
     loadRef.current = load;
@@ -26,14 +22,14 @@ export function useVirtualPageLoader<T>(
         const pendingControllers = controllers.current;
         const pendingRequests = pending.current;
         generation.current += 1;
-        for (const { controller } of pendingControllers.values()) {
+        for (const controller of pendingControllers.values()) {
             controller.abort();
         }
         pendingControllers.clear();
         pendingRequests.clear();
         return () => {
             generation.current += 1;
-            for (const { controller } of pendingControllers.values()) {
+            for (const controller of pendingControllers.values()) {
                 controller.abort();
             }
             pendingControllers.clear();
@@ -41,14 +37,14 @@ export function useVirtualPageLoader<T>(
         };
     }, [identity]);
 
-    const loadRange = useCallback((start: number, end: number) => {
+    return useCallback((start: number, end: number) => {
         if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) return;
         const key = `${start}:${end}`;
         const existing = pending.current.get(key);
         if (existing) return existing;
         const current = generation.current;
         const controller = new AbortController();
-        controllers.current.set(key, { controller, start, end });
+        controllers.current.set(key, controller);
         const request = loadRef
             .current(start, end, { signal: controller.signal })
             .then((values) => {
@@ -63,10 +59,7 @@ export function useVirtualPageLoader<T>(
                 }
             })
             .finally(() => {
-                if (
-                    generation.current === current &&
-                    controllers.current.get(key)?.controller === controller
-                ) {
+                if (generation.current === current && controllers.current.get(key) === controller) {
                     controllers.current.delete(key);
                 }
                 if (generation.current === current && pending.current.get(key) === request) {
@@ -76,16 +69,4 @@ export function useVirtualPageLoader<T>(
         pending.current.set(key, request);
         return request;
     }, []);
-
-    /** Cancels every pending load whose range shares no row with `start`..`end` (inclusive). */
-    const abortOutside = useCallback((start: number, end: number) => {
-        for (const [key, range] of controllers.current) {
-            if (range.end >= start && range.start <= end) continue;
-            range.controller.abort();
-            controllers.current.delete(key);
-            pending.current.delete(key);
-        }
-    }, []);
-
-    return useMemo(() => ({ loadRange, abortOutside }), [loadRange, abortOutside]);
 }

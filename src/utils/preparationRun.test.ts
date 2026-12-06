@@ -595,6 +595,21 @@ describe("readPreparationDecks", () => {
         await expect(promise).rejects.toMatchObject({ name: "AbortError" });
     });
 
+    test("decks still waiting for a place when the run is aborted are never read", async () => {
+        const store = createStore();
+        tauriMocks.loadPracticeDeck.mockReturnValue(new Promise<never>(() => {}));
+        const keys = Array.from({ length: 7 }, (_, game) => ({ file: keyA, game }));
+        const controller = new AbortController();
+        const promise = readPreparationDecks(store, keys, controller.signal);
+        await vi.waitFor(() => {
+            expect(tauriMocks.loadPracticeDeck).toHaveBeenCalledTimes(4);
+        });
+        controller.abort();
+        await expect(promise).rejects.toMatchObject({ name: "AbortError" });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(tauriMocks.loadPracticeDeck).toHaveBeenCalledTimes(4);
+    });
+
     test("never has more than the concurrency bound of decks pending at once", async () => {
         const store = createStore();
         const gates = new Map<number, ReturnType<typeof deferred<{ epoch: string; deck: null }>>>();

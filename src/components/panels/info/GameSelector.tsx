@@ -34,10 +34,11 @@ import { attachLineDragController, type DraggedLine } from "./lineDragController
 const INITIAL_LOAD_ROWS = 11;
 // Maximum rows per read. The request's end index is inclusive.
 const READ_PAGE_SIZE_ROWS = 1000;
-// Row titles parsed at once by one list, across all its loading ranges. Each parse is one native
-// read, and the native side refuses reads past a fixed limit shared by the whole window
-// (`MAX_NATIVE_READS`), so a page of hundreds of rows must never parse all at once.
-const ROW_PARSE_CONCURRENCY = 4;
+// Native reads one list runs at once, across all its loading ranges: every page read and every
+// row-title parse is one. The native side refuses reads past a fixed limit shared by the whole
+// window (`MAX_NATIVE_READS`), and ranges scrolled past keep loading, so neither a page of
+// hundreds of rows nor a fast drag across many ranges may start its reads all at once.
+const NATIVE_READ_CONCURRENCY = 4;
 // Row height at 100 % font size.
 const ROW_HEIGHT_PX = 30;
 // Space a section adds above its first line at 100 % font size.
@@ -113,7 +114,7 @@ export default function GameSelector({
   const listGeneration = useRef(reloadGeneration);
   listGeneration.current = reloadGeneration;
   const reloading = useRef(false);
-  const [parseLimit] = useState(() => createConcurrencyLimit(ROW_PARSE_CONCURRENCY));
+  const [nativeReadLimit] = useState(() => createConcurrencyLimit(NATIVE_READ_CONCURRENCY));
   const loadPage = useCallback(
     async (startIndex: number, stopIndex: number, options?: { signal?: AbortSignal }) => {
       const generation = listGeneration.current;
@@ -121,16 +122,19 @@ export default function GameSelector({
         const entries: (readonly [number, GameSelectorRow])[] = [];
         let next = startIndex;
         while (next <= stopIndex && !options?.signal?.aborted) {
-          const data = await tauri.readGames(
-            path,
-            next,
-            Math.min(stopIndex, next + READ_PAGE_SIZE_ROWS - 1),
-            options,
+          const first = next;
+          const data = await nativeReadLimit(() =>
+            tauri.readGames(
+              path,
+              first,
+              Math.min(stopIndex, first + READ_PAGE_SIZE_ROWS - 1),
+              options,
+            ),
           );
           if (data.length === 0) break;
           const page = await Promise.all(
             data.map((game, index) =>
-              parseLimit(async () => {
+              nativeReadLimit(async () => {
                 const identity = { stamp: game.stamp, revision: game.revision };
                 if (game.omission === "tooLarge") {
                   return [
@@ -171,9 +175,9 @@ export default function GameSelector({
         return [];
       }
     },
-    [path, t, repertoire, parseLimit],
+    [path, t, repertoire, nativeReadLimit],
   );
-  const { loadRange: loadMoreRows, abortOutside } = useVirtualPageLoader(
+  const loadMoreRows = useVirtualPageLoader(
     `${path.id.id}:${reloadGeneration}:${repertoire}:${verifiedRevision ?? ""}`,
     loadPage,
     (_startIndex, entries) => {
@@ -354,13 +358,10 @@ export default function GameSelector({
   };
 
   useEffect(() => {
-    const hasVisibleRange = visibleStart >= 0 && visibleEnd >= visibleStart;
-    // Rows scrolled past stop loading, so the rows on screen are next in line.
-    if (hasVisibleRange) abortOutside(visibleStart, visibleEnd);
-    if (games.size === 0 && (!hasVisibleRange || visibleStart < INITIAL_LOAD_ROWS)) {
+    if (games.size === 0) {
       void loadMoreRows(0, Math.min(INITIAL_LOAD_ROWS - 1, total - 1));
     }
-    if (hasVisibleRange) {
+    if (visibleStart >= 0 && visibleEnd >= visibleStart) {
       let hasUnloadedRow = false;
       for (let index = visibleStart; index <= visibleEnd; index += 1) {
         if (!currentRow(games.get(index))) {
@@ -370,7 +371,7 @@ export default function GameSelector({
       }
       if (hasUnloadedRow) void loadMoreRows(visibleStart, visibleEnd);
     }
-  }, [games, loadMoreRows, abortOutside, total, visibleStart, visibleEnd, currentRow]);
+  }, [games, loadMoreRows, total, visibleStart, visibleEnd, currentRow]);
 
   return (
     <ScrollArea
