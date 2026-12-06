@@ -2,28 +2,61 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
-## Unreleased
+## 1.7.0
 
-### New
+This release is mostly about repertoires: a Repertoire panel on every repertoire board with your opening tree and the reference database's figures, kept across restarts. Databases gain game selection, renumbering and a reference database you build on your own computer, and the Coach gets a training calendar.
 
-- Lines from here: a button under the Repertoire panel's table lists every line below the current position, one row each, with its moves, its name and its length. Double-click a line to open it in a new analysis board. Select several lines (click, Shift+click or "Select all") and delete them together: the confirmation says how many lines and moves go, and Edit → Undo brings them back. This is also how you remove model games that came in with an imported repertoire.
-- Several replies: a second button lists the positions where your repertoire holds more than one move of yours. Click an entry or one of its moves to go there while the list stays open. "Confirm" hides an entry from this list only; your files and your practice stay as they are, and nothing outside the list counts these positions.
-- Export to PGN for a Library file: select a repertoire or any other PGN file in the Library and click "Export to PGN" beside Rename and Move. Studio saves an identical copy of the file where you choose, named after the file; a repertoire stays one game with all its variations. While a board tab holds unsaved changes to the file, Studio asks you to save or close it first.
-
-### Improved
+### New: repertoires
 
 - Repertoire panel: a repertoire board opens on a new Repertoire panel in its tab strip. Its table lists the moves your repertoire holds in the current position with the reference database's share, games and results, the lines below each move, its name and your coverage; the database's other moves are one click away under "Other moves from the database". Everything Practice → Build showed is there (gaps, Start, named positions with "Train this part", Import PGN), and Practice is the training view alone. The opening tree above the notation and "Show opening tree" are gone: the Repertoire panel replaces them.
 - Coverage loads once and is kept: returning to the Repertoire panel from another panel, another tab or the Library shows the figures at once, an edit loads only the positions it adds, and after you restart Studio the figures appear without searching the reference database again. Studio searches it again for positions it has not kept, after the reference database or its search index changed, and once after an update of Studio.
+- Lines from here: a button under the Repertoire panel's table lists every line below the current position, one row each, with its moves, its name and its length. Double-click a line to open it in a new analysis board. Select several lines (click, Shift+click or "Select all") and delete them together: the confirmation says how many lines and moves go, and Undo (Ctrl/Cmd+Z) brings them back. This is also how you remove model games that came in with an imported repertoire.
+- Several replies: a second button lists the positions where your repertoire holds more than one move of yours. Click an entry or one of its moves to go there while the list stays open. "Confirm" hides an entry from this list only; your files and your practice stay as they are, and nothing outside the list counts these positions.
+- Export to PGN: select a repertoire or any other PGN file in the Library and click "Export to PGN" beside Rename and Move. Studio saves an identical copy of the file where you choose, named after the file; a repertoire stays one game with all its variations. While a board tab holds unsaved changes to the file, Studio asks you to save or close it first.
 - The coverage threshold is set in the Repertoire panel, from the sliders button beside "Your coverage", and still in Settings.
-- Coach: click a repertoire departure point under Insights to show that position in your repertoire, or to open one of the games that left it there. The game opens on the board at the position before the departing move, with its review in front. If your repertoire no longer has the position, Studio says so.
+
+### New: databases
+
+- Select several games in a database's game list (Ctrl/Cmd+click, Shift+click, Ctrl/Cmd+A for every game of the search, Escape to clear), then export them as PGN, copy them to another database, or drag them onto a database in the panel that opens.
+- Renumber games in a database's ⋯ menu numbers every game 1, 2, 3 … in the current sort, after a confirmation. Open tabs and recent games follow the new numbers.
+- The game list keeps its place: each database opens in the sort you chose last; after you open a game from the list and come back, that game is in view again; an edited game stays selected, and after a delete the game above it is selected. A tournament card in a database's Tournaments tab can delete a game too.
+- Reference database: in the Library, "Import or download database" → Web offers a Reference Database that Studio builds on your computer from Lumbra's Gigabase and Lichess Broadcasts, leaving out games that are in both. The list also offers Lichess Broadcasts (about 1.3 million games), Ajedrez Data Correspondence (about 1.7 million games, used with Mario Lacunza's permission) and TCEC Engine Games (Superfinal and Premier Division), each with its credit and its licence or permission.
+- A tournament whose games cross New Year, such as a club championship from October to May, is one event in a database's Tournaments tab, its tournament search and a player's Tournaments. A pause of more than about four months between games starts the tournament's next edition, so two seasons stay apart. Existing databases are updated once when they are opened.
+
+### New: ratings
+
+- "Replace ratings with FIDE" on a player card, next to "Fill missing ratings": it writes the FIDE rating of the game's month and time control over any other rating in the player's over-the-board games, DWZ and club numbers included. Lichess and Chess.com games are skipped, and games without a FIDE rating keep theirs. The confirmation names the games that change and the games it skips.
+
+### New: the Coach
+
+- Training calendar: the Training tab opens on a Calendar with the day's tasks (tick them off, comment, add with Enter, repeat weekly), its dates and a week or month view below. Add tournaments, club evenings and other dates, open one in Google Calendar, or export the whole calendar as an .ics file.
+- With the personal coach, the Coach knows your calendar: it keeps a tournament day free except a short note after the game, keeps the day before light, and proposes tasks you can add to your training with one click.
+- Your profile and chess background: tell the Coach your style, strengths, weaknesses and your chess background in your own words on the Coach page. The personal coach reads it with every question, keeps it up to date with Undo, and speaks to you directly.
+- Look-ups: the personal coach can read your Library's databases (players, their games, move statistics) and your repertoire, practice and preparation, without changing anything. Switch a database off in its Library detail or on the Coach page's Look-ups card.
+- Longer questions and fuller answers: questions can be up to 32,000 characters, a counter shows when you get close, and a plan or an assessment gets a structured answer with headings and lists.
+- Lesson pictures: a lesson made from a picture keeps the picture, with or without an AI connection. Choose the side to move before reading the position, or set it up yourself with "Set up position".
+- Coach insights: click a repertoire departure point to show that position in your repertoire, or to open one of the games that left it there. The game opens on the board at the position before the departing move, with its review in front. If your repertoire no longer has the position, Studio says so.
+
+### Board and play
+
 - Playing against an engine: an engine now thinks a fixed time per move, 3 seconds by default, so you can take as long as you like over your own moves, as with the computer on Lichess or Chess.com. Under Time Settings an engine chooses "Per move" (a time, depth or node limit for each move) or "Clock" (it plays on a clock like a human). "Same time control" no longer puts an engine that plays per move on your clock. A side without a clock reads "None" in the game's time control instead of "unknown".
+- Clock times: type "59:13" in Annotate's clock field as the board clock shows it ("1:26:00" for hours; a plain number stays minutes). Double-click a board clock to enter the time of the move it shows.
+- ChessRiddle training: the solution no longer puts "!" behind every move of the server's line, opponent replies included. As on chessriddle.com, a solved puzzle shows every move you entered, your own defences included, on a quiet green background. A missed puzzle shows your moves before the mistake in green and the wrong move in red. The right move at that point is green with an eye icon, and solution moves you did not enter get a thin green frame and the eye icon.
 
 ### Fixed
 
-- ChessRiddle training: the solution no longer puts "!" behind every move of the server's line, opponent replies included. As on chessriddle.com, a solved puzzle shows every move you entered, your own defences included, on a quiet green background. A missed puzzle shows your moves before the mistake in green and the wrong move in red. The right move at that point is green with an eye icon, and solution moves you did not enter get a thin green frame and the eye icon.
 - Open variations: a side line one move long is no longer framed, counted or jumped to when its position goes on in another move order, in the same chapter or in another chapter of the same file.
-- A database's game list in a narrow window no longer turns into stacked blocks after Settings was opened.
-- A tournament whose games cross New Year, such as a club championship from October to May, is one event in a database's Events list, its tournament search and a player's Tournaments. A pause of more than about four months between games starts the tournament's next edition, so two seasons stay apart. Existing databases are updated once when they are opened.
+- Play from here: switching a player between Human and Engine keeps each player's colour.
+- Setting up a position: dragging a piece from the palette moves only the piece, not its grey tile.
+- Shortcuts such as Hide moves no longer act on the board behind an open dialog, and an unfinished game's notation no longer ends with a stray "*".
+- A long PGN file's game list in the Library preview no longer stops with "Resource limit: too many native read operations".
+- A database's game list in a narrow window no longer turns into stacked blocks after Settings was opened, and the Library's database detail no longer scrolls sideways in a small window.
+- Linked online-account files: the database shows the file's current name, and a file renamed in the file manager keeps its account and its games.
+- On Linux with KWallet, sign-ins and AI connections no longer fail at random with "Client public key size is invalid".
+- ChatGPT sign-in no longer fails when the computer's clock runs ahead, and a failed sign-in writes its reason to the log.
+- The Coach panel in a short window scrolls to the finished answer or error, and Grok, when your credits or spending limit are used up, says so instead of reporting a rate limit.
+- Exporting a database as PGN over an existing file in the Library keeps that file readable in the Library.
+- The Dim theme's switches read clearly when off.
 
 ## 1.6.0
 
