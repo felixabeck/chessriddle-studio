@@ -13,7 +13,7 @@ fn seed(db: &mut SqliteConnection) {
             (1, 1, '2025.3.01', '1', 1, NULL, 2, NULL, '1-0', '5400+30', 0, 39, 39, X'', 0),
             -- Black, empty rating; the opponent's empty rating is not the player's.
             (2, 1, '2025.03.02', '2', 2, NULL, 1, NULL, '0-1', NULL, 0, 39, 39, X'', 0),
-            -- Unrated (0) and an existing rating stay as they are.
+            -- Unrated (0) and an existing rating: a fill leaves them, a replacement may write them.
             (3, 1, '2025.03.03', '3', 1, 0, 3, 1900, '1/2-1/2', NULL, 0, 39, 39, X'', 0),
             (4, 1, '2025.03.04', '4', 3, 1900, 1, 1750, '1-0', NULL, 0, 39, 39, X'', 0),
             -- Another player's game.
@@ -53,13 +53,23 @@ impl Case {
             .unwrap()
     }
 
-    fn page(&self, player_id: i32, after: Option<i32>) -> Result<MissingEloPage, Error> {
+    fn page(&self, player_id: i32, after: Option<i32>) -> Result<PlayerEloPage, Error> {
+        self.scoped_page(player_id, EloGameScope::Missing, after)
+    }
+
+    fn scoped_page(
+        &self,
+        player_id: i32,
+        scope: EloGameScope,
+        after: Option<i32>,
+    ) -> Result<PlayerEloPage, Error> {
         let state = self.app.state::<AppState>();
-        get_player_missing_elo_games_blocking(
+        get_player_elo_games_blocking(
             &state.pgn_path_authority,
             &state.database_repository,
             self.handle.clone(),
             player_id,
+            scope,
             after,
             &CancellationToken::new(),
         )
@@ -95,7 +105,21 @@ impl Case {
 }
 
 fn fill(game_id: i32, side: EloSide, elo: i32) -> EloFill {
-    EloFill { game_id, side, elo }
+    EloFill {
+        game_id,
+        side,
+        expected: None,
+        elo,
+    }
+}
+
+fn replace(game_id: i32, side: EloSide, expected: i32, elo: i32) -> EloFill {
+    EloFill {
+        game_id,
+        side,
+        expected: Some(expected),
+        elo,
+    }
 }
 
 #[test]
@@ -127,7 +151,7 @@ fn pages_visit_every_entry_once_without_splitting_a_game() {
     let case = Case::new();
     {
         let mut db = case.connection();
-        let rows: Vec<String> = (0..MISSING_ELO_PAGE as i32)
+        let rows: Vec<String> = (0..PLAYER_ELO_PAGE as i32)
             .map(|offset| {
                 let id = 100 + offset;
                 format!("({id}, 1, '2025.04.01', 1, NULL, 2, 1500, '1-0')")
@@ -141,7 +165,7 @@ fn pages_visit_every_entry_once_without_splitting_a_game() {
         .unwrap();
     }
     let first = case.page(1, None).unwrap();
-    assert_eq!(first.entries.len(), MISSING_ELO_PAGE);
+    assert_eq!(first.entries.len(), PLAYER_ELO_PAGE);
     let after = first.next_after.expect("a later page");
     let second = case.page(1, Some(after)).unwrap();
     let mut seen: Vec<(i32, EloSide)> = first
@@ -154,7 +178,7 @@ fn pages_visit_every_entry_once_without_splitting_a_game() {
     seen.sort_by_key(|(id, side)| (*id, *side == EloSide::Black));
     seen.dedup();
     assert_eq!(seen.len(), total, "no entry twice");
-    assert_eq!(total, MISSING_ELO_PAGE + 4);
+    assert_eq!(total, PLAYER_ELO_PAGE + 4);
     // Game 6 (both colours) is never split across pages.
     let in_first = first.entries.iter().filter(|e| e.game_id == 6).count();
     assert!(in_first == 0 || in_first == 2, "game 6 split: {in_first}");
@@ -298,7 +322,7 @@ fn a_self_game_on_the_page_boundary_stays_on_one_page() {
     // single-side games, a self-game with a later id brings entries 5,000 and 5,001.
     {
         let mut db = case.connection();
-        let mut rows: Vec<String> = (0..(MISSING_ELO_PAGE as i32 - 5))
+        let mut rows: Vec<String> = (0..(PLAYER_ELO_PAGE as i32 - 5))
             .map(|offset| {
                 let id = 100 + offset;
                 format!("({id}, 1, '2025.04.01', 1, NULL, 2, 1500, '1-0', 0, 39, 39, X'', 0)")
@@ -314,12 +338,145 @@ fn a_self_game_on_the_page_boundary_stays_on_one_page() {
         .unwrap();
     }
     let first = case.page(1, None).unwrap();
-    assert_eq!(first.entries.len(), MISSING_ELO_PAGE + 1);
-    let tail: Vec<(i32, EloSide)> = first.entries[MISSING_ELO_PAGE - 1..]
+    assert_eq!(first.entries.len(), PLAYER_ELO_PAGE + 1);
+    let tail: Vec<(i32, EloSide)> = first.entries[PLAYER_ELO_PAGE - 1..]
         .iter()
         .map(|entry| (entry.game_id, entry.side))
         .collect();
     assert_eq!(tail, [(99999, EloSide::White), (99999, EloSide::Black)]);
     assert_eq!(first.next_after, Some(99999));
     assert!(case.page(1, first.next_after).unwrap().entries.is_empty());
+}
+
+#[test]
+fn the_all_scope_lists_every_side_with_its_rating_and_site() {
+    let case = Case::new();
+    case.connection()
+        .batch_execute(
+            "INSERT INTO Sites (ID, Name) VALUES (7, 'https://lichess.org/AbCdEfGh'),
+                (8, 'Chess.com'), (9, NULL);
+            UPDATE Games SET SiteID = 7 WHERE ID = 1;
+            UPDATE Games SET SiteID = 8 WHERE ID = 3;
+            UPDATE Games SET SiteID = 9 WHERE ID = 4;",
+        )
+        .unwrap();
+    let page = case.scoped_page(1, EloGameScope::All, None).unwrap();
+    let entries: Vec<(i32, EloSide, Option<i32>, Option<&str>)> = page
+        .entries
+        .iter()
+        .map(|entry| (entry.game_id, entry.side, entry.elo, entry.site.as_deref()))
+        .collect();
+    let base_site: Option<String> = sites::table
+        .find(0)
+        .select(sites::name)
+        .first::<Option<String>>(&mut *case.connection())
+        .optional()
+        .unwrap()
+        .flatten();
+    let base_site = base_site.as_deref();
+    assert_eq!(
+        entries,
+        [
+            (
+                1,
+                EloSide::White,
+                None,
+                Some("https://lichess.org/AbCdEfGh")
+            ),
+            (2, EloSide::Black, None, base_site),
+            (3, EloSide::White, Some(0), Some("Chess.com")),
+            // A site without a name gives no site.
+            (4, EloSide::Black, Some(1750), None),
+            (6, EloSide::White, None, base_site),
+            (6, EloSide::Black, None, base_site),
+        ]
+    );
+    // The missing scope reports the site for the sides it lists.
+    let missing = case.page(1, None).unwrap();
+    assert_eq!(
+        missing.entries[0].site.as_deref(),
+        Some("https://lichess.org/AbCdEfGh")
+    );
+}
+
+#[test]
+fn a_page_with_more_sites_than_one_lookup_names_every_site() {
+    let case = Case::new();
+    let count = SITE_LOOKUP_CHUNK as i32 * 2 + 5;
+    {
+        let mut db = case.connection();
+        let sites: Vec<String> = (0..count)
+            .map(|offset| format!("({}, 'https://lichess.org/g{offset}')", 1000 + offset))
+            .collect();
+        let games: Vec<String> = (0..count)
+            .map(|offset| {
+                format!(
+                    "({}, 1, '2025.04.01', 1, 1500, 2, 1500, '1-0', {}, 39, 39, X'', 0)",
+                    1000 + offset,
+                    1000 + offset
+                )
+            })
+            .collect();
+        db.batch_execute(&format!(
+            "INSERT INTO Sites (ID, Name) VALUES {};
+             INSERT INTO Games (ID, EventID, Date, WhiteID, WhiteElo, BlackID, BlackElo, Result,
+                SiteID, WhiteMaterial, BlackMaterial, Moves, PawnHome)
+             VALUES {};",
+            sites.join(","),
+            games.join(",")
+        ))
+        .unwrap();
+    }
+    let page = case.scoped_page(1, EloGameScope::All, Some(999)).unwrap();
+    assert_eq!(page.entries.len(), count as usize);
+    for entry in &page.entries {
+        assert_eq!(
+            entry.site.as_deref(),
+            Some(format!("https://lichess.org/g{}", entry.game_id - 1000).as_str()),
+        );
+    }
+}
+
+#[test]
+fn a_replacement_writes_only_where_the_rating_still_holds_the_expected_value() {
+    let case = Case::new();
+    let filled = case
+        .fill(
+            1,
+            vec![
+                // DWZ 1750 becomes the FIDE rating; unrated 0 too.
+                replace(4, EloSide::Black, 1750, 1802),
+                replace(3, EloSide::White, 0, 1801),
+                // A rating changed meanwhile (expected 1600, stored empty) stays.
+                replace(1, EloSide::White, 1600, 1800),
+                // The opponent's side is never written.
+                replace(4, EloSide::White, 1900, 1700),
+            ],
+        )
+        .unwrap();
+    assert_eq!(filled, 2);
+    assert_eq!(case.elos(4), (Some(1900), Some(1802)));
+    assert_eq!(case.elos(3), (Some(1801), Some(1900)));
+    assert_eq!(case.elos(1), (None, None));
+
+    // A stored rating that differs from the expected one stays, on either side.
+    case.connection()
+        .batch_execute("UPDATE Games SET WhiteElo = 1650 WHERE ID = 6")
+        .unwrap();
+    let filled = case
+        .fill(
+            1,
+            vec![
+                replace(4, EloSide::Black, 1750, 1900),
+                replace(3, EloSide::White, 1700, 1900),
+                replace(6, EloSide::White, 1600, 1900),
+                // An expected empty rating does not match a stored one.
+                fill(6, EloSide::White, 1900),
+            ],
+        )
+        .unwrap();
+    assert_eq!(filled, 0);
+    assert_eq!(case.elos(4), (Some(1900), Some(1802)));
+    assert_eq!(case.elos(3), (Some(1801), Some(1900)));
+    assert_eq!(case.elos(6), (Some(1650), None));
 }

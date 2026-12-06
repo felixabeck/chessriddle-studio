@@ -1956,9 +1956,9 @@ async getPlayerTournaments(file: DatabaseHandle, playerIds: number[], ticket: st
     else return { status: "error", error: e  as any };
 }
 },
-async getPlayerMissingEloGames(file: DatabaseHandle, playerId: number, afterGameId: number | null, ticket: string | null) : Promise<Result<MissingEloPage, ErrorPayload>> {
+async getPlayerEloGames(file: DatabaseHandle, playerId: number, scope: EloGameScope, afterGameId: number | null, ticket: string | null) : Promise<Result<PlayerEloPage, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_player_missing_elo_games", { file, playerId, afterGameId, ticket }) };
+    return { status: "ok", data: await TAURI_INVOKE("get_player_elo_games", { file, playerId, scope, afterGameId, ticket }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3345,7 +3345,24 @@ export type DocumentPicture =
 export type DrawReason = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoveRule" | "agreement"
 export type DurabilityStage = "ArchiveCommitMarker" | "ArchiveReservationJournal" | "DatabasePgnReplacement" | "DirectoryInstall" | "DownloadTargetReplacement" | "NativeExport" | "OldDirectoryCleanup" | "OldDirectoryCleanupSync" | "PgnEdit" | "PgnCacheInvalidation" | "CollectionIndexRefresh" | "PgnCapabilityRebind" | "RegistryReplacement" | "SearchIndexReplacement" | "WorkspaceDirectoryCreation" | "WorkspacePgnCreation" | "WorkspaceRemoval" | "WorkspaceRename" | "WorkspaceSidecarCreation" | "WorkspaceSidecarReplacement" | "PracticePositions" | "PracticeReviewShard" | "PracticeState" | "UnsavedGame" | "WorkspaceSession"
 export type EarlierMonthlyRatings = { startDate: string; endDate: string; ratings: TrainingReviewRatingLine[] }
-export type EloFill = { game_id: number; side: EloSide; elo: number }
+export type EloFill = { game_id: number; side: EloSide; 
+/**
+ * The rating the renderer read for this side (absent for an empty one). The write happens
+ * only while the side still holds it.
+ */
+expected: number | null; elo: number }
+/**
+ * Which of the player's sides `get_player_elo_games` lists.
+ */
+export type EloGameScope = 
+/**
+ * Only the sides whose rating is empty.
+ */
+"missing" | 
+/**
+ * Every side, rated or not.
+ */
+"all"
 export type EloSide = "white" | "black"
 /**
  * Prepare marks the supplied current-session attachments as prepared without retiring omitted
@@ -3804,19 +3821,6 @@ export type MaterialFileKind = "text" | "word" | "pdf" | "pgn"
  */
 export type MergeSources = { base: DatabaseHandle; sources: DatabaseHandle[]; title: string; description: string | null; catalog_sources: Partial<{ [key in string]: string }> | null }
 export type MigrationChoice = "pgn" | "database" | "decline"
-/**
- * One side of one game where the requested player's rating is empty.
- */
-export type MissingEloGame = { game_id: number; side: EloSide; 
-/**
- * The game's date in canonical PGN form (`2026.03.??`), as far as it is known.
- */
-date: string | null; time_control: string | null }
-export type MissingEloPage = { entries: MissingEloGame[]; 
-/**
- * Pass as `after_game_id` for the next page; absent when no later game is left.
- */
-next_after: number | null }
 export type MistakeCategory = { id: string; name: string; sortOrder: number }
 export type MistakeTally = { window: MistakeTallyWindow; totalNotesInWindow: number; categories: MistakeCategory[]; categoryTotals: number[]; uncategorizedTotal: number; rows: MistakeTallyRow[] }
 export type MistakeTallyRow = { analysisKey: string; white: string; black: string; date: string; categoryCounts: number[]; uncategorizedCount: number }
@@ -4243,6 +4247,27 @@ export type PgnLineMove = { kind: GameMoveKind; source: number; before: number; 
 export type Plan = "free" | "gold"
 export type Player = { id: number; name: string | null; elo: number | null; game_count: number }
 export type PlayerConfig = { type: "human"; name: string } | { type: "engine"; name: string; engineId: string; handle: EngineHandle; options?: EngineOption[]; go: GoMode | null }
+/**
+ * One side of one game the requested player played.
+ */
+export type PlayerEloGame = { game_id: number; side: EloSide; 
+/**
+ * The player's rating as stored now; absent when it is empty.
+ */
+elo: number | null; 
+/**
+ * The game's `Site`, which tells the renderer an online game (`onlinePlatformOfSite`).
+ */
+site: string | null; 
+/**
+ * The game's date in canonical PGN form (`2026.03.??`), as far as it is known.
+ */
+date: string | null; time_control: string | null }
+export type PlayerEloPage = { entries: PlayerEloGame[]; 
+/**
+ * Pass as `after_game_id` for the next page; absent when no later game is left.
+ */
+next_after: number | null }
 export type PlayerGameInfo = { site_stats_data: SiteStatsData[] }
 export type PlayerNameMatch = "contains" | "exact"
 /**

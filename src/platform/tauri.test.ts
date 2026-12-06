@@ -148,7 +148,7 @@ const mocks = vi.hoisted(() => ({
     writeDbGame: vi.fn(),
     writeDbGameHeaders: vi.fn(),
     fillPlayerElos: vi.fn(),
-    getPlayerMissingEloGames: vi.fn(),
+    getPlayerEloGames: vi.fn(),
     insertDbGame: vi.fn(),
     deleteDatabase: vi.fn(),
     editDbInfo: vi.fn(),
@@ -1146,7 +1146,7 @@ vi.mock("@/bindings/generated", () => ({
         writeDbGame: mocks.writeDbGame,
         writeDbGameHeaders: mocks.writeDbGameHeaders,
         fillPlayerElos: mocks.fillPlayerElos,
-        getPlayerMissingEloGames: mocks.getPlayerMissingEloGames,
+        getPlayerEloGames: mocks.getPlayerEloGames,
         insertDbGame: mocks.insertDbGame,
         deleteDatabase: mocks.deleteDatabase,
         editDbInfo: mocks.editDbInfo,
@@ -1520,29 +1520,29 @@ describe("tauri command facade", () => {
         );
     });
 
-    test("getPlayerMissingEloGames passes the page cursor and a read ticket, and cancels on abort", async () => {
+    test("getPlayerEloGames passes the page cursor and a read ticket, and cancels on abort", async () => {
         mocks.prepareNativeRead.mockResolvedValue({ status: "ok", data: "ticket-elo" });
-        mocks.getPlayerMissingEloGames.mockResolvedValue({
+        mocks.getPlayerEloGames.mockResolvedValue({
             status: "ok",
             data: { entries: [], next_after: null },
         });
         const database = { id: { id: "db" }, kind: "database" as const };
         const controller = new AbortController();
-        await tauri.getPlayerMissingEloGames(database, 7, 120, { signal: controller.signal });
-        expect(mocks.getPlayerMissingEloGames).toHaveBeenCalledWith(database, 7, 120, "ticket-elo");
+        await tauri.getPlayerEloGames(database, 7, "all", 120, { signal: controller.signal });
+        expect(mocks.getPlayerEloGames).toHaveBeenCalledWith(database, 7, "all", 120, "ticket-elo");
 
         mocks.cancelNativeRead.mockResolvedValue({ status: "ok", data: null });
         let release!: () => void;
-        mocks.getPlayerMissingEloGames.mockReturnValue(
+        mocks.getPlayerEloGames.mockReturnValue(
             new Promise((resolve) => {
                 release = () => resolve({ status: "ok", data: { entries: [], next_after: null } });
             }),
         );
         const aborted = new AbortController();
-        const pending = tauri.getPlayerMissingEloGames(database, 7, null, {
+        const pending = tauri.getPlayerEloGames(database, 7, "missing", null, {
             signal: aborted.signal,
         });
-        await vi.waitFor(() => expect(mocks.getPlayerMissingEloGames).toHaveBeenCalledTimes(2));
+        await vi.waitFor(() => expect(mocks.getPlayerEloGames).toHaveBeenCalledTimes(2));
         aborted.abort();
         release();
         await expect(pending).rejects.toBeTruthy();

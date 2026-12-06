@@ -12996,7 +12996,7 @@ mod tests {
     }
 
     #[test]
-    fn get_player_missing_elo_games_production_core_cancels_during_real_sql_without_publication() {
+    fn get_player_elo_games_production_core_cancels_during_real_sql_without_publication() {
         let (_dir, app, handle, database) = blocking_database_case();
         let game_id = insert_named_game(&app, &database, "White", "Black", "Event", "Site");
         let player_id = {
@@ -13013,11 +13013,12 @@ mod tests {
         };
         let state = app.state::<AppState>();
         assert_cancelled_during_real_sql(|token| {
-            get_player_missing_elo_games_blocking(
+            get_player_elo_games_blocking(
                 &state.pgn_path_authority,
                 &state.database_repository,
                 handle,
                 player_id,
+                EloGameScope::All,
                 None,
                 token,
             )

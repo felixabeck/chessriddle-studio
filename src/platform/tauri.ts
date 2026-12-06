@@ -259,7 +259,7 @@ type NativeReadCommandName =
     | "getPlayers"
     | "getTournaments"
     | "getPlayerTournaments"
-    | "getPlayerMissingEloGames"
+    | "getPlayerEloGames"
     | "listWorkspaceDatabases"
     | "getPuzzle"
     | "listPuzzleDatabases"
@@ -318,7 +318,7 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     getPlayers: 2,
     getTournaments: 2,
     getPlayerTournaments: 2,
-    getPlayerMissingEloGames: 3,
+    getPlayerEloGames: 4,
     listWorkspaceDatabases: 1,
     getPuzzle: 4,
     listPuzzleDatabases: 0,

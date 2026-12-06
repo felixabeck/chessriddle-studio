@@ -20,7 +20,7 @@ import { DatabaseViewStateContext } from "../databases/DatabaseViewStateContext"
 import FideInfo from "../common/FideInfo";
 import { fideRatingSystem } from "./ratingSystems/fide";
 import { LinkedRatingsLine } from "./ratingSystems/LinkedRatingsLine";
-import { FillMissingRatings, type RatingFillSource } from "./ratingSystems/FillMissingRatings";
+import { RatingFillAction, type RatingFillSource } from "./ratingSystems/RatingFillAction";
 import OpeningsPanel, { type AccountOpeningSource } from "./PersonalCardPanels/OpeningsPanel";
 import OverviewPanel from "./PersonalCardPanels/OverviewPanel";
 import {
@@ -206,11 +206,20 @@ function PersonalPlayerCard({
             onOpen={() => setOpened(true)}
           />
           {ratingFillSources && ratingFillSources.length > 0 && (
-            <FillMissingRatings
-              system={fideRatingSystem}
-              playerName={name}
-              sources={ratingFillSources}
-            />
+            <>
+              <RatingFillAction
+                system={fideRatingSystem}
+                playerName={name}
+                sources={ratingFillSources}
+                mode="missing"
+              />
+              <RatingFillAction
+                system={fideRatingSystem}
+                playerName={name}
+                sources={ratingFillSources}
+                mode="replace"
+              />
+            </>
           )}
         </Flex>
       )}

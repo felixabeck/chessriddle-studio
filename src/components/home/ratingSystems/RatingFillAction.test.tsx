@@ -2,20 +2,21 @@ import { MantineProvider } from "@mantine/core";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { DatabaseHandle, EloFill, MissingEloGame } from "@/bindings";
+import type { DatabaseHandle, EloFill, PlayerEloGame } from "@/bindings";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import type { RatingHistory, RatingSystem } from "./index";
 import {
-  FillMissingRatings,
+  RatingFillAction,
   RATING_FILL_BATCH,
+  type RatingFillMode,
   type RatingFillSource,
   ratingFillBatches,
   ratingFillsFor,
-} from "./FillMissingRatings";
+} from "./RatingFillAction";
 
 const mocks = vi.hoisted(() => ({
   linkedId: vi.fn<(playerName: string) => string | undefined>(),
-  getPlayerMissingEloGames: vi.fn(),
+  getPlayerEloGames: vi.fn(),
   fillPlayerElos: vi.fn(),
   notify: vi.fn(),
   show: vi.fn(),
@@ -26,7 +27,7 @@ vi.mock("./useRatings", () => ({
 }));
 vi.mock("@/platform/tauri", () => ({
   tauri: {
-    getPlayerMissingEloGames: mocks.getPlayerMissingEloGames,
+    getPlayerEloGames: mocks.getPlayerEloGames,
     fillPlayerElos: mocks.fillPlayerElos,
   },
 }));
@@ -71,8 +72,16 @@ const fileB: DatabaseHandle = { id: { id: "b" }, kind: "database" };
 const sourceA: RatingFillSource = { file: fileA, playerIds: [7], databaseTitle: "Club" };
 const sourceB: RatingFillSource = { file: fileB, playerIds: [3], databaseTitle: "Online" };
 
-function entry(game_id: number, overrides: Partial<MissingEloGame> = {}): MissingEloGame {
-  return { game_id, side: "white", date: "2025.03.01", time_control: null, ...overrides };
+function entry(game_id: number, overrides: Partial<PlayerEloGame> = {}): PlayerEloGame {
+  return {
+    game_id,
+    side: "white",
+    elo: null,
+    site: "Bad Wiessee",
+    date: "2025.03.01",
+    time_control: null,
+    ...overrides,
+  };
 }
 
 let host: HTMLDivElement;
@@ -82,7 +91,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.linkedId.mockImplementation((name) => (name === "Me" ? "1503014" : undefined));
   historyFn.mockResolvedValue(history);
-  mocks.getPlayerMissingEloGames.mockResolvedValue({ entries: [], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [], next_after: null });
   mocks.fillPlayerElos.mockImplementation(async (_file, _id, fills: EloFill[]) => fills.length);
   mocks.refresh.mockResolvedValue(undefined);
   host = document.createElement("div");
@@ -95,26 +104,31 @@ afterEach(async () => {
   host.remove();
 });
 
-async function render(sources: RatingFillSource[], playerName = "Me") {
+async function render(
+  sources: RatingFillSource[],
+  playerName = "Me",
+  mode: RatingFillMode = "missing",
+) {
   await act(async () => {
     root.render(
       <MantineProvider env="test">
-        <FillMissingRatings system={system} playerName={playerName} sources={sources} />
+        <RatingFillAction system={system} playerName={playerName} sources={sources} mode={mode} />
       </MantineProvider>,
     );
   });
 }
 
-const button = () => host.querySelector<HTMLButtonElement>("[data-fill-missing-ratings]");
+const button = () =>
+  host.querySelector<HTMLButtonElement>("[data-fill-missing-ratings], [data-replace-ratings]");
 const dialog = () => host.querySelector('[role="dialog"]');
 
 async function clickFill() {
   await act(async () => button()!.click());
 }
 
-async function confirm() {
+async function confirm(label = "Databases.FIDE.Fill") {
   const fill = [...dialog()!.querySelectorAll("button")].find(
-    (element) => element.textContent === "Databases.FIDE.Fill",
+    (element) => element.textContent === label,
   )!;
   await act(async () => fill.click());
 }
@@ -128,8 +142,8 @@ test("ratingFillsFor uses the game's date and time control and counts games with
     entry(5, { side: "black" }),
   ]);
   expect(result.fills).toEqual([
-    { game_id: 1, side: "white", elo: 1900 },
-    { game_id: 5, side: "black", elo: 1900 },
+    { game_id: 1, side: "white", expected: null, elo: 1900 },
+    { game_id: 5, side: "black", expected: null, elo: 1900 },
   ]);
   expect(result.skipped).toBe(3);
 });
@@ -138,6 +152,7 @@ test("ratingFillBatches splits into native calls of at most the batch size", () 
   const fills = Array.from({ length: RATING_FILL_BATCH + 1 }, (_, index) => ({
     game_id: index,
     side: "white" as const,
+    expected: null,
     elo: 1500,
   }));
   expect(ratingFillBatches(fills).map((batch) => batch.length)).toEqual([RATING_FILL_BATCH, 1]);
@@ -153,8 +168,8 @@ test("nothing is offered without a link or without a writable database", async (
 
 test("the whole flow pages through each source, confirms the count and writes in batches", async () => {
   const many = Array.from({ length: RATING_FILL_BATCH + 2 }, (_, index) => entry(index + 1));
-  mocks.getPlayerMissingEloGames.mockImplementation(
-    async (file: DatabaseHandle, _id: number, after: number | null) => {
+  mocks.getPlayerEloGames.mockImplementation(
+    async (file: DatabaseHandle, _id: number, _scope: string, after: number | null) => {
       if (file === fileA)
         return after === null
           ? { entries: many.slice(0, RATING_FILL_BATCH), next_after: RATING_FILL_BATCH }
@@ -166,10 +181,17 @@ test("the whole flow pages through each source, confirms the count and writes in
   await clickFill();
 
   expect(historyFn).toHaveBeenCalledWith("1503014");
-  expect(mocks.getPlayerMissingEloGames).toHaveBeenCalledWith(fileA, 7, null, expect.anything());
-  expect(mocks.getPlayerMissingEloGames).toHaveBeenCalledWith(
+  expect(mocks.getPlayerEloGames).toHaveBeenCalledWith(
     fileA,
     7,
+    "missing",
+    null,
+    expect.anything(),
+  );
+  expect(mocks.getPlayerEloGames).toHaveBeenCalledWith(
+    fileA,
+    7,
+    "missing",
     RATING_FILL_BATCH,
     expect.anything(),
   );
@@ -202,11 +224,11 @@ test("a failed history lookup is reported and the button can be used again", asy
   await render([sourceA]);
   await clickFill();
   expect(mocks.notify).toHaveBeenCalledExactlyOnceWith("Databases.FIDE.HistoryFailed", failure);
-  expect(mocks.getPlayerMissingEloGames).not.toHaveBeenCalled();
+  expect(mocks.getPlayerEloGames).not.toHaveBeenCalled();
   expect(dialog()).toBeNull();
   expect(button()!.disabled).toBe(false);
 
-  mocks.getPlayerMissingEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
   await clickFill();
   expect(historyFn).toHaveBeenCalledTimes(2);
   expect(dialog()).not.toBeNull();
@@ -214,7 +236,7 @@ test("a failed history lookup is reported and the button can be used again", asy
 
 test("a failed source is reported by name and the others continue", async () => {
   const failure = new Error("database is locked");
-  mocks.getPlayerMissingEloGames.mockImplementation(async (file: DatabaseHandle) => {
+  mocks.getPlayerEloGames.mockImplementation(async (file: DatabaseHandle) => {
     if (file === fileA) throw failure;
     return { entries: [entry(9)], next_after: null };
   });
@@ -229,7 +251,7 @@ test("a failed source is reported by name and the others continue", async () => 
 });
 
 test("when every source fails only the errors show, no count", async () => {
-  mocks.getPlayerMissingEloGames.mockRejectedValue(new Error("gone"));
+  mocks.getPlayerEloGames.mockRejectedValue(new Error("gone"));
   await render([sourceA, sourceB]);
   await clickFill();
   expect(mocks.notify).toHaveBeenCalledTimes(2);
@@ -239,7 +261,7 @@ test("when every source fails only the errors show, no count", async () => {
 });
 
 test("nothing to fill shows an information instead of a confirmation", async () => {
-  mocks.getPlayerMissingEloGames.mockResolvedValue({
+  mocks.getPlayerEloGames.mockResolvedValue({
     entries: [entry(1, { date: null })],
     next_after: null,
   });
@@ -250,7 +272,7 @@ test("nothing to fill shows an information instead of a confirmation", async () 
     expect.objectContaining({ message: "Databases.FIDE.NothingToFill(system=FIDE,count=1)" }),
   );
 
-  mocks.getPlayerMissingEloGames.mockResolvedValue({ entries: [], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [], next_after: null });
   await clickFill();
   expect(mocks.show).toHaveBeenLastCalledWith(
     expect.objectContaining({ message: "Databases.FIDE.NoMissingRatings" }),
@@ -259,7 +281,7 @@ test("nothing to fill shows an information instead of a confirmation", async () 
 
 test("a failed second batch stops that source, names the games already filled and refreshes", async () => {
   const many = Array.from({ length: RATING_FILL_BATCH + 1 }, (_, index) => entry(index + 1));
-  mocks.getPlayerMissingEloGames.mockResolvedValue({ entries: many, next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: many, next_after: null });
   const failure = new Error("disk full");
   mocks.fillPlayerElos.mockResolvedValueOnce(RATING_FILL_BATCH).mockRejectedValueOnce(failure);
   await render([sourceA]);
@@ -279,7 +301,7 @@ test("a failed second batch stops that source, names the games already filled an
 });
 
 test("a durability-uncertain write warns not to retry and still refreshes", async () => {
-  mocks.getPlayerMissingEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
   mocks.fillPlayerElos.mockRejectedValueOnce({
     tag: "backend-error",
     category: "durability",
@@ -302,7 +324,7 @@ test("a durability-uncertain write warns not to retry and still refreshes", asyn
 });
 
 test("a fill that finds every rating filled meanwhile says so instead of a success", async () => {
-  mocks.getPlayerMissingEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
   mocks.fillPlayerElos.mockResolvedValueOnce(0);
   await render([sourceA]);
   await clickFill();
@@ -314,8 +336,8 @@ test("a fill that finds every rating filled meanwhile says so instead of a succe
 
 test("closing the card while it reads aborts the read and reports nothing", async () => {
   let signal: AbortSignal | undefined;
-  mocks.getPlayerMissingEloGames.mockImplementation(
-    (_file, _id, _after, options: { signal: AbortSignal }) => {
+  mocks.getPlayerEloGames.mockImplementation(
+    (_file, _id, _scope, _after, options: { signal: AbortSignal }) => {
       signal = options.signal;
       return new Promise(() => undefined);
     },
@@ -336,7 +358,7 @@ test("a history answer after the card closed starts no read", async () => {
   await clickFill();
   await act(async () => root.unmount());
   await act(async () => resolveHistory(history));
-  expect(mocks.getPlayerMissingEloGames).not.toHaveBeenCalled();
+  expect(mocks.getPlayerEloGames).not.toHaveBeenCalled();
   root = createRoot(host);
 });
 
@@ -354,7 +376,7 @@ test.each([
   mocks.linkedId.mockImplementation((name) =>
     name === "Me" || name === "Other" ? "1503014" : undefined,
   );
-  mocks.getPlayerMissingEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
   await render([sourceA]);
   await clickFill();
   expect(dialog()).not.toBeNull();
@@ -368,8 +390,8 @@ test("switching player while reading aborts that read", async () => {
     name === "Me" || name === "Other" ? "1503014" : undefined,
   );
   let signal: AbortSignal | undefined;
-  mocks.getPlayerMissingEloGames.mockImplementationOnce(
-    (_file, _id, _after, options: { signal: AbortSignal }) => {
+  mocks.getPlayerEloGames.mockImplementationOnce(
+    (_file, _id, _scope, _after, options: { signal: AbortSignal }) => {
       signal = options.signal;
       return new Promise(() => undefined);
     },
@@ -382,7 +404,7 @@ test("switching player while reading aborts that read", async () => {
 });
 
 test("a write keeps going and reports its result after the card closed mid-write", async () => {
-  mocks.getPlayerMissingEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
   let release!: (count: number) => void;
   mocks.fillPlayerElos.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
   await render([sourceA]);
@@ -401,7 +423,7 @@ test("a write keeps going and reports its result after the card closed mid-write
 });
 
 test("a failed first batch reports its database and shows no count and no all-done information", async () => {
-  mocks.getPlayerMissingEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
   const failure = new Error("database is locked");
   mocks.fillPlayerElos.mockRejectedValueOnce(failure);
   await render([sourceA]);
@@ -417,7 +439,7 @@ test("a failed first batch reports its database and shows no count and no all-do
 });
 
 test("every database with fills is written and refreshed, and the sum is reported", async () => {
-  mocks.getPlayerMissingEloGames.mockImplementation(async (file: DatabaseHandle) =>
+  mocks.getPlayerEloGames.mockImplementation(async (file: DatabaseHandle) =>
     file === fileA
       ? { entries: [entry(1), entry(2)], next_after: null }
       : { entries: [entry(5, { side: "black" })], next_after: null },
@@ -438,7 +460,7 @@ test("every database with fills is written and refreshed, and the sum is reporte
 });
 
 test("a card remounted while its write runs stays busy until the write ends", async () => {
-  mocks.getPlayerMissingEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
   let release!: (count: number) => void;
   mocks.fillPlayerElos.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
   await render([sourceA]);
@@ -462,18 +484,18 @@ test("a card remounted while its write runs stays busy until the write ends", as
 });
 
 test("two clicks before the next render start one run", async () => {
-  mocks.getPlayerMissingEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
   await render([sourceA]);
   await act(async () => {
     button()!.click();
     button()!.click();
   });
   expect(historyFn).toHaveBeenCalledTimes(1);
-  expect(mocks.getPlayerMissingEloGames).toHaveBeenCalledTimes(1);
+  expect(mocks.getPlayerEloGames).toHaveBeenCalledTimes(1);
 });
 
 test("a database whose write fails does not stop the next one", async () => {
-  mocks.getPlayerMissingEloGames.mockImplementation(async (file: DatabaseHandle) =>
+  mocks.getPlayerEloGames.mockImplementation(async (file: DatabaseHandle) =>
     file === fileA
       ? { entries: [entry(1)], next_after: null }
       : { entries: [entry(5, { side: "black" })], next_after: null },
@@ -499,7 +521,7 @@ test("a database whose write fails does not stop the next one", async () => {
 });
 
 test("after Cancel the button starts a new run", async () => {
-  mocks.getPlayerMissingEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
   await render([sourceA]);
   await clickFill();
   const cancel = [...dialog()!.querySelectorAll("button")].find(
@@ -514,7 +536,7 @@ test("after Cancel the button starts a new run", async () => {
 });
 
 test("after a finished write the same card starts a new run", async () => {
-  mocks.getPlayerMissingEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
   await render([sourceA]);
   await clickFill();
   await confirm();
@@ -522,4 +544,145 @@ test("after a finished write the same card starts a new run", async () => {
   await clickFill();
   expect(historyFn).toHaveBeenCalledTimes(2);
   expect(dialog()).not.toBeNull();
+});
+
+test("a replacement writes over other ratings, skips online games and keeps games without a rating", () => {
+  const result = ratingFillsFor(
+    system,
+    history,
+    [
+      entry(1, { elo: 1750 }),
+      entry(2, { elo: 0, side: "black" }),
+      entry(3, { elo: 1900 }),
+      entry(4, { elo: 1600, site: "Chess.com INT blitz" }),
+      entry(5, { elo: 1600, time_control: "180+2" }),
+      entry(6),
+    ],
+    "replace",
+  );
+  expect(result.fills).toEqual([
+    { game_id: 1, side: "white", expected: 1750, elo: 1900 },
+    { game_id: 2, side: "black", expected: 0, elo: 1900 },
+    { game_id: 6, side: "white", expected: null, elo: 1900 },
+  ]);
+  expect(result.skipped).toBe(1);
+  expect(result.online).toBe(1);
+});
+
+test("the missing mode fills online games like any other", () => {
+  const result = ratingFillsFor(system, history, [
+    entry(1, { site: "https://lichess.org/AbCdEfGh" }),
+  ]);
+  expect(result.fills).toHaveLength(1);
+  expect(result.online).toBe(0);
+});
+
+test("Replace reads every rated game, names the changes and both skip reasons, and writes", async () => {
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [
+      entry(1, { elo: 1750 }),
+      entry(2, { elo: 1900 }),
+      entry(3, { elo: 1600, site: "https://lichess.org/AbCdEfGh" }),
+      entry(4, { elo: 1500, site: "https://lichess.org/AbCdEfGh" }),
+      entry(5, { elo: 1600, date: null }),
+    ],
+    next_after: null,
+  });
+  await render([sourceA], "Me", "replace");
+  expect(button()!.textContent).toBe("Databases.FIDE.ReplaceAll(system=FIDE)");
+  await clickFill();
+  expect(mocks.getPlayerEloGames).toHaveBeenCalledWith(fileA, 7, "all", null, expect.anything());
+  const text = dialog()!.textContent;
+  expect(text).toContain("Databases.FIDE.ReplaceConfirm(system=FIDE,count=1)");
+  expect(text).toContain("Databases.FIDE.ReplaceSkipped(system=FIDE,count=1)");
+  expect(text).toContain("Databases.FIDE.ReplaceSkippedOnline(count=2)");
+  await confirm("Databases.FIDE.Replace");
+  expect(mocks.fillPlayerElos).toHaveBeenCalledExactlyOnceWith(fileA, 7, [
+    { game_id: 1, side: "white", expected: 1750, elo: 1900 },
+  ]);
+  expect(mocks.show).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      color: "success",
+      title: "Databases.FIDE.ReplaceAll(system=FIDE)",
+      message: "Databases.FIDE.Replaced(system=FIDE,count=1)",
+    }),
+  );
+});
+
+test("Replace with nothing to change shows an information instead of a confirmation", async () => {
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [
+      entry(1, { elo: 1900 }),
+      entry(2, { elo: 1500, site: "https://lichess.org/AbCdEfGh" }),
+    ],
+    next_after: null,
+  });
+  await render([sourceA], "Me", "replace");
+  await clickFill();
+  expect(dialog()).toBeNull();
+  expect(mocks.show).toHaveBeenLastCalledWith(
+    expect.objectContaining({ message: "Databases.FIDE.NothingToReplace(system=FIDE)" }),
+  );
+});
+
+test("a replacement that finds every rating changed meanwhile says so", async () => {
+  mocks.getPlayerEloGames.mockResolvedValue({
+    entries: [entry(1, { elo: 1750 })],
+    next_after: null,
+  });
+  mocks.fillPlayerElos.mockResolvedValueOnce(0);
+  await render([sourceA], "Me", "replace");
+  await clickFill();
+  await confirm("Databases.FIDE.Replace");
+  expect(mocks.show).toHaveBeenLastCalledWith(
+    expect.objectContaining({ message: "Databases.FIDE.NothingLeftToReplace" }),
+  );
+});
+
+test("while a fill writes, the Replace action of the same card is busy too", async () => {
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  let release!: (count: number) => void;
+  mocks.fillPlayerElos.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+  await render([sourceA]);
+  await clickFill();
+  await confirm();
+  await render([sourceA], "Me", "replace");
+  expect(button()!.disabled).toBe(true);
+  await act(async () => release(1));
+  expect(button()!.disabled).toBe(false);
+});
+
+test("a confirmation stays open and cannot be confirmed while the card's other action writes", async () => {
+  mocks.getPlayerEloGames.mockResolvedValue({ entries: [entry(1)], next_after: null });
+  let release!: (count: number) => void;
+  mocks.fillPlayerElos.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+  await act(async () => {
+    root.render(
+      <MantineProvider env="test">
+        <RatingFillAction system={system} playerName="Me" sources={[sourceA]} mode="missing" />
+        <RatingFillAction system={system} playerName="Me" sources={[sourceA]} mode="replace" />
+      </MantineProvider>,
+    );
+  });
+  const [fillButton, replaceButton] = [
+    host.querySelector<HTMLButtonElement>("[data-fill-missing-ratings]")!,
+    host.querySelector<HTMLButtonElement>("[data-replace-ratings]")!,
+  ];
+  // Both readings finish before either write starts: two confirmations are open.
+  await act(async () => {
+    fillButton.click();
+    replaceButton.click();
+  });
+  const dialogs = () => [...host.querySelectorAll('[role="dialog"]')];
+  expect(dialogs()).toHaveLength(2);
+  const confirmIn = (index: number, label: string) =>
+    [...dialogs()[index]!.querySelectorAll("button")].find((b) => b.textContent === label)!;
+  await act(async () => confirmIn(0, "Databases.FIDE.Fill").click());
+  expect(dialogs()).toHaveLength(1);
+  const replace = confirmIn(0, "Databases.FIDE.Replace");
+  expect(replace.disabled).toBe(true);
+  await act(async () => release(1));
+  expect(replace.disabled).toBe(false);
+  await act(async () => replace.click());
+  expect(mocks.fillPlayerElos).toHaveBeenCalledTimes(2);
 });

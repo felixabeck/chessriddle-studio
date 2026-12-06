@@ -122,18 +122,34 @@ test("official ratings: fill missing ratings on the card and the suggestion in E
                     fide_ratings: JSON.stringify(history),
                 },
             },
-            get_player_missing_elo_games: {
+            get_player_elo_games: {
                 result: {
                     entries: [
-                        { game_id: 101, side: "white", date: "2026.10.01", time_control: null },
+                        {
+                            game_id: 101,
+                            side: "white",
+                            elo: null,
+                            site: null,
+                            date: "2026.10.01",
+                            time_control: null,
+                        },
                         {
                             game_id: 303,
                             side: "black",
+                            elo: null,
+                            site: null,
                             date: "2024.02.15",
                             time_control: "5400+30",
                         },
                         // Blitz: the player has no FIDE blitz rating, so this game stays empty.
-                        { game_id: 404, side: "white", date: "2024.03.01", time_control: "180+2" },
+                        {
+                            game_id: 404,
+                            side: "white",
+                            elo: null,
+                            site: null,
+                            date: "2024.03.01",
+                            time_control: "180+2",
+                        },
                     ],
                     next_after: null,
                 },
@@ -188,4 +204,110 @@ test("official ratings: fill missing ratings on the card and the suggestion in E
     await suggestion.getByRole("button", { name: "Use FIDE 1987 for White", exact: true }).click();
     await expect(edit.getByRole("textbox", { name: "White Elo", exact: true })).toHaveValue("1987");
     await expect(suggestion).toHaveCount(0);
+});
+
+// Feedback sheet row 57: "Replace ratings with FIDE" writes the FIDE rating over DWZ and club
+// ratings in the over-the-board games, skips online games, and keeps games FIDE has no rating for.
+test("official ratings: replace ratings with FIDE on the card", async ({ page, mockScenario }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() =>
+        localStorage.setItem(
+            "player-rating-links",
+            JSON.stringify([
+                { playerName: "First White", ids: [{ system: "fide", id: "4611578" }] },
+            ]),
+        ),
+    );
+    await mockScenario({
+        commands: {
+            ...commands,
+            get_public_lichess_json: {
+                byRequestKind: {
+                    fide: JSON.stringify(candidates[1]),
+                    fide_ratings: JSON.stringify(history),
+                },
+            },
+            get_player_elo_games: {
+                result: {
+                    entries: [
+                        // DWZ 1850 in a club game: becomes FIDE 1941 (the 2024-01 list).
+                        {
+                            game_id: 101,
+                            side: "white",
+                            elo: 1850,
+                            site: "Bad Wiessee",
+                            date: "2024.02.15",
+                            time_control: "5400+30",
+                        },
+                        // Already FIDE: unchanged and not counted.
+                        {
+                            game_id: 202,
+                            side: "black",
+                            elo: 1987,
+                            site: "Bad Wiessee",
+                            date: "2024.08.01",
+                            time_control: null,
+                        },
+                        // A Lichess game keeps its Lichess rating.
+                        {
+                            game_id: 303,
+                            side: "white",
+                            elo: 2150,
+                            site: "https://lichess.org/AbCdEfGh",
+                            date: "2024.02.15",
+                            time_control: "5400+30",
+                        },
+                        // Blitz without a FIDE blitz rating keeps its rating.
+                        {
+                            game_id: 404,
+                            side: "black",
+                            elo: 1700,
+                            site: "Bad Wiessee",
+                            date: "2024.03.01",
+                            time_control: "180+2",
+                        },
+                    ],
+                    next_after: null,
+                },
+            },
+            fill_player_elos: { result: 1 },
+        },
+    });
+    await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+    await page.getByRole("tab", { name: "Players", exact: true }).click();
+    const players = page.getByRole("tabpanel", { name: "Players", exact: true });
+    await players
+        .locator('[data-database-pane="table"] tbody tr')
+        .filter({ hasText: "First White" })
+        .click();
+    const card = players.locator('[data-database-pane="preview"]');
+    await expect(card.locator("[data-linked-ratings]")).toHaveText("FIDE 1987 · Rapid 2011");
+
+    await card.getByRole("button", { name: "Replace ratings with FIDE", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "Replace ratings with FIDE", exact: true });
+    await expect(confirm).toContainText(
+        "Write the FIDE rating into 1 game? It replaces any other rating there, DWZ and club ratings too.",
+    );
+    await expect(confirm).toContainText(
+        "1 game keeps its rating because FIDE has no rating for its date or time control.",
+    );
+    await expect(confirm).toContainText("1 online game (Lichess, Chess.com) is skipped.");
+    await expect(confirm).toHaveScreenshot("official-ratings-replace-confirm.png");
+    await confirm.getByRole("button", { name: "Replace", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(page.getByText("FIDE rating written into 1 game.")).toBeVisible();
+    const reads = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter((item) => item.command === "get_player_elo_games"),
+    );
+    expect(reads[0]?.args).toMatchObject({ playerId: 1, scope: "all" });
+    const fills = await page.evaluate(() =>
+        window.__E2E_TAURI__.invocations().filter((item) => item.command === "fill_player_elos"),
+    );
+    expect(fills).toHaveLength(1);
+    expect(fills[0]?.args).toMatchObject({
+        playerId: 1,
+        fills: [{ game_id: 101, side: "white", expected: 1850, elo: 1941 }],
+    });
 });
