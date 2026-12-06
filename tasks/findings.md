@@ -32226,3 +32226,19 @@ Fixed in e04ba34e7. The test's `parsePGN` mock now holds every parse on a `defer
 
 Fixed in e7bc9b587: every failure of `ChatGpt::sign_in` after the browser's callback logs its reason (client id missing or foreign, no ID token, the failed claim check by name, the plan scope missing, a token answer without valid tokens, HTTP 429, a failed token request), never a value; the ID token's `exp` is no longer read (d-20261206-09). Proof: `a_sign_in_that_does_not_fit_leaves_no_connection_behind` asserts the logged reason and the absence of client id, code, tokens and subject in every case (16 cases, Subject, Unreadable and an oversized answer added); the two sign-in flows sign in with an ID token whose `exp` is 1. Mutation probes: re-adding an exp check turns 3 tests red; changing the ID-token log line turns the table test red. `cargo test coach::` 819 passed. Reviewed by agy lenses (correctness, root-cause, tests, error-handling, tauri-security, code-quality; round 2 approved).
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"8d475c5bfb3e2c4d2e2786c3adb0274b7e6a809ff3605b9cd8bf77fa1a3b521a","header_sha256":"75ebe2bfabc1e738d225367082fb33158b2ca4780f15eeaa911f34e0fae3e6c0","header_status":"handled","input_sha256":"42413e603927f9dda9f1f49579bfe7ad01cf1c54a30014d509cbedb16bcb830e","kind":"mutation-receipt","operation":"a8eb312ee7982ea6fc471960419f1b03cb16c34f3591245627e216ccc96cc938","options":{"section":null},"request_id_sha256":null,"results":["f-20261206-04"],"target":"f-20261206-04","v":1} -->
+
+---
+
+## 2026-12-06 — filed through the inbox spool
+
+### The database view's new ⋯ menu and a drag-time scrollbar turn three e2e shards' snapshots red after c19ddccd1
+
+* **ID:** f-20261206-05 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-06, Test run of c19ddccd1
+* **Where:** `e2e/database-files.spec.ts` snapshots of the database view, `e2e/database-selection.spec.ts` (`selection-drop-panel.png`).
+* **CI run:** 47660573820
+* **Repair owner:** 77f79124-5143-4f7e-909c-5c18bfe7be96 on tuxedo-felix, 2026-12-06T15:45:00+01:00
+* **Failure scenario:** `e2e (1/3)` and `e2e (2/3)` fail: eight database-files tests differ by 8 pixels where the database view's header now shows the ⋯ "Database actions" button, and the drop-panel snapshot differs by the list's overlay scrollbars, which the CI run caught visible during the drag.
+* **Defect:** c19ddccd1 added the header button without re-recording the database-files snapshots that show the header, and the drop-panel snapshot does not use the repository's scrollbar-free screenshot style.
+* **Proof:** the database-files snapshots re-recorded in the e2e container show the ⋯ button and nothing else changed; the database-selection snapshots taken with `scrollbarFreeScreenshot`; the three e2e shards green on the repair's Test run.
