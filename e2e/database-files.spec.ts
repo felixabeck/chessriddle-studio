@@ -979,7 +979,8 @@ test("database-files: the local explorer options keep their controls legible and
     // Both palette colours must stand out from the tile, whatever the card colour is.
     const blackPawn = position.locator(".black.pawn").last();
     await blackPawn.scrollIntoViewIfNeeded();
-    await expect(blackPawn).toHaveCSS("background-color", "rgb(170, 160, 147)");
+    // The tile is the piece image's parent: only the image is dragged.
+    await expect(blackPawn.locator("xpath=..")).toHaveCSS("background-color", "rgb(170, 160, 147)");
     await expect(position).toHaveScreenshot("local-explorer-options-palette.png");
     await expect(page.getByText(/Unexpected Tauri IPC command:/)).toHaveCount(0);
 });

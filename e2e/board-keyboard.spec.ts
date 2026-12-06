@@ -714,6 +714,51 @@ test("board-keyboard: editor castling rights follow a king dragged off its back 
     await capture("board-editor-castling");
 });
 
+test("board-keyboard: dragging a palette piece onto the board leaves its grey tile in the palette", async ({
+    page,
+}) => {
+    const grid = await importAnalysisFen(page, "4k3/8/8/8/8/8/8/4K3 w - - 0 1");
+    await chooseBoardMoreAction(page, /^Edit Position/);
+    const image = page.locator("#bottomRight .react-draggable.white.queen");
+    const tile = image.locator("xpath=..");
+    const tileBox = (await tile.boundingBox())!;
+    const imageBox = (await image.boundingBox())!;
+    // The accessible grid's cells are visually hidden: aim at d4 from the board's own box.
+    const board = (await grid.boundingBox())!;
+    const target = { x: board.x + (3.5 * board.width) / 8, y: board.y + (4.5 * board.height) / 8 };
+
+    await page.mouse.move(imageBox.x + imageBox.width / 2, imageBox.y + imageBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(target.x, target.y, { steps: 8 });
+
+    // Mid-drag only the piece image travels; the tile with its colour and frame stays put.
+    const movedBox = (await image.boundingBox())!;
+    expect(Math.abs(movedBox.x - imageBox.x) + Math.abs(movedBox.y - imageBox.y)).toBeGreaterThan(
+        40,
+    );
+    expect(await tile.boundingBox()).toEqual(tileBox);
+    expect(await image.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe(
+        "rgba(0, 0, 0, 0)",
+    );
+    expect(await tile.evaluate((node) => getComputedStyle(node).backgroundColor)).not.toBe(
+        "rgba(0, 0, 0, 0)",
+    );
+    expect(await image.evaluate((node) => getComputedStyle(node).borderTopWidth)).toBe("0px");
+    expect(await tile.evaluate((node) => getComputedStyle(node).borderTopWidth)).toBe("2px");
+
+    await page.mouse.up();
+    await expect(grid.getByRole("cell", { name: "d4, White Queen", exact: true })).toHaveCount(1);
+    expect(await image.boundingBox()).toEqual(imageBox);
+
+    // A click in place on the image still selects the piece: the tile's frame turns on and off.
+    const frame = () => tile.evaluate((node) => getComputedStyle(node).borderTopColor);
+    const unselected = await frame();
+    await image.click();
+    await expect.poll(frame).not.toBe(unselected);
+    await image.click();
+    await expect.poll(frame).toBe(unselected);
+});
+
 for (const fixture of [
     { name: "white-outer", fen: "4k3/8/8/8/8/8/8/3K1R1R w K - 17 23", checkbox: 0 },
     { name: "white-inner", fen: "4k3/8/8/8/8/8/8/3K1R1R w F - 17 23", checkbox: 0 },

@@ -72,37 +72,46 @@ export default function PieceComponent({
     }
   };
 
+  // Only the piece image is dragged: the tile (colour and selection frame) stays in the palette.
   return (
-    <Draggable
-      nodeRef={pieceRef as RefObject<HTMLElement>}
-      position={{ x: 0, y: 0 }}
-      onStart={(e) => {
-        const { clientX, clientY } = e as MouseEvent;
-        startPosition.current = { x: clientX, y: clientY };
+    <div
+      style={{
+        height: size,
+        width: size,
+        backgroundColor: PALETTE_TILE_COLOR,
+        cursor: onClick ? "pointer" : "default",
+        border: selected ? "2px solid var(--cf-primary)" : "2px solid transparent",
+        borderRadius: "4px",
       }}
-      onStop={(e) => {
-        const { clientX, clientY } = e as MouseEvent;
-        handleDrop({ x: clientX, y: clientY });
-      }}
-      scale={1}
     >
-      <div
-        ref={pieceRef}
-        className={getPieceName(piece)}
-        style={{
-          height: size,
-          width: size,
-          backgroundSize: "contain",
-          backgroundRepeat: "no-repeat",
-          backgroundPosition: "center",
-          backgroundColor: PALETTE_TILE_COLOR,
-          zIndex: 100,
-          cursor: onClick ? "pointer" : "default",
-          border: selected ? "2px solid var(--cf-primary)" : "2px solid transparent",
-          borderRadius: "4px",
+      <Draggable
+        nodeRef={pieceRef as RefObject<HTMLElement>}
+        position={{ x: 0, y: 0 }}
+        onStart={(e) => {
+          const { clientX, clientY } = e as MouseEvent;
+          startPosition.current = { x: clientX, y: clientY };
         }}
-      />
-    </Draggable>
+        onStop={(e) => {
+          const { clientX, clientY } = e as MouseEvent;
+          handleDrop({ x: clientX, y: clientY });
+        }}
+        scale={1}
+      >
+        <div
+          ref={pieceRef}
+          className={getPieceName(piece)}
+          style={{
+            position: "relative",
+            height: "100%",
+            width: "100%",
+            backgroundSize: "contain",
+            backgroundRepeat: "no-repeat",
+            backgroundPosition: "center",
+            zIndex: 100,
+          }}
+        />
+      </Draggable>
+    </div>
   );
 }
 
