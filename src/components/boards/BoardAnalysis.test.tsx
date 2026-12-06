@@ -22,6 +22,7 @@ import {
   closeWorkspaceTabAtom,
   currentTabAtom,
   boardTabsHiddenFamily,
+  clockEntryFocusFamily,
   tabFamily,
   practiceMoveControllerFamily,
   practiceTabFamily,
@@ -923,6 +924,84 @@ describe("BoardAnalysis", () => {
     await renderWithArrangement(["database"]);
     expect(selected()).toBe("Board.Tabs.Practice");
     expect(board.mock.lastCall?.[0].practiceMove).toBe(practiceController);
+  });
+
+  describe("a board clock double-click", () => {
+    const doubleClickClock = async (color: "white" | "black") => {
+      const onClockDoubleClick = board.mock.lastCall?.[0].onClockDoubleClick;
+      expect(onClockDoubleClick).toBeTypeOf("function");
+      await act(async () => onClockDoubleClick!(color));
+    };
+    const playE4E5 = async () => {
+      await act(async () => {
+        treeStore.getState().makeMove({ payload: "e4" });
+        treeStore.getState().makeMove({ payload: "e5" });
+      });
+    };
+
+    test("goes to the side's last move, selects Annotate in the strip and asks for its clock field", async () => {
+      await playE4E5();
+      jotaiStore.set(tabFamily(tabId), "info");
+      await renderWithArrangement([]);
+
+      // White is to move after 1. e4 e5: its clock shows the time of 1. e4.
+      await doubleClickClock("white");
+      expect(treeStore.getState().position).toEqual([0]);
+      expect(jotaiStore.get(tabFamily(tabId))).toBe("annotate");
+      expect(jotaiStore.get(clockEntryFocusFamily(tabId))).toEqual([0]);
+    });
+
+    test("leaves the strip's selection alone when Annotate has its own area", async () => {
+      await playE4E5();
+      jotaiStore.set(tabFamily(tabId), "info");
+      await renderWithArrangement(["annotate"]);
+
+      await doubleClickClock("black");
+      expect(treeStore.getState().position).toEqual([0, 0]);
+      expect(jotaiStore.get(tabFamily(tabId))).toBe("info");
+      expect(jotaiStore.get(clockEntryFocusFamily(tabId))).toEqual([0, 0]);
+    });
+
+    test("does nothing for a side that has not moved yet", async () => {
+      await act(async () => treeStore.getState().makeMove({ payload: "e4" }));
+      jotaiStore.set(tabFamily(tabId), "info");
+      await renderWithArrangement([]);
+
+      await doubleClickClock("black");
+      expect(treeStore.getState().position).toEqual([0]);
+      expect(jotaiStore.get(tabFamily(tabId))).toBe("info");
+      expect(jotaiStore.get(clockEntryFocusFamily(tabId))).toBeNull();
+    });
+
+    test("does nothing while Practice trains on the board", async () => {
+      await playE4E5();
+      await act(async () => {
+        jotaiStore.set(tabsAtom, (tabs) =>
+          tabs.map((current) =>
+            current.value === tabId && current.gameOrigin.kind === "file"
+              ? {
+                  ...current,
+                  gameOrigin: {
+                    ...current.gameOrigin,
+                    file: {
+                      ...current.gameOrigin.file,
+                      metadata: { ...current.gameOrigin.file.metadata, type: "repertoire" },
+                    },
+                  },
+                }
+              : current,
+          ),
+        );
+        jotaiStore.set(tabFamily(tabId), "practice");
+        jotaiStore.set(practiceTabFamily(tabId), "train");
+      });
+      await renderWithArrangement([]);
+
+      await doubleClickClock("white");
+      expect(treeStore.getState().position).toEqual([0, 0]);
+      expect(jotaiStore.get(tabFamily(tabId))).toBe("practice");
+      expect(jotaiStore.get(clockEntryFocusFamily(tabId))).toBeNull();
+    });
   });
 
   test("Photo is a conditional panel area: draggable and in the menu while review is active, never a fallback, and returns to the strip on ×", async () => {

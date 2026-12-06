@@ -35,6 +35,7 @@ async function renderClock(
   store: TreeStore,
   color: "white" | "black" = "white",
   turn: "white" | "black" = color,
+  onDoubleClick?: () => void,
 ) {
   const i18n = await catalogueI18n("en-US");
   await act(async () => {
@@ -42,7 +43,7 @@ async function renderClock(
       <I18nextProvider i18n={i18n}>
         <MantineProvider env="test">
           <TreeStateContext.Provider value={store}>
-            <Clock color={color} turn={turn} />
+            <Clock color={color} turn={turn} onDoubleClick={onDoubleClick} />
           </TreeStateContext.Provider>
         </MantineProvider>
       </I18nextProvider>,
@@ -105,6 +106,24 @@ test("inactive clock stays fully opaque, marks whose turn, and has no progressba
   expect(active.style.opacity).toBe("");
   expect(active.hasAttribute("data-active")).toBe(true);
   expect(active.querySelector("[role='progressbar']")).toBeNull();
+});
+
+test("only a clock with a double-click action is marked editable and reports the double-click", async () => {
+  const store = createTreeStore();
+  await act(async () => {
+    store.getState().makeMove({ payload: parseUci("e2e4")! });
+    store.getState().setClock(5160);
+  });
+
+  expect((await renderClock(store)).hasAttribute("data-editable")).toBe(false);
+
+  const onDoubleClick = vi.fn();
+  const editable = await renderClock(store, "white", "white", onDoubleClick);
+  expect(editable.hasAttribute("data-editable")).toBe(true);
+  await act(async () => {
+    editable.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+  expect(onDoubleClick).toHaveBeenCalledOnce();
 });
 
 test("the move time and the clock reserve the width of their widest everyday formats", async () => {

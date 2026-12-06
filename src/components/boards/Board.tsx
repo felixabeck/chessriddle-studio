@@ -139,6 +139,8 @@ interface ChessboardProps {
   enablePremoves?: boolean;
   /** Action controls in the top board bar, left of the clock (at the right end without one). */
   actions?: ReactNode;
+  /** A double-click on a side's clock; never offered while a live clock runs. */
+  onClockDoubleClick?: (color: "white" | "black") => void;
 }
 
 function Board({
@@ -157,6 +159,7 @@ function Board({
   cgRef,
   enablePremoves = false,
   actions,
+  onClockDoubleClick,
 }: ChessboardProps) {
   const { t } = useTranslation();
 
@@ -427,6 +430,11 @@ function Board({
     !!headers.white_time_control ||
     !!headers.black_time_control ||
     treeHasClock;
+  // A running game's clocks are not entered by hand.
+  const clockDoubleClick = (color: "white" | "black") =>
+    onClockDoubleClick && whiteTime === undefined && blackTime === undefined
+      ? () => onClockDoubleClick(color)
+      : undefined;
 
   const practiceLock = practiceMove !== undefined && !practiceMove.canMove;
 
@@ -554,7 +562,13 @@ function Board({
             }
             clock={
               hasClock && (
-                <Clock color={topColor} turn={turn} whiteTime={whiteTime} blackTime={blackTime} />
+                <Clock
+                  color={topColor}
+                  turn={turn}
+                  whiteTime={whiteTime}
+                  blackTime={blackTime}
+                  onDoubleClick={clockDoubleClick(topColor)}
+                />
               )
             }
           >
@@ -781,6 +795,7 @@ function Board({
                       turn={turn}
                       whiteTime={whiteTime}
                       blackTime={blackTime}
+                      onDoubleClick={clockDoubleClick(bottomColor)}
                     />
                   )
                 }

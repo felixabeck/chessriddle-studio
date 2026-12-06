@@ -356,8 +356,10 @@ fn parse_sexagesimal_clock_part(part: &str) -> Option<u32> {
     Some(u32::from(bytes[0] - b'0') * 10 + u32::from(bytes[1] - b'0'))
 }
 
-/// Mirrors `parseClockInput` in `src/utils/clock.ts`: plain whole number is minutes (`"86"` -> 5160),
-/// `"h:mm"` and `"h:mm:ss"` parse hours/minutes/seconds, upper bound 10 h (`36_000` s).
+/// A clock as written on a paper scoresheet: plain whole number is minutes (`"86"` -> 5160),
+/// `"h:mm"` and `"h:mm:ss"` parse hours/minutes/seconds, upper bound 10 h (`36_000` s). Unlike the
+/// typed Annotate field (`parseClockInput` in `src/utils/clock.ts`, which reads two parts as
+/// minutes:seconds like the board clock), a sheet's `"1:26"` is 1 h 26 min.
 fn parse_clock_str(raw: &str) -> Option<u32> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {

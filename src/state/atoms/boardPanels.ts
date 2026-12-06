@@ -38,6 +38,14 @@ export function applyPreviewMovesHidden(store: ReturnType<typeof getDefaultStore
 export const reportModalOpenFamily = tabAtomFamily((_tab: string) => atom(false));
 
 /**
+ * Transient per-tab request to focus the Annotate panel's clock field at a move path, set by a
+ * double-click on a board clock. The clock field takes it once (on its next render, or on mount
+ * when the request switched the panel in) and clears it either way. Never persisted; disposed
+ * with the tab.
+ */
+export const clockEntryFocusFamily = tabAtomFamily((_tab: string) => atom<number[] | null>(null));
+
+/**
  * Transient per-tab focus of a Game Review key moment. Never persisted; disposed with the tab.
  * The board draws the review arrows only while all four identity fields match the tab's present
  * document, position and report summary, and clears the focus once the board leaves that position.

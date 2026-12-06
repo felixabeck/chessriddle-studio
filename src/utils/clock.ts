@@ -41,45 +41,43 @@ const MAX_TIME_CONTROL_MOVES = 500;
 const MAX_TIME_CONTROL_SECONDS = 86_400;
 
 /**
- * Parses a typed clock input into seconds (`"86"` -> 5160, `"1:26"` -> 5160, `"1:26:30"` -> 5190),
- * distinguishing blank input (`empty`) from malformed or out-of-range input (`invalid`).
+ * Parses a typed clock input into seconds, in the format the board clock shows: a plain number is
+ * minutes (`"86"` -> 5160), two parts are minutes and seconds (`"59:13"` -> 3553), three parts are
+ * hours, minutes and seconds (`"1:26:30"` -> 5190). Blank input is `empty`; malformed or
+ * out-of-range input is `invalid`.
  */
 export function parseClockInput(raw: string): ClockInputParseResult {
     const trimmed = raw.trim();
     if (trimmed === "") return { kind: "empty" };
 
     const parts = trimmed.split(":");
-    if (parts.length === 1) {
-        if (!CLOCK_LEADING_PART_PATTERN.test(parts[0])) return { kind: "invalid" };
-        const seconds = Number(parts[0]) * 60;
-        return seconds <= MAX_CLOCK_SECONDS ? { kind: "valid", seconds } : { kind: "invalid" };
+    if (parts.length > 3 || !CLOCK_LEADING_PART_PATTERN.test(parts[0])) {
+        return { kind: "invalid" };
     }
-
-    if (parts.length === 2 || parts.length === 3) {
-        if (!CLOCK_LEADING_PART_PATTERN.test(parts[0])) return { kind: "invalid" };
-        if (!CLOCK_TWO_DIGIT_SEXAGESIMAL_PATTERN.test(parts[1])) return { kind: "invalid" };
-        if (parts.length === 3 && !CLOCK_TWO_DIGIT_SEXAGESIMAL_PATTERN.test(parts[2])) {
-            return { kind: "invalid" };
-        }
-        const hours = Number(parts[0]);
-        const minutes = Number(parts[1]);
-        const secs = parts.length === 3 ? Number(parts[2]) : 0;
-        const total = hours * 3600 + minutes * 60 + secs;
-        return total <= MAX_CLOCK_SECONDS ? { kind: "valid", seconds: total } : { kind: "invalid" };
+    if (!parts.slice(1).every((part) => CLOCK_TWO_DIGIT_SEXAGESIMAL_PATTERN.test(part))) {
+        return { kind: "invalid" };
     }
-
-    return { kind: "invalid" };
+    const [leading, ...rest] = parts.map(Number);
+    const seconds =
+        rest.length === 2
+            ? leading * 3600 + rest[0] * 60 + rest[1]
+            : leading * 60 + (rest.length === 1 ? rest[0] : 0);
+    return seconds <= MAX_CLOCK_SECONDS ? { kind: "valid", seconds } : { kind: "invalid" };
 }
 
-/** Formats a stored clock value (in seconds) as `h:mm`, or `h:mm:ss` when seconds are non-zero. */
+/**
+ * Formats a stored clock value (in seconds) the way `parseClockInput` reads it back and the board
+ * clock shows it: `m:ss` under an hour, `h:mm:ss` from an hour on.
+ */
 export function formatClockInput(seconds: number): string {
     if (!Number.isFinite(seconds) || seconds < 0) return "";
     const whole = Math.floor(seconds);
     const hours = Math.floor(whole / 3600);
     const minutes = Math.floor((whole % 3600) / 60);
-    const secs = whole % 60;
-    const base = `${hours}:${String(minutes).padStart(2, "0")}`;
-    return secs === 0 ? base : `${base}:${String(secs).padStart(2, "0")}`;
+    const secs = String(whole % 60).padStart(2, "0");
+    return hours === 0
+        ? `${minutes}:${secs}`
+        : `${hours}:${String(minutes).padStart(2, "0")}:${secs}`;
 }
 
 /**
@@ -185,6 +183,19 @@ function formatPeriodBase(field: TimeControlField, index: number, t: TFunction):
     return field.moves !== undefined
         ? t("TimeControl.ThenMovesInTime", { count: field.moves, time })
         : t("TimeControl.ThenTime", { time });
+}
+
+/**
+ * The move whose clock a side's board clock shows at `position`: the current move for the side that
+ * just moved, the move before it for the side to move. `null` when that side has not moved yet.
+ */
+export function clockEntryTarget(
+    position: number[],
+    turn: "white" | "black",
+    side: "white" | "black",
+): number[] | null {
+    const target = side === turn ? position.slice(0, -1) : position;
+    return target.length > 0 ? target : null;
 }
 
 /** Formats a parsed or raw PGN time-control tag in plain localized words; unparseable tags stay raw. */

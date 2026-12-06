@@ -13,6 +13,12 @@
   padding: 0.3rem var(--mantine-spacing-xs);
 }
 
+/* A double-click opens the clock field; it must not select the digits. */
+.clock[data-editable] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 /* Whose turn: the same gold ring TimeStrip uses on the current bar. Inset so it stays inside
    the 1.9rem bar. The papers stay fully opaque; dimming the whole pill drops digits below 4.5:1. */
 .clock[data-active] {

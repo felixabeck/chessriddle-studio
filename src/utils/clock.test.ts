@@ -4,6 +4,7 @@ import type { TFunction } from "i18next";
 import { describe, expect, test } from "vitest";
 import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
 import {
+    clockEntryTarget,
     formatClockInput,
     formatTimeControl,
     getClockInfo,
@@ -558,32 +559,65 @@ describe("carried-forward clocks", () => {
     });
 });
 
-describe("parseClockInput and formatClockInput", () => {
-    test("formats stored seconds and round-trips through parseClockInput", () => {
-        expect(formatClockInput(5160)).toBe("1:26");
-        expect(formatClockInput(3900)).toBe("1:05");
-        expect(formatClockInput(5190)).toBe("1:26:30");
-        expect(formatClockInput(0)).toBe("0:00");
-        expect(formatClockInput(MAX_CLOCK_SECONDS)).toBe("10:00");
+describe("clockEntryTarget", () => {
+    test.each([
+        { position: [0, 0], turn: "white", side: "black", target: [0, 0] },
+        { position: [0, 0], turn: "white", side: "white", target: [0] },
+        { position: [0, 1, 0], turn: "black", side: "white", target: [0, 1, 0] },
+        { position: [0, 1, 0], turn: "black", side: "black", target: [0, 1] },
+        { position: [0], turn: "black", side: "black", target: null },
+        { position: [], turn: "white", side: "white", target: null },
+        { position: [], turn: "white", side: "black", target: null },
+    ] as const)(
+        "at $position with $turn to move, $side's clock opens $target",
+        ({ position, turn, side, target }) => {
+            expect(clockEntryTarget([...position], turn, side)).toEqual(target);
+        },
+    );
+});
 
-        for (const seconds of [0, 1, 59, 60, 3540, 3900, 5160, 5190, MAX_CLOCK_SECONDS]) {
-            expect(parseClockInput(formatClockInput(seconds))).toEqual({
-                kind: "valid",
-                seconds,
-            });
-        }
+describe("parseClockInput and formatClockInput", () => {
+    test("formats stored seconds like the board clock: m:ss under an hour, h:mm:ss from an hour on", () => {
+        expect(formatClockInput(3553)).toBe("59:13");
+        expect(formatClockInput(300)).toBe("5:00");
+        expect(formatClockInput(7)).toBe("0:07");
+        expect(formatClockInput(0)).toBe("0:00");
+        expect(formatClockInput(3599.9)).toBe("59:59");
+        expect(formatClockInput(3600)).toBe("1:00:00");
+        expect(formatClockInput(5160)).toBe("1:26:00");
+        expect(formatClockInput(3900)).toBe("1:05:00");
+        expect(formatClockInput(5190)).toBe("1:26:30");
+        expect(formatClockInput(MAX_CLOCK_SECONDS)).toBe("10:00:00");
         expect(formatClockInput(-1)).toBe("");
         expect(formatClockInput(Number.NaN)).toBe("");
+    });
+
+    test("every whole clock value round-trips through parseClockInput", () => {
+        const mismatches: string[] = [];
+        for (let seconds = 0; seconds <= MAX_CLOCK_SECONDS; seconds++) {
+            const parsed = parseClockInput(formatClockInput(seconds));
+            if (parsed.kind !== "valid" || parsed.seconds !== seconds) {
+                mismatches.push(
+                    `${seconds} s -> ${formatClockInput(seconds)} -> ${JSON.stringify(parsed)}`,
+                );
+            }
+        }
+        expect(mismatches).toEqual([]);
     });
 
     test.each([
         ["86", 5160],
         [" 86 ", 5160],
-        ["1:26", 5160],
+        ["59", 3540],
+        ["59:13", 3553],
+        ["5:00", 300],
+        ["0:07", 7],
+        ["86:30", 5190],
+        ["1:26", 86],
         ["1:26:30", 5190],
-        ["0:59", 3540],
+        ["0:59:13", 3553],
         ["600", 36_000],
-        ["10:00", 36_000],
+        ["600:00", 36_000],
         ["10:00:00", 36_000],
     ] as const)("parses %j to %i seconds", (input, seconds) => {
         expect(parseClockInput(input)).toEqual({ kind: "valid", seconds });
@@ -595,7 +629,9 @@ describe("parseClockInput and formatClockInput", () => {
 
     test.each([
         "601",
+        "600:01",
         "10:00:01",
+        "59:60",
         "1:60",
         "1:00:60",
         "1:5",
@@ -603,6 +639,7 @@ describe("parseClockInput and formatClockInput", () => {
         "abc",
         "-5",
         "1.5",
+        ":30",
         "1:20:30:40",
         "1 : 26",
         "9".repeat(400),

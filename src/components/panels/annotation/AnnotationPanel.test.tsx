@@ -5,10 +5,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import MoveControls from "@/components/common/MoveControls";
 import { TreeStateContext, VariationChooserContext } from "@/components/common/TreeStateContext";
-import { chooseVariationAtom } from "@/state/atoms";
+import { chooseVariationAtom, clockEntryFocusFamily } from "@/state/atoms";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { createVariationChooserStore } from "@/state/store/variationChooser";
-import { EphemeralTabScope } from "@/state/tabScope";
+import { EphemeralTabScope, WorkspaceTabScope } from "@/state/tabScope";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import AnnotationPanel from "./AnnotationPanel";
@@ -27,6 +27,8 @@ installResizeObserverStub();
 let host: HTMLDivElement;
 let root: Root;
 let tree: TreeStore;
+let atoms: ReturnType<typeof createStore>;
+const PANEL_TAB = "annotation-panel-test";
 
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -37,7 +39,7 @@ async function renderPanel(withControls = false) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  const atoms = createStore();
+  atoms = createStore();
   atoms.set(chooseVariationAtom, false);
   const chooser = createVariationChooserStore();
   await act(async () => {
@@ -46,7 +48,9 @@ async function renderPanel(withControls = false) {
         <Provider store={atoms}>
           <TreeStateContext.Provider value={tree}>
             <VariationChooserContext.Provider value={chooser}>
-              <AnnotationPanel />
+              <WorkspaceTabScope tabId={PANEL_TAB}>
+                <AnnotationPanel />
+              </WorkspaceTabScope>
               {withControls && (
                 <EphemeralTabScope>
                   <MoveControls />
@@ -148,9 +152,9 @@ test("clock field is disabled at the root, saves on Enter/Tab/Shift+Tab, removes
   expect(tree.getState().position).toEqual([0, 0]);
   expect(tree.getState().dirty).toBe(false);
   expect(document.activeElement).toBe(input);
-  expect(input.value).toBe("1:25");
+  expect(input.value).toBe("1:25:00");
   expect(input.selectionStart).toBe(0);
-  expect(input.selectionEnd).toBe(4);
+  expect(input.selectionEnd).toBe(7);
 
   // Unchanged Tab advances without writing.
   const historyBeforeUnchanged = tree.getState().history.past.length;
@@ -158,22 +162,22 @@ test("clock field is disabled at the root, saves on Enter/Tab/Shift+Tab, removes
   expect(tree.getState().position).toEqual([0, 0, 0]);
   expect(tree.getState().history.past).toHaveLength(historyBeforeUnchanged);
 
-  // Enter at the last move saves and stays, normalizing 86 -> 1:26.
+  // Enter at the last move saves and stays, normalizing 86 -> 1:26:00.
   await setDraft(input, "86");
   await pressKey(input, "Enter");
   expect(tree.getState().position).toEqual([0, 0, 0]);
   expect(tree.getState().currentNode().clock).toBe(5160);
-  expect(input.value).toBe("1:26");
+  expect(input.value).toBe("1:26:00");
 
   // Shift+Tab saves and moves back, keeping focus and selecting the previous move's value.
-  await setDraft(input, "1:24");
+  await setDraft(input, "1:24:00");
   await pressKey(input, "Tab", { shiftKey: true });
   expect(tree.getState().position).toEqual([0, 0]);
   expect(tree.getState().getNode([0, 0, 0])?.clock).toBe(5040);
   expect(document.activeElement).toBe(input);
-  expect(input.value).toBe("1:25");
+  expect(input.value).toBe("1:25:00");
   expect(input.selectionStart).toBe(0);
-  expect(input.selectionEnd).toBe(4);
+  expect(input.selectionEnd).toBe(7);
 
   // Clearing text removes the clock and moves to the first move.
   await setDraft(input, "");
@@ -207,9 +211,9 @@ test("Enter on a non-last move saves and advances to the next half-move with tex
   expect(tree.getState().position).toEqual([0, 0]);
   expect(tree.getState().getNode([0])?.clock).toBe(5160);
   expect(document.activeElement).toBe(input);
-  expect(input.value).toBe("1:25");
+  expect(input.value).toBe("1:25:00");
   expect(input.selectionStart).toBe(0);
-  expect(input.selectionEnd).toBe(4);
+  expect(input.selectionEnd).toBe(7);
 });
 
 test("invalid clock stays with error, Tab at final repeated position never jumps back, and hotkeys ignore typing", async () => {
@@ -245,7 +249,7 @@ test("invalid clock stays with error, Tab at final repeated position never jumps
   await act(async () => {
     tree.getState().goToMove([0, 0]);
   });
-  expect(input.value).toBe("1:20");
+  expect(input.value).toBe("1:20:00");
   expect(input.getAttribute("aria-invalid")).not.toBe("true");
 
   // At the final repeated position (children.length === 0), Tab saves and stays.
@@ -257,7 +261,7 @@ test("invalid clock stays with error, Tab at final repeated position never jumps
   await pressKey(input, "Tab");
   expect(tree.getState().position).toEqual([0, 0, 0, 0]);
   expect(tree.getState().currentNode().clock).toBe(5100);
-  expect(input.value).toBe("1:25");
+  expect(input.value).toBe("1:25:00");
 });
 
 test("Escape reverts without saving and blurs, blur saves valid or reverts invalid, and undo resets draft", async () => {
@@ -275,7 +279,7 @@ test("Escape reverts without saving and blurs, blur saves valid or reverts inval
   await setDraft(input, "80");
   await pressKey(input, "Escape");
   expect(tree.getState().currentNode().clock).toBe(5160);
-  expect(input.value).toBe("1:26");
+  expect(input.value).toBe("1:26:00");
   expect(document.activeElement).not.toBe(input);
 
   // MoveControls ArrowRight works immediately after Escape blurred the input.
@@ -288,7 +292,7 @@ test("Escape reverts without saving and blurs, blur saves valid or reverts inval
   await act(async () => input.blur());
   expect(tree.getState().position).toEqual([0, 0]);
   expect(tree.getState().currentNode().clock).toBe(5040);
-  expect(input.value).toBe("1:24");
+  expect(input.value).toBe("1:24:00");
 
   // Blur reverts an invalid draft without writing.
   await act(async () => input.focus());
@@ -297,7 +301,7 @@ test("Escape reverts without saving and blurs, blur saves valid or reverts inval
   expect(input.getAttribute("aria-invalid")).toBe("true");
   await act(async () => input.blur());
   expect(tree.getState().currentNode().clock).toBe(5040);
-  expect(input.value).toBe("1:24");
+  expect(input.value).toBe("1:24:00");
   expect(input.getAttribute("aria-invalid")).not.toBe("true");
 
   // Undo reverts setClock and updates the field draft.
@@ -306,4 +310,50 @@ test("Escape reverts without saving and blurs, blur saves valid or reverts inval
   });
   expect(tree.getState().currentNode().clock).toBeUndefined();
   expect(input.value).toBe("");
+});
+
+test("typing minutes:seconds stores that time and shows it back the same way", async () => {
+  tree = createTreeStore();
+  await act(async () => {
+    tree.getState().makeMove({ payload: "e4" });
+  });
+  await renderPanel();
+
+  const input = clockInput();
+  await act(async () => input.focus());
+  await setDraft(input, "59:13");
+  await pressKey(input, "Enter");
+  expect(tree.getState().currentNode().clock).toBe(3553);
+  expect(input.value).toBe("59:13");
+  expect(input.getAttribute("aria-invalid")).not.toBe("true");
+});
+
+test("a board clock's request focuses and selects the field at its move once; a stale one is dropped", async () => {
+  tree = createTreeStore();
+  await act(async () => {
+    tree.getState().makeMove({ payload: "e4" });
+    tree.getState().setClock(5160);
+    tree.getState().makeMove({ payload: "e5" });
+    tree.getState().goToMove([0]);
+  });
+  await renderPanel();
+  const input = clockInput();
+  expect(document.activeElement).not.toBe(input);
+
+  await act(async () => {
+    atoms.set(clockEntryFocusFamily(PANEL_TAB), [0]);
+  });
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe("1:26:00");
+  expect(input.selectionStart).toBe(0);
+  expect(input.selectionEnd).toBe(7);
+  expect(atoms.get(clockEntryFocusFamily(PANEL_TAB))).toBeNull();
+
+  // A request for another move than the shown one is cleared without taking focus.
+  await act(async () => input.blur());
+  await act(async () => {
+    atoms.set(clockEntryFocusFamily(PANEL_TAB), [0, 0]);
+  });
+  expect(document.activeElement).not.toBe(input);
+  expect(atoms.get(clockEntryFocusFamily(PANEL_TAB))).toBeNull();
 });

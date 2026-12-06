@@ -14,11 +14,14 @@ function Clock({
   turn,
   whiteTime,
   blackTime,
+  onDoubleClick,
 }: {
   color: "white" | "black";
   turn: "white" | "black";
   whiteTime?: number;
   blackTime?: number;
+  /** Opens the clock field of the move this clock shows (see `clockEntryTarget`). */
+  onDoubleClick?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const store = useContext(TreeStateContext)!;
@@ -82,6 +85,8 @@ function Clock({
         title={clockTitle}
         data-active={turn === color || undefined}
         data-estimated={estimated || undefined}
+        data-editable={onDoubleClick ? true : undefined}
+        onDoubleClick={onDoubleClick}
         styles={{
           root: {
             visibility: clock === undefined ? "hidden" : "visible",

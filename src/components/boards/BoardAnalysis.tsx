@@ -15,7 +15,7 @@ import {
   ScoresheetPhotoIcon,
 } from "@/components/common/iconCatalog";
 import { parseUci, type Piece } from "chessops";
-import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
+import { useAtom, useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import {
   lazy,
   type MouseEvent as ReactMouseEvent,
@@ -38,6 +38,7 @@ import {
   allEnabledFamily,
   autoSaveAtom,
   boardTabsHiddenFamily,
+  clockEntryFocusFamily,
   practiceTabFamily,
   reportModalOpenFamily,
   tabFamily,
@@ -63,6 +64,7 @@ import { applyBoardLayoutToKind, boardLayoutListAtom } from "@/state/layoutStora
 import { getVariationLine } from "@/utils/chess";
 import { hasScoresheetPhotoPanel } from "@/utils/scoresheet";
 import { positionFromFen } from "@/utils/chessops";
+import { clockEntryTarget } from "@/utils/clock";
 import { withKeyboardOwnership } from "@/utils/keyboardOwnership";
 import { readEngineLines } from "../panels/analysis/engineLines";
 import { coachEnabledAtom } from "@/state/coach";
@@ -471,6 +473,22 @@ function BoardAnalysis() {
   const practiceState = useAtomValue(useTabAtom(practiceStateFamily));
   const practiceMoveController = useAtomValue(useTabAtom(practiceMoveControllerFamily));
   const selectInStrip = (tab: string) => selectStripTab(atoms, tabId, tab);
+  const setClockEntryFocus = useSetAtom(useTabAtom(clockEntryFocusFamily));
+  // A double-click on a board clock goes to the move whose time that clock shows and puts the
+  // cursor in the Annotate panel's clock field there. Practice owns the board while it trains.
+  const focusClockEntry = (color: "white" | "black") => {
+    if (practicing) return;
+    const state = store.getState();
+    const [pos] = positionFromFen(state.currentNode().fen);
+    if (!pos) return;
+    const target = clockEntryTarget(state.position, pos.turn, color);
+    if (!target) return;
+    if (target.length !== state.position.length) state.goToMove(target);
+    // A panel in its own area is already on screen; selecting it in the strip would replace the
+    // strip's own selection.
+    if (!shownPanelAreas.has("annotate")) selectInStrip("annotate");
+    setClockEntryFocus(target);
+  };
 
   useHotkeys(
     withKeyboardOwnership([
@@ -768,6 +786,7 @@ function BoardAnalysis() {
             editingMode={editingMode}
             boardRef={boardRef}
             selectedPiece={selectedPiece}
+            onClockDoubleClick={focusClockEntry}
             actions={
               <BoardControls
                 boardRef={boardRef}

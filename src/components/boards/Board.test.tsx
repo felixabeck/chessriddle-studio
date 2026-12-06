@@ -109,7 +109,13 @@ const boardBar = vi.hoisted(() =>
 );
 vi.mock("./BoardBar", () => ({ BoardBar: boardBar }));
 vi.mock("./Clock", () => ({
-  default: ({ color }: { color: string }) => <span data-clock={color} />,
+  default: ({ color, onDoubleClick }: { color: string; onDoubleClick?: () => void }) => (
+    <span
+      data-clock={color}
+      data-editable={onDoubleClick ? "" : undefined}
+      onDoubleClick={onDoubleClick}
+    />
+  ),
 }));
 vi.mock("./EvalBar", () => ({ default: () => null }));
 vi.mock("./useEvalBarScore", () => ({
@@ -404,6 +410,24 @@ test.each(["white", "black"] as const)(
     expect(clock("above")).toBe(orientation === "white" ? "black" : "white");
   },
 );
+
+test("a clock double-click reports its side, but never while a live clock runs", async () => {
+  tree.getState().setHeaders({ ...tree.getState().headers, time_control: "300+0" });
+  const onClockDoubleClick = vi.fn();
+  const { rerender } = await render({ onClockDoubleClick });
+  const clock = (color: string) => host.querySelector<HTMLElement>(`[data-clock="${color}"]`)!;
+  await act(async () => {
+    clock("black").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    clock("white").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+  expect(onClockDoubleClick.mock.calls).toEqual([["black"], ["white"]]);
+
+  for (const live of [{ whiteTime: 60_000 }, { blackTime: 60_000 }]) {
+    await rerender({ onClockDoubleClick, ...live });
+    expect(clock("white").hasAttribute("data-editable")).toBe(false);
+    expect(clock("black").hasAttribute("data-editable")).toBe(false);
+  }
+});
 
 test("a flipped board puts white on the top bar and its name opens white's FideInfo", async () => {
   tree.getState().setHeaders({

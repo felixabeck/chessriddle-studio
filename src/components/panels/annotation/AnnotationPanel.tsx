@@ -15,6 +15,8 @@ import { memo, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { clockEntryFocusFamily } from "@/state/atoms";
+import { useTabAtom } from "@/state/tabScope";
 import { IconAction } from "@/components/common/IconAction";
 import { ANNOTATION_INFO, type Annotation, isBasicAnnotation, nagGlyphs } from "@/utils/annotation";
 import { formatClockInput, parseClockInput } from "@/utils/clock";
@@ -57,6 +59,13 @@ const BASIC = ["!!", "!", "!?", "?!", "?", "??"] as const;
 const ADVANTAGE = ["+-", "±", "⩲", "=", "∞", "⩱", "∓", "-+"] as const;
 const EXTRA = ["N", "↑↑", "↑", "→", "⇆", "=∞", "⊕", "∆", "□", "⨀", "⊗"] as const;
 
+/** Puts the cursor in an enabled clock field with its text selected, ready to be typed over. */
+function focusAndSelect(input: HTMLInputElement | null) {
+  if (!input || input.disabled) return;
+  input.focus();
+  input.select();
+}
+
 function ClockInput() {
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
@@ -86,13 +95,20 @@ function ClockInput() {
   const focusDestinationRef = useRef<string | null>(null);
   const revertedByEscapeRef = useRef(false);
 
+  // A board clock's double-click asks for this field at a move path. The request is taken once,
+  // whether or not it still matches the position, so a stale one never fires later.
+  const [focusRequest, setFocusRequest] = useAtom(useTabAtom(clockEntryFocusFamily));
+  useEffect(() => {
+    if (focusRequest === null) return;
+    setFocusRequest(null);
+    if (focusRequest.join() !== positionKey) return;
+    focusAndSelect(inputRef.current);
+  }, [focusRequest, positionKey, setFocusRequest]);
+
   useEffect(() => {
     if (focusDestinationRef.current !== positionKey) return;
     focusDestinationRef.current = null;
-    const input = inputRef.current;
-    if (!input || input.disabled) return;
-    input.focus();
-    input.select();
+    focusAndSelect(inputRef.current);
   }, [positionKey]);
 
   const commitDraft = (): boolean => {

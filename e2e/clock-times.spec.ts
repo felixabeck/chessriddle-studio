@@ -188,6 +188,61 @@ test("Annotate clock entry shows board clocks without a tag and Info preset upda
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 
+test("double-clicking a board clock opens the clock field of that side's last move, which takes minutes:seconds", async ({
+    page,
+    mockScenario,
+}) => {
+    await openClockGame(page, mockScenario);
+
+    const notation = page.locator("#bottomRight");
+    const annotateTab = page.getByRole("tab", { name: "Annotate", exact: true });
+    await annotateTab.click();
+    await notation.getByRole("button", { name: "e4", exact: true }).click();
+    const clockField = page.getByLabel("Clock", { exact: true });
+    await clockField.click();
+    await page.keyboard.type("86");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("85");
+    await page.keyboard.press("Tab");
+
+    // On Nf3, with another panel showing, Black's clock (top bar) shows the time recorded on e5.
+    await page.getByRole("tab", { name: "Info", exact: true }).click();
+    await expect(clockField).toHaveCount(0);
+    const topBar = page.locator('[data-board-bar="above"]');
+    const bottomBar = page.locator('[data-board-bar="below"]');
+    await expect(topBar.getByText("1:25:00")).toBeVisible();
+
+    // The double-click must not select the clock's digits.
+    expect(
+        await clockPill(topBar).evaluate((pill) => {
+            const style = getComputedStyle(pill);
+            return style.userSelect || style.webkitUserSelect;
+        }),
+    ).toBe("none");
+    await clockPill(topBar).dblclick();
+    await expect(annotateTab).toHaveAttribute("aria-selected", "true");
+    await expect(clockField).toBeFocused();
+    await expect(clockField).toHaveValue("1:25:00");
+    expect(
+        await clockField.evaluate((input: HTMLInputElement) => [
+            input.selectionStart,
+            input.selectionEnd,
+        ]),
+    ).toEqual([0, 7]);
+
+    // Under an hour the time is typed as minutes:seconds; Enter saves it on e5 and goes on to Nf3.
+    await page.keyboard.type("59:13");
+    await page.keyboard.press("Enter");
+    await expect(topBar.getByText("59:13")).toBeVisible();
+
+    // White just moved: its clock opens the field of the current move, Nf3, which has no time yet.
+    await page.mouse.move(0, 0);
+    await clockPill(bottomBar).dblclick();
+    await expect(clockField).toBeFocused();
+    await expect(clockField).toHaveValue("");
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
 test("recorded clock times show after their moves in the notation until switched off in View", async ({
     page,
     mockScenario,
