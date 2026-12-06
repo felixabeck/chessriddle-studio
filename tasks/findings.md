@@ -32194,3 +32194,18 @@ Fixed again in the repair after the red CI run 47616384796. The out-of-view canc
 
 Fixed in e04ba34e7. The test's `parsePGN` mock now holds every parse on a `deferred()` gate until the list has unmounted, so exactly the limit (4) is running at the close and every later parse is still waiting; the gate is released after the unmount and those parses start with an aborted signal. The started count no longer depends on timer order. Proof: passes 5/5 alone and 3/3 in the full file (alone it failed 6/6 before); red with `NATIVE_READ_CONCURRENCY = 1000` ("expected 51 to be 4") and red when `loadPage` hands `parsePGN` a signal the close never aborts. Product code unchanged: the per-list `createConcurrencyLimit(4)` was correct. Agy lenses: round 1 root-cause rejected a first repair that only loosened the assertion (`startedOpen < 40`); round 2 correctness, root-cause and tests approved. `pnpm checks:pre-review` green.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"f78b45abc2c9f83977acbeb6dee6ddba5183322b7298caa469a90b62016f5772","header_sha256":"515cf82c5d50e45948870050ab91821b2e713851fccb7021d2d80d408ce42b28","header_status":"handled","input_sha256":"858c6a61a0aa016dc62b09a5d69d7bed82b0017f5baa94102fe409715a6e222d","kind":"mutation-receipt","operation":"5c95efdf987082ac07f8f2c2d7a9a53d468c6b04ba567dcede7f489da4854329","options":{"section":null},"request_id_sha256":null,"results":["f-20261206-02"],"target":"f-20261206-02","v":1} -->
+
+---
+
+## 2026-12-06 — filed through the inbox spool
+
+### e2e "a late game stays in place when headings above it load" fails intermittently in CI since the shared read limit of the Library preview
+
+* **ID:** f-20261206-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Test run 47633664690 on 0b51b212c (job `e2e (2/3)`), Claude Code 2026-12-06
+* **Where:** `e2e/files-preview.spec.ts:454` ("files-preview: a late game stays in place when headings above it load"), `src/components/panels/info/GameSelector.tsx` (scroll anchor and the per-list `createConcurrencyLimit(4)` added for f-20261206-01).
+* **Failure scenario:** CI `e2e (2/3)` failed with "late row position moved when headings arrived" (`Math.abs(growth - correction) <= 1` violated) after the middle range's headings arrived. The same SHA passed the test 8/8 in the e2e container locally (`--repeat-each=8`), and the previous master run on 485299c49 was green. The pushed commit 0b51b212c changes the player card's rating actions and touches no Library preview code. The same test failed on 408063736 earlier today for a different cause (out-of-view cancellation, fixed in the f-20261206-01 repair).
+* **Defect:** Unconfirmed: either the scroll anchor misses a size change when the headings of a range queued behind the shared read limit arrive in a later commit than the measurement (a visible jump on a long sectioned file under load), or the test measures before the anchor's layout effect for the last batch ran. Related: f-20261206-01, f-20261113-02.
+* **Proof:** the test passes repeatedly under CI-like load (e2e container with parallel workers and a slowed `read_games`), and a product cause, if found, has a unit test that goes red with the anchor correction removed.
+* **CI run:** 47633664690
