@@ -32308,3 +32308,17 @@ Fixed in f60ac89b5 (d-20261206-22): the verdict writes no NAGs; `trainingVerdict
 * **Failure scenario:** `agent-gate pnpm exec vitest related --run …` over 365 files (9635 tests) fails this one test: `notificationsShow` was called once with `{ color: "danger", message: "refusing to persist an invalid engine owner record" }` instead of `{ color: "warning", message: "Coach.Insights.RepertoirePositionGone" }`. The same file passes 34/34 run alone, twice in the worktree and twice on master.
 * **Defect:** the test waits for the "Show in repertoire" chain with two `setTimeout(0)` ticks rather than for its result, and under load a different notification comes first: opening the game earlier in the test triggers an engine-owner record write that the test environment refuses. That stray danger notification is reachable in the test and possibly in the product when a game opens from the Coach page.
 * **Proof:** the test waits for the expected notification instead of a fixed number of ticks, and the engine-owner write either gets a valid record or stays out of the departure flow; `vitest related` over the same paths passes repeatedly.
+
+---
+
+## 2026-12-06 — filed through the inbox spool
+
+### PersonalCoachDebrief's "not ready in time" test expires its request after a 40 ms real-time margin and fails under load
+
+* **ID:** f-20261206-10 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-06, `pnpm gates:push -- --frontend` related-tests lane for the training solution marks (f-20261206-07), load average 20
+* **Where:** `src/components/assistant/PersonalCoachDebrief.test.tsx:642-655` ("a request whose lifetime runs out before the lists settle says the Coach was not ready").
+* **Failure scenario:** under the push gate's related-tests run (365 files, imports 251 s) the assertion `expect(status(el)).toBeNull()` right after `mount` fails: the status already reads "Not started: the Coach was not ready in time. Please try again." The file passes 26/26 run alone.
+* **Defect:** the request's `clickedAt` is `Date.now() - COACH_EXPLAIN_REQUEST_MAX_AGE_MS + 40`, so its lifetime ends 40 ms of wall-clock time after creation; when mounting takes longer than that, the expiry fires before the first assertion. The test measures timing instead of controlling the clock.
+* **Proof:** the test drives the expiry with fake timers (or a controlled clock) so the pre-expiry assertion holds at any load; the related-tests lane passes repeatedly with the machine loaded.
