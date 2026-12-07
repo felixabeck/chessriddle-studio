@@ -1863,6 +1863,7 @@
     "Databases.UpgradeFailed.DiskFull": "磁碟空間不足，無法升級此資料庫。請釋放磁碟空間並重新啟動應用程式。",
     "Databases.Upgrading.Description": "此資料庫正在升級至目前格式。大型資料庫可能需要幾分鐘。",
     "Databases.Upgrading.Label": "正在升級…",
+    "Endgames.Analyse": "分析",
     "Endgames.AnalysisTitle": "殘局分析",
     "Endgames.AnyTechnique": "任意技巧",
     "Endgames.Attacker": "進攻方",

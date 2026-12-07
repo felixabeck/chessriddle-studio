@@ -2130,6 +2130,7 @@
     "Databases.UpgradeFailed.DiskFull": "Недастаткова месца на дыску для абнаўлення гэтай базы даных. Вызваліце месца на дыску і перазапусціце праграму.",
     "Databases.Upgrading.Description": "Гэта база даных абнаўляецца да бягучага фармату. Для вялікіх баз даных гэта можа заняць некалькі хвілін.",
     "Databases.Upgrading.Label": "Абнаўленне…",
+    "Endgames.Analyse": "Аналізаваць",
     "Endgames.AnalysisTitle": "Аналіз эндшпілю",
     "Endgames.AnyTechnique": "Любая тэхніка",
     "Endgames.Attacker": "Атакуючы",

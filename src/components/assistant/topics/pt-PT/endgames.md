@@ -2,7 +2,7 @@
 id: endgames
 title: Treino de finais
 summary: Jogue finais teóricos contra o Studio, que verifica cada lance com as bases de finais.
-source: 8b98f7479b9827f0
+source: 4d8979e02c8f5257
 ---
 
 Para treinar finais, abra [[page:new-tab]] e clique em {{label:Home.Card.Endgames.Title}}. O Studio inclui as tabelas de finais de todos os finais exceto um, por isso o separador funciona sem ligação; as tabelas de {{label:Endgames.Family.RookPawnRook}} descarregam-se uma única vez.
@@ -22,6 +22,6 @@ Se um lance deitar fora o resultado, o jogo para de imediato e o Studio diz-lhe 
 - {{label:Endgames.ShowMove}}: o lance desaparece e uma seta mostra um lance correto. A posição conta então como não resolvida.
 - {{label:Endgames.NewPosition}}: sai desta posição.
 
-Uma posição fica resolvida quando o resultado está garantido: para o atacante com o xeque-mate ou quando o material muda e a vitória se mantém; para o defensor com um empate pelas regras, quando o material muda e o empate se mantém, ou quando o Studio já não tem forma de o pôr à prova. Clique em {{label:Endgames.NextPosition}} para a seguinte, ou em {{label:Training.Analyse}} para abrir os lances num tabuleiro de análise.
+Uma posição fica resolvida quando o resultado está garantido: para o atacante com o xeque-mate ou quando o material muda e a vitória se mantém; para o defensor com um empate pelas regras, quando o material muda e o empate se mantém, ou quando o Studio já não tem forma de o pôr à prova. Clique em {{label:Endgames.NextPosition}} para a seguinte, ou em {{label:Endgames.Analyse}} para abrir os lances num tabuleiro de análise.
 
 Os contadores no topo mostram os resultados desta sessão: {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}} e {{label:Endgames.Results.NotSolved}}.

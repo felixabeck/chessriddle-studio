@@ -2041,6 +2041,7 @@
     "Databases.UpgradeFailed.DiskFull": "Não há espaço em disco suficiente para atualizar esta base de dados. Liberta espaço em disco e reinicia a aplicação.",
     "Databases.Upgrading.Description": "Esta base de dados está a ser atualizada para o formato atual. As bases de dados grandes podem demorar vários minutos.",
     "Databases.Upgrading.Label": "A atualizar…",
+    "Endgames.Analyse": "Analisar",
     "Endgames.AnalysisTitle": "Análise de final",
     "Endgames.AnyTechnique": "Qualquer técnica",
     "Endgames.Attacker": "Atacante",

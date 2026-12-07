@@ -132,7 +132,7 @@ test("the Endgames tab picks a position, stops a thrown move, takes it back and 
     await expect(page).toHaveScreenshot("secured.png");
 
     // Analyse opens the played line in a new analysis tab.
-    await secured.getByRole("button", { name: text["Training.Analyse"], exact: true }).click();
+    await secured.getByRole("button", { name: text["Endgames.Analyse"], exact: true }).click();
     await expect(
         page.getByRole("tab", { name: new RegExp(text["Endgames.AnalysisTitle"]) }),
     ).toBeVisible();

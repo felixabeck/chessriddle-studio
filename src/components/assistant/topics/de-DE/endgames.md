@@ -2,7 +2,7 @@
 id: endgames
 title: Endspieltraining
 summary: Spiele theoretische Endspiele gegen Studio, das jeden Zug mit Endspieltabellen prüft.
-source: 8b98f7479b9827f0
+source: 4d8979e02c8f5257
 ---
 
 Um Endspiele zu trainieren, öffne [[page:new-tab]] und klicke auf {{label:Home.Card.Endgames.Title}}. Studio bringt die Endspieltabellen für alle Endspiele bis auf eines mit, deshalb funktioniert der Tab offline; die Tabellen für {{label:Endgames.Family.RookPawnRook}} lädst du einmal herunter.
@@ -22,6 +22,6 @@ Wenn ein Zug das Ergebnis aus der Hand gibt, hält das Spiel sofort an und Studi
 - {{label:Endgames.ShowMove}}: Der Zug verschwindet und ein Pfeil zeigt einen richtigen Zug. Die Stellung zählt dann als nicht gelöst.
 - {{label:Endgames.NewPosition}}: Du verlässt diese Stellung.
 
-Eine Stellung ist gelöst, wenn das Ergebnis sicher ist: für den Angreifer beim Matt oder wenn sich das Material ändert und der Gewinn bleibt; für den Verteidiger bei einem Remis nach den Regeln, wenn sich das Material ändert und das Remis bleibt, oder wenn Studio dich nicht mehr prüfen kann. Klicke auf {{label:Endgames.NextPosition}} für die nächste Stellung oder auf {{label:Training.Analyse}}, um die Züge auf einem Analysebrett zu öffnen.
+Eine Stellung ist gelöst, wenn das Ergebnis sicher ist: für den Angreifer beim Matt oder wenn sich das Material ändert und der Gewinn bleibt; für den Verteidiger bei einem Remis nach den Regeln, wenn sich das Material ändert und das Remis bleibt, oder wenn Studio dich nicht mehr prüfen kann. Klicke auf {{label:Endgames.NextPosition}} für die nächste Stellung oder auf {{label:Endgames.Analyse}}, um die Züge auf einem Analysebrett zu öffnen.
 
 Die Zahlen oben zeigen die Ergebnisse dieser Sitzung: {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}} und {{label:Endgames.Results.NotSolved}}.

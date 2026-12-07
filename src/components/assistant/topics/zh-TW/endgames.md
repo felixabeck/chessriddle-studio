@@ -2,7 +2,7 @@
 id: endgames
 title: 殘局訓練
 summary: 與 Studio 對弈理論殘局，Studio 用殘局庫檢查每一步著法。
-source: 8b98f7479b9827f0
+source: 4d8979e02c8f5257
 ---
 
 若要訓練殘局，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.Endgames.Title}}。Studio 內建除一種之外所有殘局的殘局表，因此此分頁可離線使用；{{label:Endgames.Family.RookPawnRook}} 的殘局表只需下載一次。
@@ -22,6 +22,6 @@ source: 8b98f7479b9827f0
 - {{label:Endgames.ShowMove}}：撤回這步棋，並以箭頭檢視一步正確著法。此局面隨後計為未解出。
 - {{label:Endgames.NewPosition}}：離開此局面。
 
-當結果已穩時，局面即為解出：進攻方在將死時，或子力變化後勝局仍在時；防守方在依規則和棋時、子力變化後和棋仍在時，或 Studio 已沒有辦法再考驗您時。點擊 {{label:Endgames.NextPosition}} 進入下一個局面，或點擊 {{label:Training.Analyse}} 在分析棋盤上開啟這些著法。
+當結果已穩時，局面即為解出：進攻方在將死時，或子力變化後勝局仍在時；防守方在依規則和棋時、子力變化後和棋仍在時，或 Studio 已沒有辦法再考驗您時。點擊 {{label:Endgames.NextPosition}} 進入下一個局面，或點擊 {{label:Endgames.Analyse}} 在分析棋盤上開啟這些著法。
 
 頂端的數字顯示本次練習的結果：{{label:Endgames.Results.FirstTry}}、{{label:Endgames.Results.WithTakeBacks}} 與 {{label:Endgames.Results.NotSolved}}。

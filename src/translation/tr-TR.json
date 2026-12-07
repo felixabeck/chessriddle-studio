@@ -1952,6 +1952,7 @@
     "Databases.UpgradeFailed.DiskFull": "Bu veritabanını yükseltmek için yeterli disk alanı yok. Disk alanı boşaltıp uygulamayı yeniden başlatın.",
     "Databases.Upgrading.Description": "Bu veritabanı güncel biçime yükseltiliyor. Büyük veritabanlarında bu işlem birkaç dakika sürebilir.",
     "Databases.Upgrading.Label": "Yükseltiliyor…",
+    "Endgames.Analyse": "Analiz et",
     "Endgames.AnalysisTitle": "Oyunsonu Analizi",
     "Endgames.AnyTechnique": "Herhangi bir teknik",
     "Endgames.Attacker": "Hücum eden",

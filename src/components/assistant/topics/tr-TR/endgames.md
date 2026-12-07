@@ -2,7 +2,7 @@
 id: endgames
 title: Oyunsonu antrenmanı
 summary: Studio'ya karşı teorik oyunsonları oynayın; Studio her hamleyi oyunsonu tablolarıyla kontrol eder.
-source: 8b98f7479b9827f0
+source: 4d8979e02c8f5257
 ---
 
 Oyunsonu çalışmak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.Endgames.Title}} öğesine tıklayın. Studio, biri dışında tüm oyunsonlarının tablolarını içerir; bu yüzden sekme çevrimdışı çalışır. {{label:Endgames.Family.RookPawnRook}} tabloları bir kez indirilir.
@@ -22,6 +22,6 @@ Bir hamle sonucu elden kaçırırsa oyun hemen durur ve Studio nedenini söyler.
 - {{label:Endgames.ShowMove}}: hamleyi kaldırın ve doğru bir hamleyi ok olarak görün. Konum bu durumda çözülmedi sayılır.
 - {{label:Endgames.NewPosition}}: bu konumdan çıkın.
 
-Sonuç güvenceye alındığında konum çözülmüş olur: hücum eden için mat olduğunda veya materyal değişip galibiyet korunduğunda; savunan için kurallara göre beraberlikte, materyal değişip beraberlik korunduğunda veya Studio'nun sizi zorlayacak bir yolu kalmadığında. Sonraki konum için {{label:Endgames.NextPosition}} düğmesine, hamleleri bir analiz tahtasında açmak için {{label:Training.Analyse}} düğmesine tıklayın.
+Sonuç güvenceye alındığında konum çözülmüş olur: hücum eden için mat olduğunda veya materyal değişip galibiyet korunduğunda; savunan için kurallara göre beraberlikte, materyal değişip beraberlik korunduğunda veya Studio'nun sizi zorlayacak bir yolu kalmadığında. Sonraki konum için {{label:Endgames.NextPosition}} düğmesine, hamleleri bir analiz tahtasında açmak için {{label:Endgames.Analyse}} düğmesine tıklayın.
 
 Üstteki sayılar bu oturumun sonuçlarını gösterir: {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}} ve {{label:Endgames.Results.NotSolved}}.

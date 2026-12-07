@@ -1863,6 +1863,7 @@
     "Databases.UpgradeFailed.DiskFull": "磁盘空间不足，无法升级此数据库。请释放磁盘空间并重启应用。",
     "Databases.Upgrading.Description": "此数据库正在升级到当前格式。大型数据库可能需要几分钟。",
     "Databases.Upgrading.Label": "正在升级…",
+    "Endgames.Analyse": "分析",
     "Endgames.AnalysisTitle": "残局分析",
     "Endgames.AnyTechnique": "任意技巧",
     "Endgames.Attacker": "进攻方",

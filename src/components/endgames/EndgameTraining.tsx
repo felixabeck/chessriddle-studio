@@ -255,7 +255,7 @@ export default function EndgameTraining({ id }: { id: string }) {
                     {t("Endgames.NextPosition")}
                   </Button>
                   <Button variant="default" onClick={analyse}>
-                    {t("Training.Analyse")}
+                    {t("Endgames.Analyse")}
                   </Button>
                 </div>
               </div>

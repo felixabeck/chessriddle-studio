@@ -2,7 +2,7 @@
 id: endgames
 title: Sluttspilltrening
 summary: Spill teoretiske sluttspill mot Studio, som kontrollerer hvert trekk mot sluttspilldatabaser.
-source: 8b98f7479b9827f0
+source: 4d8979e02c8f5257
 ---
 
 For å trene sluttspill åpner du [[page:new-tab]] og klikker {{label:Home.Card.Endgames.Title}}. Studio har med sluttspilltabellene for alle sluttspill unntatt ett, så fanen virker uten nett; tabellene for {{label:Endgames.Family.RookPawnRook}} lastes ned én gang.
@@ -22,6 +22,6 @@ Hvis et trekk kaster bort resultatet, stopper spillet med en gang og Studio fort
 - {{label:Endgames.ShowMove}}: Trekket forsvinner, og en pil viser et riktig trekk. Stillingen teller da som ikke løst.
 - {{label:Endgames.NewPosition}}: Du forlater denne stillingen.
 
-En stilling er løst når resultatet er sikret: for angriperen ved sjakkmatt eller når materiellet endres og gevinsten består; for forsvareren ved remis etter reglene, når materiellet endres og remisen består, eller når Studio ikke lenger har noen måte å teste deg på. Klikk {{label:Endgames.NextPosition}} for den neste, eller {{label:Training.Analyse}} for å åpne trekkene på et analysebrett.
+En stilling er løst når resultatet er sikret: for angriperen ved sjakkmatt eller når materiellet endres og gevinsten består; for forsvareren ved remis etter reglene, når materiellet endres og remisen består, eller når Studio ikke lenger har noen måte å teste deg på. Klikk {{label:Endgames.NextPosition}} for den neste, eller {{label:Endgames.Analyse}} for å åpne trekkene på et analysebrett.
 
 Tallene øverst viser resultatene fra denne økten: {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}} og {{label:Endgames.Results.NotSolved}}.

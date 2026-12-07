@@ -2130,6 +2130,7 @@
     "Databases.UpgradeFailed.DiskFull": "Недостатньо місця на диску для оновлення цієї бази даних. Звільніть місце на диску та перезапустіть застосунок.",
     "Databases.Upgrading.Description": "Ця база даних оновлюється до поточного формату. Для великих баз даних це може тривати кілька хвилин.",
     "Databases.Upgrading.Label": "Оновлення…",
+    "Endgames.Analyse": "Аналізувати",
     "Endgames.AnalysisTitle": "Аналіз ендшпілю",
     "Endgames.AnyTechnique": "Будь-яка техніка",
     "Endgames.Attacker": "Атакуючий",

@@ -1952,6 +1952,7 @@
     "Databases.UpgradeFailed.DiskFull": "Es ist nicht genügend Speicherplatz vorhanden, um diese Datenbank zu aktualisieren. Gib Speicherplatz frei und starte die App neu.",
     "Databases.Upgrading.Description": "Diese Datenbank wird auf das aktuelle Format aktualisiert. Bei großen Datenbanken kann dies mehrere Minuten dauern.",
     "Databases.Upgrading.Label": "Wird aktualisiert…",
+    "Endgames.Analyse": "Analysieren",
     "Endgames.AnalysisTitle": "Endspiel-Analyse",
     "Endgames.AnyTechnique": "Beliebige Technik",
     "Endgames.Attacker": "Angreifer",

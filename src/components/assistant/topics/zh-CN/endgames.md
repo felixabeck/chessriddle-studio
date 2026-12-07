@@ -2,7 +2,7 @@
 id: endgames
 title: 残局训练
 summary: 与 Studio 对弈理论残局，Studio 用残局库检查每一步着法。
-source: 8b98f7479b9827f0
+source: 4d8979e02c8f5257
 ---
 
 要训练残局，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.Endgames.Title}}。Studio 自带除一种之外所有残局的残局表，因此该标签页可离线使用；{{label:Endgames.Family.RookPawnRook}} 的残局表只需下载一次。
@@ -22,6 +22,6 @@ source: 8b98f7479b9827f0
 - {{label:Endgames.ShowMove}}：撤回这步棋，并以箭头查看一步正确着法。此局面随后计为未解出。
 - {{label:Endgames.NewPosition}}：离开此局面。
 
-当结果已稳时，局面即为解出：进攻方在将杀时，或子力变化后胜局仍在时；防守方在按规则和棋时、子力变化后和棋仍在时，或 Studio 已没有办法再考验您时。点击 {{label:Endgames.NextPosition}} 进入下一个局面，或点击 {{label:Training.Analyse}} 在分析棋盘上打开这些着法。
+当结果已稳时，局面即为解出：进攻方在将杀时，或子力变化后胜局仍在时；防守方在按规则和棋时、子力变化后和棋仍在时，或 Studio 已没有办法再考验您时。点击 {{label:Endgames.NextPosition}} 进入下一个局面，或点击 {{label:Endgames.Analyse}} 在分析棋盘上打开这些着法。
 
 顶部的数字显示本次练习的结果：{{label:Endgames.Results.FirstTry}}、{{label:Endgames.Results.WithTakeBacks}} 和 {{label:Endgames.Results.NotSolved}}。

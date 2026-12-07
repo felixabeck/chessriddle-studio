@@ -21,6 +21,6 @@ If a move throws the result away, play stops at once and Studio says why. Then c
 - {{label:Endgames.ShowMove}}: remove the move and see a correct move as an arrow. The position then counts as not solved.
 - {{label:Endgames.NewPosition}}: leave this position.
 
-A position is solved when the result is safe: for the attacker at checkmate or when the material changes and the win stays; for the defender at a draw by rule, when the material changes and the draw stays, or when Studio has no way left to test you. Click {{label:Endgames.NextPosition}} for the next one, or {{label:Training.Analyse}} to open the moves on an analysis board.
+A position is solved when the result is safe: for the attacker at checkmate or when the material changes and the win stays; for the defender at a draw by rule, when the material changes and the draw stays, or when Studio has no way left to test you. Click {{label:Endgames.NextPosition}} for the next one, or {{label:Endgames.Analyse}} to open the moves on an analysis board.
 
 The counts at the top show this session's results: {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}}, and {{label:Endgames.Results.NotSolved}}.

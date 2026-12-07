@@ -2,7 +2,7 @@
 id: endgames
 title: Entrenamiento de finales
 summary: Juega finales teóricos contra Studio, que comprueba cada jugada con las tablebases.
-source: 8b98f7479b9827f0
+source: 4d8979e02c8f5257
 ---
 
 Para entrenar finales, abre [[page:new-tab]] y haz clic en {{label:Home.Card.Endgames.Title}}. Studio incluye las tablas de finales de todos los finales menos uno, así que la pestaña funciona sin conexión; las tablas de {{label:Endgames.Family.RookPawnRook}} se descargan una sola vez.
@@ -22,6 +22,6 @@ Si una jugada echa a perder el resultado, el juego se detiene al instante y Stud
 - {{label:Endgames.ShowMove}}: la jugada desaparece y una flecha muestra una jugada correcta. La posición cuenta entonces como no resuelta.
 - {{label:Endgames.NewPosition}}: dejas esta posición.
 
-Una posición está resuelta cuando el resultado es seguro: para el atacante con el jaque mate o cuando el material cambia y la victoria se mantiene; para el defensor con unas tablas por reglamento, cuando el material cambia y las tablas se mantienen, o cuando Studio ya no tiene forma de ponerte a prueba. Haz clic en {{label:Endgames.NextPosition}} para la siguiente, o en {{label:Training.Analyse}} para abrir las jugadas en un tablero de análisis.
+Una posición está resuelta cuando el resultado es seguro: para el atacante con el jaque mate o cuando el material cambia y la victoria se mantiene; para el defensor con unas tablas por reglamento, cuando el material cambia y las tablas se mantienen, o cuando Studio ya no tiene forma de ponerte a prueba. Haz clic en {{label:Endgames.NextPosition}} para la siguiente, o en {{label:Endgames.Analyse}} para abrir las jugadas en un tablero de análisis.
 
 Los contadores de arriba muestran los resultados de esta sesión: {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}} y {{label:Endgames.Results.NotSolved}}.

@@ -17,12 +17,13 @@ import { uciLineTree, walkUciLine } from "./uciLine";
 import { deserializeStorageValue } from "@/state/store/debouncedStorage";
 import { treeIteratorMainLine, type TreeNode, type TreeState } from "./treeReducer";
 import { createStore } from "jotai";
+import { tabsAtom } from "@/state/atoms";
 
 const trainingTree = (
     puzzle: Pick<TrainingPuzzle, "decisionFen" | "sideToMove">,
     line: readonly string[],
 ) => uciLineTree(puzzle.decisionFen, line, puzzle.sideToMove);
-import { tabsAtom } from "@/state/atoms";
+
 vi.mock("@/platform/tauri", () => ({
     tauri: {
         lexPgn: () => {
