@@ -32480,3 +32480,20 @@ Fixed by re-recording `e2e/coach-page.spec.ts-snapshots/coach-settings-personal-
 * **Failure scenario:** A standard Windows user picks `C:\Chess` (parent `C:\`, where `BUILTIN\Users` lacks `FILE_WRITE_DATA`) or the profile folder `C:\Users\<name>` itself (parent `C:\Users`) as a database, puzzle, engine or PGN workspace folder. Every write operation on that root acquires it as `AcquireShape::Root` with `parent_access_for_operations(..)` = `ParentAccess::Writable`, so the parent is opened with `GENERIC_WRITE` and the acquisition fails with os error 5, the same mechanism as f-20261207-03. Not observed from a user yet; follows from the code and the default ACLs.
 * **Defect:** For directory targets the retained parent handle only proves the leaf identity, but its access is derived from the operations on the leaf. Before narrowing it, every consumer that receives the parent of a directory target (for example `WorkspaceMutationTarget.parent` when `is_dir`) has to be checked for a mutation or flush of that parent.
 * **Proof:** A Windows test that denies Everyone `FILE_WRITE_DATA` on a temporary parent registers a child folder as a writable root and performs a write operation in it successfully, and the `platform_support` source pin names the chosen access for directory targets.
+
+---
+
+## 2026-12-07 — filed through the inbox spool
+
+### Scheduled Mutation run 47812938866: frontend-mutation (tree-path) red with 8 survivors and 2 uncovered mutants in annotatedLineToTree
+
+* **ID:** f-20261207-07 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-07, `pnpm ci:remote:check` before the f-20261207-03 push
+* **CI run:** 47812938866
+* **Repair owner:** 3ded4f03-916e-4740-b2a0-6be727a9e4b6 on tuxedo-atlas, 2026-12-07T14:40:00Z
+* **First red:** scheduled Mutation run 47812938866 on `095c0c6cb` (2026-12-07); the run before it (47647642035) was cancelled, and 47638902603 on `deabc9402` was green. The mutants sit in `annotatedLineToTree` and `persistedNodeFields`, added by `6fef57393` (repertoire lines from a position, 2026-12-06), which lies between them.
+* **Where:** `src/utils/treeReducer.ts:534-594`, `src/utils/tests/treeReducer.test.ts`.
+* **Failure scenario:** `frontend-mutation (tree-path)`: "Final mutation score 98.11 under breaking threshold 100", 8 survived, 2 no coverage, all in `src/utils/treeReducer.ts`: 534 unresolved-path guard → `false`; 535 cursor-depth guard (`!Number.isSafeInteger` / `< 0` parts) → `false` and `||` → `&&`; 539 `sources.length !== position.length` → `false`; 542 `if (headers.variant)` → `true`; 543 root `children: []` → non-empty; 592 the shape-modifier copy (no coverage); 594 the `gameEnd` copy → `{}`. The only test is the happy path. `pnpm ci:remote:check` refuses every code push while the job stays red.
+* **Defect:** Tests miss the refusal branches (unresolved path, invalid cursor depth), the empty line, the omitted variant, shapes with modifiers and a game end; the unresolved-path guard on 534 and the length check on 539 refuse the same inputs, so neither is killable while both stand.
+* **Proof:** The tree-path mutation package scores 100 locally, and the next scheduled Mutation run's tree-path job is green.
