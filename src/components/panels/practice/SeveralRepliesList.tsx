@@ -30,12 +30,15 @@ export function SeveralRepliesList({
   root,
   orientation,
   goToMove,
+  goToMoveWithSound,
   onBack,
 }: {
   root: TreeNode;
   orientation: "white" | "black";
   /** Moves the board to a path of `root`; does nothing once `root` is no longer the store's. */
   goToMove: (path: number[]) => void;
+  /** goToMove for a reply the user clicked: also plays that move's sound. */
+  goToMoveWithSound: (path: number[]) => void;
   onBack: () => void;
 }) {
   const { t } = useTranslation();
@@ -138,7 +141,7 @@ export function SeveralRepliesList({
                           key={reply.path.join(".")}
                           size="compact-xs"
                           variant="default"
-                          onClick={() => goToMove(reply.path)}
+                          onClick={() => goToMoveWithSound(reply.path)}
                           data-replies-reply={reply.san}
                         >
                           {replyText(entry, reply.san)}

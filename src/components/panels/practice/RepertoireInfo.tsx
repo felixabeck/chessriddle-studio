@@ -160,6 +160,13 @@ function RepertoireView() {
     },
     [store, isSettledCurrent],
   );
+  // A clicked move plays its sound; jumps to a position (gaps, entries) stay silent.
+  const goToMoveWithSound = useCallback(
+    (path: number[]) => {
+      if (isSettledCurrent()) store.getState().goToMoveWithSound(path);
+    },
+    [store, isSettledCurrent],
+  );
   const makeMove = useStore(store, (s) => s.makeMove);
   const makeMoves = useStore(store, (s) => s.makeMoves);
   const setStart = useStore(store, (s) => s.setStart);
@@ -285,12 +292,12 @@ function RepertoireView() {
       const sameCursor = cursor.length === position.length && isPrefix(cursor, position);
       if (!isSettledCurrent() || !sameCursor) return;
       if (move.inRepertoire && move.path.length > 0) {
-        goToMove(move.path);
+        goToMoveWithSound(move.path);
       } else {
         makeMove({ payload: move.san });
       }
     },
-    [goToMove, makeMove, isSettledCurrent, store, position],
+    [goToMoveWithSound, makeMove, isSettledCurrent, store, position],
   );
 
   const nextGap = useMemo(
@@ -385,7 +392,7 @@ function RepertoireView() {
           <RetryableLazyPanel
             key="replies"
             load={() => import("./SeveralRepliesList")}
-            panelProps={{ root, orientation, goToMove, onBack: back }}
+            panelProps={{ root, orientation, goToMove, goToMoveWithSound, onBack: back }}
             operation="repertoire-several-replies-load"
             logLabel="Several replies list failed to load"
             loadFailedText={t("Board.Repertoire.ListLoadFailed")}

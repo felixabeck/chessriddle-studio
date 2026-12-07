@@ -67,6 +67,7 @@ const repertoire = () =>
 async function renderList(store: TreeStore, atoms = createStore()) {
   atoms.set(moveNotationTypeAtom, "english");
   const goToMove = vi.fn((path: number[]) => store.getState().goToMove(path));
+  const goToMoveWithSound = vi.fn((path: number[]) => store.getState().goToMoveWithSound(path));
   const draw = async () =>
     act(async () =>
       root.render(
@@ -76,6 +77,7 @@ async function renderList(store: TreeStore, atoms = createStore()) {
               root={store.getState().root}
               orientation="white"
               goToMove={goToMove}
+              goToMoveWithSound={goToMoveWithSound}
               onBack={() => {}}
             />
           </Provider>
@@ -83,7 +85,7 @@ async function renderList(store: TreeStore, atoms = createStore()) {
       ),
     );
   await draw();
-  return { atoms, goToMove, draw };
+  return { atoms, goToMove, goToMoveWithSound, draw };
 }
 
 const entries = () =>
@@ -111,11 +113,14 @@ test("lists the positions with several own replies, the root as the starting pos
 
 test("an entry or a reply moves the board there and the list stays", async () => {
   const store = storeOf(repertoire());
-  const { goToMove } = await renderList(store);
+  const { goToMove, goToMoveWithSound } = await renderList(store);
   await click(entry("0.0").querySelector("[data-replies-position]"));
   expect(goToMove).toHaveBeenLastCalledWith([0, 0]);
   expect(store.getState().position).toEqual([0, 0]);
   await click(entry("0.0").querySelector('[data-replies-reply="Bc4"]'));
+  // A reply is a clicked move, so it takes the sounding route; the position jump does not.
+  expect(goToMoveWithSound).toHaveBeenLastCalledWith([0, 0, 1]);
+  expect(goToMoveWithSound).toHaveBeenCalledTimes(1);
   expect(store.getState().position).toEqual([0, 0, 1]);
   expect(host.querySelector("[data-several-replies]")).not.toBeNull();
   expect(entries()).toEqual(["", "0.0"]);

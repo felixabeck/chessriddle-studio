@@ -546,6 +546,65 @@ function mainlinePrependStore() {
     return createTreeStore(undefined, tree);
 }
 
+function captureStore() {
+    const tree = defaultTree();
+    // 1. e4 d5 2. exd5 (2. Nc3), so a click can land on a capture and on a quiet move.
+    const d5 = addMove(addMove(tree.root, "e2e4"), "d7d5");
+    addMove(d5, "e4d5");
+    addMove(d5, "b1c3");
+    return createTreeStore(undefined, tree);
+}
+
+test("goToMoveWithSound plays the landed move's sound, a capture as a capture", () => {
+    const store = captureStore();
+    const playSound = vi.spyOn(sound, "playSound").mockImplementation(() => undefined);
+    try {
+        store.getState().goToMoveWithSound([0, 0, 0]);
+        expect(store.getState().position).toEqual([0, 0, 0]);
+        expect(playSound).toHaveBeenLastCalledWith(true, false);
+        // A jump backwards to a quiet move sounds too: the sound is the landed move's.
+        store.getState().goToMoveWithSound([0]);
+        expect(store.getState().position).toEqual([0]);
+        expect(playSound).toHaveBeenLastCalledWith(false, false);
+        store.getState().goToMoveWithSound([0, 0, 0]);
+        // A sibling at the same depth is a different move, so it sounds.
+        store.getState().goToMoveWithSound([0, 0, 1]);
+        expect(store.getState().position).toEqual([0, 0, 1]);
+        expect(playSound).toHaveBeenLastCalledWith(false, false);
+        expect(playSound).toHaveBeenCalledTimes(4);
+    } finally {
+        playSound.mockRestore();
+    }
+});
+
+test("goToMoveWithSound is silent on the current move, the start and a path naming no move", () => {
+    const store = captureStore();
+    const playSound = vi.spyOn(sound, "playSound").mockImplementation(() => undefined);
+    try {
+        store.getState().goToMove([0, 0]);
+        store.getState().goToMoveWithSound([0, 0]);
+        store.getState().goToMoveWithSound([]);
+        expect(store.getState().position).toEqual([]);
+        // getNodeAtPath would stop at d5 here and sound d5; a missing index names no move.
+        store.getState().goToMoveWithSound([0, 0, 5]);
+        expect(playSound).not.toHaveBeenCalled();
+    } finally {
+        playSound.mockRestore();
+    }
+});
+
+test("goToMove stays silent, so programmatic jumps make no sound", () => {
+    const store = captureStore();
+    const playSound = vi.spyOn(sound, "playSound").mockImplementation(() => undefined);
+    try {
+        store.getState().goToMove([0, 0, 0]);
+        expect(store.getState().position).toEqual([0, 0, 0]);
+        expect(playSound).not.toHaveBeenCalled();
+    } finally {
+        playSound.mockRestore();
+    }
+});
+
 test.each(["nextBranch", "previousBranch"] as const)(
     "%s cycles to c5 after descending from e4 into its fork",
     (action) => {

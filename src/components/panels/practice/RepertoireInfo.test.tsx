@@ -501,8 +501,11 @@ test("a promotion recomputes the coverage at the new paths with no call", async 
     ]),
   );
   expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
+  mocks.playSound.mockClear();
   await act(async () => moveRow("e4").click());
   expect(tree.getState().position).toEqual([1]);
+  // A clicked repertoire move sounds like stepping onto it.
+  expect(mocks.playSound).toHaveBeenCalledExactlyOnceWith(false, false);
   expect(mocks.notificationShow).not.toHaveBeenCalled();
 });
 
@@ -2349,9 +2352,28 @@ test("the lists open from buttons under the table and go back to it; the table c
   await act(async () => host.querySelector<HTMLElement>("[data-repertoire-list-back]")!.click());
   expect(host.querySelector("[data-repertoire-table]")).not.toBeNull();
 
+  // jsdom lays nothing out; the replies list virtualises its entries by `offsetHeight`.
+  const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.hasAttribute("data-replies-scroll") ? 400 : 60;
+    },
+  });
+  onTestFinished(() => {
+    if (offsetHeight) Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
+  });
   await act(async () => host.querySelector<HTMLElement>("[data-open-several-replies]")!.click());
   // The list loads on first use.
-  await vi.waitFor(() => expect(host.querySelector("[data-several-replies]")).not.toBeNull());
+  await vi.waitFor(() => expect(host.querySelector("[data-replies-reply]")).not.toBeNull());
+  // A reply is a clicked move: it goes there with its sound; the position entry stays silent.
+  mocks.playSound.mockClear();
+  await act(async () =>
+    host.querySelector<HTMLElement>('[data-replies-entry="0.0"] [data-replies-position]')!.click(),
+  );
+  expect(mocks.playSound).not.toHaveBeenCalled();
+  await act(async () => host.querySelector<HTMLElement>('[data-replies-reply="Bc4"]')!.click());
+  expect(mocks.playSound).toHaveBeenCalledExactlyOnceWith(false, false);
   await act(async () => host.querySelector<HTMLElement>("[data-repertoire-list-back]")!.click());
   expect(host.querySelector("[data-several-replies]")).toBeNull();
 });

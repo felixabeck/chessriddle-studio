@@ -138,6 +138,11 @@ export interface TreeStoreState extends TreeState {
     /** During a practice drill, does nothing unless its target is on practicePath up to and including the card (a prefix of practicePath; d-20260923-04/-05). */
     goToEnd: () => void;
     goToMove: (move: number[]) => void;
+    /**
+     * goToMove for a move the user clicked: plays the landed move's sound, as stepping forward does.
+     * Silent when the cursor does not move or the path names no move.
+     */
+    goToMoveWithSound: (move: number[]) => void;
     goToBranchStart: () => void;
     /** During a practice drill, does nothing unless its target is on practicePath up to and including the card (a prefix of practicePath; d-20260923-04/-05). */
     goToBranchEnd: () => void;
@@ -563,9 +568,13 @@ function stepIntoChild(
 ): Partial<TreeStoreState> {
     const child = children[index];
     if (!child?.move || !child.san) return {};
-    const { san } = child;
-    playSound(san.includes("x"), san.includes("+"));
+    playMoveSound(child.san);
     return { position: [...path, index] };
+}
+
+/** A checkmate (`#`) sounds as a check, like `+`. */
+function playMoveSound(san: string): void {
+    playSound(san.includes("x"), san.includes("+") || san.includes("#"));
 }
 
 type TreeSet = Parameters<StateCreator<TreeStoreState>>[0];
@@ -582,6 +591,7 @@ type TreeNavigationActions = Pick<
     | "goToEnd"
     | "goToStart"
     | "goToMove"
+    | "goToMoveWithSound"
     | "goToBranchStart"
     | "goToBranchEnd"
     | "goToBranchEndOrNextLine"
@@ -758,6 +768,19 @@ function treeNavigationActions(set: TreeSet, get: TreeGet): TreeNavigationAction
                 ...state,
                 position: move,
             })),
+        goToMoveWithSound: (move) => {
+            const state = get();
+            const moved =
+                move.length !== state.position.length ||
+                move.some((index, depth) => index !== state.position[depth]);
+            // getNodeAtPath stops at the deepest valid prefix, so only a fully resolved path sounds.
+            const san =
+                moved && getResolvedPathLength(state.root, move) === move.length
+                    ? getNodeAtPath(state.root, move).san
+                    : null;
+            if (san) playMoveSound(san);
+            state.goToMove(move);
+        },
         goToBranchStart: () => {
             set(
                 produce((state) => {
@@ -1713,7 +1736,7 @@ export function makeMove({
     const san = makeSan(pos, move);
     pos.play(move);
     if (sound) {
-        playSound(san.includes("x"), san.includes("+"));
+        playMoveSound(san);
     }
     const existingIndex = moveNode.children.findIndex((n) => n.san === san);
     const targetIndex =

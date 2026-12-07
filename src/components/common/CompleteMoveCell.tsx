@@ -176,7 +176,7 @@ function CompleteMoveCell({
       isStart={isStart}
       isCurrentVariation={isCurrentVariation}
       onClick={() => {
-        if (store.getState().root === root) store.getState().goToMove(path);
+        if (store.getState().root === root) store.getState().goToMoveWithSound(path);
       }}
       onContextMenu={onContextMenu}
       fullWidth={tableLayout}
@@ -516,7 +516,7 @@ function OpenMoveMenu({
           isStart={isStart}
           isCurrentVariation={isCurrentVariation}
           onClick={() => {
-            if (store.getState().root === root) actions.goToMove(path);
+            if (store.getState().root === root) actions.goToMoveWithSound(path);
           }}
           onContextMenu={(event) => {
             event.preventDefault();

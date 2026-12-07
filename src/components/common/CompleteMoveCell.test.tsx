@@ -11,6 +11,7 @@ import {
   resetFilePositionIndexForTests,
 } from "@/state/filePositionIndex";
 import { createTreeStore } from "@/state/store/tree";
+import * as sound from "@/utils/sound";
 import { lex } from "@/state/tests/lexPgn";
 import { buildLessonAnalysisTree } from "@/utils/coach/notebook";
 import type { FileBackedTab } from "@/utils/tabs";
@@ -1073,6 +1074,113 @@ test("marks the current move for screen readers and follows goToMove", async () 
 
   expect(moveButton("e5").getAttribute("aria-current")).toBe("true");
   expect(moveButton("e4").hasAttribute("aria-current")).toBe(false);
+});
+
+test("a clicked move goes there and plays its sound, as stepping forward does", async () => {
+  const tree = defaultTree();
+  const first = createNode({
+    fen: "first w - - 0 1",
+    move: parseUci("e2e4")!,
+    san: "e4",
+    halfMoves: 1,
+  });
+  const second = createNode({
+    fen: "second b - - 0 1",
+    move: parseUci("d8h4")!,
+    san: "Qxh4+",
+    halfMoves: 2,
+  });
+  first.children = [second];
+  tree.root.children = [first];
+  const store = createTreeStore();
+  store.setState({ ...store.getState(), root: tree.root, position: [] });
+  const nodeIndex = createNotationNodeIndex(tree.root);
+  const playSound = vi.spyOn(sound, "playSound").mockImplementation(() => undefined);
+  try {
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <CurrentGameMoves first={first} second={second} root={tree.root} nodeIndex={nodeIndex} />
+        </TreeStateContext.Provider>,
+      );
+    });
+    const click = (name: string) =>
+      act(async () => {
+        const button = [...host.querySelectorAll("button")].find((el) => el.textContent === name);
+        if (!button) throw new Error(`move ${name} not rendered`);
+        button.click();
+      });
+
+    await click("Qxh4+");
+    expect(store.getState().position).toEqual([0, 0]);
+    expect(playSound).toHaveBeenLastCalledWith(true, true);
+    await click("e4");
+    expect(store.getState().position).toEqual([0]);
+    expect(playSound).toHaveBeenLastCalledWith(false, false);
+    // Clicking the move the board already shows makes no second sound.
+    await click("e4");
+    expect(playSound).toHaveBeenCalledTimes(2);
+  } finally {
+    playSound.mockRestore();
+  }
+});
+
+test("a click on the move whose menu is open goes there with its sound", async () => {
+  const tree = defaultTree();
+  const mainMove = createNode({
+    fen: "e4 w - - 0 1",
+    move: { from: 12, to: 28 },
+    san: "e4",
+    halfMoves: 1,
+  });
+  const sideMove = createNode({
+    fen: "d4 w - - 0 1",
+    move: { from: 11, to: 27 },
+    san: "Bxf7#",
+    halfMoves: 1,
+  });
+  tree.root.children = [mainMove, sideMove];
+  const store = createTreeStore();
+  store.setState({ ...store.getState(), root: tree.root, position: [] });
+  const index = createNotationNodeIndex(tree.root);
+  const playSound = vi.spyOn(sound, "playSound").mockImplementation(() => undefined);
+  try {
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <EphemeralTabScope>
+            {[mainMove, sideMove].map((node) => (
+              <CompleteMoveCell
+                key={node.san}
+                node={node}
+                nodeIndex={index}
+                root={tree.root}
+                halfMoves={node.halfMoves}
+                move={node.san}
+                fen={node.fen}
+                comment=""
+                annotations={[]}
+                showComments={false}
+                isStart={false}
+                isCurrentVariation={false}
+              />
+            ))}
+          </EphemeralTabScope>
+        </TreeStateContext.Provider>,
+      );
+    });
+    const sideCell = () => host.querySelector<HTMLButtonElement>('[data-move="Bxf7#"]')!;
+    await act(async () => {
+      sideCell().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    expect(host.querySelectorAll('[data-menu="true"]').length).toBe(1);
+    await act(async () => sideCell().click());
+    expect(store.getState().position).toEqual([1]);
+    // A checkmate sounds as a check.
+    expect(playSound).toHaveBeenCalledExactlyOnceWith(true, true);
+  } finally {
+    playSound.mockRestore();
+  }
 });
 
 test("the move menu offers to remove the diagram of a marked move", async () => {
