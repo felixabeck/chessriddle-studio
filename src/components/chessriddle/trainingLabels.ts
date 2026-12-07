@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import type { TrainingFeedback } from "@/bindings";
 import { formatThemeLabel } from "@/utils/format";
 import { DIFFICULTY_GLYPHS } from "./motifCatalog";
 
@@ -90,4 +91,59 @@ export function motifCategoryLabels(t: TFunction) {
         position: t("Training.Settings.Categories.Position"),
         other: t("Training.Settings.Categories.Other"),
     };
+}
+
+/**
+ * The website's sentence for why a submission was judged as it was, with each move in the reader's
+ * notation. `null` for a plain correct or incorrect verdict: the verdict heading already says it.
+ */
+export function trainingFeedbackMessage(
+    feedback: TrainingFeedback,
+    t: TFunction,
+    formatSan: (san: string) => string,
+    locale: string,
+): string | null {
+    switch (feedback.code) {
+        case "correct":
+        case "incorrect":
+            return null;
+        case "noMistakes":
+            return t("Training.Feedback.NoMistakes");
+        case "playerMoveNotBest":
+            return t("Training.Feedback.PlayerMoveNotBest", { move: formatSan(feedback.san) });
+        case "illegalMove":
+            return t("Training.Feedback.IllegalMove", { move: formatSan(feedback.san) });
+        case "playerMated":
+            return t("Training.Feedback.PlayerMated");
+        case "draw": {
+            if (!feedback.detail) return t("Training.Feedback.Draw");
+            const move = formatSan(feedback.detail.san);
+            switch (feedback.detail.kind) {
+                case "stalemate":
+                    return t("Training.Feedback.DrawStalemate", { move });
+                case "insufficientMaterial":
+                    return t("Training.Feedback.DrawInsufficientMaterial", { move });
+                case "threefoldRepetition":
+                    return t("Training.Feedback.DrawThreefoldRepetition", { move });
+                case "fiftyMoves":
+                    return t("Training.Feedback.DrawFiftyMoves", { move });
+            }
+        }
+        case "opponentDefenseWeak":
+            return t("Training.Feedback.OpponentDefenseWeak", {
+                moves: listFormat(locale).format(feedback.sans.map(formatSan)),
+            });
+        case "opponentResponseMissing":
+            return t("Training.Feedback.OpponentResponseMissing");
+        case "lineTooShort":
+            return t("Training.Feedback.LineTooShort");
+    }
+}
+
+function listFormat(locale: string) {
+    try {
+        return new Intl.ListFormat(locale, { style: "long", type: "conjunction" });
+    } catch {
+        return new Intl.ListFormat("en", { style: "long", type: "conjunction" });
+    }
 }

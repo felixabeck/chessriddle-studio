@@ -40,8 +40,7 @@ const verdict: TrainingVerdict = {
     puzzleRating: 1500,
     rated: true,
     ratingPending: false,
-    feedbackCode: "correct",
-    feedbackContext: "analysis",
+    feedback: { code: "correct" },
     correctVariation: ["e7e5", "g1f3", "b8c6"],
     incorrectMove: null,
     correctMove: null,
@@ -1268,7 +1267,9 @@ for (const locale of ["en-US", "de-DE"] as const) {
                             result: {
                                 ...verdict,
                                 isCorrect: false,
-                                // 3.Bb5 is a solution move the solver did not enter.
+                                feedback: { code: "opponentDefenseWeak", sans: ["Nf6"] },
+                                // 3.Bb5 is a stored solution move the solver did not enter. It
+                                // stays hidden: only "Show solution" reveals the stored line.
                                 correctVariation: ["e7e5", "g1f3", "b8c6", "f1b5"],
                                 incorrectMove: "g8f6",
                                 correctMove: "b8c6",
@@ -1327,9 +1328,37 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 await playTrainingMove(page, board, "e7", "e5");
                 await playTrainingMove(page, board, "g1", "f3");
                 await playTrainingMove(page, board, "b8", "c6");
-                await page
-                    .getByRole("button", { name: text("Training.FirstPosition"), exact: true })
-                    .click();
+                // "Start" and the entrance move 1.e4 lead the entered line, as on the website.
+                const entranceRow = page.locator("#bottomRight [data-training-entrance]");
+                await expect(entranceRow).toHaveText(`${text("Training.Start")}1.e4`);
+                const start = entranceRow.getByRole("button", {
+                    name: text("Training.Start"),
+                    exact: true,
+                });
+                await start.click();
+                // The start position is the one before the entrance move, and it is not playable.
+                await expect(start).toHaveAttribute("aria-current", "true");
+                // A click on White's e2 pawn, the side to move there, selects nothing.
+                const box = (await board.boundingBox())!;
+                await board.click({
+                    position: { x: (box.width * 3.5) / 8, y: (box.height * 1.5) / 8 },
+                });
+                await expect(board.locator("square.selected:visible")).toHaveCount(0);
+                await expect(board.locator("square.move-dest:visible")).toHaveCount(0);
+                // Chessground hides unused highlight squares rather than removing them.
+                await expect(board.locator("square.last-move:visible")).toHaveCount(0);
+                await expect(page.locator("#left piece.white.pawn")).toHaveCount(8);
+                await expect(
+                    panel.getByRole("button", { name: text("Training.Hint"), exact: true }),
+                ).toBeDisabled();
+                // The entrance move returns to the decision position, playable again.
+                await entranceRow.getByRole("button", { name: "e4" }).click();
+                await expect(entranceRow.getByRole("button", { name: "e4" })).toHaveAttribute(
+                    "aria-current",
+                    "true",
+                );
+                await expect(start).not.toHaveAttribute("aria-current", "true");
+                await expect(board.locator("square.last-move:visible")).toHaveCount(2);
                 await playTrainingMove(page, board, "c7", "c5");
                 await expect(
                     panel.getByText(text("Training.OnlyOneMoveAllowed"), { exact: true }),
@@ -1403,20 +1432,25 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 await expect(solutionMark("correction")).toHaveText(
                     new RegExp(`^[N♘]c6 ${text("Notation.SolutionMark.Solution")}$`),
                 );
+                // The 2.Nf3 Nc6 branch was not checked before the mistake, so it carries no mark.
                 await expect(
-                    notation
-                        .getByRole("button", {
-                            name: new RegExp(`^[N♘]c6 ${text("Notation.SolutionMark.Correct")}$`),
-                        })
-                        .locator(".."),
-                ).toHaveText(
-                    new RegExp(`^2\\.\\.\\.[N♘]c6 ${text("Notation.SolutionMark.Correct")}$`),
-                );
-                await expect(solutionMark("revealed")).toHaveText(
-                    new RegExp(`^[B♗]b5 ${text("Notation.SolutionMark.Solution")}$`),
-                );
+                    notation.getByRole("button", { name: /^[N♘]c6$/ }).locator(".."),
+                ).toHaveText(/^2\.\.\.[N♘]c6$/);
+                await expect(solutionMark("correct")).toHaveCount(2);
+                // Only the move the solver should have entered shows; the stored line stays out.
+                await expect(solutionMark("revealed")).toHaveCount(0);
+                await expect(notation.getByRole("button", { name: /^[B♗]b5/ })).toHaveCount(0);
                 await expect(page.locator("#bottomRight")).not.toContainText(/[!?]/);
-                // The revealed ring, and a current wrong move keeping its own hue over the gold.
+                // The website's sentence on why the answer is wrong.
+                await expect(panel.locator("[data-training-feedback]")).toHaveText(
+                    text("Training.Feedback.OpponentDefenseWeak").replace(
+                        "{{moves}}",
+                        await solutionMark("incorrect").evaluate(
+                            (cell) => cell.querySelector("span")?.firstChild?.textContent ?? "",
+                        ),
+                    ),
+                );
+                // A current wrong move keeps its own hue over the gold, as does the correction.
                 const ring = (mark: string) =>
                     solutionMark(mark).evaluate((cell) => getComputedStyle(cell).boxShadow);
                 const probe = (color: string) =>
@@ -1428,13 +1462,10 @@ for (const locale of ["en-US", "de-DE"] as const) {
                         element.remove();
                         return resolved;
                     }, color);
-                expect(await ring("revealed")).toContain("inset");
                 await solutionMark("incorrect").click();
                 expect(await ring("incorrect")).toContain(await probe("var(--cf-move-incorrect)"));
-                for (const mark of ["correction", "revealed"]) {
-                    await solutionMark(mark).click();
-                    expect(await ring(mark)).toContain(await probe("var(--cf-move-correct)"));
-                }
+                await solutionMark("correction").click();
+                expect(await ring("correction")).toContain(await probe("var(--cf-move-correct)"));
                 await page
                     .getByRole("button", { name: text("Training.FirstPosition"), exact: true })
                     .click();
@@ -1557,7 +1588,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                                 tooShort: true,
                                 isCorrect: false,
                                 correctVariation: [],
-                                feedbackCode: "lineTooShort",
+                                feedback: { code: "lineTooShort" },
                             },
                         },
                         {
@@ -1565,7 +1596,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                                 ...verdict,
                                 isCorrect: false,
                                 ratingChange: -8,
-                                feedbackCode: "incorrect",
+                                feedback: { code: "incorrect" },
                             },
                         },
                     ],
@@ -1743,3 +1774,81 @@ for (const locale of ["en-US", "de-DE"] as const) {
         });
     });
 }
+
+test("a hint marks the piece to move, and Show solution reveals the stored line", async ({
+    page,
+    mockScenario,
+}) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() =>
+        localStorage.setItem("board-animation-speed", JSON.stringify("off")),
+    );
+    await mockScenario({
+        commands: {
+            ...connectedCommands,
+            chessriddle_training_hint: {
+                outcomes: [{ result: "g1" }, { result: null }, { error: "rateLimited" }],
+            },
+            chessriddle_training_submit: {
+                result: {
+                    ...verdict,
+                    isCorrect: false,
+                    rated: false,
+                    ratingChange: 0,
+                    correctVariation: ["e7e5", "g1f3", "b8c6", "f1b5"],
+                },
+            },
+        },
+    });
+    await page.goto("/");
+    await page
+        .locator("[data-home-actions]")
+        .getByRole("button", { name: en.translation["Home.Card.Puzzle.Title"], exact: true })
+        .click();
+    const panel = page.locator("[data-training-panel]");
+    const board = page.locator("#left cg-board");
+    await expect(panel.getByText(en.translation["Training.BlackToMove"])).toBeVisible();
+    await playTrainingMove(page, board, "e7", "e5");
+    const hint = panel.getByRole("button", { name: en.translation["Training.Hint"], exact: true });
+    await hint.click();
+    await expect(panel.locator("[data-training-hint-used]")).toHaveText(
+        en.translation["Training.HintUsed"],
+    );
+    const calls = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter((call) => call.command === "chessriddle_training_hint"),
+    );
+    expect(calls.map((call) => call.args)).toEqual([
+        { request: { puzzleId: 1, decisionFen: puzzle.decisionFen, moves: ["e7e5"] } },
+    ]);
+    const circle = page.locator("#left svg.cg-shapes circle");
+    await expect(circle).toHaveCount(1);
+    await captureTraining(page, page, "en-US-desktop-hint.png");
+    // The hint belongs to its position: a move takes it off the board.
+    await playTrainingMove(page, board, "g1", "f3");
+    await expect(circle).toHaveCount(0);
+    // A position without a hint says so; a refused hint shows its error and the puzzle goes on.
+    await hint.click();
+    await expect(panel.locator("[data-training-no-hint]")).toHaveText(
+        en.translation["Training.NoHint"],
+    );
+    await expect(circle).toHaveCount(0);
+    await hint.click();
+    await expect(panel.locator("[data-training-no-hint]")).toHaveCount(0);
+    await expect(panel.getByRole("alert")).toBeVisible();
+    await expect(panel.locator("[data-training-hint-used]")).toBeVisible();
+    await panel
+        .getByRole("button", { name: en.translation["Training.ShowSolution"], exact: true })
+        .click();
+    await expect(
+        panel.getByText(en.translation["Training.Incorrect"], { exact: true }),
+    ).toBeVisible();
+    const revealed = page.locator('#bottomRight [data-notation-solution-mark="revealed"]');
+    await expect(revealed).toHaveCount(2);
+    await expect(revealed.last()).toHaveText(
+        new RegExp(`^[B♗]b5 ${en.translation["Notation.SolutionMark.Solution"]}$`),
+    );
+    await expect(panel.locator("[data-training-hint-used]")).toHaveCount(0);
+    await expect(circle).toHaveCount(0);
+});

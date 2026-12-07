@@ -419,8 +419,7 @@ test("the rendered source control disables during submission and enables after s
       puzzleRating: 1500,
       rated: false,
       ratingPending: false,
-      feedbackCode: "incorrect",
-      feedbackContext: "analysis",
+      feedback: { code: "incorrect" },
       correctVariation: [],
       incorrectMove: null,
       correctMove: null,
@@ -547,6 +546,7 @@ test("two mounted training tabs share settings and finished-attempt summaries", 
     rated: true,
     ratingChange: 8,
     playerRating: 1508,
+    feedback: { code: "correct" },
     correctVariation: ["e7e5", "g1f3", "b8c6"],
   });
   await act(async () =>
@@ -679,6 +679,7 @@ test("training shortcuts respect bindings, disabled submit, fields, dialogs, mod
     rated: true,
     ratingChange: 8,
     playerRating: 1508,
+    feedback: { code: "correct" },
     correctVariation: ["e7e5", "g1f3", "b8c6"],
   });
   const atoms = await renderSource("chessriddle");

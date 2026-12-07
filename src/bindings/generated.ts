@@ -61,6 +61,14 @@ async chessriddleTrainingSubmit(request: TrainingSubmission) : Promise<Result<Tr
     else return { status: "error", error: e  as any };
 }
 },
+async chessriddleTrainingHint(request: TrainingHintRequest) : Promise<Result<string | null, AccountError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_training_hint", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async chessriddleOpenUpgrade() : Promise<Result<null, AccountError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("chessriddle_open_upgrade") };
@@ -4733,8 +4741,21 @@ export type TournamentSort = "name" | "date" | "players" | "games" | "avgElo"
 export type TrackedGame = { id: number; stamp?: string | null }
 export type TrainingArea = { id: string; name: string; weeklyTargetMinutes: number | null; sortOrder: number }
 export type TrainingAreaMinutes = { areaId: string; minutes: number }
-export type TrainingFeedbackCode = "correct" | "incorrect" | "lineTooShort"
-export type TrainingFeedbackContext = "analysis" | "retry"
+export type TrainingDrawDetail = { kind: TrainingDrawKind; san: string }
+export type TrainingDrawKind = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoves"
+/**
+ * Why the server judged a submission as it did, as the website words it. Moves are English SAN.
+ */
+export type TrainingFeedback = { code: "correct" } | { code: "noMistakes" } | { code: "incorrect" } | { code: "playerMoveNotBest"; san: string } | { code: "illegalMove"; san: string } | { code: "playerMated" } | { code: "draw"; detail: TrainingDrawDetail | null } | { code: "opponentDefenseWeak"; sans: string[] } | { code: "opponentResponseMissing" } | 
+/**
+ * The line was too short. A submission that may continue stays in solving with its own notice,
+ * so a verdict carries this only as the final answer.
+ */
+{ code: "lineTooShort" }
+/**
+ * A hint for the position reached by `moves` (UCI) from the puzzle's decision position.
+ */
+export type TrainingHintRequest = { puzzleId: number; decisionFen: string; moves: string[] }
 export type TrainingMaterial = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string; finished: boolean; createdAt: number; updatedAt: number }
 export type TrainingMaterialListQuery = { includeFinished: boolean; limit: number; offset: number }
 export type TrainingMaterialListResult = { materials: TrainingMaterial[]; total: number; kinds: string[]; areas: TrainingArea[]; 
@@ -4776,7 +4797,7 @@ export type TrainingTask = { id: string; date: string; title: string; minutes: n
  */
 seriesId: string | null; createdAt: number; updatedAt: number }
 export type TrainingTreeNode = { move: string; children: TrainingTreeNode[] }
-export type TrainingVerdict = { isCorrect: boolean; tooShort: boolean; ratingChange: number; playerRating: number | null; puzzleRating: number; rated: boolean; ratingPending: boolean; feedbackCode: TrainingFeedbackCode; feedbackContext: TrainingFeedbackContext | null; correctVariation: string[]; incorrectMove: string | null; correctMove: string | null; incorrectMovePath: number[] | null }
+export type TrainingVerdict = { isCorrect: boolean; tooShort: boolean; ratingChange: number; playerRating: number | null; puzzleRating: number; rated: boolean; ratingPending: boolean; feedback: TrainingFeedback; correctVariation: string[]; incorrectMove: string | null; correctMove: string | null; incorrectMovePath: number[] | null }
 export type TrashCursor = { seconds: bigint; item: string }
 export type TrashItemId = string
 /**

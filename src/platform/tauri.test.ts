@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     chessriddleTrainingNext: vi.fn(),
     chessriddleMistakeCount: vi.fn(),
     chessriddleTrainingSubmit: vi.fn(),
+    chessriddleTrainingHint: vi.fn(),
     chessriddleOpenUpgrade: vi.fn(),
     chessriddleTrainingSettings: vi.fn(),
     chessriddleSaveTrainingSettings: vi.fn(),
@@ -230,6 +231,7 @@ test.each([
     "chessriddleTrainingNext",
     "chessriddleMistakeCount",
     "chessriddleTrainingSubmit",
+    "chessriddleTrainingHint",
     "chessriddleOpenUpgrade",
     "chessriddleTrainingSettings",
     "chessriddleSaveTrainingSettings",
@@ -256,6 +258,12 @@ test.each([
                     solutionShown: true,
                     idempotencyKey: "00000000-0000-4000-8000-000000000001",
                     motif: null,
+                });
+            case "chessriddleTrainingHint":
+                return tauri.chessriddleTrainingHint({
+                    puzzleId: 1,
+                    decisionFen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                    moves: [],
                 });
             case "chessriddleOpenUpgrade":
                 return tauri.chessriddleOpenUpgrade();
@@ -1007,6 +1015,7 @@ vi.mock("@/bindings/generated", () => ({
         chessriddleTrainingNext: mocks.chessriddleTrainingNext,
         chessriddleMistakeCount: mocks.chessriddleMistakeCount,
         chessriddleTrainingSubmit: mocks.chessriddleTrainingSubmit,
+        chessriddleTrainingHint: mocks.chessriddleTrainingHint,
         chessriddleOpenUpgrade: mocks.chessriddleOpenUpgrade,
         chessriddleTrainingSettings: mocks.chessriddleTrainingSettings,
         chessriddleSaveTrainingSettings: mocks.chessriddleSaveTrainingSettings,

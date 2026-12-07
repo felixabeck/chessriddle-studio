@@ -1,6 +1,12 @@
 import { createInstance } from "i18next";
 import { expect, test } from "vitest";
-import { difficultyOptions, motifCategoryLabels, motifLabel } from "./trainingLabels";
+import type { TrainingFeedback } from "@/bindings";
+import {
+    difficultyOptions,
+    motifCategoryLabels,
+    motifLabel,
+    trainingFeedbackMessage,
+} from "./trainingLabels";
 import { CATEGORY_ORDER, motifMeta } from "./motifCatalog";
 
 const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
@@ -94,3 +100,85 @@ test.each(Object.entries(catalogues))(
         expect(motifLabel("futureMotif42", instance.t)).toBe("Future Motif 42");
     },
 );
+
+// Every worded verdict feedback, with the move parameters it interpolates.
+const feedbackCases: [TrainingFeedback, string[]][] = [
+    [{ code: "noMistakes" }, []],
+    [{ code: "playerMoveNotBest", san: "Nf3" }, ["[Nf3]"]],
+    [{ code: "illegalMove", san: "e8=Q" }, ["[e8=Q]"]],
+    [{ code: "playerMated" }, []],
+    [{ code: "draw", detail: null }, []],
+    [{ code: "draw", detail: { kind: "stalemate", san: "Qg6" } }, ["[Qg6]"]],
+    [{ code: "draw", detail: { kind: "insufficientMaterial", san: "Bxf7" } }, ["[Bxf7]"]],
+    [{ code: "draw", detail: { kind: "threefoldRepetition", san: "Kh1" } }, ["[Kh1]"]],
+    [{ code: "draw", detail: { kind: "fiftyMoves", san: "Rd8" } }, ["[Rd8]"]],
+    [{ code: "opponentDefenseWeak", sans: ["Qc7", "Nd4"] }, ["[Qc7]", "[Nd4]"]],
+    [{ code: "opponentResponseMissing" }, []],
+    [{ code: "lineTooShort" }, []],
+];
+
+test.each(Object.entries(catalogues))(
+    "every verdict feedback resolves with its moves and without fallback in %s",
+    async (path, catalogue) => {
+        const instance = createInstance();
+        await instance.init({
+            lng: "test",
+            fallbackLng: false,
+            keySeparator: false,
+            interpolation: { escapeValue: false },
+            resources: { test: catalogue },
+        });
+        const locale = path.replace(/^.*\/|\.json$/g, "");
+        const messages = new Set<string>();
+        for (const [feedback, moves] of feedbackCases) {
+            const message = trainingFeedbackMessage(
+                feedback,
+                instance.t,
+                (san) => `[${san}]`,
+                locale,
+            );
+            // A resolved sentence: no raw key, no unfilled placeholder, every move in it.
+            expect({
+                feedback,
+                resolved: /\S/.test(message ?? "") && !/Training\.|\{\{/.test(message ?? ""),
+                missing: moves.filter((move) => !message?.includes(move)),
+            }).toEqual({ feedback, resolved: true, missing: [] });
+            messages.add(message!);
+        }
+        expect(messages.size).toBe(feedbackCases.length);
+        for (const code of ["correct", "incorrect"] as const)
+            expect(trainingFeedbackMessage({ code }, instance.t, (san) => san, locale)).toBeNull();
+        for (const key of [
+            "Training.Start",
+            "Training.Hint",
+            "Training.HintUsed",
+            "Training.NoHint",
+        ])
+            expect({ key, value: catalogue.translation[key] }).toEqual({
+                key,
+                value: expect.stringMatching(/\S/),
+            });
+    },
+);
+
+test("the weak-defence alternatives read as a list in the reader's language", async () => {
+    const instance = createInstance();
+    await instance.init({
+        lng: "en",
+        keySeparator: false,
+        interpolation: { escapeValue: false },
+        resources: {
+            en: { translation: { "Training.Feedback.OpponentDefenseWeak": "{{moves}} x" } },
+        },
+    });
+    const weak = (locale: string) =>
+        trainingFeedbackMessage(
+            { code: "opponentDefenseWeak", sans: ["Qc7", "Nd4", "Kh8"] },
+            instance.t,
+            (san) => san,
+            locale,
+        );
+    expect(weak("en-US")).toBe("Qc7, Nd4, and Kh8 x");
+    expect(weak("de-DE")).toBe("Qc7, Nd4 und Kh8 x");
+    expect(weak("not a locale!")).toBe("Qc7, Nd4, and Kh8 x");
+});

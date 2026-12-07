@@ -2,7 +2,7 @@ import { trainingSubmissionTree } from "@/utils/chessRiddleTraining";
 import { makeUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
 import { expect, test, vi } from "vitest";
-import type { TrainingPuzzle, TrainingVerdict } from "@/bindings";
+import type { TrainingHintRequest, TrainingPuzzle, TrainingVerdict } from "@/bindings";
 import {
     createChessRiddleTrainingSessions,
     chessRiddleTrainingSessions,
@@ -32,8 +32,7 @@ const verdict: TrainingVerdict = {
     puzzleRating: 1500,
     rated: true,
     ratingPending: false,
-    feedbackCode: "correct",
-    feedbackContext: "analysis",
+    feedback: { code: "correct" },
     correctVariation: ["e7e5", "g1f3", "b8c6"],
     incorrectMove: null,
     correctMove: null,
@@ -61,6 +60,9 @@ function fixture(
         chessriddleTrainingNext: vi.fn().mockResolvedValue(puzzle),
         chessriddleMistakeCount: vi.fn().mockResolvedValue(2),
         chessriddleTrainingSubmit: vi.fn().mockResolvedValue(verdict),
+        chessriddleTrainingHint: vi.fn<(request: TrainingHintRequest) => Promise<string | null>>(
+            async () => "g1",
+        ),
         chessriddleOpenUpgrade: vi.fn().mockResolvedValue(undefined),
     };
     let clock = 0;
@@ -730,10 +732,10 @@ test.each([false, true])(
             [],
             [],
         ]);
+        // The 2.Nf3 Nc6 branch was not checked before the mistake, and the stored line that it
+        // happens to match is not shown against the solver's own line.
         expect(Object.fromEntries(sessions.get("tab")!.solutionMarks!)).toEqual({
             "0": "correct",
-            "0,0": "correct",
-            "0,0,0": "correct",
             "0,1": "correct",
             "0,1,0": "incorrect",
             "0,1,1": "correction",
@@ -756,7 +758,7 @@ test.each([[[9, 0]], [[0, 0]]])(
         api.chessriddleTrainingSubmit.mockResolvedValueOnce({
             ...verdict,
             isCorrect: false,
-            feedbackCode: "incorrect",
+            feedback: { code: "incorrect" },
             incorrectMove: "b8c6",
             correctMove: "e7e4",
             incorrectMovePath,
@@ -769,12 +771,12 @@ test.each([[[9, 0]], [[0, 0]]])(
             sessions.get("tab")!.treeStore!.getState().root.children[0].children[0].children[0]
                 .nags,
         ).toEqual([]);
-        // An unknown path marks no mistake; an illegal correction adds no move and no mark.
-        expect(Object.fromEntries(sessions.get("tab")!.solutionMarks!)).toEqual({
-            "0": "correct",
-            "0,0": "correct",
-            "0,0,0": incorrectMovePath[0] === 9 ? "correct" : "incorrect",
-        });
+        // An unknown path marks nothing; an illegal correction adds no move and no mark.
+        expect(Object.fromEntries(sessions.get("tab")!.solutionMarks!)).toEqual(
+            incorrectMovePath[0] === 9
+                ? {}
+                : { "0": "correct", "0,0": "correct", "0,0,0": "incorrect" },
+        );
         expect(
             sessions.get("tab")!.treeStore!.getState().root.children[0].children[0].children,
         ).toHaveLength(1);
@@ -818,4 +820,134 @@ test("promoting swaps siblings, deletion removes subtrees and owners dispose on 
     expect(listener).not.toHaveBeenCalled();
     expect(sessions.get("tab")).toBeUndefined();
     unsubscribe();
+});
+
+test("Start shows the position before the entrance move and any move away leaves it", async () => {
+    const { sessions } = fixture();
+    await sessions.next("tab");
+    expect(sessions.get("tab")?.atStart).toBe(false);
+    sessions.append("tab", "e7e5");
+    sessions.append("tab", "g1f3");
+    sessions.step("tab", "first");
+    expect(sessions.get("tab")?.atStart).toBe(true);
+    expect(sessions.get("tab")?.treeStore?.getState().position).toEqual([]);
+    // Neither stepping back nor playing changes anything at the start position.
+    sessions.step("tab", "previous");
+    sessions.append("tab", "d7d5");
+    sessions.append("tab", "e7e5");
+    expect(sessions.get("tab")?.atStart).toBe(true);
+    expect(sessions.get("tab")?.inputNotice).toBeNull();
+    expect(sessions.get("tab")?.treeStore?.getState().position).toEqual([]);
+    expect(sessions.get("tab")?.treeStore?.getState().root.children).toHaveLength(1);
+    sessions.step("tab", "next");
+    expect(sessions.get("tab")?.atStart).toBe(false);
+    expect(sessions.get("tab")?.treeStore?.getState().position).toEqual([]);
+    // "previous" at the decision position returns to the start position; "last" leaves it for the
+    // end of the line.
+    sessions.step("tab", "previous");
+    expect(sessions.get("tab")?.atStart).toBe(true);
+    sessions.step("tab", "last");
+    expect(sessions.get("tab")?.atStart).toBe(false);
+    expect(sessions.get("tab")?.treeStore?.getState().position).toEqual([0, 0]);
+    // A click on a move in the notation moves the tree and so leaves the start position.
+    sessions.step("tab", "first");
+    sessions.get("tab")?.treeStore?.getState().goToMove([0]);
+    expect(sessions.get("tab")?.atStart).toBe(false);
+    // The entrance move returns to the decision position from anywhere.
+    sessions.toDecision("tab");
+    expect(sessions.get("tab")?.treeStore?.getState().position).toEqual([]);
+    sessions.step("tab", "first");
+    sessions.toDecision("tab");
+    expect(sessions.get("tab")?.atStart).toBe(false);
+    // A submission and the next puzzle never start at the start position.
+    sessions.step("tab", "first");
+    await sessions.submit("tab", true);
+    expect(sessions.get("tab")?.atStart).toBe(false);
+    sessions.step("tab", "first");
+    await sessions.next("tab");
+    expect(sessions.get("tab")?.atStart).toBe(false);
+});
+
+test("a hint asks for the current position's line and marks the attempt as hinted", async () => {
+    const { sessions, api } = fixture();
+    await sessions.next("tab");
+    sessions.append("tab", "e7e5");
+    sessions.append("tab", "g1f3");
+    sessions.step("tab", "previous");
+    await sessions.hint("tab");
+    expect(api.chessriddleTrainingHint).toHaveBeenCalledExactlyOnceWith({
+        puzzleId: 1,
+        decisionFen: puzzle.decisionFen,
+        moves: ["e7e5"],
+    });
+    const fen = sessions.get("tab")?.treeStore?.getState().currentNode().fen;
+    expect(sessions.get("tab")).toMatchObject({
+        hint: { fen, square: "g1" },
+        hintPending: false,
+        hintError: null,
+        hintUsed: true,
+    });
+    // No hint for a position keeps the attempt unhinted; it still belongs to its position.
+    api.chessriddleTrainingHint.mockResolvedValueOnce(null);
+    await sessions.next("tab");
+    expect(sessions.get("tab")).toMatchObject({ hint: null, hintUsed: false });
+    await sessions.hint("tab");
+    expect(sessions.get("tab")).toMatchObject({
+        hint: { fen: puzzle.decisionFen, square: null },
+        hintUsed: false,
+    });
+    // Not from the start position.
+    api.chessriddleTrainingHint.mockClear();
+    sessions.step("tab", "first");
+    await sessions.hint("tab");
+    expect(api.chessriddleTrainingHint).not.toHaveBeenCalled();
+});
+
+test.each(["submit", "next", "remove"] as const)(
+    "a hint answer arriving after %s is dropped",
+    async (action) => {
+        const { sessions, api } = fixture();
+        await sessions.next("tab");
+        const pending = deferred<string | null>();
+        api.chessriddleTrainingHint.mockReturnValueOnce(pending.promise);
+        const hint = sessions.hint("tab");
+        expect(sessions.get("tab")?.hintPending).toBe(true);
+        // A second request while one is pending is not sent.
+        await sessions.hint("tab");
+        expect(api.chessriddleTrainingHint).toHaveBeenCalledTimes(1);
+        if (action === "submit") await sessions.submit("tab", true);
+        else if (action === "next") await sessions.next("tab");
+        else sessions.remove("tab");
+        pending.resolve("e7");
+        await hint;
+        const state = sessions.get("tab");
+        expect(
+            state && { hint: state.hint, hintPending: state.hintPending, hintUsed: state.hintUsed },
+        ).toEqual(
+            action === "remove" ? undefined : { hint: null, hintPending: false, hintUsed: false },
+        );
+    },
+);
+
+test.each([
+    ["rateLimited", false],
+    ["notConnected", true],
+] as const)("a failed hint shows %s without ending the puzzle", async (error, resets) => {
+    const { sessions, api, settings, summary } = fixture();
+    await sessions.next("tab");
+    const settingsReset = vi.spyOn(settings, "reset");
+    const summaryReset = vi.spyOn(summary, "reset");
+    api.chessriddleTrainingHint.mockRejectedValueOnce(error);
+    await sessions.hint("tab");
+    expect(sessions.get("tab")).toMatchObject({
+        phase: "solving",
+        hint: null,
+        hintPending: false,
+        hintError: error,
+        hintUsed: false,
+    });
+    expect(settingsReset).toHaveBeenCalledTimes(resets ? 1 : 0);
+    expect(summaryReset).toHaveBeenCalledTimes(resets ? 1 : 0);
+    await sessions.hint("tab");
+    expect(sessions.get("tab")).toMatchObject({ hintError: null, hint: { square: "g1" } });
 });

@@ -80,6 +80,19 @@ export function trainingSubmissionTree(root: TreeNode): TrainingTreeNode {
     return encode(root.children[0] ?? root, root.fen);
 }
 
+/** The UCI moves from the decision position to the current position, castling as the king moves. */
+export function trainingLine(tree: Pick<TreeState, "root" | "position">): string[] {
+    const line: string[] = [];
+    let node = tree.root;
+    for (const index of tree.position) {
+        const child = node.children[index];
+        if (!child?.move) break;
+        line.push(makeUci(canonicalMove(position(node.fen), child.move)));
+        node = child;
+    }
+    return line;
+}
+
 export function trainingNeedsConfirmation(root: TreeNode, depth = 0): boolean {
     return root.children.length
         ? root.children.some((child) => trainingNeedsConfirmation(child, depth + 1))
@@ -120,14 +133,17 @@ export function trainingMoveNotice(
 }
 
 /**
- * The verdict's notation: the submitted tree plus the server's solution moves, with a solution marks
- * per move (`SolutionMark`). Marks degrade independently of the already committed verdict:
- * a server path or move that does not fit the tree leaves those moves unmarked.
+ * The verdict's notation: the submitted tree with a solution mark per move (`SolutionMark`), the
+ * server's correction of a wrong move, and, only after "Show solution", the stored solution line.
+ * That line is one of possibly many solutions, so it is not shown against a solver's own line, as
+ * on the website. Marks degrade independently of the already committed verdict: a server path or
+ * move that does not fit the tree leaves those moves unmarked.
  */
 export function trainingVerdictTree(
     puzzle: TrainingPuzzle,
     submittedRoot: TreeNode,
     verdict: TrainingVerdict,
+    solutionShown: boolean,
 ): { tree: TreeState; marks: SolutionMarks } {
     const tree = defaultTree(puzzle.decisionFen);
     tree.headers.orientation = puzzle.sideToMove;
@@ -189,11 +205,11 @@ export function trainingVerdictTree(
             if (correction?.added) mark(correction.path, "correction");
         }
     }
-    // The solution line: a move already in the tree matches the solution and so is correct; from
-    // the first move the solver did not enter, the rest of the line is revealed.
+    // The revealed solution line: a move already in the tree matches the solution and so is
+    // correct; from the first move the solver did not enter, the rest of the line is revealed.
     let path: number[] = [];
     let revealed = false;
-    for (const token of verdict.correctVariation) {
+    for (const token of solutionShown ? verdict.correctVariation : []) {
         const step = add(path, token);
         if (!step) break;
         path = step.path;

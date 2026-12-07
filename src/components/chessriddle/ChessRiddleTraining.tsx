@@ -1,18 +1,31 @@
 import { Button, Group, Kbd, Loader, Paper, Portal, Stack, Text, Title } from "@mantine/core";
 import { makeUci, parseUci } from "chessops";
+import type { Key } from "@lichess-org/chessground/types";
 import { positionFromFen } from "@/utils/chessops";
 import GameNotation from "@/components/common/GameNotation";
 import { NotationSolutionMarksContext } from "@/components/common/CompleteMoveCell";
+import moveCellClasses from "@/components/common/MoveCell.module.css";
+import { releasePointerFocus } from "@/components/common/MoveCell";
+import notationClasses from "@/components/common/GameNotation.module.css";
 import { TreeStateProvider } from "@/components/common/TreeStateContext";
 import {
   ChevronFirst,
   ChevronLast,
   ChevronLeft,
   ChevronRight,
+  Eye,
   Keyboard,
+  Lightbulb,
   Settings,
 } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
@@ -33,13 +46,15 @@ import {
   trainingDepth,
   trainingNeedsConfirmation,
   trainingAnalysisTree,
+  walkTrainingLine,
 } from "@/utils/chessRiddleTraining";
 import { createTab, runTabCreation } from "@/utils/tabs";
 import { isKeyboardOwnedElsewhere } from "@/utils/keyboardOwnership";
 import { formatKeymap } from "@/utils/formatKeymap";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import TrainingSettings from "./TrainingSettings";
 import TrainingTimer from "./TrainingTimer";
-import { difficultyOptions, motifLabel } from "./trainingLabels";
+import { difficultyOptions, motifLabel, trainingFeedbackMessage } from "./trainingLabels";
 import TrainingError, { trainingErrorMessage } from "./TrainingError";
 import { useTrainingSession } from "./useTrainingSession";
 import classes from "./ChessRiddleTraining.module.css";
@@ -53,7 +68,8 @@ export default function ChessRiddleTraining({
   sourceControl: ReactNode;
   onOffline: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const formatSan = useFormatSan();
   const state = useTrainingSession(id);
   const settings = useSyncExternalStore(trainingSettings.subscribe, trainingSettings.get);
   const summary = useSyncExternalStore(trainingSummary.subscribe, trainingSummary.get);
@@ -66,9 +82,18 @@ export default function ChessRiddleTraining({
   const [websitePending, setWebsitePending] = useState(false);
   const setTabs = useSetAtom(tabsAtom);
   const keys = useAtomValue(keyMapAtom);
-  const { puzzle, phase, verdict, treeStore } = state;
+  const { puzzle, phase, verdict, treeStore, atStart, hint } = state;
   const tree = treeStore?.getState();
   const node = tree?.currentNode();
+  // The opponent's move into the puzzle, shown after "Start" as on the website.
+  const entrance = useMemo(() => {
+    if (!puzzle) return null;
+    const [before, after] = walkTrainingLine(puzzle.preEntranceFen, [puzzle.entranceMove]);
+    return {
+      number: `${before.fullmoves}${before.turn === "white" ? "." : "..."}`,
+      san: after.san,
+    };
+  }, [puzzle]);
   useEffect(() => {
     if (state.available && state.phase === "idle") {
       void sessions.next(id);
@@ -79,10 +104,25 @@ export default function ChessRiddleTraining({
     if (phase === "verdict") void sessions.refreshMistakeCount(id);
   }, [id, phase]);
   const solution = phase === "verdict";
-  const position = node ? positionFromFen(node.fen)[0] : null;
-  const lastMove = node?.move ?? (puzzle ? parseUci(puzzle.entranceMove) : undefined);
   const solving = phase === "solving";
-  const canPlay = solving;
+  const position = atStart
+    ? puzzle && positionFromFen(puzzle.preEntranceFen)[0]
+    : node && positionFromFen(node.fen)[0];
+  const lastMove = atStart
+    ? undefined
+    : (node?.move ?? (puzzle ? parseUci(puzzle.entranceMove) : undefined));
+  const canPlay = solving && !atStart;
+  // The hint belongs to the position it was asked for and is gone once the position changes.
+  const hintHere = solving && !atStart && hint !== null && hint.fen === node?.fen ? hint : null;
+  const feedback =
+    solution && verdict
+      ? trainingFeedbackMessage(
+          verdict.feedback,
+          t,
+          formatSan,
+          i18n.resolvedLanguage || i18n.language,
+        )
+      : null;
   const submit = () => {
     if (!sessions.canSubmit(id) || !tree) return;
     if (trainingNeedsConfirmation(tree.root)) setConfirmSubmitOpen(true);
@@ -155,6 +195,11 @@ export default function ChessRiddleTraining({
             lastMove={lastMove}
             canPlay={canPlay}
             onMove={(move) => sessions.append(id, makeUci(move))}
+            drawable={{
+              autoShapes: hintHere?.square
+                ? [{ orig: hintHere.square as Key, brush: "green" }]
+                : [],
+            }}
           />
         )}
       </Portal>
@@ -346,21 +391,40 @@ export default function ChessRiddleTraining({
                 )}
                 {solution && verdict && (
                   <Stack gap={4} role="status">
-                    <Text fw={600} c={verdict.isCorrect ? "success" : "danger"}>
-                      {verdict.isCorrect ? t("Training.Correct") : t("Training.Incorrect")}
-                    </Text>
-                    <Text size="sm">
-                      {t("Training.RatingChange", {
-                        change:
-                          verdict.ratingChange > 0
-                            ? `+${verdict.ratingChange}`
-                            : verdict.ratingChange,
-                      })}
-                    </Text>
+                    {/* The rating change shares the verdict's row, so the feedback sentence fits. */}
+                    <Group gap="xs" align="baseline" wrap="wrap">
+                      <Text fw={600} c={verdict.isCorrect ? "success" : "danger"}>
+                        {verdict.isCorrect ? t("Training.Correct") : t("Training.Incorrect")}
+                      </Text>
+                      <Text size="sm">
+                        {t("Training.RatingChange", {
+                          change:
+                            verdict.ratingChange > 0
+                              ? `+${verdict.ratingChange}`
+                              : verdict.ratingChange,
+                        })}
+                      </Text>
+                    </Group>
+                    {feedback && (
+                      <Text size="sm" data-training-feedback>
+                        {feedback}
+                      </Text>
+                    )}
                     {!verdict.rated && <Text c="dimmed">{t("Training.Unrated")}</Text>}
                     {verdict.ratingPending && <Text c="dimmed">{t("Training.RatingPending")}</Text>}
                   </Stack>
                 )}
+                {solving && state.hintUsed && (
+                  <Text size="sm" c="dimmed" role="status" data-training-hint-used>
+                    {t("Training.HintUsed")}
+                  </Text>
+                )}
+                {hintHere && hintHere.square === null && (
+                  <Text size="sm" c="dimmed" role="status" data-training-no-hint>
+                    {t("Training.NoHint")}
+                  </Text>
+                )}
+                {solving && state.hintError && <TrainingError id={id} error={state.hintError} />}
                 {solving && puzzle && (
                   <div className={classes.actions}>
                     <Button
@@ -370,10 +434,23 @@ export default function ChessRiddleTraining({
                     >
                       {t("Training.Undo")}
                     </Button>
+                    <Button
+                      variant="default"
+                      leftSection={<Lightbulb size={16} />}
+                      disabled={atStart}
+                      loading={state.hintPending}
+                      onClick={() => void sessions.hint(id)}
+                    >
+                      {t("Training.Hint")}
+                    </Button>
                     <Button disabled={!sessions.canSubmit(id)} onClick={submit}>
                       {t("Training.Submit")}
                     </Button>
-                    <Button variant="default" onClick={() => void sessions.submit(id, true)}>
+                    <Button
+                      variant="default"
+                      leftSection={<Eye size={16} />}
+                      onClick={() => void sessions.submit(id, true)}
+                    >
                       {t("Training.ShowSolution")}
                     </Button>
                   </div>
@@ -475,7 +552,26 @@ export default function ChessRiddleTraining({
       <Portal target="#bottomRight" style={{ height: "100%" }}>
         <Paper withBorder p="md" h="100%" style={{ overflowY: "auto", overflowWrap: "anywhere" }}>
           <Stack h="100%">
-            <Title order={3}>{solution ? t("Training.Solution") : t("Training.EnteredLine")}</Title>
+            {/* "Start" and the entrance move share the heading's row: the notation keeps its height. */}
+            <div className={classes.solutionHeading}>
+              <Title order={3}>
+                {solution ? t("Training.Solution") : t("Training.EnteredLine")}
+              </Title>
+              {puzzle && tree && entrance && (
+                <div className={classes.entranceRow} data-training-entrance>
+                  <EntranceCell current={atStart} onClick={() => sessions.step(id, "first")}>
+                    {t("Training.Start")}
+                  </EntranceCell>
+                  <span className={notationClasses.moveNumber}>{entrance.number}</span>
+                  <EntranceCell
+                    current={!atStart && tree.position.length === 0}
+                    onClick={() => sessions.toDecision(id)}
+                  >
+                    {formatSan(entrance.san)}
+                  </EntranceCell>
+                </div>
+              )}
+            </div>
             {puzzle && treeStore && tree && (
               <>
                 <TreeStateProvider store={treeStore}>
@@ -497,28 +593,28 @@ export default function ChessRiddleTraining({
                 <Group gap="xs" wrap="wrap">
                   <IconAction
                     label={t("Training.FirstPosition")}
-                    disabled={tree.position.length === 0}
+                    disabled={atStart}
                     onClick={() => sessions.step(id, "first")}
                   >
                     <ChevronFirst />
                   </IconAction>
                   <IconAction
                     label={t("Training.PreviousPosition")}
-                    disabled={tree.position.length === 0}
+                    disabled={atStart}
                     onClick={() => sessions.step(id, "previous")}
                   >
                     <ChevronLeft />
                   </IconAction>
                   <IconAction
                     label={t("Training.NextPosition")}
-                    disabled={!node?.children.length}
+                    disabled={!atStart && !node?.children.length}
                     onClick={() => sessions.step(id, "next")}
                   >
                     <ChevronRight />
                   </IconAction>
                   <IconAction
                     label={t("Training.LastPosition")}
-                    disabled={!node?.children.length}
+                    disabled={!atStart && !node?.children.length}
                     onClick={() => sessions.step(id, "last")}
                   >
                     <ChevronLast />
@@ -530,5 +626,40 @@ export default function ChessRiddleTraining({
         </Paper>
       </Portal>
     </>
+  );
+}
+
+/** A notation cell before the entered line: "Start" or the opponent's entrance move. */
+function EntranceCell({
+  current,
+  onClick,
+  children,
+}: {
+  current: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <span data-notation-current={current ? "true" : undefined}>
+      <button
+        type="button"
+        className={moveCellClasses.cell}
+        aria-current={current ? "true" : undefined}
+        style={
+          {
+            "--light-color": "var(--mantine-color-gray-8)",
+            "--dark-color": "var(--mantine-color-gray-1)",
+            "--move-bg": "transparent",
+            "--move-hover": "var(--cf-move-hover)",
+          } as CSSProperties
+        }
+        onClick={(event) => {
+          releasePointerFocus(event);
+          onClick();
+        }}
+      >
+        {children}
+      </button>
+    </span>
   );
 }

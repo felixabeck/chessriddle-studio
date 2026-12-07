@@ -2,8 +2,8 @@
 
 use crate::{
     chessriddle_training::{
-        self as training, TrainingPuzzle, TrainingSettings, TrainingSource, TrainingSubmission,
-        TrainingVerdict,
+        self as training, TrainingHintRequest, TrainingPuzzle, TrainingSettings, TrainingSource,
+        TrainingSubmission, TrainingVerdict,
     },
     credentials::{ChessRiddleAccountHandle, ChessRiddleAccountMetadata, ChessRiddleCredentials},
     error::Error,
@@ -393,6 +393,7 @@ enum Action {
     OpenWebsite(BrowserOpener),
     MistakeCount,
     Submit(TrainingSubmission),
+    Hint(TrainingHintRequest),
     OpenUpgrade(BrowserOpener),
     Status,
     IsConnected,
@@ -418,6 +419,7 @@ enum Reply {
     Puzzle(Option<TrainingPuzzle>),
     MistakeCount(u32),
     Verdict(TrainingVerdict),
+    HintSquare(Option<String>),
     Opened,
     Status(AccountStatus),
     Connected(bool),
@@ -967,6 +969,25 @@ impl Worker {
             .map(Reply::Verdict)
     }
 
+    /// The server may search with its engine off the stored line, so this takes the submit client.
+    async fn hint(&mut self, request: TrainingHintRequest) -> Result<Reply, AccountError> {
+        let body = training::hint_body(&request)?;
+        let url = self
+            .endpoints
+            .api(&format!("/puzzles/{}/hint", request.puzzle_id));
+        let (status, response) = self
+            .authenticated(self.submit_http.clone()?, |http| {
+                http.post(&url)
+                    .header("X-Puzzle-Payload-Protocol-Max", "2")
+                    .json(&body)
+            })
+            .await?;
+        if status != 200 {
+            return Err(training::server_error(status, &response));
+        }
+        training::hint_square(&response).map(Reply::HintSquare)
+    }
+
     async fn connect(&mut self, opener: BrowserOpener) -> Result<AccountStatus, AccountError> {
         if self.session.is_some() {
             return Err(AccountError::AlreadyConnected);
@@ -1128,6 +1149,7 @@ impl Worker {
             }
             Action::MistakeCount => self.mistake_count().await,
             Action::Submit(request) => self.submit(request).await,
+            Action::Hint(request) => self.hint(request).await,
             Action::OpenUpgrade(opener) => {
                 self.endpoints.open_link(
                     &format!("{}/subscription", self.endpoints.web_origin),
@@ -1235,6 +1257,18 @@ pub(crate) async fn chessriddle_training_submit(
 ) -> Result<TrainingVerdict, AccountError> {
     match owner(&state)?.request(Action::Submit(request)).await? {
         Reply::Verdict(value) => Ok(value),
+        _ => Err(AccountError::Server),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn chessriddle_training_hint(
+    state: tauri::State<'_, crate::AppState>,
+    request: TrainingHintRequest,
+) -> Result<Option<String>, AccountError> {
+    match owner(&state)?.request(Action::Hint(request)).await? {
+        Reply::HintSquare(value) => Ok(value),
         _ => Err(AccountError::Server),
     }
 }
@@ -1474,6 +1508,8 @@ mod tests {
         training_submissions: AtomicUsize,
         delayed_submit: AtomicBool,
         too_short_submit: AtomicBool,
+        hint_status: AtomicU16,
+        hint_bodies: Mutex<Vec<serde_json::Value>>,
         credentials: Arc<ChessRiddleCredentials>,
     }
 
@@ -1610,6 +1646,32 @@ mod tests {
         )
     }
 
+    // The mock hint route's answers, chosen through `ServerState::hint_status`: a square or none,
+    // both with status 200, or the HTTP status of a refusal.
+    const HINT_SQUARE: u16 = 0;
+    const HINT_NONE: u16 = 1;
+
+    async fn training_hint(
+        State(state): State<Arc<ServerState>>,
+        headers: HeaderMap,
+        Json(body): Json<serde_json::Value>,
+    ) -> impl IntoResponse {
+        training_headers(&headers);
+        state.hint_bodies.lock().unwrap().push(body);
+        match state.hint_status.load(Ordering::SeqCst) {
+            HINT_SQUARE => (StatusCode::OK, r#"{"from_square":"g1"}"#),
+            HINT_NONE => (StatusCode::OK, r#"{"from_square":null}"#),
+            403 => (
+                StatusCode::FORBIDDEN,
+                r#"{"error":{"code":"FORBIDDEN","details":{"reason":"desktop_route_forbidden"}}}"#,
+            ),
+            _ => (
+                StatusCode::TOO_MANY_REQUESTS,
+                r#"{"error":{"code":"RATE_LIMITED"}}"#,
+            ),
+        }
+    }
+
     async fn token(
         State(state): State<Arc<ServerState>>,
         headers: HeaderMap,
@@ -1724,6 +1786,8 @@ mod tests {
                 training_submissions: AtomicUsize::new(0),
                 delayed_submit: AtomicBool::new(false),
                 too_short_submit: AtomicBool::new(false),
+                hint_status: AtomicU16::new(HINT_SQUARE),
+                hint_bodies: Mutex::new(Vec::new()),
                 credentials,
             });
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1742,6 +1806,7 @@ mod tests {
                 .route("/api/v1/puzzles/mistakes/next", get(training_next))
                 .route("/api/v1/puzzles/mistakes/count", get(training_count))
                 .route("/api/v1/puzzles/1/submit", post(training_submit))
+                .route("/api/v1/puzzles/1/hint", post(training_hint))
                 .with_state(state.clone());
             let (shutdown, stopped) = oneshot::channel();
             let task = tokio::spawn(async move {
@@ -2130,6 +2195,60 @@ mod tests {
                 .await,
             Err(AccountError::InvalidRequest)
         ));
+        fixture.stop().await;
+    }
+
+    #[tokio::test]
+    async fn training_hint_sends_the_native_position_and_maps_each_answer() {
+        let (_temp, credentials) = credentials(Arc::new(TestStore::default()), false).await;
+        credentials
+            .store("user".into(), "initial-refresh".into())
+            .await
+            .unwrap();
+        let fixture = Fixture::new(credentials);
+        let owner = fixture.owner();
+        let decision_fen = training_submission().decision_fen;
+        let request = || TrainingHintRequest {
+            puzzle_id: 1,
+            decision_fen: decision_fen.clone(),
+            moves: vec!["e7e5".into(), "g1f3".into()],
+        };
+        assert!(matches!(
+            owner.request(Action::Hint(request())).await,
+            Ok(Reply::HintSquare(Some(square))) if square == "g1"
+        ));
+        let expected = training::hint_body(&request()).unwrap();
+        assert_eq!(
+            fixture.state.hint_bodies.lock().unwrap().as_slice(),
+            [serde_json::to_value(expected).unwrap()]
+        );
+        for (status, expected) in [
+            (HINT_NONE, Ok(None)),
+            (403, Err(AccountError::UpdateRequired)),
+            (429, Err(AccountError::RateLimited)),
+        ] {
+            fixture.state.hint_status.store(status, Ordering::SeqCst);
+            let reply = owner
+                .request(Action::Hint(request()))
+                .await
+                .map(|reply| match reply {
+                    Reply::HintSquare(square) => square,
+                    _ => panic!("hint answered with another reply"),
+                });
+            assert_eq!(reply, expected, "{status}");
+        }
+        // An illegal line is refused before anything is sent.
+        let sent = fixture.state.hint_bodies.lock().unwrap().len();
+        assert!(matches!(
+            owner
+                .request(Action::Hint(TrainingHintRequest {
+                    moves: vec!["e7e4".into()],
+                    ..request()
+                }))
+                .await,
+            Err(AccountError::InvalidRequest)
+        ));
+        assert_eq!(fixture.state.hint_bodies.lock().unwrap().len(), sent);
         fixture.stop().await;
     }
 

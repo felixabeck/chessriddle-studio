@@ -8,6 +8,7 @@ import {
     trainingSubmissionTree,
     walkTrainingLine,
     trainingAnalysisTree,
+    trainingLine,
     trainingMoveNotice,
     trainingNeedsConfirmation,
     trainingDepth,
@@ -159,21 +160,25 @@ test("verdict marks a canonical castling move reported with its rook gesture", (
         sideToMove: "white" as const,
     };
     const submittedRoot = trainingAnalysisTree(castlingPuzzle, ["e1g1"]).root;
-    const { tree, marks } = trainingVerdictTree(castlingPuzzle, submittedRoot, {
-        isCorrect: false,
-        tooShort: false,
-        ratingChange: 0,
-        playerRating: 1500,
-        puzzleRating: 1500,
-        rated: true,
-        ratingPending: false,
-        feedbackCode: "incorrect",
-        feedbackContext: "analysis",
-        correctVariation: [],
-        incorrectMove: "e1h1",
-        correctMove: "e1f1",
-        incorrectMovePath: [-1],
-    });
+    const { tree, marks } = trainingVerdictTree(
+        castlingPuzzle,
+        submittedRoot,
+        {
+            isCorrect: false,
+            tooShort: false,
+            ratingChange: 0,
+            playerRating: 1500,
+            puzzleRating: 1500,
+            rated: true,
+            ratingPending: false,
+            feedback: { code: "incorrect" },
+            correctVariation: [],
+            incorrectMove: "e1h1",
+            correctMove: "e1f1",
+            incorrectMovePath: [-1],
+        },
+        false,
+    );
 
     expect(tree.root.children[0].nags).toEqual([]);
     expect(marks.get("0")).toBe("incorrect");
@@ -188,8 +193,7 @@ const verdictBase: TrainingVerdict = {
     puzzleRating: 1500,
     rated: true,
     ratingPending: false,
-    feedbackCode: "correct",
-    feedbackContext: "analysis",
+    feedback: { code: "correct" },
     correctVariation: [],
     incorrectMove: null,
     correctMove: null,
@@ -199,17 +203,41 @@ const verdictBase: TrainingVerdict = {
 const allNags = (node: TreeNode): number[] =>
     node.children.flatMap((child) => [...child.nags, ...allNags(child)]);
 
-test("a correct verdict marks every entered move correct and the unplayed solution revealed", () => {
+test("a correct verdict marks every entered move correct and leaves the stored line out", () => {
     // The solver enters two defences of their own, 2.Bc4 Nf6 and 2.d4 exd4; the server's line
-    // runs 2.Nf3 Nc6 3.Bb5.
+    // runs 2.Nf3 Nc6 3.Bb5 and is one solution among several.
     const submittedRoot = trainingAnalysisTree(puzzle, ["e7e5", "f1c4", "g8f6"]).root;
     submittedRoot.children[0].children.push(
         trainingAnalysisTree(puzzle, ["e7e5", "d2d4", "e5d4"]).root.children[0].children[0],
     );
-    const { tree, marks } = trainingVerdictTree(puzzle, submittedRoot, {
-        ...verdictBase,
-        correctVariation: ["e7e5", "g1f3", "b8c6", "f1b5"],
+    const { tree, marks } = trainingVerdictTree(
+        puzzle,
+        submittedRoot,
+        { ...verdictBase, correctVariation: ["e7e5", "g1f3", "b8c6", "f1b5"] },
+        false,
+    );
+
+    expect(tree.root.children[0].children.map((child) => child.san)).toEqual(["Bc4", "d4"]);
+    expect(Object.fromEntries(marks)).toEqual({
+        "0": "correct",
+        "0,0": "correct",
+        "0,0,0": "correct",
+        "0,1": "correct",
+        "0,1,0": "correct",
     });
+});
+
+test("after Show solution the unplayed stored line is revealed", () => {
+    const submittedRoot = trainingAnalysisTree(puzzle, ["e7e5", "f1c4", "g8f6"]).root;
+    submittedRoot.children[0].children.push(
+        trainingAnalysisTree(puzzle, ["e7e5", "d2d4", "e5d4"]).root.children[0].children[0],
+    );
+    const { tree, marks } = trainingVerdictTree(
+        puzzle,
+        submittedRoot,
+        { ...verdictBase, correctVariation: ["e7e5", "g1f3", "b8c6", "f1b5"] },
+        true,
+    );
 
     expect(allNags(tree.root)).toEqual([]);
     expect(tree.root.children[0].children.map((child) => child.san)).toEqual(["Bc4", "d4", "Nf3"]);
@@ -225,33 +253,40 @@ test("a correct verdict marks every entered move correct and the unplayed soluti
     });
 });
 
-test("a wrong verdict marks only the moves before the mistake correct", () => {
-    // 1...e5 2.Nf3 Nf6? with 2...Nc6 right; 2.Bc4 was entered too but never checked.
+test("a wrong verdict marks the moves before the mistake correct and adds only the correction", () => {
+    // 1...e5 2.Nf3 Nf6? with 2...Nc6 right; 2.Bc4 was entered too but never checked. The stored
+    // line 3.Bb5 after the correction stays out: only the move the solver should have entered shows.
     const submitted = trainingAnalysisTree(puzzle, ["e7e5", "g1f3", "g8f6"]);
     const bishop = trainingAnalysisTree(puzzle, ["e7e5", "f1c4"]).root.children[0].children[0];
     submitted.root.children[0].children.push(bishop);
-    const { tree, marks } = trainingVerdictTree(puzzle, submitted.root, {
+    const wrong: TrainingVerdict = {
         ...verdictBase,
         isCorrect: false,
-        feedbackCode: "incorrect",
+        feedback: { code: "opponentDefenseWeak", sans: ["Nf6"] },
         correctVariation: ["e7e5", "g1f3", "b8c6", "f1b5"],
         incorrectMove: "g8f6",
         correctMove: "b8c6",
         incorrectMovePath: [0, 0],
-    });
+    };
+    const { tree, marks } = trainingVerdictTree(puzzle, submitted.root, wrong, false);
 
     expect(allNags(tree.root)).toEqual([]);
+    expect(tree.root.children[0].children.map((child) => child.san)).toEqual(["Nf3", "Bc4"]);
     expect(tree.root.children[0].children[0].children.map((child) => child.san)).toEqual([
         "Nf6",
         "Nc6",
     ]);
+    expect(tree.root.children[0].children[0].children[1].children).toEqual([]);
     expect(Object.fromEntries(marks)).toEqual({
         "0": "correct",
         "0,0": "correct",
         "0,0,0": "incorrect",
         "0,0,1": "correction",
-        "0,0,1,0": "revealed",
     });
+
+    // A revealed solution continues the line after the correction.
+    const revealed = trainingVerdictTree(puzzle, submitted.root, wrong, true);
+    expect(revealed.marks.get("0,0,1,0")).toBe("revealed");
 });
 
 test.each([
@@ -289,3 +324,31 @@ test.each([
         );
     },
 );
+
+test("trainingLine is the current branch's moves, castling as the king's destination", () => {
+    const castlingPuzzle = {
+        ...puzzle,
+        decisionFen: "4k3/8/8/8/8/8/8/4K2R w K - 0 1",
+        sideToMove: "white" as const,
+    };
+    const tree = trainingAnalysisTree(castlingPuzzle, ["e1g1", "e8d7", "f1f7"]);
+    // Castling entered with the rook gesture, and a side line 2.Rf8 after 1...Kd7.
+    tree.root.children[0].move = parseUci("e1h1")!;
+    tree.root.children[0].children[0].children.push(
+        trainingAnalysisTree(
+            { ...castlingPuzzle, decisionFen: tree.root.children[0].children[0].fen },
+            ["f1f8"],
+        ).root.children[0],
+    );
+    expect(trainingLine({ root: tree.root, position: [] })).toEqual([]);
+    expect(trainingLine({ root: tree.root, position: [0, 0, 0] })).toEqual([
+        "e1g1",
+        "e8d7",
+        "f1f7",
+    ]);
+    expect(trainingLine({ root: tree.root, position: [0, 0, 1] })).toEqual([
+        "e1g1",
+        "e8d7",
+        "f1f8",
+    ]);
+});

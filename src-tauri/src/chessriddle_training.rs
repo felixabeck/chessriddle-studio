@@ -2,7 +2,12 @@
 
 use crate::chessriddle::AccountError;
 use serde::{Deserialize, Serialize};
-use shakmaty::{fen::Fen, uci::UciMove, CastlingMode, Chess, Color, EnPassantMode, Position};
+use shakmaty::{
+    fen::Fen,
+    san::{San, SanPlus},
+    uci::UciMove,
+    CastlingMode, Chess, Color, EnPassantMode, Position, Square,
+};
 use specta::Type;
 
 // Mirrors the server submission contract.
@@ -350,19 +355,163 @@ pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, Ac
     })
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum TrainingFeedbackCode {
+/// A hint for the position reached by `moves` (UCI) from the puzzle's decision position.
+#[derive(Clone, Debug, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct TrainingHintRequest {
+    pub puzzle_id: i32,
+    pub decision_fen: String,
+    pub moves: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct HintBody {
+    fen: String,
+    moves: Vec<String>,
+}
+
+/// The server replays `moves` itself and compares the position with `fen`, so both are built here
+/// from legal moves rather than taken from the renderer.
+pub(crate) fn hint_body(request: &TrainingHintRequest) -> Result<HintBody, AccountError> {
+    if request.puzzle_id <= 0 || request.moves.len() > MAX_TRAINING_SUBMISSION_PLIES {
+        return Err(AccountError::InvalidRequest);
+    }
+    let mut pos = position(&request.decision_fen).map_err(|_| AccountError::InvalidRequest)?;
+    let moves = request
+        .moves
+        .iter()
+        .map(|token| play(&mut pos, token))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| AccountError::InvalidRequest)?;
+    Ok(HintBody {
+        fen: Fen::from_position(pos, EnPassantMode::Legal).to_string(),
+        moves,
+    })
+}
+
+#[derive(Deserialize)]
+struct HintWire {
+    from_square: Option<String>,
+}
+
+/// The source square of the best move, or `None` when the server has no hint for the position.
+pub(crate) fn hint_square(body: &[u8]) -> Result<Option<String>, AccountError> {
+    let wire: HintWire = serde_json::from_slice(body).map_err(|_| AccountError::Server)?;
+    wire.from_square
+        .map(|square| {
+            Square::from_ascii(square.as_bytes())
+                .map(|square| square.to_string())
+                .map_err(|_| AccountError::Server)
+        })
+        .transpose()
+}
+
+/// Why the server judged a submission as it did, as the website words it. Moves are English SAN.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(
+    tag = "code",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub(crate) enum TrainingFeedback {
     Correct,
+    NoMistakes,
     Incorrect,
+    PlayerMoveNotBest {
+        san: String,
+    },
+    IllegalMove {
+        san: String,
+    },
+    PlayerMated,
+    Draw {
+        detail: Option<TrainingDrawDetail>,
+    },
+    OpponentDefenseWeak {
+        sans: Vec<String>,
+    },
+    OpponentResponseMissing,
+    /// The line was too short. A submission that may continue stays in solving with its own notice,
+    /// so a verdict carries this only as the final answer.
     LineTooShort,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, Type)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum TrainingFeedbackContext {
-    Analysis,
-    Retry,
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingDrawDetail {
+    pub kind: TrainingDrawKind,
+    pub san: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum TrainingDrawKind {
+    Stalemate,
+    InsufficientMaterial,
+    ThreefoldRepetition,
+    FiftyMoves,
+}
+
+// Mirrors the server's feedback move bounds (`FeedbackMove`, `MovesFeedbackParams`).
+const MAX_FEEDBACK_SAN_LENGTH: usize = 32;
+const MAX_FEEDBACK_MOVES: usize = 10;
+
+/// One standard-chess SAN move, written back in shakmaty's canonical spelling.
+fn feedback_san(value: &serde_json::Value) -> Option<String> {
+    let text = value.as_str()?;
+    if text.is_empty() || text.len() > MAX_FEEDBACK_SAN_LENGTH {
+        return None;
+    }
+    let san = SanPlus::from_ascii(text.as_bytes()).ok()?;
+    matches!(san.san, San::Normal { .. } | San::Castle(_)).then(|| san.to_string())
+}
+
+/// The descriptor Studio words, or `None` for a code or parameters outside that set.
+fn feedback(
+    code: &str,
+    params: Option<&serde_json::Value>,
+    detail: Option<&serde_json::Value>,
+) -> Option<TrainingFeedback> {
+    let param = |name: &str| params.and_then(|params| params.get(name));
+    Some(match code {
+        "correct" => TrainingFeedback::Correct,
+        "no_mistakes" => TrainingFeedback::NoMistakes,
+        "incorrect" => TrainingFeedback::Incorrect,
+        "player_move_not_best" => TrainingFeedback::PlayerMoveNotBest {
+            san: feedback_san(param("move")?)?,
+        },
+        "illegal_move" => TrainingFeedback::IllegalMove {
+            san: feedback_san(param("move")?)?,
+        },
+        "player_mated" => TrainingFeedback::PlayerMated,
+        "draw" => TrainingFeedback::Draw {
+            detail: match detail {
+                None | Some(serde_json::Value::Null) => None,
+                Some(detail) => Some(TrainingDrawDetail {
+                    kind: match detail.get("kind")?.as_str()? {
+                        "stalemate" => TrainingDrawKind::Stalemate,
+                        "insufficient_material" => TrainingDrawKind::InsufficientMaterial,
+                        "threefold_repetition" => TrainingDrawKind::ThreefoldRepetition,
+                        "fifty_moves" => TrainingDrawKind::FiftyMoves,
+                        _ => return None,
+                    },
+                    san: feedback_san(detail.get("move")?)?,
+                }),
+            },
+        },
+        "opponent_defense_weak" => {
+            let moves = param("moves")?.as_array()?;
+            if moves.is_empty() || moves.len() > MAX_FEEDBACK_MOVES {
+                return None;
+            }
+            TrainingFeedback::OpponentDefenseWeak {
+                sans: moves.iter().map(feedback_san).collect::<Option<_>>()?,
+            }
+        }
+        "opponent_response_missing" => TrainingFeedback::OpponentResponseMissing,
+        "line_too_short" => TrainingFeedback::LineTooShort,
+        _ => return None,
+    })
 }
 
 #[derive(Clone, Debug, Serialize, Type)]
@@ -375,8 +524,7 @@ pub(crate) struct TrainingVerdict {
     pub puzzle_rating: f64,
     pub rated: bool,
     pub rating_pending: bool,
-    pub feedback_code: TrainingFeedbackCode,
-    pub feedback_context: Option<TrainingFeedbackContext>,
+    pub feedback: TrainingFeedback,
     pub correct_variation: Vec<String>,
     pub incorrect_move: Option<String>,
     pub correct_move: Option<String>,
@@ -394,17 +542,13 @@ struct VerdictWire {
     rated: Option<bool>,
     #[serde(default)]
     rating_pending: bool,
-    feedback_descriptor: Option<DescriptorWire>,
+    // Read loosely: a descriptor shape Studio does not know must not fail the stored verdict.
+    #[serde(default)]
+    feedback_descriptor: serde_json::Value,
     correct_variation: String,
     incorrect_move_uci: Option<String>,
     correct_move_uci: Option<String>,
     incorrect_move_path: Option<serde_json::Value>,
-}
-
-#[derive(Deserialize)]
-struct DescriptorWire {
-    code: String,
-    params: Option<serde_json::Value>,
 }
 
 /// `solution_shown` makes the verdict final: ChessRiddle never offers a go-deeper continuation after
@@ -426,30 +570,18 @@ pub(crate) fn verdict(
     if line.iter().any(|token| play(&mut pos, token).is_err()) {
         line.clear();
     }
-    let fallback = if wire.is_correct {
-        TrainingFeedbackCode::Correct
-    } else {
-        TrainingFeedbackCode::Incorrect
-    };
-    let (feedback_code, feedback_context) = match wire.feedback_descriptor {
-        Some(descriptor) => {
-            let known = match descriptor.code.as_str() {
-                "correct" => Some(TrainingFeedbackCode::Correct),
-                "incorrect" => Some(TrainingFeedbackCode::Incorrect),
-                "line_too_short" => Some(TrainingFeedbackCode::LineTooShort),
-                _ => None,
-            };
-            let context = descriptor
-                .params
-                .and_then(|params| params.get("context").cloned())
-                .and_then(|value| serde_json::from_value(value).ok());
-            (
-                known.unwrap_or(fallback),
-                if known.is_some() { context } else { None },
-            )
-        }
-        None => (fallback, None),
-    };
+    // The verdict is already stored: an unknown code or malformed parameters fall back to the
+    // plain verdict, never to an error.
+    let descriptor = &wire.feedback_descriptor;
+    let feedback = descriptor
+        .get("code")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|code| feedback(code, descriptor.get("params"), descriptor.get("detail")))
+        .unwrap_or(if wire.is_correct {
+            TrainingFeedback::Correct
+        } else {
+            TrainingFeedback::Incorrect
+        });
     Ok(TrainingVerdict {
         is_correct: wire.is_correct,
         too_short: wire.is_on_path_too_short && !solution_shown,
@@ -458,8 +590,7 @@ pub(crate) fn verdict(
         puzzle_rating: wire.puzzle_rating,
         rated: wire.rated.unwrap_or(false),
         rating_pending: wire.rating_pending,
-        feedback_code,
-        feedback_context,
+        feedback,
         correct_variation: line,
         incorrect_move: wire.incorrect_move_uci.filter(|token| uci(token).is_ok()),
         correct_move: wire.correct_move_uci.filter(|token| uci(token).is_ok()),
@@ -997,8 +1128,7 @@ mod tests {
             [
                 "correctMove",
                 "correctVariation",
-                "feedbackCode",
-                "feedbackContext",
+                "feedback",
                 "incorrectMove",
                 "incorrectMovePath",
                 "isCorrect",
@@ -1040,12 +1170,234 @@ mod tests {
         let mut wire: Value = serde_json::from_str(VERDICT).unwrap();
         wire["feedback_descriptor"] =
             json!({"code":"unknown server text", "params":{"context":"arbitrary"}});
-        assert!(matches!(
+        assert_eq!(
             verdict(&serde_json::to_vec(&wire).unwrap(), &decision, false)
                 .unwrap()
-                .feedback_code,
-            TrainingFeedbackCode::Correct
-        ));
+                .feedback,
+            TrainingFeedback::Correct
+        );
+    }
+
+    #[test]
+    fn feedback_descriptor_keeps_every_worded_code_and_its_moves() {
+        let decision = puzzle(PUZZLE.as_bytes(), TrainingSource::Tactics)
+            .unwrap()
+            .unwrap()
+            .decision_fen;
+        let read = |is_correct: bool, descriptor: Value| {
+            let mut wire: Value = serde_json::from_str(VERDICT).unwrap();
+            wire["is_correct"] = json!(is_correct);
+            wire["feedback_descriptor"] = descriptor;
+            let dto = verdict(&serde_json::to_vec(&wire).unwrap(), &decision, false).unwrap();
+            (
+                dto.feedback.clone(),
+                serde_json::to_value(dto).unwrap()["feedback"].clone(),
+            )
+        };
+        let san = |value: &str| value.to_string();
+        for (descriptor, expected, wire) in [
+            (
+                json!({"code":"opponent_defense_weak","params":{"moves":["Qc7","Nxd4+"]}}),
+                TrainingFeedback::OpponentDefenseWeak {
+                    sans: vec![san("Qc7"), san("Nxd4+")],
+                },
+                json!({"code":"opponentDefenseWeak","sans":["Qc7","Nxd4+"]}),
+            ),
+            (
+                json!({"code":"player_move_not_best","params":{"move":"exf5"}}),
+                TrainingFeedback::PlayerMoveNotBest { san: san("exf5") },
+                json!({"code":"playerMoveNotBest","san":"exf5"}),
+            ),
+            (
+                json!({"code":"illegal_move","params":{"move":"e8=Q#"}}),
+                TrainingFeedback::IllegalMove { san: san("e8=Q#") },
+                json!({"code":"illegalMove","san":"e8=Q#"}),
+            ),
+            (
+                json!({"code":"draw","params":{},"detail":{"kind":"threefold_repetition","move":"O-O-O"}}),
+                TrainingFeedback::Draw {
+                    detail: Some(TrainingDrawDetail {
+                        kind: TrainingDrawKind::ThreefoldRepetition,
+                        san: san("O-O-O"),
+                    }),
+                },
+                json!({"code":"draw","detail":{"kind":"threefoldRepetition","san":"O-O-O"}}),
+            ),
+            (
+                json!({"code":"draw","params":{}}),
+                TrainingFeedback::Draw { detail: None },
+                json!({"code":"draw","detail":null}),
+            ),
+            (
+                json!({"code":"line_too_short","params":{"context":"final"}}),
+                TrainingFeedback::LineTooShort,
+                json!({"code":"lineTooShort"}),
+            ),
+            (
+                json!({"code":"player_mated","params":{}}),
+                TrainingFeedback::PlayerMated,
+                json!({"code":"playerMated"}),
+            ),
+            (
+                json!({"code":"opponent_response_missing","params":{}}),
+                TrainingFeedback::OpponentResponseMissing,
+                json!({"code":"opponentResponseMissing"}),
+            ),
+            (
+                json!({"code":"no_mistakes","params":{}}),
+                TrainingFeedback::NoMistakes,
+                json!({"code":"noMistakes"}),
+            ),
+        ] {
+            assert_eq!(
+                read(false, descriptor.clone()),
+                (expected, wire),
+                "{descriptor}"
+            );
+        }
+        for (kind, expected) in [
+            ("stalemate", TrainingDrawKind::Stalemate),
+            (
+                "insufficient_material",
+                TrainingDrawKind::InsufficientMaterial,
+            ),
+            (
+                "threefold_repetition",
+                TrainingDrawKind::ThreefoldRepetition,
+            ),
+            ("fifty_moves", TrainingDrawKind::FiftyMoves),
+        ] {
+            let descriptor = json!({"code":"draw","params":{},"detail":{"kind":kind,"move":"Qg6"}});
+            assert_eq!(
+                read(false, descriptor).0,
+                TrainingFeedback::Draw {
+                    detail: Some(TrainingDrawDetail {
+                        kind: expected,
+                        san: san("Qg6"),
+                    }),
+                },
+                "{kind}"
+            );
+        }
+        // Codes Studio does not word, and malformed parameters, keep the plain verdict.
+        for descriptor in [
+            json!({"code":"hard_cap_exceeded","params":{}}),
+            json!({"code":"misclassified","params":{}}),
+            json!({"code":"wrong_position","params":{"actual":3,"selected":4,"move":"e4"}}),
+            json!({"code":"opponent_defense_weak","params":{"moves":[]}}),
+            json!({"code":"opponent_defense_weak","params":{"moves":["Qc7","<b>"]}}),
+            json!({"code":"opponent_defense_weak","params":{"moves":vec!["e5"; 11]}}),
+            json!({"code":"player_move_not_best","params":{"move":"N@f3"}}),
+            json!({"code":"player_move_not_best","params":{"move":"--"}}),
+            json!({"code":"player_move_not_best","params":{}}),
+            json!({"code":"draw","params":{},"detail":{"kind":"agreement","move":"e4"}}),
+            json!({"code":7}),
+            json!("player_mated"),
+            Value::Null,
+        ] {
+            assert_eq!(
+                read(false, descriptor.clone()).0,
+                TrainingFeedback::Incorrect,
+                "{descriptor}"
+            );
+            assert_eq!(
+                read(true, descriptor.clone()).0,
+                TrainingFeedback::Correct,
+                "{descriptor}"
+            );
+        }
+    }
+
+    #[test]
+    fn hint_body_replays_legal_moves_and_computes_the_position_natively() {
+        let decision = puzzle(PUZZLE.as_bytes(), TrainingSource::Tactics)
+            .unwrap()
+            .unwrap()
+            .decision_fen;
+        let request = |moves: &[&str]| TrainingHintRequest {
+            puzzle_id: 7,
+            decision_fen: decision.clone(),
+            moves: moves.iter().map(|token| token.to_string()).collect(),
+        };
+        let empty = hint_body(&request(&[])).unwrap();
+        assert_eq!(empty.fen, decision);
+        assert!(empty.moves.is_empty());
+        let line = hint_body(&request(&["e7e5", "g1f3"])).unwrap();
+        let mut pos = position(&decision).unwrap();
+        play(&mut pos, "e7e5").unwrap();
+        play(&mut pos, "g1f3").unwrap();
+        assert_eq!(
+            line.fen,
+            Fen::from_position(pos, EnPassantMode::Legal).to_string()
+        );
+        assert_eq!(line.moves, ["e7e5", "g1f3"]);
+        for refused in [
+            request(&["e7e4"]),
+            request(&["e7e5", "e7e5"]),
+            request(&["Nf3"]),
+            request(&["e7e5"; MAX_TRAINING_SUBMISSION_PLIES + 1]),
+            TrainingHintRequest {
+                puzzle_id: 0,
+                ..request(&[])
+            },
+            TrainingHintRequest {
+                decision_fen: "not a fen".into(),
+                ..request(&[])
+            },
+        ] {
+            assert!(matches!(
+                hint_body(&refused),
+                Err(AccountError::InvalidRequest)
+            ));
+        }
+    }
+
+    #[test]
+    fn hint_square_accepts_one_board_square_or_none() {
+        assert_eq!(
+            hint_square(br#"{"from_square":"e2"}"#).unwrap().as_deref(),
+            Some("e2")
+        );
+        assert_eq!(hint_square(br#"{"from_square":null}"#).unwrap(), None);
+        assert_eq!(hint_square(br#"{}"#).unwrap(), None);
+        for body in [
+            &br#"{"from_square":"e9"}"#[..],
+            br#"{"from_square":"e2e4"}"#,
+            br#"{"from_square":7}"#,
+            br#"not json"#,
+        ] {
+            assert!(matches!(hint_square(body), Err(AccountError::Server)));
+        }
+    }
+
+    #[test]
+    fn feedback_san_accepts_standard_moves_only() {
+        for valid in [
+            "e4", "exd5", "Nf3", "Nbd7", "R1e2", "Qh4xe1+", "Kxg2", "O-O", "O-O-O#", "e8=Q",
+            "fxg1=N+", "Bxf7#",
+        ] {
+            assert_eq!(
+                feedback_san(&json!(valid)).as_deref(),
+                Some(valid),
+                "{valid}"
+            );
+        }
+        for invalid in [
+            "",
+            "e9",
+            "i4",
+            "N@f3",
+            "@e4",
+            "--",
+            "Nf3++",
+            "0-0",
+            "e4 ",
+            "<b>e4</b>",
+            "abcdefghijklmnopqrstuvwxyzabcdefg",
+        ] {
+            assert_eq!(feedback_san(&json!(invalid)), None, "{invalid}");
+        }
+        assert_eq!(feedback_san(&json!(4)), None);
     }
 
     #[test]

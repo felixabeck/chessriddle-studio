@@ -19,6 +19,7 @@ import {
     MAX_TRAINING_EXCLUSIONS,
     canSubmitTraining,
     trainingDecision,
+    trainingLine,
     trainingMoveNotice,
     trainingSubmissionTree,
     trainingVerdictTree,
@@ -30,6 +31,7 @@ type TrainingApi = Pick<
     | "chessriddleTrainingNext"
     | "chessriddleMistakeCount"
     | "chessriddleTrainingSubmit"
+    | "chessriddleTrainingHint"
     | "chessriddleOpenUpgrade"
 >;
 type Operation = "availability" | "next" | "submit";
@@ -53,6 +55,14 @@ export type TrainingSession = {
     frozenSubmission: TrainingSubmission | null;
     timedOutMistakeIds: number[];
     motif: string | null;
+    /** The board shows the position before the opponent's entrance move; the tree is at its root. */
+    atStart: boolean;
+    /** The server's hint for the position `fen`; `square` is null when it had none. */
+    hint: { fen: string; square: string | null } | null;
+    hintPending: boolean;
+    hintError: AccountError | null;
+    /** A hint was shown for this puzzle, so the server rates the attempt as unrated. */
+    hintUsed: boolean;
 };
 
 type Entry = {
@@ -62,6 +72,7 @@ type Entry = {
     availabilityPromise: Promise<boolean | null> | null;
     countRequest: symbol | null;
     upgradeRequest: symbol | null;
+    hintRequest: symbol | null;
     listeners: Set<() => void>;
     unsubscribeTree?: () => void;
 };
@@ -107,12 +118,18 @@ export function createChessRiddleTrainingSessions(
                     frozenSubmission: null,
                     timedOutMistakeIds: [],
                     motif: null,
+                    atStart: false,
+                    hint: null,
+                    hintPending: false,
+                    hintError: null,
+                    hintUsed: false,
                 },
                 request: null,
                 availabilityRequest: null,
                 availabilityPromise: null,
                 countRequest: null,
                 upgradeRequest: null,
+                hintRequest: null,
                 listeners: new Set(),
             });
         return entries.get(tabId)!;
@@ -142,12 +159,17 @@ export function createChessRiddleTrainingSessions(
         entry.request = identity;
         return identity;
     };
-    const failure = (entry: Entry, operation: Operation, cause: unknown) => {
+    /** Returns the closed error code, and on a lost connection forgets the account's settings and summary. */
+    const handleAccountError = (cause: unknown) => {
         const error = new ChessRiddleCommandError(cause).code;
         if (requiresChessRiddleConnection(error)) {
             settings.reset();
             summary.reset();
         }
+        return error;
+    };
+    const failure = (entry: Entry, operation: Operation, cause: unknown) => {
+        const error = handleAccountError(cause);
         let timedOutMistakeIds = entry.state.timedOutMistakeIds;
         if (error === "engineTimeout" && entry.state.puzzle?.source === "mistakes") {
             timedOutMistakeIds = [
@@ -198,6 +220,7 @@ export function createChessRiddleTrainingSessions(
         const identity = begin(entry);
         const selectedSource = source ?? entry.state.source;
         disposeTree(entry);
+        entry.hintRequest = null;
         publish(entry, {
             source: selectedSource,
             phase: "loading",
@@ -211,6 +234,11 @@ export function createChessRiddleTrainingSessions(
             error: null,
             failedOperation: null,
             frozenSubmission: null,
+            atStart: false,
+            hint: null,
+            hintPending: false,
+            hintError: null,
+            hintUsed: false,
         });
         try {
             await Promise.all([settings.load(), summary.load()]);
@@ -230,8 +258,17 @@ export function createChessRiddleTrainingSessions(
             if (puzzle) {
                 const tree = defaultTree(puzzle.decisionFen);
                 tree.headers.orientation = puzzle.sideToMove;
-                treeStore = createTreeStore(undefined, tree);
-                entry.unsubscribeTree = treeStore.subscribe(() => publish(entry, {}));
+                const store = createTreeStore(undefined, tree);
+                treeStore = store;
+                // Any move away from the decision position leaves the start position.
+                entry.unsubscribeTree = store.subscribe(() =>
+                    publish(
+                        entry,
+                        entry.state.atStart && store.getState().position.length
+                            ? { atStart: false }
+                            : {},
+                    ),
+                );
             }
             publish(entry, {
                 puzzle,
@@ -249,11 +286,16 @@ export function createChessRiddleTrainingSessions(
     const send = async (tabId: string, entry: Entry, request: TrainingSubmission) => {
         const identity = begin(entry);
         const accountIdentity = summary.identity();
+        entry.hintRequest = null;
         publish(entry, {
             phase: "submitting",
             error: null,
             failedOperation: null,
             frozenSubmission: request,
+            atStart: false,
+            hint: null,
+            hintPending: false,
+            hintError: null,
         });
         try {
             const verdict = await api.chessriddleTrainingSubmit(request);
@@ -266,6 +308,7 @@ export function createChessRiddleTrainingSessions(
                     entry.state.puzzle,
                     entry.state.treeStore.getState().root,
                     verdict,
+                    request.solutionShown,
                 );
                 solutionMarks = result.marks;
                 entry.state.treeStore.getState().setState(result.tree);
@@ -366,7 +409,14 @@ export function createChessRiddleTrainingSessions(
         },
         append(tabId: string, token: string) {
             const entry = entries.get(tabId);
-            if (!entry || entry.state.phase !== "solving" || !entry.state.puzzle) return;
+            // The start position is before the opponent's entrance move: nothing is played there.
+            if (
+                !entry ||
+                entry.state.phase !== "solving" ||
+                !entry.state.puzzle ||
+                entry.state.atStart
+            )
+                return;
             const tree = entry.state.treeStore?.getState();
             if (!tree) return;
             const gate = trainingMoveNotice(tree, token, inputRules(entry.state).cap);
@@ -424,13 +474,65 @@ export function createChessRiddleTrainingSessions(
             );
             publish(entry, { inputNotice: null });
         },
+        /** "first", and "previous" at the decision position, show the position before the entrance move. */
         step(tabId: string, action: "first" | "previous" | "next" | "last") {
-            const tree = get(tabId)?.treeStore?.getState();
-            if (!tree) return;
-            if (action === "first") tree.goToStart();
-            else if (action === "previous") tree.goToPrevious();
+            const entry = entries.get(tabId);
+            const tree = entry?.state.treeStore?.getState();
+            if (!entry || !tree) return;
+            if (entry.state.atStart) {
+                if (action === "next" || action === "last") publish(entry, { atStart: false });
+                if (action === "last") tree.goToBranchEnd();
+                return;
+            }
+            if (action === "first" || (action === "previous" && tree.position.length === 0)) {
+                tree.goToStart();
+                publish(entry, { atStart: true });
+            } else if (action === "previous") tree.goToPrevious();
             else if (action === "next") tree.goToNext();
             else tree.goToBranchEnd();
+        },
+        /** The decision position, from the start position or from anywhere in the entered line. */
+        toDecision(tabId: string) {
+            const entry = entries.get(tabId);
+            if (!entry) return;
+            entry.state.treeStore?.getState().goToStart();
+            if (entry.state.atStart) publish(entry, { atStart: false });
+        },
+        /** Asks the server for the source square of the best move in the current position. */
+        async hint(tabId: string) {
+            const entry = entries.get(tabId);
+            const { puzzle, treeStore, phase, atStart, hintPending } = entry?.state ?? {};
+            const tree = treeStore?.getState();
+            if (!entry || !puzzle || !tree || phase !== "solving" || atStart || hintPending) return;
+            const fen = tree.currentNode().fen;
+            const identity = Symbol("training hint");
+            entry.hintRequest = identity;
+            // A submit or a new puzzle drops the request; its answer belongs to no current position.
+            const live = () =>
+                entries.get(tabId) === entry &&
+                entry.hintRequest === identity &&
+                entry.state.puzzle === puzzle &&
+                entry.state.phase === "solving";
+            // A new request replaces the previous answer, whatever this one brings.
+            publish(entry, { hint: null, hintPending: true, hintError: null });
+            try {
+                const square = await api.chessriddleTrainingHint({
+                    puzzleId: puzzle.id,
+                    decisionFen: puzzle.decisionFen,
+                    moves: trainingLine(tree),
+                });
+                if (live())
+                    publish(entry, {
+                        hint: { fen, square },
+                        hintPending: false,
+                        hintUsed: entry.state.hintUsed || square !== null,
+                    });
+            } catch (cause) {
+                if (live())
+                    publish(entry, { hintPending: false, hintError: handleAccountError(cause) });
+            } finally {
+                if (entry.hintRequest === identity) entry.hintRequest = null;
+            }
         },
         async refreshMistakeCount(tabId: string) {
             const entry = entries.get(tabId);
@@ -442,14 +544,8 @@ export function createChessRiddleTrainingSessions(
                 if (entries.get(tabId) === entry && entry.countRequest === identity)
                     publish(entry, { mistakeCount, mistakeCountError: null });
             } catch (cause) {
-                if (entries.get(tabId) === entry && entry.countRequest === identity) {
-                    const error = new ChessRiddleCommandError(cause).code;
-                    if (requiresChessRiddleConnection(error)) {
-                        settings.reset();
-                        summary.reset();
-                    }
-                    publish(entry, { mistakeCountError: error });
-                }
+                if (entries.get(tabId) === entry && entry.countRequest === identity)
+                    publish(entry, { mistakeCountError: handleAccountError(cause) });
             } finally {
                 if (entry.countRequest === identity) entry.countRequest = null;
             }
@@ -479,5 +575,6 @@ export const chessRiddleTrainingSessions = createChessRiddleTrainingSessions({
         tauri.chessriddleTrainingNext(source, excludeIds, difficulty, motif),
     chessriddleMistakeCount: () => tauri.chessriddleMistakeCount(),
     chessriddleTrainingSubmit: (request) => tauri.chessriddleTrainingSubmit(request),
+    chessriddleTrainingHint: (request) => tauri.chessriddleTrainingHint(request),
     chessriddleOpenUpgrade: () => tauri.chessriddleOpenUpgrade(),
 });

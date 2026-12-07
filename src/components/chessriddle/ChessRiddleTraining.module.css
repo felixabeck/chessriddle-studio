@@ -103,6 +103,21 @@
   min-width: 0;
 }
 
+.solutionHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-xs);
+}
+
+/* "Start" and the opponent's entrance move, which lead the entered line (website parity). */
+.entranceRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .sources,
 .actions {
   display: grid;
@@ -171,13 +186,14 @@
 }
 
 @container (min-width: 28rem) {
-  .sources {
+  .sources,
+  .actions {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@container (min-width: 36rem) {
+@container (min-width: 44rem) {
   .actions {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
