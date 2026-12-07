@@ -254,7 +254,9 @@ impl PathAuthority {
                         .get(&normalized)
                         .is_some_and(|name| name != &filename)
                     {
-                        return Err(Error::Conflict("database filename already exists".into()));
+                        return Err(Error::Conflict(
+                            crate::error::DATABASE_FILENAME_TAKEN.into(),
+                        ));
                     }
                     database_names.insert(normalized, filename.clone());
                 }
@@ -578,12 +580,16 @@ impl PathAuthority {
                 &CancellationToken::new(),
             )?
         {
-            return Err(Error::Conflict("database filename already exists".into()));
+            return Err(Error::Conflict(
+                crate::error::DATABASE_FILENAME_TAKEN.into(),
+            ));
         }
         let (file, verified_identity) = match resolved.create_database_file() {
             Ok(created) => created,
             Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                return Err(Error::Conflict("database filename already exists".into()));
+                return Err(Error::Conflict(
+                    crate::error::DATABASE_FILENAME_TAKEN.into(),
+                ));
             }
             Err(error) => return Err(error),
         };

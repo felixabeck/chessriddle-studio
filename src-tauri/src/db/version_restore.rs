@@ -29,6 +29,9 @@ pub(crate) enum DatabaseRestoreError {
     /// The current state could not be saved as a version first (a damaged file, a full disk).
     /// The renderer asks the user and retries with `skip_safety_version`.
     SafetyVersionFailed,
+    /// The database could not be held exclusively right now (in use, being moved or deleted);
+    /// nothing was written.
+    Unavailable(Error),
     Failed(Error),
 }
 
@@ -123,54 +126,100 @@ pub(crate) fn restore_database_version_blocking(
     skip_safety_version: bool,
     cancellation: &CancellationToken,
 ) -> Result<(), DatabaseRestoreError> {
+    replace_database_in_place_blocking(
+        store,
+        repository,
+        search_cache,
+        authority,
+        file,
+        key,
+        SafetyVersion {
+            skip: skip_safety_version,
+            reason: VersionReason::BeforeRestore,
+            protect: Some(id),
+        },
+        cancellation,
+        |target| {
+            store.with_version(key, id, |access| {
+                if access.kind != VersionKind::Database {
+                    return Err(Error::InvalidInput("unknown version".into()));
+                }
+                let previous = live_data_revision(target);
+                if skip_safety_version {
+                    // Only "Restore anyway" reaches a file the safety capture could not read.
+                    reset_unreadable_database(target)?;
+                }
+                crate::db::bound_sqlite::backup_bound_database(
+                    &access.database_target()?,
+                    target,
+                    cancellation,
+                )?;
+                publish_revision_above(target, previous)
+            })
+        },
+    )
+}
+
+/// The safety version taken before an in-place replacement.
+pub(crate) struct SafetyVersion<'a> {
+    /// Replace without one (the user chose "Restore anyway" after a failed capture).
+    pub skip: bool,
+    pub reason: VersionReason,
+    /// A version retention must keep while the replacement reads it.
+    pub protect: Option<&'a str>,
+}
+
+/// Replaces the content of the database `file` in place, the core shared by a version restore and
+/// a Library sync download: no background validation scan reads the file, the repository holds it
+/// exclusively, a forced safety version is taken first (its failure refuses the replacement), and
+/// afterwards cached search results and a remembered validation failure are dropped. `copy`
+/// writes the new content into the live target and publishes a revision above the old one.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn replace_database_in_place_blocking(
+    store: &VersionStore,
+    repository: &DatabaseRepository,
+    search_cache: &SearchCache,
+    authority: &SharedPathAuthority,
+    file: &DatabaseHandle,
+    key: &str,
+    safety: SafetyVersion<'_>,
+    cancellation: &CancellationToken,
+    copy: impl FnOnce(&DatabaseFileTarget) -> Result<(), Error>,
+) -> Result<(), DatabaseRestoreError> {
     guard_database_mutation(authority, file, PathOperation::DatabaseMutate)?;
     let target = authority
         .with_mut(|authority| authority.database_file_target(file, PathOperation::DatabaseMutate))
         .map_err(Error::from)??;
     // Background validation scans read the file outside the pool; they finish and no new one
-    // starts while the restore writes, exactly as for a delete or move.
-    let _validation = content_validation::begin_delete(repository, target.path(), cancellation)?;
-    // The safety capture takes this bucket's lock itself, so it runs before `with_version`
-    // takes it for the copy; it protects `id` so retention cannot drop the version restored.
+    // starts while the replacement writes, exactly as for a delete or move.
+    let _validation = content_validation::begin_delete(repository, target.path(), cancellation)
+        .map_err(unavailable)?;
+    // The safety capture takes this bucket's lock itself, so it runs before a version copy takes
+    // it; `protect` keeps retention from dropping the version being restored.
     let result = repository.move_exclusive_cancellable(&target, cancellation, || {
-        if !skip_safety_version {
+        if !safety.skip {
             match capture_database(
                 store,
                 key,
                 &target,
                 CaptureMode::Forced,
-                VersionReason::BeforeRestore,
-                Some(id),
+                safety.reason,
+                safety.protect,
                 cancellation,
             ) {
                 Ok(_) => {}
                 Err(Error::Cancellation) => return Err(Error::Cancellation),
                 Err(error) => {
                     log::warn!(
-                        "safety version before database restore failed: {}",
+                        "safety version before a database replacement failed: {}",
                         error.diagnostic()
                     );
                     return Ok(Err(DatabaseRestoreError::SafetyVersionFailed));
                 }
             }
         }
-        store.with_version(key, id, |access| {
-            if access.kind != VersionKind::Database {
-                return Err(Error::InvalidInput("unknown version".into()));
-            }
-            let previous = live_data_revision(&target);
-            if skip_safety_version {
-                // Only "Restore anyway" reaches a file the safety capture could not read.
-                reset_unreadable_database(&target)?;
-            }
-            crate::db::bound_sqlite::backup_bound_database(
-                &access.database_target()?,
-                &target,
-                cancellation,
-            )?;
-            publish_revision_above(&target, previous)
-        })?;
-        Ok(Ok(()))
+        // A failed copy is a failed replacement; only the exclusive hold failing means "in use".
+        Ok(copy(&target).map_err(DatabaseRestoreError::Failed))
     });
     match result {
         Ok(Ok(())) => {
@@ -179,18 +228,93 @@ pub(crate) fn restore_database_version_blocking(
             content_validation::forget(repository, target.path());
             Ok(())
         }
-        Ok(Err(error)) => Err(error),
-        Err(error) => {
+        Ok(Err(DatabaseRestoreError::Failed(error))) => {
             // The copy may have started before it failed, so cached results go either way.
             search_cache.invalidate_database(&target);
             Err(DatabaseRestoreError::Failed(error))
         }
+        Ok(Err(error)) => Err(error),
+        Err(error) => Err(unavailable(error)),
     }
 }
 
+/// A failure to hold the database exclusively; a cancellation stays a cancellation.
+fn unavailable(error: Error) -> DatabaseRestoreError {
+    match error {
+        Error::Cancellation => DatabaseRestoreError::Failed(Error::Cancellation),
+        error => DatabaseRestoreError::Unavailable(error),
+    }
+}
+
+/// Copies the database `source` into the live `target` for a Library sync download, only while
+/// `target` still has `expected_revision`. The live title and description stay: the download
+/// replaces the games, not the name the user sees.
+pub(crate) fn copy_download_into_database(
+    source: &DatabaseFileTarget,
+    target: &DatabaseFileTarget,
+    expected_revision: u64,
+    cancellation: &CancellationToken,
+) -> Result<(), Error> {
+    let previous = live_data_revision(target);
+    // A database that never stored a revision reads as revision 0, as the scan reports it.
+    if previous.unwrap_or(0) != expected_revision {
+        return Err(Error::StaleGame);
+    }
+    let kept = read_title_and_description(target)?;
+    crate::db::bound_sqlite::backup_bound_database(source, target, cancellation)?;
+    write_title_and_description(target, &kept)?;
+    publish_revision_above(target, previous)
+}
+
+const KEPT_INFO_NAMES: [&str; 2] = ["Title", "Description"];
+
+fn read_title_and_description(
+    target: &DatabaseFileTarget,
+) -> Result<Vec<(&'static str, Option<String>)>, Error> {
+    let connection = open_bound_rusqlite(target, SqliteMode::ReadOnly, "database")?;
+    KEPT_INFO_NAMES
+        .iter()
+        .map(|name| {
+            connection
+                .query_row("SELECT Value FROM Info WHERE Name = ?1", [name], |row| {
+                    row.get::<_, Option<String>>(0)
+                })
+                .map(|value| (*name, value))
+                .or_else(|error| match error {
+                    rusqlite::Error::QueryReturnedNoRows => Ok((*name, None)),
+                    error => {
+                        log::warn!("database info read failed: {error}");
+                        Err(Error::Conflict("database info could not be read".into()))
+                    }
+                })
+        })
+        .collect()
+}
+
+fn write_title_and_description(
+    target: &DatabaseFileTarget,
+    kept: &[(&'static str, Option<String>)],
+) -> Result<(), Error> {
+    let connection = open_bound_rusqlite(target, SqliteMode::ReadWrite, "database")?;
+    for (name, value) in kept {
+        let result = match value {
+            Some(value) => connection.execute(
+                "INSERT INTO Info (Name, Value) VALUES (?1, ?2)
+                 ON CONFLICT(Name) DO UPDATE SET Value = excluded.Value",
+                [*name, value.as_str()],
+            ),
+            None => connection.execute("DELETE FROM Info WHERE Name = ?1", [*name]),
+        };
+        result.map_err(|error| {
+            log::warn!("database info write failed: {error}");
+            Error::Conflict("database info could not be written".into())
+        })?;
+    }
+    Ok(())
+}
+
 /// "Restore as copy" for a database version: a new database in the Databases folder, filled
-/// from the version through SQLite's online backup and given `title`. A copy that fails or is
-/// cancelled half-way is deleted again, so no empty database is left in the Library.
+/// from the version through SQLite's online backup and given `title`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn copy_database_version_blocking(
     access: &crate::version_history::store::VersionAccess<'_>,
@@ -203,6 +327,36 @@ pub(crate) fn copy_database_version_blocking(
     title: &str,
     cancellation: &CancellationToken,
 ) -> Result<DatabaseHandle, Error> {
+    create_filled_database_blocking(
+        authority,
+        repository,
+        search_cache,
+        root,
+        target,
+        filename,
+        |created| {
+            crate::db::bound_sqlite::backup_bound_database(
+                &access.database_target()?,
+                created,
+                cancellation,
+            )?;
+            crate::version_history::set_database_title(created, title)
+        },
+    )
+}
+
+/// Creates the database `filename` in the Databases folder and fills it with `fill`. A database
+/// whose filling fails or is cancelled half-way is deleted again, so no empty database is left
+/// in the Library ("Restore as copy", a Library sync download).
+pub(crate) fn create_filled_database_blocking(
+    authority: &SharedPathAuthority,
+    repository: &DatabaseRepository,
+    search_cache: &SearchCache,
+    root: crate::infra::path_authority::DatabaseRootHandle,
+    target: crate::infra::path_authority::DatabaseCreateTarget,
+    filename: String,
+    fill: impl FnOnce(&crate::infra::path_authority::DatabaseFileTarget) -> Result<(), Error>,
+) -> Result<DatabaseHandle, Error> {
     let file = crate::workspace_commands::create_workspace_database_blocking(
         authority, root, filename, target,
     )?;
@@ -212,12 +366,7 @@ pub(crate) fn copy_database_version_blocking(
                 authority.database_file_target(&file, PathOperation::DatabaseMutate)
             })
             .map_err(Error::from)??;
-        crate::db::bound_sqlite::backup_bound_database(
-            &access.database_target()?,
-            &created,
-            cancellation,
-        )?;
-        crate::version_history::set_database_title(&created, title)
+        fill(&created)
     })();
     if let Err(error) = filled {
         let cleanup = super::deletion::delete_database_blocking(
@@ -229,7 +378,7 @@ pub(crate) fn copy_database_version_blocking(
         );
         if let Err(cleanup) = &cleanup {
             log::warn!(
-                "incomplete restored copy could not be removed: {}",
+                "incomplete new database could not be removed: {}",
                 cleanup.diagnostic()
             );
         }

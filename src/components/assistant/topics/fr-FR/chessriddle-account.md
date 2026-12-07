@@ -2,7 +2,7 @@
 id: chessriddle-account
 title: Compte ChessRiddle
 summary: Connectez, actualisez ou déconnectez votre compte ChessRiddle pour l’entraînement tactique en ligne.
-source: f0f16b565692c89e
+source: c029b17efcb05306
 ---
 
 Votre compte ChessRiddle relie Studio à l’entraînement tactique en ligne {{label:Puzzle.Source.ChessRiddle}}.
@@ -14,4 +14,4 @@ Gérez la connexion dans la carte {{label:Home.ChessRiddle.Title}} sur [[page:ac
 - Cliquez sur {{label:Home.ChessRiddle.Refresh}} pour vérifier l’état actuel de votre compte et votre formule.
 - Si votre session expire, cliquez sur {{label:Home.ChessRiddle.Reconnect}} pour vous reconnecter.
 - Cliquez sur {{label:Home.ChessRiddle.Disconnect}} pour retirer le compte de cet ordinateur et vous déconnecter.
-- Une fois connecté, cliquez sur {{label:Library.Sync.Action}} sur [[page:library]] pour synchroniser les fichiers PGN et bases de données de parties sélectionnés avec votre bibliothèque privée ChessRiddle (sens unique, lecture seule sur le site web).
+- Une fois connecté, clique sur {{label:Library.Sync.Action}} dans [[page:library]] pour synchroniser les fichiers PGN et bases de parties sélectionnés avec ta bibliothèque privée ChessRiddle. Tes autres ordinateurs peuvent les récupérer et rester synchronisés ; sur le site web, ils sont en lecture seule.

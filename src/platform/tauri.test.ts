@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
     librarySyncTurnOff: vi.fn(),
     librarySyncSetFileSelected: vi.fn(),
     librarySyncNow: vi.fn(),
+    librarySyncGetRemote: vi.fn(),
+    librarySyncResolveConflict: vi.fn(),
     coachAvailable: vi.fn(),
     coachConnectionHandles: vi.fn(),
     personalTurn: vi.fn(),
@@ -920,6 +922,8 @@ test.each([
     "librarySyncTurnOff",
     "librarySyncSetFileSelected",
     "librarySyncNow",
+    "librarySyncGetRemote",
+    "librarySyncResolveConflict",
 ] as const)("%s uses the closed Library sync boundary", async (command) => {
     const { tauri } = await import("./tauri");
     const workspace = { id: { id: "ws-1" }, kind: "fileWorkspace" } as const;
@@ -944,6 +948,16 @@ test.each([
                 return tauri.librarySyncSetFileSelected(workspace, file, true);
             case "librarySyncNow":
                 return tauri.librarySyncNow(workspace);
+            case "librarySyncGetRemote":
+                return tauri.librarySyncGetRemote(workspace, ["id-1"]);
+            case "librarySyncResolveConflict":
+                return tauri.librarySyncResolveConflict(
+                    workspace,
+                    file,
+                    "keepMine",
+                    2,
+                    "a".repeat(64),
+                );
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: snapshot });
@@ -1027,6 +1041,8 @@ vi.mock("@/bindings/generated", () => ({
         librarySyncTurnOff: mocks.librarySyncTurnOff,
         librarySyncSetFileSelected: mocks.librarySyncSetFileSelected,
         librarySyncNow: mocks.librarySyncNow,
+        librarySyncGetRemote: mocks.librarySyncGetRemote,
+        librarySyncResolveConflict: mocks.librarySyncResolveConflict,
         coachAvailable: mocks.coachAvailable,
         coachConnectionHandles: mocks.coachConnectionHandles,
         coachConnections: mocks.coachConnections,

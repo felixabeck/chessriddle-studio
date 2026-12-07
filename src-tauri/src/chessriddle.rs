@@ -15,8 +15,8 @@ use crate::{
         },
     },
     library_sync::wire::{
-        self as library_wire, LibraryDeleteOutcome, LibraryFileKind, LibraryListOutcome,
-        LibraryPrecondition, LibraryPutOutcome, LibraryRequestError,
+        self as library_wire, LibraryContentOutcome, LibraryDeleteOutcome, LibraryFileKind,
+        LibraryListOutcome, LibraryPrecondition, LibraryPutOutcome, LibraryRequestError,
         LIBRARY_LIST_MAX_RESPONSE_BYTES,
     },
     oauth_pkce::{self, AttemptRegistry, OAuthProvider},
@@ -37,6 +37,9 @@ pub(crate) const RELEASE_AVAILABLE: bool = true;
 const DEV_API_ORIGIN: Option<&str> = option_env!("CHESSRIDDLE_API_ORIGIN");
 const DEV_WEB_ORIGIN: Option<&str> = option_env!("CHESSRIDDLE_WEB_ORIGIN");
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
+/// Read cap of a Library content download: twice the website's upload limit, so a body just above
+/// the limit is still read and reported per file instead of as a server error.
+const CONTENT_READ_CAP_BYTES: usize = 2 * library_wire::LIBRARY_MAX_BYTES as usize;
 const MAX_ACCESS_TOKEN_BYTES: usize = 4096;
 const MAX_EXPIRES_IN_SECONDS: u64 = 3600;
 const OWNER_QUEUE_CAPACITY: usize = 8;
@@ -348,12 +351,23 @@ async fn response_parts(
     response: reqwest::Response,
     max_bytes: usize,
 ) -> Result<(u16, reqwest::header::HeaderMap, Vec<u8>), AccountError> {
+    let (status, headers, body) = bounded_response_parts(response, max_bytes).await?;
+    body.map(|body| (status, headers, body))
+        .ok_or(AccountError::Server)
+}
+
+/// Like [`response_parts`], but a body over `max_bytes` is `None` instead of a server error, for
+/// callers that report an oversized body per item.
+async fn bounded_response_parts(
+    response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<(u16, reqwest::header::HeaderMap, library_wire::BoundedBody), AccountError> {
     let status = response.status().as_u16();
     let headers = response.headers().clone();
     match crate::infra::net::read_bounded_body(response, max_bytes).await {
-        Ok(body) => Ok((status, headers, body)),
+        Ok(body) => Ok((status, headers, Some(body))),
         Err(crate::infra::net::BoundedBodyError::Transport(_)) => Err(AccountError::Network),
-        Err(crate::infra::net::BoundedBodyError::TooLarge) => Err(AccountError::Server),
+        Err(crate::infra::net::BoundedBodyError::TooLarge) => Ok((status, headers, None)),
     }
 }
 
@@ -405,10 +419,15 @@ enum Action {
         studio_file_id: String,
         name: String,
         kind: LibraryFileKind,
+        source: library_wire::LibrarySource,
         bytes: Vec<u8>,
         precondition: LibraryPrecondition,
     },
     LibraryDelete {
+        epoch: u64,
+        studio_file_id: String,
+    },
+    LibraryContent {
         epoch: u64,
         studio_file_id: String,
     },
@@ -427,6 +446,7 @@ enum Reply {
     LibraryList(LibraryListOutcome),
     LibraryPut(LibraryPutOutcome),
     LibraryDelete(LibraryDeleteOutcome),
+    LibraryContent(LibraryContentOutcome),
 }
 struct Request {
     action: Action,
@@ -502,12 +522,14 @@ impl AccountOwner {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn library_put(
         &self,
         epoch: u64,
         studio_file_id: String,
         name: String,
         kind: LibraryFileKind,
+        source: library_wire::LibrarySource,
         bytes: Vec<u8>,
         precondition: LibraryPrecondition,
     ) -> LibraryPutOutcome {
@@ -517,6 +539,7 @@ impl AccountOwner {
                 studio_file_id,
                 name,
                 kind,
+                source,
                 bytes,
                 precondition,
             })
@@ -541,6 +564,24 @@ impl AccountOwner {
             .await
         {
             Ok(Reply::LibraryDelete(outcome)) => outcome,
+            Ok(_) => Err(LibraryRequestError::Account(AccountError::Server)),
+            Err(error) => Err(LibraryRequestError::Account(error)),
+        }
+    }
+
+    pub(crate) async fn library_content(
+        &self,
+        epoch: u64,
+        studio_file_id: String,
+    ) -> LibraryContentOutcome {
+        match self
+            .request(Action::LibraryContent {
+                epoch,
+                studio_file_id,
+            })
+            .await
+        {
+            Ok(Reply::LibraryContent(outcome)) => outcome,
             Ok(_) => Err(LibraryRequestError::Account(AccountError::Server)),
             Err(error) => Err(LibraryRequestError::Account(error)),
         }
@@ -699,6 +740,18 @@ impl Worker {
         max_bytes: usize,
         build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
     ) -> Result<(u16, reqwest::header::HeaderMap, Vec<u8>), AccountError> {
+        let (status, headers, body) = self.authenticated_bounded(http, max_bytes, build).await?;
+        body.map(|body| (status, headers, body))
+            .ok_or(AccountError::Server)
+    }
+
+    /// One authenticated request with one retry after a 401; an over-cap body is `None`.
+    async fn authenticated_bounded(
+        &mut self,
+        http: reqwest::Client,
+        max_bytes: usize,
+        build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    ) -> Result<(u16, reqwest::header::HeaderMap, library_wire::BoundedBody), AccountError> {
         let mut bearer = self.bearer().await?;
         for retry in [false, true] {
             let response = build(&http)
@@ -706,7 +759,7 @@ impl Worker {
                 .send()
                 .await
                 .map_err(|_| AccountError::Network)?;
-            let (status, headers, body) = response_parts(response, max_bytes).await?;
+            let (status, headers, body) = bounded_response_parts(response, max_bytes).await?;
             if status == 401 && !retry {
                 // A website revoke is terminal only when refresh confirms invalid_grant.
                 if let Some(session) = self.session.as_mut() {
@@ -745,12 +798,14 @@ impl Worker {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn library_put(
         &mut self,
         epoch: u64,
         studio_file_id: String,
         name: String,
         kind: LibraryFileKind,
+        source: library_wire::LibrarySource,
         bytes: Vec<u8>,
         precondition: LibraryPrecondition,
     ) -> LibraryPutOutcome {
@@ -778,10 +833,13 @@ impl Worker {
                     Err(_) => reqwest::multipart::Part::bytes(bytes.clone())
                         .file_name(upload_name.clone()),
                 };
-                let form = reqwest::multipart::Form::new()
+                let mut form = reqwest::multipart::Form::new()
                     .part("file", part)
                     .text("name", name.clone())
                     .text("kind", kind.as_str().to_owned());
+                if let Some(source) = source.as_str() {
+                    form = form.text("source", source.to_owned());
+                }
                 http.put(&url)
                     .header(header_name, header_value.as_str())
                     .multipart(form)
@@ -813,6 +871,35 @@ impl Worker {
         {
             Ok((status, headers, body)) => {
                 library_wire::parse_delete_response(status, &headers, &body)
+            }
+            Err(error) => Err(LibraryRequestError::Account(error)),
+        }
+    }
+
+    async fn library_content(
+        &mut self,
+        epoch: u64,
+        studio_file_id: String,
+    ) -> LibraryContentOutcome {
+        if self.connection_epoch != epoch {
+            return Err(LibraryRequestError::AccountChanged);
+        }
+        if !library_wire::is_valid_studio_file_id(&studio_file_id) {
+            return Err(LibraryRequestError::Account(AccountError::InvalidRequest));
+        }
+        let url = self
+            .endpoints
+            .api(&format!("/library/studio-files/{studio_file_id}/content"));
+        // The cap leaves room above the website's 5 MiB upload limit, so a slightly larger
+        // re-encoded body is still read and then reported as too large for this one file.
+        match self
+            .authenticated_bounded(self.http.clone(), CONTENT_READ_CAP_BYTES, |http| {
+                http.get(&url)
+            })
+            .await
+        {
+            Ok((status, headers, body)) => {
+                library_wire::parse_content_response(status, &headers, body)
             }
             Err(error) => Err(LibraryRequestError::Account(error)),
         }
@@ -1167,17 +1254,32 @@ impl Worker {
                 studio_file_id,
                 name,
                 kind,
+                source,
                 bytes,
                 precondition,
             } => Ok(Reply::LibraryPut(
-                self.library_put(epoch, studio_file_id, name, kind, bytes, precondition)
-                    .await,
+                self.library_put(
+                    epoch,
+                    studio_file_id,
+                    name,
+                    kind,
+                    source,
+                    bytes,
+                    precondition,
+                )
+                .await,
             )),
             Action::LibraryDelete {
                 epoch,
                 studio_file_id,
             } => Ok(Reply::LibraryDelete(
                 self.library_delete(epoch, studio_file_id).await,
+            )),
+            Action::LibraryContent {
+                epoch,
+                studio_file_id,
+            } => Ok(Reply::LibraryContent(
+                self.library_content(epoch, studio_file_id).await,
             )),
         }
     }

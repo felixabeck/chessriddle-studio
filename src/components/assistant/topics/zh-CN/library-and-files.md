@@ -2,7 +2,7 @@
 id: library-and-files
 title: 文件与资料库
 summary: 设置工作区文件夹、创建和整理 PGN 文件、打开和保存对局，以及管理回收站。
-source: 8ba8f8cacb76446a
+source: f2f94396ca963163
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) 将您的工作区 PGN 文件（对局、开局库、赛事、谜题和其他文件）以及棋局数据库集中在一起。
@@ -24,4 +24,4 @@ source: 8ba8f8cacb76446a
 
 将文件移至 {{label:Files.Trash}} 不会立即永久删除。您可以立即点击提示中的 {{label:Common.Undo}}，或滚动到 [[page:library]] 中的 {{label:Files.Trash}} 区域以执行 {{label:Files.Restore}}、{{label:Files.DeletePermanently}} 或 {{label:Files.EmptyTrash}}。
 
-连接您的 ChessRiddle 账户后，请在 [[page:library]] 中点击 {{label:Library.Sync.Action}}，将选中的 PGN 文件和棋局数据库同步到您的 ChessRiddle 私人棋库（最多 100 个文件，每个文件最大 5 MB、最多 40,000 步着法和 5,000 盘对局）。编辑、重命名、取消选择和删除会自动更新；已下载的对局历史仍保留在本地。关闭同步时，您可以选择在 ChessRiddle 上保留或移除已同步的文件。
+连接您的 ChessRiddle 账户后，请在 [[page:library]] 中点击 {{label:Library.Sync.Action}}，将选中的 PGN 文件和棋局数据库同步到您的 ChessRiddle 私人棋库（最多 100 个文件，每个文件最大 5 MB、最多 40,000 步着法和 5,000 盘对局）。编辑、重命名、取消选择和删除会自动更新；已下载的对局历史仍保留在本地。关闭同步时，您可以选择在 ChessRiddle 上保留或移除已同步的文件。 要在另一台电脑上使用这些文件，请在那里登录同一账户并开启同步；其他设备上的文件会列在同步对话框中，{{label:Library.Sync.Remote.Get}}可将其下载。此后，一台设备上的更改会同步到其他设备，Studio 每分钟检查一次 ChessRiddle。如果同一文件在两台设备上都被更改，Studio 会询问保留哪个版本：{{label:Library.Sync.Conflict.UseWebsite}}、{{label:Library.Sync.Conflict.KeepMine}}或{{label:Library.Sync.Conflict.KeepBoth}}。网站本身仍为只读。

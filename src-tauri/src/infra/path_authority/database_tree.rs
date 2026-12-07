@@ -283,7 +283,9 @@ impl PathAuthority {
                         .get(&normalized)
                         .is_some_and(|name| name != &leaf)
                     {
-                        return Err(Error::Conflict("database filename already exists".into()));
+                        return Err(Error::Conflict(
+                            crate::error::DATABASE_FILENAME_TAKEN.into(),
+                        ));
                     }
                     database_names.insert(normalized, leaf.clone());
                     let result = self

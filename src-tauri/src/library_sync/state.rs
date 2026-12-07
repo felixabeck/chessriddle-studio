@@ -4,7 +4,7 @@ use crate::{
     error::Error,
     infra::path_authority::{AuthorizedDir, FileWorkspaceHandle},
     library_sync::{
-        wire::{is_valid_studio_file_id, LibraryRejectionCode},
+        wire::{is_valid_studio_file_id, LibraryFileKind, LibraryRejectionCode},
         LibrarySyncFileStatus, LibrarySyncGameHeader, LibrarySyncGameProblem, LibrarySyncHandle,
     },
 };
@@ -85,9 +85,31 @@ pub(crate) struct SyncEntry {
     #[serde(skip)]
     pub handle: Option<LibrarySyncHandle>,
     pub selected: bool,
+    /// Hash of the local item at the latest scan (identity pass 3), not the agreed state.
     pub last_content_sha256: Option<String>,
     pub missed_scans: u32,
     pub last_rejection: Option<FileRejection>,
+    /// What this device and the website last agreed on. Absent in state an older Studio wrote,
+    /// and for an entry that has not been synced yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<SyncBase>,
+    /// This device removed the website copy because the user deselected the item here. Another
+    /// device may still sync it; this device then leaves the website row alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed_by_deselect: bool,
+}
+
+/// The state both sides agreed on at the last successful upload or applied download. The server
+/// half comes from a server response, the local half from the local item as Studio scanned it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SyncBase {
+    pub server_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_sha256: Option<String>,
+    pub local_sha256: String,
+    pub local_name: String,
+    pub local_kind: LibraryFileKind,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -246,6 +268,8 @@ mod tests {
                 last_content_sha256: None,
                 missed_scans: 0,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
         state.entries.insert(
@@ -258,6 +282,8 @@ mod tests {
                 last_content_sha256: None,
                 missed_scans: 0,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
         state.save(&dir).unwrap();
@@ -303,6 +329,8 @@ mod tests {
                     problem: None,
                     header: None,
                 }),
+                base: None,
+                removed_by_deselect: false,
             },
         );
         state.entries.insert(
@@ -315,6 +343,8 @@ mod tests {
                 last_content_sha256: Some("cafebabe".into()),
                 missed_scans: 0,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
 
@@ -386,6 +416,8 @@ mod tests {
                 last_content_sha256: Some("abc123".into()),
                 missed_scans: 0,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
         // Strip the additive `source` field to match a pre-database v1 persisted file.
@@ -436,6 +468,8 @@ mod tests {
                 last_content_sha256: None,
                 missed_scans: 0,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
         state.save(&dir).unwrap();

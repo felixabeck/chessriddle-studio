@@ -3,5 +3,6 @@
   "name": "Sicilian Najdorf",
   "kind": "repertoire",
   "version": 1,
-  "content_sha256": "a3f5c9e1d2b4068795a1c3e5f7091b2d4f6a8c0e2a4c6e8f0123456789abcdef"
+  "content_sha256": "a3f5c9e1d2b4068795a1c3e5f7091b2d4f6a8c0e2a4c6e8f0123456789abcdef",
+  "source": "database"
 }

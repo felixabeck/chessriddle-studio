@@ -1,11 +1,16 @@
 import type {
+  LibrarySyncAttemptFailure,
   LibrarySyncError,
   LibrarySyncFile,
   LibrarySyncFileStatus,
   LibrarySyncGameProblem,
   LibrarySyncHandle,
+  LibrarySyncRefusal,
+  LibrarySyncRemoteFile,
+  LibrarySyncResolution,
   LibrarySyncSnapshot,
   LibrarySyncState,
+  LibrarySyncTransferProblem,
   LibrarySyncTurnOffMode,
 } from "@/bindings";
 import AppModal from "@/components/common/AppModal";
@@ -29,6 +34,13 @@ export type LibrarySyncDialogProps = {
   onTurnOff: (mode: LibrarySyncTurnOffMode) => Promise<void>;
   onSetFileSelected: (file: LibrarySyncHandle, selected: boolean) => Promise<void>;
   onSyncNow: () => Promise<void>;
+  onGetRemote: (ids: string[]) => Promise<void>;
+  onResolveConflict: (
+    file: LibrarySyncHandle,
+    choice: LibrarySyncResolution,
+    serverVersion: number,
+    localSha: string,
+  ) => Promise<void>;
 };
 
 type FileStatusBadge = {
@@ -130,7 +142,251 @@ function fileStatusPresentation(status: LibrarySyncFileStatus, t: TFunction): Fi
         }),
         color: "danger",
       };
+    case "conflict":
+      return {
+        label: t("Library.Sync.File.Conflict", {
+          defaultValue: "Changed on another device",
+        }),
+        color: "warning",
+      };
+    case "downloading":
+      return {
+        label: t("Library.Sync.File.Downloading", {
+          defaultValue: "Updating from ChessRiddle",
+        }),
+        color: "gold",
+      };
+    case "downloadFailed":
+    case "updateFailed":
+      return {
+        label: transferProblemText(status.problem, t),
+        color: "danger",
+      };
   }
+}
+
+function transferProblemText(problem: LibrarySyncTransferProblem, t: TFunction): string {
+  switch (problem) {
+    case "gone":
+      return t("Library.Sync.Transfer.Gone", {
+        defaultValue: "No longer on ChessRiddle",
+      });
+    case "tooLarge":
+      return t("Library.Sync.Transfer.TooLarge", {
+        defaultValue: "Too large to download",
+      });
+    case "corrupt":
+      return t("Library.Sync.Transfer.Corrupt", {
+        defaultValue: "Download failed",
+      });
+    case "invalid":
+      return t("Library.Sync.Transfer.Invalid", {
+        defaultValue: "Downloaded file cannot be read",
+      });
+    case "needsNewerWebsite":
+      return t("Library.Sync.Transfer.NeedsNewerWebsite", {
+        defaultValue: "Newer version on ChessRiddle, download not available yet",
+      });
+    case "safetyVersion":
+      return t("Library.Sync.Transfer.SafetyVersion", {
+        defaultValue: "Not updated: the current version could not be saved first",
+      });
+    case "localWrite":
+      return t("Library.Sync.Transfer.LocalWrite", {
+        defaultValue: "Download could not be saved",
+      });
+  }
+}
+
+function refusalStatus(refusal: LibrarySyncRefusal): LibrarySyncFileStatus | null {
+  switch (refusal) {
+    case "tooLarge":
+      return { kind: "tooLarge" };
+    case "tooManyGames":
+      return { kind: "tooManyGames" };
+    case "tooManyMoves":
+      return { kind: "tooManyMoves" };
+    case "invalidPgn":
+      return { kind: "invalidPgn", gameNumber: null, problem: null, header: null };
+    case "libraryFull":
+      return { kind: "libraryFull" };
+    case "storageFull":
+      return { kind: "storageFull" };
+    case "other":
+      return null;
+  }
+}
+
+function attemptFailureText(failure: LibrarySyncAttemptFailure, t: TFunction): string {
+  if (failure.kind === "transfer") return transferProblemText(failure.problem, t);
+  const refused = t("Library.Sync.Conflict.Refused", {
+    defaultValue: "ChessRiddle did not accept your version.",
+  });
+  const status = refusalStatus(failure.status);
+  return status ? `${refused} ${fileStatusPresentation(status, t).label}` : refused;
+}
+
+function RemoteFilesSection({
+  files,
+  busy,
+  onGet,
+  t,
+}: {
+  files: LibrarySyncRemoteFile[];
+  busy: boolean;
+  onGet: (ids: string[]) => void;
+  t: TFunction;
+}) {
+  const [unchecked, setUnchecked] = useState<Set<string>>(() => new Set());
+  const chosen = files
+    .filter((file) => file.status.kind !== "downloading" && !unchecked.has(file.id))
+    .map((file) => file.id);
+  return (
+    <Stack gap="xs" miw={0}>
+      <Text size="sm" fw={500}>
+        {t("Library.Sync.Remote.Title", {
+          total: files.length,
+          defaultValue: "On ChessRiddle, not on this device ({{total}})",
+        })}
+      </Text>
+      <Box mah="12rem" style={{ overflowY: "auto" }}>
+        <Stack gap="xs" miw={0}>
+          {files.map((file) => (
+            <Group
+              key={file.id}
+              justify="space-between"
+              align="center"
+              gap="xs"
+              wrap="wrap"
+              miw={0}
+            >
+              <Checkbox
+                miw={0}
+                checked={!unchecked.has(file.id)}
+                disabled={busy || file.status.kind === "downloading"}
+                onChange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  setUnchecked((previous) => {
+                    const next = new Set(previous);
+                    if (checked) next.delete(file.id);
+                    else next.add(file.id);
+                    return next;
+                  });
+                }}
+                label={file.name}
+                description={
+                  file.source === "database"
+                    ? t("Library.Sync.Remote.Database", { defaultValue: "Game database" })
+                    : t("Library.Sync.Remote.File", { defaultValue: "PGN file" })
+                }
+                classNames={{ label: "wrap-anywhere" }}
+                styles={{ root: { flex: "1 1 12rem", minWidth: 0 }, label: { minWidth: 0 } }}
+              />
+              {file.status.kind === "downloading" && (
+                <LibrarySyncBadge color="gold">
+                  {t("Library.Sync.Remote.Downloading", { defaultValue: "Downloading" })}
+                </LibrarySyncBadge>
+              )}
+              {file.status.kind === "failed" && (
+                <LibrarySyncBadge color="danger">
+                  {transferProblemText(file.status.problem, t)}
+                </LibrarySyncBadge>
+              )}
+            </Group>
+          ))}
+        </Stack>
+      </Box>
+      <Group justify="flex-end">
+        <Button
+          miw={0}
+          {...libraryButtonProps}
+          disabled={busy || chosen.length === 0}
+          onClick={() => onGet(chosen)}
+        >
+          {t("Library.Sync.Remote.Get", { defaultValue: "Get from ChessRiddle" })}
+        </Button>
+      </Group>
+    </Stack>
+  );
+}
+
+function ConflictModal({
+  file,
+  busy,
+  onClose,
+  onChoose,
+  t,
+}: {
+  file: LibrarySyncFile;
+  busy: boolean;
+  onClose: () => void;
+  onChoose: (choice: LibrarySyncResolution) => void;
+  t: TFunction;
+}) {
+  const lastAttempt = file.status.kind === "conflict" ? file.status.lastAttempt : null;
+  const choices: { choice: LibrarySyncResolution; label: string; detail: string }[] = [
+    {
+      choice: "useWebsite",
+      label: t("Library.Sync.Conflict.UseWebsite", { defaultValue: "Use the website version" }),
+      detail: t("Library.Sync.Conflict.UseWebsiteDetail", {
+        defaultValue:
+          "Your changes on this device are replaced. Studio saves them as a version first.",
+      }),
+    },
+    {
+      choice: "keepMine",
+      label: t("Library.Sync.Conflict.KeepMine", { defaultValue: "Keep mine" }),
+      detail: t("Library.Sync.Conflict.KeepMineDetail", {
+        defaultValue: "The changes from the other device are replaced on ChessRiddle.",
+      }),
+    },
+    {
+      choice: "keepBoth",
+      label: t("Library.Sync.Conflict.KeepBoth", { defaultValue: "Keep both" }),
+      detail: t("Library.Sync.Conflict.KeepBothDetail", {
+        defaultValue: "The website version is saved as a copy next to your file. Both are synced.",
+      }),
+    },
+  ];
+  return (
+    <AppModal
+      opened
+      onClose={onClose}
+      title={t("Library.Sync.Conflict.Title", { defaultValue: "Changed on two devices" })}
+      size={`${COMPACT_DIALOG_WIDTH_EM}em`}
+    >
+      <Stack gap="sm" miw={0}>
+        <Text size="sm">
+          {t("Library.Sync.Conflict.Message", {
+            name: file.name,
+            defaultValue:
+              '"{{name}}" was changed on this device and on another device. Which version do you want to keep?',
+          })}
+        </Text>
+        {lastAttempt && (
+          <Alert color="danger" px="sm" role="status">
+            {attemptFailureText(lastAttempt, t)}
+          </Alert>
+        )}
+        {choices.map(({ choice, label, detail }) => (
+          <Stack key={choice} gap={2} miw={0}>
+            <Button
+              miw={0}
+              {...libraryButtonProps}
+              variant="default"
+              disabled={busy}
+              onClick={() => onChoose(choice)}
+            >
+              {label}
+            </Button>
+            <Text size="xs" c="dimmed">
+              {detail}
+            </Text>
+          </Stack>
+        ))}
+      </Stack>
+    </AppModal>
+  );
 }
 
 function stateSummary(
@@ -300,6 +556,7 @@ function SyncFileList({
   busy,
   showBadge,
   t,
+  onResolve,
 }: {
   files: LibrarySyncFile[];
   isChecked: (file: LibrarySyncFile, key: string) => boolean;
@@ -307,6 +564,7 @@ function SyncFileList({
   busy: boolean;
   showBadge: (status: LibrarySyncFileStatus) => boolean;
   t: TFunction;
+  onResolve?: (file: LibrarySyncFile) => void;
 }) {
   return (
     <Box mah="18rem" style={{ overflowY: "auto" }}>
@@ -333,6 +591,16 @@ function SyncFileList({
                   }}
                 />
                 {badge && <LibrarySyncBadge color={badge.color}>{badge.label}</LibrarySyncBadge>}
+                {onResolve && file.status.kind === "conflict" && (
+                  <Button
+                    size="compact-sm"
+                    variant="default"
+                    disabled={busy}
+                    onClick={() => onResolve(file)}
+                  >
+                    {t("Library.Sync.Conflict.Resolve", { defaultValue: "Choose version" })}
+                  </Button>
+                )}
               </Group>
               {detail && (
                 <Text size="xs" c="dimmed" ta="right" className="wrap-anywhere">
@@ -366,7 +634,10 @@ export function LibrarySyncDialog({
   onTurnOff,
   onSetFileSelected,
   onSyncNow,
+  onGetRemote,
+  onResolveConflict,
 }: LibrarySyncDialogProps) {
+  const [conflictKey, setConflictKey] = useState<string | null>(null);
   const { t } = useTranslation();
   const compactDialog = useScaledMaxWidth(COMPACT_DIALOG_WIDTH_EM);
   const filesRef = useRef(snapshot.files);
@@ -379,17 +650,23 @@ export function LibrarySyncDialog({
   const workspaceKey = capabilityKey(snapshot.workspace);
   const status = snapshot.state.status;
   const active = snapshot.active;
+  const conflictFile =
+    conflictKey === null
+      ? undefined
+      : snapshot.files.find((file) => capabilityKey(file.handle) === conflictKey);
 
   useEffect(() => {
     setDeselectedKeys(initialDeselectedKeys(filesRef.current));
     setTurnOffConfirm(false);
     setTurnOffMode("keep");
+    setConflictKey(null);
   }, [workspaceKey, opened]);
 
   useEffect(() => {
     if (!active || status === "removing") {
       setTurnOffConfirm(false);
       setTurnOffMode("keep");
+      setConflictKey(null);
     }
     if (active) {
       setDeselectedKeys(new Set());
@@ -597,6 +874,35 @@ export function LibrarySyncDialog({
                 }
                 busy={busy}
                 showBadge={showAllBadges}
+                t={t}
+                onResolve={(file) => setConflictKey(capabilityKey(file.handle))}
+              />
+            )}
+
+            {snapshot.remoteFiles.length > 0 && (
+              <RemoteFilesSection
+                files={snapshot.remoteFiles}
+                busy={busy}
+                onGet={(ids) => void onGetRemote(ids)}
+                t={t}
+              />
+            )}
+
+            {conflictFile && conflictFile.status.kind === "conflict" && (
+              <ConflictModal
+                file={conflictFile}
+                busy={busy}
+                onClose={() => setConflictKey(null)}
+                onChoose={(choice) => {
+                  if (conflictFile.status.kind !== "conflict") return;
+                  setConflictKey(null);
+                  void onResolveConflict(
+                    conflictFile.handle,
+                    choice,
+                    conflictFile.status.serverVersion,
+                    conflictFile.status.localSha,
+                  );
+                }}
                 t={t}
               />
             )}

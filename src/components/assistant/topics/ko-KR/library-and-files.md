@@ -2,7 +2,7 @@
 id: library-and-files
 title: 파일 및 라이브러리
 summary: 작업 폴더 설정, PGN 파일 생성 및 정리, 대국 열기와 저장, 휴지통 관리.
-source: 8ba8f8cacb76446a
+source: f2f94396ca963163
 ---
 
 [[page:library]] ({{label:SideBar.Library}})에는 작업 공간의 PGN 파일(대국, 레퍼토리, 토너먼트, 퍼즐 및 기타 파일)과 기보 데이터베이스가 함께 모여 있습니다.
@@ -24,4 +24,4 @@ source: 8ba8f8cacb76446a
 
 파일을 {{label:Files.Trash}}로 옮겨도 즉시 영구 삭제되지는 않습니다. 알림에서 바로 {{label:Common.Undo}}을(를) 클릭하거나, [[page:library]]의 {{label:Files.Trash}} 섹션으로 스크롤하여 {{label:Files.Restore}}, {{label:Files.DeletePermanently}} 또는 {{label:Files.EmptyTrash}}을(를) 실행할 수 있습니다.
 
-ChessRiddle 계정이 연결되어 있으면 [[page:library]]에서 {{label:Library.Sync.Action}}을(를) 클릭하여 선택한 PGN 파일과 기보 데이터베이스를 ChessRiddle의 비공개 라이브러리에 동기화할 수 있습니다(최대 100개 파일, 파일당 5 MB, 40,000수 및 5,000국). 수정, 이름 변경, 선택 해제, 삭제는 자동으로 반영되며, 다운로드한 대국 기록은 로컬에만 남습니다. 동기화를 끌 때는 ChessRiddle에 동기화된 파일을 유지하거나 제거할 수 있습니다.
+ChessRiddle 계정이 연결되어 있으면 [[page:library]]에서 {{label:Library.Sync.Action}}을(를) 클릭하여 선택한 PGN 파일과 기보 데이터베이스를 ChessRiddle의 비공개 라이브러리에 동기화할 수 있습니다(최대 100개 파일, 파일당 5 MB, 40,000수 및 5,000국). 수정, 이름 변경, 선택 해제, 삭제는 자동으로 반영되며, 다운로드한 대국 기록은 로컬에만 남습니다. 동기화를 끌 때는 ChessRiddle에 동기화된 파일을 유지하거나 제거할 수 있습니다. 다른 컴퓨터에서 파일을 사용하려면 그곳에서 같은 계정으로 로그인하고 동기화를 켜세요. 다른 기기의 파일이 동기화 창에 표시되며, {{label:Library.Sync.Remote.Get}}(으)로 내려받을 수 있습니다. 그 뒤로는 한 기기의 변경 사항이 다른 기기에도 반영되고, Studio는 1분마다 ChessRiddle을 확인합니다. 한 파일이 두 기기에서 변경되었으면 Studio가 어떤 버전을 남길지 묻습니다: {{label:Library.Sync.Conflict.UseWebsite}}, {{label:Library.Sync.Conflict.KeepMine}}, {{label:Library.Sync.Conflict.KeepBoth}}. 웹사이트는 계속 읽기 전용입니다.

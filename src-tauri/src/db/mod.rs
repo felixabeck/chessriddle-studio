@@ -9,10 +9,10 @@ mod database_folders;
 pub use database_folders::{
     create_database_folder, delete_database_folder, move_database_entry, rename_database_folder,
 };
-mod deletion;
+pub(crate) mod deletion;
 mod export;
 mod game_selection;
-mod import;
+pub(crate) mod import;
 mod merge;
 mod player_elo_fill;
 mod player_statistics;
@@ -788,6 +788,10 @@ struct Importer {
     frames: Vec<ImportFrame>,
     date_tag: Option<String>,
     utc_date_tag: Option<String>,
+    /// The current game lost content: an unplayable move or movetext the reader discarded.
+    game_lossy: bool,
+    /// Games skipped or kept with lost content; a strict import refuses any.
+    lossy_games: usize,
 }
 
 struct ImportFrame {
@@ -823,6 +827,8 @@ impl Importer {
             frames: Vec::new(),
             date_tag: None,
             utc_date_tag: None,
+            game_lossy: false,
+            lossy_games: 0,
         }
     }
 
@@ -877,10 +883,17 @@ impl Importer {
 impl Visitor for Importer {
     type Result = Option<TempGame>;
 
+    fn unvisited(&mut self, kind: pgn_reader::UnvisitedKind, _text: &[u8]) {
+        if kind == pgn_reader::UnvisitedKind::Discarded {
+            self.game_lossy = true;
+        }
+    }
+
     fn begin_game(&mut self) {
         self.games_started += 1;
         self.game = TempGame::default();
         self.skip = false;
+        self.game_lossy = false;
         self.frames.clear();
         self.date_tag = None;
         self.utc_date_tag = None;
@@ -1019,6 +1032,7 @@ impl Visitor for Importer {
             }
         } else {
             frame.unplayable = true;
+            self.game_lossy = true;
         }
     }
 
@@ -1089,6 +1103,9 @@ impl Visitor for Importer {
             self.close_variation_frame();
         }
         self.frames.clear();
+        if self.skip || self.game_lossy {
+            self.lossy_games += 1;
+        }
         if self.skip {
             self.game = TempGame::default();
             None

@@ -2,7 +2,7 @@
 id: library-and-files
 title: Pliki i Biblioteka
 summary: Skonfiguruj folder roboczy, twórz i porządkuj pliki PGN, otwieraj i zapisuj partie oraz zarządzaj koszem.
-source: 8ba8f8cacb76446a
+source: f2f94396ca963163
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) łączy pliki PGN z Twojego obszaru roboczego (partie, repertuary, turnieje, zagadki i inne pliki) z Twoimi bazami partii.
@@ -24,4 +24,4 @@ Podczas edycji pliku na tablicy analizy:
 
 Przeniesienie pliku do {{label:Files.Trash}} nie usuwa go od razu na stałe. Możesz od razu kliknąć {{label:Common.Undo}} w powiadomieniu albo przewinąć do sekcji {{label:Files.Trash}} w [[page:library]], aby użyć {{label:Files.Restore}}, {{label:Files.DeletePermanently}} lub {{label:Files.EmptyTrash}}.
 
-Gdy Twoje konto ChessRiddle jest połączone, kliknij {{label:Library.Sync.Action}} w [[page:library]], aby zsynchronizować wybrane pliki PGN i bazy danych partii z prywatną biblioteką w ChessRiddle (do 100 plików, 5 MB, 40 000 posunięć i 5 000 partii na plik). Edycje, zmiany nazw, odznaczenia i usunięcia aktualizują się automatycznie; pobrane historie partii pozostają lokalnie. Wyłączenie synchronizacji pozwala zachować lub usunąć zsynchronizowane pliki w ChessRiddle.
+Gdy Twoje konto ChessRiddle jest połączone, kliknij {{label:Library.Sync.Action}} w [[page:library]], aby zsynchronizować wybrane pliki PGN i bazy danych partii z prywatną biblioteką w ChessRiddle (do 100 plików, 5 MB, 40 000 posunięć i 5 000 partii na plik). Edycje, zmiany nazw, odznaczenia i usunięcia aktualizują się automatycznie; pobrane historie partii pozostają lokalnie. Wyłączenie synchronizacji pozwala zachować lub usunąć zsynchronizowane pliki w ChessRiddle. Aby używać plików na innym komputerze, zaloguj się tam na to samo konto i włącz synchronizację; pliki z innych urządzeń pojawią się w oknie synchronizacji, a {{label:Library.Sync.Remote.Get}} je pobierze. Od tej chwili zmiany na jednym urządzeniu docierają do pozostałych, a Studio sprawdza ChessRiddle co minutę. Jeśli plik zmieniono na dwóch urządzeniach, Studio zapyta, którą wersję zachować: {{label:Library.Sync.Conflict.UseWebsite}}, {{label:Library.Sync.Conflict.KeepMine}} lub {{label:Library.Sync.Conflict.KeepBoth}}. Sama strona pozostaje tylko do odczytu.

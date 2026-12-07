@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => {
     showNotification: vi.fn(),
     attachConsole: vi.fn(),
     useConversionProgress: vi.fn(),
+    useLibrarySyncWrites: vi.fn(),
     useDatabaseContentValidation: vi.fn(),
     useDocumentLanguage: vi.fn(),
     sessionPersistenceNotice: vi.fn((): React.ReactNode => null),
@@ -108,6 +109,9 @@ vi.mock("react-dnd", () => ({
 vi.mock("react-dnd-html5-backend", () => ({ HTML5Backend: {} }));
 vi.mock("@/components/ErrorComponent", () => ({ default: () => null }));
 vi.mock("@/styles/ThemeVariantSync", () => ({ default: mocks.themeVariantSync }));
+vi.mock("@/hooks/useLibrarySyncWrites", () => ({
+  useLibrarySyncWrites: mocks.useLibrarySyncWrites,
+}));
 vi.mock("@/hooks/useConversionProgress", () => ({
   useConversionProgress: mocks.useConversionProgress,
 }));
@@ -198,6 +202,7 @@ beforeEach(() => {
 
   mocks.createAppTheme.mockReset().mockReturnValue({});
   mocks.useConversionProgress.mockReset();
+  mocks.useLibrarySyncWrites.mockReset();
   mocks.useDatabaseContentValidation.mockReset();
   mocks.useDocumentLanguage.mockReset();
   mocks.sessionPersistenceNotice.mockClear();
@@ -880,6 +885,7 @@ describe("App", () => {
     await act(async () => root.render(<App />));
 
     expect(mocks.useConversionProgress).toHaveBeenCalled();
+    expect(mocks.useLibrarySyncWrites).toHaveBeenCalled();
     expect(mocks.sessionPersistenceNotice).toHaveBeenCalled();
     expect(mocks.automaticStockfishNotice).toHaveBeenCalled();
     expect(mocks.useDatabaseContentValidation).toHaveBeenCalled();

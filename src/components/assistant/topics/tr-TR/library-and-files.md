@@ -2,7 +2,7 @@
 id: library-and-files
 title: Dosyalar ve Kütüphane
 summary: Çalışma alanı klasörü belirleme, PGN dosyaları oluşturup düzenleme, oyun açıp kaydetme ve çöp kutusunu yönetme.
-source: 8ba8f8cacb76446a
+source: f2f94396ca963163
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) sayfası çalışma alanı PGN dosyalarınızı (oyunlar, repertuvarlar, turnuvalar, bulmacalar ve diğer dosyalar) ve oyun veritabanlarınızı bir araya getirir.
@@ -24,4 +24,4 @@ Bir dosyayı analiz tahtasında düzenlerken:
 
 Bir dosyayı {{label:Files.Trash}} bölümüne taşımak onu hemen kalıcı olarak silmez. Bildirimdeki {{label:Common.Undo}} düğmesine hemen tıklayabilir veya bir dosyayı {{label:Files.Restore}}, {{label:Files.DeletePermanently}} ya da {{label:Files.EmptyTrash}} işlemleriyle yönetmek için [[page:library]] içindeki {{label:Files.Trash}} bölümüne kaydırabilirsiniz.
 
-ChessRiddle hesabınız bağlıyken seçili PGN dosyalarını ve oyun veritabanlarını ChessRiddle üzerindeki özel Kütüphanenize senkronize etmek için [[page:library]] sayfasında {{label:Library.Sync.Action}} düğmesine tıklayın (en fazla 100 dosya, dosya başına 5 MB, 40.000 hamle ve 5.000 oyun). Düzenlemeler, ad değişiklikleri, seçim kaldırmalar ve silmeler otomatik olarak güncellenir; indirilen oyun geçmişleri yerel olarak kalır. Senkronizasyonu kapatırken ChessRiddle üzerindeki senkronize dosyaları tutabilir veya kaldırabilirsiniz.
+ChessRiddle hesabınız bağlıyken seçili PGN dosyalarını ve oyun veritabanlarını ChessRiddle üzerindeki özel Kütüphanenize senkronize etmek için [[page:library]] sayfasında {{label:Library.Sync.Action}} düğmesine tıklayın (en fazla 100 dosya, dosya başına 5 MB, 40.000 hamle ve 5.000 oyun). Düzenlemeler, ad değişiklikleri, seçim kaldırmalar ve silmeler otomatik olarak güncellenir; indirilen oyun geçmişleri yerel olarak kalır. Senkronizasyonu kapatırken ChessRiddle üzerindeki senkronize dosyaları tutabilir veya kaldırabilirsiniz. Dosyalarını başka bir bilgisayarda kullanmak için orada aynı hesapla oturum aç ve eşitlemeyi aç; diğer cihazlarındaki dosyalar eşitleme penceresinde listelenir ve {{label:Library.Sync.Remote.Get}} onları indirir. Bundan sonra bir cihazdaki değişiklikler diğerlerine ulaşır ve Studio ChessRiddle'ı her dakika kontrol eder. Bir dosya iki cihazda değiştirildiyse Studio hangi sürümün kalacağını sorar: {{label:Library.Sync.Conflict.UseWebsite}}, {{label:Library.Sync.Conflict.KeepMine}} veya {{label:Library.Sync.Conflict.KeepBoth}}. Web sitesi salt okunur kalır.

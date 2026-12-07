@@ -269,6 +269,7 @@ pub enum RootFailure {
 }
 
 pub(crate) const WORKSPACE_FILE_NAME_TAKEN: &str = "workspace file already exists";
+pub(crate) const DATABASE_FILENAME_TAKEN: &str = "database filename already exists";
 /// A database folder can be deleted only when it holds nothing.
 pub(crate) const DATABASE_FOLDER_NOT_EMPTY: &str = "database folder is not empty";
 /// A database or database folder moves only by renaming on the same drive, never by copying.

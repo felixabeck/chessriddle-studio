@@ -687,6 +687,18 @@ fn get_database_workspace_blocking(
     })?
 }
 
+/// The active database root, or the default one created now (a fresh installation where the
+/// user never opened Databases), as Library sync needs when it gets a database onto this device.
+pub(crate) fn ensure_database_root_blocking(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    lookups: &crate::infra::path_authority::DefaultDirLookups<'_>,
+) -> Result<crate::infra::path_authority::DatabaseRootHandle, Error> {
+    authority.with_mut(|authority| match authority.active_database_root()? {
+        Some(root) => Ok(root),
+        None => get_default_database_workspace(authority, lookups),
+    })?
+}
+
 pub(crate) fn get_default_database_workspace(
     authority: &mut crate::infra::path_authority::PathAuthority,
     lookups: &crate::infra::path_authority::DefaultDirLookups<'_>,

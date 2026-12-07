@@ -2,7 +2,7 @@
 id: library-and-files
 title: Fichiers et Bibliothèque
 summary: Configurez un dossier de travail, créez et organisez des fichiers PGN, ouvrez et enregistrez des parties et gérez la corbeille.
-source: 8ba8f8cacb76446a
+source: f2f94396ca963163
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) rassemble les fichiers PGN de votre espace de travail (parties, répertoires, tournois, problèmes et autres fichiers) ainsi que vos bases de parties.
@@ -24,4 +24,4 @@ Lorsque vous modifiez un fichier sur l’échiquier d’analyse :
 
 Déplacer un fichier vers {{label:Files.Trash}} ne le supprime pas définitivement tout de suite. Vous pouvez cliquer immédiatement sur {{label:Common.Undo}} dans la notification, ou faire défiler jusqu’à la section {{label:Files.Trash}} dans [[page:library]] pour {{label:Files.Restore}} un fichier, utiliser {{label:Files.DeletePermanently}} ou {{label:Files.EmptyTrash}}.
 
-Lorsque votre compte ChessRiddle est connecté, cliquez sur {{label:Library.Sync.Action}} sur [[page:library]] pour synchroniser les fichiers PGN et bases de données de parties sélectionnés avec votre bibliothèque privée sur ChessRiddle (jusqu’à 100 fichiers, 5 Mo, 40 000 coups et 5 000 parties par fichier). Les modifications, renommages, désélections et suppressions sont mis à jour automatiquement ; les historiques de parties téléchargés restent en local. La désactivation de la synchronisation vous permet de conserver ou de supprimer les fichiers synchronisés sur ChessRiddle.
+Lorsque votre compte ChessRiddle est connecté, cliquez sur {{label:Library.Sync.Action}} sur [[page:library]] pour synchroniser les fichiers PGN et bases de données de parties sélectionnés avec votre bibliothèque privée sur ChessRiddle (jusqu’à 100 fichiers, 5 Mo, 40 000 coups et 5 000 parties par fichier). Les modifications, renommages, désélections et suppressions sont mis à jour automatiquement ; les historiques de parties téléchargés restent en local. La désactivation de la synchronisation vous permet de conserver ou de supprimer les fichiers synchronisés sur ChessRiddle. Pour utiliser tes fichiers sur un autre ordinateur, connecte-toi avec le même compte et active la synchronisation ; les fichiers de tes autres appareils apparaissent dans la fenêtre de synchronisation, et {{label:Library.Sync.Remote.Get}} les télécharge. Ensuite, les modifications faites sur un appareil arrivent sur les autres, et Studio vérifie ChessRiddle chaque minute. Si un fichier a été modifié sur deux appareils, Studio demande quelle version garder : {{label:Library.Sync.Conflict.UseWebsite}}, {{label:Library.Sync.Conflict.KeepMine}} ou {{label:Library.Sync.Conflict.KeepBoth}}. Le site web reste en lecture seule.

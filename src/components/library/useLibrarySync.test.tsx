@@ -22,6 +22,8 @@ const mocks = vi.hoisted(() => ({
   librarySyncTurnOff: vi.fn(),
   librarySyncSetFileSelected: vi.fn(),
   librarySyncNow: vi.fn(),
+  librarySyncGetRemote: vi.fn(),
+  librarySyncResolveConflict: vi.fn(),
   librarySyncChanged: vi.fn(),
   warnSafely: vi.fn(),
 }));
@@ -33,6 +35,8 @@ vi.mock("@/platform/tauri", () => ({
     librarySyncTurnOff: mocks.librarySyncTurnOff,
     librarySyncSetFileSelected: mocks.librarySyncSetFileSelected,
     librarySyncNow: mocks.librarySyncNow,
+    librarySyncGetRemote: mocks.librarySyncGetRemote,
+    librarySyncResolveConflict: mocks.librarySyncResolveConflict,
   },
   tauriSubscriptions: {
     librarySyncChanged: mocks.librarySyncChanged,
@@ -61,6 +65,7 @@ function makeSnapshot(
     active,
     state,
     files: [],
+    remoteFiles: [],
   };
 }
 
@@ -225,7 +230,7 @@ describe("useLibrarySync", () => {
     expect(mocks.librarySyncSnapshot).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      listener?.({ payload: { revision: 5 } });
+      listener?.({ payload: { revision: 5, writtenDatabases: [], writtenWorkspace: null } });
     });
     expect(mocks.librarySyncSnapshot).toHaveBeenCalledTimes(2);
 
@@ -242,8 +247,8 @@ describe("useLibrarySync", () => {
 
     // Stale event with revision <= watermark does not trigger a refetch.
     await act(async () => {
-      listener?.({ payload: { revision: 5 } });
-      listener?.({ payload: { revision: 4 } });
+      listener?.({ payload: { revision: 5, writtenDatabases: [], writtenWorkspace: null } });
+      listener?.({ payload: { revision: 4, writtenDatabases: [], writtenWorkspace: null } });
     });
     expect(mocks.librarySyncSnapshot).toHaveBeenCalledTimes(2);
   });
@@ -280,6 +285,10 @@ describe("useLibrarySync", () => {
     );
     mocks.librarySyncNow.mockResolvedValue(makeSnapshot(ws, 4, { status: "synced" }, true));
     mocks.librarySyncTurnOff.mockResolvedValue(makeSnapshot(ws, 5, { status: "off" }, false));
+    mocks.librarySyncGetRemote.mockResolvedValue(makeSnapshot(ws, 6, { status: "synced" }, true));
+    mocks.librarySyncResolveConflict.mockResolvedValue(
+      makeSnapshot(ws, 7, { status: "synced" }, true),
+    );
 
     let latest!: UseLibrarySyncResult;
     await act(async () => {
@@ -317,6 +326,24 @@ describe("useLibrarySync", () => {
     });
     expect(mocks.librarySyncTurnOff).toHaveBeenCalledWith(ws, "keep");
     expect(latest.snapshot?.revision).toBe(5);
+
+    await act(async () => {
+      await latest.getRemote(["id-1", "id-2"]);
+    });
+    expect(mocks.librarySyncGetRemote).toHaveBeenCalledWith(ws, ["id-1", "id-2"]);
+    expect(latest.snapshot?.revision).toBe(6);
+
+    await act(async () => {
+      await latest.resolveConflict(file, "keepBoth", 4, "a".repeat(64));
+    });
+    expect(mocks.librarySyncResolveConflict).toHaveBeenCalledWith(
+      ws,
+      file,
+      "keepBoth",
+      4,
+      "a".repeat(64),
+    );
+    expect(latest.snapshot?.revision).toBe(7);
   });
 
   it("logs an initial snapshot failure with redacted details and retries with bounded backoff", async () => {
@@ -437,7 +464,7 @@ describe("useLibrarySync", () => {
     expect(latest.error).toBeNull();
 
     await act(async () => {
-      listener?.({ payload: { revision: 2 } });
+      listener?.({ payload: { revision: 2, writtenDatabases: [], writtenWorkspace: null } });
     });
     expect(latest.snapshot?.revision).toBe(1);
     expect(latest.snapshot?.state).toEqual({ status: "synced" });
@@ -496,7 +523,7 @@ describe("useLibrarySync", () => {
 
     let actionPromise!: Promise<void>;
     await act(async () => {
-      listener?.({ payload: { revision: 2 } });
+      listener?.({ payload: { revision: 2, writtenDatabases: [], writtenWorkspace: null } });
       actionPromise = latest.syncNow();
     });
 

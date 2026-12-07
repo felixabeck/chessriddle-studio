@@ -34,7 +34,7 @@ use crate::infra::path_authority::CommitDurability;
 use crate::infra::path_authority::{CapabilityDirectory, PreparedEntry};
 use std::ffi::OsStr;
 
-const TRASH_DIRECTORY: &str = ".en-croissant-trash";
+pub(crate) const TRASH_DIRECTORY: &str = ".en-croissant-trash";
 const MAX_TRASH_ORIGIN_BYTES: usize = 64 * 1024;
 const TRASH_PAGE_SIZE: usize = 64;
 

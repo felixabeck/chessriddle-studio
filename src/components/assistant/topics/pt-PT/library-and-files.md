@@ -2,7 +2,7 @@
 id: library-and-files
 title: Ficheiros e Biblioteca
 summary: Configure uma pasta de trabalho, crie e organize ficheiros PGN, abra e guarde partidas e faça a gestão do lixo.
-source: 8ba8f8cacb76446a
+source: f2f94396ca963163
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) reúne os ficheiros PGN da sua área de trabalho (partidas, repertórios, torneios, problemas e outros ficheiros) e as suas bases de dados de partidas.
@@ -24,4 +24,4 @@ Enquanto edita um ficheiro no tabuleiro de análise:
 
 Mover um ficheiro para {{label:Files.Trash}} não o elimina permanentemente de imediato. Pode clicar logo em {{label:Common.Undo}} no aviso, ou deslocar-se até à secção {{label:Files.Trash}} em [[page:library]] para {{label:Files.Restore}} um ficheiro, usar {{label:Files.DeletePermanently}} ou {{label:Files.EmptyTrash}}.
 
-Quando a sua conta ChessRiddle estiver ligada, clique em {{label:Library.Sync.Action}} em [[page:library]] para sincronizar os ficheiros PGN e bases de dados de partidas selecionados com a sua biblioteca privada no ChessRiddle (até 100 ficheiros, 5 MB, 40 000 lances e 5 000 partidas por ficheiro). As edições, alterações de nome, desseleções e eliminações são atualizadas automaticamente; os históricos de partidas transferidos permanecem locais. Ao desligar a sincronização, pode manter ou remover os ficheiros sincronizados no ChessRiddle.
+Quando a sua conta ChessRiddle estiver ligada, clique em {{label:Library.Sync.Action}} em [[page:library]] para sincronizar os ficheiros PGN e bases de dados de partidas selecionados com a sua biblioteca privada no ChessRiddle (até 100 ficheiros, 5 MB, 40 000 lances e 5 000 partidas por ficheiro). As edições, alterações de nome, desseleções e eliminações são atualizadas automaticamente; os históricos de partidas transferidos permanecem locais. Ao desligar a sincronização, pode manter ou remover os ficheiros sincronizados no ChessRiddle. Para usares os teus ficheiros noutro computador, inicia sessão lá com a mesma conta e ativa a sincronização; os ficheiros dos teus outros dispositivos aparecem na janela de sincronização e {{label:Library.Sync.Remote.Get}} transfere-os. A partir daí, as alterações num dispositivo chegam aos outros, e o Studio verifica o ChessRiddle a cada minuto. Se um ficheiro foi alterado em dois dispositivos, o Studio pergunta que versão manter: {{label:Library.Sync.Conflict.UseWebsite}}, {{label:Library.Sync.Conflict.KeepMine}} ou {{label:Library.Sync.Conflict.KeepBoth}}. O site continua só de leitura.

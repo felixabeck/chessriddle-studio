@@ -3,5 +3,6 @@
   "name": "Sicilian Najdorf (updated)",
   "kind": "games",
   "version": 2,
-  "content_sha256": "fedcba9876543210f8e6c4a2e0c8a6f4d2b1907f5e3c1a5978604b2d1e9c5f3a"
+  "content_sha256": "fedcba9876543210f8e6c4a2e0c8a6f4d2b1907f5e3c1a5978604b2d1e9c5f3a",
+  "source": "database"
 }

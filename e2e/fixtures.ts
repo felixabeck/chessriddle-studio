@@ -1974,6 +1974,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
                 active: false,
                 state: { status: "off" },
                 files: [],
+                remoteFiles: [],
             },
         },
         library_sync_turn_on: {
@@ -1984,6 +1985,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
                 active: true,
                 state: { status: "syncing", done: 0, total: 0 },
                 files: [],
+                remoteFiles: [],
             },
         },
         library_sync_turn_off: {
@@ -1994,6 +1996,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
                 active: false,
                 state: { status: "off" },
                 files: [],
+                remoteFiles: [],
             },
         },
         library_sync_set_file_selected: {
@@ -2004,6 +2007,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
                 active: true,
                 state: { status: "synced" },
                 files: [],
+                remoteFiles: [],
             },
         },
         library_sync_now: {
@@ -2014,6 +2018,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
                 active: true,
                 state: { status: "synced" },
                 files: [],
+                remoteFiles: [],
             },
         },
         get_puzzle_workspace: {
@@ -2851,13 +2856,15 @@ export function gameReportCommands(
     };
 }
 
-/** State-specific mock builders for the five Library sync native commands. */
+/** State-specific mock builders for the Library sync native commands. */
 export function librarySyncCommands(overrides: {
     snapshot?: MockCommand;
     turnOn?: MockCommand;
     turnOff?: MockCommand;
     setFileSelected?: MockCommand;
     syncNow?: MockCommand;
+    getRemote?: MockCommand;
+    resolveConflict?: MockCommand;
 }): NonNullable<MockScenario["commands"]> {
     return {
         ...(overrides.snapshot ? { library_sync_snapshot: overrides.snapshot } : {}),
@@ -2867,6 +2874,10 @@ export function librarySyncCommands(overrides: {
             ? { library_sync_set_file_selected: overrides.setFileSelected }
             : {}),
         ...(overrides.syncNow ? { library_sync_now: overrides.syncNow } : {}),
+        ...(overrides.getRemote ? { library_sync_get_remote: overrides.getRemote } : {}),
+        ...(overrides.resolveConflict
+            ? { library_sync_resolve_conflict: overrides.resolveConflict }
+            : {}),
     };
 }
 

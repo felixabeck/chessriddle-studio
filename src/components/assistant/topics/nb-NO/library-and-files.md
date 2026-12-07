@@ -2,7 +2,7 @@
 id: library-and-files
 title: Filer og biblioteket
 summary: Sett opp en arbeidsmappe, opprett og organiser PGN-filer, åpne og lagre partier og administrer papirkurven.
-source: 8ba8f8cacb76446a
+source: f2f94396ca963163
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) samler PGN-filene i arbeidsområdet ditt (partier, repertoarer, turneringer, oppgaver og andre filer) sammen med partidatabasene dine.
@@ -24,4 +24,4 @@ Mens du redigerer en fil på analysebrettet:
 
 Å flytte en fil til {{label:Files.Trash}} sletter den ikke permanent med én gang. Du kan klikke {{label:Common.Undo}} direkte i varselet, eller bla ned til delen {{label:Files.Trash}} i [[page:library]] for å bruke {{label:Files.Restore}}, {{label:Files.DeletePermanently}} eller {{label:Files.EmptyTrash}}.
 
-Når ChessRiddle-kontoen din er tilkoblet, klikker du {{label:Library.Sync.Action}} på [[page:library]] for å synkronisere valgte PGN-filer og partidatabaser til ditt private bibliotek på ChessRiddle (opptil 100 filer, 5 MB, 40 000 trekk og 5 000 partier per fil). Redigeringer, navneendringer, fravalg og slettinger oppdateres automatisk; nedlastede partihistorikker forblir lokale. Når du slår av synkronisering, kan du velge å beholde eller fjerne de synkroniserte filene på ChessRiddle.
+Når ChessRiddle-kontoen din er tilkoblet, klikker du {{label:Library.Sync.Action}} på [[page:library]] for å synkronisere valgte PGN-filer og partidatabaser til ditt private bibliotek på ChessRiddle (opptil 100 filer, 5 MB, 40 000 trekk og 5 000 partier per fil). Redigeringer, navneendringer, fravalg og slettinger oppdateres automatisk; nedlastede partihistorikker forblir lokale. Når du slår av synkronisering, kan du velge å beholde eller fjerne de synkroniserte filene på ChessRiddle. For å bruke filene dine på en annen datamaskin logger du inn der med samme konto og slår på synkronisering; filer fra de andre enhetene dine vises i synkroniseringsdialogen, og {{label:Library.Sync.Remote.Get}} laster dem ned. Etter det når endringer på én enhet de andre, og Studio sjekker ChessRiddle hvert minutt. Hvis en fil ble endret på to enheter, spør Studio hvilken versjon som skal beholdes: {{label:Library.Sync.Conflict.UseWebsite}}, {{label:Library.Sync.Conflict.KeepMine}} eller {{label:Library.Sync.Conflict.KeepBoth}}. Selve nettstedet er fortsatt skrivebeskyttet.

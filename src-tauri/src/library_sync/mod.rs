@@ -1,10 +1,13 @@
-//! Native one-way sync of Studio PGN files and game databases to the private ChessRiddle Library.
+//! Native sync of Studio PGN files and game databases with the private ChessRiddle Library:
+//! uploads, newer website versions from the user's other devices, files got onto this device,
+//! and the user's answer when a file changed on two devices.
 
 pub(crate) mod commands;
 pub(crate) mod planner;
 pub(crate) mod rejected_game;
 pub(crate) mod scan;
 pub(crate) mod state;
+pub(crate) mod transfer;
 pub(crate) mod wire;
 pub(crate) mod worker;
 
@@ -71,6 +74,111 @@ pub(crate) enum LibrarySyncFileStatus {
     StorageFull,
     Unreadable,
     Rejected,
+    /// The file changed here and on another device since they last agreed; the user chooses.
+    #[serde(rename_all = "camelCase")]
+    Conflict {
+        /// The website version the conflict is about; passed back with the user's choice.
+        server_version: u32,
+        /// This device's content the conflict is about; passed back with the user's choice.
+        local_sha: String,
+        /// Why the user's last choice for this conflict did not work, if it did not.
+        last_attempt: Option<LibrarySyncAttemptFailure>,
+    },
+    /// The newer website version is being downloaded into this file.
+    Downloading,
+    /// The newer website version could not be downloaded or is not usable.
+    #[serde(rename_all = "camelCase")]
+    DownloadFailed {
+        problem: LibrarySyncTransferProblem,
+    },
+    /// The newer website version could not be written into this file.
+    #[serde(rename_all = "camelCase")]
+    UpdateFailed {
+        problem: LibrarySyncTransferProblem,
+    },
+}
+
+/// Why getting a website version onto this device did not work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum LibrarySyncTransferProblem {
+    /// The website no longer has the file.
+    Gone,
+    TooLarge,
+    /// The downloaded content was incomplete or did not match what the website announced.
+    Corrupt,
+    /// The website version has no games, too many games, or a game Studio cannot read.
+    Invalid,
+    /// The ChessRiddle website does not offer downloads yet.
+    NeedsNewerWebsite,
+    /// The current content could not be saved as a version before replacing it.
+    SafetyVersion,
+    /// The file or database could not be written.
+    LocalWrite,
+}
+
+/// Why the user's last choice for a conflict did not work.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum LibrarySyncAttemptFailure {
+    /// "Keep mine": the website refused this device's version; `status` says why.
+    #[serde(rename_all = "camelCase")]
+    WebsiteRefused { status: LibrarySyncRefusal },
+    /// "Use the website version" or "Keep both": the website version could not be used.
+    #[serde(rename_all = "camelCase")]
+    Transfer { problem: LibrarySyncTransferProblem },
+}
+
+/// The website's reason for refusing an upload, as far as the conflict dialog names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum LibrarySyncRefusal {
+    TooLarge,
+    TooManyGames,
+    TooManyMoves,
+    InvalidPgn,
+    LibraryFull,
+    StorageFull,
+    Other,
+}
+
+/// The user's choice for a conflict.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum LibrarySyncResolution {
+    UseWebsite,
+    KeepMine,
+    KeepBoth,
+}
+
+/// What a synced website file is in Studio, as far as the website knows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum LibrarySyncRemoteSource {
+    File,
+    Database,
+}
+
+/// Progress of getting one website file onto this device.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum LibrarySyncRemoteStatus {
+    Available,
+    Downloading,
+    #[serde(rename_all = "camelCase")]
+    Failed {
+        problem: LibrarySyncTransferProblem,
+    },
+}
+
+/// A synced website file this device does not have.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LibrarySyncRemoteFile {
+    pub id: String,
+    pub name: String,
+    pub source: LibrarySyncRemoteSource,
+    pub status: LibrarySyncRemoteStatus,
 }
 
 /// Why the website could not read a game, when the cause is one the user can act on.
@@ -120,6 +228,9 @@ impl LibrarySyncFileStatus {
                 | Self::StorageFull
                 | Self::Unreadable
                 | Self::Rejected
+                | Self::Conflict { .. }
+                | Self::DownloadFailed { .. }
+                | Self::UpdateFailed { .. }
         )
     }
 }
@@ -164,6 +275,8 @@ pub(crate) struct LibrarySyncSnapshot {
     pub active: bool,
     pub state: LibrarySyncState,
     pub files: Vec<LibrarySyncFile>,
+    /// Synced website files this device does not have yet (empty unless sync is on here).
+    pub remote_files: Vec<LibrarySyncRemoteFile>,
 }
 
 /// Monotonic change signal emitted to the renderer (at most 4 Hz); the renderer refetches the
@@ -172,4 +285,8 @@ pub(crate) struct LibrarySyncSnapshot {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LibrarySyncChanged {
     pub revision: u32,
+    /// Databases sync wrote since the previous event, so open views reload them.
+    pub written_databases: Vec<DatabaseHandle>,
+    /// The folder whose files sync wrote since the previous event, if any.
+    pub written_workspace: Option<FileWorkspaceHandle>,
 }

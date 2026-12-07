@@ -280,7 +280,10 @@ pub(crate) async fn restore_database_version(
                     Err(DatabaseRestoreError::SafetyVersionFailed) => {
                         Ok(RestoreOutcome::SafetyVersionFailed)
                     }
-                    Err(DatabaseRestoreError::Failed(error)) => Err(error),
+                    Err(
+                        DatabaseRestoreError::Unavailable(error)
+                        | DatabaseRestoreError::Failed(error),
+                    ) => Err(error),
                 }
             })
             .await

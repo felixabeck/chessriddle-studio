@@ -2634,8 +2634,48 @@ async fn run_after_whole_file_replace(
 pub(crate) async fn with_pgn_overwrite<T, F>(
     resolved: crate::infra::path_authority::ResolvedPath,
     repository: PgnRepository,
+    rebind: PgnCapabilityRebind,
+    cancellation: CancellationToken,
+    overwrite: impl FnOnce(CancellationToken) -> F,
+) -> Result<T, Error>
+where
+    F: std::future::Future<Output = Result<T, Error>>,
+{
+    with_pgn_overwrite_versioned(
+        resolved,
+        repository,
+        rebind,
+        cancellation,
+        OverwriteVersion::BestEffort,
+        overwrite,
+    )
+    .await
+}
+
+const DOWNLOAD_VERSION_FAILED: &str = "the current file could not be saved as a version";
+
+/// Whether `error` is a required overwrite version that could not be taken.
+pub(crate) fn is_download_version_failure(error: &Error) -> bool {
+    matches!(error, Error::Conflict(message) if message == DOWNLOAD_VERSION_FAILED)
+}
+
+/// Whether a failed version capture before an overwrite stops it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OverwriteVersion {
+    /// Log the failure and overwrite anyway (an export the user started).
+    BestEffort,
+    /// Refuse the overwrite with [`Error::Conflict`] when no version could be saved (a Library
+    /// sync download replacing the file without asking). A file Studio cannot read as PGN is
+    /// still saved as a version, with no game count, before it is replaced.
+    Required,
+}
+
+pub(crate) async fn with_pgn_overwrite_versioned<T, F>(
+    resolved: crate::infra::path_authority::ResolvedPath,
+    repository: PgnRepository,
     mut rebind: PgnCapabilityRebind,
     cancellation: CancellationToken,
+    version: OverwriteVersion,
     overwrite: impl FnOnce(CancellationToken) -> F,
 ) -> Result<T, Error>
 where
@@ -2671,22 +2711,61 @@ where
         }
         resolve_practice_before_mutation(&repository, Some(&rebind), &cancellation).await?;
         if snapshot.revision.size > 0 {
-            match scan_current(snapshot, &repository, &cancellation).await {
-                Ok((_, games)) => {
-                    capture_pgn_version(
+            let games = match scan_current(snapshot, &repository, &cancellation).await {
+                Ok((_, games)) => Some(games.len()),
+                Err(Error::Cancellation) => return Err(Error::Cancellation),
+                Err(error) => {
+                    log::warn!(
+                        "PGN scan before an overwrite failed: {}",
+                        error.diagnostic()
+                    );
+                    None
+                }
+            };
+            match version {
+                OverwriteVersion::BestEffort => {
+                    // An export over a file Studio cannot read takes no version.
+                    if let Some(games) = games {
+                        capture_pgn_version(
+                            &repository,
+                            Some(&rebind),
+                            &current,
+                            games,
+                            &cancellation,
+                        )
+                        .await
+                    }
+                }
+                OverwriteVersion::Required => {
+                    // The version keeps the bytes; a file Studio cannot read is kept with no
+                    // game count.
+                    match capture_pgn_version_with(
                         &repository,
                         Some(&rebind),
                         &current,
-                        games.len(),
+                        games.unwrap_or(0),
+                        crate::version_history::store::CaptureMode::Forced,
+                        crate::version_history::store::VersionReason::Edit,
                         &cancellation,
                     )
                     .await
+                    {
+                        Ok(Some(_)) => {}
+                        // No version history: the version the download needs cannot exist.
+                        Ok(None) => {
+                            log::warn!("PGN version before a download: no version history");
+                            return Err(Error::Conflict(DOWNLOAD_VERSION_FAILED.into()));
+                        }
+                        Err(Error::Cancellation) => return Err(Error::Cancellation),
+                        Err(error) => {
+                            log::warn!(
+                                "PGN version before a download could not be taken: {}",
+                                error.diagnostic()
+                            );
+                            return Err(Error::Conflict(DOWNLOAD_VERSION_FAILED.into()));
+                        }
+                    }
                 }
-                Err(Error::Cancellation) => return Err(Error::Cancellation),
-                Err(error) => log::warn!(
-                    "PGN version before an overwrite could not be taken: {}",
-                    error.diagnostic()
-                ),
             }
         }
     }
@@ -2695,6 +2774,58 @@ where
         log::warn!("PGN cache invalidation after an overwrite failed: {error}");
     }
     result
+}
+
+/// Replaces the Library PGN `file` with `bytes` (a Library sync download), only while the file
+/// still has `expected_revision`. The current content is saved as a version first and a failed
+/// capture refuses the write.
+pub(crate) async fn replace_pgn_with_download(
+    authority: crate::infra::path_authority::SharedPathAuthority,
+    repository: PgnRepository,
+    file: &crate::infra::path_authority::FileWorkspaceHandle,
+    expected_revision: String,
+    bytes: Vec<u8>,
+    cancellation: CancellationToken,
+) -> Result<(), Error> {
+    let resolved = authority.with_mut(|authority| {
+        authority.resolve(
+            file.path_ref(),
+            crate::infra::path_authority::PathOperation::WritePgn,
+            &[],
+        )
+    })??;
+    let rebind = PgnCapabilityRebind::new(authority.clone(), file);
+    let path_ref = file.path_ref().clone();
+    with_pgn_overwrite_versioned(
+        resolved,
+        repository,
+        rebind,
+        cancellation,
+        OverwriteVersion::Required,
+        move |token| async move {
+            BLOCKING_GATEWAY
+                .spawn_cancellable(token, move |token| {
+                    let mut target = authority.with_mut(|authority| {
+                        authority.resolve(
+                            &path_ref,
+                            crate::infra::path_authority::PathOperation::WritePgn,
+                            &[],
+                        )
+                    })??;
+                    let snapshot = target.pgn_snapshot()?;
+                    if revision_string(&snapshot) != expected_revision {
+                        return Err(Error::StaleGame);
+                    }
+                    target.replace_pgn_atomic(snapshot, token, |_, replacement| {
+                        replacement.write_all(&bytes)?;
+                        Ok(())
+                    })?;
+                    Ok(())
+                })
+                .await
+        },
+    )
+    .await
 }
 
 /// Runs `export`, which replaces the PGN file `destination` whole (a database export, a Library

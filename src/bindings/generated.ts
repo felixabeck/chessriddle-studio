@@ -149,6 +149,29 @@ async librarySyncNow(workspace: FileWorkspaceHandle) : Promise<Result<LibrarySyn
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Gets the synced website files `ids` onto this device (Library sync on several devices).
+ */
+async librarySyncGetRemote(workspace: FileWorkspaceHandle, ids: string[]) : Promise<Result<LibrarySyncSnapshot, LibrarySyncError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("library_sync_get_remote", { workspace, ids }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Answers the conflict of `file`. `server_version` and `local_sha` come unchanged from the
+ * conflict status the user answered, so an answer to an outdated conflict changes nothing.
+ */
+async librarySyncResolveConflict(workspace: FileWorkspaceHandle, file: LibrarySyncHandle, choice: LibrarySyncResolution, serverVersion: number, localSha: string) : Promise<Result<LibrarySyncSnapshot, LibrarySyncError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("library_sync_resolve_conflict", { workspace, file, choice, serverVersion, localSha }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async listVersions(source: VersionSource) : Promise<Result<VersionList, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("list_versions", { source }) };
@@ -3810,10 +3833,30 @@ export type LatestRatingData = { time_control: string; date: string; time: strin
 export type LexPgnGamesOutcome = { status: "games"; games: LexedPgnGame[] } | { status: "tooManyGames"; count: number }
 export type LexedPgnGame = { status: "ok"; tokens: Token[] } | { status: "failed"; message: string }
 /**
+ * Why the user's last choice for a conflict did not work.
+ */
+export type LibrarySyncAttemptFailure = 
+/**
+ * "Keep mine": the website refused this device's version; `status` says why.
+ */
+{ kind: "websiteRefused"; status: LibrarySyncRefusal } | 
+/**
+ * "Use the website version" or "Keep both": the website version could not be used.
+ */
+{ kind: "transfer"; problem: LibrarySyncTransferProblem }
+/**
  * Monotonic change signal emitted to the renderer (at most 4 Hz); the renderer refetches the
  * snapshot for its active workspace.
  */
-export type LibrarySyncChanged = { revision: number }
+export type LibrarySyncChanged = { revision: number; 
+/**
+ * Databases sync wrote since the previous event, so open views reload them.
+ */
+writtenDatabases: DatabaseHandle[]; 
+/**
+ * The folder whose files sync wrote since the previous event, if any.
+ */
+writtenWorkspace: FileWorkspaceHandle | null }
 /**
  * Closed command error vocabulary for Library sync IPC commands.
  */
@@ -3825,7 +3868,23 @@ export type LibrarySyncFile = { handle: LibrarySyncHandle; name: string; folderL
 /**
  * Closed per-file sync status vocabulary exposed to the renderer.
  */
-export type LibrarySyncFileStatus = { kind: "synced" } | { kind: "pending" } | { kind: "uploading" } | { kind: "notSelected" } | { kind: "tooLarge" } | { kind: "tooManyMoves" } | { kind: "tooManyGames" } | { kind: "invalidPgn"; gameNumber: number | null; problem: LibrarySyncGameProblem | null; header: LibrarySyncGameHeader | null } | { kind: "unsupportedVariant" } | { kind: "tooComplex" } | { kind: "commentTooLong" } | { kind: "empty" } | { kind: "libraryFull" } | { kind: "storageFull" } | { kind: "unreadable" } | { kind: "rejected" }
+export type LibrarySyncFileStatus = { kind: "synced" } | { kind: "pending" } | { kind: "uploading" } | { kind: "notSelected" } | { kind: "tooLarge" } | { kind: "tooManyMoves" } | { kind: "tooManyGames" } | { kind: "invalidPgn"; gameNumber: number | null; problem: LibrarySyncGameProblem | null; header: LibrarySyncGameHeader | null } | { kind: "unsupportedVariant" } | { kind: "tooComplex" } | { kind: "commentTooLong" } | { kind: "empty" } | { kind: "libraryFull" } | { kind: "storageFull" } | { kind: "unreadable" } | { kind: "rejected" } | 
+/**
+ * The file changed here and on another device since they last agreed; the user chooses.
+ */
+{ kind: "conflict"; serverVersion: number; localSha: string; lastAttempt: LibrarySyncAttemptFailure | null } | 
+/**
+ * The newer website version is being downloaded into this file.
+ */
+{ kind: "downloading" } | 
+/**
+ * The newer website version could not be downloaded or is not usable.
+ */
+{ kind: "downloadFailed"; problem: LibrarySyncTransferProblem } | 
+/**
+ * The newer website version could not be written into this file.
+ */
+{ kind: "updateFailed"; problem: LibrarySyncTransferProblem }
 /**
  * Header of the game the website rejected, read from the uploaded bytes so the user can find
  * the game; a field is absent when the PGN leaves it empty or as a placeholder made only of
@@ -3842,13 +3901,65 @@ export type LibrarySyncGameProblem = "illegalMove" | "invalidPosition" | "emptyG
  */
 export type LibrarySyncHandle = FileWorkspaceHandle | DatabaseHandle
 /**
+ * The website's reason for refusing an upload, as far as the conflict dialog names it.
+ */
+export type LibrarySyncRefusal = "tooLarge" | "tooManyGames" | "tooManyMoves" | "invalidPgn" | "libraryFull" | "storageFull" | "other"
+/**
+ * A synced website file this device does not have.
+ */
+export type LibrarySyncRemoteFile = { id: string; name: string; source: LibrarySyncRemoteSource; status: LibrarySyncRemoteStatus }
+/**
+ * What a synced website file is in Studio, as far as the website knows.
+ */
+export type LibrarySyncRemoteSource = "file" | "database"
+/**
+ * Progress of getting one website file onto this device.
+ */
+export type LibrarySyncRemoteStatus = { kind: "available" } | { kind: "downloading" } | { kind: "failed"; problem: LibrarySyncTransferProblem }
+/**
+ * The user's choice for a conflict.
+ */
+export type LibrarySyncResolution = "useWebsite" | "keepMine" | "keepBoth"
+/**
  * Full Library sync snapshot for one workspace.
  */
-export type LibrarySyncSnapshot = { workspace: FileWorkspaceHandle; revision: number; available: boolean; active: boolean; state: LibrarySyncState; files: LibrarySyncFile[] }
+export type LibrarySyncSnapshot = { workspace: FileWorkspaceHandle; revision: number; available: boolean; active: boolean; state: LibrarySyncState; files: LibrarySyncFile[]; 
+/**
+ * Synced website files this device does not have yet (empty unless sync is on here).
+ */
+remoteFiles: LibrarySyncRemoteFile[] }
 /**
  * Closed overall Library sync state vocabulary exposed to the renderer.
  */
 export type LibrarySyncState = { status: "off" } | { status: "otherFolder" } | { status: "syncing"; done: number; total: number } | { status: "synced" } | { status: "attention"; count: number } | { status: "removing"; done: number; total: number } | { status: "offline" } | { status: "serverBusy" } | { status: "serverError" } | { status: "signInNeeded" } | { status: "unavailable" } | { status: "folderUnavailable" } | { status: "localError" }
+/**
+ * Why getting a website version onto this device did not work.
+ */
+export type LibrarySyncTransferProblem = 
+/**
+ * The website no longer has the file.
+ */
+"gone" | "tooLarge" | 
+/**
+ * The downloaded content was incomplete or did not match what the website announced.
+ */
+"corrupt" | 
+/**
+ * The website version has no games, too many games, or a game Studio cannot read.
+ */
+"invalid" | 
+/**
+ * The ChessRiddle website does not offer downloads yet.
+ */
+"needsNewerWebsite" | 
+/**
+ * The current content could not be saved as a version before replacing it.
+ */
+"safetyVersion" | 
+/**
+ * The file or database could not be written.
+ */
+"localWrite"
 /**
  * How turning Library sync off treats files already synced to the website.
  */

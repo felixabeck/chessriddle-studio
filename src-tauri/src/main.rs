@@ -1864,6 +1864,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             library_sync::commands::library_sync_turn_off,
             library_sync::commands::library_sync_set_file_selected,
             library_sync::commands::library_sync_now,
+            library_sync::commands::library_sync_get_remote,
+            library_sync::commands::library_sync_resolve_conflict,
             version_history::commands::list_versions,
             version_history::commands::set_database_version_history,
             version_history::commands::restore_file_version,
@@ -6800,13 +6802,30 @@ mod blocking_offload_scans {
             library_sync_scan,
         );
 
-        let library_sync_put = body_at_indent(&library_sync_src, "async fn put_with_replan(");
+        let library_sync_gate =
+            body_at_indent(&library_sync_src, "async fn database_migration_gate(");
         assert!(
-            library_sync_put.contains("wait_for_migration(")
-                && library_sync_put.contains("FolderSwitchKind::Database"),
-            "library_sync::worker::put_with_replan must wait on FolderSwitchKind::Database"
+            library_sync_gate.contains("wait_for_migration(")
+                && library_sync_gate.contains("FolderSwitchKind::Database"),
+            "library_sync::worker::database_migration_gate must wait on FolderSwitchKind::Database"
         );
-        assert_gate_precedes_claims("library_sync/worker.rs::put_with_replan", library_sync_put);
+        // Every Library sync path that reads or writes a database passes the gate first.
+        for function in [
+            "async fn put_target(",
+            "async fn pull_into(",
+            "async fn create_from_website(",
+        ] {
+            let body = body_at_indent(&library_sync_src, function);
+            let gate = body
+                .find("self.database_migration_gate(")
+                .unwrap_or_else(|| panic!("library_sync {function} must pass the migration gate"));
+            if let Some(claim) = body.find("BLOCKING_GATEWAY") {
+                assert!(
+                    gate < claim,
+                    "library_sync {function} must pass the migration gate before BLOCKING_GATEWAY"
+                );
+            }
+        }
 
         // Commands that delegate through one of the verified choke points above or through
         // `EngineSupervisor` admission gates (whose own gate tests verify waiting before launch).
@@ -6836,6 +6855,8 @@ mod blocking_offload_scans {
             ("library_sync_turn_off", ".turn_off("),
             ("library_sync_set_file_selected", ".set_file_selected("),
             ("library_sync_now", ".sync_now("),
+            ("library_sync_get_remote", ".get_remote("),
+            ("library_sync_resolve_conflict", ".resolve_conflict("),
         ];
 
         // Single explicit allowlist of non-migrating commands across the entire `src-tauri/src`

@@ -384,8 +384,25 @@ pub(super) fn read_import_games(
     context: &mut ImportFileContext,
     account: Option<&linked_collections::AccountIdentity>,
     cancellation: &CancellationToken,
-    mut insert: impl FnMut(TempGame) -> Result<(), Error>,
+    insert: impl FnMut(TempGame) -> Result<(), Error>,
 ) -> Result<(), Error> {
+    read_import_games_counted(source, context, account, cancellation, insert).map(|_| ())
+}
+
+/// Games an import read: how many began, and how many were skipped or lost content.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ImportCounts {
+    pub started: usize,
+    pub lossy: usize,
+}
+
+fn read_import_games_counted(
+    source: impl std::io::Read,
+    context: &mut ImportFileContext,
+    account: Option<&linked_collections::AccountIdentity>,
+    cancellation: &CancellationToken,
+    mut insert: impl FnMut(TempGame) -> Result<(), Error>,
+) -> Result<ImportCounts, Error> {
     let mut importer = Importer::new(account);
     let mut reader = BufferedReader::new(CancellableRead::new(
         SourceRead::new(source, &context.source),
@@ -411,12 +428,97 @@ pub(super) fn read_import_games(
             }
         })?;
         let Some(parsed_game) = parsed else {
-            return Ok(());
+            return Ok(ImportCounts {
+                started: importer.games_started,
+                lossy: importer.lossy_games,
+            });
         };
         cancellation_check(cancellation)?;
         if let Some(game) = parsed_game {
             insert(game)?;
         }
+    }
+}
+
+/// Why a Library sync download cannot be used.
+#[derive(Debug)]
+pub(crate) enum DownloadImportError {
+    /// No game, more than `max_games`, or a game skipped or kept with lost content.
+    Invalid,
+    Failed(Error),
+}
+
+impl From<Error> for DownloadImportError {
+    fn from(error: Error) -> Self {
+        Self::Failed(error)
+    }
+}
+
+/// Reads `pgn` like an import without writing anything and refuses it unless every game imports
+/// completely and there are 1 to `max_games` games. Returns the game count.
+pub(crate) fn check_download_pgn(
+    pgn: &[u8],
+    max_games: usize,
+    cancellation: &CancellationToken,
+) -> Result<usize, DownloadImportError> {
+    let mut context = ImportFileContext::default();
+    let counts = read_import_games_counted(pgn, &mut context, None, cancellation, |_| Ok(()))
+        .map_err(|error| match error {
+            Error::Cancellation => DownloadImportError::Failed(Error::Cancellation),
+            _ => DownloadImportError::Invalid,
+        })?;
+    if counts.started == 0 || counts.started > max_games || counts.lossy > 0 {
+        return Err(DownloadImportError::Invalid);
+    }
+    Ok(counts.started)
+}
+
+/// Imports `pgn` strictly (as [`check_download_pgn`]) into `target`, a new scratch database file
+/// outside the Library, titled `title`, and returns the hash of the database exported again as
+/// PGN, read in the same write lock so nothing changes in between.
+pub(crate) fn import_download_into_scratch(
+    repository: &DatabaseRepository,
+    target: &crate::infra::path_authority::DatabaseFileTarget,
+    title: &str,
+    pgn: &[u8],
+    max_games: usize,
+    max_bytes: u64,
+    cancellation: &CancellationToken,
+) -> Result<String, DownloadImportError> {
+    check_download_pgn(pgn, max_games, cancellation)?;
+    let mut incomplete = false;
+    let exported = repository.with_write_lock_cancellable(target, cancellation, || {
+        let mut connection = repository.initialization_connection(target, Some(cancellation))?;
+        let db = &mut *connection;
+        let mut context = ImportFileContext::default();
+        db.transaction::<_, Error, _>(|db| {
+            migrations::prepare_database_with_validation(db, title, "")?;
+            let mut inserted = 0usize;
+            let counts =
+                read_import_games_counted(pgn, &mut context, None, cancellation, |game| {
+                    game.insert_to_db(db)?;
+                    inserted += 1;
+                    Ok(())
+                })?;
+            if counts.lossy > 0 || inserted != counts.started || inserted == 0 {
+                // Rolls the transaction back; reported as an invalid download below.
+                incomplete = true;
+                return Err(Error::InvalidInput(
+                    "download did not import completely".into(),
+                ));
+            }
+            if !check_index_exists(db)? {
+                create_required_indexes(db)?;
+            }
+            refresh_derived_database_data(db)
+        })?;
+        super::sync_export::export_connection_pgn_bounded(db, max_games, max_bytes, cancellation)
+    });
+    match exported {
+        Ok(super::sync_export::BoundedDatabaseExport::Exported { sha256, .. }) => Ok(sha256),
+        Ok(_) => Err(DownloadImportError::Invalid),
+        Err(_) if incomplete => Err(DownloadImportError::Invalid),
+        Err(error) => Err(DownloadImportError::Failed(error)),
     }
 }
 
@@ -1001,5 +1103,36 @@ mod migration_gate_tests {
                 // Claim succeeded; downstream empty-file/dummy-db handling returned its own error.
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod download_check_tests {
+    use super::*;
+
+    const GAME: &str = "[Event \"A\"]\n[Result \"*\"]\n\n1. e4 e5 *\n\n";
+
+    fn check(pgn: &str, max_games: usize) -> Result<usize, DownloadImportError> {
+        check_download_pgn(pgn.as_bytes(), max_games, &CancellationToken::new())
+    }
+
+    #[test]
+    fn a_download_is_refused_unless_every_game_imports_completely() {
+        assert!(matches!(check(GAME, 5), Ok(1)));
+        assert!(matches!(check(&GAME.repeat(3), 3), Ok(3)));
+        // No game at all.
+        assert!(matches!(check("", 5), Err(DownloadImportError::Invalid)));
+        // More games than a Library file may hold.
+        assert!(matches!(
+            check(&GAME.repeat(3), 2),
+            Err(DownloadImportError::Invalid)
+        ));
+        // One game of several has a move that cannot be played: it would be lost on import.
+        let unplayable =
+            format!("{GAME}[Event \"B\"]\n[Result \"*\"]\n\n1. e4 e5 2. Ke3 *\n\n{GAME}");
+        assert!(matches!(
+            check(&unplayable, 5),
+            Err(DownloadImportError::Invalid)
+        ));
     }
 }

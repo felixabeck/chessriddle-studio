@@ -2,6 +2,7 @@ import type {
     FileWorkspaceHandle,
     LibrarySyncError,
     LibrarySyncHandle,
+    LibrarySyncResolution,
     LibrarySyncSnapshot,
     LibrarySyncTurnOffMode,
 } from "@/bindings";
@@ -22,6 +23,13 @@ export type UseLibrarySyncResult = {
     turnOff: (mode: LibrarySyncTurnOffMode) => Promise<void>;
     setFileSelected: (file: LibrarySyncHandle, selected: boolean) => Promise<void>;
     syncNow: () => Promise<void>;
+    getRemote: (ids: string[]) => Promise<void>;
+    resolveConflict: (
+        file: LibrarySyncHandle,
+        choice: LibrarySyncResolution,
+        serverVersion: number,
+        localSha: string,
+    ) => Promise<void>;
 };
 
 function toSyncError(error: unknown): LibrarySyncError {
@@ -254,6 +262,24 @@ export function useLibrarySync(workspace: FileWorkspaceHandle | null): UseLibrar
         [runAction],
     );
 
+    const getRemote = useCallback(
+        (ids: string[]) => runAction((target) => tauri.librarySyncGetRemote(target, ids)),
+        [runAction],
+    );
+
+    const resolveConflict = useCallback(
+        (
+            file: LibrarySyncHandle,
+            choice: LibrarySyncResolution,
+            serverVersion: number,
+            localSha: string,
+        ) =>
+            runAction((target) =>
+                tauri.librarySyncResolveConflict(target, file, choice, serverVersion, localSha),
+            ),
+        [runAction],
+    );
+
     const matchesWorkspace =
         snapshot !== null &&
         workspaceKey !== null &&
@@ -267,5 +293,7 @@ export function useLibrarySync(workspace: FileWorkspaceHandle | null): UseLibrar
         turnOff,
         setFileSelected,
         syncNow,
+        getRemote,
+        resolveConflict,
     };
 }

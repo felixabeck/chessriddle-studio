@@ -2,7 +2,7 @@
 id: library-and-files
 title: Dateien und die Bibliothek
 summary: Workspace-Ordner einrichten, PGN-Dateien erstellen und ordnen, Partien öffnen und speichern sowie den Papierkorb verwalten.
-source: 8ba8f8cacb76446a
+source: f2f94396ca963163
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) führt deine Workspace-PGN-Dateien (Partien, Repertoires, Turniere, Puzzles und sonstige Dateien) mit deinen Partiedatenbanken zusammen.
@@ -24,4 +24,4 @@ Während du eine Datei auf dem Analysebrett bearbeitest:
 
 Das Verschieben einer Datei in {{label:Files.Trash}} löscht sie nicht sofort endgültig. Du kannst im Hinweis direkt auf {{label:Common.Undo}} klicken oder in [[page:library]] zum Bereich {{label:Files.Trash}} scrollen, um eine Datei mit {{label:Files.Restore}} wiederherzustellen, sie mit {{label:Files.DeletePermanently}} zu entfernen oder {{label:Files.EmptyTrash}} auszuführen.
 
-Wenn dein ChessRiddle-Konto verbunden ist, klicke in [[page:library]] auf {{label:Library.Sync.Action}}, um ausgewählte PGN-Dateien und Partiedatenbanken in deine private Bibliothek auf ChessRiddle zu synchronisieren (bis zu 100 Dateien, 5 MB, 40.000 Züge und 5.000 Partien pro Datei). Änderungen, Umbenennungen, Abwahlen und Löschungen werden automatisch übernommen; heruntergeladene Partieverläufe bleiben lokal. Beim Ausschalten kannst du entscheiden, ob die synchronisierten Dateien auf ChessRiddle behalten oder entfernt werden.
+Wenn dein ChessRiddle-Konto verbunden ist, klicke in [[page:library]] auf {{label:Library.Sync.Action}}, um ausgewählte PGN-Dateien und Partiedatenbanken in deine private Bibliothek auf ChessRiddle zu synchronisieren (bis zu 100 Dateien, 5 MB, 40.000 Züge und 5.000 Partien pro Datei). Änderungen, Umbenennungen, Abwahlen und Löschungen werden automatisch übernommen; heruntergeladene Partieverläufe bleiben lokal. Beim Ausschalten kannst du entscheiden, ob die synchronisierten Dateien auf ChessRiddle behalten oder entfernt werden. Um deine Dateien auf einem anderen Computer zu nutzen, melde dich dort mit demselben Konto an und schalte die Synchronisierung ein; Dateien von deinen anderen Geräten stehen im Synchronisierungsdialog, und {{label:Library.Sync.Remote.Get}} lädt sie herunter. Danach erreichen Änderungen auf einem Gerät auch die anderen, und Studio prüft ChessRiddle jede Minute. Wurde eine Datei auf zwei Geräten geändert, fragt Studio, welche Version bleibt: {{label:Library.Sync.Conflict.UseWebsite}}, {{label:Library.Sync.Conflict.KeepMine}} oder {{label:Library.Sync.Conflict.KeepBoth}}. Die Website selbst bleibt schreibgeschützt.

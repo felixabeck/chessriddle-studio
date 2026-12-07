@@ -299,7 +299,7 @@ pub(crate) fn export_database_pgn_bounded(
     export_connection_pgn_bounded(&mut db, max_games, max_bytes, cancellation)
 }
 
-fn export_connection_pgn_bounded(
+pub(super) fn export_connection_pgn_bounded(
     db: &mut SqliteConnection,
     max_games: usize,
     max_bytes: u64,

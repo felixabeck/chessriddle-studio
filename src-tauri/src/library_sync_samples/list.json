@@ -6,14 +6,17 @@
       "name": "Sicilian Najdorf",
       "kind": "repertoire",
       "version": 2,
-      "content_sha256": "a3f5c9e1d2b4068795a1c3e5f7091b2d4f6a8c0e2a4c6e8f0123456789abcdef"
+      "content_sha256": "a3f5c9e1d2b4068795a1c3e5f7091b2d4f6a8c0e2a4c6e8f0123456789abcdef",
+      "source": "file"
     },
     {
       "studio_file_id": "33333333-3333-4333-8333-333333333333",
       "name": "Autumn Open",
       "kind": "games",
       "version": 1,
-      "content_sha256": "fedcba9876543210f8e6c4a2e0c8a6f4d2b1907f5e3c1a5978604b2d1e9c5f3a"
+      "content_sha256": "fedcba9876543210f8e6c4a2e0c8a6f4d2b1907f5e3c1a5978604b2d1e9c5f3a",
+      "source": null
     }
-  ]
+  ],
+  "content_download": true
 }

@@ -15,7 +15,7 @@ use crate::{
         DatabaseHandle, FileWorkspaceHandle, PathAvailability, PathOperation, SharedPathAuthority,
     },
     library_sync::{
-        state::{SyncEntry, SyncSource, SyncState, MAX_STATE_ENTRIES},
+        state::{SyncBase, SyncEntry, SyncSource, SyncState, MAX_STATE_ENTRIES},
         wire::{
             is_valid_studio_file_id, LibraryFileKind, StudioLibraryFile, LIBRARY_MAX_BYTES,
             LIBRARY_MAX_GAMES,
@@ -211,6 +211,16 @@ pub(crate) enum CandidateReadOutcome {
     InvalidPgn,
     Deferred,
     Unreadable,
+}
+
+/// The data revision a database revision string (`database_revision_string`) ends with.
+pub(crate) fn database_data_revision(revision: &str) -> Option<u64> {
+    revision
+        .strip_prefix("db:")?
+        .rsplit(':')
+        .next()?
+        .parse()
+        .ok()
 }
 
 fn database_revision_string(identity: &DatabaseIdentity) -> String {
@@ -988,6 +998,16 @@ pub(crate) fn match_candidates_to_entries(
                         last_content_sha256: Some(sha.to_owned()),
                         missed_scans: 0,
                         last_rejection: None,
+                        // Both sides hold these bytes now: the website half from its row, the
+                        // local half from the local item.
+                        base: Some(SyncBase {
+                            server_version: server_file.version,
+                            server_sha256: server_file.content_sha256.clone(),
+                            local_sha256: sha.to_owned(),
+                            local_name: candidate.normalized_name.clone(),
+                            local_kind: candidate.kind,
+                        }),
+                        removed_by_deselect: false,
                     },
                 );
                 claimed_entries.insert(id.clone());
@@ -1021,6 +1041,8 @@ pub(crate) fn match_candidates_to_entries(
                 last_content_sha256: candidate.content_sha256.clone(),
                 missed_scans: 0,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
         claimed_entries.insert(id.clone());
@@ -1050,10 +1072,12 @@ pub(crate) fn match_candidates_to_entries(
                 SyncSource::File => files_complete,
                 SyncSource::Database => databases_complete,
             };
+            // A deselected entry this device already removed from the website keeps no claim on
+            // a row another device re-created: once its local item is gone it is dropped.
             !source_complete
                 || claimed_entries.contains(id)
                 || entry.missed_scans < ABSENCE_DELETE_THRESHOLD
-                || server_ids.contains(id.as_str())
+                || (server_ids.contains(id.as_str()) && !entry.removed_by_deselect)
         });
     }
 
@@ -1391,6 +1415,8 @@ mod tests {
                 last_content_sha256: Some("old-sha".into()),
                 missed_scans: 0,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
         let candidates = vec![cand(
@@ -1434,6 +1460,8 @@ mod tests {
                 last_content_sha256: Some("sha-a".into()),
                 missed_scans: 0,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
         let candidates = vec![
@@ -1483,6 +1511,8 @@ mod tests {
                 last_content_sha256: Some("sha-1".into()),
                 missed_scans: 1,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
         let candidates = vec![cand("h-new", "renamed.pgn", Some("sha-1"))];
@@ -1518,6 +1548,7 @@ mod tests {
             kind: LibraryFileKind::Games,
             version: 1,
             content_sha256: Some("dup-sha".into()),
+            source: None,
         }];
         let candidates = vec![
             cand("h-1", "a.pgn", Some("dup-sha")),
@@ -1556,6 +1587,8 @@ mod tests {
                 last_content_sha256: Some("sha".into()),
                 missed_scans: 1,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
         match_candidates_to_entries(
@@ -1590,6 +1623,8 @@ mod tests {
                 last_content_sha256: None,
                 missed_scans: 1,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
         state.entries.insert(
@@ -1602,6 +1637,8 @@ mod tests {
                 last_content_sha256: None,
                 missed_scans: 1,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
         let server = vec![StudioLibraryFile {
@@ -1610,6 +1647,7 @@ mod tests {
             kind: LibraryFileKind::Games,
             version: 1,
             content_sha256: None,
+            source: None,
         }];
         match_candidates_to_entries(
             &[],
@@ -1642,6 +1680,8 @@ mod tests {
                 last_content_sha256: Some("sha-alpha".into()),
                 missed_scans: 0,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
 
@@ -1729,6 +1769,8 @@ mod tests {
                 last_content_sha256: Some("sha-file-only".to_owned()),
                 missed_scans: 0,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
         // Entry for Pass 3 (same content_sha256 as Database candidate).
@@ -1744,6 +1786,8 @@ mod tests {
                 last_content_sha256: Some("sha-shared".to_owned()),
                 missed_scans: 0,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
 
@@ -1956,6 +2000,8 @@ mod tests {
                 last_content_sha256: None,
                 missed_scans: 0,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
         let mut moved = cand("db-moved", "games.db3", None);

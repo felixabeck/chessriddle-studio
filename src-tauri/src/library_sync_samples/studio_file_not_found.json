@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "Library file not found",
+    "details": {
+      "resource": "studio_file"
+    }
+  }
+}

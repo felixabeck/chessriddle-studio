@@ -146,6 +146,8 @@ export function LibrarySyncControl({ workspace }: { workspace: FileWorkspaceHand
             onTurnOff={sync.turnOff}
             onSetFileSelected={sync.setFileSelected}
             onSyncNow={sync.syncNow}
+            onGetRemote={sync.getRemote}
+            onResolveConflict={sync.resolveConflict}
           />
         </Suspense>
       )}

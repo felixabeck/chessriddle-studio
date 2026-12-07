@@ -7,6 +7,7 @@ use crate::{
 };
 use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 use std::time::Duration;
 
 /// Bounded response size for `GET /api/v1/library/studio-files` (100 files with 120-char names
@@ -44,6 +45,27 @@ impl LibraryFileKind {
     }
 }
 
+/// What a synced item is in Studio, as the website stores it. `Other` absorbs a value a newer
+/// website may add, so one unknown row never fails the whole list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum LibrarySource {
+    File,
+    Database,
+    #[serde(other)]
+    Other,
+}
+
+impl LibrarySource {
+    pub(crate) fn as_str(self) -> Option<&'static str> {
+        match self {
+            Self::File => Some("file"),
+            Self::Database => Some("database"),
+            Self::Other => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct StudioLibraryFile {
     pub studio_file_id: String,
@@ -52,12 +74,18 @@ pub(crate) struct StudioLibraryFile {
     pub version: u32,
     #[serde(default)]
     pub content_sha256: Option<String>,
+    /// Absent on a website without multi-device sync; null for rows an older Studio wrote.
+    #[serde(default)]
+    pub source: Option<LibrarySource>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct StudioLibraryList {
     pub account_id: String,
     pub files: Vec<StudioLibraryFile>,
+    /// The website serves file content to Studio. Absent (false) on an older website.
+    #[serde(default)]
+    pub content_download: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,6 +227,76 @@ fn game_problem_from_wire(reason: Option<&str>) -> Option<LibrarySyncGameProblem
 pub(crate) type LibraryListOutcome = Result<(u64, StudioLibraryList), LibraryRequestError>;
 pub(crate) type LibraryPutOutcome = Result<LibraryPutResponse, LibraryRequestError>;
 pub(crate) type LibraryDeleteOutcome = Result<(), LibraryRequestError>;
+pub(crate) type LibraryContentOutcome = Result<LibraryContentResponse, LibraryRequestError>;
+
+/// Per-file outcomes of `GET /library/studio-files/{id}/content`. Everything here concerns one
+/// file; run-wide failures stay in [`LibraryRequestError`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum LibraryContentResponse {
+    Content {
+        bytes: Vec<u8>,
+        version: u32,
+    },
+    /// The file no longer exists on the website (deleted between the list and this request).
+    FileGone,
+    /// The body exceeds [`LIBRARY_MAX_BYTES`].
+    TooLarge,
+    /// The version or hash header is missing, or the hash does not match the body.
+    Corrupt,
+}
+
+/// The body of a content response, read with a cap: `None` when it exceeded the cap.
+pub(crate) type BoundedBody = Option<Vec<u8>>;
+
+/// `details.resource` of the website's 404 for a missing Studio file. An unmatched route on a
+/// website without the content route has no details.
+const STUDIO_FILE_RESOURCE: &str = "studio_file";
+
+fn parse_etag_version(headers: &HeaderMap) -> Option<u32> {
+    let value = headers.get(reqwest::header::ETAG)?.to_str().ok()?.trim();
+    let digits = value.strip_prefix('"')?.strip_suffix('"')?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse::<u32>().ok().filter(|version| *version > 0)
+}
+
+pub(crate) fn parse_content_response(
+    status: u16,
+    headers: &HeaderMap,
+    body: BoundedBody,
+) -> LibraryContentOutcome {
+    if status == 200 {
+        let Some(bytes) = body else {
+            return Ok(LibraryContentResponse::TooLarge);
+        };
+        if bytes.len() as u64 > LIBRARY_MAX_BYTES {
+            return Ok(LibraryContentResponse::TooLarge);
+        }
+        let declared = headers
+            .get("x-content-sha256")
+            .and_then(|value| value.to_str().ok())
+            .map(str::trim);
+        let actual = format!("{:x}", sha2::Sha256::digest(&bytes));
+        return match (parse_etag_version(headers), declared) {
+            (Some(version), Some(declared)) if declared.eq_ignore_ascii_case(&actual) => {
+                Ok(LibraryContentResponse::Content { bytes, version })
+            }
+            _ => Ok(LibraryContentResponse::Corrupt),
+        };
+    }
+    let envelope = ErrorEnvelope::parse(body.as_deref().unwrap_or_default());
+    if status == 404
+        && envelope
+            .details()
+            .and_then(|details| details.get("resource"))
+            .and_then(serde_json::Value::as_str)
+            == Some(STUDIO_FILE_RESOURCE)
+    {
+        return Ok(LibraryContentResponse::FileGone);
+    }
+    Err(parse_common_error(status, headers, &envelope, true))
+}
 
 pub(crate) fn parse_retry_after(headers: &HeaderMap) -> Duration {
     let parsed = headers
@@ -417,7 +515,9 @@ mod tests {
                         kind: LibraryFileKind::Repertoire,
                         version: 2,
                         content_sha256: Some("abc".into()),
+                        source: None,
                     }],
+                    content_download: false,
                 },
             ))
         );
@@ -599,6 +699,7 @@ mod tests {
                                 "a3f5c9e1d2b4068795a1c3e5f7091b2d4f6a8c0e2a4c6e8f0123456789abcdef"
                                     .into()
                             ),
+                            source: Some(LibrarySource::File),
                         },
                         StudioLibraryFile {
                             studio_file_id: "33333333-3333-4333-8333-333333333333".into(),
@@ -609,8 +710,10 @@ mod tests {
                                 "fedcba9876543210f8e6c4a2e0c8a6f4d2b1907f5e3c1a5978604b2d1e9c5f3a"
                                     .into()
                             ),
+                            source: None,
                         },
                     ],
+                    content_download: true,
                 },
             ))
         );
@@ -630,6 +733,7 @@ mod tests {
                 content_sha256: Some(
                     "a3f5c9e1d2b4068795a1c3e5f7091b2d4f6a8c0e2a4c6e8f0123456789abcdef".into()
                 ),
+                source: Some(LibrarySource::Database),
             }))
         );
 
@@ -648,6 +752,7 @@ mod tests {
                 content_sha256: Some(
                     "fedcba9876543210f8e6c4a2e0c8a6f4d2b1907f5e3c1a5978604b2d1e9c5f3a".into()
                 ),
+                source: Some(LibrarySource::Database),
             }))
         );
 
@@ -697,6 +802,86 @@ mod tests {
             Err(LibraryRequestError::Busy {
                 retry_after: Duration::from_secs(3),
             })
+        );
+    }
+
+    #[test]
+    fn content_response_checks_hash_version_size_and_a_missing_file() {
+        let bytes = b"1. e4 e5 *\n".to_vec();
+        let sha = format!("{:x}", sha2::Sha256::digest(&bytes));
+        let headers = |etag: Option<&str>, sha: Option<&str>| {
+            let mut headers = HeaderMap::new();
+            if let Some(etag) = etag {
+                headers.insert(reqwest::header::ETAG, HeaderValue::from_str(etag).unwrap());
+            }
+            if let Some(sha) = sha {
+                headers.insert("x-content-sha256", HeaderValue::from_str(sha).unwrap());
+            }
+            headers
+        };
+        assert_eq!(
+            parse_content_response(
+                200,
+                &headers(Some("\"4\""), Some(&sha)),
+                Some(bytes.clone())
+            ),
+            Ok(LibraryContentResponse::Content {
+                bytes: bytes.clone(),
+                version: 4,
+            })
+        );
+        // A hash that does not match, or a missing hash or version, is a corrupt download.
+        for (etag, declared) in [
+            (Some("\"4\""), Some("0".repeat(64))),
+            (Some("\"4\""), None),
+            (None, Some(sha.clone())),
+        ] {
+            assert_eq!(
+                parse_content_response(
+                    200,
+                    &headers(etag, declared.as_deref()),
+                    Some(bytes.clone())
+                ),
+                Ok(LibraryContentResponse::Corrupt),
+                "{etag:?} {declared:?}"
+            );
+        }
+        // A body over the read cap arrives as None; one over the file limit is too large too.
+        assert_eq!(
+            parse_content_response(200, &headers(Some("\"4\""), Some(&sha)), None),
+            Ok(LibraryContentResponse::TooLarge)
+        );
+        let oversized = vec![b' '; LIBRARY_MAX_BYTES as usize + 1];
+        let oversized_sha = format!("{:x}", sha2::Sha256::digest(&oversized));
+        assert_eq!(
+            parse_content_response(
+                200,
+                &headers(Some("\"4\""), Some(&oversized_sha)),
+                Some(oversized)
+            ),
+            Ok(LibraryContentResponse::TooLarge)
+        );
+        // The website's own "file not found" answer: the file is gone, sync goes on.
+        assert_eq!(
+            parse_content_response(
+                404,
+                &HeaderMap::new(),
+                Some(
+                    include_str!("../library_sync_samples/studio_file_not_found.json")
+                        .as_bytes()
+                        .to_vec()
+                ),
+            ),
+            Ok(LibraryContentResponse::FileGone)
+        );
+        // A 404 without that detail is a website without the route.
+        assert_eq!(
+            parse_content_response(
+                404,
+                &HeaderMap::new(),
+                Some(json!({"error": {"code": "NOT_FOUND", "message": "Not Found", "details": null}}).to_string().into_bytes()),
+            ),
+            Err(LibraryRequestError::Unsupported)
         );
     }
 }

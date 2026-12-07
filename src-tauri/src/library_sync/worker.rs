@@ -7,29 +7,36 @@ use crate::{
         blocking::BLOCKING_GATEWAY,
         path_authority::{
             ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot, AuthorizedDir,
-            FileWorkspaceHandle, FolderSwitchCoordinator, FolderSwitchKind, SharedPathAuthority,
+            DatabaseHandle, DatabaseRootHandle, FileWorkspaceHandle, FolderSwitchCoordinator,
+            FolderSwitchKind, SharedPathAuthority,
         },
     },
     library_sync::{
-        planner::{plan_reconcile, RejectedUploadPolicy, SyncAction},
+        planner::{plan_reconcile, RejectedUploadPolicy, SyncAction, SyncDecision},
         rejected_game::rejected_game_header,
         scan::{
             has_unmatched_entries, match_candidates_to_entries, read_candidate_bytes_blocking,
             scan_workspace_blocking, CandidateFingerprint, CandidateReadOutcome,
             DatabaseExportPolicy, ScanHashCache, ScanResult, ScannedCandidate,
         },
-        state::{FileRejection, StoredLocator, SyncEntry, SyncMode, SyncSource, SyncState},
-        wire::{
-            LibraryFileKind, LibraryPrecondition, LibraryPutResponse, LibraryRejectionCode,
-            LibraryRequestError, StudioLibraryList,
+        state::{
+            FileRejection, StoredLocator, SyncBase, SyncEntry, SyncMode, SyncSource, SyncState,
         },
-        LibrarySyncChanged, LibrarySyncError, LibrarySyncFile, LibrarySyncFileStatus,
-        LibrarySyncGameHeader, LibrarySyncHandle, LibrarySyncSnapshot, LibrarySyncState,
+        transfer::{self, TransferContext, TransferOutcome},
+        wire::{
+            LibraryContentResponse, LibraryFileKind, LibraryPrecondition, LibraryPutResponse,
+            LibraryRejectionCode, LibraryRequestError, LibrarySource, StudioLibraryFile,
+            StudioLibraryList,
+        },
+        LibrarySyncAttemptFailure, LibrarySyncChanged, LibrarySyncError, LibrarySyncFile,
+        LibrarySyncFileStatus, LibrarySyncGameHeader, LibrarySyncHandle, LibrarySyncRefusal,
+        LibrarySyncRemoteFile, LibrarySyncRemoteSource, LibrarySyncRemoteStatus,
+        LibrarySyncResolution, LibrarySyncSnapshot, LibrarySyncState, LibrarySyncTransferProblem,
         LibrarySyncTurnOffMode, ABSENCE_DELETE_THRESHOLD,
     },
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     ffi::OsString,
     future::Future,
     sync::{Arc, Mutex},
@@ -45,6 +52,8 @@ const DEFAULT_BACKOFF_BASE: Duration = Duration::from_secs(30);
 const DEFAULT_BACKOFF_MAX: Duration = Duration::from_secs(15 * 60);
 const DEFAULT_BUSY_RETRY_WAIT: Duration = Duration::from_secs(1);
 const DEFAULT_EVENT_MIN_INTERVAL: Duration = Duration::from_millis(250);
+/// How often an idle sync asks the website whether another device changed a file.
+const DEFAULT_REMOTE_CHECK_INTERVAL: Duration = Duration::from_secs(60);
 const MAX_TRANSIENT_RETRIES: u32 = 5;
 
 type EventEmitter = Arc<dyn Fn(LibrarySyncChanged) + Send + Sync>;
@@ -56,6 +65,7 @@ struct WorkerConfig {
     backoff_max: Duration,
     busy_retry_wait: Duration,
     event_min_interval: Duration,
+    remote_check_interval: Duration,
     /// Optional cap on server `Retry-After` waits in tests.
     retry_after_cap: Option<Duration>,
     /// Optional shorter database migration gate timeout in tests.
@@ -70,6 +80,7 @@ impl Default for WorkerConfig {
             backoff_max: DEFAULT_BACKOFF_MAX,
             busy_retry_wait: DEFAULT_BUSY_RETRY_WAIT,
             event_min_interval: DEFAULT_EVENT_MIN_INTERVAL,
+            remote_check_interval: DEFAULT_REMOTE_CHECK_INTERVAL,
             retry_after_cap: None,
             migration_wait_timeout: None,
         }
@@ -129,6 +140,7 @@ fn resolve_account_connected(result: Result<bool, AccountError>, last_known: boo
 /// Shared active-mode snapshot projection for both `LibrarySyncOwner::snapshot` and
 /// `SyncActor::current_snapshot_for`. Removing mode (and any state pausing it) applies across
 /// every workspace; active sync for another folder reports `OtherFolder`.
+#[allow(clippy::too_many_arguments)]
 fn project_active_snapshot(
     mode: SyncMode,
     synced_workspace: Option<&FileWorkspaceHandle>,
@@ -137,20 +149,19 @@ fn project_active_snapshot(
     available: bool,
     overall_state: LibrarySyncState,
     files: Vec<LibrarySyncFile>,
+    remote_files: Vec<LibrarySyncRemoteFile>,
 ) -> LibrarySyncSnapshot {
     let same_workspace = synced_workspace == Some(&workspace);
     if mode == SyncMode::Removing || same_workspace {
+        let removing = mode == SyncMode::Removing;
         LibrarySyncSnapshot {
             workspace,
             revision,
             available,
             active: true,
             state: overall_state,
-            files: if mode == SyncMode::Removing {
-                Vec::new()
-            } else {
-                files
-            },
+            files: if removing { Vec::new() } else { files },
+            remote_files: if removing { Vec::new() } else { remote_files },
         }
     } else {
         LibrarySyncSnapshot {
@@ -160,6 +171,7 @@ fn project_active_snapshot(
             active: true,
             state: LibrarySyncState::OtherFolder,
             files: Vec::new(),
+            remote_files: Vec::new(),
         }
     }
 }
@@ -178,6 +190,7 @@ fn project_off_snapshot(
         active: false,
         state,
         files,
+        remote_files: Vec::new(),
     }
 }
 
@@ -286,6 +299,17 @@ enum WorkerMessage {
         workspace: FileWorkspaceHandle,
         reply: oneshot::Sender<Result<LibrarySyncSnapshot, LibrarySyncError>>,
     },
+    GetRemote {
+        workspace: FileWorkspaceHandle,
+        ids: Vec<String>,
+        reply: oneshot::Sender<Result<LibrarySyncSnapshot, LibrarySyncError>>,
+    },
+    ResolveConflict {
+        workspace: FileWorkspaceHandle,
+        file: LibrarySyncHandle,
+        request: ResolutionRequest,
+        reply: oneshot::Sender<Result<LibrarySyncSnapshot, LibrarySyncError>>,
+    },
     AccountConnected,
     AccountDisconnected,
 }
@@ -317,6 +341,7 @@ struct PublishedView {
     synced_workspace: Option<FileWorkspaceHandle>,
     overall_state: LibrarySyncState,
     files: Vec<LibrarySyncFile>,
+    remote_files: Vec<LibrarySyncRemoteFile>,
 }
 
 impl PublishedView {
@@ -329,6 +354,7 @@ impl PublishedView {
             synced_workspace: state.workspace.clone(),
             overall_state: initial_overall_state(state),
             files: Vec::new(),
+            remote_files: Vec::new(),
         }
     }
 
@@ -341,7 +367,15 @@ impl PublishedView {
     }
 }
 
+/// Finds the database root a database from the website is created in, creating the default one
+/// on a fresh installation.
+type DatabaseRootProvider = Arc<
+    dyn Fn(&SharedPathAuthority) -> Result<DatabaseRootHandle, crate::error::Error> + Send + Sync,
+>;
+
 struct ActorDeps {
+    transfer: TransferContext,
+    database_root: DatabaseRootProvider,
     state_dir: Arc<AuthorizedDir>,
     authority: SharedPathAuthority,
     workspace_mutation: Arc<Mutex<()>>,
@@ -375,6 +409,9 @@ impl LibrarySyncOwner {
         authority: SharedPathAuthority,
         workspace_mutation: Arc<Mutex<()>>,
         database_repository: Arc<DatabaseRepository>,
+        pgn_repository: crate::pgn::PgnRepository,
+        search_cache: Arc<crate::SearchCache>,
+        database_root: DatabaseRootProvider,
         folder_switch: FolderSwitchCoordinator,
         account: Arc<std::sync::OnceLock<AccountOwner>>,
         emit: EventEmitter,
@@ -385,6 +422,15 @@ impl LibrarySyncOwner {
         let published = Arc::new(Mutex::new(PublishedView::from_state(&initial_state, false)));
         let migration_wait_timeout = config.migration_wait_timeout;
         let deps = ActorDeps {
+            transfer: TransferContext {
+                authority: authority.clone(),
+                workspace_mutation: Arc::clone(&workspace_mutation),
+                pgn_repository,
+                database_repository: Arc::clone(&database_repository),
+                search_cache,
+                state_dir: Arc::clone(&state_dir),
+            },
+            database_root,
             state_dir,
             authority: authority.clone(),
             workspace_mutation: Arc::clone(&workspace_mutation),
@@ -453,6 +499,7 @@ impl LibrarySyncOwner {
                 view.available(),
                 view.overall_state,
                 view.files,
+                view.remote_files,
             ));
         }
 
@@ -561,6 +608,34 @@ impl LibrarySyncOwner {
         self.send_command(|reply| WorkerMessage::SyncNow { workspace, reply })
             .await
     }
+
+    pub(crate) async fn get_remote(
+        &self,
+        workspace: FileWorkspaceHandle,
+        ids: Vec<String>,
+    ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
+        self.send_command(|reply| WorkerMessage::GetRemote {
+            workspace,
+            ids,
+            reply,
+        })
+        .await
+    }
+
+    pub(crate) async fn resolve_conflict(
+        &self,
+        workspace: FileWorkspaceHandle,
+        file: LibrarySyncHandle,
+        request: ResolutionRequest,
+    ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
+        self.send_command(|reply| WorkerMessage::ResolveConflict {
+            workspace,
+            file,
+            request,
+            reply,
+        })
+        .await
+    }
 }
 
 pub(crate) fn initialize(
@@ -584,12 +659,21 @@ pub(crate) fn initialize(
         }
     });
 
+    let lookup_app = app.clone();
+    let database_root: DatabaseRootProvider = Arc::new(move |authority| {
+        crate::infra::path_authority::with_app_default_lookups(&lookup_app, |lookups| {
+            crate::workspace_commands::ensure_database_root_blocking(authority, lookups)
+        })
+    });
     Ok(LibrarySyncOwner::start(
         state_dir,
         initial_state,
         state.pgn_path_authority.clone(),
         Arc::clone(&state.workspace_mutation),
         Arc::clone(&state.database_repository),
+        state.pgn_repository.clone(),
+        Arc::clone(&state.search_cache),
+        database_root,
         state.folder_switch.clone(),
         Arc::clone(&state.chessriddle),
         emit,
@@ -603,6 +687,49 @@ pub(crate) async fn shutdown(state: &crate::AppState) {
     }
 }
 
+/// The user's choice for one conflict, kept until the next run checks it is still current.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ResolutionRequest {
+    pub choice: LibrarySyncResolution,
+    pub server_version: u32,
+    pub local_sha: String,
+}
+
+#[derive(Clone, Debug)]
+struct ConflictInfo {
+    server_version: u32,
+    local_sha: String,
+    last_attempt: Option<LibrarySyncAttemptFailure>,
+}
+
+/// Multi-device sync state that lives only in memory: losing it on a restart only shows a choice
+/// or a file to get again.
+#[derive(Default)]
+struct RemoteState {
+    /// The website serves file content (from the last list).
+    content_download: bool,
+    /// The last list's files, for the Get list and command checks.
+    last_list: Vec<StudioLibraryFile>,
+    /// Website files the user asked to get onto this device.
+    get_requests: BTreeSet<String>,
+    /// Get progress or failure per website file, with the listed version it applies to.
+    remote_status: HashMap<String, (u32, LibrarySyncRemoteStatus)>,
+    resolutions: HashMap<String, ResolutionRequest>,
+    conflicts: HashMap<String, ConflictInfo>,
+    /// A pull that failed for (id → server version): not retried automatically for that version.
+    failed_pulls: HashMap<String, (u32, LibrarySyncFileStatus)>,
+    /// "Keep both" copies made in this session, by (id, server version).
+    copies_made: HashSet<(String, u32)>,
+    /// Writes since the last emitted change event.
+    written_databases: Vec<DatabaseHandle>,
+    written_workspace: Option<FileWorkspaceHandle>,
+    next_remote_check_at: Option<Instant>,
+    /// This run may not ask for an immediate follow-up run: it already did, or it is one.
+    follow_up_used: bool,
+    /// The next run is the one immediate follow-up run a previous run asked for.
+    follow_up_queued: bool,
+}
+
 enum RunOutcome {
     Done,
     Interrupted,
@@ -614,12 +741,20 @@ enum RunOutcome {
 struct PutTarget {
     studio_file_id: String,
     handle: LibrarySyncHandle,
+    /// Name and kind sent to the website (the website's own unless they changed here).
     name: String,
     kind: LibraryFileKind,
     precondition: LibraryPrecondition,
+    /// The local item's own name and kind, recorded in the base after the upload.
+    local_name: String,
+    local_kind: LibraryFileKind,
 }
 
 struct SyncActor {
+    transfer: TransferContext,
+    database_root: DatabaseRootProvider,
+    /// In-memory multi-device state (cleared when sync stops, the folder or the account changes).
+    remote: RemoteState,
     state_dir: Arc<AuthorizedDir>,
     state: SyncState,
     authority: SharedPathAuthority,
@@ -667,6 +802,9 @@ impl SyncActor {
         let initial_mode = initial_state.mode;
         let overall_state = initial_overall_state(&initial_state);
         Self {
+            transfer: deps.transfer,
+            database_root: deps.database_root,
+            remote: RemoteState::default(),
             state_dir: deps.state_dir,
             state: initial_state,
             authority: deps.authority,
@@ -743,6 +881,8 @@ impl SyncActor {
                         self.backoff_step = 0;
                         self.next_backoff_at = None;
                         self.paused_until_trigger = false;
+                        self.remote.next_remote_check_at =
+                            Some(Instant::now() + self.config.remote_check_interval);
                         if self.state.mode == SyncMode::On {
                             self.next_scan_at = Some(Instant::now() + self.config.scan_interval);
                         } else {
@@ -927,6 +1067,7 @@ impl SyncActor {
                 true,
                 self.overall_state.clone(),
                 self.build_files_view(),
+                self.remote_files_view(),
             );
         }
         project_off_snapshot(
@@ -943,6 +1084,7 @@ impl SyncActor {
             self.revision = self.revision.wrapping_add(1).max(1);
         }
         let files = self.build_files_view();
+        let remote_files = self.remote_files_view();
         if let Ok(mut view) = self.published.lock() {
             view.revision = self.revision;
             view.account_connected = self.account_connected;
@@ -951,6 +1093,7 @@ impl SyncActor {
             view.synced_workspace = self.state.workspace.clone();
             view.overall_state = self.overall_state.clone();
             view.files = files;
+            view.remote_files = remote_files;
         }
         if emit_change {
             self.schedule_emit(self.revision);
@@ -965,7 +1108,8 @@ impl SyncActor {
         if can_emit_now {
             self.last_emit_at = Some(now);
             self.pending_emit_revision = None;
-            (self.emit)(LibrarySyncChanged { revision });
+            let event = self.change_event(revision);
+            (self.emit)(event);
         } else {
             self.pending_emit_revision = Some(revision);
         }
@@ -982,7 +1126,17 @@ impl SyncActor {
         if due {
             self.last_emit_at = Some(now);
             self.pending_emit_revision = None;
-            (self.emit)(LibrarySyncChanged { revision: rev });
+            let event = self.change_event(rev);
+            (self.emit)(event);
+        }
+    }
+
+    /// The change event for `revision`, carrying (and clearing) the writes since the last one.
+    fn change_event(&mut self, revision: u32) -> LibrarySyncChanged {
+        LibrarySyncChanged {
+            revision,
+            written_databases: std::mem::take(&mut self.remote.written_databases),
+            written_workspace: self.remote.written_workspace.take(),
         }
     }
 
@@ -1074,6 +1228,23 @@ impl SyncActor {
                 let result = self.handle_sync_now(workspace).await;
                 let _ = reply.send(result);
             }
+            WorkerMessage::GetRemote {
+                workspace,
+                ids,
+                reply,
+            } => {
+                let result = self.handle_get_remote(workspace, ids);
+                let _ = reply.send(result);
+            }
+            WorkerMessage::ResolveConflict {
+                workspace,
+                file,
+                request,
+                reply,
+            } => {
+                let result = self.handle_resolve_conflict(workspace, file, request);
+                let _ = reply.send(result);
+            }
             WorkerMessage::AccountConnected => {
                 self.account_connected = true;
                 self.paused_until_trigger = false;
@@ -1104,6 +1275,8 @@ impl SyncActor {
         workspace: FileWorkspaceHandle,
         deselected: Vec<LibrarySyncHandle>,
     ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
+        // Requests and notes belong to the folder and account synced so far.
+        self.clear_remote();
         self.refresh_account_connected().await;
         let scan = self
             .scan_workspace(&workspace, false)
@@ -1173,6 +1346,8 @@ impl SyncActor {
         workspace: FileWorkspaceHandle,
         mode: LibrarySyncTurnOffMode,
     ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
+        // Requests and notes belong to the folder and account synced so far.
+        self.clear_remote();
         match mode {
             LibrarySyncTurnOffMode::Keep => {
                 let next_state = SyncState::off();
@@ -1255,6 +1430,11 @@ impl SyncActor {
         if let Some(id) = found_id {
             if let Some(entry) = next_state.entries.get_mut(&id) {
                 entry.selected = selected;
+                if selected && entry.removed_by_deselect {
+                    // Synced again from here: the website row decides like a first sync.
+                    entry.removed_by_deselect = false;
+                    entry.base = None;
+                }
             }
             self.persist_state(next_state.clone()).await?;
             self.state = next_state;
@@ -1321,6 +1501,75 @@ impl SyncActor {
         Ok(self.current_snapshot_for(workspace))
     }
 
+    /// Multi-device commands act only on the folder and account this device syncs.
+    fn require_active_folder(
+        &self,
+        workspace: &FileWorkspaceHandle,
+    ) -> Result<(), LibrarySyncError> {
+        if self.state.mode != SyncMode::On
+            || !self.account_matches
+            || self.state.workspace.as_ref() != Some(workspace)
+        {
+            return Err(LibrarySyncError::NotActive);
+        }
+        Ok(())
+    }
+
+    fn handle_get_remote(
+        &mut self,
+        workspace: FileWorkspaceHandle,
+        ids: Vec<String>,
+    ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
+        self.require_active_folder(&workspace)?;
+        for id in ids {
+            let listed = self.remote.last_list.iter().any(|f| f.studio_file_id == id);
+            if listed && !self.state.entries.contains_key(&id) {
+                self.remote.remote_status.remove(&id);
+                self.remote.get_requests.insert(id);
+            }
+        }
+        self.request_user_run();
+        self.publish(true);
+        Ok(self.current_snapshot_for(workspace))
+    }
+
+    fn handle_resolve_conflict(
+        &mut self,
+        workspace: FileWorkspaceHandle,
+        file: LibrarySyncHandle,
+        request: ResolutionRequest,
+    ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
+        self.require_active_folder(&workspace)?;
+        let id = self
+            .last_candidates
+            .iter()
+            .position(|c| c.handle == file)
+            .and_then(|idx| self.last_matched_ids.get(idx).cloned().flatten());
+        // A request for a conflict that is no longer the one shown changes nothing: the snapshot
+        // shows the current state.
+        if let Some(id) = id {
+            let current = self.remote.conflicts.get(&id).is_some_and(|conflict| {
+                conflict.server_version == request.server_version
+                    && conflict.local_sha == request.local_sha
+            });
+            if current {
+                self.remote.resolutions.insert(id, request);
+                self.request_user_run();
+                self.publish(true);
+            }
+        }
+        Ok(self.current_snapshot_for(workspace))
+    }
+
+    /// A run the user asked for (a Get, a conflict answer) starts now, also after a pause or
+    /// during a backoff, as "Sync now" does.
+    fn request_user_run(&mut self) {
+        self.paused_until_trigger = false;
+        self.backoff_step = 0;
+        self.next_backoff_at = None;
+        self.run_requested = true;
+    }
+
     async fn handle_sync_now(
         &mut self,
         workspace: FileWorkspaceHandle,
@@ -1361,7 +1610,14 @@ impl SyncActor {
                     );
                 let recovering_folder = self.overall_state == LibrarySyncState::FolderUnavailable;
                 self.hash_cache = scan.updated_hash_cache;
-                if changed || needs_absence_run || recovering_folder {
+                // Another device may have changed a file while this folder stayed the same.
+                let remote_check_due = self.next_backoff_at.is_none()
+                    && self.account_matches
+                    && self
+                        .remote
+                        .next_remote_check_at
+                        .is_none_or(|at| Instant::now() >= at);
+                if changed || needs_absence_run || recovering_folder || remote_check_due {
                     self.run_requested = true;
                 } else {
                     self.next_scan_at = Some(Instant::now() + self.config.scan_interval);
@@ -1560,7 +1816,7 @@ impl SyncActor {
         self.last_fingerprints = Some(scan.fingerprints());
 
         // 2. List server files (binds account_id and connection epoch).
-        let (mut epoch, mut list) = match self.list_with_retries(receiver).await {
+        let (epoch, mut list) = match self.list_with_retries(receiver).await {
             Ok(pair) => pair,
             Err(outcome) => return outcome,
         };
@@ -1580,6 +1836,7 @@ impl SyncActor {
             }
             Some(_) => {
                 self.account_matches = false;
+                self.clear_remote();
                 self.overall_state = LibrarySyncState::Off;
                 self.publish(true);
                 return RunOutcome::StopUntilTrigger;
@@ -1683,13 +1940,22 @@ impl SyncActor {
         self.last_candidates = scan.candidates.clone();
         self.last_matched_ids = matched_ids.clone();
 
-        // 4. Plan reconcile actions.
+        // 4. Multi-device requests and the reconcile plan.
+        self.remote.content_download = list.content_download;
+        self.remote.last_list = list.files.clone();
+        // A follow-up run asks for no further one: after it, the normal timer applies.
+        self.remote.follow_up_used = std::mem::take(&mut self.remote.follow_up_queued);
+        self.prune_remote_requests();
+        if let Err(outcome) = self.execute_gets(epoch, &list, &workspace, receiver).await {
+            return outcome;
+        }
+
         let rejected_uploads = if std::mem::take(&mut self.retry_rejected_uploads) {
             RejectedUploadPolicy::Retry
         } else {
             RejectedUploadPolicy::Skip
         };
-        let actions = plan_reconcile(
+        let plan = plan_reconcile(
             &scan.candidates,
             &matched_ids,
             &self.state,
@@ -1698,13 +1964,59 @@ impl SyncActor {
             scan.databases_complete,
             true,
             rejected_uploads,
+            list.content_download,
         );
+        let candidate_of: HashMap<String, ScannedCandidate> = scan
+            .candidates
+            .iter()
+            .zip(matched_ids.iter())
+            .filter_map(|(candidate, id)| id.clone().map(|id| (id, candidate.clone())))
+            .collect();
+        let mut actions = plan.actions;
+        // A pull that failed for this server version waits for "Sync now" or a newer version.
+        if rejected_uploads == RejectedUploadPolicy::Retry {
+            self.remote.failed_pulls.clear();
+        }
+        if let Err(outcome) = self.apply_decisions(&plan.decisions).await {
+            return outcome;
+        }
+        // Conflicts the user answered become requests, if the answer still fits. An answer stays
+        // stored until it is carried out, so a run that stops early keeps it for the next run;
+        // one whose file no longer conflicts this way (or vanished) is dropped now.
+        let mut resolution_actions = Vec::new();
+        let mut fitting = HashSet::new();
+        for decision in &plan.decisions {
+            let SyncDecision::Conflict {
+                studio_file_id,
+                server_version,
+                local_sha256,
+            } = decision
+            else {
+                continue;
+            };
+            let Some(request) = self.remote.resolutions.get(studio_file_id) else {
+                continue;
+            };
+            if request.server_version != *server_version || request.local_sha != *local_sha256 {
+                continue;
+            }
+            if let Some(candidate) = candidate_of.get(studio_file_id) {
+                fitting.insert(studio_file_id.clone());
+                resolution_actions.push((
+                    studio_file_id.clone(),
+                    candidate.clone(),
+                    request.clone(),
+                ));
+            }
+        }
+        self.remote.resolutions.retain(|id, _| fitting.contains(id));
+
         if rejected_uploads == RejectedUploadPolicy::Retry {
             self.unanswered_retried_uploads = actions
                 .iter()
                 .filter_map(|action| match action {
                     SyncAction::Put { studio_file_id, .. } => Some(studio_file_id),
-                    SyncAction::Delete { .. } => None,
+                    SyncAction::Delete { .. } | SyncAction::Pull { .. } => None,
                 })
                 .filter(|id| {
                     self.state
@@ -1716,14 +2028,27 @@ impl SyncActor {
                 .cloned()
                 .collect();
         }
+        actions.retain(|action| match action {
+            SyncAction::Pull {
+                studio_file_id,
+                server_version,
+                ..
+            } => self
+                .remote
+                .failed_pulls
+                .get(studio_file_id)
+                .is_none_or(|(failed_version, _)| failed_version != server_version),
+            _ => true,
+        });
 
-        let action_ids: HashSet<&str> = actions
+        let action_ids: HashSet<String> = actions
             .iter()
             .map(|a| match a {
-                SyncAction::Delete { studio_file_id } | SyncAction::Put { studio_file_id, .. } => {
-                    studio_file_id.as_str()
-                }
+                SyncAction::Delete { studio_file_id }
+                | SyncAction::Put { studio_file_id, .. }
+                | SyncAction::Pull { studio_file_id, .. } => studio_file_id.clone(),
             })
+            .chain(resolution_actions.iter().map(|(id, _, _)| id.clone()))
             .collect();
         self.file_statuses.clear();
         for (candidate, maybe_id) in scan.candidates.iter().zip(matched_ids.iter()) {
@@ -1733,13 +2058,25 @@ impl SyncActor {
             let Some(entry) = self.state.entries.get(id) else {
                 continue;
             };
+            // An open conflict or a remembered transfer failure outranks an older upload
+            // rejection: it is what the user can act on now.
+            let remote_status = if action_ids.contains(id.as_str()) {
+                None
+            } else {
+                self.remote_status_for(id)
+            };
             let default_status = if action_ids.contains(id.as_str()) {
                 LibrarySyncFileStatus::Pending
             } else {
                 LibrarySyncFileStatus::Synced
             };
-            let status =
-                candidate_file_status(candidate, entry.selected, Some(entry), None, default_status);
+            let status = candidate_file_status(
+                candidate,
+                entry.selected,
+                Some(entry),
+                remote_status.as_ref(),
+                default_status,
+            );
             self.file_statuses.insert(id.clone(), status);
         }
 
@@ -1775,7 +2112,7 @@ impl SyncActor {
                 .values()
                 .any(|e| e.source == SyncSource::Database && e.selected);
 
-        let total = actions.len().min(u32::MAX as usize) as u32;
+        let total = (actions.len() + resolution_actions.len()).min(u32::MAX as usize) as u32;
         let mut done: u32 = 0;
         let mut pending_count: u32 = deferred_selected_count
             .saturating_add(deferred_unmatched_selected_count)
@@ -1789,18 +2126,8 @@ impl SyncActor {
 
         // 5. Execute one request at a time.
         for action in actions {
-            if self.cancel.is_cancelled() {
-                return RunOutcome::Interrupted;
-            }
-            while let Ok(msg) = receiver.try_recv() {
-                self.handle_message(msg).await;
-                if self.cancel.is_cancelled()
-                    || self.state.mode != SyncMode::On
-                    || self.paused_until_trigger
-                    || self.run_requested
-                {
-                    return RunOutcome::Interrupted;
-                }
+            if let Err(outcome) = self.drain_before_request(receiver).await {
+                return outcome;
             }
 
             match action {
@@ -1811,24 +2138,74 @@ impl SyncActor {
                     {
                         Ok(()) => {
                             done = done.saturating_add(1);
-                            if self
-                                .state
-                                .entries
-                                .get(&studio_file_id)
-                                .is_some_and(|e| e.missed_scans >= ABSENCE_DELETE_THRESHOLD)
-                            {
-                                let mut next_state = self.state.clone();
-                                next_state.entries.remove(&studio_file_id);
-                                if self.persist_state(next_state.clone()).await.is_err() {
-                                    return self.enter_local_error();
+                            // The row is gone: it must not show as a file to get.
+                            self.remote
+                                .last_list
+                                .retain(|row| row.studio_file_id != studio_file_id);
+                            let mut next_state = self.state.clone();
+                            if let Some(entry) = next_state.entries.get_mut(&studio_file_id) {
+                                if entry.missed_scans >= ABSENCE_DELETE_THRESHOLD {
+                                    next_state.entries.remove(&studio_file_id);
+                                } else if !entry.selected {
+                                    // Deleted once; a row another device re-creates stays.
+                                    entry.removed_by_deselect = true;
+                                    entry.base = None;
                                 }
-                                self.state = next_state;
                             }
+                            if self.persist_state(next_state.clone()).await.is_err() {
+                                return self.enter_local_error();
+                            }
+                            self.state = next_state;
                             self.overall_state = LibrarySyncState::Syncing { done, total };
                             self.publish(true);
                         }
                         Err(outcome) => return outcome,
                     }
+                }
+                SyncAction::Pull {
+                    studio_file_id,
+                    server_version,
+                    ..
+                } => {
+                    let (Some(candidate), Some(server_file)) = (
+                        candidate_of.get(&studio_file_id).cloned(),
+                        list.files
+                            .iter()
+                            .find(|f| f.studio_file_id == studio_file_id)
+                            .cloned(),
+                    ) else {
+                        continue;
+                    };
+                    match self
+                        .pull_into(epoch, &candidate, &server_file, server_version, receiver)
+                        .await
+                    {
+                        Ok(PullStep::Done) => {
+                            self.file_statuses
+                                .insert(studio_file_id, LibrarySyncFileStatus::Synced);
+                        }
+                        Ok(PullStep::Moved) => {
+                            pending_count = pending_count.saturating_add(1);
+                            self.file_statuses
+                                .insert(studio_file_id, LibrarySyncFileStatus::Pending);
+                            self.request_follow_up();
+                        }
+                        Ok(PullStep::Waiting) => {
+                            pending_count = pending_count.saturating_add(1);
+                            self.file_statuses
+                                .insert(studio_file_id, LibrarySyncFileStatus::Pending);
+                        }
+                        Ok(PullStep::Failed(status)) => {
+                            self.remote
+                                .failed_pulls
+                                .insert(studio_file_id.clone(), (server_version, status.clone()));
+                            self.file_statuses.insert(studio_file_id, status);
+                        }
+                        Err(outcome) => return outcome,
+                    }
+                    done = done.saturating_add(1);
+                    self.overall_state = LibrarySyncState::Syncing { done, total };
+                    self.publish(true);
                 }
                 SyncAction::Put {
                     studio_file_id,
@@ -1847,6 +2224,9 @@ impl SyncActor {
                             continue;
                         }
                     }
+                    let Some(candidate) = candidate_of.get(&studio_file_id).cloned() else {
+                        continue;
+                    };
                     self.file_statuses
                         .insert(studio_file_id.clone(), LibrarySyncFileStatus::Uploading);
                     self.publish(true);
@@ -1856,11 +2236,10 @@ impl SyncActor {
                         name,
                         kind,
                         precondition,
+                        local_name: candidate.normalized_name.clone(),
+                        local_kind: candidate.kind,
                     };
-                    match self
-                        .put_with_replan(&mut epoch, &mut list, target, receiver)
-                        .await
-                    {
+                    match self.put_target(epoch, &mut list, target, receiver).await {
                         PutStepOutcome::Done => {
                             self.file_statuses
                                 .insert(studio_file_id, LibrarySyncFileStatus::Synced);
@@ -1884,6 +2263,48 @@ impl SyncActor {
                     self.publish(true);
                 }
             }
+        }
+
+        // 6. Conflicts the user answered.
+        for (studio_file_id, candidate, request) in resolution_actions {
+            if let Err(outcome) = self.drain_before_request(receiver).await {
+                return outcome;
+            }
+            let Some(server_file) = list
+                .files
+                .iter()
+                .find(|f| f.studio_file_id == studio_file_id)
+                .cloned()
+            else {
+                continue;
+            };
+            let answer = match self
+                .resolve_conflict(
+                    epoch,
+                    &mut list,
+                    &workspace,
+                    &candidate,
+                    &server_file,
+                    request.clone(),
+                    receiver,
+                )
+                .await
+            {
+                Ok(answer) => answer,
+                Err(outcome) => return outcome,
+            };
+            match answer {
+                AnswerState::Settled => {
+                    // Only this answer goes: a newer one the user sent meanwhile stays.
+                    if self.remote.resolutions.get(&studio_file_id) == Some(&request) {
+                        self.remote.resolutions.remove(&studio_file_id);
+                    }
+                }
+                AnswerState::Pending => pending_count = pending_count.saturating_add(1),
+            }
+            done = done.saturating_add(1);
+            self.overall_state = LibrarySyncState::Syncing { done, total };
+            self.publish(true);
         }
 
         // Compute final overall state: never publish `Synced` while any file remains pending.
@@ -1911,36 +2332,700 @@ impl SyncActor {
         }
     }
 
-    async fn put_with_replan(
+    /// Drops requests the fresh list settled: Get ids no longer listed or now linked to a local
+    /// item, statuses of rows that are gone, failure notes for versions that moved on.
+    fn prune_remote_requests(&mut self) {
+        let listed: HashMap<&str, &StudioLibraryFile> = self
+            .remote
+            .last_list
+            .iter()
+            .map(|f| (f.studio_file_id.as_str(), f))
+            .collect();
+        let entries = &self.state.entries;
+        self.remote
+            .get_requests
+            .retain(|id| listed.contains_key(id.as_str()) && !entries.contains_key(id));
+        self.remote.remote_status.retain(|id, (version, status)| {
+            listed
+                .get(id.as_str())
+                .is_some_and(|row| row.version == *version)
+                && !entries.contains_key(id)
+                && !matches!(status, LibrarySyncRemoteStatus::Downloading)
+        });
+        self.remote.failed_pulls.retain(|id, (version, _)| {
+            listed
+                .get(id.as_str())
+                .is_some_and(|row| row.version == *version)
+        });
+        self.remote
+            .conflicts
+            .retain(|id, _| entries.contains_key(id));
+    }
+
+    /// Handles control messages that arrived during the run before its next request. A message
+    /// that changes what the run planned on (deselection, turn off, another folder, a new
+    /// request) ends the run, so no request goes out on a stale plan.
+    async fn drain_before_request(
         &mut self,
-        epoch: &mut u64,
+        receiver: &mut mpsc::Receiver<WorkerMessage>,
+    ) -> Result<(), RunOutcome> {
+        if self.cancel.is_cancelled() {
+            return Err(RunOutcome::Interrupted);
+        }
+        while let Ok(msg) = receiver.try_recv() {
+            self.handle_message(msg).await;
+            if self.cancel.is_cancelled()
+                || self.state.mode != SyncMode::On
+                || self.paused_until_trigger
+                || self.run_requested
+            {
+                return Err(RunOutcome::Interrupted);
+            }
+        }
+        Ok(())
+    }
+
+    /// Asks for one immediate follow-up run after state moved under this run.
+    fn request_follow_up(&mut self) {
+        if !std::mem::replace(&mut self.remote.follow_up_used, true) {
+            self.remote.follow_up_queued = true;
+            self.run_requested = true;
+        }
+    }
+
+    /// The status a file shows for an open conflict or a remembered failed download.
+    fn remote_status_for(&self, id: &str) -> Option<LibrarySyncFileStatus> {
+        if let Some(conflict) = self.remote.conflicts.get(id) {
+            return Some(LibrarySyncFileStatus::Conflict {
+                server_version: conflict.server_version,
+                local_sha: conflict.local_sha.clone(),
+                last_attempt: conflict.last_attempt.clone(),
+            });
+        }
+        self.remote
+            .failed_pulls
+            .get(id)
+            .map(|(_, status)| status.clone())
+    }
+
+    fn remote_files_view(&self) -> Vec<LibrarySyncRemoteFile> {
+        if !self.remote.content_download || self.state.mode != SyncMode::On || !self.account_matches
+        {
+            return Vec::new();
+        }
+        self.remote
+            .last_list
+            .iter()
+            .filter(|row| !self.state.entries.contains_key(&row.studio_file_id))
+            .map(|row| LibrarySyncRemoteFile {
+                id: row.studio_file_id.clone(),
+                name: row.name.clone(),
+                source: match row.source {
+                    Some(LibrarySource::Database) => LibrarySyncRemoteSource::Database,
+                    _ => LibrarySyncRemoteSource::File,
+                },
+                status: self
+                    .remote
+                    .remote_status
+                    .get(&row.studio_file_id)
+                    .map(|(_, status)| status.clone())
+                    .unwrap_or(LibrarySyncRemoteStatus::Available),
+            })
+            .collect()
+    }
+
+    /// Forgets every in-memory multi-device request, note and status.
+    fn clear_remote(&mut self) {
+        self.remote = RemoteState::default();
+    }
+
+    /// Records request-free decisions: adopted bases are persisted, conflicts remembered.
+    async fn apply_decisions(&mut self, decisions: &[SyncDecision]) -> Result<(), RunOutcome> {
+        let mut next_state = self.state.clone();
+        let mut changed = false;
+        let mut open_conflicts = HashSet::new();
+        for decision in decisions {
+            match decision {
+                SyncDecision::AdoptBase {
+                    studio_file_id,
+                    base,
+                } => {
+                    if let Some(entry) = next_state.entries.get_mut(studio_file_id) {
+                        entry.base = Some(base.clone());
+                        changed = true;
+                    }
+                    self.remote.conflicts.remove(studio_file_id);
+                }
+                SyncDecision::Conflict {
+                    studio_file_id,
+                    server_version,
+                    local_sha256,
+                } => {
+                    open_conflicts.insert(studio_file_id.clone());
+                    let last_attempt = self
+                        .remote
+                        .conflicts
+                        .get(studio_file_id)
+                        .filter(|c| {
+                            c.server_version == *server_version && c.local_sha == *local_sha256
+                        })
+                        .and_then(|c| c.last_attempt.clone());
+                    self.remote.conflicts.insert(
+                        studio_file_id.clone(),
+                        ConflictInfo {
+                            server_version: *server_version,
+                            local_sha: local_sha256.clone(),
+                            last_attempt,
+                        },
+                    );
+                }
+                SyncDecision::PullUnavailable { studio_file_id } => {
+                    self.remote.failed_pulls.insert(
+                        studio_file_id.clone(),
+                        (
+                            self.remote
+                                .last_list
+                                .iter()
+                                .find(|f| &f.studio_file_id == studio_file_id)
+                                .map_or(0, |f| f.version),
+                            LibrarySyncFileStatus::DownloadFailed {
+                                problem: LibrarySyncTransferProblem::NeedsNewerWebsite,
+                            },
+                        ),
+                    );
+                }
+            }
+        }
+        self.remote
+            .conflicts
+            .retain(|id, _| open_conflicts.contains(id));
+        if changed {
+            if self.persist_state(next_state.clone()).await.is_err() {
+                return Err(self.enter_local_error());
+            }
+            self.state = next_state;
+        }
+        Ok(())
+    }
+
+    /// Downloads one website file for this run's connection.
+    async fn download(
+        &mut self,
+        epoch: u64,
+        studio_file_id: &str,
+        receiver: &mut mpsc::Receiver<WorkerMessage>,
+    ) -> Result<LibraryContentResponse, RunOutcome> {
+        let id = studio_file_id.to_owned();
+        self.run_with_retries(receiver, move |account| {
+            let id = id.clone();
+            async move { account.library_content(epoch, id).await }
+        })
+        .await
+    }
+
+    /// Downloads `server_file` at `expected_version` and writes it into the local item of
+    /// `candidate`, recording the new base.
+    async fn pull_into(
+        &mut self,
+        epoch: u64,
+        candidate: &ScannedCandidate,
+        server_file: &StudioLibraryFile,
+        expected_version: u32,
+        receiver: &mut mpsc::Receiver<WorkerMessage>,
+    ) -> Result<PullStep, RunOutcome> {
+        let id = server_file.studio_file_id.clone();
+        if matches!(candidate.handle, LibrarySyncHandle::Database(_))
+            && !self.database_migration_gate("download").await?
+        {
+            return Ok(PullStep::Waiting);
+        }
+        self.file_statuses
+            .insert(id.clone(), LibrarySyncFileStatus::Downloading);
+        self.publish(true);
+        let bytes = match self.download(epoch, &id, receiver).await? {
+            LibraryContentResponse::Content { bytes, version } if version == expected_version => {
+                bytes
+            }
+            LibraryContentResponse::Content { .. } | LibraryContentResponse::FileGone => {
+                return Ok(PullStep::Moved);
+            }
+            LibraryContentResponse::TooLarge => {
+                return Ok(PullStep::Failed(LibrarySyncFileStatus::DownloadFailed {
+                    problem: LibrarySyncTransferProblem::TooLarge,
+                }));
+            }
+            LibraryContentResponse::Corrupt => {
+                return Ok(PullStep::Failed(LibrarySyncFileStatus::DownloadFailed {
+                    problem: LibrarySyncTransferProblem::Corrupt,
+                }));
+            }
+        };
+        let Some(revision) = candidate.revision.clone() else {
+            return Ok(PullStep::Moved);
+        };
+        let outcome = match &candidate.handle {
+            LibrarySyncHandle::File(file) => {
+                transfer::apply_pgn_download(
+                    &self.transfer,
+                    file,
+                    revision,
+                    bytes,
+                    self.cancel.clone(),
+                )
+                .await
+            }
+            LibrarySyncHandle::Database(database) => {
+                let Some(expected) = crate::library_sync::scan::database_data_revision(&revision)
+                else {
+                    return Ok(PullStep::Moved);
+                };
+                let Some(store) = self.transfer.pgn_repository.version_store().ok().flatten()
+                else {
+                    return Ok(PullStep::Failed(LibrarySyncFileStatus::UpdateFailed {
+                        problem: LibrarySyncTransferProblem::SafetyVersion,
+                    }));
+                };
+                let context = self.transfer.clone();
+                let database = database.clone();
+                BLOCKING_GATEWAY
+                    .spawn_cancellable(self.cancel.clone(), move |token| {
+                        transfer::apply_database_download_blocking(
+                            &context, &store, &database, expected, &bytes, token,
+                        )
+                    })
+                    .await
+            }
+        };
+        match outcome {
+            Ok(TransferOutcome::Done(local_sha)) => {
+                let base = SyncBase {
+                    server_version: server_file.version,
+                    server_sha256: server_file.content_sha256.clone(),
+                    local_sha256: local_sha.clone(),
+                    local_name: candidate.normalized_name.clone(),
+                    local_kind: candidate.kind,
+                };
+                let mut next_state = self.state.clone();
+                if let Some(entry) = next_state.entries.get_mut(&id) {
+                    entry.base = Some(base);
+                    entry.last_content_sha256 = Some(local_sha);
+                    entry.last_rejection = None;
+                }
+                if self.persist_state(next_state.clone()).await.is_err() {
+                    return Err(self.enter_local_error());
+                }
+                self.state = next_state;
+                self.remote.conflicts.remove(&id);
+                self.remote.failed_pulls.remove(&id);
+                self.record_write(&candidate.handle);
+                Ok(PullStep::Done)
+            }
+            Ok(TransferOutcome::Stale) => Ok(PullStep::Moved),
+            Ok(TransferOutcome::Failed(problem)) => Ok(PullStep::Failed(match problem {
+                LibrarySyncTransferProblem::SafetyVersion
+                | LibrarySyncTransferProblem::LocalWrite => {
+                    LibrarySyncFileStatus::UpdateFailed { problem }
+                }
+                problem => LibrarySyncFileStatus::DownloadFailed { problem },
+            })),
+            Err(crate::error::Error::Cancellation) => Err(RunOutcome::Interrupted),
+            Err(error) if is_deferred_database_error(&error) => Ok(PullStep::Moved),
+            Err(error) => {
+                log::warn!("library sync download could not be applied: {error}");
+                Ok(PullStep::Failed(LibrarySyncFileStatus::UpdateFailed {
+                    problem: LibrarySyncTransferProblem::LocalWrite,
+                }))
+            }
+        }
+    }
+
+    /// Notes a local write for the next change event.
+    fn record_write(&mut self, handle: &LibrarySyncHandle) {
+        match handle {
+            LibrarySyncHandle::Database(database) => {
+                if !self.remote.written_databases.contains(database) {
+                    self.remote.written_databases.push(database.clone());
+                }
+            }
+            LibrarySyncHandle::File(_) => {
+                self.remote.written_workspace = self.state.workspace.clone();
+            }
+        }
+    }
+
+    /// Creates the items the user asked to get onto this device and links them.
+    async fn execute_gets(
+        &mut self,
+        epoch: u64,
+        list: &StudioLibraryList,
+        workspace: &FileWorkspaceHandle,
+        receiver: &mut mpsc::Receiver<WorkerMessage>,
+    ) -> Result<(), RunOutcome> {
+        if !list.content_download {
+            return Ok(());
+        }
+        let ids: Vec<String> = self.remote.get_requests.iter().cloned().collect();
+        for id in ids {
+            self.drain_before_request(receiver).await?;
+            let Some(row) = list.files.iter().find(|f| f.studio_file_id == id).cloned() else {
+                self.remote.get_requests.remove(&id);
+                continue;
+            };
+            if self.state.entries.contains_key(&id) {
+                self.remote.get_requests.remove(&id);
+                continue;
+            }
+            self.remote.remote_status.insert(
+                id.clone(),
+                (row.version, LibrarySyncRemoteStatus::Downloading),
+            );
+            self.publish(true);
+            let result = self
+                .create_from_website(epoch, &row, workspace, None, receiver)
+                .await;
+            match result {
+                Ok(CreateStep::Created) => {
+                    self.remote.get_requests.remove(&id);
+                    self.remote.remote_status.remove(&id);
+                    // The next run scans the new item, so the file list shows it at once.
+                    self.run_requested = true;
+                }
+                Ok(CreateStep::Waiting) => {
+                    // Stays requested for a later run.
+                    self.remote.remote_status.insert(
+                        id.clone(),
+                        (row.version, LibrarySyncRemoteStatus::Available),
+                    );
+                }
+                Ok(CreateStep::Moved) => {
+                    // Waits for the next run, which lists the newer version.
+                    self.remote.remote_status.insert(
+                        id.clone(),
+                        (row.version, LibrarySyncRemoteStatus::Available),
+                    );
+                    self.request_follow_up();
+                }
+                Ok(CreateStep::Failed(problem)) => {
+                    self.remote.get_requests.remove(&id);
+                    self.remote.remote_status.insert(
+                        id.clone(),
+                        (row.version, LibrarySyncRemoteStatus::Failed { problem }),
+                    );
+                }
+                Err(outcome) => {
+                    self.remote.remote_status.insert(
+                        id.clone(),
+                        (row.version, LibrarySyncRemoteStatus::Available),
+                    );
+                    // The run stops here; the list must not keep showing "Downloading".
+                    self.publish(true);
+                    return Err(outcome);
+                }
+            }
+            self.publish(true);
+        }
+        Ok(())
+    }
+
+    /// Downloads `row` (pinned to its listed version) and creates a new local item from it. With
+    /// `copy_name` the item is a "Keep both" copy: a new file of its own, not linked to `row`.
+    async fn create_from_website(
+        &mut self,
+        epoch: u64,
+        row: &StudioLibraryFile,
+        workspace: &FileWorkspaceHandle,
+        copy_name: Option<String>,
+        receiver: &mut mpsc::Receiver<WorkerMessage>,
+    ) -> Result<CreateStep, RunOutcome> {
+        if row.source == Some(LibrarySource::Database)
+            && !self.database_migration_gate("download").await?
+        {
+            return Ok(CreateStep::Waiting);
+        }
+        let bytes = match self.download(epoch, &row.studio_file_id, receiver).await? {
+            LibraryContentResponse::Content { bytes, version } if version == row.version => bytes,
+            LibraryContentResponse::Content { .. } => return Ok(CreateStep::Moved),
+            LibraryContentResponse::FileGone => {
+                return Ok(CreateStep::Failed(LibrarySyncTransferProblem::Gone));
+            }
+            LibraryContentResponse::TooLarge => {
+                return Ok(CreateStep::Failed(LibrarySyncTransferProblem::TooLarge));
+            }
+            LibraryContentResponse::Corrupt => {
+                return Ok(CreateStep::Failed(LibrarySyncTransferProblem::Corrupt));
+            }
+        };
+        let linked = copy_name.is_none();
+        let name = copy_name.unwrap_or_else(|| row.name.clone());
+        let as_database = row.source == Some(LibrarySource::Database);
+        let context = self.transfer.clone();
+        let database_root = Arc::clone(&self.database_root);
+        let workspace = workspace.clone();
+        let kind = row.kind;
+        let created = BLOCKING_GATEWAY
+            .spawn_cancellable(self.cancel.clone(), move |token| {
+                if as_database {
+                    let root = database_root(&context.authority)?;
+                    Ok(
+                        match transfer::create_database_from_download_blocking(
+                            &context, root, &name, &bytes, token,
+                        )? {
+                            TransferOutcome::Done((file, leaf, sha)) => TransferOutcome::Done((
+                                LibrarySyncHandle::Database(file),
+                                SyncSource::Database,
+                                leaf,
+                                crate::library_sync::scan::normalize_library_name(&name),
+                                LibraryFileKind::Games,
+                                sha,
+                            )),
+                            TransferOutcome::Stale => TransferOutcome::Stale,
+                            TransferOutcome::Failed(problem) => TransferOutcome::Failed(problem),
+                        },
+                    )
+                } else {
+                    let sha = transfer::sha256_hex(&bytes);
+                    Ok(
+                        match transfer::create_pgn_from_download_blocking(
+                            &context, &workspace, &name, kind, &bytes, token,
+                        )? {
+                            TransferOutcome::Done((file, leaf)) => TransferOutcome::Done((
+                                LibrarySyncHandle::File(file),
+                                SyncSource::File,
+                                leaf.clone(),
+                                crate::library_sync::scan::normalize_library_name(&leaf),
+                                kind,
+                                sha,
+                            )),
+                            TransferOutcome::Stale => TransferOutcome::Stale,
+                            TransferOutcome::Failed(problem) => TransferOutcome::Failed(problem),
+                        },
+                    )
+                }
+            })
+            .await;
+        let (handle, source, leaf, local_name, local_kind, sha) = match created {
+            Ok(TransferOutcome::Done(created)) => created,
+            Ok(TransferOutcome::Stale) => return Ok(CreateStep::Moved),
+            Ok(TransferOutcome::Failed(problem)) => return Ok(CreateStep::Failed(problem)),
+            Err(crate::error::Error::Cancellation) => return Err(RunOutcome::Interrupted),
+            Err(error) => {
+                log::warn!("library sync could not create a downloaded item: {error}");
+                return Ok(CreateStep::Failed(LibrarySyncTransferProblem::LocalWrite));
+            }
+        };
+        self.record_write(&handle);
+        if !linked {
+            // A "Keep both" copy is an ordinary new item: the next scan mints and uploads it.
+            return Ok(CreateStep::Created);
+        }
+        let mut next_state = self.state.clone();
+        next_state.entries.insert(
+            row.studio_file_id.clone(),
+            SyncEntry {
+                source,
+                locator: vec![OsString::from(leaf)],
+                handle: Some(handle),
+                selected: true,
+                last_content_sha256: Some(sha.clone()),
+                missed_scans: 0,
+                last_rejection: None,
+                base: Some(SyncBase {
+                    server_version: row.version,
+                    server_sha256: row.content_sha256.clone(),
+                    local_sha256: sha,
+                    local_name,
+                    local_kind,
+                }),
+                removed_by_deselect: false,
+            },
+        );
+        if self.persist_state(next_state.clone()).await.is_err() {
+            return Err(self.enter_local_error());
+        }
+        self.state = next_state;
+        Ok(CreateStep::Created)
+    }
+
+    /// Carries out the user's answer to one conflict that this run found unchanged.
+    #[allow(clippy::too_many_arguments)]
+    async fn resolve_conflict(
+        &mut self,
+        epoch: u64,
         list: &mut StudioLibraryList,
-        mut target: PutTarget,
+        workspace: &FileWorkspaceHandle,
+        candidate: &ScannedCandidate,
+        server_file: &StudioLibraryFile,
+        request: ResolutionRequest,
+        receiver: &mut mpsc::Receiver<WorkerMessage>,
+    ) -> Result<AnswerState, RunOutcome> {
+        let id = server_file.studio_file_id.clone();
+        let needs_download = request.choice != LibrarySyncResolution::KeepMine;
+        let step = if needs_download && !list.content_download {
+            // An older website serves no content: nothing is requested.
+            ResolveStep::Failed(LibrarySyncAttemptFailure::Transfer {
+                problem: LibrarySyncTransferProblem::NeedsNewerWebsite,
+            })
+        } else {
+            match request.choice {
+                LibrarySyncResolution::UseWebsite => match self
+                    .pull_into(
+                        epoch,
+                        candidate,
+                        server_file,
+                        request.server_version,
+                        receiver,
+                    )
+                    .await?
+                {
+                    PullStep::Done => ResolveStep::Done,
+                    PullStep::Moved => {
+                        self.request_follow_up();
+                        ResolveStep::Pending
+                    }
+                    PullStep::Waiting => ResolveStep::Pending,
+                    PullStep::Failed(status) => ResolveStep::Failed(transfer_failure(&status)),
+                },
+                LibrarySyncResolution::KeepMine => {
+                    self.keep_mine(epoch, list, candidate, server_file, receiver)
+                        .await?
+                }
+                LibrarySyncResolution::KeepBoth => {
+                    let key = (id.clone(), request.server_version);
+                    let copied = if self.remote.copies_made.contains(&key) {
+                        ResolveStep::Done
+                    } else {
+                        let copy_name = format!("{} (ChessRiddle)", server_file.name);
+                        match self
+                            .create_from_website(
+                                epoch,
+                                server_file,
+                                workspace,
+                                Some(copy_name),
+                                receiver,
+                            )
+                            .await?
+                        {
+                            CreateStep::Created => {
+                                self.remote.copies_made.insert(key);
+                                ResolveStep::Done
+                            }
+                            CreateStep::Moved => {
+                                self.request_follow_up();
+                                ResolveStep::Pending
+                            }
+                            CreateStep::Waiting => ResolveStep::Pending,
+                            CreateStep::Failed(problem) => {
+                                ResolveStep::Failed(LibrarySyncAttemptFailure::Transfer { problem })
+                            }
+                        }
+                    };
+                    match copied {
+                        ResolveStep::Done => {
+                            self.keep_mine(epoch, list, candidate, server_file, receiver)
+                                .await?
+                        }
+                        other => other,
+                    }
+                }
+            }
+        };
+        match step {
+            ResolveStep::Done => {
+                self.remote.conflicts.remove(&id);
+                self.file_statuses.insert(id, LibrarySyncFileStatus::Synced);
+                Ok(AnswerState::Settled)
+            }
+            ResolveStep::Pending => {
+                self.file_statuses
+                    .insert(id, LibrarySyncFileStatus::Pending);
+                Ok(AnswerState::Pending)
+            }
+            ResolveStep::Failed(failure) => {
+                if let Some(conflict) = self.remote.conflicts.get_mut(&id) {
+                    conflict.last_attempt = Some(failure);
+                }
+                if let Some(status) = self.remote_status_for(&id) {
+                    self.file_statuses.insert(id, status);
+                }
+                Ok(AnswerState::Settled)
+            }
+        }
+    }
+
+    /// Uploads this device's version over the conflict's website version.
+    async fn keep_mine(
+        &mut self,
+        epoch: u64,
+        list: &mut StudioLibraryList,
+        candidate: &ScannedCandidate,
+        server_file: &StudioLibraryFile,
+        receiver: &mut mpsc::Receiver<WorkerMessage>,
+    ) -> Result<ResolveStep, RunOutcome> {
+        let id = server_file.studio_file_id.clone();
+        let target = PutTarget {
+            studio_file_id: id.clone(),
+            handle: candidate.handle.clone(),
+            name: candidate.normalized_name.clone(),
+            kind: candidate.kind,
+            precondition: LibraryPrecondition::Replace(server_file.version),
+            local_name: candidate.normalized_name.clone(),
+            local_kind: candidate.kind,
+        };
+        match self.put_target(epoch, list, target, receiver).await {
+            PutStepOutcome::Done => Ok(ResolveStep::Done),
+            PutStepOutcome::Pending => Ok(ResolveStep::Pending),
+            PutStepOutcome::FileStatus { status, .. } => Ok(ResolveStep::Failed(
+                LibrarySyncAttemptFailure::WebsiteRefused {
+                    status: refusal_of(&status),
+                },
+            )),
+            PutStepOutcome::AbortRun(outcome) => Err(outcome),
+        }
+    }
+
+    /// Waits until no database folder move is running, before anything reads or writes a
+    /// database. `Ok(false)`: the wait failed and the item waits for a later run.
+    async fn database_migration_gate(&self, purpose: &str) -> Result<bool, RunOutcome> {
+        let wait_result = match self.config.migration_wait_timeout {
+            Some(timeout) => {
+                self.folder_switch
+                    .wait_for_migration_with_timeout(
+                        FolderSwitchKind::Database,
+                        Some(&self.cancel),
+                        timeout,
+                    )
+                    .await
+            }
+            None => {
+                self.folder_switch
+                    .wait_for_migration(FolderSwitchKind::Database, Some(&self.cancel))
+                    .await
+            }
+        };
+        match wait_result {
+            Ok(_) => Ok(true),
+            Err(_) if self.cancel.is_cancelled() => Err(RunOutcome::Interrupted),
+            Err(error) => {
+                log::warn!("library sync database migration gate failed before {purpose}: {error}");
+                Ok(false)
+            }
+        }
+    }
+
+    /// Uploads one item. A 412 (another device wrote first) leaves it pending and asks for one
+    /// follow-up run, which decides through the three-way table.
+    async fn put_target(
+        &mut self,
+        epoch: u64,
+        list: &mut StudioLibraryList,
+        target: PutTarget,
         receiver: &mut mpsc::Receiver<WorkerMessage>,
     ) -> PutStepOutcome {
         if matches!(target.handle, LibrarySyncHandle::Database(_)) {
-            let wait_result = match self.config.migration_wait_timeout {
-                Some(timeout) => {
-                    self.folder_switch
-                        .wait_for_migration_with_timeout(
-                            FolderSwitchKind::Database,
-                            Some(&self.cancel),
-                            timeout,
-                        )
-                        .await
-                }
-                None => {
-                    self.folder_switch
-                        .wait_for_migration(FolderSwitchKind::Database, Some(&self.cancel))
-                        .await
-                }
-            };
-            if let Err(error) = wait_result {
-                if self.cancel.is_cancelled() {
-                    return PutStepOutcome::AbortRun(RunOutcome::Interrupted);
-                }
-                log::warn!("library sync database migration gate failed before upload: {error}");
-                return PutStepOutcome::Pending;
+            match self.database_migration_gate("upload").await {
+                Ok(true) => {}
+                Ok(false) => return PutStepOutcome::Pending,
+                Err(outcome) => return PutStepOutcome::AbortRun(outcome),
             }
         }
 
@@ -2003,132 +3088,107 @@ impl SyncActor {
             }
         };
 
-        for replan_attempt in 0..=1u8 {
-            let current_epoch = *epoch;
-            let id = target.studio_file_id.clone();
-            let name = target.name.clone();
-            let kind = target.kind;
-            let precondition = target.precondition;
-            let payload = bytes.clone();
-            let result = self
-                .run_with_retries(receiver, move |account| {
-                    let id = id.clone();
-                    let name = name.clone();
-                    let payload = payload.clone();
-                    async move {
-                        account
-                            .library_put(current_epoch, id, name, kind, payload, precondition)
-                            .await
-                    }
-                })
-                .await;
+        let current_epoch = epoch;
+        let id = target.studio_file_id.clone();
+        let name = target.name.clone();
+        let kind = target.kind;
+        let precondition = target.precondition;
+        let source = match target.handle {
+            LibrarySyncHandle::File(_) => LibrarySource::File,
+            LibrarySyncHandle::Database(_) => LibrarySource::Database,
+        };
+        let payload = bytes.clone();
+        let result = self
+            .run_with_retries(receiver, move |account| {
+                let id = id.clone();
+                let name = name.clone();
+                let payload = payload.clone();
+                async move {
+                    account
+                        .library_put(current_epoch, id, name, kind, source, payload, precondition)
+                        .await
+                }
+            })
+            .await;
 
-            match result {
-                Ok(LibraryPutResponse::Saved(saved)) => {
-                    self.unanswered_retried_uploads
-                        .remove(&target.studio_file_id);
-                    if let Some(existing) = list
-                        .files
-                        .iter_mut()
-                        .find(|f| f.studio_file_id == saved.studio_file_id)
-                    {
-                        *existing = saved;
-                    } else {
-                        list.files.push(saved);
-                    }
-                    if self
-                        .state
-                        .entries
-                        .get(&target.studio_file_id)
-                        .is_some_and(|e| e.last_rejection.is_some())
-                    {
-                        let mut next_state = self.state.clone();
-                        if let Some(entry) = next_state.entries.get_mut(&target.studio_file_id) {
-                            entry.last_rejection = None;
-                        }
-                        if self.persist_state(next_state.clone()).await.is_err() {
-                            return PutStepOutcome::AbortRun(self.enter_local_error());
-                        }
-                        self.state = next_state;
-                    }
-                    return PutStepOutcome::Done;
+        match result {
+            Ok(LibraryPutResponse::Saved(saved)) => {
+                self.unanswered_retried_uploads
+                    .remove(&target.studio_file_id);
+                let base = SyncBase {
+                    server_version: saved.version,
+                    server_sha256: saved.content_sha256.clone(),
+                    local_sha256: actual_sha.clone(),
+                    local_name: target.local_name.clone(),
+                    local_kind: target.local_kind,
+                };
+                if let Some(existing) = list
+                    .files
+                    .iter_mut()
+                    .find(|f| f.studio_file_id == saved.studio_file_id)
+                {
+                    *existing = saved;
+                } else {
+                    list.files.push(saved);
                 }
-                Ok(LibraryPutResponse::PreconditionFailed { .. }) => {
-                    if replan_attempt == 1 {
-                        return PutStepOutcome::Pending;
-                    }
-                    let (new_epoch, new_list) = match self.list_with_retries(receiver).await {
-                        Ok(pair) => pair,
-                        Err(outcome) => return PutStepOutcome::AbortRun(outcome),
-                    };
-                    if self.state.account_id.as_deref() != Some(new_list.account_id.as_str()) {
-                        self.account_matches = false;
-                        self.overall_state = LibrarySyncState::Off;
-                        self.publish(true);
-                        return PutStepOutcome::AbortRun(RunOutcome::StopUntilTrigger);
-                    }
-                    *epoch = new_epoch;
-                    *list = new_list;
-                    match list
-                        .files
-                        .iter()
-                        .find(|f| f.studio_file_id == target.studio_file_id)
-                    {
-                        Some(sf) => {
-                            if sf.content_sha256.as_deref() == Some(actual_sha.as_str())
-                                && sf.name == target.name
-                                && sf.kind == target.kind
-                            {
-                                return PutStepOutcome::Done;
-                            }
-                            target.precondition = LibraryPrecondition::Replace(sf.version);
-                        }
-                        None => {
-                            target.precondition = LibraryPrecondition::Create;
-                        }
-                    }
+                let mut next_state = self.state.clone();
+                if let Some(entry) = next_state.entries.get_mut(&target.studio_file_id) {
+                    entry.last_rejection = None;
+                    entry.base = Some(base);
                 }
-                Ok(LibraryPutResponse::Rejected {
+                if self.persist_state(next_state.clone()).await.is_err() {
+                    return PutStepOutcome::AbortRun(self.enter_local_error());
+                }
+                self.state = next_state;
+                self.remote.conflicts.remove(&target.studio_file_id);
+                PutStepOutcome::Done
+            }
+            Ok(LibraryPutResponse::PreconditionFailed { .. }) => {
+                // Another device wrote (or removed) the row since this run listed it: the
+                // follow-up run lists again and decides through the three-way table, so a
+                // newer website version becomes a pull or a conflict, never an overwrite.
+                self.request_follow_up();
+                PutStepOutcome::Pending
+            }
+            Ok(LibraryPutResponse::Rejected {
+                code,
+                game_number,
+                problem,
+            }) => {
+                self.unanswered_retried_uploads
+                    .remove(&target.studio_file_id);
+                let rejection = FileRejection {
+                    content_sha256: actual_sha.clone(),
                     code,
                     game_number,
                     problem,
-                }) => {
-                    self.unanswered_retried_uploads
-                        .remove(&target.studio_file_id);
-                    let rejection = FileRejection {
-                        content_sha256: actual_sha.clone(),
-                        code,
-                        game_number,
-                        problem,
-                        header: self
-                            .read_rejected_game_header(
-                                &target.studio_file_id,
-                                &bytes,
-                                code,
-                                game_number,
-                            )
-                            .await,
-                    };
-                    let status = rejection.file_status();
-                    if code.is_file_intrinsic() {
-                        let mut next_state = self.state.clone();
-                        if let Some(entry) = next_state.entries.get_mut(&target.studio_file_id) {
-                            entry.last_rejection = Some(rejection);
-                        }
-                        if self.persist_state(next_state.clone()).await.is_err() {
-                            return PutStepOutcome::AbortRun(self.enter_local_error());
-                        }
-                        self.state = next_state;
+                    header: self
+                        .read_rejected_game_header(
+                            &target.studio_file_id,
+                            &bytes,
+                            code,
+                            game_number,
+                        )
+                        .await,
+                };
+                let status = rejection.file_status();
+                if code.is_file_intrinsic() {
+                    let mut next_state = self.state.clone();
+                    if let Some(entry) = next_state.entries.get_mut(&target.studio_file_id) {
+                        entry.last_rejection = Some(rejection);
                     }
-                    return PutStepOutcome::FileStatus {
-                        status,
-                        capacity: code.is_account_capacity(),
-                    };
+                    if self.persist_state(next_state.clone()).await.is_err() {
+                        return PutStepOutcome::AbortRun(self.enter_local_error());
+                    }
+                    self.state = next_state;
                 }
-                Err(outcome) => return PutStepOutcome::AbortRun(outcome),
+                PutStepOutcome::FileStatus {
+                    status,
+                    capacity: code.is_account_capacity(),
+                }
             }
+            Err(outcome) => PutStepOutcome::AbortRun(outcome),
         }
-        PutStepOutcome::Pending
     }
 
     /// Reads the header of the game an invalid-PGN rejection names, off the async workers; a
@@ -2168,6 +3228,7 @@ impl SyncActor {
         if let Some(stored) = self.state.account_id.as_deref() {
             if stored != list.account_id {
                 self.account_matches = false;
+                self.clear_remote();
                 self.overall_state = LibrarySyncState::Off;
                 self.publish(true);
                 return RunOutcome::StopUntilTrigger;
@@ -2180,12 +3241,14 @@ impl SyncActor {
             .iter()
             .map(|f| f.studio_file_id.as_str())
             .collect();
+        // A row this device already removed when the user deselected it belongs to the other
+        // devices now (one may have created it again): it stays.
         let to_delete: Vec<String> = self
             .state
             .entries
-            .keys()
-            .filter(|id| server_ids.contains(id.as_str()))
-            .cloned()
+            .iter()
+            .filter(|(id, entry)| server_ids.contains(id.as_str()) && !entry.removed_by_deselect)
+            .map(|(id, _)| id.clone())
             .collect();
         let total = to_delete.len().min(u32::MAX as usize) as u32;
         let mut done: u32 = 0;
@@ -2239,6 +3302,59 @@ impl SyncActor {
     }
 }
 
+enum PullStep {
+    Done,
+    /// The website or the local item moved since this run planned; a follow-up run decides.
+    Moved,
+    /// The databases are moving to another folder; a later run tries again.
+    Waiting,
+    Failed(LibrarySyncFileStatus),
+}
+
+enum CreateStep {
+    Created,
+    /// The website moved since this run listed it; a follow-up run decides.
+    Moved,
+    /// The databases are moving to another folder; a later run tries again.
+    Waiting,
+    Failed(LibrarySyncTransferProblem),
+}
+
+/// Whether a conflict answer is finished (carried out, or failed and the conflict shows why) or
+/// waits for a later run.
+enum AnswerState {
+    Settled,
+    Pending,
+}
+
+/// How far one conflict answer got in this run.
+enum ResolveStep {
+    Done,
+    Pending,
+    Failed(LibrarySyncAttemptFailure),
+}
+
+fn transfer_failure(status: &LibrarySyncFileStatus) -> LibrarySyncAttemptFailure {
+    let problem = match status {
+        LibrarySyncFileStatus::DownloadFailed { problem }
+        | LibrarySyncFileStatus::UpdateFailed { problem } => *problem,
+        _ => LibrarySyncTransferProblem::LocalWrite,
+    };
+    LibrarySyncAttemptFailure::Transfer { problem }
+}
+
+fn refusal_of(status: &LibrarySyncFileStatus) -> LibrarySyncRefusal {
+    match status {
+        LibrarySyncFileStatus::TooLarge => LibrarySyncRefusal::TooLarge,
+        LibrarySyncFileStatus::TooManyGames => LibrarySyncRefusal::TooManyGames,
+        LibrarySyncFileStatus::TooManyMoves => LibrarySyncRefusal::TooManyMoves,
+        LibrarySyncFileStatus::InvalidPgn { .. } => LibrarySyncRefusal::InvalidPgn,
+        LibrarySyncFileStatus::LibraryFull => LibrarySyncRefusal::LibraryFull,
+        LibrarySyncFileStatus::StorageFull => LibrarySyncRefusal::StorageFull,
+        _ => LibrarySyncRefusal::Other,
+    }
+}
+
 enum PutStepOutcome {
     Done,
     Pending,
@@ -2286,6 +3402,15 @@ mod tests {
         account_id: Mutex<String>,
         files: Mutex<HashMap<String, StudioLibraryFile>>,
         recorded_puts: Mutex<Vec<RecordedPut>>,
+        /// Uploaded bytes per id, served by the content route.
+        contents: Mutex<HashMap<String, Vec<u8>>>,
+        content_count: AtomicU32,
+        /// Answers content requests with a body whose hash header does not match.
+        corrupt_content: AtomicBool,
+        /// Lists without `content_download`, like a website before the content route.
+        list_without_download: AtomicBool,
+        /// Added to the content route's ETag version, as if the file moved after the list.
+        content_version_skew: AtomicU32,
         /// Answers every PUT of the file with this name with 503 (busy) while set.
         busy_put_name: Mutex<Option<String>>,
         deleted_ids: Mutex<Vec<String>>,
@@ -2314,6 +3439,11 @@ mod tests {
                 account_id: Mutex::new(account_id.to_owned()),
                 files: Mutex::new(HashMap::new()),
                 recorded_puts: Mutex::new(Vec::new()),
+                contents: Mutex::new(HashMap::new()),
+                content_count: AtomicU32::new(0),
+                corrupt_content: AtomicBool::new(false),
+                list_without_download: AtomicBool::new(false),
+                content_version_skew: AtomicU32::new(0),
                 busy_put_name: Mutex::new(None),
                 deleted_ids: Mutex::new(Vec::new()),
                 list_count: AtomicU32::new(0),
@@ -2395,7 +3525,11 @@ mod tests {
         let files: Vec<StudioLibraryFile> = s.files.lock().unwrap().values().cloned().collect();
         (
             StatusCode::OK,
-            Json(StudioLibraryList { account_id, files }),
+            Json(StudioLibraryList {
+                account_id,
+                files,
+                content_download: !s.list_without_download.load(Ordering::SeqCst),
+            }),
         )
             .into_response()
     }
@@ -2465,6 +3599,7 @@ mod tests {
                     kind: LibraryFileKind::Games,
                     version: next_v,
                     content_sha256: Some("old-sha".into()),
+                    source: None,
                 },
             );
             return (
@@ -2554,13 +3689,23 @@ mod tests {
             }
         }
         let next_version = files.get(&id).map_or(1, |f| f.version + 1);
+        let source = match extract_multipart_part(&body, "source").as_deref() {
+            Some(b"file") => Some(LibrarySource::File),
+            Some(b"database") => Some(LibrarySource::Database),
+            _ => files.get(&id).and_then(|f| f.source),
+        };
         let file = StudioLibraryFile {
             studio_file_id: id.clone(),
             name,
             kind,
             version: next_version,
             content_sha256: Some(sha),
+            source,
         };
+        s.contents
+            .lock()
+            .unwrap()
+            .insert(id.clone(), file_bytes.clone());
         files.insert(id, file.clone());
 
         if s.fail_next_put_with_lost_answer
@@ -2599,6 +3744,65 @@ mod tests {
         StatusCode::NO_CONTENT.into_response()
     }
 
+    async fn mock_content(
+        State(s): State<Arc<MockServerState>>,
+        AxumPath(id): AxumPath<String>,
+    ) -> Response {
+        s.content_count.fetch_add(1, Ordering::SeqCst);
+        let version = s.files.lock().unwrap().get(&id).map(|f| f.version);
+        let bytes = s.contents.lock().unwrap().get(&id).cloned();
+        let (Some(version), Some(bytes)) = (version, bytes) else {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({
+                    "error": { "code": "NOT_FOUND", "details": { "resource": "studio_file" } }
+                })),
+            )
+                .into_response();
+        };
+        let hash = if s.corrupt_content.load(Ordering::SeqCst) {
+            "0".repeat(64)
+        } else {
+            format!("{:x}", Sha256::digest(&bytes))
+        };
+        let mut response = (StatusCode::OK, bytes).into_response();
+        let headers = response.headers_mut();
+        let version = version + s.content_version_skew.load(Ordering::SeqCst);
+        headers.insert("etag", format!("\"{version}\"").parse().unwrap());
+        headers.insert("x-content-sha256", hash.parse().unwrap());
+        response
+    }
+
+    /// Stores `bytes` as the website's newest version of `id`, as another device's upload would.
+    fn mock_remote_write(
+        server: &MockServerState,
+        id: &str,
+        name: &str,
+        kind: LibraryFileKind,
+        source: Option<LibrarySource>,
+        bytes: &[u8],
+    ) -> u32 {
+        let mut files = server.files.lock().unwrap();
+        let version = files.get(id).map_or(1, |f| f.version + 1);
+        files.insert(
+            id.to_owned(),
+            StudioLibraryFile {
+                studio_file_id: id.to_owned(),
+                name: name.to_owned(),
+                kind,
+                version,
+                content_sha256: Some(format!("{:x}", Sha256::digest(bytes))),
+                source,
+            },
+        );
+        server
+            .contents
+            .lock()
+            .unwrap()
+            .insert(id.to_owned(), bytes.to_vec());
+        version
+    }
+
     async fn start_mock_server(state: Arc<MockServerState>) -> String {
         let app = Router::new()
             .route("/api/v1/desktop-auth/token", post(mock_token))
@@ -2607,6 +3811,10 @@ mod tests {
             .route(
                 "/api/v1/library/studio-files/:id",
                 put(mock_put).delete(mock_delete),
+            )
+            .route(
+                "/api/v1/library/studio-files/:id/content",
+                get(mock_content),
             )
             .with_state(state);
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2652,6 +3860,7 @@ mod tests {
             backoff_max: Duration::from_millis(120),
             busy_retry_wait: Duration::from_millis(10),
             event_min_interval: Duration::from_millis(1),
+            remote_check_interval: Duration::from_secs(60),
             retry_after_cap: Some(Duration::from_millis(10)),
             migration_wait_timeout: Some(Duration::from_millis(50)),
         }
@@ -2670,6 +3879,9 @@ mod tests {
         account: Arc<std::sync::OnceLock<AccountOwner>>,
         owner: LibrarySyncOwner,
         events: Arc<Mutex<Vec<u32>>>,
+        /// Every change event, with the written handles.
+        changes: Arc<Mutex<Vec<LibrarySyncChanged>>>,
+        pgn_repository: crate::pgn::PgnRepository,
     }
 
     const ALPHA_PGN: &[u8] =
@@ -2702,6 +3914,27 @@ mod tests {
         files: &[(&str, &[u8])],
         config: WorkerConfig,
         database_repository: Arc<DatabaseRepository>,
+    ) -> TestHarness {
+        build_harness_inner(
+            origin,
+            initial_state,
+            connected,
+            files,
+            config,
+            database_repository,
+            true,
+        )
+        .await
+    }
+
+    async fn build_harness_inner(
+        origin: &str,
+        initial_state: SyncState,
+        connected: bool,
+        files: &[(&str, &[u8])],
+        config: WorkerConfig,
+        database_repository: Arc<DatabaseRepository>,
+        version_history: bool,
     ) -> TestHarness {
         let temp = tempfile::tempdir().unwrap();
         let app_data = AppDataDir::for_test(temp.path());
@@ -2743,16 +3976,36 @@ mod tests {
 
         let events = Arc::new(Mutex::new(Vec::new()));
         let events_clone = Arc::clone(&events);
+        let changes = Arc::new(Mutex::new(Vec::new()));
+        let changes_clone = Arc::clone(&changes);
         let emit: EventEmitter = Arc::new(move |ev| {
             events_clone.lock().unwrap().push(ev.revision);
+            changes_clone.lock().unwrap().push(ev);
         });
 
+        let pgn_repository = crate::pgn::PgnRepository::default();
+        if version_history {
+            pgn_repository
+                .initialize_version_history(Arc::new(
+                    crate::version_history::store::VersionStore::open(
+                        ensure_app_owned_default_dir(
+                            &app_data,
+                            AppOwnedDefaultRoot::VersionHistory,
+                        )
+                        .unwrap(),
+                    ),
+                ))
+                .unwrap();
+        }
         let owner = LibrarySyncOwner::start(
             Arc::clone(&state_dir),
             initial_state,
             authority.clone(),
             Arc::new(Mutex::new(())),
             Arc::clone(&database_repository),
+            pgn_repository.clone(),
+            Arc::new(crate::SearchCache::default()),
+            test_database_root(),
             folder_switch.clone(),
             Arc::clone(&account_lock),
             emit,
@@ -2772,7 +4025,18 @@ mod tests {
             account: account_lock,
             owner,
             events,
+            changes,
+            pgn_repository,
         }
+    }
+
+    /// The active database root, as on an installation where Databases was opened once.
+    fn test_database_root() -> DatabaseRootProvider {
+        Arc::new(|authority| {
+            authority
+                .with_mut(|authority| authority.active_database_root())??
+                .ok_or_else(|| crate::error::Error::Conflict("no database root".into()))
+        })
     }
 
     async fn build_harness(origin: &str, initial_state: SyncState, connected: bool) -> TestHarness {
@@ -2842,26 +4106,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn turn_on_rebuilds_multipart_after_401_and_handles_503_and_412_replan_and_followup() {
+    async fn turn_on_rebuilds_multipart_after_401_and_handles_503_and_412_as_conflict() {
         let server = MockServerState::new("acct-1");
         server.fail_next_put_401.store(true, Ordering::SeqCst);
         server.fail_next_put_503_count.store(1, Ordering::SeqCst);
-        // Two 412s in the first run leave the file pending; the follow-up run (without disk
-        // changes) then sends If-Match with the listed version and succeeds.
-        server.fail_next_put_412_count.store(2, Ordering::SeqCst);
+        // The 412 stands for another device creating the row first with other bytes: this device
+        // never saw that version, so it must ask instead of overwriting it.
+        server.fail_next_put_412_count.store(1, Ordering::SeqCst);
         let origin = start_mock_server(Arc::clone(&server)).await;
-
-        let mut cfg = fast_config();
-        // The follow-up backoff never expires during the test, so the pending state between the
-        // second 412 and the follow-up run holds until `sync_now` starts that run.
-        cfg.backoff_base = HELD_OPEN;
-        cfg.backoff_max = HELD_OPEN;
         let harness = build_harness_with_config(
             &origin,
             SyncState::off(),
             true,
             &[("Alpha.pgn", ALPHA_PGN)],
-            cfg,
+            fast_config(),
         )
         .await;
         harness
@@ -2870,50 +4128,64 @@ mod tests {
             .await
             .unwrap();
 
-        // Between the second 412 (PUT #4) and the follow-up run (PUT #5), the file is pending
-        // and the overall state must NOT be Synced.
-        let pending_snap = wait_for_state(&harness.owner, &harness.workspace, |s| {
-            server.put_count.load(Ordering::SeqCst) == 4
-                && s.files
-                    .first()
-                    .is_some_and(|f| f.status == LibrarySyncFileStatus::Pending)
+        let conflicted = wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.files
+                .first()
+                .is_some_and(|f| matches!(f.status, LibrarySyncFileStatus::Conflict { .. }))
         })
         .await;
-        assert_ne!(
-            pending_snap.state,
-            LibrarySyncState::Synced,
-            "overall state must not report Synced while a file is still pending"
-        );
         assert!(matches!(
-            pending_snap.state,
-            LibrarySyncState::Syncing { done: 0, total: 1 }
+            conflicted.state,
+            LibrarySyncState::Attention { count: 1 }
         ));
+        let LibrarySyncFileStatus::Conflict {
+            server_version,
+            local_sha,
+            last_attempt,
+        } = conflicted.files[0].status.clone()
+        else {
+            unreachable!()
+        };
+        assert_eq!(server_version, 2);
+        assert_eq!(last_attempt, None);
+        assert_eq!(server.put_count.load(Ordering::SeqCst), 3);
 
         harness
             .owner
-            .sync_now(harness.workspace.clone())
+            .resolve_conflict(
+                harness.workspace.clone(),
+                conflicted.files[0].handle.clone(),
+                ResolutionRequest {
+                    choice: LibrarySyncResolution::KeepMine,
+                    server_version,
+                    local_sha,
+                },
+            )
             .await
             .unwrap();
         let snap = wait_for_state(&harness.owner, &harness.workspace, |s| {
             s.state == LibrarySyncState::Synced
         })
         .await;
-        assert_eq!(snap.files.len(), 1);
         assert_eq!(snap.files[0].status, LibrarySyncFileStatus::Synced);
 
         let puts = server.recorded_puts.lock().unwrap().clone();
-        // 1: 401 (If-None-Match: *), 2: 503 (rebuilt body), 3: 412 #1, 4: 412 #2 (If-Match: "2"),
-        // 5: follow-up run (If-Match: "3") -> 200.
-        assert_eq!(puts.len(), 5, "recorded puts: {puts:?}");
+        // 1: 401 (If-None-Match: *), 2: 503 (rebuilt body), 3: 412, then the conflict, then
+        // 4: "Keep mine" pinned to the version the user saw (If-Match: "2") -> 200.
+        assert_eq!(puts.len(), 4, "recorded puts: {puts:?}");
         for put in &puts {
             assert_eq!(put.studio_file_id, puts[0].studio_file_id);
             let file_part = extract_multipart_part(&put.body, "file").expect("multipart file part");
             assert_eq!(file_part, ALPHA_PGN, "multipart body must match file bytes");
+            assert_eq!(
+                extract_multipart_part(&put.body, "source").as_deref(),
+                Some(b"file".as_slice())
+            );
         }
         assert_eq!(puts[0].if_none_match.as_deref(), Some("*"));
         assert_eq!(puts[1].if_none_match.as_deref(), Some("*"));
+        assert_eq!(puts[2].if_none_match.as_deref(), Some("*"));
         assert_eq!(puts[3].if_match.as_deref(), Some("\"2\""));
-        assert_eq!(puts[4].if_match.as_deref(), Some("\"3\""));
         assert!(!harness.events.lock().unwrap().is_empty());
 
         harness.owner.shutdown().await;
@@ -2932,6 +4204,7 @@ mod tests {
                 kind: LibraryFileKind::Games,
                 version: 1,
                 content_sha256: Some(alpha_sha),
+                source: None,
             },
         );
         let origin = start_mock_server(Arc::clone(&server)).await;
@@ -3034,6 +4307,12 @@ mod tests {
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
         assert_eq!(server.deleted_ids.lock().unwrap().len(), 1);
         assert!(server.files.lock().unwrap().is_empty());
+        // The deleted row is not offered as a file to get onto this device.
+        let after = wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert!(after.remote_files.is_empty(), "{:?}", after.remote_files);
 
         harness.owner.shutdown().await;
     }
@@ -3078,6 +4357,8 @@ mod tests {
                 problem: Some(LibrarySyncGameProblem::IllegalMove),
                 header: Some(header.clone()),
             }),
+            base: None,
+            removed_by_deselect: false,
         };
         assert_eq!(
             candidate_file_status(
@@ -3444,6 +4725,9 @@ mod tests {
             harness.authority.clone(),
             Arc::new(Mutex::new(())),
             Arc::clone(&harness.database_repository),
+            crate::pgn::PgnRepository::default(),
+            Arc::new(crate::SearchCache::default()),
+            test_database_root(),
             harness.folder_switch.clone(),
             Arc::clone(&harness.account),
             Arc::new(|_| {}),
@@ -3654,6 +4938,7 @@ mod tests {
                     "../evil".into(),
                     "Alpha".into(),
                     LibraryFileKind::Games,
+                    LibrarySource::File,
                     b"1. e4 *".to_vec(),
                     LibraryPrecondition::Create,
                 )
@@ -3677,6 +4962,7 @@ mod tests {
                     valid_id.into(),
                     "Alpha".into(),
                     LibraryFileKind::Games,
+                    LibrarySource::File,
                     b"1. e4 *".to_vec(),
                     LibraryPrecondition::Create,
                 )
@@ -3829,6 +5115,7 @@ mod tests {
                 kind: LibraryFileKind::Games,
                 version: 1,
                 content_sha256: Some("abc".into()),
+                source: None,
             },
         );
         let origin = start_mock_server(Arc::clone(&server)).await;
@@ -3864,6 +5151,8 @@ mod tests {
                 last_content_sha256: Some("abc".into()),
                 missed_scans: ABSENCE_DELETE_THRESHOLD,
                 last_rejection: None,
+                base: None,
+                removed_by_deselect: false,
             },
         );
         persisted.save(&harness.state_dir).unwrap();
@@ -3874,6 +5163,9 @@ mod tests {
             harness.authority.clone(),
             Arc::new(Mutex::new(())),
             Arc::clone(&harness.database_repository),
+            crate::pgn::PgnRepository::default(),
+            Arc::new(crate::SearchCache::default()),
+            test_database_root(),
             harness.folder_switch.clone(),
             Arc::clone(&harness.account),
             Arc::new(|_| {}),
@@ -4234,6 +5526,9 @@ mod tests {
             harness.authority.clone(),
             Arc::new(Mutex::new(())),
             Arc::clone(&harness.database_repository),
+            crate::pgn::PgnRepository::default(),
+            Arc::new(crate::SearchCache::default()),
+            test_database_root(),
             harness.folder_switch.clone(),
             Arc::clone(&harness.account),
             Arc::new(|_| {}),
@@ -4266,6 +5561,7 @@ mod tests {
                 kind: LibraryFileKind::Games,
                 version: 3,
                 content_sha256: Some("sha".into()),
+                source: None,
             },
         );
         owner.sync_now(harness.workspace.clone()).await.unwrap();
@@ -4879,6 +6175,7 @@ mod tests {
             true,
             LibrarySyncState::Offline,
             vec![file.clone()],
+            Vec::new(),
         );
         assert!(paused_removing.active);
         assert_eq!(paused_removing.state, LibrarySyncState::Offline);
@@ -4892,6 +6189,7 @@ mod tests {
             true,
             LibrarySyncState::Offline,
             vec![file],
+            Vec::new(),
         );
         assert!(active_on.active);
         assert_eq!(active_on.state, LibrarySyncState::Offline);
@@ -5471,7 +6769,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn database_busy_inside_put_with_replan_stays_pending_with_backoff_then_uploads() {
+    async fn database_busy_inside_put_stays_pending_with_backoff_then_uploads() {
         let server = MockServerState::new("acct-1");
         let (entered_tx, entered_rx) = oneshot::channel();
         let (release_tx, release_rx) = oneshot::channel();
@@ -5503,7 +6801,7 @@ mod tests {
         // Wait until Alpha.pgn's PUT enters the mock server (scan already hashed Put Busy DB).
         entered_rx.await.unwrap();
 
-        // Insert a repository tombstone so Put Busy DB's export open inside put_with_replan hits
+        // Insert a repository tombstone so Put Busy DB's export open inside put_target hits
         // Error::Conflict -> BoundedDatabaseExport::Deferred -> PutStepOutcome::Pending.
         harness
             .database_repository
@@ -6185,5 +7483,1302 @@ mod tests {
         );
 
         harness.owner.shutdown().await;
+    }
+
+    // ---- Library sync on several devices (sheet row 50) ----
+
+    /// A configuration whose periodic scan and website check run quickly, as on an idle device
+    /// whose folder does not change.
+    fn multi_device_config() -> WorkerConfig {
+        let mut config = fast_config();
+        config.scan_interval = Duration::from_millis(40);
+        config.remote_check_interval = Duration::from_millis(40);
+        config
+    }
+
+    async fn device(origin: &str, files: &[(&str, &[u8])]) -> TestHarness {
+        build_harness_with_config(origin, SyncState::off(), true, files, multi_device_config())
+            .await
+    }
+
+    async fn turn_on_synced(harness: &TestHarness) -> LibrarySyncSnapshot {
+        harness
+            .owner
+            .turn_on(harness.workspace.clone(), vec![])
+            .await
+            .unwrap();
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await
+    }
+
+    fn only_server_id(server: &MockServerState) -> String {
+        let files = server.files.lock().unwrap();
+        assert_eq!(files.len(), 1, "server files: {files:?}");
+        files.keys().next().unwrap().clone()
+    }
+
+    #[tokio::test]
+    async fn second_device_gets_the_file_linked_and_follows_the_other_device_while_idle() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let a = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&a).await;
+        let id = only_server_id(&server);
+
+        // Device B starts empty and sees A's file as one to get.
+        let b = device(&origin, &[]).await;
+        let listed = turn_on_synced(&b).await;
+        assert_eq!(listed.remote_files.len(), 1);
+        assert_eq!(listed.remote_files[0].id, id);
+        assert_eq!(listed.remote_files[0].source, LibrarySyncRemoteSource::File);
+        assert_eq!(
+            listed.remote_files[0].status,
+            LibrarySyncRemoteStatus::Available
+        );
+
+        let puts_before = server.put_count.load(Ordering::SeqCst);
+        b.owner
+            .get_remote(b.workspace.clone(), vec![id.clone()])
+            .await
+            .unwrap();
+        let got = wait_for_state(&b.owner, &b.workspace, |s| {
+            s.remote_files.is_empty() && s.files.len() == 1 && s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(got.files[0].name, "Alpha");
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
+            ALPHA_PGN
+        );
+        // Open file lists hear that this folder was written.
+        assert!(b
+            .changes
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|change| change.written_workspace.as_ref() == Some(&b.workspace)));
+        // Linked to the same website file: no second file, no upload from B.
+        assert_eq!(only_server_id(&server), id);
+        assert_eq!(server.put_count.load(Ordering::SeqCst), puts_before);
+
+        // A edits; B's folder stays the same and still follows within the remote check.
+        std::fs::write(a.workspace_dir.join("Alpha.pgn"), BETA_PGN).unwrap();
+        wait_for_state(&b.owner, &b.workspace, |_| {
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap() == BETA_PGN
+        })
+        .await;
+        let settled = wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(settled.files[0].status, LibrarySyncFileStatus::Synced);
+        // B only downloaded; every upload came from A.
+        let puts = server.recorded_puts.lock().unwrap().clone();
+        assert_eq!(puts.len(), 2, "recorded puts: {puts:?}");
+        assert_eq!(
+            extract_multipart_part(&puts[1].body, "file").unwrap(),
+            BETA_PGN
+        );
+
+        a.owner.shutdown().await;
+        b.owner.shutdown().await;
+    }
+
+    async fn conflicted_device(
+        server: &Arc<MockServerState>,
+        origin: &str,
+    ) -> (TestHarness, String) {
+        let b = device(origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&b).await;
+        let id = only_server_id(server);
+        // Another device writes a new version while B's local copy changes too.
+        mock_remote_write(server, &id, "Alpha", LibraryFileKind::Games, None, BETA_PGN);
+        std::fs::write(b.workspace_dir.join("Alpha.pgn"), b"1. c4 c5 *\n").unwrap();
+        (b, id)
+    }
+
+    fn conflict_of(snapshot: &LibrarySyncSnapshot) -> Option<(u32, String)> {
+        snapshot.files.first().and_then(|f| match &f.status {
+            LibrarySyncFileStatus::Conflict {
+                server_version,
+                local_sha,
+                ..
+            } => Some((*server_version, local_sha.clone())),
+            _ => None,
+        })
+    }
+
+    #[tokio::test]
+    async fn both_changed_is_a_conflict_without_upload_and_use_website_replaces_the_file() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, _) = conflicted_device(&server, &origin).await;
+        let puts_before = server.put_count.load(Ordering::SeqCst);
+        let snapshot = wait_for_state(&b.owner, &b.workspace, |s| conflict_of(s).is_some()).await;
+        let (server_version, local_sha) = conflict_of(&snapshot).unwrap();
+        assert_eq!(server_version, 2);
+        assert!(matches!(
+            snapshot.state,
+            LibrarySyncState::Attention { count: 1 }
+        ));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(server.put_count.load(Ordering::SeqCst), puts_before);
+
+        // An answer for an outdated conflict changes nothing.
+        b.owner
+            .resolve_conflict(
+                b.workspace.clone(),
+                snapshot.files[0].handle.clone(),
+                ResolutionRequest {
+                    choice: LibrarySyncResolution::UseWebsite,
+                    server_version,
+                    local_sha: "0".repeat(64),
+                },
+            )
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
+            b"1. c4 c5 *\n"
+        );
+
+        b.owner
+            .resolve_conflict(
+                b.workspace.clone(),
+                snapshot.files[0].handle.clone(),
+                ResolutionRequest {
+                    choice: LibrarySyncResolution::UseWebsite,
+                    server_version,
+                    local_sha,
+                },
+            )
+            .await
+            .unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
+            BETA_PGN
+        );
+        assert_eq!(server.put_count.load(Ordering::SeqCst), puts_before);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn keep_both_saves_the_website_version_as_a_copy_and_uploads_mine() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, id) = conflicted_device(&server, &origin).await;
+        let snapshot = wait_for_state(&b.owner, &b.workspace, |s| conflict_of(s).is_some()).await;
+        let (server_version, local_sha) = conflict_of(&snapshot).unwrap();
+        b.owner
+            .resolve_conflict(
+                b.workspace.clone(),
+                snapshot.files[0].handle.clone(),
+                ResolutionRequest {
+                    choice: LibrarySyncResolution::KeepBoth,
+                    server_version,
+                    local_sha,
+                },
+            )
+            .await
+            .unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced && s.files.len() == 2
+        })
+        .await;
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Alpha (ChessRiddle).pgn")).unwrap(),
+            BETA_PGN
+        );
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
+            b"1. c4 c5 *\n"
+        );
+        let files = server.files.lock().unwrap().clone();
+        assert_eq!(files.len(), 2, "the copy uploads as a new file: {files:?}");
+        assert_eq!(files[&id].version, 3);
+        let puts = server.recorded_puts.lock().unwrap().clone();
+        assert!(puts
+            .iter()
+            .any(|p| p.studio_file_id == id && p.if_match.as_deref() == Some("\"2\"")));
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_corrupt_download_changes_nothing_and_is_not_refetched_until_sync_now() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&b).await;
+        let id = only_server_id(&server);
+        server.corrupt_content.store(true, Ordering::SeqCst);
+        mock_remote_write(
+            &server,
+            &id,
+            "Alpha",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        let failed = wait_for_state(&b.owner, &b.workspace, |s| {
+            s.files.first().is_some_and(|f| {
+                f.status
+                    == LibrarySyncFileStatus::DownloadFailed {
+                        problem: LibrarySyncTransferProblem::Corrupt,
+                    }
+            })
+        })
+        .await;
+        assert!(matches!(
+            failed.state,
+            LibrarySyncState::Attention { count: 1 }
+        ));
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
+            ALPHA_PGN
+        );
+        let fetched = server.content_count.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(server.content_count.load(Ordering::SeqCst), fetched);
+        let still = b.owner.snapshot(b.workspace.clone()).await.unwrap();
+        assert!(matches!(
+            still.files[0].status,
+            LibrarySyncFileStatus::DownloadFailed { .. }
+        ));
+
+        server.corrupt_content.store(false, Ordering::SeqCst);
+        b.owner.sync_now(b.workspace.clone()).await.unwrap();
+        wait_for_state(&b.owner, &b.workspace, |_| {
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap() == BETA_PGN
+        })
+        .await;
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn an_older_website_without_downloads_never_pulls_and_never_stops_sync() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&b).await;
+        let id = only_server_id(&server);
+        server.list_without_download.store(true, Ordering::SeqCst);
+        mock_remote_write(
+            &server,
+            &id,
+            "Alpha",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        mock_remote_write(
+            &server,
+            "44444444-4444-4444-8444-444444444444",
+            "Other device",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        let shown = wait_for_state(&b.owner, &b.workspace, |s| {
+            s.files.first().is_some_and(|f| {
+                f.status
+                    == LibrarySyncFileStatus::DownloadFailed {
+                        problem: LibrarySyncTransferProblem::NeedsNewerWebsite,
+                    }
+            })
+        })
+        .await;
+        assert!(shown.remote_files.is_empty());
+        assert!(!matches!(shown.state, LibrarySyncState::Unavailable));
+        assert_eq!(server.content_count.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
+            ALPHA_PGN
+        );
+        // "Sync now" keeps the note: the newer version still cannot be downloaded.
+        b.owner.sync_now(b.workspace.clone()).await.unwrap();
+        let lists = server.list_count.load(Ordering::SeqCst);
+        let again = wait_for_state(&b.owner, &b.workspace, |s| {
+            server.list_count.load(Ordering::SeqCst) > lists
+                && matches!(s.state, LibrarySyncState::Attention { .. })
+        })
+        .await;
+        assert_eq!(
+            again.files[0].status,
+            LibrarySyncFileStatus::DownloadFailed {
+                problem: LibrarySyncTransferProblem::NeedsNewerWebsite,
+            }
+        );
+        // Uploads go on: a new local file reaches the website.
+        std::fs::write(
+            b.workspace_dir.join("New.pgn"),
+            b"[Event \"N\"]\n[Result \"*\"]\n\n1. Nf3 d5 *\n",
+        )
+        .unwrap();
+        wait_for_state(&b.owner, &b.workspace, |_| {
+            server
+                .files
+                .lock()
+                .unwrap()
+                .values()
+                .any(|f| f.name == "New")
+        })
+        .await;
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_rename_on_one_device_is_not_reverted_by_the_other() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let a = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&a).await;
+        let id = only_server_id(&server);
+        let b = device(&origin, &[]).await;
+        turn_on_synced(&b).await;
+        b.owner
+            .get_remote(b.workspace.clone(), vec![id.clone()])
+            .await
+            .unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| s.files.len() == 1).await;
+
+        // B renames its copy and uploads the new name; A keeps its own file name.
+        std::fs::rename(
+            b.workspace_dir.join("Alpha.pgn"),
+            b.workspace_dir.join("Renamed.pgn"),
+        )
+        .unwrap();
+        wait_for_state(&b.owner, &b.workspace, |_| {
+            server.files.lock().unwrap()[&id].name == "Renamed"
+        })
+        .await;
+        let puts = server.put_count.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(server.files.lock().unwrap()[&id].name, "Renamed");
+        assert_eq!(server.put_count.load(Ordering::SeqCst), puts);
+        assert!(a.workspace_dir.join("Alpha.pgn").exists());
+        a.owner.shutdown().await;
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn deselecting_on_one_device_removes_once_and_never_fights_the_other() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let a = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        let a_snapshot = turn_on_synced(&a).await;
+        let id = only_server_id(&server);
+        let b = device(&origin, &[]).await;
+        turn_on_synced(&b).await;
+        b.owner
+            .get_remote(b.workspace.clone(), vec![id.clone()])
+            .await
+            .unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| s.files.len() == 1).await;
+
+        a.owner
+            .set_file_selected(
+                a.workspace.clone(),
+                a_snapshot.files[0].handle.clone(),
+                false,
+            )
+            .await
+            .unwrap();
+        // A deletes once; B (still syncing the file) creates it again; A leaves it alone.
+        wait_for_state(&a.owner, &a.workspace, |_| {
+            server.delete_count.load(Ordering::SeqCst) == 1
+                && server.files.lock().unwrap().contains_key(&id)
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
+        assert!(server.files.lock().unwrap().contains_key(&id));
+        // Deleting the deselected file on A later sends no second removal.
+        std::fs::remove_file(a.workspace_dir.join("Alpha.pgn")).unwrap();
+        let lists = server.list_count.load(Ordering::SeqCst);
+        wait_for_state(&a.owner, &a.workspace, |_| {
+            server.list_count.load(Ordering::SeqCst) >= lists + 4
+        })
+        .await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
+        assert!(server.files.lock().unwrap().contains_key(&id));
+        // Turning sync off on A with "remove" leaves the row B keeps.
+        a.owner
+            .turn_off(a.workspace.clone(), LibrarySyncTurnOffMode::Remove)
+            .await
+            .unwrap();
+        wait_for_state(&a.owner, &a.workspace, |s| s.state == LibrarySyncState::Off).await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
+        assert!(server.files.lock().unwrap().contains_key(&id));
+        a.owner.shutdown().await;
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_database_arrives_as_a_database_titled_after_the_website_file() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[]).await;
+        activate_test_db_root(&b);
+        mock_remote_write(
+            &server,
+            "55555555-5555-4555-8555-555555555555",
+            "Club: Open?",
+            LibraryFileKind::Games,
+            Some(LibrarySource::Database),
+            BETA_PGN,
+        );
+        let listed = turn_on_synced(&b).await;
+        assert_eq!(
+            listed.remote_files[0].source,
+            LibrarySyncRemoteSource::Database
+        );
+        b.owner
+            .get_remote(
+                b.workspace.clone(),
+                vec!["55555555-5555-4555-8555-555555555555".into()],
+            )
+            .await
+            .unwrap();
+        let done = wait_for_state(&b.owner, &b.workspace, |s| {
+            s.remote_files.is_empty()
+                || matches!(
+                    s.remote_files[0].status,
+                    LibrarySyncRemoteStatus::Failed { .. }
+                )
+        })
+        .await;
+        assert!(
+            done.remote_files.is_empty(),
+            "get failed: {:?}",
+            done.remote_files
+        );
+        let created = b.db_dir.join("Club_ Open_.db3");
+        assert!(
+            created.exists(),
+            "databases: {:?}",
+            std::fs::read_dir(&b.db_dir).unwrap().collect::<Vec<_>>()
+        );
+        let connection = rusqlite::Connection::open(&created).unwrap();
+        let title: String = connection
+            .query_row("SELECT Value FROM Info WHERE Name = 'Title'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(title, "Club: Open?");
+        let games: i64 = connection
+            .query_row("SELECT count(*) FROM Games", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(games, 1);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_database_follows_the_website_and_keeps_its_title() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[]).await;
+        activate_test_db_root(&b);
+        let path = b.db_dir.join("club.db3");
+        seed_test_db(&path, Some("Club Games"), Some("1"), 1);
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute(
+                "UPDATE Info SET Value = 'Thursday club' WHERE Name = 'Description'",
+                [],
+            )
+            .unwrap();
+        let synced = turn_on_synced(&b).await;
+        let id = only_server_id(&server);
+        let puts = server.put_count.load(Ordering::SeqCst);
+        let LibrarySyncHandle::Database(database) = synced.files[0].handle.clone() else {
+            panic!("expected a database handle");
+        };
+
+        mock_remote_write(
+            &server,
+            &id,
+            "Club Games",
+            LibraryFileKind::Games,
+            Some(LibrarySource::Database),
+            BETA_PGN,
+        );
+        let plies = || -> i64 {
+            rusqlite::Connection::open(&path)
+                .unwrap()
+                .query_row("SELECT max(PlyCount) FROM Games", [], |row| row.get(0))
+                .unwrap()
+        };
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            plies() == 2 && s.state == LibrarySyncState::Synced
+        })
+        .await;
+        let connection = rusqlite::Connection::open(&path).unwrap();
+        let title: String = connection
+            .query_row("SELECT Value FROM Info WHERE Name = 'Title'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(title, "Club Games");
+        let description: String = connection
+            .query_row(
+                "SELECT Value FROM Info WHERE Name = 'Description'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(description, "Thursday club");
+        let games: i64 = connection
+            .query_row("SELECT count(*) FROM Games", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(games, 1);
+        // Open views of this database hear that it was written.
+        assert!(b
+            .changes
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|change| change.written_databases.contains(&database)));
+        // The pulled content is the agreed state: nothing is uploaded back.
+        let settled = wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(settled.files.len(), 1);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(server.put_count.load(Ordering::SeqCst), puts);
+        // No scratch database is left behind.
+        let scratch = b.state_dir.path().join("downloads");
+        let leftovers: Vec<_> = std::fs::read_dir(&scratch)
+            .map(|entries| entries.flatten().map(|e| e.file_name()).collect())
+            .unwrap_or_default();
+        assert!(leftovers.is_empty(), "scratch files left: {leftovers:?}");
+        b.owner.shutdown().await;
+    }
+
+    fn remote_status_of(
+        snapshot: &LibrarySyncSnapshot,
+        id: &str,
+    ) -> Option<LibrarySyncRemoteStatus> {
+        snapshot
+            .remote_files
+            .iter()
+            .find(|f| f.id == id)
+            .map(|f| f.status.clone())
+    }
+
+    const REMOTE_ONLY_ID: &str = "66666666-6666-4666-8666-666666666666";
+
+    /// A device whose Get of a website-only file failed on a corrupt download.
+    async fn device_with_failed_get(server: &Arc<MockServerState>, origin: &str) -> TestHarness {
+        let b = device(origin, &[]).await;
+        mock_remote_write(
+            server,
+            REMOTE_ONLY_ID,
+            "Away",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        turn_on_synced(&b).await;
+        server.corrupt_content.store(true, Ordering::SeqCst);
+        b.owner
+            .get_remote(b.workspace.clone(), vec![REMOTE_ONLY_ID.into()])
+            .await
+            .unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            remote_status_of(s, REMOTE_ONLY_ID)
+                == Some(LibrarySyncRemoteStatus::Failed {
+                    problem: LibrarySyncTransferProblem::Corrupt,
+                })
+        })
+        .await;
+        server.corrupt_content.store(false, Ordering::SeqCst);
+        b
+    }
+
+    #[tokio::test]
+    async fn a_newer_website_version_retries_a_failed_pull_and_clears_a_failed_get() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&b).await;
+        let id = only_server_id(&server);
+        server.corrupt_content.store(true, Ordering::SeqCst);
+        mock_remote_write(
+            &server,
+            &id,
+            "Alpha",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.files
+                .first()
+                .is_some_and(|f| matches!(f.status, LibrarySyncFileStatus::DownloadFailed { .. }))
+        })
+        .await;
+        server.corrupt_content.store(false, Ordering::SeqCst);
+        // No Sync now: the next version alone ends the remembered failure.
+        let newer: &[u8] = b"[Event \"N\"]\n[Result \"*\"]\n\n1. c4 e5 *\n";
+        mock_remote_write(&server, &id, "Alpha", LibraryFileKind::Games, None, newer);
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+                && std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap() == newer
+        })
+        .await;
+        b.owner.shutdown().await;
+
+        let c = device_with_failed_get(&server, &origin).await;
+        mock_remote_write(
+            &server,
+            REMOTE_ONLY_ID,
+            "Away",
+            LibraryFileKind::Games,
+            None,
+            newer,
+        );
+        let cleared = wait_for_state(&c.owner, &c.workspace, |s| {
+            remote_status_of(s, REMOTE_ONLY_ID) == Some(LibrarySyncRemoteStatus::Available)
+        })
+        .await;
+        assert_eq!(
+            cleared.files.len(),
+            0,
+            "a cleared failure does not get the file by itself"
+        );
+        c.owner.shutdown().await;
+    }
+
+    /// Waits until the website was listed `more` further times.
+    async fn wait_for_lists(harness: &TestHarness, server: &MockServerState, more: u32) {
+        let lists = server.list_count.load(Ordering::SeqCst);
+        wait_for_state(&harness.owner, &harness.workspace, |_| {
+            server.list_count.load(Ordering::SeqCst) >= lists + more
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_get_for_a_file_that_left_the_website_is_dropped() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[]).await;
+        mock_remote_write(
+            &server,
+            REMOTE_ONLY_ID,
+            "Away",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        turn_on_synced(&b).await;
+        // While the website serves no content, a Get waits in the queue.
+        server.list_without_download.store(true, Ordering::SeqCst);
+        wait_for_lists(&b, &server, 2).await;
+        b.owner
+            .get_remote(b.workspace.clone(), vec![REMOTE_ONLY_ID.into()])
+            .await
+            .unwrap();
+        wait_for_lists(&b, &server, 2).await;
+
+        // The file leaves the website and later comes back under the same id.
+        server.files.lock().unwrap().remove(REMOTE_ONLY_ID);
+        wait_for_lists(&b, &server, 2).await;
+        mock_remote_write(
+            &server,
+            REMOTE_ONLY_ID,
+            "Away",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        server.list_without_download.store(false, Ordering::SeqCst);
+        wait_for_lists(&b, &server, 3).await;
+        let listed = b.owner.snapshot(b.workspace.clone()).await.unwrap();
+        assert_eq!(
+            remote_status_of(&listed, REMOTE_ONLY_ID),
+            Some(LibrarySyncRemoteStatus::Available)
+        );
+        assert_eq!(
+            server.content_count.load(Ordering::SeqCst),
+            0,
+            "the old Get ran"
+        );
+        assert!(listed.files.is_empty());
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn another_folder_or_another_account_forgets_failed_gets() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device_with_failed_get(&server, &origin).await;
+
+        // Another folder, then back: the failure note is gone.
+        b.owner
+            .turn_on(b.other_workspace.clone(), vec![])
+            .await
+            .unwrap();
+        b.owner.turn_on(b.workspace.clone(), vec![]).await.unwrap();
+        let back = wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced && remote_status_of(s, REMOTE_ONLY_ID).is_some()
+        })
+        .await;
+        assert_eq!(
+            remote_status_of(&back, REMOTE_ONLY_ID),
+            Some(LibrarySyncRemoteStatus::Available)
+        );
+        b.owner.shutdown().await;
+
+        let c = device_with_failed_get(&server, &origin).await;
+        // The website now answers for another account.
+        *server.account_id.lock().unwrap() = "acct-2".into();
+        wait_for_state(&c.owner, &c.workspace, |s| s.state == LibrarySyncState::Off).await;
+        *server.account_id.lock().unwrap() = "acct-1".into();
+        c.owner.sync_now(c.workspace.clone()).await.unwrap();
+        let again = wait_for_state(&c.owner, &c.workspace, |s| {
+            s.state == LibrarySyncState::Synced && remote_status_of(s, REMOTE_ONLY_ID).is_some()
+        })
+        .await;
+        assert_eq!(
+            remote_status_of(&again, REMOTE_ONLY_ID),
+            Some(LibrarySyncRemoteStatus::Available)
+        );
+        c.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_pgn_download_for_a_changed_file_writes_nothing() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        let synced = turn_on_synced(&b).await;
+        b.owner.shutdown().await;
+        let LibrarySyncHandle::File(file) = synced.files[0].handle.clone() else {
+            panic!("expected a PGN file handle");
+        };
+        let context = TransferContext {
+            authority: b.authority.clone(),
+            workspace_mutation: Arc::new(Mutex::new(())),
+            pgn_repository: b.pgn_repository.clone(),
+            database_repository: Arc::clone(&b.database_repository),
+            search_cache: Arc::new(crate::SearchCache::default()),
+            state_dir: Arc::clone(&b.state_dir),
+        };
+        let outcome = transfer::apply_pgn_download(
+            &context,
+            &file,
+            "a revision the file no longer has".into(),
+            BETA_PGN.to_vec(),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(outcome, TransferOutcome::Stale));
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
+            ALPHA_PGN
+        );
+    }
+
+    #[tokio::test]
+    async fn without_a_safety_version_a_download_changes_neither_a_pgn_file_nor_a_database() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = build_harness_inner(
+            &origin,
+            SyncState::off(),
+            true,
+            &[("Alpha.pgn", ALPHA_PGN)],
+            multi_device_config(),
+            Arc::new(DatabaseRepository::default()),
+            false,
+        )
+        .await;
+        activate_test_db_root(&b);
+        let path = b.db_dir.join("club.db3");
+        seed_test_db(&path, Some("Club Games"), Some("1"), 1);
+        let synced = turn_on_synced(&b).await;
+        assert_eq!(synced.files.len(), 2);
+        let ids: Vec<String> = server.files.lock().unwrap().keys().cloned().collect();
+        for id in &ids {
+            let (name, source) = {
+                let files = server.files.lock().unwrap();
+                (files[id].name.clone(), files[id].source)
+            };
+            mock_remote_write(&server, id, &name, LibraryFileKind::Games, source, BETA_PGN);
+        }
+        let refused = wait_for_state(&b.owner, &b.workspace, |s| {
+            s.files.len() == 2
+                && s.files.iter().all(|f| {
+                    f.status
+                        == LibrarySyncFileStatus::UpdateFailed {
+                            problem: LibrarySyncTransferProblem::SafetyVersion,
+                        }
+                })
+        })
+        .await;
+        assert!(matches!(
+            refused.state,
+            LibrarySyncState::Attention { count: 2 }
+        ));
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
+            ALPHA_PGN
+        );
+        let plies: i64 = rusqlite::Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT max(PlyCount) FROM Games", [], |row| row.get(0))
+            .unwrap();
+        assert_ne!(plies, 2, "the database kept its own game");
+        b.owner.shutdown().await;
+    }
+
+    async fn resolve(b: &TestHarness, choice: LibrarySyncResolution) -> LibrarySyncSnapshot {
+        let snapshot = wait_for_state(&b.owner, &b.workspace, |s| conflict_of(s).is_some()).await;
+        let (server_version, local_sha) = conflict_of(&snapshot).unwrap();
+        b.owner
+            .resolve_conflict(
+                b.workspace.clone(),
+                snapshot.files[0].handle.clone(),
+                ResolutionRequest {
+                    choice,
+                    server_version,
+                    local_sha,
+                },
+            )
+            .await
+            .unwrap();
+        snapshot
+    }
+
+    fn last_attempt_of(snapshot: &LibrarySyncSnapshot) -> Option<LibrarySyncAttemptFailure> {
+        snapshot.files.first().and_then(|f| match &f.status {
+            LibrarySyncFileStatus::Conflict { last_attempt, .. } => last_attempt.clone(),
+            _ => None,
+        })
+    }
+
+    #[tokio::test]
+    async fn use_website_shows_the_file_synced_and_a_failed_download_keeps_the_conflict() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, _) = conflicted_device(&server, &origin).await;
+        server.corrupt_content.store(true, Ordering::SeqCst);
+        resolve(&b, LibrarySyncResolution::UseWebsite).await;
+        let failed = wait_for_state(&b.owner, &b.workspace, |s| last_attempt_of(s).is_some()).await;
+        assert_eq!(
+            last_attempt_of(&failed),
+            Some(LibrarySyncAttemptFailure::Transfer {
+                problem: LibrarySyncTransferProblem::Corrupt,
+            })
+        );
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
+            b"1. c4 c5 *\n"
+        );
+
+        server.corrupt_content.store(false, Ordering::SeqCst);
+        resolve(&b, LibrarySyncResolution::UseWebsite).await;
+        let done = wait_for_state(&b.owner, &b.workspace, |s| {
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap() == BETA_PGN
+                && s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(done.files[0].status, LibrarySyncFileStatus::Synced);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn an_answer_for_an_older_website_version_is_dropped() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, id) = conflicted_device(&server, &origin).await;
+        let snapshot = wait_for_state(&b.owner, &b.workspace, |s| conflict_of(s).is_some()).await;
+        let (old_version, local_sha) = conflict_of(&snapshot).unwrap();
+        // Another device writes again before the answer is carried out.
+        mock_remote_write(
+            &server,
+            &id,
+            "Alpha",
+            LibraryFileKind::Games,
+            None,
+            b"1. d4 *\n",
+        );
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            conflict_of(s).is_some_and(|(version, _)| version == old_version + 1)
+        })
+        .await;
+        b.owner
+            .resolve_conflict(
+                b.workspace.clone(),
+                snapshot.files[0].handle.clone(),
+                ResolutionRequest {
+                    choice: LibrarySyncResolution::UseWebsite,
+                    server_version: old_version,
+                    local_sha,
+                },
+            )
+            .await
+            .unwrap();
+        let fetched = server.content_count.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(server.content_count.load(Ordering::SeqCst), fetched);
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
+            b"1. c4 c5 *\n"
+        );
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_refused_keep_mine_keeps_the_conflict_and_keep_both_copies_only_once() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, id) = conflicted_device(&server, &origin).await;
+        *server.reject_invalid_pgn_name.lock().unwrap() = Some("Alpha".into());
+        resolve(&b, LibrarySyncResolution::KeepMine).await;
+        let refused =
+            wait_for_state(&b.owner, &b.workspace, |s| last_attempt_of(s).is_some()).await;
+        assert_eq!(
+            last_attempt_of(&refused),
+            Some(LibrarySyncAttemptFailure::WebsiteRefused {
+                status: LibrarySyncRefusal::InvalidPgn,
+            })
+        );
+        assert_eq!(server.files.lock().unwrap()[&id].version, 2);
+
+        // "Keep both" saves the copy, the upload is refused again; a second answer makes no
+        // second copy.
+        for _ in 0..2 {
+            let before = server.put_count.load(Ordering::SeqCst);
+            resolve(&b, LibrarySyncResolution::KeepBoth).await;
+            wait_for_state(&b.owner, &b.workspace, |_| {
+                server.put_count.load(Ordering::SeqCst) > before
+            })
+            .await;
+        }
+        let copies: Vec<_> = std::fs::read_dir(&b.workspace_dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("Alpha (ChessRiddle") && name.ends_with(".pgn"))
+            .collect();
+        assert_eq!(copies, vec!["Alpha (ChessRiddle).pgn".to_owned()]);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn without_downloads_on_the_website_use_website_sends_nothing_and_sync_goes_on() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, _) = conflicted_device(&server, &origin).await;
+        wait_for_state(&b.owner, &b.workspace, |s| conflict_of(s).is_some()).await;
+        server.list_without_download.store(true, Ordering::SeqCst);
+        resolve(&b, LibrarySyncResolution::UseWebsite).await;
+        let shown = wait_for_state(&b.owner, &b.workspace, |s| last_attempt_of(s).is_some()).await;
+        assert_eq!(
+            last_attempt_of(&shown),
+            Some(LibrarySyncAttemptFailure::Transfer {
+                problem: LibrarySyncTransferProblem::NeedsNewerWebsite,
+            })
+        );
+        assert_eq!(server.content_count.load(Ordering::SeqCst), 0);
+        assert!(!matches!(shown.state, LibrarySyncState::Unavailable));
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_get_whose_file_keeps_moving_asks_for_one_follow_up_run_only() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b =
+            build_harness_with_config(&origin, SyncState::off(), true, &[], fast_config()).await;
+        mock_remote_write(
+            &server,
+            REMOTE_ONLY_ID,
+            "Away",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        turn_on_synced(&b).await;
+        server.content_version_skew.store(1, Ordering::SeqCst);
+        b.owner
+            .get_remote(b.workspace.clone(), vec![REMOTE_ONLY_ID.into()])
+            .await
+            .unwrap();
+        wait_for_state(&b.owner, &b.workspace, |_| {
+            server.content_count.load(Ordering::SeqCst) >= 2
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(
+            server.content_count.load(Ordering::SeqCst),
+            2,
+            "the run and one follow-up"
+        );
+        assert!(!b.workspace_dir.join("Away.pgn").exists());
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_get_keeps_kind_and_bytes_takes_a_free_name_and_refuses_an_unreadable_file() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[("Away.pgn", ALPHA_PGN)]).await;
+        // Windows-1252 bytes in a comment stay exactly as they are.
+        let repertoire: &[u8] = b"[Event \"R\"]\n[Result \"*\"]\n\n1. e4 { caf\xe9 } e5 *\n";
+        mock_remote_write(
+            &server,
+            REMOTE_ONLY_ID,
+            "Away",
+            LibraryFileKind::Repertoire,
+            None,
+            repertoire,
+        );
+        const BROKEN_ID: &str = "77777777-7777-4777-8777-777777777777";
+        mock_remote_write(
+            &server,
+            BROKEN_ID,
+            "Broken",
+            LibraryFileKind::Games,
+            None,
+            b"[Event \"X\"]\n[Result \"*\"]\n\n1. e4 e5 2. Ke3 *\n",
+        );
+        turn_on_synced(&b).await;
+        b.owner
+            .get_remote(
+                b.workspace.clone(),
+                vec![REMOTE_ONLY_ID.into(), BROKEN_ID.into()],
+            )
+            .await
+            .unwrap();
+        let done = wait_for_state(&b.owner, &b.workspace, |s| {
+            s.files.len() == 2
+                && remote_status_of(s, BROKEN_ID)
+                    .is_some_and(|status| matches!(status, LibrarySyncRemoteStatus::Failed { .. }))
+                && s.state != LibrarySyncState::Syncing { done: 0, total: 0 }
+        })
+        .await;
+        assert_eq!(
+            remote_status_of(&done, BROKEN_ID),
+            Some(LibrarySyncRemoteStatus::Failed {
+                problem: LibrarySyncTransferProblem::Invalid,
+            })
+        );
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Away (2).pgn")).unwrap(),
+            repertoire
+        );
+        assert!(!b.workspace_dir.join("Broken.pgn").exists());
+        // Linked as it is: no rename or kind upload follows.
+        let puts = server.put_count.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(server.put_count.load(Ordering::SeqCst), puts);
+        assert_eq!(
+            server.files.lock().unwrap()[REMOTE_ONLY_ID].kind,
+            LibraryFileKind::Repertoire
+        );
+        let scratch = b.state_dir.path().join("downloads");
+        let leftovers: Vec<_> = std::fs::read_dir(&scratch)
+            .map(|entries| entries.flatten().map(|e| e.file_name()).collect())
+            .unwrap_or_default();
+        assert!(leftovers.is_empty(), "scratch files left: {leftovers:?}");
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_database_download_for_a_changed_database_writes_nothing() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[]).await;
+        activate_test_db_root(&b);
+        let path = b.db_dir.join("club.db3");
+        seed_test_db(&path, Some("Club Games"), Some("1"), 1);
+        let synced = turn_on_synced(&b).await;
+        b.owner.shutdown().await;
+        let LibrarySyncHandle::Database(database) = synced.files[0].handle.clone() else {
+            panic!("expected a database handle");
+        };
+        let context = TransferContext {
+            authority: b.authority.clone(),
+            workspace_mutation: Arc::new(Mutex::new(())),
+            pgn_repository: b.pgn_repository.clone(),
+            database_repository: Arc::clone(&b.database_repository),
+            search_cache: Arc::new(crate::SearchCache::default()),
+            state_dir: Arc::clone(&b.state_dir),
+        };
+        let store = b.pgn_repository.version_store().unwrap().unwrap();
+        let outcome = tokio::task::spawn_blocking(move || {
+            transfer::apply_database_download_blocking(
+                &context,
+                &store,
+                &database,
+                999,
+                BETA_PGN,
+                &CancellationToken::new(),
+            )
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(matches!(outcome, TransferOutcome::Stale));
+        let plies: i64 = rusqlite::Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT max(PlyCount) FROM Games", [], |row| row.get(0))
+            .unwrap();
+        assert_ne!(plies, 2, "the database kept its own game");
+    }
+
+    #[tokio::test]
+    async fn an_answer_survives_a_run_that_stops_before_carrying_it_out() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[("Alpha.pgn", ALPHA_PGN), ("Beta.pgn", BETA_PGN)]).await;
+        turn_on_synced(&b).await;
+        let alpha = server
+            .files
+            .lock()
+            .unwrap()
+            .values()
+            .find(|f| f.name == "Alpha")
+            .unwrap()
+            .studio_file_id
+            .clone();
+        mock_remote_write(
+            &server,
+            &alpha,
+            "Alpha",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        std::fs::write(b.workspace_dir.join("Alpha.pgn"), b"1. c4 c5 *\n").unwrap();
+        // Beta's upload comes first in the run and the website is busy for it.
+        *server.busy_put_name.lock().unwrap() = Some("Beta".into());
+        std::fs::write(b.workspace_dir.join("Beta.pgn"), b"1. Nf3 Nf6 *\n").unwrap();
+        resolve(&b, LibrarySyncResolution::KeepMine).await;
+        let busy_puts = server.put_count.load(Ordering::SeqCst);
+        wait_for_state(&b.owner, &b.workspace, |_| {
+            server.put_count.load(Ordering::SeqCst) > busy_puts
+        })
+        .await;
+        *server.busy_put_name.lock().unwrap() = None;
+        b.owner.sync_now(b.workspace.clone()).await.unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+                && server
+                    .contents
+                    .lock()
+                    .unwrap()
+                    .get(&alpha)
+                    .map(Vec::as_slice)
+                    == Some(b"1. c4 c5 *\n".as_slice())
+        })
+        .await;
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn an_open_conflict_outranks_an_earlier_refusal_of_the_same_bytes() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&b).await;
+        let id = only_server_id(&server);
+        *server.reject_invalid_pgn_name.lock().unwrap() = Some("Alpha".into());
+        std::fs::write(b.workspace_dir.join("Alpha.pgn"), b"1. c4 c5 *\n").unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.files
+                .first()
+                .is_some_and(|f| matches!(f.status, LibrarySyncFileStatus::InvalidPgn { .. }))
+        })
+        .await;
+        mock_remote_write(
+            &server,
+            &id,
+            "Alpha",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        let snapshot = wait_for_state(&b.owner, &b.workspace, |s| conflict_of(s).is_some()).await;
+        assert_eq!(conflict_of(&snapshot).unwrap().0, 2);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_pull_whose_download_moved_on_writes_nothing_until_it_matches() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&b).await;
+        let id = only_server_id(&server);
+        server.content_version_skew.store(1, Ordering::SeqCst);
+        mock_remote_write(
+            &server,
+            &id,
+            "Alpha",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        wait_for_state(&b.owner, &b.workspace, |_| {
+            server.content_count.load(Ordering::SeqCst) >= 2
+        })
+        .await;
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
+            ALPHA_PGN
+        );
+        server.content_version_skew.store(0, Ordering::SeqCst);
+        wait_for_state(&b.owner, &b.workspace, |_| {
+            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap() == BETA_PGN
+        })
+        .await;
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_website_name_ending_in_pgn_gets_the_extension_once() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[]).await;
+        mock_remote_write(
+            &server,
+            REMOTE_ONLY_ID,
+            "Tournament.PGN",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        turn_on_synced(&b).await;
+        b.owner
+            .get_remote(b.workspace.clone(), vec![REMOTE_ONLY_ID.into()])
+            .await
+            .unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.files.len() == 1 && s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(
+            std::fs::read(b.workspace_dir.join("Tournament.pgn")).unwrap(),
+            BETA_PGN
+        );
+        // Linked under the file's real name: the scan finds it, nothing is uploaded again.
+        let puts = server.put_count.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(server.put_count.load(Ordering::SeqCst), puts);
+        assert_eq!(server.files.lock().unwrap().len(), 1);
+        b.owner.shutdown().await;
     }
 }

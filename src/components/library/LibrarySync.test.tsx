@@ -96,7 +96,13 @@ function makeSnapshot(
     available = true,
     active = state.status !== "off",
     ws = workspace,
-  }: { available?: boolean; active?: boolean; ws?: FileWorkspaceHandle } = {},
+    remoteFiles = [],
+  }: {
+    available?: boolean;
+    active?: boolean;
+    ws?: FileWorkspaceHandle;
+    remoteFiles?: LibrarySyncSnapshot["remoteFiles"];
+  } = {},
 ): LibrarySyncSnapshot {
   return {
     workspace: ws,
@@ -105,6 +111,7 @@ function makeSnapshot(
     active,
     state,
     files,
+    remoteFiles,
   };
 }
 
@@ -117,6 +124,8 @@ function makeHookResult(overrides: Partial<UseLibrarySyncResult> = {}): UseLibra
     turnOff: vi.fn(async () => {}),
     setFileSelected: vi.fn(async () => {}),
     syncNow: vi.fn(async () => {}),
+    getRemote: vi.fn(async () => {}),
+    resolveConflict: vi.fn(async () => {}),
     ...overrides,
   };
 }
@@ -333,6 +342,8 @@ describe("LibrarySyncDialog", () => {
       onTurnOff: UseLibrarySyncResult["turnOff"];
       onSetFileSelected: UseLibrarySyncResult["setFileSelected"];
       onSyncNow: UseLibrarySyncResult["syncNow"];
+      onGetRemote: UseLibrarySyncResult["getRemote"];
+      onResolveConflict: UseLibrarySyncResult["resolveConflict"];
       onClose: () => void;
     }> = {},
   ) {
@@ -346,6 +357,8 @@ describe("LibrarySyncDialog", () => {
       onTurnOff: overrides.onTurnOff ?? vi.fn(async () => {}),
       onSetFileSelected: overrides.onSetFileSelected ?? vi.fn(async () => {}),
       onSyncNow: overrides.onSyncNow ?? vi.fn(async () => {}),
+      onGetRemote: overrides.onGetRemote ?? vi.fn(async () => {}),
+      onResolveConflict: overrides.onResolveConflict ?? vi.fn(async () => {}),
     };
     await act(async () => {
       root.render(
@@ -358,6 +371,71 @@ describe("LibrarySyncDialog", () => {
     });
     return props;
   }
+
+  it("lists website files this device lacks and gets the checked ones", async () => {
+    const onGetRemote = vi.fn(async () => {});
+    await renderDialog(
+      makeSnapshot({ status: "synced" }, [], {
+        remoteFiles: [
+          { id: "id-1", name: "Tournament", source: "database", status: { kind: "available" } },
+          { id: "id-2", name: "Openings", source: "file", status: { kind: "available" } },
+          {
+            id: "id-3",
+            name: "Broken",
+            source: "file",
+            status: { kind: "failed", problem: "invalid" },
+          },
+        ],
+      }),
+      { onGetRemote },
+    );
+    expect(document.body.textContent).toContain("On ChessRiddle, not on this device (3)");
+    expect(document.body.textContent).toContain("Game database");
+    expect(document.body.textContent).toContain("Downloaded file cannot be read");
+    const openings = [...document.querySelectorAll("label")].find(
+      (label) => label.textContent === "Openings",
+    );
+    await act(async () => {
+      openings?.click();
+    });
+    const get = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Get from ChessRiddle",
+    );
+    await act(async () => {
+      get?.click();
+    });
+    expect(onGetRemote).toHaveBeenCalledWith(["id-1", "id-3"]);
+  });
+
+  it("shows a conflict and passes the chosen version with the conflict's own token", async () => {
+    const onResolveConflict = vi.fn(async () => {});
+    const conflicted = makeFile("f-1", "Tournament", {
+      kind: "conflict",
+      serverVersion: 7,
+      localSha: "abc",
+      lastAttempt: { kind: "websiteRefused", status: "invalidPgn" },
+    });
+    await renderDialog(makeSnapshot({ status: "attention", count: 1 }, [conflicted]), {
+      onResolveConflict,
+    });
+    expect(document.body.textContent).toContain("Changed on another device");
+    const choose = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Choose version",
+    );
+    await act(async () => {
+      choose?.click();
+    });
+    expect(document.body.textContent).toContain(
+      "ChessRiddle did not accept your version. Could not be read as PGN",
+    );
+    const keepBoth = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Keep both",
+    );
+    await act(async () => {
+      keepBoth?.click();
+    });
+    expect(onResolveConflict).toHaveBeenCalledWith(conflicted.handle, "keepBoth", 7, "abc");
+  });
 
   it("renders sync-off explanation, limits, file checkboxes, oversized marker, and deselected turn-on", async () => {
     const f1 = makeFile("f-1", "Sicilian", { kind: "pending" }, true, "Openings");

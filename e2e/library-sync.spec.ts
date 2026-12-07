@@ -1,5 +1,6 @@
 import type {
     LibrarySyncFile,
+    LibrarySyncRemoteFile,
     LibrarySyncSnapshot,
     LibrarySyncState,
 } from "../src/bindings/generated";
@@ -83,6 +84,7 @@ function snapshot(
     files: LibrarySyncFile[] = [],
     available = true,
     active = state.status !== "off",
+    remoteFiles: LibrarySyncRemoteFile[] = [],
 ): LibrarySyncSnapshot {
     return {
         workspace: ws,
@@ -91,6 +93,7 @@ function snapshot(
         active,
         state,
         files,
+        remoteFiles,
     };
 }
 
@@ -238,7 +241,10 @@ test("library-sync: action button states, sync-off and sync-on dialog modes, and
             base: baseFilesCommands,
         },
     );
-    await emitTauriEvent({ event: "library-sync-changed", payload: { revision: 3 } });
+    await emitTauriEvent({
+        event: "library-sync-changed",
+        payload: { revision: 3, writtenDatabases: [], writtenWorkspace: null },
+    });
     await expect(syncButton).toContainText("1 file not synced");
     await waitForTransitionsSettled(page);
     await expect(actionRow).toHaveScreenshot("library-sync-row-attention.png", {
@@ -305,7 +311,10 @@ test("library-sync: action button states, sync-off and sync-on dialog modes, and
             base: baseFilesCommands,
         },
     );
-    await emitTauriEvent({ event: "library-sync-changed", payload: { revision: 7 } });
+    await emitTauriEvent({
+        event: "library-sync-changed",
+        payload: { revision: 7, writtenDatabases: [], writtenWorkspace: null },
+    });
     await expect(syncButton).toContainText("Sign in again");
     await waitForTransitionsSettled(page);
     await expect(actionRow).toHaveScreenshot("library-sync-row-signin.png", {
@@ -323,7 +332,10 @@ test("library-sync: action button states, sync-off and sync-on dialog modes, and
         },
         { nextSnap: snapshot(8, { status: "off" }, [], false, false), base: baseFilesCommands },
     );
-    await emitTauriEvent({ event: "library-sync-changed", payload: { revision: 8 } });
+    await emitTauriEvent({
+        event: "library-sync-changed",
+        payload: { revision: 8, writtenDatabases: [], writtenWorkspace: null },
+    });
     await expect(syncButton).toHaveCount(0);
 });
 
@@ -401,4 +413,111 @@ test("library-sync: dialog fits narrow 200% dark viewport without clipping or ov
     await assertAccessible();
     await assertNoHorizontalOverflow();
     await assertNothingClipped(dialog, { mode: "reachable" });
+});
+
+test("library-sync: files from other devices and the choice for a file changed on two devices", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    const conflicted: LibrarySyncFile = {
+        handle: { id: { id: "sync-file-4" }, kind: "fileWorkspace" },
+        name: "Club Championship",
+        folderLabel: "",
+        selected: true,
+        status: {
+            kind: "conflict",
+            serverVersion: 4,
+            localSha: "a".repeat(64),
+            lastAttempt: null,
+        },
+    };
+    const remoteFiles: LibrarySyncRemoteFile[] = [
+        {
+            id: "11111111-1111-4111-8111-111111111111",
+            name: "Tournament 2026",
+            source: "database",
+            status: { kind: "available" },
+        },
+        {
+            id: "22222222-2222-4222-8222-222222222222",
+            name: "Endgame Studies",
+            source: "file",
+            status: { kind: "failed", problem: "corrupt" },
+        },
+    ];
+    const current = snapshot(
+        1,
+        { status: "attention", count: 1 },
+        [conflicted, syncOnFiles[0]],
+        true,
+        true,
+        remoteFiles,
+    );
+    await mockScenario({
+        commands: filesWorkspaceCommands(
+            [[filesWorkspaceFixture.pgnFile]],
+            librarySyncCommands({
+                snapshot: { result: current },
+                getRemote: { result: current },
+                resolveConflict: { result: current },
+            }),
+        ),
+    });
+
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    const syncButton = page.getByRole("button", { name: /Sync with ChessRiddle/ });
+    await expect(syncButton).toContainText("1 file not synced");
+    await syncButton.click();
+    const dialog = page.getByRole("dialog", { name: "Sync with ChessRiddle" });
+    await expect(dialog.getByText("On ChessRiddle, not on this device (2)")).toBeVisible();
+    await expect(dialog.getByText("Game database", { exact: true })).toBeVisible();
+    await assertAccessible();
+    await waitForFontsSettled(page);
+    await waitForTransitionsSettled(page);
+    await expect(dialog).toHaveScreenshot("library-sync-dialog-devices.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Only the checked website files are requested.
+    await dialog.getByRole("checkbox", { name: /Endgame Studies/ }).click();
+    await dialog.getByRole("button", { name: "Get from ChessRiddle", exact: true }).click();
+
+    await dialog.getByRole("button", { name: "Choose version", exact: true }).click();
+    const choice = page.getByRole("dialog", { name: "Changed on two devices" });
+    await expect(choice).toBeVisible();
+    await assertAccessible();
+    await waitForTransitionsSettled(page);
+    await expect(choice).toHaveScreenshot("library-sync-conflict-choice.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+    await choice.getByRole("button", { name: "Keep both", exact: true }).click();
+    await expect(choice).toHaveCount(0);
+
+    const invocations = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter(
+                ({ command }) =>
+                    command === "library_sync_get_remote" ||
+                    command === "library_sync_resolve_conflict",
+            ),
+    );
+    expect(invocations).toMatchObject([
+        {
+            command: "library_sync_get_remote",
+            args: { workspace: ws, ids: ["11111111-1111-4111-8111-111111111111"] },
+        },
+        {
+            command: "library_sync_resolve_conflict",
+            args: {
+                workspace: ws,
+                file: conflicted.handle,
+                choice: "keepBoth",
+                serverVersion: 4,
+                localSha: "a".repeat(64),
+            },
+        },
+    ]);
 });
