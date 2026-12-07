@@ -179,6 +179,7 @@ function formatSetupError(t: ReturnType<typeof useTranslation>["t"], code: Noteb
 
 const Answer = memo(function Answer({
   message,
+  newest,
   conversationId,
   boardStore,
   renderGame,
@@ -189,6 +190,8 @@ const Answer = memo(function Answer({
   onShowCalendar,
 }: {
   message: PersonalAnswerMessage;
+  /** The conversation's last message, with no turn running after it. */
+  newest: boolean;
   /** The conversation the message belongs to. */
   conversationId: string;
   /** The tab's tree store when the body is shown in a board panel; `null` in the dock. */
@@ -222,7 +225,13 @@ const Answer = memo(function Answer({
               <CoachText text={withoutCoachMarks(message.text)} structure="lineStart" />
             </div>
           )}
-      <AiAnswerStatus state={message.state} error={message.error} errorText={errorText} />
+      <AiAnswerStatus
+        state={message.state}
+        error={message.error}
+        errorText={errorText}
+        failedModel={message.model}
+        newest={newest}
+      />
       {message.board?.failedLines !== undefined && <CoachFailedLinesNote />}
       {loadedChanges && loadedChanges.length > 0 && (
         <div className={coachClasses.changes} data-testid="personal-coach-changes">
@@ -394,7 +403,7 @@ function PersonalTranscript({
 }) {
   return (
     <>
-      {messages.map((message) =>
+      {messages.map((message, index) =>
         message.role === "user" ? (
           <div
             key={message.id}
@@ -407,6 +416,7 @@ function PersonalTranscript({
           <Answer
             key={message.id}
             message={message}
+            newest={index === messages.length - 1 && !running}
             conversationId={conversationId}
             boardStore={boardStore}
             renderGame={renderGame}

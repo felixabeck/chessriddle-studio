@@ -570,6 +570,7 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
             text: "Before error",
             state: "failed",
             error: "network",
+            model: "gpt-test",
         });
     });
 

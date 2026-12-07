@@ -221,27 +221,30 @@ export function effectiveCoachConnection(
 /**
  * The stored selection checked against what exists now (connection: `effectiveCoachConnection`).
  * A stored model and effort belong to the stored connection: on a connection used without being
- * chosen they count as "none selected", so a model is never carried over to another provider. A
- * model that is gone yields "none selected"; it is never replaced by another one. `models` is
- * the list of the effective connection, `null` while it is not loaded, which leaves the stored
- * model and effort undecided rather than cleared.
+ * chosen they count as "none selected", so a model is never carried over to another provider.
+ * While no model is chosen for the connection, `defaultModel` (the connection's recommended model)
+ * applies, at its default effort. A chosen model that is gone yields "none selected"; it is never
+ * replaced by another one. `models` is the list of the effective connection, `null` while it is
+ * not loaded, which leaves the stored model and effort undecided rather than cleared.
  */
 export function effectiveCoachSelection(
     selection: CoachSelection,
     readyConnections: readonly ConnectionSummary[],
     models: readonly ModelInfo[] | null,
     preferredEffort: string = DEFAULT_COACH_EFFORT,
+    defaultModel: string | null = null,
 ): EffectiveCoachSelection {
     const connection = effectiveCoachConnection(selection.connection, readyConnections);
-    if (!connection || !models || connection.handle !== selection.connection)
-        return { connection, model: null, effort: null };
-    const model = models.find((candidate) => candidate.id === selection.model) ?? null;
+    if (!connection || !models) return { connection, model: null, effort: null };
+    const chosen = connection.handle === selection.connection ? selection.model : null;
+    const model = models.find((candidate) => candidate.id === (chosen ?? defaultModel)) ?? null;
     if (!model) return { connection, model: null, effort: null };
     const reported = model.effortLevels.length > 0;
     const offered = coachEffortLevels(model);
+    const stored = chosen === null ? null : selection.effort;
     const effort =
-        selection.effort !== null && offered.includes(selection.effort)
-            ? selection.effort
+        stored !== null && offered.includes(stored)
+            ? stored
             : reported
               ? defaultCoachEffort(model, preferredEffort)
               : null;

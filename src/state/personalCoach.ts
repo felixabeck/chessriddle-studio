@@ -208,6 +208,8 @@ export type PersonalAnswerMessage = {
     text: string;
     state: "completed" | "cancelled" | "failed";
     error?: CoachError;
+    /** The model a failed turn asked, so a switch is offered away from that model only. */
+    model?: string;
     /** Turn identifier when the native command settled, used to load or retry its changes. */
     turnId?: string;
     /** Coach notebook changes written during this turn (C5, C6). */

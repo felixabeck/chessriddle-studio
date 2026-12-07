@@ -28,6 +28,8 @@ type ActiveTurn = {
     /** The turn's id, the ticket of its analysis operation; `null` until it is reserved. */
     turn: string | null;
     question: string;
+    /** The model asked. */
+    model: string;
     /** The position the question is about. */
     fen: string;
     path: number[];
@@ -91,7 +93,7 @@ function answerOf(active: ActiveTurn, update: TerminalUpdate): CoachAnswerMessag
     const segments = update.text ? [{ type: "text" as const, text: update.text }] : [];
     return update.type === "cancelled"
         ? { ...base, segments, state: "cancelled" }
-        : { ...base, segments, state: "failed", error: update.error };
+        : { ...base, segments, state: "failed", error: update.error, model: active.model };
 }
 
 /** Ends a turn exactly once and saves its exchange, if it still belongs to the tab's conversation. */
@@ -135,6 +137,7 @@ export async function sendCoachMessage(atoms: Atoms, request: CoachSendRequest):
         tree,
         turn: null,
         question,
+        model: request.model,
         fen: state.currentNode().fen,
         path,
         isOwner: state.captureCoachSessionOwner(),

@@ -432,6 +432,61 @@ test("at the plan's limit the answer leads to the usage page, and an ended sign-
   expect(mocks.coachConnections.mock.calls.length).toBe(reads + 1);
 });
 
+test("a refused model's newest answer offers the next recommended one, and the answer names its model", async () => {
+  mocks.coachConnections.mockResolvedValue([
+    { ...connection, address: "https://generativelanguage.googleapis.com/v1beta/openai" },
+  ]);
+  const model = (id: string, name: string) => ({
+    id,
+    name,
+    effortLevels: [],
+    defaultEffort: null,
+    supportsTools: null,
+  });
+  mocks.coachModels.mockResolvedValue({
+    models: [
+      model("models/gemini-3.8-flash", "Gemini 3.8 Flash"),
+      model("models/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+    ],
+    truncated: false,
+  });
+  mocks.coachTurn.mockResolvedValue({ type: "failed", error: "rateLimited", text: "" });
+  // Nothing chosen: the recommended model answers, and fails.
+  await render({ selected: false });
+  await ask("First?");
+  await act(async () => {});
+  mocks.prepareAnalysis.mockResolvedValue("ticket-2");
+  await ask("Second?");
+  await act(async () => {});
+
+  const answers = host.querySelectorAll<HTMLElement>('[data-testid="coach-answer"]');
+  expect(answers).toHaveLength(2);
+  expect(tree.getState().coachSession?.messages.at(-1)).toMatchObject({
+    state: "failed",
+    error: "rateLimited",
+    model: "models/gemini-4-hydrogen",
+  });
+  // Only the newest answer offers the switch, and not while another turn runs after it.
+  expect(button("Coach.SwitchModel", answers[0])).toBeUndefined();
+  expect(button("Coach.SwitchModel", answers[1])).toBeDefined();
+  const third = deferred<TurnUpdate>();
+  mocks.coachTurn.mockReturnValueOnce(third.promise);
+  mocks.prepareAnalysis.mockResolvedValue("ticket-3");
+  await ask("Third?");
+  expect(button("Coach.SwitchModel", answers[1])).toBeUndefined();
+  await act(async () => third.resolve({ type: "failed", error: "rateLimited", text: "" }));
+  await act(async () => {});
+  const settled = host.querySelectorAll<HTMLElement>('[data-testid="coach-answer"]');
+  expect(settled).toHaveLength(3);
+  await act(async () => button("Coach.SwitchModel", settled[2]).click());
+  expect(atoms.get(coachSelectionAtom)).toEqual({
+    connection: "conn-1",
+    model: "models/gemini-3.8-flash",
+    effort: null,
+  });
+  expect(button("Coach.SwitchModel", settled[2])).toBeUndefined();
+});
+
 test("a failed model list is named under the composer and at the model selector", async () => {
   const { CoachCommandError } = await import("@/platform/coach");
   mocks.coachModels.mockRejectedValue(new CoachCommandError("keyRejected"));

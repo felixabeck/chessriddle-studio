@@ -145,10 +145,12 @@ test("rejected assistantTurn command cancels its reservation and records the err
     expect(activeAssistantTurnCount()).toBe(0);
     const messages = atoms.get(assistantConversationAtom).messages;
     expect(messages).toHaveLength(2);
+    // The failed answer names the model it asked, so a switch is offered away from that one.
     expect(messages[1]).toMatchObject({
         role: "assistant",
         state: "failed",
         error: "noFunctionCalling",
+        model: baseRequest().model,
     });
 });
 

@@ -14,10 +14,12 @@ import type { AssistantTargetActions, AssistantTargetEntry } from "./targets";
 
 const Answer = memo(function Answer({
   message,
+  newest,
   targets,
   targetActions,
 }: {
   message: AssistantAnswerMessage;
+  newest: boolean;
   targets: ReadonlyMap<string, AssistantTargetEntry>;
   targetActions: AssistantTargetActions;
 }) {
@@ -53,7 +55,13 @@ const Answer = memo(function Answer({
           })}
         </div>
       )}
-      <AiAnswerStatus state={message.state} error={message.error} errorText={errorText} />
+      <AiAnswerStatus
+        state={message.state}
+        error={message.error}
+        errorText={errorText}
+        failedModel={message.model}
+        newest={newest}
+      />
     </div>
   );
 });
@@ -89,7 +97,7 @@ export function AssistantTranscript({
 }) {
   return (
     <>
-      {messages.map((message) =>
+      {messages.map((message, index) =>
         message.role === "user" ? (
           <div key={message.id} className={coachClasses.question} data-testid="assistant-question">
             {message.text}
@@ -98,6 +106,7 @@ export function AssistantTranscript({
           <Answer
             key={message.id}
             message={message}
+            newest={index === messages.length - 1 && !running}
             targets={targets}
             targetActions={targetActions}
           />

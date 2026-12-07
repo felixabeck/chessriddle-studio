@@ -40,7 +40,7 @@ function isTerminalUpdate(update: AssistantTurnUpdate): update is TerminalUpdate
     return update.type === "completed" || update.type === "cancelled" || update.type === "failed";
 }
 
-function answerOf(update: TerminalUpdate): AssistantAnswerMessage {
+function answerOf(update: TerminalUpdate, request: AssistantSendRequest): AssistantAnswerMessage {
     const base = {
         id: crypto.randomUUID(),
         role: "assistant" as const,
@@ -56,7 +56,7 @@ function answerOf(update: TerminalUpdate): AssistantAnswerMessage {
     const segments = update.text ? [{ type: "text" as const, text: update.text }] : [];
     return update.type === "cancelled"
         ? { ...base, segments, state: "cancelled" }
-        : { ...base, segments, state: "failed", error: update.error };
+        : { ...base, segments, state: "failed", error: update.error, model: request.model };
 }
 
 function failed(error: CoachError): TerminalUpdate {

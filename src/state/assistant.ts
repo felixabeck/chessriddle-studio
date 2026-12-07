@@ -48,6 +48,8 @@ export type AssistantAnswerMessage = {
     segments: AssistantSegment[];
     state: "completed" | "cancelled" | "failed";
     error?: CoachError;
+    /** The model a failed turn asked, so a switch is offered away from that model only. */
+    model?: string;
     localError?: AssistantLocalError;
     feedbackDraft?: AssistantFeedbackDraft | null;
 };

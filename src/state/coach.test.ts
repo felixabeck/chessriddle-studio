@@ -305,6 +305,61 @@ test("effort is explicit only where the provider reports levels", () => {
     expect(defaultCoachEffort(null)).toBeNull();
 });
 
+test("the connection's recommended model applies while none is chosen for it, never over a choice", () => {
+    const connections = [connection("a"), connection("b")];
+    const models = [model("other"), model("best", ["low", "medium", "high"])];
+    const select = (stored: {
+        connection: string | null;
+        model: string | null;
+        effort: string | null;
+    }) => effectiveCoachSelection(stored, connections, models, undefined, "best");
+
+    // Nothing chosen on this connection: the recommended model at its default effort.
+    expect(select({ connection: "a", model: null, effort: null })).toEqual({
+        connection: connections[0],
+        model: models[1],
+        effort: "medium",
+    });
+    // A choice stands, with its effort.
+    expect(select({ connection: "a", model: "other", effort: "low" })).toMatchObject({
+        model: models[0],
+        effort: "low",
+    });
+    // A chosen model that is gone is not replaced by the recommendation.
+    expect(select({ connection: "a", model: "gone", effort: null }).model).toBeNull();
+    // A sole connection used without being chosen starts at the recommendation; the model and
+    // effort stored for another connection do not carry over.
+    expect(
+        effectiveCoachSelection(
+            { connection: "gone", model: "other", effort: "low" },
+            [connections[0]],
+            models,
+            undefined,
+            "best",
+        ),
+    ).toEqual({ connection: connections[0], model: models[1], effort: "medium" });
+    // A recommendation missing from the list chooses nothing, and the panel's preferred effort
+    // applies to the recommended model too.
+    expect(
+        effectiveCoachSelection(
+            { connection: "a", model: null, effort: null },
+            connections,
+            models,
+            undefined,
+            "nope",
+        ).model,
+    ).toBeNull();
+    expect(
+        effectiveCoachSelection(
+            { connection: "a", model: null, effort: null },
+            connections,
+            models,
+            "high",
+            "best",
+        ).effort,
+    ).toBe("high");
+});
+
 test("a panel's preferred effort applies when the model offers it, else the usual default (step 19, D)", () => {
     expect(defaultCoachEffort(model("m", ["low", "medium", "high"]), "high")).toBe("high");
     expect(defaultCoachEffort(model("m", ["low", "medium"]), "high")).toBe("medium");

@@ -1,7 +1,7 @@
 import { Anchor, Button, Group, Select, Stack, Text } from "@mantine/core";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import { ChevronDown, MessageSquarePlus } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { CoachError, ConnectionSummary, ModelInfo } from "@/bindings";
 import AppPopover from "@/components/common/AppPopover";
@@ -22,6 +22,7 @@ import {
   type EffectiveCoachSelection,
 } from "@/state/coach";
 import classes from "./CoachPanel.module.css";
+import { coachModelCatalog, type ModelCatalog, type ModelNote } from "./modelCatalog";
 
 /** The effort selector's entry for "send no effort level". */
 const PROVIDER_DEFAULT = "provider-default";
@@ -41,11 +42,54 @@ export type AiModelSelectionState = {
    * may still bring the list (plan 13, T1).
    */
   modelsSettled: boolean;
+  /** The models the selector offers (`coachModelCatalog`), `null` while the list is not loaded. */
   models: ModelInfo[] | null;
+  /** The recommended models among them, best first; empty while the list is not loaded. */
+  recommended: ModelCatalog["recommended"];
   chosen: EffectiveCoachSelection;
   selection: CoachSelection;
   setSelection: (next: CoachSelection) => void;
 };
+
+/**
+ * The connection, model list and selection in effect: the ready connections, the effective one (a
+ * sole connection counts as chosen without a click, so the model list is matched to it, not only
+ * to the stored one), its model catalog, and the selection checked against both, with the
+ * connection's recommended model while none is chosen. The catalog is kept while its inputs stay,
+ * so `chosen.model` keeps its identity between renders.
+ */
+function useResolvedAiSelection(
+  connectionsState: CoachConnectionsState,
+  modelsState: CoachModelsState,
+  selection: CoachSelection,
+  defaultEffort: string | undefined,
+) {
+  const connections = useMemo(
+    () =>
+      connectionsState.status === "ready"
+        ? connectionsState.connections.filter((connection) => connection.status === "ready")
+        : [],
+    [connectionsState],
+  );
+  const effective = effectiveCoachConnection(selection.connection, connections);
+  const connection = effective?.handle ?? null;
+  const listed =
+    modelsState.status === "ready" && modelsState.connection === connection
+      ? modelsState.models
+      : null;
+  const catalog = useMemo(
+    () => (listed ? coachModelCatalog(effective, listed) : null),
+    [effective, listed],
+  );
+  const chosen = effectiveCoachSelection(
+    selection,
+    connections,
+    catalog?.models ?? null,
+    defaultEffort,
+    catalog?.defaultModel ?? null,
+  );
+  return { connections, connection, catalog, chosen };
+}
 
 /**
  * Shared connection, model and effort selection for the Coach and the Assistant.
@@ -59,19 +103,13 @@ export function useAiModelSelection({
   const [connectionsState, reloadConnections] = useAtom(coachConnectionsAtom);
   const [modelsState, loadModels] = useAtom(coachModelsAtom);
   const [selection, setSelection] = useAtom(coachSelectionAtom);
-
-  const connections =
-    connectionsState.status === "ready"
-      ? connectionsState.connections.filter((connection) => connection.status === "ready")
-      : [];
-  // A sole connection counts as chosen without a click, so the model list is matched to the
-  // effective connection, not only to the stored one.
-  const connection = effectiveCoachConnection(selection.connection, connections)?.handle ?? null;
-  const models =
-    modelsState.status === "ready" && modelsState.connection === connection
-      ? modelsState.models
-      : null;
-  const chosen = effectiveCoachSelection(selection, connections, models, defaultEffort);
+  const { connections, connection, catalog, chosen } = useResolvedAiSelection(
+    connectionsState,
+    modelsState,
+    selection,
+    defaultEffort,
+  );
+  const models = catalog?.models ?? null;
   const modelsFailed =
     Boolean(chosen.connection) &&
     modelsState.status === "failed" &&
@@ -119,10 +157,55 @@ export function useAiModelSelection({
     retryModels: modelsFailed ? () => void readModels(connection) : undefined,
     modelsSettled,
     models,
+    recommended: catalog?.recommended ?? [],
     chosen,
     selection,
     setSelection,
   };
+}
+
+/** Turn errors after which another model may answer: the provider refused this one or its limit. */
+const SWITCHABLE_ERRORS: ReadonlySet<CoachError> = new Set(["modelUnavailable", "rateLimited"]);
+
+/**
+ * "Use <model>" under the newest answer that failed because the provider refused the model or
+ * limits it: one click chooses the first recommended model that is not the one that failed, at its
+ * default effort. It shows only while the failed model is still the one in use, so it never offers
+ * to leave a model that answered. Reads the shared selection without reading the model list again.
+ */
+export function AiModelSwitch({
+  error,
+  failedModel,
+}: {
+  error: CoachError | undefined;
+  /** The model the failed turn asked; an answer stored before it was recorded has none. */
+  failedModel: string | undefined;
+}) {
+  const { t } = useTranslation();
+  const connectionsState = useAtomValue(coachConnectionsAtom);
+  const modelsState = useAtomValue(coachModelsAtom);
+  const [selection, setSelection] = useAtom(coachSelectionAtom);
+  const { connection, catalog, chosen } = useResolvedAiSelection(
+    connectionsState,
+    modelsState,
+    selection,
+    undefined,
+  );
+  if (!error || !SWITCHABLE_ERRORS.has(error) || !failedModel || chosen.model?.id !== failedModel)
+    return null;
+  const next = catalog?.recommended.find((entry) => entry.model.id !== failedModel)?.model;
+  if (!next) return null;
+  return (
+    <div className={classes.status}>
+      <Button
+        size="xs"
+        variant="default"
+        onClick={() => setSelection({ connection, model: next.id, effort: null })}
+      >
+        {t("Coach.SwitchModel", { model: next.name })}
+      </Button>
+    </div>
+  );
 }
 
 /**
@@ -215,6 +298,88 @@ function useEffortLabel() {
 }
 
 /**
+ * The values of the list's own entries that switch between the recommended and all models. A
+ * model id never starts with a space (the native side trims it), so they cannot meet one.
+ */
+const SHOW_ALL_MODELS = " show-all";
+const SHOW_RECOMMENDED_MODELS = " show-recommended";
+
+function isListSwitch(value: string | null) {
+  return value === SHOW_ALL_MODELS || value === SHOW_RECOMMENDED_MODELS;
+}
+
+/**
+ * The model selector's options. With recommended models, only those show until the user asks for
+ * all, types a search, or the chosen model is not one of them; the full list then shows the
+ * recommended ones as their own group first. The switch between the two is the list's last entry,
+ * so it is where the user looks when the model they want is missing; a search covers every model
+ * and shows no switch. "Show all" holds for the connection it was asked on only. Without
+ * recommendations every usable model shows.
+ */
+function useModelOptions({
+  connection,
+  models,
+  recommended,
+  chosen,
+  searching,
+}: {
+  connection: string | null;
+  models: ModelInfo[] | null;
+  recommended: AiModelSelectionState["recommended"];
+  chosen: string | null;
+  /** The user is typing in the field, not reading the chosen model's name. */
+  searching: boolean;
+}) {
+  const { t } = useTranslation();
+  const [showAllFor, setShowAllFor] = useState<string | null>(null);
+  const option = (model: ModelInfo) => ({ value: model.id, label: model.name });
+  const noteLabel = (note: ModelNote) =>
+    note === "freePlan"
+      ? t("Coach.ModelNote.FreePlan")
+      : note === "ownDailyLimit"
+        ? t("Coach.ModelNote.OwnDailyLimit")
+        : t("Coach.ModelNote.Recommended");
+  const notes = new Map(recommended.map((entry) => [entry.model.id, noteLabel(entry.note)]));
+  const all = models ?? [];
+  const others = all.filter((model) => !notes.has(model.id));
+  const switchList = (value: string) =>
+    setShowAllFor(value === SHOW_ALL_MODELS ? connection : null);
+  // Nothing beyond the recommended models: they show, best first, with no switch.
+  if (others.length === 0)
+    return { data: recommended.map((entry) => option(entry.model)), notes, switchList };
+  if (recommended.length === 0) return { data: all.map(option), notes, switchList };
+  const chosenIsOther = chosen !== null && others.some((model) => model.id === chosen);
+  const showAll = showAllFor !== null && showAllFor === connection;
+  if (!showAll && !chosenIsOther && !searching)
+    return {
+      data: [
+        ...recommended.map((entry) => option(entry.model)),
+        {
+          value: SHOW_ALL_MODELS,
+          label: t("Coach.Models.ShowAll", { total: all.length }),
+        },
+      ],
+      notes,
+      switchList,
+    };
+  const back =
+    chosenIsOther || searching
+      ? []
+      : [{ value: SHOW_RECOMMENDED_MODELS, label: t("Coach.Models.ShowRecommended") }];
+  return {
+    data: [
+      {
+        group: t("Coach.Models.Recommended"),
+        items: recommended.map((entry) => option(entry.model)),
+      },
+      { group: t("Coach.Models.All"), items: [...others.map(option), ...back] },
+    ],
+    notes,
+    switchList,
+  };
+}
+
+/**
  * Connection, model and effort selectors. Settings → AI shows them as the place where the choice
  * is made; the Coach and the Assistant show them in the popover of their model button. Both write
  * the one persisted `coachSelectionAtom`.
@@ -231,8 +396,20 @@ export function AiModelFields({
 }) {
   const { t } = useTranslation();
   const effortLabel = useEffortLabel();
-  const { connections, connection, modelsState, models, chosen, selection, setSelection } = state;
+  const { connections, connection, modelsState, models, recommended, chosen, setSelection } = state;
   const comboboxProps = inPopover ? { withinPortal: false } : undefined;
+  // The field shows the chosen model's name until the user types: only then is it a search.
+  const [modelSearch, setModelSearch] = useState("");
+  const modelOptions = useModelOptions({
+    connection,
+    models,
+    recommended,
+    chosen: chosen.model?.id ?? null,
+    searching: modelSearch !== "" && modelSearch !== chosen.model?.name,
+  });
+  // The list stays open after its switch entry, which Mantine closes like a chosen option.
+  const [modelListOpen, setModelListOpen] = useState(false);
+  const keepModelListOpen = useRef(false);
 
   const reportsEffort = (chosen.model?.effortLevels.length ?? 0) > 0;
   const effortOptions = [
@@ -264,7 +441,38 @@ export function AiModelFields({
         placeholder={
           modelsState.status === "loading" ? t("Coach.ModelsLoading") : t("Coach.ChooseModel")
         }
-        data={(models ?? []).map((model) => ({ value: model.id, label: model.name }))}
+        data={modelOptions.data}
+        onSearchChange={setModelSearch}
+        dropdownOpened={modelListOpen}
+        onDropdownOpen={() => setModelListOpen(true)}
+        onDropdownClose={() => {
+          if (keepModelListOpen.current) keepModelListOpen.current = false;
+          else setModelListOpen(false);
+        }}
+        onOptionSubmit={(value) => {
+          if (!isListSwitch(value)) return;
+          keepModelListOpen.current = true;
+          modelOptions.switchList(value);
+        }}
+        renderOption={({ option }) => {
+          if (isListSwitch(option.value))
+            return (
+              <Text size="xs" c="var(--mantine-color-anchor)">
+                {option.label}
+              </Text>
+            );
+          const note = modelOptions.notes.get(option.value);
+          return (
+            <div>
+              <Text size="xs">{option.label}</Text>
+              {note && (
+                <Text size="xs" c="dimmed">
+                  {note}
+                </Text>
+              )}
+            </div>
+          );
+        }}
         value={chosen.model?.id ?? null}
         allowDeselect={false}
         disabled={!models}
@@ -273,8 +481,11 @@ export function AiModelFields({
             ? errors[modelsState.error]
             : undefined
         }
-        onChange={(model) => setSelection({ connection, model, effort: null })}
+        onChange={(model) => {
+          if (!isListSwitch(model)) setSelection({ connection, model, effort: null });
+        }}
       />
+
       <Select
         size="xs"
         label={t("Coach.Effort")}
@@ -284,7 +495,13 @@ export function AiModelFields({
         allowDeselect={false}
         disabled={!chosen.model}
         onChange={(level) =>
-          setSelection({ ...selection, effort: level === PROVIDER_DEFAULT ? null : level })
+          // The model in use is written with the effort: a connection's recommended model is
+          // in use before it was chosen, and an effort stored without its model is not read.
+          setSelection({
+            connection,
+            model: chosen.model?.id ?? null,
+            effort: level === PROVIDER_DEFAULT ? null : level,
+          })
         }
       />
     </Stack>

@@ -124,7 +124,7 @@ function answerOf(update: TerminalUpdate, request: PersonalSendRequest): Persona
     if (update.type === "cancelled") {
         return { ...base, state: "cancelled" };
     }
-    return { ...base, state: "failed", error: update.error };
+    return { ...base, state: "failed", error: update.error, model: request.model };
 }
 
 type PersonalTurnPrepared = {

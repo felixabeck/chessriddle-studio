@@ -3,6 +3,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { CoachError } from "@/bindings";
 import { openCoachUsage } from "@/state/coach";
+import { AiModelSwitch } from "./AiModelSelection";
 import { CoachText } from "./CoachText";
 import classes from "./CoachPanel.module.css";
 
@@ -136,15 +137,24 @@ export function AiRunningTurnView({
   );
 }
 
-/** Status lines below a finished answer: error text, plan-limit action, or stopped notice. */
+/**
+ * Status lines below a finished answer: error text, plan-limit action, a switch to another model,
+ * or stopped notice.
+ */
 export function AiAnswerStatus({
   state,
   error,
   errorText,
+  failedModel,
+  newest = false,
 }: {
   state: "completed" | "cancelled" | "failed";
   error?: CoachError;
   errorText?: string;
+  /** The model a failed turn asked. */
+  failedModel?: string;
+  /** The conversation's last message, with no turn running after it: only it offers a model switch. */
+  newest?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -162,6 +172,7 @@ export function AiAnswerStatus({
           </Button>
         </div>
       )}
+      {state === "failed" && newest && <AiModelSwitch error={error} failedModel={failedModel} />}
       {state === "cancelled" && (
         <Text size="sm" c="dimmed" className={classes.status}>
           {t("Coach.Stopped")}

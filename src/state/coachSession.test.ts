@@ -103,6 +103,12 @@ test("a single message that is too large is kept, cut short and marked", () => {
 test("a stored conversation that does not match the schema is dropped, not repaired", () => {
     const valid = session([question("1"), answer("1")]);
     expect(readStoredCoachSession(valid)).toEqual(valid);
+    // A failed answer's model is kept within the native bound of a model id.
+    const named = session([
+        question("1"),
+        { ...answer("1", "failed"), model: "m".repeat(200) } as CoachMessage,
+    ]);
+    expect(readStoredCoachSession(named)).toEqual(named);
     for (const broken of [
         null,
         "text",
@@ -110,6 +116,8 @@ test("a stored conversation that does not match the schema is dropped, not repai
         { ...valid, messages: [{ id: "x", role: "system", text: "hi" }] },
         { ...valid, messages: [{ ...answer("1"), error: "notACoachError" }] },
         { ...valid, messages: [{ ...answer("1"), path: [-1] }] },
+        { ...valid, messages: [{ ...answer("1"), model: "" }] },
+        { ...valid, messages: [{ ...answer("1"), model: "m".repeat(201) }] },
         { ...valid, messages: [{ ...answer("1"), segments: [{ type: "html", text: "<b>" }] }] },
         session(Array.from({ length: MAX_COACH_MESSAGES + 1 }, (_, i) => question(String(i)))),
     ]) {

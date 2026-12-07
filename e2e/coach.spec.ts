@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import type {
     ConnectionSummary,
     ModelList,
@@ -313,4 +314,97 @@ test("Settings → AI holds the model the Coach and the Assistant answer with", 
     expect(
         await page.evaluate(() => JSON.parse(localStorage.getItem("coach-selection") ?? "null")),
     ).toEqual({ connection: "coach-connection", model: "coach-model", effort: "high" });
+});
+
+/** The model popover and its open list, which reaches below the popover. */
+async function popoverWithList(page: Page) {
+    const popover = (await page.getByRole("dialog").boundingBox())!;
+    const list = (await page.getByRole("listbox").boundingBox())!;
+    const x = Math.min(popover.x, list.x);
+    const y = Math.min(popover.y, list.y);
+    const right = Math.max(popover.x + popover.width, list.x + list.width);
+    const bottom = Math.max(popover.y + popover.height, list.y + list.height);
+    return { x, y, width: right - x, height: bottom - y };
+}
+
+test("a Gemini connection starts at its recommended model and keeps the other models behind a link", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    const gemini: ConnectionSummary = {
+        handle: "gemini-connection",
+        kind: "api",
+        label: "Google Gemini",
+        address: "https://generativelanguage.googleapis.com/v1beta/openai",
+        hasKey: true,
+        status: "ready",
+    };
+    const listed = (id: string, name: string) => ({
+        id,
+        name,
+        effortLevels: [],
+        defaultEffort: null,
+        supportsTools: null,
+    });
+    await mockScenario({
+        commands: {
+            ...commands,
+            coach_connections: { result: [gemini] },
+            coach_models: {
+                result: {
+                    models: [
+                        listed("models/gemini-2.5-flash", "models/gemini-2.5-flash"),
+                        listed("models/gemini-3.8-flash", "models/gemini-3.8-flash"),
+                        listed("models/text-embedding-004", "models/text-embedding-004"),
+                        listed("models/veo-3.0-generate", "models/veo-3.0-generate"),
+                        listed("models/gemini-4-hydrogen", "models/gemini-4-hydrogen"),
+                    ],
+                    truncated: false,
+                },
+            },
+        },
+    });
+    await seedAnalysisEngines(page, [
+        { id: "coach-engine", name: "Coach Stockfish", handleId: "coach-engine-handle" },
+    ]);
+    await page.goto("/");
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    await page.getByRole("tab", { name: "Coach", exact: true }).click();
+
+    // Nothing was chosen: the connection starts at Gemini 4 Hydrogen, Medium.
+    const modelButton = page.getByRole("button", { name: /^AI model: / });
+    await expect(modelButton).toHaveText("models/gemini-4-hydrogen · Medium");
+    await expect(page.getByText("Choose a model to ask a question.")).toHaveCount(0);
+
+    await modelButton.click();
+    await page.getByRole("textbox", { name: "Model" }).click();
+    const options = page.getByRole("option");
+    await expect(options).toHaveText([
+        "models/gemini-4-hydrogenRecommended, works with a free plan",
+        "models/gemini-3.8-flashFree plan, with its own daily limit",
+        "Show all models (3)",
+    ]);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-model-recommended.png", {
+        clip: await popoverWithList(page),
+    });
+
+    // The last entry shows every model that can chat, in the open list; embeddings and video
+    // models are left out, and nothing is chosen.
+    await page.getByRole("option", { name: "Show all models (3)" }).click();
+    await expect(options).toHaveText([
+        "models/gemini-4-hydrogenRecommended, works with a free plan",
+        "models/gemini-3.8-flashFree plan, with its own daily limit",
+        "models/gemini-2.5-flash",
+        "Show recommended models only",
+    ]);
+    await expect(page.getByRole("textbox", { name: "Model" })).toHaveValue(
+        "models/gemini-4-hydrogen",
+    );
+    await waitForTransitionsSettled(page);
+    await expect(page).toHaveScreenshot("coach-model-all.png", {
+        clip: await popoverWithList(page),
+    });
 });

@@ -26,6 +26,8 @@ export const MAX_COACH_PATH_LENGTH = 2048;
 export const COACH_TRUNCATION_MARK = " […]";
 
 const idSchema = z.string().min(1).max(MAX_ID_LENGTH);
+/** The native bound of a model id (`MAX_MODEL_ID_CHARS` in `coach/models.rs`). */
+const MAX_MODEL_ID_LENGTH = 200;
 const textSchema = z.string().max(MAX_TEXT_LENGTH);
 const moveSchema = z.string().min(1).max(MAX_MOVE_LENGTH);
 const lineSchema = z.array(moveSchema).min(1).max(MAX_LINE_PLIES);
@@ -48,6 +50,8 @@ const coachMessageSchema = z.object({
     /** How the turn ended. Only a completed answer is sent back to the model as history. */
     state: z.enum(["completed", "cancelled", "failed"]),
     error: z.custom<CoachError>(isCoachError).optional(),
+    /** The model a failed turn asked, so a switch is offered away from that model only. */
+    model: z.string().min(1).max(MAX_MODEL_ID_LENGTH).optional(),
     /** Lines the model wrote that are not legal; they are in `segments` as plain text. */
     failedLines: z.number().int().nonnegative().optional(),
     /** The position the question was asked about: its FEN and its path in the tree then. */

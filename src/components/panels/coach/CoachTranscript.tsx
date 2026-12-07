@@ -224,7 +224,13 @@ export function coachCheckingText(
   return before ? t("Coach.CheckingBeforeMove", { move: before }) : t("Coach.CheckingPosition");
 }
 
-const Answer = memo(function Answer({ message }: { message: CoachAnswerMessage }) {
+const Answer = memo(function Answer({
+  message,
+  newest,
+}: {
+  message: CoachAnswerMessage;
+  newest: boolean;
+}) {
   const errors = useCoachErrorMessages();
   const store = useContext(TreeStateContext)!;
   const { orientation, insert } = useCoachLineInsert(store, message.fen, message.path);
@@ -242,6 +248,8 @@ const Answer = memo(function Answer({ message }: { message: CoachAnswerMessage }
         state={message.state}
         error={message.error}
         errorText={message.error ? errors[message.error] : undefined}
+        failedModel={message.model}
+        newest={newest}
       />
       {message.failedLines !== undefined && <CoachFailedLinesNote />}
     </div>
@@ -278,13 +286,17 @@ export function CoachTranscript({
 }) {
   return (
     <>
-      {messages.map((message) =>
+      {messages.map((message, index) =>
         message.role === "user" ? (
           <div key={message.id} className={classes.question} data-testid="coach-question">
             {message.text}
           </div>
         ) : (
-          <Answer key={message.id} message={message} />
+          <Answer
+            key={message.id}
+            message={message}
+            newest={index === messages.length - 1 && !running}
+          />
         ),
       )}
       {running && !running.orphaned && <Running turn={running} />}

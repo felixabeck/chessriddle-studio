@@ -49,6 +49,18 @@ An API address is `https` to a public host, or `http` to this machine or a priva
 
 Removing a sign-in deletes it on this computer first and then asks the provider once to withdraw it. If the provider does not confirm within ten seconds, Settings says so.
 
+### Which models the selector offers
+
+Providers list every model they have; Gemini's list has about thirty, many of which cannot chat at all. `coachModelCatalog` (`src/components/panels/coach/modelCatalog.ts`) turns a connection's list into what every model selector shows (Felix, 2026-12-07):
+
+- **Models that cannot chat are left out:** ids with a part such as `embedding`, `image`, `imagen`, `veo`, `tts`, `live`, `audio`, `realtime` or `moderation`, and Gemma on the Gemini service. A model that calls no tools stays: the photo and picture readers share the selector and call none, and a Coach turn refuses it with `noFunctionCalling`.
+- **Recommended models come first:** Gemini (by the preset's host): Gemini 4 Hydrogen ("works with a free plan"), then Gemini 3.8 Flash ("its own daily limit"); ChatGPT sign-in: GPT-6.2 Sol; Grok sign-in: Grok 4.6. A recommendation the provider does not list is left out. Until the user asks for all models through the list's last entry ("Show all models (N)", which keeps the list open), only the recommended ones show; the full list then shows them as their own group first and ends with "Show recommended models only". Typing in the field searches every model. A chosen model outside the recommendation keeps the full list open. "Show all" holds for the connection it was asked on. Other connections show all their usable models.
+- **A connection starts with its first recommended model** while no model is chosen for it (`effectiveCoachSelection`'s `defaultModel`). A chosen model that is gone is still never replaced.
+- **Effort:** a recommended model whose provider reports no levels is offered low, medium and high with `medium` as its default, so it starts at Medium instead of sending none (the personal Coach keeps its `high`). The three default models (Gemini 4 Hydrogen, GPT-6.2 Sol, Grok 4.6) answered real turns at Medium.
+- **After a refusal:** when the newest answer failed with `modelUnavailable` or `rateLimited`, a "Use <model>" button chooses the first recommended model that is not the one that failed (`AiModelSwitch`). A failed answer records the model it asked (`model`), and the button shows only while that model is still in use. Gemini's free plan allows 5 requests a minute and 20 a day per model, and one Coach question can take several requests.
+
+The recommended ids are data in the catalog; when a provider replaces a model, update that list.
+
 ## What is sent, and where
 
 A turn sends the following to the provider of the chosen connection, and to nobody else:
