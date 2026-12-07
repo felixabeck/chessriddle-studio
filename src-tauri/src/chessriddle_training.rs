@@ -48,7 +48,7 @@ pub(crate) struct TrainingSettings {
     pub show_move_counter: bool,
     pub timer_mode: String,
     pub timer_duration: u32,
-    /// The website's `is_rated_default`: whether a new tactic starts rated.
+    // The website's `is_rated_default`: whether a new tactic starts rated.
     pub rated_default: bool,
 }
 
@@ -283,7 +283,7 @@ pub(crate) struct TrainingSubmission {
     pub tree: TrainingTreeNode,
     pub elapsed_ms: u32,
     pub solution_shown: bool,
-    /// The user's Rated/Unrated choice; only a tactic without the shown solution can be rated.
+    // The user's Rated/Unrated choice; only a tactic without the shown solution can be rated.
     pub rated: bool,
     pub idempotency_key: String,
     pub motif: Option<String>,
