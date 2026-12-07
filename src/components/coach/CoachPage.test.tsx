@@ -79,6 +79,7 @@ const mocks = vi.hoisted(() => ({
   getGames: vi.fn(),
   lexPgn: vi.fn(),
   openDatabaseGame: vi.fn(),
+  reconcileEngineAttachments: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -155,6 +156,7 @@ vi.mock("@/platform/tauri", () => ({
     getDbGame: mocks.getDbGame,
     getGames: mocks.getGames,
     lexPgn: mocks.lexPgn,
+    reconcileEngineAttachments: mocks.reconcileEngineAttachments,
   },
 }));
 
@@ -259,15 +261,18 @@ function createTestStore() {
   store.set(backgroundReviewPausedAtom, false);
   store.set(activeUserReportsAtom, 0);
   store.set(backgroundReviewStateAtom, INITIAL_BACKGROUND_REVIEW_STATE);
+  // A record the engine owner accepts, so setting it persists cleanly instead of reporting a
+  // refused write that lands as a stray danger notification in whichever test runs next.
   store.set(enginesAtom, [
     {
       type: "local",
       id: "sf",
       name: "Stockfish",
       version: "17",
-      handle: { id: "eng-1" },
+      handle: { id: { id: "eng-1" }, kind: "engine" },
+      filename: "stockfish",
       loaded: true,
-    } as never,
+    },
   ]);
   return store;
 }
@@ -1378,16 +1383,9 @@ describe("CoachPage states (O9)", () => {
     );
     expect(games).toHaveLength(2);
 
-    await act(async () => {
-      games[0].click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
+    await act(async () => games[0].click());
+    await vi.waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" }));
     expect(mocks.openDatabaseGame).toHaveBeenCalledWith(expect.objectContaining({ game }));
-    expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
 
     // Show in repertoire reads the same game; without a library folder there is no repertoire
     // to show it in, and the page says so.
@@ -1396,17 +1394,16 @@ describe("CoachPage states (O9)", () => {
       '[data-testid="coach-repertoire-departure-repertoire"]',
     );
     expect(showInRepertoire).not.toBeNull();
-    await act(async () => {
-      showInRepertoire!.click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(mocks.notificationsShow).toHaveBeenCalledWith({
-      color: "warning",
-      message: "Coach.Insights.RepertoirePositionGone",
-    });
+    await act(async () => showInRepertoire!.click());
+    await vi.waitFor(() =>
+      expect(mocks.notificationsShow).toHaveBeenCalledWith({
+        color: "warning",
+        message: "Coach.Insights.RepertoirePositionGone",
+      }),
+    );
+    expect(mocks.notificationsShow).not.toHaveBeenCalledWith(
+      expect.objectContaining({ color: "danger" }),
+    );
   });
 
   test("clicking a reviewed game row while getDatabases() is still pending waits for it and opens the game without requesting a pass", async () => {
