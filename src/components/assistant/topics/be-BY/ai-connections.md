@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach і падключэнні ШІ
 summary: Падключыце правайдэра ШІ або лакальную мадэль, каб выкарыстоўваць Coach на дошцы аналізу і Assistant.
-source: bc720e45fd15e39b
+source: 9a8ce1a9e71ad571
 ---
 
 Падключэнні ШІ забяспечваюць працу як Coach (на дошцы аналізу), так і Assistant. Кіруйце сваімі падключэннямі ў [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -10,7 +10,7 @@ source: bc720e45fd15e39b
 Падключэнне таксама можа прачытаць пазіцыю ўрока з выявы ў [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}): адпраўляецца толькі выява, пасля паведамлення, якое пытаецца адзін раз для кожнага падключэння.
 
 Каб дадаць падключэнне, выберыце адзін з варыянтаў у [[settings-category:coach]]:
-- {{label:Settings.Coach.SignIn.ChatGpt}}: увайдзіце з дапамогай уліковага запісу ChatGPT у браўзеры.
+- {{label:Settings.Coach.SignIn.ChatGpt}}: увайдзіце з дапамогай уліковага запісу ChatGPT у браўзеры. Патрэбны план ChatGPT Plus або Pro: ChatGPT не дазваляе іншым праграмам выкарыстоўваць бясплатны ўліковы запіс.
 - {{label:Settings.Coach.SignIn.Grok}}: увайдзіце ў Grok з дапамогай кода прылады (неафіцыйна).
 - {{label:Settings.Coach.Connections.Add}}: увядзіце базавы адрас, сумяшчальны з OpenAI, і па жаданні ключ API. Даступныя прадусталяваныя налады для OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama і LM Studio.
 

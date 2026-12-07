@@ -66,6 +66,7 @@ const coachErrors: Record<CoachError, true> = {
     signInAgain: true,
     signInFailed: true,
     subscriptionNotEligible: true,
+    chatGptSignInRefused: true,
     usageLimitReached: true,
     creditsExhausted: true,
     photoUnreadable: true,

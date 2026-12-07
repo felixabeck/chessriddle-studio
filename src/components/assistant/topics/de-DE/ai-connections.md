@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach und KI-Verbindungen
 summary: Verbinde einen KI-Anbieter oder ein lokales Modell, um den Coach auf dem Analysebrett und den Assistant zu nutzen.
-source: bc720e45fd15e39b
+source: 9a8ce1a9e71ad571
 ---
 
 KI-Verbindungen versorgen sowohl den Coach (auf dem Analysebrett) als auch den Assistant. Verwalte deine Verbindungen unter [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -10,7 +10,7 @@ KI-Verbindungen versorgen sowohl den Coach (auf dem Analysebrett) als auch den A
 Eine Verbindung kann in [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) auch die Stellung einer Lektion aus einem Bild lesen: Gesendet wird nur das Bild, nach einem Hinweis, der einmal pro Verbindung fragt.
 
 Um eine Verbindung hinzuzufügen, wähle unter [[settings-category:coach]] eine dieser Optionen:
-- {{label:Settings.Coach.SignIn.ChatGpt}}: Melde dich im Browser mit deinem ChatGPT-Konto an.
+- {{label:Settings.Coach.SignIn.ChatGpt}}: Melde dich im Browser mit deinem ChatGPT-Konto an. Dafür brauchst du ein ChatGPT-Plus- oder -Pro-Abo: ChatGPT lässt andere Apps kein kostenloses Konto nutzen.
 - {{label:Settings.Coach.SignIn.Grok}}: Melde dich mit einem Gerätecode bei Grok an (inoffiziell).
 - {{label:Settings.Coach.Connections.Add}}: Gib eine OpenAI-kompatible Basisadresse und optional einen API-Schlüssel ein. Voreinstellungen gibt es für OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama und LM Studio.
 

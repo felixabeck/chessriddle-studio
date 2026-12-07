@@ -34,6 +34,7 @@ export function useCoachErrorMessages(): Record<CoachError, string> {
             signInAgain: t("Coach.Error.SignInAgain"),
             signInFailed: t("Coach.Error.SignInFailed"),
             subscriptionNotEligible: t("Coach.Error.SubscriptionNotEligible"),
+            chatGptSignInRefused: t("Coach.Error.ChatGptSignInRefused"),
             usageLimitReached: t("Coach.Error.UsageLimitReached"),
             creditsExhausted: t("Coach.Error.CreditsExhausted"),
             photoUnreadable: t("Coach.Error.PhotoUnreadable"),

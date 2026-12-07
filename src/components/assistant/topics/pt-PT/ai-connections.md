@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach e ligações de IA
 summary: Ligue um fornecedor de IA ou um modelo local para ativar o Coach no tabuleiro de análise e o Assistant.
-source: bc720e45fd15e39b
+source: 9a8ce1a9e71ad571
 ---
 
 As ligações de IA alimentam tanto o Coach (no tabuleiro de análise) como o Assistant. Faça a gestão das suas ligações em [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -10,7 +10,7 @@ As ligações de IA alimentam tanto o Coach (no tabuleiro de análise) como o As
 Uma ligação também pode ler a posição de uma lição a partir de uma imagem em [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}): só a imagem é enviada, depois de um aviso que pergunta uma vez por ligação.
 
 Para adicionar uma ligação, escolha uma destas opções em [[settings-category:coach]]:
-- {{label:Settings.Coach.SignIn.ChatGpt}}: inicie sessão com a sua conta ChatGPT no navegador.
+- {{label:Settings.Coach.SignIn.ChatGpt}}: inicie sessão com a sua conta ChatGPT no navegador. Requer um plano ChatGPT Plus ou Pro: o ChatGPT não permite que outras aplicações usem uma conta gratuita.
 - {{label:Settings.Coach.SignIn.Grok}}: inicie sessão no Grok através de um código de dispositivo (não oficial).
 - {{label:Settings.Coach.Connections.Add}}: introduza um endereço base compatível com OpenAI e uma chave de API opcional. Estão disponíveis predefinições para OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama e LM Studio.
 

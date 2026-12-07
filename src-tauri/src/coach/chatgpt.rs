@@ -514,11 +514,10 @@ impl ChatGpt {
                     .await
                     .map_err(|failure| match failure {
                         TokenFailure::Other(error) => fail(error),
-                        // A code that names the account's eligibility or limit says so; any other
-                        // refusal (`invalid_grant` included) needs a fresh sign-in.
-                        TokenFailure::Refused(code) => {
-                            fail(classify_code(&code).unwrap_or(CoachError::SignInFailed))
-                        }
+                        // A code that names the account's eligibility or limit says so.
+                        TokenFailure::Refused(code) => fail(
+                            classify_code(&code).unwrap_or_else(|| code_exchange_refusal(&code)),
+                        ),
                     })?;
                 *granted_ref = Some((client_id, tokens));
                 Ok(())
@@ -563,6 +562,17 @@ impl ChatGpt {
             })
             .await?;
         Ok((saved, client_id, tokens.issued()))
+    }
+}
+
+/// What a refused code exchange of an approved sign-in tells the user. ChatGPT refuses a free
+/// account's code with `invalid_grant` and no eligibility code (a user's log, 2026-12-07); OpenAI
+/// names only Plus and Pro as plans other apps may use. Any other refusal needs a fresh sign-in.
+fn code_exchange_refusal(code: &str) -> CoachError {
+    if code == "invalid_grant" {
+        CoachError::ChatGptSignInRefused
+    } else {
+        CoachError::SignInFailed
     }
 }
 
@@ -1174,7 +1184,7 @@ pub(crate) mod tests {
                 "rejected or cancelled",
             ),
             (
-                "the code was refused",
+                "the code was refused, as ChatGPT refuses a free account",
                 approve(Some("oaiapp_issued")),
                 Box::new(|provider, _| {
                     provider.answer(
@@ -1182,8 +1192,20 @@ pub(crate) mod tests {
                         serde_json::json!({ "error": "invalid_grant" }),
                     );
                 }),
-                CoachError::SignInFailed,
+                CoachError::ChatGptSignInRefused,
                 "refused with HTTP 400: invalid_grant",
+            ),
+            (
+                "the code exchange was refused for another reason",
+                approve(Some("oaiapp_issued")),
+                Box::new(|provider, _| {
+                    provider.answer(
+                        StatusCode::BAD_REQUEST,
+                        serde_json::json!({ "error": "invalid_request" }),
+                    );
+                }),
+                CoachError::SignInFailed,
+                "refused with HTTP 400: invalid_request",
             ),
             (
                 "the code was refused because the account may not use its plan here",

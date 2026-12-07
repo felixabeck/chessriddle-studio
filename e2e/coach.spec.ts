@@ -246,6 +246,41 @@ for (const { name, width, height, fontScale } of [
     });
 }
 
+test("Settings → AI says ChatGPT needs Plus or Pro, and names it when ChatGPT refuses a sign-in", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    await mockScenario({
+        commands: {
+            ...commands,
+            coach_connections: { result: [] },
+            coach_sign_in_chatgpt: { error: "chatGptSignInRefused" },
+        },
+    });
+    await page.goto("/settings");
+    await page.getByRole("tab", { name: "AI", exact: true }).click();
+
+    const signIn = page.getByRole("button", { name: "Continue with ChatGPT" });
+    const section = page
+        .locator("div")
+        .filter({ has: signIn })
+        .filter({ hasText: "Sign in with a subscription" })
+        .last();
+    await expect(section).toContainText(
+        "Continue with ChatGPT needs a ChatGPT Plus or Pro plan. ChatGPT does not let other apps use a free account.",
+    );
+
+    await signIn.click();
+    await expect(section.getByRole("alert")).toHaveText(
+        "ChatGPT refused the sign-in. ChatGPT lets other apps use only a Plus or Pro plan, not a free account. If you have Plus or Pro, try again.",
+    );
+
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(section).toHaveScreenshot("settings-ai-chatgpt-plan.png");
+});
+
 test("Settings → AI holds the model the Coach and the Assistant answer with", async ({
     page,
     mockScenario,

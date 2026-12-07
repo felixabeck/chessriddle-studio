@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach i połączenia AI
 summary: Połącz dostawcę AI lub model lokalny, aby włączyć Coach na tablicy analizy oraz Assistant.
-source: bc720e45fd15e39b
+source: 9a8ce1a9e71ad571
 ---
 
 Połączenia AI zasilają zarówno Coach (na tablicy analizy), jak i Assistant. Zarządzaj swoimi połączeniami w [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -10,7 +10,7 @@ Połączenia AI zasilają zarówno Coach (na tablicy analizy), jak i Assistant. 
 Połączenie może też odczytać pozycję lekcji z obrazu w [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}): wysyłany jest tylko obraz, po komunikacie, który pyta raz dla każdego połączenia.
 
 Aby dodać połączenie, wybierz jedną z tych opcji w [[settings-category:coach]]:
-- {{label:Settings.Coach.SignIn.ChatGpt}}: zaloguj się za pomocą swojego konta ChatGPT w przeglądarce.
+- {{label:Settings.Coach.SignIn.ChatGpt}}: zaloguj się za pomocą swojego konta ChatGPT w przeglądarce. Wymaga planu ChatGPT Plus lub Pro: ChatGPT nie pozwala innym aplikacjom korzystać z darmowego konta.
 - {{label:Settings.Coach.SignIn.Grok}}: zaloguj się do Grok za pomocą kodu urządzenia (nieoficjalne).
 - {{label:Settings.Coach.Connections.Add}}: podaj adres bazowy zgodny z OpenAI i opcjonalny klucz API. Dostępne są gotowe ustawienia dla OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama i LM Studio.
 

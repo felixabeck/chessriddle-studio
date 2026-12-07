@@ -512,6 +512,20 @@ describe("help topics", () => {
         );
     });
 
+    test("the Guide says in every language that Continue with ChatGPT needs Plus or Pro", () => {
+        const chatGptLine = (source: string) =>
+            source
+                .split("\n")
+                .find((line) => line.startsWith("- {{label:Settings.Coach.SignIn.ChatGpt}}"));
+        expect(chatGptLine(englishTopicSources["./topics/ai-connections.md"])).toContain(
+            "It needs a ChatGPT Plus or Pro plan: ChatGPT does not let other apps use a free account.",
+        );
+        for (const locale of REQUIRED_TRANSLATED_LOCALES) {
+            const line = chatGptLine(localizedTopicSources[`./topics/${locale}/ai-connections.md`]);
+            expect(`${locale}: ${line}`).toMatch(/: - .*\bPlus\b.*\bPro\b/u);
+        }
+    });
+
     test("the Guide names every way to start a game from a scoresheet photo", () => {
         const importGame = englishTopicSources["./topics/import-game.md"];
         for (const label of [

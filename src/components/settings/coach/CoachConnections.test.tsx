@@ -386,6 +386,7 @@ test("a ChatGPT connection shows its account, has nothing to edit and leaves no 
   expect(mocks.coachOpenUsage).toHaveBeenCalledOnce();
   // One ChatGPT connection: while it works there is no button for another sign-in.
   expect(button(host, "Settings.Coach.SignIn.ChatGpt")).toBeUndefined();
+  expect(host.textContent).not.toContain("Settings.Coach.SignIn.ChatGptPlan");
   expect(button(host, "Settings.Coach.Connections.Add")).toBeDefined();
 });
 
@@ -397,6 +398,7 @@ test("a sign-in that has ended is marked, cannot be checked and can be renewed",
   expect(button(row("ChatGPT"), "Settings.Coach.Connection.Check").disabled).toBe(true);
   expect(button(row("ChatGPT"), "Coach.Plan.ManageUsage")).toBeUndefined();
   expect(button(host, "Settings.Coach.SignIn.ChatGpt")).toBeDefined();
+  expect(host.textContent).toContain("Settings.Coach.SignIn.ChatGptPlan");
 });
 
 test("Continue with ChatGPT waits for the browser, then lists the connection and shows the plan notice once", async () => {
@@ -404,6 +406,8 @@ test("Continue with ChatGPT waits for the browser, then lists the connection and
   const first = deferred<unknown>();
   mocks.coachSignInChatgpt.mockReturnValue(first.promise);
   await render();
+  // Before the first sign-in, a note above the buttons says which plans ChatGPT lets other apps use.
+  expect(host.textContent).toContain("Settings.Coach.SignIn.ChatGptPlan");
   await click(button(host, "Settings.Coach.SignIn.ChatGpt"));
   expect(mocks.coachSignInChatgpt).toHaveBeenCalledOnce();
   const attempt = mocks.coachSignInChatgpt.mock.calls[0][0] as string;
@@ -460,6 +464,13 @@ test("a sign-in can be cancelled by its id, and only a real failure leaves a mes
     "Coach.Error.SubscriptionNotEligible",
   );
   expect(dialog()).toBeNull();
+
+  // A free account's refused sign-in names the plans that may be used.
+  mocks.coachSignInChatgpt.mockRejectedValue(new CoachCommandError("chatGptSignInRefused"));
+  await click(button(host, "Settings.Coach.SignIn.ChatGpt"));
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    "Coach.Error.ChatGptSignInRefused",
+  );
 
   // An account without credits is told so, not that its plan is not eligible.
   mocks.coachSignInChatgpt.mockRejectedValue(new CoachCommandError("creditsExhausted"));

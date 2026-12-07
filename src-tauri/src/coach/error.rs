@@ -54,6 +54,9 @@ pub(crate) enum CoachError {
     SignInFailed,
     /// The account's subscription does not include use from this app.
     SubscriptionNotEligible,
+    /// ChatGPT refused the code of a sign-in the user approved. ChatGPT answers a free account
+    /// this way: only Plus and Pro plans may be used from other apps.
+    ChatGptSignInRefused,
     /// The subscription's usage limit is reached.
     UsageLimitReached,
     /// The account has no credits left: they have to be bought, or the plan upgraded.

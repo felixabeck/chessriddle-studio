@@ -9,7 +9,7 @@ AI connections power both the Coach (on the analysis board) and the Assistant. M
 A connection can also read a lesson's position from a picture in [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}): only the picture is sent, after a notice that asks once per connection.
 
 To add a connection, choose one of these options in [[settings-category:coach]]:
-- {{label:Settings.Coach.SignIn.ChatGpt}}: sign in with your ChatGPT account in the browser.
+- {{label:Settings.Coach.SignIn.ChatGpt}}: sign in with your ChatGPT account in the browser. It needs a ChatGPT Plus or Pro plan: ChatGPT does not let other apps use a free account.
 - {{label:Settings.Coach.SignIn.Grok}}: sign in with Grok using a device code (unofficial).
 - {{label:Settings.Coach.Connections.Add}}: enter an OpenAI-compatible base address and optional API key. Presets are available for OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama, and LM Studio.
 

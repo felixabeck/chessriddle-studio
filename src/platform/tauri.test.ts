@@ -413,6 +413,7 @@ test.each([
         "signInAgain",
         "signInFailed",
         "subscriptionNotEligible",
+        "chatGptSignInRefused",
         "usageLimitReached",
         "creditsExhausted",
         "photoUnreadable",

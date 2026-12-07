@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 与 AI 连接
 summary: 连接 AI 提供商或本地模型，以启用分析棋盘上的 Coach 和 Assistant。
-source: bc720e45fd15e39b
+source: 9a8ce1a9e71ad571
 ---
 
 AI 连接同时为 Coach（分析棋盘上）和 Assistant 提供支持。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的连接。
@@ -10,7 +10,7 @@ AI 连接同时为 Coach（分析棋盘上）和 Assistant 提供支持。在 [[
 连接也可以在 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) 中从图片读出课程的局面：只发送图片，并且每个连接会先显示一次提示。
 
 要添加连接，请在 [[settings-category:coach]] 中选择以下选项之一：
-- {{label:Settings.Coach.SignIn.ChatGpt}}：在浏览器中使用您的 ChatGPT 账户登录。
+- {{label:Settings.Coach.SignIn.ChatGpt}}：在浏览器中使用您的 ChatGPT 账户登录。需要 ChatGPT Plus 或 Pro 套餐：ChatGPT 不允许其他应用使用免费账户。
 - {{label:Settings.Coach.SignIn.Grok}}：使用设备码登录 Grok（非官方方式）。
 - {{label:Settings.Coach.Connections.Add}}：输入兼容 OpenAI 的基础地址和可选 API 密钥。内置 OpenAI、Google Gemini、DeepSeek、Qwen、OpenRouter、Ollama 和 LM Studio 的预设。
 

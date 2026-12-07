@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 및 AI 연결
 summary: 분석 보드의 Coach와 Assistant를 활성화하기 위해 AI 공급자 또는 로컬 모델 연결하기.
-source: bc720e45fd15e39b
+source: 9a8ce1a9e71ad571
 ---
 
 AI 연결은 분석 보드의 Coach와 Assistant 모두에 사용됩니다. [[settings-category:coach]] ({{label:Settings.AI}})에서 연결을 관리하세요.
@@ -10,7 +10,7 @@ AI 연결은 분석 보드의 Coach와 Assistant 모두에 사용됩니다. [[se
 연결은 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})에서 그림으로부터 레슨의 포지션을 읽을 수도 있습니다: 연결마다 한 번 묻는 안내 후에 그림만 전송됩니다.
 
 연결을 추가하려면 [[settings-category:coach]]에서 다음 옵션 중 하나를 선택하세요:
-- {{label:Settings.Coach.SignIn.ChatGpt}}: 브라우저에서 ChatGPT 계정으로 로그인합니다.
+- {{label:Settings.Coach.SignIn.ChatGpt}}: 브라우저에서 ChatGPT 계정으로 로그인합니다. ChatGPT Plus 또는 Pro 요금제가 필요합니다. ChatGPT는 다른 앱에서 무료 계정을 사용할 수 없게 합니다.
 - {{label:Settings.Coach.SignIn.Grok}}: 기기 코드를 사용해 Grok으로 로그인합니다(비공식).
 - {{label:Settings.Coach.Connections.Add}}: OpenAI 호환 기본 주소와 선택 사항인 API 키를 입력합니다. OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama, LM Studio용 프리셋이 제공됩니다.
 

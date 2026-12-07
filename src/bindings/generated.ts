@@ -3163,6 +3163,11 @@ export type CoachError =
  */
 "subscriptionNotEligible" | 
 /**
+ * ChatGPT refused the code of a sign-in the user approved. ChatGPT answers a free account
+ * this way: only Plus and Pro plans may be used from other apps.
+ */
+"chatGptSignInRefused" | 
+/**
  * The subscription's usage limit is reached.
  */
 "usageLimitReached" | 

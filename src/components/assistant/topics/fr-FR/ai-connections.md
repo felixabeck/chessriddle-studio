@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach et connexions IA
 summary: Connectez un fournisseur d’IA ou un modèle local pour activer le Coach sur l’échiquier d’analyse ainsi que l’Assistant.
-source: bc720e45fd15e39b
+source: 9a8ce1a9e71ad571
 ---
 
 Les connexions IA alimentent à la fois le Coach (sur l’échiquier d’analyse) et l’Assistant. Gérez vos connexions dans [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -10,7 +10,7 @@ Les connexions IA alimentent à la fois le Coach (sur l’échiquier d’analyse
 Une connexion peut aussi lire la position d’une leçon à partir d’une image dans [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) : seule l’image est envoyée, après un avis qui demande une fois par connexion.
 
 Pour ajouter une connexion, choisissez l’une de ces options dans [[settings-category:coach]] :
-- {{label:Settings.Coach.SignIn.ChatGpt}} : connectez-vous avec votre compte ChatGPT dans le navigateur.
+- {{label:Settings.Coach.SignIn.ChatGpt}} : connectez-vous avec votre compte ChatGPT dans le navigateur. Cela nécessite un abonnement ChatGPT Plus ou Pro : ChatGPT ne laisse pas les autres applications utiliser un compte gratuit.
 - {{label:Settings.Coach.SignIn.Grok}} : connectez-vous à Grok à l’aide d’un code d’appareil (non officiel).
 - {{label:Settings.Coach.Connections.Add}} : saisissez une adresse de base compatible OpenAI et une clé API facultative. Des préréglages sont disponibles pour OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama et LM Studio.
 

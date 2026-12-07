@@ -265,6 +265,11 @@ export function CoachConnections() {
           {messages[grokSignIn.state.error]}
         </Alert>
       )}
+      {!chatGptReady && (
+        <Text size="xs" c="dimmed" mt="sm">
+          {t("Settings.Coach.SignIn.ChatGptPlan")}
+        </Text>
+      )}
       <Group mt="md">
         {!chatGptReady && (
           <Button

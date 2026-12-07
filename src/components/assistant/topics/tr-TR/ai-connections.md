@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach ve yapay zekâ bağlantıları
 summary: Analiz tahtasındaki Coach ve Assistant özelliklerini etkinleştirmek için bir yapay zekâ sağlayıcısı veya yerel model bağlayın.
-source: bc720e45fd15e39b
+source: 9a8ce1a9e71ad571
 ---
 
 Yapay zekâ bağlantıları hem Coach (analiz tahtasında) hem de Assistant için çalışır. Bağlantılarınızı [[settings-category:coach]] ({{label:Settings.AI}}) altında yönetin.
@@ -10,7 +10,7 @@ Yapay zekâ bağlantıları hem Coach (analiz tahtasında) hem de Assistant içi
 Bir bağlantı, [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) içinde bir dersin konumunu bir resimden de okuyabilir: yalnızca resim gönderilir, her bağlantı için bir kez soran bir bildirimden sonra.
 
 Bağlantı eklemek için [[settings-category:coach]] içinde şu seçeneklerden birini seçin:
-- {{label:Settings.Coach.SignIn.ChatGpt}}: tarayıcıda ChatGPT hesabınızla oturum açın.
+- {{label:Settings.Coach.SignIn.ChatGpt}}: tarayıcıda ChatGPT hesabınızla oturum açın. ChatGPT Plus veya Pro planı gerekir: ChatGPT, diğer uygulamaların ücretsiz hesap kullanmasına izin vermez.
 - {{label:Settings.Coach.SignIn.Grok}}: bir cihaz kodu kullanarak Grok ile oturum açın (resmî olmayan).
 - {{label:Settings.Coach.Connections.Add}}: OpenAI uyumlu bir temel adres ve isteğe bağlı bir API anahtarı girin. OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama ve LM Studio için hazır ayarlar mevcuttur.
 

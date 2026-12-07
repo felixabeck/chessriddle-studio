@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach и подключения ИИ
 summary: Подключение провайдера ИИ или локальной модели для работы Coach на доске анализа и Assistant.
-source: bc720e45fd15e39b
+source: 9a8ce1a9e71ad571
 ---
 
 Подключения ИИ обеспечивают работу как Coach (на доске анализа), так и Assistant. Управляйте подключениями в разделе [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -10,7 +10,7 @@ source: bc720e45fd15e39b
 Подключение также может прочитать позицию урока по изображению в [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}): отправляется только изображение, после уведомления, которое спрашивает один раз для каждого подключения.
 
 Чтобы добавить подключение, выберите один из вариантов в [[settings-category:coach]]:
-- {{label:Settings.Coach.SignIn.ChatGpt}}: вход через учётную запись ChatGPT в браузере.
+- {{label:Settings.Coach.SignIn.ChatGpt}}: вход через учётную запись ChatGPT в браузере. Нужен план ChatGPT Plus или Pro: ChatGPT не разрешает другим приложениям использовать бесплатный аккаунт.
 - {{label:Settings.Coach.SignIn.Grok}}: вход через Grok с помощью кода устройства (неофициальный способ).
 - {{label:Settings.Coach.Connections.Add}}: ввод базового адреса, совместимого с OpenAI, и при необходимости API-ключа. Доступны готовые пресеты для OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Ollama и LM Studio.
 
