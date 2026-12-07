@@ -645,15 +645,25 @@ describe("a model list read before the panel mounts (plan 13, T1 and T2)", () =>
     const late = deferred<typeof MODEL_LIST>();
     mocks.coachModels.mockReturnValue(late.promise);
     const { tab, tree } = boardTab();
-    store.set(
-      coachExplainRequestFamily(tab),
-      debriefRequest(tree, { clickedAt: Date.now() - COACH_EXPLAIN_REQUEST_MAX_AGE_MS + 40 }),
-    );
-    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
-    expect(status(el)).toBeNull();
-    await vi.waitFor(() =>
-      expect(status(el)).toBe(translations["PersonalCoach.Start.NotReadyInTime"]),
-    );
+    // The test owns the clock, so the lifetime ends when the test says and not when a loaded
+    // machine finishes mounting.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let el: HTMLElement;
+    try {
+      store.set(coachExplainRequestFamily(tab), debriefRequest(tree));
+      el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+      await act(async () => {
+        vi.advanceTimersByTime(COACH_EXPLAIN_REQUEST_MAX_AGE_MS);
+      });
+      expect(status(el)).toBeNull();
+      expect(store.get(coachExplainRequestFamily(tab))).not.toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(status(el)).toBe(translations["PersonalCoach.Start.NotReadyInTime"]);
     expect(store.get(coachExplainRequestFamily(tab))).toBeNull();
     // The list arrives afterwards and nothing blocks any more: the line stays until the next start.
     await act(async () => late.resolve(MODEL_LIST));

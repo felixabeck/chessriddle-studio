@@ -761,15 +761,24 @@ describe("the dock's start requests with a model list read before (plan 13, T1 a
     const store = await readyStore();
     const late = deferred<typeof MODEL_LIST>();
     mocks.coachModels.mockReturnValue(late.promise);
-    store.set(personalStartRequestAtom, {
-      ...DOCK_REQUESTS.reviewTalk(),
-      clickedAt: Date.now() - PERSONAL_START_REQUEST_MAX_AGE_MS + 40,
-    });
-    await mount(dock(), store);
-    expect(status()).toBeNull();
-    await vi.waitFor(() =>
-      expect(status()).toBe(translations["PersonalCoach.Start.NotReadyInTime"]),
-    );
+    // The test owns the clock, so the lifetime ends when the test says and not when a loaded
+    // machine finishes mounting.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      store.set(personalStartRequestAtom, { ...DOCK_REQUESTS.reviewTalk(), clickedAt: Date.now() });
+      await mount(dock(), store);
+      await act(async () => {
+        vi.advanceTimersByTime(PERSONAL_START_REQUEST_MAX_AGE_MS);
+      });
+      expect(status()).toBeNull();
+      expect(store.get(personalStartRequestAtom)).not.toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(status()).toBe(translations["PersonalCoach.Start.NotReadyInTime"]);
     expect(store.get(personalStartRequestAtom)).toBeNull();
     // The list arrives afterwards and nothing blocks any more: the line stays until the next start.
     await act(async () => late.resolve(MODEL_LIST));
