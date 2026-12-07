@@ -496,16 +496,19 @@ test("files-preview: a late game stays in place when headings above it load", as
                 element.closest(".mantine-ScrollArea-viewport")!.getBoundingClientRect().top,
         );
     const top = await relativeTop();
-    const height = await list.evaluate((element) => element.getBoundingClientRect().height);
-    const scrollTop = await viewport.evaluate((element) => element.scrollTop);
-    await expect
-        .poll(() => list.evaluate((element) => element.getBoundingClientRect().height))
-        .toBeGreaterThan(height);
+    // Height and offset are read in one evaluation, so a page cannot commit between the two.
+    const geometry = () =>
+        list.evaluate((element) => ({
+            height: element.getBoundingClientRect().height,
+            scrollTop: element.closest(".mantine-ScrollArea-viewport")!.scrollTop,
+        }));
+    const before = await geometry();
+    await expect.poll(async () => (await geometry()).height).toBeGreaterThan(before.height);
     // No scrolling after the measurement: late headings must preserve the row's position.
     // Check the end-row displacement even if the virtualizer unmounts it after a jump.
-    const growth =
-        (await list.evaluate((element) => element.getBoundingClientRect().height)) - height;
-    const correction = (await viewport.evaluate((element) => element.scrollTop)) - scrollTop;
+    const after = await geometry();
+    const growth = after.height - before.height;
+    const correction = after.scrollTop - before.scrollTop;
     expect(
         Math.abs(growth - correction),
         "late row position moved when headings arrived",

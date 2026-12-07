@@ -1,6 +1,7 @@
 import { notifications } from "@mantine/notifications";
 import { getDefaultStore } from "jotai";
 import { act, useReducer, useState, type ComponentProps } from "react";
+import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FileWorkspaceHandle, StampedGame } from "@/bindings";
@@ -206,7 +207,7 @@ beforeEach(async () => {
   getDefaultStore().set(fontSizeAtom, 100);
   mocks.virtualizer.getTotalSize.mockReset().mockReturnValue(30);
   mocks.getOffsetForIndex.mockClear();
-  mocks.scrollToOffset.mockClear();
+  mocks.scrollToOffset.mockReset();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -1537,6 +1538,45 @@ test.each([
     [2, "Third"],
   ]);
   expect(mocks.scrollToOffset).toHaveBeenCalledExactlyOnceWith(target);
+});
+
+test("section anchor commits its correction before a queued page can render with the remeasure", async () => {
+  mocks.modelMeasurements = true;
+  await renderAnchor();
+  anchorViewport().scrollTop = 150;
+  mocks.scrollToOffset.mockClear();
+  mocks.scrollToOffset.mockImplementation((offset: number) => {
+    anchorViewport().scrollTop = offset;
+  });
+  const batch = (sections: number) =>
+    new Map<number, GameSelectorRow>(
+      Array.from({ length: 10 }, (_, index) => [
+        index,
+        { name: `Game ${index}`, section: index < sections ? `Section ${index}` : undefined },
+      ]),
+    );
+  const growth = (index: number) => mocks.estimateSize(index) - 30;
+  const selector = (games: Map<number, GameSelectorRow>) => (
+    <GameSelector
+      games={games}
+      setGames={vi.fn()}
+      setPage={vi.fn()}
+      total={10}
+      path={path}
+      activePage={8}
+      revealActivePage={false}
+    />
+  );
+  act(() => {
+    // Once the section commit returns, a page already queued behind it may render next; the
+    // correction must be in place by then, or that page renders together with the remeasure.
+    flushSync(() => root.render(selector(batch(1))));
+    expect(anchorViewport().scrollTop).toBe(150 + growth(0));
+    root.render(selector(batch(2)));
+  });
+  await act(async () => {});
+  expect(anchorViewport().scrollTop).toBe(150 + growth(0) + growth(1));
+  expect(growth(0) + growth(1)).toBeGreaterThan(0);
 });
 
 test("section anchor leaves changes at or below the viewport offset alone", async () => {

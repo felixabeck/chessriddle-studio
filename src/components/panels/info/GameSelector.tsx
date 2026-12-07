@@ -272,7 +272,10 @@ export default function GameSelector({
     }
   });
   // The virtualizer caches row sizes, so a row that gains or loses a section must be measured again.
-  useEffect(() => {
+  // A layout effect makes measure()'s rerender a sync update that commits before any queued page
+  // can join it: a passive effect let a later page render with the remeasure, which dropped this
+  // correction and left the next diff comparing against already-remeasured rows (f-20261206-03).
+  useLayoutEffect(() => {
     const { sectionSpaces, estimateSize } = currentSizes.current;
     const previous = previousLayout.current;
     previousLayout.current = { sectionSpaces, fontSize, total };
