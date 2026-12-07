@@ -569,7 +569,7 @@
     "Board.Repertoire.Lines.DeleteTransposed_few": "Збережено в іншому порядку ходів: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_many": "Збережено в іншому порядку ходів: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_other": "Збережено в іншому порядку ходів: {{count}}.",
-    "Board.Repertoire.Lines.DeleteUndo": "{{menu}} → {{action}} поверне їх.",
+    "Board.Repertoire.Lines.DeleteUndo": "{{key}} поверне їх.",
     "Board.Repertoire.Lines.Empty": "Під цією позицією немає варіантів.",
     "Board.Repertoire.Lines.HeldElsewhere": "Збережено в іншому порядку ходів",
     "Board.Repertoire.Lines.Hint": "Клацніть варіант, щоб вибрати його, Shift+клацання — діапазон. Подвійне клацання відкриває варіант на новій дошці аналізу.",

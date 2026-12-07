@@ -2,7 +2,7 @@
 id: repertoires
 title: 오프닝 레퍼토리
 summary: 레퍼토리 만들기, 파일 또는 하나의 트리로 관리하기, 수순 가져오기 및 추가하기, 국면에 이름 붙여 일부만 작업하기, 참조 데이터베이스를 기준으로 수순 구축하기, 간격 반복 학습으로 연습하기, 한 국면에서 여러 내 응수 유지하기, 미완성 변형 수순·전위 추적하기. 목록으로 한 포지션 아래의 변화와 내 수가 여러 개인 포지션을 볼 수 있습니다.
-source: 805d239ef33867e3
+source: 154e534740fc4152
 ---
 
 레퍼토리는 분석 보드에 {{label:Board.Tabs.Repertoire}} 탭과 {{label:Board.Tabs.Practice}} 탭을 추가하는 레퍼토리 유형의 PGN 파일입니다. 레퍼토리 보드는 {{label:Board.Tabs.Repertoire}} 탭에서 열립니다.
@@ -32,7 +32,7 @@ source: 805d239ef33867e3
 
 트리 위의 목록:
 - {{label:Board.Tabs.Repertoire}} 탭의 표 아래에 있는 {{label:Board.Repertoire.Lines.Open}}은 현재 포지션 아래의 모든 변화를 한 줄에 하나씩 보여 줍니다. 여기서부터 번호를 매긴 수, 그 변화에서 가장 깊은 이름, 수의 개수가 표시됩니다. 수순 전환 표시는 다른 수순으로 저장된 변화나 트리의 다른 곳에서 이어지는 변화를 나타냅니다. 변화를 두 번 클릭하거나 Enter 키를 누르면 새 분석 보드에서 열리며, 거기서 바꾼 내용은 레퍼토리를 바꾸지 않습니다.
-- 변화를 클릭해 선택하고(범위는 Shift+클릭, 또는 {{label:Board.Repertoire.Lines.SelectAll}}) 한꺼번에 삭제합니다. 확인 창에 삭제될 변화와 수의 개수가 나오며, {{label:Menu.Edit}} → {{label:Menu.Edit.Undo}}로 되돌릴 수 있습니다. 트리에 두고 싶지 않은 모범 기보나 다른 변화도 이렇게 지웁니다.
+- 변화를 클릭해 선택하고(범위는 Shift+클릭, 또는 {{label:Board.Repertoire.Lines.SelectAll}}) 한꺼번에 삭제합니다. 확인 창에 삭제될 변화와 수의 개수가 나오며, {{label:Settings.Keybinds.Actions.UNDO}} (`Ctrl/Cmd+Z`)로 되돌릴 수 있습니다. 트리에 두고 싶지 않은 모범 기보나 다른 변화도 이렇게 지웁니다.
 - {{label:Board.Repertoire.Replies.Open}}은 레퍼토리에 내 수가 둘 이상 있는 포지션을 보여 줍니다. ?, ??, ?! 표시가 있는 수는 세지 않습니다. 포지션이나 그 수 중 하나를 클릭하면 그곳으로 이동하고, 목록은 열린 채로 남아 있어 기보에서 수를 바꾸거나 지운 뒤 계속할 수 있습니다. {{label:Board.Repertoire.Replies.Confirm}}은 이 목록에서 항목을 숨기기만 합니다. 파일과 연습은 그대로이며, 항목의 수가 바뀌면 다시 나타납니다. 이 목록은 직접 열 때만 나타나고 다른 곳에서는 아무것도 세지 않습니다.
 
 하나의 트리로 된 레퍼토리:

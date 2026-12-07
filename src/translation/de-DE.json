@@ -545,7 +545,7 @@
     "Board.Repertoire.Lines.DeleteTitle": "Varianten löschen",
     "Board.Repertoire.Lines.DeleteTransposed_one": "Davon in einer anderen Zugfolge gespeichert: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_other": "Davon in einer anderen Zugfolge gespeichert: {{count}}.",
-    "Board.Repertoire.Lines.DeleteUndo": "{{menu}} → {{action}} holt sie zurück.",
+    "Board.Repertoire.Lines.DeleteUndo": "{{key}} holt sie zurück.",
     "Board.Repertoire.Lines.Empty": "Unter dieser Stellung gibt es keine Varianten.",
     "Board.Repertoire.Lines.HeldElsewhere": "In einer anderen Zugfolge gespeichert",
     "Board.Repertoire.Lines.Hint": "Klicke eine Variante an, um sie auszuwählen, mit Umschalt+Klick einen Bereich. Ein Doppelklick öffnet eine Variante in einem neuen Analysebrett.",

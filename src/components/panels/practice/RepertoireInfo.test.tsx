@@ -68,6 +68,10 @@ vi.mock("@/components/files/repertoireColor", () => ({
 }));
 vi.mock("@/utils/db", () => ({ searchPosition: mocks.searchPosition }));
 vi.mock("@/utils/sound", () => ({ playSound: mocks.playSound }));
+vi.mock("@/platform/native", async () => ({
+  ...(await vi.importActual<typeof import("@/platform/native")>("@/platform/native")),
+  platform: () => "linux",
+}));
 vi.mock("@/platform/tauri", async (original) => {
   const actual = await original<typeof import("@/platform/tauri")>();
   return {

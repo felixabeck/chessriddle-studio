@@ -569,7 +569,7 @@
     "Board.Repertoire.Lines.DeleteTransposed_few": "Сохранены в другом порядке ходов: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_many": "Сохранены в другом порядке ходов: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_other": "Сохранены в другом порядке ходов: {{count}}.",
-    "Board.Repertoire.Lines.DeleteUndo": "{{menu}} → {{action}} вернёт их.",
+    "Board.Repertoire.Lines.DeleteUndo": "{{key}} вернёт их.",
     "Board.Repertoire.Lines.Empty": "Под этой позицией нет вариантов.",
     "Board.Repertoire.Lines.HeldElsewhere": "Сохранён в другом порядке ходов",
     "Board.Repertoire.Lines.Hint": "Щёлкните вариант, чтобы выбрать его, Shift+щелчок — диапазон. Двойной щелчок открывает вариант на новой доске анализа.",

@@ -569,7 +569,7 @@
     "Board.Repertoire.Lines.DeleteTransposed_few": "Zapisane w innej kolejności ruchów: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_many": "Zapisane w innej kolejności ruchów: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_other": "Zapisane w innej kolejności ruchów: {{count}}.",
-    "Board.Repertoire.Lines.DeleteUndo": "{{menu}} → {{action}} przywraca je.",
+    "Board.Repertoire.Lines.DeleteUndo": "{{key}} przywraca je.",
     "Board.Repertoire.Lines.Empty": "Pod tą pozycją nie ma wariantów.",
     "Board.Repertoire.Lines.HeldElsewhere": "Zapisany w innej kolejności ruchów",
     "Board.Repertoire.Lines.Hint": "Kliknij wariant, aby go zaznaczyć, Shift+klik zaznacza zakres. Dwuklik otwiera wariant na nowej szachownicy analizy.",

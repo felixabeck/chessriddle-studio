@@ -557,7 +557,7 @@
     "Board.Repertoire.Lines.DeleteTransposed_one": "Enregistrées dans un autre ordre de coups : {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_many": "Enregistrées dans un autre ordre de coups : {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_other": "Enregistrées dans un autre ordre de coups : {{count}}.",
-    "Board.Repertoire.Lines.DeleteUndo": "{{menu}} → {{action}} les rétablit.",
+    "Board.Repertoire.Lines.DeleteUndo": "{{key}} les rétablit.",
     "Board.Repertoire.Lines.Empty": "Aucune ligne sous cette position.",
     "Board.Repertoire.Lines.HeldElsewhere": "Enregistrée dans un autre ordre de coups",
     "Board.Repertoire.Lines.Hint": "Cliquez sur une ligne pour la sélectionner, Maj+clic pour une plage. Un double-clic ouvre la ligne dans un nouvel échiquier d’analyse.",

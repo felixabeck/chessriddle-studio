@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertorios de aperturas
 summary: Crea un repertorio, mantenlo como archivos o como un solo árbol, importa y añade líneas, pon nombre a posiciones y trabaja una parte, amplía la cobertura frente a una base de datos de referencia, practica con repetición espaciada, mantén varias respuestas propias en una misma posición y sigue variantes abiertas y transposiciones. Las listas muestran las líneas bajo una posición y las posiciones con varias jugadas tuyas.
-source: 805d239ef33867e3
+source: 154e534740fc4152
 ---
 
 Los repertorios son archivos PGN de tipo Repertorio que añaden las pestañas {{label:Board.Tabs.Repertoire}} y {{label:Board.Tabs.Practice}} al tablero de análisis. El tablero de un repertorio se abre en {{label:Board.Tabs.Repertoire}}.
@@ -32,7 +32,7 @@ Un repertorio suele contener más de una respuesta propia en una posición, por 
 
 Listas sobre el árbol:
 - {{label:Board.Repertoire.Lines.Open}}, bajo la tabla de la pestaña {{label:Board.Tabs.Repertoire}}, muestra cada línea bajo la posición actual, una por fila: sus jugadas numeradas desde aquí, el nombre más profundo que contiene y su número de jugadas. El signo de transposición marca una línea guardada con otro orden de jugadas o que continúa en otra parte del árbol. Haz doble clic en una línea, o pulsa Intro, para abrirla en un nuevo tablero de análisis; los cambios allí no modifican el repertorio.
-- Haz clic en líneas para seleccionarlas (Mayús+clic para un rango, o {{label:Board.Repertoire.Lines.SelectAll}}) y elimínalas juntas. La confirmación indica cuántas líneas y jugadas se eliminan; {{label:Menu.Edit}} → {{label:Menu.Edit.Undo}} las recupera. Así también quitas partidas modelo u otras líneas que no quieres en el árbol.
+- Haz clic en líneas para seleccionarlas (Mayús+clic para un rango, o {{label:Board.Repertoire.Lines.SelectAll}}) y elimínalas juntas. La confirmación indica cuántas líneas y jugadas se eliminan; {{label:Settings.Keybinds.Actions.UNDO}} (`Ctrl/Cmd+Z`) las recupera. Así también quitas partidas modelo u otras líneas que no quieres en el árbol.
 - {{label:Board.Repertoire.Replies.Open}} muestra las posiciones en las que tu repertorio tiene más de una jugada tuya; las jugadas marcadas con ?, ?? o ?! no cuentan. Haz clic en una posición o en una de sus jugadas para ir allí; la lista sigue abierta, así que puedes cambiar o borrar una jugada en la notación y seguir. {{label:Board.Repertoire.Replies.Confirm}} solo oculta una entrada de esta lista: tu archivo y la práctica no cambian, y la entrada vuelve a aparecer cuando cambian sus jugadas. La lista solo aparece cuando la abres y no cuenta nada en ningún otro sitio.
 
 Un repertorio como un solo árbol:

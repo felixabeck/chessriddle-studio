@@ -2,7 +2,7 @@
 id: repertoires
 title: 開局庫
 summary: 建立開局庫、以檔案或單一樹狀結構管理、匯入與加入變化、為局面命名並專注處理其中一部分、依據參考資料庫建構覆蓋範圍、透過間隔重複練習、在同一局面下保留多個己方應著，並追蹤未完成的變例與轉置。 清單顯示某一局面下的變化，以及你有多步己方著法的局面。
-source: 805d239ef33867e3
+source: 154e534740fc4152
 ---
 
 開局庫是類型為「開局庫」的 PGN 檔案，會在分析棋盤上加入 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 分頁。開局庫的棋盤在 {{label:Board.Tabs.Repertoire}} 中開啟。
@@ -32,7 +32,7 @@ source: 805d239ef33867e3
 
 樹上的清單：
 - {{label:Board.Tabs.Repertoire}} 分頁表格下方的 {{label:Board.Repertoire.Lines.Open}} 會列出目前局面下的每個變化，每列一個：從此處編號的著法、其中最深的名稱以及著法數。換序標誌表示該變化以另一種著法順序儲存，或在樹的其他位置繼續。按兩下某個變化或按 Enter，可在新的分析棋盤中開啟它；在那裡的變更不會改變開局庫。
-- 按一下變化以選取（Shift+按一下選取範圍，或使用 {{label:Board.Repertoire.Lines.SelectAll}}），然後一起刪除。確認框會說明將刪除多少變化和著法；{{label:Menu.Edit}} → {{label:Menu.Edit.Undo}} 可以將其復原。你也可以這樣刪除示範對局或其他不想留在樹中的變化。
+- 按一下變化以選取（Shift+按一下選取範圍，或使用 {{label:Board.Repertoire.Lines.SelectAll}}），然後一起刪除。確認框會說明將刪除多少變化和著法；{{label:Settings.Keybinds.Actions.UNDO}} (`Ctrl/Cmd+Z`) 可以將其復原。你也可以這樣刪除示範對局或其他不想留在樹中的變化。
 - {{label:Board.Repertoire.Replies.Open}} 列出你的開局庫中有不只一步己方著法的局面；標記為 ?、?? 或 ?! 的著法不計入。按一下某個局面或其中一步著法即可前往；清單保持開啟，因此你可以在棋譜中修改或刪除著法後繼續。{{label:Board.Repertoire.Replies.Confirm}} 只會在此清單中隱藏項目：你的檔案和練習保持不變，當其著法改變時項目會再次出現。此清單只有在你開啟時才會出現，在其他地方不計任何數。
 
 作為單一樹狀結構的開局庫：

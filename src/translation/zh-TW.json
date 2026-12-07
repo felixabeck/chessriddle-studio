@@ -533,7 +533,7 @@
     "Board.Repertoire.Lines.Deleted_other": "已刪除 {{count}} 個變化（{{moves}}）。",
     "Board.Repertoire.Lines.DeleteTitle": "刪除變化",
     "Board.Repertoire.Lines.DeleteTransposed_other": "以另一種著法順序儲存：{{count}} 個。",
-    "Board.Repertoire.Lines.DeleteUndo": "{{menu}} → {{action}} 可將其復原。",
+    "Board.Repertoire.Lines.DeleteUndo": "{{key}} 可將其復原。",
     "Board.Repertoire.Lines.Empty": "此局面下沒有變化。",
     "Board.Repertoire.Lines.HeldElsewhere": "以另一種著法順序儲存",
     "Board.Repertoire.Lines.Hint": "按一下變化以選取，Shift+按一下選取範圍。按兩下在新的分析棋盤中開啟變化。",

@@ -545,7 +545,7 @@
     "Board.Repertoire.Lines.DeleteTitle": "Varyantları sil",
     "Board.Repertoire.Lines.DeleteTransposed_one": "Başka bir hamle sırasıyla kayıtlı: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_other": "Başka bir hamle sırasıyla kayıtlı: {{count}}.",
-    "Board.Repertoire.Lines.DeleteUndo": "{{menu}} → {{action}} onları geri getirir.",
+    "Board.Repertoire.Lines.DeleteUndo": "{{key}} onları geri getirir.",
     "Board.Repertoire.Lines.Empty": "Bu konumun altında varyant yok.",
     "Board.Repertoire.Lines.HeldElsewhere": "Başka bir hamle sırasıyla kayıtlı",
     "Board.Repertoire.Lines.Hint": "Seçmek için bir varyanta tıklayın, aralık için Shift+tıklama. Çift tıklama varyantı yeni bir analiz tahtasında açar.",

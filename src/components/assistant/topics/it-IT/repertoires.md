@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, gestiscilo come file o come un unico albero, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni. Gli elenchi mostrano le linee sotto una posizione e le posizioni con più mosse tue.
-source: 805d239ef33867e3
+source: 154e534740fc4152
 ---
 
 I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}.
@@ -32,7 +32,7 @@ Un repertorio contiene spesso più di una tua risposta in una posizione, per ese
 
 Elenchi sull’albero:
 - {{label:Board.Repertoire.Lines.Open}}, sotto la tabella della scheda {{label:Board.Tabs.Repertoire}}, elenca ogni linea sotto la posizione attuale, una per riga: le sue mosse numerate da qui, il nome più profondo che contiene e il numero delle sue mosse. Il segno di trasposizione indica una linea salvata con un altro ordine di mosse o che prosegue altrove nell’albero. Fai doppio clic su una linea, o premi Invio, per aprirla in una nuova scacchiera di analisi; le modifiche fatte lì non cambiano il repertorio.
-- Fai clic sulle linee per selezionarle (Maiusc+clic per un intervallo, oppure {{label:Board.Repertoire.Lines.SelectAll}}) ed eliminale insieme. La conferma indica quante linee e mosse vengono eliminate; {{label:Menu.Edit}} → {{label:Menu.Edit.Undo}} le ripristina. Così rimuovi anche partite modello o altre linee che non vuoi nell’albero.
+- Fai clic sulle linee per selezionarle (Maiusc+clic per un intervallo, oppure {{label:Board.Repertoire.Lines.SelectAll}}) ed eliminale insieme. La conferma indica quante linee e mosse vengono eliminate; {{label:Settings.Keybinds.Actions.UNDO}} (`Ctrl/Cmd+Z`) le ripristina. Così rimuovi anche partite modello o altre linee che non vuoi nell’albero.
 - {{label:Board.Repertoire.Replies.Open}} elenca le posizioni in cui il tuo repertorio contiene più di una tua mossa; le mosse segnate con ?, ?? o ?! non contano. Fai clic su una posizione o su una delle sue mosse per andarci; l’elenco resta aperto, così puoi modificare o eliminare una mossa nella notazione e continuare. {{label:Board.Repertoire.Replies.Confirm}} nasconde soltanto una voce da questo elenco: il tuo file e l’allenamento restano invariati, e la voce ricompare quando le sue mosse cambiano. L’elenco compare solo quando lo apri e non conta nulla altrove.
 
 Un repertorio come un unico albero:

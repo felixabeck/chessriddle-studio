@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { moveNotationTypeAtom } from "@/state/atoms";
+import { keyMapAtom } from "@/state/keybinds";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { fixtureNode, treeFromLines } from "@/tests/treeFixtures";
 import { defaultTree, getNodeAtPath, type TreeNode, type TreeState } from "@/utils/treeReducer";
@@ -21,6 +22,10 @@ vi.mock("react-i18next", () => ({
     t: (key: string, options?: Record<string, unknown>) =>
       options ? `${key} ${JSON.stringify(options)}` : key,
   }),
+}));
+vi.mock("@/platform/native", async () => ({
+  ...(await vi.importActual<typeof import("@/platform/native")>("@/platform/native")),
+  platform: () => "linux",
 }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notify } }));
 // The confirmation's dialog without Mantine's portal and transitions.
@@ -86,10 +91,20 @@ async function renderList(
     settled = () => true,
     position,
     startPath = [],
-  }: { settled?: () => boolean; position?: number[]; startPath?: number[] } = {},
+    undoKeys,
+  }: {
+    settled?: () => boolean;
+    position?: number[];
+    startPath?: number[];
+    undoKeys?: string;
+  } = {},
 ) {
   const atoms = createStore();
   atoms.set(moveNotationTypeAtom, "english");
+  if (undoKeys) {
+    const keyMap = atoms.get(keyMapAtom);
+    atoms.set(keyMapAtom, { ...keyMap, UNDO: { ...keyMap.UNDO, keys: undoKeys } });
+  }
   const draw = async (start = startPath) => {
     const state = store.getState();
     const at = position ?? state.position;
@@ -273,7 +288,9 @@ test("deleting selected lines asks with their counts and removes them in one und
   const store = storeOf(fourLines());
   const before = store.getState().root;
   const steps = store.getState().history.past.length;
-  await renderList(store);
+  // A rebound Undo key: the hint names the key that undoes the deletion, never a menu path
+  // (Windows and Linux have no Edit menu; macOS's Edit → Undo is a native text item).
+  await renderList(store, { undoKeys: "meta+u" });
   await click(row("Nf3"));
   await click(row("Bc4"));
   await click(host.querySelector("[data-lines-delete]")!);
@@ -282,7 +299,9 @@ test("deleting selected lines asks with their counts and removes them in one und
   expect(dialog).toContain(
     'Board.Repertoire.Lines.DeleteConfirm {"count":2,"moves":"Board.Repertoire.Lines.MoveCount {\\"count\\":3}"}',
   );
-  expect(dialog).toContain("Board.Repertoire.Lines.DeleteUndo");
+  // Shown as the platform writes it: "meta" is Ctrl off macOS.
+  expect(dialog).toContain('Board.Repertoire.Lines.DeleteUndo {"key":"ctrl+u"}');
+  expect(dialog).not.toContain("Menu.Edit");
   expect(dialog).not.toContain("Board.Repertoire.Lines.DeleteTransposed");
   await confirmDelete();
 

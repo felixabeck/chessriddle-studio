@@ -533,7 +533,7 @@
     "Board.Repertoire.Lines.Deleted_other": "변화 {{count}}개를 삭제했습니다({{moves}}).",
     "Board.Repertoire.Lines.DeleteTitle": "변화 삭제",
     "Board.Repertoire.Lines.DeleteTransposed_other": "다른 수순으로 저장됨: {{count}}개.",
-    "Board.Repertoire.Lines.DeleteUndo": "{{menu}} → {{action}}(으)로 되돌릴 수 있습니다.",
+    "Board.Repertoire.Lines.DeleteUndo": "{{key}}(으)로 되돌릴 수 있습니다.",
     "Board.Repertoire.Lines.Empty": "이 포지션 아래에는 변화가 없습니다.",
     "Board.Repertoire.Lines.HeldElsewhere": "다른 수순으로 저장됨",
     "Board.Repertoire.Lines.Hint": "변화를 클릭하면 선택되고, Shift+클릭으로 범위를 선택합니다. 두 번 클릭하면 새 분석 보드에서 변화가 열립니다.",

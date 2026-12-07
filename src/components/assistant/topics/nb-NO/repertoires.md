@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, før det som filer eller som ett tre, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer. Lister viser linjene under en stilling og stillingene der du har flere egne trekk.
-source: 805d239ef33867e3
+source: 154e534740fc4152
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}.
@@ -32,7 +32,7 @@ Et repertoar har ofte mer enn ett eget svar i en stilling, for eksempel to forbe
 
 Lister over treet:
 - {{label:Board.Repertoire.Lines.Open}} under tabellen i fanen {{label:Board.Tabs.Repertoire}} viser hver linje under den gjeldende stillingen, én per rad: trekkene nummerert herfra, det dypeste navnet på linjen og antall trekk. Tegnet for trekkomstilling markerer en linje som er lagret i en annen trekkrekkefølge, eller som fortsetter et annet sted i treet. Dobbeltklikk på en linje, eller trykk Enter, for å åpne den på et nytt analysebrett; endringer der endrer ikke repertoaret.
-- Klikk på linjer for å velge dem (Shift+klikk for et område, eller {{label:Board.Repertoire.Lines.SelectAll}}) og slett dem samlet. Bekreftelsen sier hvor mange linjer og trekk som forsvinner; {{label:Menu.Edit}} → {{label:Menu.Edit.Undo}} henter dem tilbake. Slik fjerner du også modellpartier eller andre linjer du ikke vil ha i treet.
+- Klikk på linjer for å velge dem (Shift+klikk for et område, eller {{label:Board.Repertoire.Lines.SelectAll}}) og slett dem samlet. Bekreftelsen sier hvor mange linjer og trekk som forsvinner; {{label:Settings.Keybinds.Actions.UNDO}} (`Ctrl/Cmd+Z`) henter dem tilbake. Slik fjerner du også modellpartier eller andre linjer du ikke vil ha i treet.
 - {{label:Board.Repertoire.Replies.Open}} viser stillingene der repertoaret ditt har mer enn ett eget trekk; trekk merket ?, ?? eller ?! teller ikke. Klikk på en stilling eller et av trekkene for å gå dit; listen forblir åpen, så du kan endre eller slette et trekk i notasjonen og fortsette. {{label:Board.Repertoire.Replies.Confirm}} skjuler bare en oppføring i denne listen: filen din og øvingen forblir som de er, og oppføringen vises igjen når trekkene endres. Listen vises bare når du åpner den, og teller ingenting andre steder.
 
 Et repertoar som ett tre:

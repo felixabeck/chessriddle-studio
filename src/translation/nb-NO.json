@@ -545,7 +545,7 @@
     "Board.Repertoire.Lines.DeleteTitle": "Slett linjer",
     "Board.Repertoire.Lines.DeleteTransposed_one": "Lagret i en annen trekkrekkefølge: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_other": "Lagret i en annen trekkrekkefølge: {{count}}.",
-    "Board.Repertoire.Lines.DeleteUndo": "{{menu}} → {{action}} henter dem tilbake.",
+    "Board.Repertoire.Lines.DeleteUndo": "{{key}} henter dem tilbake.",
     "Board.Repertoire.Lines.Empty": "Ingen linjer under denne stillingen.",
     "Board.Repertoire.Lines.HeldElsewhere": "Lagret i en annen trekkrekkefølge",
     "Board.Repertoire.Lines.Hint": "Klikk på en linje for å velge den, Shift+klikk for et område. Et dobbeltklikk åpner linjen på et nytt analysebrett.",

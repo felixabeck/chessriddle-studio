@@ -125,6 +125,7 @@ test("repertoire-lists: Lines from here lists, opens and deletes lines with one 
     await panel(page).locator("[data-lines-delete]").click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("Delete 2 lines (3 moves) from the repertoire?");
+    await expect(dialog).toContainText("ctrl+z brings them back.");
     await dialog.getByRole("button", { name: "Delete", exact: true }).click();
     const rowTexts = () => panel(page).locator("[data-line-row] [data-line-moves]");
     await expect(rowTexts()).toHaveText(["1. e4 e5 2. Nf3 Nc6", "1. d4 d5"]);

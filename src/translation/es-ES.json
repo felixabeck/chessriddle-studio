@@ -557,7 +557,7 @@
     "Board.Repertoire.Lines.DeleteTransposed_one": "Guardadas con otro orden de jugadas: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_many": "Guardadas con otro orden de jugadas: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_other": "Guardadas con otro orden de jugadas: {{count}}.",
-    "Board.Repertoire.Lines.DeleteUndo": "{{menu}} → {{action}} las recupera.",
+    "Board.Repertoire.Lines.DeleteUndo": "{{key}} las recupera.",
     "Board.Repertoire.Lines.Empty": "No hay líneas debajo de esta posición.",
     "Board.Repertoire.Lines.HeldElsewhere": "Guardada con otro orden de jugadas",
     "Board.Repertoire.Lines.Hint": "Haz clic en una línea para seleccionarla, Mayús+clic para un rango. Un doble clic abre la línea en un nuevo tablero de análisis.",

@@ -557,7 +557,7 @@
     "Board.Repertoire.Lines.DeleteTransposed_one": "Salvate con un altro ordine di mosse: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_many": "Salvate con un altro ordine di mosse: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_other": "Salvate con un altro ordine di mosse: {{count}}.",
-    "Board.Repertoire.Lines.DeleteUndo": "{{menu}} → {{action}} le ripristina.",
+    "Board.Repertoire.Lines.DeleteUndo": "{{key}} le ripristina.",
     "Board.Repertoire.Lines.Empty": "Nessuna linea sotto questa posizione.",
     "Board.Repertoire.Lines.HeldElsewhere": "Salvata con un altro ordine di mosse",
     "Board.Repertoire.Lines.Hint": "Fai clic su una linea per selezionarla, Maiusc+clic per un intervallo. Un doppio clic apre la linea in una nuova scacchiera di analisi.",

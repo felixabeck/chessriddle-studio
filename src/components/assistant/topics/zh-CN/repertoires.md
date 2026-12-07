@@ -2,7 +2,7 @@
 id: repertoires
 title: 开局库
 summary: 创建开局库、以文件或单棵树形式管理、导入与添加变化、为局面命名并仅处理其中一部分、对照参考数据库构建覆盖范围、通过间隔重复进行练习、在同一局面下保留多个己方应着，以及跟踪未完成的变例和转置。 列表显示某一局面下的变化，以及你有多步己方着法的局面。
-source: 805d239ef33867e3
+source: 154e534740fc4152
 ---
 
 开局库是类型为“开局库”的 PGN 文件，会在分析棋盘上添加 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 选项卡。开局库的棋盘在 {{label:Board.Tabs.Repertoire}} 中打开。
@@ -32,7 +32,7 @@ source: 805d239ef33867e3
 
 树上的列表：
 - {{label:Board.Tabs.Repertoire}} 标签页表格下方的 {{label:Board.Repertoire.Lines.Open}} 会列出当前局面下的每个变化，每行一个：从此处编号的着法、其中最深的名称以及着法数。换序标志表示该变化以另一种着法顺序保存，或在树的其他位置继续。双击某个变化或按 Enter，可在新的分析棋盘中打开它；在那里的更改不会改变开局库。
-- 单击变化以选中（Shift+单击选择范围，或使用 {{label:Board.Repertoire.Lines.SelectAll}}），然后一起删除。确认框会说明将删除多少变化和着法；{{label:Menu.Edit}} → {{label:Menu.Edit.Undo}} 可以将其恢复。你也可以这样删除示范对局或其他不想留在树中的变化。
+- 单击变化以选中（Shift+单击选择范围，或使用 {{label:Board.Repertoire.Lines.SelectAll}}），然后一起删除。确认框会说明将删除多少变化和着法；{{label:Settings.Keybinds.Actions.UNDO}} (`Ctrl/Cmd+Z`) 可以将其恢复。你也可以这样删除示范对局或其他不想留在树中的变化。
 - {{label:Board.Repertoire.Replies.Open}} 列出你的开局库中有不止一步己方着法的局面；标记为 ?、?? 或 ?! 的着法不计入。单击某个局面或其中一步着法即可前往；列表保持打开，因此你可以在棋谱中修改或删除着法后继续。{{label:Board.Repertoire.Replies.Confirm}} 只会在此列表中隐藏条目：你的文件和练习保持不变，当其着法改变时条目会再次出现。此列表只有在你打开时才会出现，在其他地方不计任何数。
 
 作为单棵树的开局库：

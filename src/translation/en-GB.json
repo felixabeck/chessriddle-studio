@@ -545,7 +545,7 @@
     "Board.Repertoire.Lines.DeleteTitle": "Delete lines",
     "Board.Repertoire.Lines.DeleteTransposed_one": "Held after another move order: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_other": "Held after another move order: {{count}}.",
-    "Board.Repertoire.Lines.DeleteUndo": "{{menu}} → {{action}} brings them back.",
+    "Board.Repertoire.Lines.DeleteUndo": "{{key}} brings them back.",
     "Board.Repertoire.Lines.Empty": "No lines below this position.",
     "Board.Repertoire.Lines.HeldElsewhere": "Held after another move order",
     "Board.Repertoire.Lines.Hint": "Click a line to select it, Shift+click for a range. A double-click opens a line in a new analysis board.",

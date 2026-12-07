@@ -557,7 +557,7 @@
     "Board.Repertoire.Lines.DeleteTransposed_one": "Guardadas noutra ordem de lances: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_many": "Guardadas noutra ordem de lances: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_other": "Guardadas noutra ordem de lances: {{count}}.",
-    "Board.Repertoire.Lines.DeleteUndo": "{{menu}} → {{action}} recupera-as.",
+    "Board.Repertoire.Lines.DeleteUndo": "{{key}} recupera-as.",
     "Board.Repertoire.Lines.Empty": "Não há linhas abaixo desta posição.",
     "Board.Repertoire.Lines.HeldElsewhere": "Guardada noutra ordem de lances",
     "Board.Repertoire.Lines.Hint": "Clique numa linha para a selecionar, Shift+clique para um intervalo. Um duplo clique abre a linha num novo tabuleiro de análise.",

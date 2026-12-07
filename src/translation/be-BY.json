@@ -569,7 +569,7 @@
     "Board.Repertoire.Lines.DeleteTransposed_few": "Захаваны ў іншым парадку хадоў: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_many": "Захаваны ў іншым парадку хадоў: {{count}}.",
     "Board.Repertoire.Lines.DeleteTransposed_other": "Захаваны ў іншым парадку хадоў: {{count}}.",
-    "Board.Repertoire.Lines.DeleteUndo": "{{menu}} → {{action}} верне іх.",
+    "Board.Repertoire.Lines.DeleteUndo": "{{key}} верне іх.",
     "Board.Repertoire.Lines.Empty": "Пад гэтай пазіцыяй няма варыянтаў.",
     "Board.Repertoire.Lines.HeldElsewhere": "Захаваны ў іншым парадку хадоў",
     "Board.Repertoire.Lines.Hint": "Пстрыкніце варыянт, каб выбраць яго, Shift+пстрычка — дыяпазон. Двайная пстрычка адкрывае варыянт на новай дошцы аналізу.",

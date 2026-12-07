@@ -1,7 +1,7 @@
 import { Box, Button, Checkbox, Group, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useSetAtom } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import { Merge, Trash2 } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,8 +9,10 @@ import ConfirmModal from "@/components/common/ConfirmModal";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { tabsAtom } from "@/state/atoms";
+import { keyMapAtom } from "@/state/keybinds";
 import type { TreeStore } from "@/state/store/tree";
 import { formatNumberedMove, MOVE_NUMBER_NO_BREAK, numberMoves } from "@/utils/format";
+import { formatKeymap } from "@/utils/formatKeymap";
 import { isPrefix } from "@/utils/misc";
 import {
   lineDeletion,
@@ -62,6 +64,7 @@ export function RepertoireLinesList({
   onBack: () => void;
 }) {
   const { t } = useTranslation();
+  const undoKeys = useAtomValue(keyMapAtom).UNDO.keys;
   const formatSan = useFormatSan();
   const setTabs = useSetAtom(tabsAtom);
   const lines = useMemo(() => linesFrom(root, position, startPath), [root, position, startPath]);
@@ -282,7 +285,7 @@ export function RepertoireLinesList({
         onConfirm={confirmDeletion}
         irreversible={false}
         title={t("Board.Repertoire.Lines.DeleteTitle")}
-        description={pendingDeletion ? deletionText(t, pendingDeletion) : ""}
+        description={pendingDeletion ? deletionText(t, pendingDeletion, undoKeys) : ""}
       />
     </Stack>
   );
@@ -291,6 +294,7 @@ export function RepertoireLinesList({
 function deletionText(
   t: (key: string, options?: Record<string, unknown>) => string,
   deletion: LineDeletion,
+  undoKeys: string,
 ) {
   const parts = [
     t("Board.Repertoire.Lines.DeleteConfirm", {
@@ -301,9 +305,8 @@ function deletionText(
   if (deletion.transposed > 0) {
     parts.push(t("Board.Repertoire.Lines.DeleteTransposed", { count: deletion.transposed }));
   }
-  parts.push(
-    t("Board.Repertoire.Lines.DeleteUndo", { menu: t("Menu.Edit"), action: t("Menu.Edit.Undo") }),
-  );
+  // The tree's undo is the UNDO keybinding (BoardAnalysis); no menu item undoes a tree edit.
+  parts.push(t("Board.Repertoire.Lines.DeleteUndo", { key: formatKeymap(undoKeys) }));
   return parts.join(" ");
 }
 
