@@ -178,7 +178,10 @@ test("annotatedLineToTree keeps everything a PGN holds on the line and lands on 
     first.nags = [1];
     first.score = { value: { type: "cp", value: 34 }, wdl: null };
     first.depth = 20;
-    first.shapes = [{ orig: "h1", dest: "h2", brush: "green" }];
+    first.shapes = [
+        { orig: "h1", dest: "h2", brush: "green" },
+        { orig: "a1", dest: "a2", brush: "red", modifiers: { lineWidth: 4 } },
+    ];
     first.commands = "[%timestamp 3]";
     first.clock = 61;
     first.diagram = true;
@@ -234,6 +237,10 @@ test("annotatedLineToTree keeps everything a PGN holds on the line and lands on 
     expect(move.score).toEqual(first.score);
     expect(move.shapes).toEqual(first.shapes);
     expect(move.shapes).not.toBe(first.shapes);
+    expect(move.shapes[1].modifiers).not.toBe(first.shapes[1].modifiers);
+    expect(move.nags).not.toBe(first.nags);
+    expect(Object.hasOwn(move, "gameEnd")).toBe(false);
+    expect(Object.hasOwn(copied!.root, "gameEnd")).toBe(false);
     expect(move.engineScore).toBeUndefined();
     expect(move.reportMark).toBeUndefined();
     expect(move.unsure).toBeUndefined();
@@ -244,6 +251,7 @@ test("annotatedLineToTree keeps everything a PGN holds on the line and lands on 
         startingComment: "{why}",
         gameEnd: { termination: "agreed" },
     });
+    expect(end.gameEnd).not.toBe(side.gameEnd);
     expect(end.reportLine).toBeUndefined();
     expect(end.children).toEqual([]);
     // The source tree is untouched.
@@ -251,7 +259,13 @@ test("annotatedLineToTree keeps everything a PGN holds on the line and lands on 
 
     expect(annotatedLineToTree(tree.root, {}, [0, 2], 0)).toBeNull();
     expect(annotatedLineToTree(tree.root, {}, [0, 1], 3)).toBeNull();
-    expect(annotatedLineToTree(tree.root, {}, [0, 1], 2)!.position).toEqual([0, 0]);
+    expect(annotatedLineToTree(tree.root, {}, [0, 1], -1)).toBeNull();
+    expect(annotatedLineToTree(tree.root, {}, [0, 1], 0.5)).toBeNull();
+    const deepest = annotatedLineToTree(tree.root, {}, [0, 1], 2)!;
+    expect(deepest.position).toEqual([0, 0]);
+    expect(Object.hasOwn(deepest.headers, "variant")).toBe(false);
+    // The empty line is the start position alone.
+    expect(annotatedLineToTree(tree.root, {}, [], 0)!.root.children).toEqual([]);
 });
 
 test("lineToTree copies only the path to a variation node onto a new mainline", () => {

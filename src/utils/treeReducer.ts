@@ -531,10 +531,10 @@ export function annotatedLineToTree(
     position: readonly number[],
     cursorDepth: number,
 ): TreeState | null {
-    if (getResolvedPathLength(root, position) !== position.length) return null;
     if (!Number.isSafeInteger(cursorDepth) || cursorDepth < 0 || cursorDepth > position.length) {
         return null;
     }
+    // `lineNodes` stops at the first index without a child, so a short line is an unresolved path.
     const sources = lineNodes(root, position);
     if (sources.length !== position.length) return null;
     const tree = defaultTree(root.fen);
