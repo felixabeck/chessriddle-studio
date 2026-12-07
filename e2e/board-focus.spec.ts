@@ -89,6 +89,17 @@ test.afterEach(async ({ page }) => {
     expect(writes).toBe(0);
 });
 
+/**
+ * Presses Escape once the open menu holds the keyboard. Under load WebKit paints the menu a moment
+ * before its focus timer moves focus in, and an Escape in between never reaches it (f-20261207-02).
+ */
+async function closeMenuWithEscape(page: Page) {
+    await expect
+        .poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('[role="menu"]'))))
+        .toBe(true);
+    await page.keyboard.press("Escape");
+}
+
 async function click(locator: Locator) {
     await expect(locator).toBeVisible();
     await locator.click();
@@ -114,7 +125,7 @@ test("board-focus: a clicked panel tab, button, grip or divider hands the move k
     const grip = page.locator("[data-arrange-grip]").first();
     await click(grip);
     await expect(page.getByRole("menu")).toBeVisible();
-    await page.keyboard.press("Escape");
+    await closeMenuWithEscape(page);
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expectMoveKeysOnBoard(page);
 
@@ -219,7 +230,7 @@ test("board-focus: closing the application menu returns the move keys to the boa
     await openFileGame(page, mockScenario);
     await openApplicationMenu(page);
     await expect(page.getByRole("menu")).toBeVisible();
-    await page.keyboard.press("Escape");
+    await closeMenuWithEscape(page);
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expectMoveKeysOnBoard(page);
 });
