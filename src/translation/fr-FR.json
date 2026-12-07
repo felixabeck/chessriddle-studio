@@ -2759,6 +2759,7 @@
     "PersonalCoach.FindingGames": "Recherche dans vos parties…",
     "PersonalCoach.GameLink.Game": "Partie",
     "PersonalCoach.GameLink.Open": "Ouvrir la partie {{label}}",
+    "PersonalCoach.GameMove.GoTo": "Aller au coup {{move}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Tu peux vérifier cette note avec sa partie sur l'échiquier.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Aller à {{move}}",
     "PersonalCoach.GameNoteProposal.OpenNote": "Ouvrir la note",

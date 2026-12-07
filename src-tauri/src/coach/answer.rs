@@ -2,8 +2,9 @@
 //!
 //! The system prompt asks for every concrete line in double square brackets, in SAN, from the
 //! turn position. Each bracket is resolved by the chess library; a line that is not legal is
-//! never shown as a line. In a personal turn a game mark (`[[game:<id>]]`) is no line: it stays in
-//! the prose exactly as written, for the personal Coach to resolve ([`GameMarks::Kept`]).
+//! never shown as a line. In a personal turn a game mark (`[[game:<id>]]`) and a move mark
+//! (`[[move:19...hxg5]]`) are no lines: they stay in the prose exactly as written, for the personal
+//! Coach to resolve ([`GameMarks::Kept`]).
 
 use serde::Serialize;
 use specta::Type;
@@ -11,6 +12,7 @@ use specta::Type;
 use super::{
     brackets::{self, Bracket},
     lines::{move_tokens, TurnPosition},
+    personal_game_moves::MOVE_MARK_PREFIX,
 };
 
 /// The most lines one answer may carry as lines; further brackets stay prose.
@@ -19,13 +21,15 @@ pub(crate) const MAX_ANSWER_LINES: usize = 40;
 /// What a game mark's inside starts with: `[[game:<id>]]` (step 9).
 pub(crate) const GAME_MARK_PREFIX: &str = "game:";
 
-/// Whether a bracket whose inside starts with [`GAME_MARK_PREFIX`] is a line to check.
+/// Whether a bracket whose inside starts with [`GAME_MARK_PREFIX`] or [`MOVE_MARK_PREFIX`] is a line
+/// to check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GameMarks {
     /// The board Coach's own turn: every bracket is a line, as before step 9.
     AreLines,
-    /// A personal turn with a board part: a game mark is never a line and stays in the prose as
-    /// written, brackets included; it neither counts toward [`MAX_ANSWER_LINES`] nor fails.
+    /// A personal turn with a board part: a game mark or a move mark is never a line and stays in
+    /// the prose as written, brackets included; it neither counts toward [`MAX_ANSWER_LINES`] nor
+    /// fails.
     Kept,
 }
 
@@ -66,7 +70,10 @@ impl Answer {
             text,
             |text| Segment::Text { text },
             |written| {
-                if game_marks == GameMarks::Kept && written.starts_with(GAME_MARK_PREFIX) {
+                if game_marks == GameMarks::Kept
+                    && (written.starts_with(GAME_MARK_PREFIX)
+                        || written.starts_with(MOVE_MARK_PREFIX))
+                {
                     return Bracket::AsWritten;
                 }
                 let tokens = move_tokens(written);
@@ -224,6 +231,25 @@ mod tests {
             as_lines.segments[0],
             text("You lost to Elena game:0123456789ab, so play ")
         );
+    }
+
+    #[test]
+    fn a_move_mark_is_kept_as_written_only_in_a_personal_turn() {
+        let written = "Your [[move:19...hxg5]] was the turning point; now play [[Nf3]].";
+        let kept = Answer::parse(written, &turn(), GameMarks::Kept);
+        assert_eq!(
+            kept.segments,
+            [
+                text("Your [[move:19...hxg5]] was the turning point; now play "),
+                line(&["Nf3"], &["g1f3"]),
+                text("."),
+            ]
+        );
+        assert!(kept.failed.is_empty());
+
+        let as_lines = Answer::parse(written, &turn(), GameMarks::AreLines);
+        assert_eq!(as_lines.failed.len(), 1);
+        assert_eq!(as_lines.failed[0].written, "move:19...hxg5");
     }
 
     #[test]

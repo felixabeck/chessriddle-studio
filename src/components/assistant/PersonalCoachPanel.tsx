@@ -42,6 +42,7 @@ import { CoachText } from "@/components/panels/coach/CoachText";
 import {
   CoachFailedLinesNote,
   CoachSegments,
+  useCoachGameMoves,
   coachCheckingText,
   useCoachLineInsert,
 } from "@/components/panels/coach/CoachTranscript";
@@ -73,7 +74,7 @@ import { GameNoteProposalCard } from "@/components/coach/GameNoteProposalCard";
 import { personalCoachSetupCardDismissedAtom } from "@/state/personalCoachIntro";
 import { PersonalCoachGameLink } from "./PersonalCoachGameLink";
 import { PersonalCoachSetupCard } from "./PersonalCoachSetupCard";
-import { withoutGameMarks } from "./personalCoachGameMarks";
+import { withoutCoachMarks } from "./personalCoachMarks";
 import {
   BoardCoachRequests,
   BoardGameNoteProposal,
@@ -97,7 +98,10 @@ type BoardAnswer = NonNullable<PersonalAnswerMessage["board"]>;
 /** Shows a game an answer links to (step 9); one running open for the whole panel. */
 type RenderGameLink = (game: PersonalGameLink, key: number) => ReactNode;
 
-/** A board answer's lines where they can be inserted: in a board panel, into its tab's game. */
+/**
+ * A board answer's lines where they can be inserted, and its moves of the game where they lead:
+ * in a board panel, into and on its tab's game.
+ */
 function InsertableAnswerSegments({
   segments,
   board,
@@ -110,6 +114,7 @@ function InsertableAnswerSegments({
   renderGame: RenderGameLink;
 }) {
   const { orientation, insert } = useCoachLineInsert(store, board.fen, board.path);
+  const moveTarget = useCoachGameMoves(store);
   return (
     <CoachSegments
       segments={segments}
@@ -117,6 +122,7 @@ function InsertableAnswerSegments({
       orientation={orientation}
       onInsert={insert}
       renderGame={renderGame}
+      moveTarget={moveTarget}
     />
   );
 }
@@ -211,9 +217,9 @@ const Answer = memo(function Answer({
             />
           )
         : message.text.length > 0 && (
-            // A cancelled or failed answer: its text as written, never its game marks.
+            // A cancelled or failed answer: its text as written, never its marks.
             <div className={coachClasses.answer}>
-              <CoachText text={withoutGameMarks(message.text)} structure="lineStart" />
+              <CoachText text={withoutCoachMarks(message.text)} structure="lineStart" />
             </div>
           )}
       <AiAnswerStatus state={message.state} error={message.error} errorText={errorText} />
@@ -356,7 +362,7 @@ function Running({ turn }: { turn: PersonalRunningTurn }) {
     <AiRunningTurnView
       structured
       question={turn.question}
-      text={withoutGameMarks(turn.text)}
+      text={withoutCoachMarks(turn.text)}
       activity={activity}
       testId="personal-coach-running"
     />

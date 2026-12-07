@@ -45,6 +45,7 @@ use super::{
         PersonalLookupInput,
     },
     personal_game_links::{self, PersonalSegment},
+    personal_game_moves,
     personal_games::{self, GameTools},
     personal_materials::{self, MaterialTools},
     personal_overview::{self, PersonalOverviewInput},
@@ -1520,6 +1521,10 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             }
         }
     };
+    // The moves of the board's game become buttons where its main line confirms them; the text
+    // keeps the marks.
+    let shown =
+        personal_game_moves::link_moves(shown, request.board.as_ref().map(|board| &board.mainline));
     // Step 9: the game marks become links before the answer is completed; the text keeps them.
     let segments = match personal_game_links::link_games(
         shown,
@@ -9714,6 +9719,81 @@ pub(crate) mod tests {
                 ] if before == "As against Elena " && middle == ", play " && san == &["Nf3"]
                     && after == ". Not  or ."
             ));
+        }
+
+        #[tokio::test]
+        async fn a_board_answer_names_the_games_moves_as_buttons_and_keeps_the_marks_in_its_text() {
+            let (cache, _dir) = seeded_cache().await;
+            // The board part's main line is 1.e4 e5.
+            let written = format!(
+                "Your **[[move:1.e4]]** and [[move:1...e5]] are fine, [[move:1...c5]] was not \
+                 played; as against Elena [[game:{PREFIX}]], play [[Nf3]]."
+            );
+            let backend = ScriptedBackend::new(vec![final_round(&written)]);
+            let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+            let context = TurnContext::default();
+            let outcome = run(
+                &cache,
+                &backend,
+                &board_request("What about my first moves?", None),
+                Some(PersonalBoardTools {
+                    analyst: &mut analyst,
+                    statistics: None,
+                }),
+                &context,
+                &CancellationToken::new(),
+            )
+            .await;
+            let TurnOutcome::Completed(answer) = outcome else {
+                panic!("expected a completed board turn, got {outcome:?}");
+            };
+            // A move mark is no line: no repair round, no failed line.
+            assert_eq!(
+                backend.seen_messages.lock().unwrap().len(),
+                1,
+                "no repair round"
+            );
+            assert_eq!(answer.board, Some(PersonalBoardAnswer { failed_lines: 0 }));
+            // Later turns receive the marks as written.
+            assert_eq!(answer.text, written);
+            assert_eq!(committed_answer(&context), written);
+            assert!(matches!(
+                answer.segments.as_slice(),
+                [
+                    PersonalSegment::Text { text: your },
+                    PersonalSegment::GameMove { half_moves: 1, san: e4, .. },
+                    PersonalSegment::Text { text: and },
+                    PersonalSegment::GameMove { half_moves: 2, san: e5, fen },
+                    PersonalSegment::Text { text: not_played },
+                    PersonalSegment::Game { .. },
+                    PersonalSegment::Text { text: play },
+                    PersonalSegment::Line { san, .. },
+                    PersonalSegment::Text { text: end },
+                ] if your == "Your " && e4 == "e4" && and == " and " && e5 == "e5"
+                    && fen == "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+                    && not_played == " are fine, 1...c5 was not played; as against Elena "
+                    && play == ", play " && san == &["Nf3"] && end == "."
+            ));
+        }
+
+        #[tokio::test]
+        async fn without_a_board_a_move_mark_shows_what_it_names() {
+            let backend =
+                ScriptedBackend::new(vec![final_round("Your [[move:19...hxg5]] decided it.")]);
+            let outcome = run(
+                &unavailable_review_cache(),
+                &backend,
+                &base_request("Where did it turn?"),
+                None,
+                &TurnContext::default(),
+                &CancellationToken::new(),
+            )
+            .await;
+            let TurnOutcome::Completed(answer) = outcome else {
+                panic!("expected a completed turn, got {outcome:?}");
+            };
+            assert_eq!(answer.text, "Your [[move:19...hxg5]] decided it.");
+            assert_eq!(answer.segments, prose("Your 19...hxg5 decided it."));
         }
 
         #[tokio::test]

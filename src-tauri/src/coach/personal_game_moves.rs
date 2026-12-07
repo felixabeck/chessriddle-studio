@@ -1,0 +1,346 @@
+//! Moves of the board's game in a personal Coach answer.
+//!
+//! At the board the model names a move of the game on the board as `[[move:19...hxg5]]`: one
+//! move, its number, `.` for White or `...` for Black. After the answer is final, each mark is
+//! checked against the game's main line that the board part carries: only when the library reads
+//! the move as the game's own move at that number does it become a
+//! [`PersonalSegment::GameMove`], labelled by the renderer from the checked SAN and number, never
+//! from the model's spelling. Every other mark shows what it names as plain text (`19...hxg5`),
+//! so nothing the model wrote is lost and nothing unchecked can be clicked. The answer's text
+//! keeps every mark as written.
+
+use shakmaty::Color;
+
+use super::{
+    brackets::Bracket,
+    lines::{GameLine, GameMoveName},
+    personal_game_links::{rewrite_marks, PersonalSegment},
+};
+
+/// What a move mark's inside starts with: `[[move:19...hxg5]]`.
+pub(crate) const MOVE_MARK_PREFIX: &str = "move:";
+
+/// The most moves one answer shows as buttons; further marks show as text.
+pub(crate) const MAX_ANSWER_GAME_MOVES: usize = 40;
+
+/// The longest move number a mark may carry; a longer one is no move of a game.
+const MAX_MOVE_NUMBER_DIGITS: usize = 4;
+
+/// The move a mark names: its number and side, and the move as written.
+#[derive(Debug, PartialEq, Eq)]
+struct MarkedMove<'a> {
+    name: GameMoveName,
+    token: &'a str,
+}
+
+/// Reads a mark's inside after [`MOVE_MARK_PREFIX`]: digits, then `...` or `…` for Black or `.`
+/// for White, then one move. `None` when it is not one numbered move.
+fn marked_move(named: &str) -> Option<MarkedMove<'_>> {
+    let named = named.trim();
+    let digits = named.len() - named.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    if digits == 0 || digits > MAX_MOVE_NUMBER_DIGITS {
+        return None;
+    }
+    let move_number: u64 = named[..digits].parse().ok()?;
+    let rest = &named[digits..];
+    let (side, token) = if let Some(token) = rest.strip_prefix("...") {
+        (Color::Black, token)
+    } else if let Some(token) = rest.strip_prefix('…') {
+        (Color::Black, token)
+    } else {
+        (Color::White, rest.strip_prefix('.')?)
+    };
+    let token = token.trim();
+    // The move itself: no second number or dots, which the token reader would strip and so read
+    // "5..O-O" as White's move; castling written with zeros is still a move.
+    let starts_like_a_number = token.starts_with(['.', '…'])
+        || (token.starts_with(|c: char| c.is_ascii_digit()) && !token.starts_with("0-0"));
+    if move_number == 0
+        || token.is_empty()
+        || starts_like_a_number
+        || token.contains(char::is_whitespace)
+    {
+        return None;
+    }
+    Some(MarkedMove {
+        name: GameMoveName { move_number, side },
+        token,
+    })
+}
+
+/// `segments` with every move mark in their prose replaced: a mark the game's main line confirms
+/// becomes a [`PersonalSegment::GameMove`] while the answer holds fewer than
+/// [`MAX_ANSWER_GAME_MOVES`] of them; every other mark joins the prose as what it names. Without
+/// a game (`None`: no board part, or no main line) no mark is confirmed, and a move whose
+/// half-move count does not fit the wire's `u32` is no button. Other brackets stay as written.
+pub(crate) fn link_moves(
+    segments: Vec<PersonalSegment>,
+    game: Option<&GameLine>,
+) -> Vec<PersonalSegment> {
+    let mut moves = 0;
+    let linked = rewrite_marks(segments, |written| {
+        let Some(named) = written.strip_prefix(MOVE_MARK_PREFIX) else {
+            return Bracket::AsWritten;
+        };
+        let checked = game
+            .filter(|_| moves < MAX_ANSWER_GAME_MOVES)
+            .zip(marked_move(named))
+            .and_then(|(game, marked)| game.checked_move(marked.name, marked.token))
+            .and_then(|checked| Some((u32::try_from(checked.half_moves).ok()?, checked)));
+        match checked {
+            Some((half_moves, checked)) => {
+                moves += 1;
+                Bracket::Segment(PersonalSegment::GameMove {
+                    half_moves,
+                    san: checked.san,
+                    fen: checked.fen,
+                })
+            }
+            None => Bracket::Replaced(named.trim().to_owned()),
+        }
+    });
+    without_emphasis_around_moves(linked)
+}
+
+/// Emphasis marks the model put right around a move mark (`**[[move:19...hxg5]]**`): a move button
+/// is set apart already, and the marks would show as stray `**` beside it.
+fn without_emphasis_around_moves(mut segments: Vec<PersonalSegment>) -> Vec<PersonalSegment> {
+    for index in 0..segments.len() {
+        if !matches!(segments[index], PersonalSegment::GameMove { .. }) || index == 0 {
+            continue;
+        }
+        let (before, after) = segments.split_at_mut(index);
+        let (
+            Some(PersonalSegment::Text { text: prior }),
+            Some(PersonalSegment::Text { text: next }),
+        ) = (before.last_mut(), after.get_mut(1))
+        else {
+            continue;
+        };
+        for mark in ["**", "*"] {
+            if prior.ends_with(mark) && next.starts_with(mark) {
+                prior.truncate(prior.len() - mark.len());
+                next.drain(..mark.len());
+                break;
+            }
+        }
+    }
+    segments
+        .retain(|segment| !matches!(segment, PersonalSegment::Text { text } if text.is_empty()));
+    segments
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+    fn game(start: &str, uci: &[&str]) -> GameLine {
+        let uci: Vec<String> = uci.iter().map(|text| (*text).to_owned()).collect();
+        GameLine::new(start, &uci).unwrap()
+    }
+
+    /// 1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Bxc6 dxc6
+    fn ruy() -> GameLine {
+        game(
+            START,
+            &[
+                "e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5c6", "d7c6",
+            ],
+        )
+    }
+
+    fn text(value: &str) -> PersonalSegment {
+        PersonalSegment::Text { text: value.into() }
+    }
+
+    fn moved(half_moves: u32, san: &str, fen: &str) -> PersonalSegment {
+        PersonalSegment::GameMove {
+            half_moves,
+            san: san.into(),
+            fen: fen.into(),
+        }
+    }
+
+    #[test]
+    fn a_move_of_the_game_becomes_a_button_with_the_librarys_spelling() {
+        let segments = link_moves(
+            vec![text(
+                "White took on c6 with [[move:4.Bxc6]] and Black [[move:4... dxc6!?]].",
+            )],
+            Some(&ruy()),
+        );
+        assert_eq!(
+            segments,
+            [
+                text("White took on c6 with "),
+                moved(
+                    7,
+                    "Bxc6",
+                    "r1bqkbnr/1ppp1ppp/p1B5/4p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 4"
+                ),
+                text(" and Black "),
+                moved(
+                    8,
+                    "dxc6",
+                    "r1bqkbnr/1pp2ppp/p1p5/4p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5"
+                ),
+                text("."),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_unicode_ellipsis_names_black() {
+        let segments = link_moves(vec![text("[[move:1…e5]]")], Some(&ruy()));
+        assert!(
+            matches!(&segments[..], [PersonalSegment::GameMove { half_moves: 2, san, .. }] if san == "e5")
+        );
+    }
+
+    #[test]
+    fn a_move_the_game_did_not_play_there_shows_as_text() {
+        let segments = link_moves(
+            vec![text(
+                "Not [[move:4.Ba4]], not [[move:4...Bxc6]], not [[move:9.O-O]], not [[move:0.e4]].",
+            )],
+            Some(&ruy()),
+        );
+        assert_eq!(
+            segments,
+            [text("Not 4.Ba4, not 4...Bxc6, not 9.O-O, not 0.e4.")]
+        );
+    }
+
+    #[test]
+    fn a_legal_move_at_the_wrong_number_or_side_is_not_the_games_move() {
+        // 2.Nf3 was played, but "3.Nf3" names another moment, and 2...Nf6, legal for Black
+        // there, is not the move Black played.
+        let segments = link_moves(vec![text("[[move:3.Nf3]] [[move:2...Nf6]]")], Some(&ruy()));
+        assert_eq!(segments, [text("3.Nf3 2...Nf6")]);
+    }
+
+    #[test]
+    fn without_a_game_every_mark_shows_what_it_names() {
+        assert_eq!(
+            link_moves(vec![text("Here [[move:4.Bxc6]] hurt.")], None),
+            [text("Here 4.Bxc6 hurt.")]
+        );
+        let empty = game(START, &[]);
+        assert_eq!(
+            link_moves(vec![text("[[move:1.e4]]")], Some(&empty)),
+            [text("1.e4")]
+        );
+    }
+
+    #[test]
+    fn marks_that_are_not_one_numbered_move_show_as_text() {
+        let segments = link_moves(
+            vec![text(
+                "[[move:Bxc6]] [[move:4.]] [[move:4.Bxc6 dxc6]] [[move:12345.e4]] [[move:4,Bxc6]]",
+            )],
+            Some(&ruy()),
+        );
+        assert_eq!(segments, [text("Bxc6 4. 4.Bxc6 dxc6 12345.e4 4,Bxc6")]);
+    }
+
+    #[test]
+    fn a_doubled_dot_or_a_second_number_is_no_move_even_when_the_game_played_it() {
+        // Both sides castled at move 5; a mark with a stray dot must not become White's move.
+        let both_castle = game(
+            START,
+            &[
+                "e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "d2d3", "g8f6", "e1g1", "e8g8",
+            ],
+        );
+        let segments = link_moves(
+            vec![text(
+                "[[move:5..O-O]] [[move:5.…O-O]] [[move:1.2.e4]] [[move:1....e5]]",
+            )],
+            Some(&both_castle),
+        );
+        assert_eq!(segments, [text("5..O-O 5.…O-O 1.2.e4 1....e5")]);
+        // Castling written with zeros is still read, for either side.
+        let segments = link_moves(
+            vec![text("[[move:5.0-0]] [[move:5...O-O]]")],
+            Some(&both_castle),
+        );
+        assert!(matches!(
+            &segments[..],
+            [
+                PersonalSegment::GameMove { half_moves: 9, .. },
+                PersonalSegment::Text { .. },
+                PersonalSegment::GameMove { half_moves: 10, .. },
+            ]
+        ));
+    }
+
+    #[test]
+    fn a_game_from_a_set_up_position_counts_from_its_own_move_number() {
+        // Black to move at move 30.
+        let start = "6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 30";
+        let late = game(start, &["g8f8", "d1d8"]);
+        let segments = link_moves(
+            vec![text(
+                "[[move:30...Kf8]] then [[move:31.Rd8#]] or [[move:1.Rd8]]",
+            )],
+            Some(&late),
+        );
+        assert!(matches!(
+            &segments[0],
+            PersonalSegment::GameMove { half_moves: 60, .. }
+        ));
+        assert!(
+            matches!(&segments[2], PersonalSegment::GameMove { half_moves: 61, san, .. } if san == "Rd8+")
+        );
+        assert_eq!(segments[3], text(" or 1.Rd8"));
+    }
+
+    #[test]
+    fn other_brackets_and_other_segments_pass_through() {
+        let line = PersonalSegment::Line {
+            san: vec!["Nf3".into()],
+            uci: vec!["g1f3".into()],
+        };
+        let segments = link_moves(
+            vec![text("See [[game:0123456789ab]] and "), line.clone()],
+            Some(&ruy()),
+        );
+        assert_eq!(segments, [text("See [[game:0123456789ab]] and "), line]);
+    }
+
+    #[test]
+    fn the_answers_buttons_are_bounded_and_further_marks_show_as_text() {
+        let many = "[[move:1.e4]] ".repeat(MAX_ANSWER_GAME_MOVES + 2);
+        let segments = link_moves(vec![text(&many)], Some(&ruy()));
+        let buttons = segments
+            .iter()
+            .filter(|segment| matches!(segment, PersonalSegment::GameMove { .. }))
+            .count();
+        assert_eq!(buttons, MAX_ANSWER_GAME_MOVES);
+        assert_eq!(segments.last(), Some(&text(" 1.e4 1.e4 ")));
+    }
+
+    #[test]
+    fn emphasis_right_around_a_move_is_dropped_and_other_emphasis_stays() {
+        let segments = link_moves(
+            vec![text(
+                "**[[move:1.e4]]** and *[[move:1...e5]]* but **2.Nf3 [[move:2.Nf3]] came**",
+            )],
+            Some(&ruy()),
+        );
+        let shown: Vec<String> = segments
+            .iter()
+            .map(|segment| match segment {
+                PersonalSegment::Text { text } => text.clone(),
+                PersonalSegment::GameMove { san, .. } => format!("<{san}>"),
+                _ => unreachable!(),
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            ["<e4>", " and ", "<e5>", " but **2.Nf3 ", "<Nf3>", " came**"]
+        );
+    }
+}

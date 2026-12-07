@@ -18,6 +18,8 @@ pub(crate) enum Bracket<T> {
     AsWritten,
     /// Nothing of the bracket joins the prose.
     Dropped,
+    /// This text joins the surrounding prose in the bracket's place.
+    Replaced(String),
 }
 
 /// Splits `text` into caller-defined segments by scanning `[[...]]` brackets.
@@ -55,6 +57,7 @@ pub(crate) fn split_segments<T>(
                 prose.push_str(CLOSE);
             }
             Bracket::Dropped => {}
+            Bracket::Replaced(text) => prose.push_str(&text),
         }
     }
     prose.push_str(rest);

@@ -2655,6 +2655,7 @@
     "PersonalCoach.FindingGames": "Oyunlarına bakılıyor…",
     "PersonalCoach.GameLink.Game": "Oyun",
     "PersonalCoach.GameLink.Open": "{{label}} oyununu aç",
+    "PersonalCoach.GameMove.GoTo": "{{move}} hamlesine git",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Bu notu, oyunu tahtadayken gözden geçirebilirsin.",
     "PersonalCoach.GameNoteProposal.GoToMove": "{{move}} hamlesine git",
     "PersonalCoach.GameNoteProposal.OpenNote": "Notu aç",

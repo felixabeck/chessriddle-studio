@@ -2655,6 +2655,7 @@
     "PersonalCoach.FindingGames": "Ser gjennom partiene dine…",
     "PersonalCoach.GameLink.Game": "Parti",
     "PersonalCoach.GameLink.Open": "Åpne partiet {{label}}",
+    "PersonalCoach.GameMove.GoTo": "Gå til trekk {{move}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Du kan se gjennom dette notatet med partiet på brettet.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Gå til {{move}}",
     "PersonalCoach.GameNoteProposal.OpenNote": "Åpne notatet",

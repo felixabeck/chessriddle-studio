@@ -19,6 +19,7 @@ import {
     newAiConversation,
 } from "./aiTurnController";
 import type { InsightsFilters } from "@/utils/coach/insights";
+import { formatMoveNumber } from "@/utils/format";
 import { type CoachAnswerMessage, MAX_COACH_SEGMENTS } from "./coachSession";
 import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } from "./utils";
 
@@ -423,7 +424,10 @@ function messageBytes(message: PersonalMessage): number {
     return (message.text.length + segments.length + board.length) * 2;
 }
 
-/** The words a segment adds when an answer is reduced to its words: a game link adds none. */
+/**
+ * The words a segment adds when an answer is reduced to its words: a game link adds none, a move
+ * of the board's game its number and move.
+ */
 function segmentWords(segment: PersonalSegment): string {
     switch (segment.type) {
         case "text":
@@ -432,12 +436,15 @@ function segmentWords(segment: PersonalSegment): string {
             return segment.san.join(" ");
         case "game":
             return "";
+        case "gameMove":
+            return `${formatMoveNumber(segment.halfMoves)}${segment.san}`;
     }
 }
 
 /**
  * An answer within the stored board answer's segment bound: one with more segments keeps its
- * words as one text and loses its lines and game links, as `boundCoachSession` fits a board answer.
+ * words as one text and loses its lines, game links and move buttons, as `boundCoachSession` fits
+ * a board answer.
  */
 function fittedMessage(message: PersonalMessage): PersonalMessage {
     if (message.role !== "assistant" || !message.segments) return message;

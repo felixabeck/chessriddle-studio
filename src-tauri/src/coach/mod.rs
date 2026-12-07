@@ -37,6 +37,7 @@ pub(crate) mod personal_bridge;
 pub(crate) mod personal_briefing;
 pub(crate) mod personal_databases;
 pub(crate) mod personal_game_links;
+pub(crate) mod personal_game_moves;
 pub(crate) mod personal_games;
 pub(crate) mod personal_materials;
 pub(crate) mod personal_overview;

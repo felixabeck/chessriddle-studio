@@ -2655,6 +2655,7 @@
     "PersonalCoach.FindingGames": "Sieht deine Partien durch…",
     "PersonalCoach.GameLink.Game": "Partie",
     "PersonalCoach.GameLink.Open": "Partie {{label}} öffnen",
+    "PersonalCoach.GameMove.GoTo": "Zum Zug {{move}} gehen",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Du kannst diese Notiz mit ihrer Partie auf dem Brett prüfen.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Zu {{move}} gehen",
     "PersonalCoach.GameNoteProposal.OpenNote": "Notiz öffnen",

@@ -2759,6 +2759,7 @@
     "PersonalCoach.FindingGames": "A procurar nas tuas partidas…",
     "PersonalCoach.GameLink.Game": "Partida",
     "PersonalCoach.GameLink.Open": "Abrir a partida {{label}}",
+    "PersonalCoach.GameMove.GoTo": "Ir para o lance {{move}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Podes rever esta nota com a sua partida no tabuleiro.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Ir para {{move}}",
     "PersonalCoach.GameNoteProposal.OpenNote": "Abrir a nota",

@@ -2551,6 +2551,7 @@
     "PersonalCoach.FindingGames": "내 대국을 살펴보는 중…",
     "PersonalCoach.GameLink.Game": "대국",
     "PersonalCoach.GameLink.Open": "{{label}} 대국 열기",
+    "PersonalCoach.GameMove.GoTo": "{{move}} 수로 이동",
     "PersonalCoach.GameNoteProposal.Elsewhere": "이 노트는 해당 대국을 보드에 열어 검토할 수 있습니다.",
     "PersonalCoach.GameNoteProposal.GoToMove": "{{move}}(으)로 이동",
     "PersonalCoach.GameNoteProposal.OpenNote": "노트 열기",

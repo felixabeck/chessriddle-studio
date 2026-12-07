@@ -2863,6 +2863,7 @@
     "PersonalCoach.FindingGames": "Przeszukiwanie twoich partii…",
     "PersonalCoach.GameLink.Game": "Partia",
     "PersonalCoach.GameLink.Open": "Otwórz partię {{label}}",
+    "PersonalCoach.GameMove.GoTo": "Przejdź do posunięcia {{move}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Możesz przejrzeć tę notatkę z jej partią na szachownicy.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Przejdź do {{move}}",
     "PersonalCoach.GameNoteProposal.OpenNote": "Otwórz notatkę",

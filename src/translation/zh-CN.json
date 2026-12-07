@@ -2551,6 +2551,7 @@
     "PersonalCoach.FindingGames": "正在查找你的对局…",
     "PersonalCoach.GameLink.Game": "对局",
     "PersonalCoach.GameLink.Open": "打开对局 {{label}}",
+    "PersonalCoach.GameMove.GoTo": "转到着法 {{move}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "在棋盘上打开这盘棋后，可以查看这条笔记。",
     "PersonalCoach.GameNoteProposal.GoToMove": "转到 {{move}}",
     "PersonalCoach.GameNoteProposal.OpenNote": "打开笔记",

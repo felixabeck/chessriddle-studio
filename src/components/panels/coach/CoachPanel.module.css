@@ -91,6 +91,16 @@
   overflow-wrap: anywhere;
 }
 
+/* Questions and answers can be marked and copied, moves and links included. The app's global rule
+   turns selection off on every element (src/styles/global.css), so the descendants need it too. */
+.question,
+.question *,
+.answer,
+.answer * {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 .line {
   display: inline-flex;
   flex-wrap: wrap;
@@ -177,6 +187,31 @@
 }
 
 .standaloneMove:focus-visible {
+  outline: 3px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+/* A move of the board's game in an answer: reads as a bold move in the prose, and shows the
+   notation's hover fill and focus ring, since a click puts the board on it. */
+.gameMove {
+  appearance: none;
+  display: inline;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gameMove:hover {
+  background: var(--cf-move-hover);
+}
+
+.gameMove:focus-visible {
   outline: 3px solid var(--mantine-primary-color-filled);
   outline-offset: 2px;
 }

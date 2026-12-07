@@ -2655,6 +2655,7 @@
     "PersonalCoach.FindingGames": "Looking through your games…",
     "PersonalCoach.GameLink.Game": "Game",
     "PersonalCoach.GameLink.Open": "Open the game {{label}}",
+    "PersonalCoach.GameMove.GoTo": "Go to move {{move}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "You can review this note with its game on the board.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Go to {{move}}",
     "PersonalCoach.GameNoteProposal.OpenNote": "Open the note",

@@ -2759,6 +2759,7 @@
     "PersonalCoach.FindingGames": "Ricerca tra le tue partite…",
     "PersonalCoach.GameLink.Game": "Partita",
     "PersonalCoach.GameLink.Open": "Apri la partita {{label}}",
+    "PersonalCoach.GameMove.GoTo": "Vai alla mossa {{move}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Puoi rivedere questa nota con la sua partita sulla scacchiera.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Vai a {{move}}",
     "PersonalCoach.GameNoteProposal.OpenNote": "Apri la nota",

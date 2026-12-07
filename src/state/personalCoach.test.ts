@@ -292,6 +292,25 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
             text: `${"a Nf3 Nc6".repeat(133)}a `,
         });
     });
+
+    test("an answer over the segment bound keeps a move of the game as its number and move", () => {
+        const segments: PersonalSegment[] = Array.from({ length: 401 }, (_, index) =>
+            index % 2 === 0
+                ? { type: "text", text: " " }
+                : {
+                      type: "gameMove",
+                      halfMoves: 38,
+                      san: "hxg5",
+                      fen: "8/8/8/6p1/8/8/8/k6K w - - 0 20",
+                  },
+        );
+        const [fitted] = boundPersonalConversation({
+            id: "c",
+            messages: [{ id: "a", role: "assistant", state: "completed", text: "x", segments }],
+        }).messages;
+        const shown = fitted.role === "assistant" ? fitted.segments : undefined;
+        expect(shown).toEqual([{ type: "text", text: `${" 19...hxg5".repeat(200)} ` }]);
+    });
 });
 
 describe("the saved mark of a proposed game note (step 11b, T6)", () => {

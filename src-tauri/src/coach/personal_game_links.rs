@@ -39,7 +39,8 @@ pub(crate) struct PersonalGameLink {
 }
 
 /// One part of a completed personal Coach answer, in order: prose, a checked line (only in a turn
-/// with a board part) or a link to one of the player's games (D8).
+/// with a board part), a link to one of the player's games (D8) or a checked move of the board's
+/// game (only in a turn with a board part).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub(crate) enum PersonalSegment {
@@ -53,6 +54,16 @@ pub(crate) enum PersonalSegment {
     },
     Game {
         game: PersonalGameLink,
+    },
+    /// A move of the board's game that its main line confirms (`personal_game_moves.rs`).
+    #[serde(rename_all = "camelCase")]
+    GameMove {
+        /// The absolute half-move count after the move, as a tree node's `halfMoves`.
+        half_moves: u32,
+        /// The move in the library's SAN.
+        san: String,
+        /// The position after the move.
+        fen: String,
     },
 }
 
@@ -94,6 +105,28 @@ fn marked_ids(segments: &[PersonalSegment]) -> Vec<String> {
     ids
 }
 
+/// `segments` with the brackets in their prose rewritten by `resolve` (`brackets::split_segments`),
+/// the one pass the personal answer's marks go through: game marks here, moves of the board's game
+/// in [`super::personal_game_moves`]. Lines and links pass through.
+pub(crate) fn rewrite_marks(
+    segments: Vec<PersonalSegment>,
+    mut resolve: impl FnMut(&str) -> Bracket<PersonalSegment>,
+) -> Vec<PersonalSegment> {
+    let mut rewritten = Vec::with_capacity(segments.len());
+    for segment in segments {
+        let PersonalSegment::Text { text } = segment else {
+            rewritten.push(segment);
+            continue;
+        };
+        rewritten.extend(brackets::split_segments(
+            &text,
+            |text| PersonalSegment::Text { text },
+            &mut resolve,
+        ));
+    }
+    rewritten
+}
+
 /// `segments` with every game mark in their prose replaced: a resolved one becomes a game link
 /// while the answer holds fewer than [`MAX_ANSWER_GAME_LINKS`] of them; every other `game:`
 /// bracket is dropped. Any other bracket stays as written.
@@ -102,30 +135,18 @@ fn with_game_links(
     targets: &HashMap<String, PersonalGameLink>,
 ) -> Vec<PersonalSegment> {
     let mut links = 0;
-    let mut linked = Vec::with_capacity(segments.len());
-    for segment in segments {
-        let PersonalSegment::Text { text } = segment else {
-            linked.push(segment);
-            continue;
-        };
-        linked.extend(brackets::split_segments(
-            &text,
-            |text| PersonalSegment::Text { text },
-            |written| {
-                if !written.starts_with(GAME_MARK_PREFIX) {
-                    return Bracket::AsWritten;
-                }
-                match marked_id(written).and_then(|id| targets.get(&id)) {
-                    Some(game) if links < MAX_ANSWER_GAME_LINKS => {
-                        links += 1;
-                        Bracket::Segment(PersonalSegment::Game { game: game.clone() })
-                    }
-                    _ => Bracket::Dropped,
-                }
-            },
-        ));
-    }
-    linked
+    rewrite_marks(segments, |written| {
+        if !written.starts_with(GAME_MARK_PREFIX) {
+            return Bracket::AsWritten;
+        }
+        match marked_id(written).and_then(|id| targets.get(&id)) {
+            Some(game) if links < MAX_ANSWER_GAME_LINKS => {
+                links += 1;
+                Bracket::Segment(PersonalSegment::Game { game: game.clone() })
+            }
+            _ => Bracket::Dropped,
+        }
+    })
 }
 
 /// The turn was cancelled while its game marks were resolved.

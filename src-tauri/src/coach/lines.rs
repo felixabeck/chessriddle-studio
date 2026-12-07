@@ -93,6 +93,18 @@ pub(crate) struct GamePosition {
     pub next_move: Option<String>,
 }
 
+/// A move of the game's main line that an answer names and the library confirmed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CheckedGameMove {
+    /// The absolute half-move count after the move (`rootHalfMoves`' convention, as a tree node's
+    /// `halfMoves`).
+    pub half_moves: u64,
+    /// The move in the library's SAN.
+    pub san: String,
+    /// The position after the move.
+    pub fen: String,
+}
+
 /// Why a tool call cannot start from the position it names.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum GameMoveError {
@@ -211,6 +223,23 @@ impl GameLine {
             turn,
             half_moves,
             next_move: self.san.get(index).cloned(),
+        })
+    }
+
+    /// The game's own main-line move where `name.side` moves at `name.move_number`, when `token`
+    /// is a spelling of exactly that move; `None` for any other move, an illegal or unreadable
+    /// token, or a number the game does not reach.
+    pub(crate) fn checked_move(&self, name: GameMoveName, token: &str) -> Option<CheckedGameMove> {
+        let before = self.position_at(name).ok()?;
+        let index = usize::try_from(before.half_moves.checked_sub(self.start_half_moves)?).ok()?;
+        let played = self.uci.get(index)?;
+        let token = normalize_move_token(token)?;
+        let mut position = before.turn.position().clone();
+        let (san, uci) = resolve_move_token(&mut position, before.turn.castling_mode, &token)?;
+        (uci == *played).then(|| CheckedGameMove {
+            half_moves: before.half_moves + 1,
+            san,
+            fen: position_fen(&position),
         })
     }
 

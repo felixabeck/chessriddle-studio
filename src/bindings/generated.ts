@@ -4294,13 +4294,18 @@ export type PersonalPageKind = "board" | "library" | "coach" | "engines" | "acco
 export type PersonalPlanProposal = { goal: string; note: string; areas: ProposedTrainingArea[]; weeklyQuestions: string[]; monthlyQuestions: string[] }
 /**
  * One part of a completed personal Coach answer, in order: prose, a checked line (only in a turn
- * with a board part) or a link to one of the player's games (D8).
+ * with a board part), a link to one of the player's games (D8) or a checked move of the board's
+ * game (only in a turn with a board part).
  */
 export type PersonalSegment = { type: "text"; text: string } | 
 /**
  * A line that is legal from the board's position, in the library's SAN with its engine moves.
  */
-{ type: "line"; san: string[]; uci: string[] } | { type: "game"; game: PersonalGameLink }
+{ type: "line"; san: string[]; uci: string[] } | { type: "game"; game: PersonalGameLink } | 
+/**
+ * A move of the board's game that its main line confirms (`personal_game_moves.rs`).
+ */
+{ type: "gameMove"; halfMoves: number; san: string; fen: string }
 /**
  * Tasks the Coach proposes for coming days (step 20, D). Stored nowhere natively; attached to
  * [`PersonalTurnUpdate::Completed`], where the player adds the tasks they keep from a card.

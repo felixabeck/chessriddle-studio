@@ -379,3 +379,98 @@ test("a game link in a board panel's answer opens the game in another tab and le
     await expect(page.locator("#bottomRight")).toContainText("e4");
     await expect(page.locator("#bottomRight")).not.toContainText("Nf3");
 });
+
+test("a move of the board's game in an answer puts the board on that move, and the answer can be selected", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted-v12", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    });
+    await seedAnalysisEngines(page, [
+        { id: "coach-engine", name: "Coach Stockfish", handleId: "coach-engine-handle" },
+    ]);
+    const movesAnswer: PersonalTurnUpdate = {
+        type: "completed",
+        text: "Black's [[move:1...e5]] keeps the centre balanced; after [[move:2.Nf3]] the knight hits it.",
+        segments: [
+            { type: "text", text: "Black's " },
+            {
+                type: "gameMove",
+                halfMoves: 2,
+                san: "e5",
+                fen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+            },
+            { type: "text", text: " keeps the centre balanced; after " },
+            {
+                type: "gameMove",
+                halfMoves: 3,
+                san: "Nf3",
+                fen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+            },
+            { type: "text", text: " the knight hits it." },
+        ],
+        board: { failedLines: 0 },
+    };
+    await mockScenario({
+        commands: {
+            ...commands(),
+            personal_turn: { results: [movesAnswer], delay: 300 },
+            notebook_list_coach_changes: { result: [] },
+        },
+    });
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "New Tab", exact: true }).click();
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    const board = page.locator("cg-board").first();
+    await expect(board).toBeVisible();
+    await playBoardMove(page, board, "e2", "e4");
+    await playBoardMove(page, board, "e7", "e5");
+    await playBoardMove(page, board, "g1", "f3");
+    await page.getByRole("tab", { name: "Coach", exact: true }).click();
+    const body = page.getByTestId("personal-coach-body");
+    await expect(body).toBeVisible();
+    const composer = body.getByRole("textbox", {
+        name: "Ask your Coach about your training, games or plan",
+    });
+    await composer.fill("What was the idea of my first moves?");
+    await composer.press("Enter");
+
+    const answer = body.getByTestId("personal-coach-answer");
+    const goToE5 = answer.getByRole("button", { name: "Go to move 1...e5", exact: true });
+    await expect(goToE5).toBeVisible();
+    await expect(answer.getByTestId("coach-game-move")).toHaveCount(2);
+    await expect(answer).not.toContainText("[[");
+
+    // Questions and answers can be marked and copied, the moves included.
+    for (const part of [
+        body.getByTestId("personal-coach-question"),
+        answer.getByText("keeps the centre balanced"),
+        goToE5,
+    ]) {
+        expect(await part.evaluate((element) => getComputedStyle(element).userSelect)).toBe("text");
+    }
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(body).toHaveScreenshot("coach-board-game-move.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    const notation = page.locator("#bottomRight");
+    const notationMove = (san: string) => notation.getByRole("button", { name: san, exact: true });
+    await expect(notationMove("♘f3")).toHaveAttribute("aria-current", "true");
+    await goToE5.click();
+    await expect(notationMove("e5")).toHaveAttribute("aria-current", "true");
+    // Only the cursor moved: the game keeps its three moves.
+    await expect(notationMove("♘f3")).toBeVisible();
+});

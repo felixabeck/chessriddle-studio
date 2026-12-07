@@ -2863,6 +2863,7 @@
     "PersonalCoach.FindingGames": "Поиск в твоих партиях…",
     "PersonalCoach.GameLink.Game": "Партия",
     "PersonalCoach.GameLink.Open": "Открыть партию {{label}}",
+    "PersonalCoach.GameMove.GoTo": "Перейти к ходу {{move}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Эту заметку можно проверить, открыв её партию на доске.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Перейти к {{move}}",
     "PersonalCoach.GameNoteProposal.OpenNote": "Открыть заметку",

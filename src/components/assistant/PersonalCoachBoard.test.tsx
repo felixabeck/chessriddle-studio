@@ -26,6 +26,7 @@ import { resetPersonalTurnForTests } from "@/state/personalCoachTurns";
 import enUS from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
+import { locateGameMove } from "@/components/panels/coach/CoachTranscript";
 
 const mocks = vi.hoisted(() => ({
   coachAvailable: vi.fn(),
@@ -397,6 +398,104 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
     // The moves still preview: each is a button that pins the preview board.
     expect(el.querySelector('[data-testid="coach-line"]')?.textContent).toMatch(/2\.\s*.*f3/);
     expect(el.textContent).toContain(translations["Coach.FailedLines"]);
+  });
+
+  describe("moves of the board's game", () => {
+    const AFTER_NC6 = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
+
+    function moveAnswer() {
+      return {
+        id: "a1",
+        role: "assistant" as const,
+        state: "completed" as const,
+        text: "Your [[move:1...e5]] was fine; [[move:2...Nc6]] came later.",
+        turnId: "turn-1",
+        segments: [
+          { type: "text" as const, text: "Your " },
+          { type: "gameMove" as const, halfMoves: 2, san: "e5", fen: AFTER_E4_E5 },
+          { type: "text" as const, text: " was fine; " },
+          { type: "gameMove" as const, halfMoves: 4, san: "Nc6", fen: AFTER_NC6 },
+          { type: "text" as const, text: " came later." },
+        ],
+        board: { fen: AFTER_E4_E5, path: [0, 0] },
+      };
+    }
+
+    test("a move the tab's game holds is a button that puts the board on it; one it lacks is text", async () => {
+      const store = await readyStore();
+      const { tab, tree } = boardTab(["e4", "e5", "Nf3"]);
+      expect(tree.getState().position).toEqual([0, 0, 0]);
+      store.set(personalConversationAtom, {
+        id: "c",
+        messages: [{ id: "q1", role: "user", text: "Mistakes?" }, moveAnswer()],
+      });
+      const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+      await vi.waitFor(() =>
+        expect(el.querySelector('[data-testid="coach-game-move"]')).not.toBeNull(),
+      );
+      const buttons = el.querySelectorAll('[data-testid="coach-game-move"]');
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0].textContent).toBe("1...e5");
+      expect(buttons[0].getAttribute("aria-label")).toBe(
+        translations["PersonalCoach.GameMove.GoTo"].replace("{{move}}", "1...e5"),
+      );
+      // 2...Nc6 is not in this game: it shows as text, never as a button.
+      expect(el.querySelector('[data-testid="personal-coach-answer"]')?.textContent).toMatch(
+        /2\.\.\..*c6 came later/,
+      );
+      await click(buttons[0]);
+      expect(tree.getState().position).toEqual([0, 0]);
+      // The game itself is unchanged.
+      expect(tree.getState().root.children[0].children[0].children).toHaveLength(1);
+    });
+
+    test("in the dock a move of the game is text, not a button", async () => {
+      const store = await readyStore();
+      store.set(personalConversationAtom, {
+        id: "c",
+        messages: [{ id: "q1", role: "user", text: "Mistakes?" }, moveAnswer()],
+      });
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      await vi.waitFor(() =>
+        expect(el.querySelector('[data-testid="personal-coach-answer"]')?.textContent).toMatch(
+          /Your 1\.\.\.e5 was fine/,
+        ),
+      );
+      expect(el.querySelector('[data-testid="coach-game-move"]')).toBeNull();
+    });
+
+    test("the move is found where the position is now, and never before the tree's root", () => {
+      const { tree } = boardTab(["d4"]);
+      tree.getState().goToStart();
+      tree.getState().makeMoves({ payload: ["e4", "e5"] });
+      const root = tree.getState().root;
+      const e5 = { type: "gameMove" as const, halfMoves: 2, san: "e5", fen: AFTER_E4_E5 };
+      // The main line (1.d4) does not reach it; the side line does.
+      expect(locateGameMove(root, e5)).toEqual([1, 0]);
+      // The same position at another move number is another moment of the game.
+      expect(locateGameMove(root, { ...e5, halfMoves: 4 })).toBeNull();
+      expect(locateGameMove(root, { ...e5, halfMoves: 0 })).toBeNull();
+      expect(locateGameMove(root, { ...e5, halfMoves: -3 })).toBeNull();
+    });
+
+    test("in a game from a set-up position the move is counted from the root's own move", () => {
+      // The tab's game starts after 1.e4 e5 (half-move 2) and goes on with 2.Nf3 Nc6.
+      const tab = `board-coach-tab-${tabCount++}`;
+      openTabs.push(tab);
+      const tree = createTreeStore(tab);
+      tree.getState().setState(defaultTree(AFTER_E4_E5));
+      tree.getState().makeMoves({ payload: ["Nf3", "Nc6"] });
+      const root = tree.getState().root;
+      expect(root.halfMoves).toBe(2);
+      // The root's own position is no move of this game: nothing was played to reach it here.
+      expect(
+        locateGameMove(root, { type: "gameMove", halfMoves: 2, san: "e5", fen: AFTER_E4_E5 }),
+      ).toBeNull();
+      // 2...Nc6 is the game's second move from the root.
+      expect(
+        locateGameMove(root, { type: "gameMove", halfMoves: 4, san: "Nc6", fen: AFTER_NC6 }),
+      ).toEqual([0, 0]);
+    });
   });
 
   test("the draft belongs to the window: it survives an unmount and the move between the dock and the board", async () => {
