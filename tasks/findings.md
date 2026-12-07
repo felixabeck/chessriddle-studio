@@ -32460,7 +32460,7 @@ Fixed by re-recording `e2e/coach-page.spec.ts-snapshots/coach-settings-personal-
 
 ### database-files "visible database opener and explicit game button" clicks the centre of a row wider than its pane, so the table sometimes scrolls sideways and the database-labelled-game snapshot fails
 
-* **ID:** f-20261207-05 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261207-05 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-07, Test run of 0c89e313b
 * **CI run:** 47826277069
@@ -32469,6 +32469,9 @@ Fixed by re-recording `e2e/coach-page.spec.ts-snapshots/coach-settings-personal-
 * **Failure scenario:** Job e2e (2/3) of run 47826277069 failed with 7049 pixels (ratio 0.01) different in `database-labelled-game.png`. The actual image shows the games table scrolled sideways (its first visible column is "Plies" instead of "#"), while the preview pane matches. The same tree without one unrelated coach-page snapshot (`3d03898c9`, run 47825258663) passed this job, and the whole spec repeated four times with six workers in the e2e container passed 388/388. The failure is nondeterministic.
 * **Defect:** `second.click()` aims at the centre of the whole row. The row is wider than the games pane (the "#" column made it so, see the note on f-20261130 at "visible database opener and explicit game double-click"), so Playwright first scrolls the table horizontally to bring that point into view. Whether it has to depends on the column widths at the moment of the click. The double-click and Enter variants already act on the visible "Second White" cell.
 * **Proof:** The test clicks the visible "Second White" cell, so the table never scrolls sideways. The spec passes repeated in the container, and the e2e (2/3) job of the repair push is green.
+
+Fixed: the "button" variant clicks the visible "Second White" cell, as the double-click variant does, so the table no longer scrolls sideways before `database-labelled-game.png`. No snapshot changed. The flake did not reproduce locally: the spec repeated four times with six workers in the e2e container passed 388/388 both before and after the change. The cause is therefore taken from the CI images (the table scrolled to start at "Plies", the preview identical) and from the documented row-centre click behaviour. Reviewed by agy lenses correctness, root-cause, tests and code-quality, all approved, with the code-quality nit on the comment fixed. Proof on push: the e2e (2/3) job of the repair push.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"02a0d886bf3e7b9d4c2db2448d7a188d6046086fbd332906432fee60c9de6a5c","header_sha256":"1dfedd8b414939df15927c1e5574fcee3d962f1ec99a0edba735749a238be627","header_status":"handled","input_sha256":"857efb0fd93f3867275dedd1fdb69408bf7d83bd91c6786cc60c10c8fcdbc4ed","kind":"mutation-receipt","operation":"061493c3c2cf9772c69d506a1efe28afc92d3b920cbe1ed6f9c27c26088ab5a9","options":{"section":null},"request_id_sha256":null,"results":["f-20261207-05"],"target":"f-20261207-05","v":1} -->
 
 ---
 
