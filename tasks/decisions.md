@@ -19760,3 +19760,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** One file per set keeps a set atomic and the download on the existing pipeline. Reversal path: `table_set::parse` is the only reader; another container replaces it and `LoadedSet` behind the same `Tables` constructor.
 * **Decided by:** Claude Code (Opus 5.5), endgame trainer implementation 2026-12-07, on the reviewed plan · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"3efab8f9b341e93ff48678043ab31a9182b0fe05af3da8e15201adb0c79875fc","input_sha256":"895320c037d22592c7f53f733458b7ad74c282e3b1927285b0bfad5bbd716d40","kind":"mutation-receipt","operation":"d51bd9c4f8810e9b646ecf43e90de12cf39fa9c2519912cf6b8cc0a1060d3693","options":{"section":null},"request_id_sha256":null,"results":["d-20261207-11"],"target":"decisions-ledger","v":1} -->
+
+### d-20261207-12 — How do the endgame trainer's built-in tables ship with Studio?
+
+* **Question:** Five families need every Syzygy table with at most four pieces (70 tables, 4,346,080 B) offline. How do they ship?
+* **Governs:** src-tauri/src/endgame/service.rs, src-tauri/data/endgame/builtin.tables, src-tauri/data/endgame/NOTICE
+* **Chosen:** One table-set file `src-tauri/data/endgame/builtin.tables` (4,347,972 B), embedded in the binary with `include_bytes!` and probed in place (`SetBytes::Static`), with a `NOTICE` beside it crediting Ronald de Man's generator and its redistribution permission (syzygy1/tb README).
+* **Rejected:** A second bundled resource directory of 70 files: `scripts/install-local.sh` copies only the `sound` resource directory, the resource-directory opener asks for write access on Windows, and the path authority's handle has positional reads only on Unix (plan P20, P21, I-01, I-21, I-22).
+* **Reason:** No install script, path-authority or platform change for the built-in set; the binary grows by about 4.3 MB. Reversal path: replace the `include_bytes!` with a resource directory read through the path authority and a positional-read `Filesystem` adapter.
+* **Decided by:** Claude Code (Opus 5.5), endgame trainer implementation 2026-12-07, on the reviewed plan · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"2c080fc47ae2f60235fb68a10857a7aad03b2360c921c2e89402e50c823e391b","input_sha256":"7ad653bf4ea8876fca108d3f5ee86d643c95bfc7b0529fe91062dd39d3eab528","kind":"mutation-receipt","operation":"b2752521f78d603ba6edb655c6a393c7e5725c34877369c8925ab1716c8dff92","options":{"section":null},"request_id_sha256":null,"results":["d-20261207-12"],"target":"decisions-ledger","v":1} -->
