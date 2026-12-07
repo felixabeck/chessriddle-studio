@@ -32432,7 +32432,7 @@ Fixed in 8a8e13af5 (d-20261207-01). Cause: `playwright.config.ts` ran six worker
 
 ### The ChatGPT Plus/Pro note in Settings → AI moved the committed full-page snapshot coach-settings-personal-row.png, so e2e (3/3) is red after 7edd9eb97
 
-* **ID:** f-20261207-04 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261207-04 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-07, Test run of 58ffb498b
 * **CI run:** 47820124720
@@ -32441,3 +32441,6 @@ Fixed in 8a8e13af5 (d-20261207-01). Cause: `playwright.config.ts` ran six worker
 * **Failure scenario:** 7edd9eb97 adds the note "Continue with ChatGPT needs a ChatGPT Plus or Pro plan …" above the sign-in buttons while no ChatGPT connection is ready. The test "Settings AI category renders Personal coach row with a switch for every connection, turning one on through the notice" screenshots the whole page with API connections only, so the note shifts everything below it and the screenshot no longer matches. Before push only `e2e/coach.spec.ts` was run, because it is the only spec that names the sign-in button.
 * **Defect:** The committed snapshot predates the intended note. The page itself is correct.
 * **Proof:** In the e2e container the snapshot differs only by the added note line and the shift below it. Re-recorded, the test passes there, and the e2e (3/3) job of the repair push is green.
+
+Fixed by re-recording `e2e/coach-page.spec.ts-snapshots/coach-settings-personal-row-coach-page.png` in the e2e container. Before the re-record, the container run reproduced the red. Its diff showed only the new note line and the scroll shift above it, because the test scrolls the Personal coach row into view. The re-record rewrote only this file, and the rerun passed 5/5. CI on the same push had shards 1/3 and 2/3 green, and this was the only failure in 3/3. Reviewed by agy lenses correctness (not applicable), root-cause and tests, which compared expected, actual and diff images: all approved. Proof on push: the e2e (3/3) job of the repair push.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"7bdd602765a2f6524a152bff05aa1f6f4af56b045dee9493e315f07095ff88a2","header_sha256":"8933233fb59894fc7c75068c02b4ddedd63447b40cbe70a75ffda2b8899997c4","header_status":"handled","input_sha256":"f67c33a184415c6abe2ba220722c1d92d081f669ab8d6006fb7cd806d3c6bf96","kind":"mutation-receipt","operation":"f7dcf815d3dd7af52ba1090aab562b5eb95c3583becd7b2c0ee1604acaa7eb11","options":{"section":null},"request_id_sha256":null,"results":["f-20261207-04"],"target":"f-20261207-04","v":1} -->
