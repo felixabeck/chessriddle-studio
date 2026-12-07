@@ -32466,3 +32466,17 @@ Fixed by re-recording `e2e/coach-page.spec.ts-snapshots/coach-settings-personal-
 * **Failure scenario:** Job e2e (2/3) of run 47826277069 failed with 7049 pixels (ratio 0.01) different in `database-labelled-game.png`. The actual image shows the games table scrolled sideways (its first visible column is "Plies" instead of "#"), while the preview pane matches. The same tree without one unrelated coach-page snapshot (`3d03898c9`, run 47825258663) passed this job, and the whole spec repeated four times with six workers in the e2e container passed 388/388. The failure is nondeterministic.
 * **Defect:** `second.click()` aims at the centre of the whole row. The row is wider than the games pane (the "#" column made it so, see the note on f-20261130 at "visible database opener and explicit game double-click"), so Playwright first scrolls the table horizontally to bring that point into view. Whether it has to depends on the column widths at the moment of the click. The double-click and Enter variants already act on the visible "Second White" cell.
 * **Proof:** The test clicks the visible "Second White" cell, so the table never scrolls sideways. The spec passes repeated in the container, and the e2e (2/3) job of the repair push is green.
+
+---
+
+## 2026-12-07 — filed through the inbox spool
+
+### On Windows a user-picked folder whose parent the user may not write (directly under C:\, or the home folder itself) cannot be used as a writable root, because its parent is opened with GENERIC_WRITE
+
+* **ID:** f-20261207-06 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** agy review-root-cause lens on the f-20261207-03 fix, Claude Code 2026-12-07
+* **Where:** `src-tauri/src/infra/path_authority/mod.rs` (`acquire_target` Windows arm and `parent_access_for_operations`), `src-tauri/src/infra/path_authority/workspace.rs` (`retained_workspace_target`, fixed `ParentAccess::Writable`); directory callers in `dialogs.rs`, `verified.rs`, `registry.rs`, `folder_switch.rs`, `workspace.rs`.
+* **Failure scenario:** A standard Windows user picks `C:\Chess` (parent `C:\`, where `BUILTIN\Users` lacks `FILE_WRITE_DATA`) or the profile folder `C:\Users\<name>` itself (parent `C:\Users`) as a database, puzzle, engine or PGN workspace folder. Every write operation on that root acquires it as `AcquireShape::Root` with `parent_access_for_operations(..)` = `ParentAccess::Writable`, so the parent is opened with `GENERIC_WRITE` and the acquisition fails with os error 5, the same mechanism as f-20261207-03. Not observed from a user yet; follows from the code and the default ACLs.
+* **Defect:** For directory targets the retained parent handle only proves the leaf identity, but its access is derived from the operations on the leaf. Before narrowing it, every consumer that receives the parent of a directory target (for example `WorkspaceMutationTarget.parent` when `is_dir`) has to be checked for a mutation or flush of that parent.
+* **Proof:** A Windows test that denies Everyone `FILE_WRITE_DATA` on a temporary parent registers a child folder as a writable root and performs a write operation in it successfully, and the `platform_support` source pin names the chosen access for directory targets.
