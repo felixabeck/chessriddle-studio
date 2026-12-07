@@ -1408,7 +1408,7 @@ impl CollectionService {
         };
         let filename = crate::file_workspace::pgn_name(name)?;
         let target =
-            authority.with_mut(|authority| authority.workspace_mutation_target(workspace))??;
+            authority.with_mut(|authority| authority.workspace_directory_target(workspace))??;
         let locator: Vec<OsString> = folder
             .iter()
             .map(OsString::from)

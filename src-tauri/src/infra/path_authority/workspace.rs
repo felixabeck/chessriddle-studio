@@ -287,9 +287,7 @@ impl PathAuthority {
         }
         let acquired = acquire_stored_target(
             &entry.stored,
-            AcquireShape::Root {
-                parent_access: parent_access_for_operations(&[operation]),
-            },
+            AcquireShape::Root,
             "workspace is unavailable because its root changed",
         )?;
         self.session_protected_ids
@@ -512,11 +510,12 @@ impl PathAuthority {
         operation: PathOperation,
     ) -> Result<PathBuf, Error> {
         let entry = self.persistent_entry_for(handle, operation)?;
-        let parent_access = parent_access_for_operations(&[operation]);
         let shape = if entry.stored.target_is_dir {
-            AcquireShape::Root { parent_access }
+            AcquireShape::Root
         } else {
-            AcquireShape::File { parent_access }
+            AcquireShape::File {
+                parent_access: parent_access_for_operations(&[operation]),
+            }
         };
         let acquired = acquire_stored_target(
             &entry.stored,
@@ -535,12 +534,33 @@ impl PathAuthority {
     }
 
     /// Resolves an opaque workspace capability into retained no-follow descriptors.  This is the
-    /// mutation boundary: callers must not reopen `path()` for filesystem changes.
+    /// mutation boundary: callers must not reopen `path()` for filesystem changes. The entry
+    /// itself is renamed, removed or given a sidecar through `parent`, so the parent is writable.
     pub(crate) fn workspace_mutation_target(
         &mut self,
         handle: &FileWorkspaceHandle,
     ) -> Result<WorkspaceMutationTarget, Error> {
-        let target = self.retained_workspace_target(handle, PathOperation::WritePgn)?;
+        self.workspace_target(handle, ParentAccess::Writable)
+    }
+
+    /// As [`Self::workspace_mutation_target`] for a directory that operations only list or create,
+    /// move and restore children in: the workspace root, a creation parent, a move destination.
+    /// Its own entry is never changed, so its parent is opened read-only, which a user-picked root
+    /// such as `C:\Chess` (parent `C:\`) needs on Windows (f-20261207-06).
+    pub(crate) fn workspace_directory_target(
+        &mut self,
+        handle: &FileWorkspaceHandle,
+    ) -> Result<WorkspaceMutationTarget, Error> {
+        self.workspace_target(handle, ParentAccess::Readable)
+    }
+
+    fn workspace_target(
+        &mut self,
+        handle: &FileWorkspaceHandle,
+        parent_access: ParentAccess,
+    ) -> Result<WorkspaceMutationTarget, Error> {
+        let target =
+            self.retained_workspace_target(handle, PathOperation::WritePgn, parent_access)?;
         let directory = if target.target_is_dir {
             Some(
                 crate::infra::fs::open_verified_directory(&target.path, target.identity)?
@@ -563,6 +583,7 @@ impl PathAuthority {
         &mut self,
         handle: &FileWorkspaceHandle,
         required_operation: PathOperation,
+        parent_access: ParentAccess,
     ) -> Result<RetainedWorkspaceTarget, Error> {
         let entry = self.persistent_entry_for(handle, required_operation)?;
         let path = entry.stored.path.to_path()?;
@@ -571,7 +592,7 @@ impl PathAuthority {
             &path,
             expected,
             entry.stored.target_is_dir,
-            ParentAccess::Writable,
+            parent_access,
         )?;
         if !entry.stored.target_is_dir {
             verify_parent_identity(&parent, entry.stored.parent_identity.as_ref())?;

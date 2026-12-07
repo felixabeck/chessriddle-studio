@@ -2289,6 +2289,18 @@ fn phase_a_parent_access_predicate_and_call_sites_are_explicit() {
     let retained = compact(
         &authority_production[braced_body(authority_production, "fn retained_workspace_target(")],
     );
+    let mutation_target = compact(
+        &authority_production[braced_body(
+            authority_production,
+            "pub(crate) fn workspace_mutation_target(",
+        )],
+    );
+    let directory_target = compact(
+        &authority_production[braced_body(
+            authority_production,
+            "pub(crate) fn workspace_directory_target(",
+        )],
+    );
     let fs_open_directory =
         compact(&fs_source[braced_body(fs_source, "pub(crate) fn open_verified_directory(")]);
     let fs_open_windows_directory = compact(
@@ -2296,6 +2308,7 @@ fn phase_a_parent_access_predicate_and_call_sites_are_explicit() {
     );
     let acquire = compact(&authority[braced_body(authority, "fn acquire_target(")]);
     let shape = compact(&authority[braced_body(authority, "enum AcquireShape {")]);
+    let shape_access = compact(&authority[braced_body(authority, "fn parent_access(self,")]);
     let checks = [
         (
             database.contains("AcquireShape::File{parent_access:parent_access_for_operations(&[operation])"),
@@ -2316,7 +2329,18 @@ fn phase_a_parent_access_predicate_and_call_sites_are_explicit() {
             "registration acquisition",
         ),
         (current.contains("ParentAccess::Readable"), "probe_current access"),
-        (retained.contains("ParentAccess::Writable"), "retained workspace access"),
+        (
+            retained.contains("target_is_dir,parent_access,"),
+            "retained workspace access",
+        ),
+        (
+            mutation_target.contains("workspace_target(handle,ParentAccess::Writable)"),
+            "mutated workspace entry access",
+        ),
+        (
+            directory_target.contains("workspace_target(handle,ParentAccess::Readable)"),
+            "workspace directory access",
+        ),
         (
             fs_open_directory.contains("ParentAccess::Readable"),
             "verified directory access",
@@ -2329,7 +2353,10 @@ fn phase_a_parent_access_predicate_and_call_sites_are_explicit() {
             search_index.matches("ParentAccess::Readable").count() == 2,
             "search-index access call sites",
         ),
-        (acquire.contains("letparent_access=shape.parent_access();"), "acquire access extraction"),
+        (
+            acquire.contains("letparent_access=shape.parent_access(target_is_dir);"),
+            "acquire access extraction",
+        ),
         (acquire.contains("#[cfg(windows)]"), "Windows acquire branch"),
         (acquire.contains("letcanonical=canonical_binding(path)?"), "Windows canonical binding"),
         (
@@ -2340,7 +2367,14 @@ fn phase_a_parent_access_predicate_and_call_sites_are_explicit() {
         ),
         (shape.contains("Dialog{parent_access:ParentAccess}"), "dialog shape"),
         (shape.contains("File{parent_access:ParentAccess}"), "file shape"),
-        (shape.contains("Root{parent_access:ParentAccess}"), "root shape"),
+        (shape.contains("Root,") && !shape.contains("Root{"), "root shape"),
+        (
+            shape_access.contains(
+                "Self::Dialog{parent_access}|Self::File{parent_access}if!target_is_dir=>{parent_access}",
+            ) && shape_access
+                .contains("Self::Dialog{..}|Self::File{..}|Self::Root=>ParentAccess::Readable"),
+            "directory targets open their parent read-only",
+        ),
     ];
     for (condition, label) in checks {
         if !condition {

@@ -252,9 +252,7 @@ impl PathAuthority {
                 return Err(Error::Cancellation);
             }
             let shape = if recorded.target_is_dir {
-                AcquireShape::Root {
-                    parent_access: ParentAccess::Readable,
-                }
+                AcquireShape::Root
             } else {
                 AcquireShape::File {
                     parent_access: ParentAccess::Readable,

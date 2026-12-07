@@ -138,11 +138,7 @@ impl super::PathAuthority {
             })?;
         let acquired = super::acquire_stored_target(
             &root.stored,
-            super::AcquireShape::Root {
-                parent_access: super::parent_access_for_operations(&[
-                    super::PathOperation::DownloadFile,
-                ]),
-            },
+            super::AcquireShape::Root,
             "download root changed before artifact activation",
         )?;
         let root_path = acquired.path;

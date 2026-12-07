@@ -207,7 +207,7 @@ fn list_trash(
         cancellation,
         "workspace mutation lock was poisoned",
     )?;
-    let root = mutation_target(authority, workspace)?;
+    let root = directory_target(authority, workspace)?;
     let snapshot = authority.with_mut(|authority| {
         authority.trash_listing_snapshot(workspace, OsStr::new(TRASH_DIRECTORY))
     })??;
@@ -529,7 +529,7 @@ pub(crate) fn workspace_locator_exists(
     workspace: &FileWorkspaceHandle,
     locator: &[std::ffi::OsString],
 ) -> Result<bool, Error> {
-    let root = mutation_target(authority, workspace)?;
+    let root = directory_target(authority, workspace)?;
     let Some((leaf, parents)) = locator.split_last() else {
         return Err(Error::StaleGame);
     };
@@ -777,7 +777,7 @@ pub(crate) fn create_missing_workspace_file_metadata(
     metadata: WorkspaceMetadata,
     cancellation: &CancellationToken,
 ) -> Result<WorkspaceMetadata, Error> {
-    let root = mutation_target(authority, workspace)?;
+    let root = directory_target(authority, workspace)?;
     let source = mutation_target(authority, entry)?;
     ensure_registered_descendant(&root, &source)?;
     if source.is_dir {
@@ -851,6 +851,15 @@ fn mutation_target(
     entry: &FileWorkspaceHandle,
 ) -> Result<WorkspaceMutationTarget, Error> {
     pgn_path_authority.with_mut(|authority| authority.workspace_mutation_target(entry))?
+}
+
+/// A directory whose own entry the operation never changes: the root, a creation parent, a move
+/// destination. Its parent is opened read-only (f-20261207-06).
+fn directory_target(
+    pgn_path_authority: &SharedPathAuthority,
+    directory: &FileWorkspaceHandle,
+) -> Result<WorkspaceMutationTarget, Error> {
+    pgn_path_authority.with_mut(|authority| authority.workspace_directory_target(directory))?
 }
 
 fn durability_uncertainty(
@@ -1006,7 +1015,7 @@ pub(crate) fn write_workspace_file_metadata_blocking(
         cancellation,
         "workspace mutation lock was poisoned",
     )?;
-    let root = mutation_target(pgn_path_authority, &workspace)?;
+    let root = directory_target(pgn_path_authority, &workspace)?;
     let source = mutation_target(pgn_path_authority, &entry)?;
     ensure_registered_descendant(&root, &source)?;
     if source.is_dir {
@@ -2758,8 +2767,8 @@ pub(crate) fn create_owned_workspace_file_blocking(
         cancellation,
         "workspace mutation lock was poisoned",
     )?;
-    let root = mutation_target(pgn_path_authority, &workspace)?;
-    let parent_target = mutation_target(pgn_path_authority, &parent)?;
+    let root = directory_target(pgn_path_authority, &workspace)?;
+    let parent_target = directory_target(pgn_path_authority, &parent)?;
     ensure_registered_descendant(&root, &parent_target)?;
     let parent_dir = parent_target.directory()?;
     let destination_identity = parent_target.identity;
@@ -2807,8 +2816,8 @@ pub(crate) fn create_owned_workspace_file_blocking(
         parent_dir,
         &target_leaf,
         || {
-            let current_root = mutation_target(pgn_path_authority, &workspace)?;
-            let current_parent = mutation_target(pgn_path_authority, &parent)?;
+            let current_root = directory_target(pgn_path_authority, &workspace)?;
+            let current_parent = directory_target(pgn_path_authority, &parent)?;
             ensure_registered_descendant(&current_root, &current_parent)?;
             if current_parent.identity != destination_identity {
                 return Err(Error::Conflict(
@@ -2994,7 +3003,7 @@ pub(crate) fn ensure_workspace_folder_blocking(
     workspace_mutation: &Mutex<()>,
     cancellation: &CancellationToken,
 ) -> Result<FileWorkspaceHandle, Error> {
-    let root = mutation_target(pgn_path_authority, workspace)?;
+    let root = directory_target(pgn_path_authority, workspace)?;
     match crate::infra::path_authority::find_named_directory_at(
         root.directory()?,
         name,
@@ -3036,8 +3045,8 @@ fn create_workspace_directory_inner(
         cancellation,
         "workspace mutation lock was poisoned",
     )?;
-    let root = mutation_target(pgn_path_authority, &workspace)?;
-    let parent_target = mutation_target(pgn_path_authority, &parent)?;
+    let root = directory_target(pgn_path_authority, &workspace)?;
+    let parent_target = directory_target(pgn_path_authority, &parent)?;
     ensure_registered_descendant(&root, &parent_target)?;
     let parent_dir = parent_target.directory()?;
     let name = validate_name(&name)?.to_string();
@@ -3148,9 +3157,9 @@ fn move_workspace_entry_blocking(
         cancellation,
         "workspace mutation lock was poisoned",
     )?;
-    let root = mutation_target(pgn_path_authority, &workspace)?;
+    let root = directory_target(pgn_path_authority, &workspace)?;
     let source = mutation_target(pgn_path_authority, &entry)?;
-    let destination = mutation_target(pgn_path_authority, &target_directory)?;
+    let destination = directory_target(pgn_path_authority, &target_directory)?;
     ensure_registered_descendant(&root, &source)?;
     ensure_registered_descendant(&root, &destination)?;
     let name = source.leaf.clone();
@@ -3240,7 +3249,7 @@ pub(crate) fn rename_workspace_file_blocking(
         cancellation,
         "workspace mutation lock was poisoned",
     )?;
-    let root = mutation_target(pgn_path_authority, &workspace)?;
+    let root = directory_target(pgn_path_authority, &workspace)?;
     let source = mutation_target(pgn_path_authority, &entry)?;
     ensure_registered_descendant(&root, &source)?;
     if source.is_dir {
@@ -3353,7 +3362,7 @@ pub(crate) fn trash_entry(
         cancellation,
         "workspace mutation lock was poisoned",
     )?;
-    let root = mutation_target(pgn_path_authority, workspace)?;
+    let root = directory_target(pgn_path_authority, workspace)?;
     let source = mutation_target(pgn_path_authority, entry)?;
     ensure_registered_descendant(&root, &source)?;
     let root_dir = root.directory()?;
@@ -3551,7 +3560,7 @@ fn restore_trash_item(
         cancellation,
         "workspace mutation lock was poisoned",
     )?;
-    let root = mutation_target(pgn_path_authority, workspace)?;
+    let root = directory_target(pgn_path_authority, workspace)?;
     let source = trash_item_target(&root, item, true, cancellation)?;
     let trash_root = root.path().join(TRASH_DIRECTORY);
     source
@@ -3685,7 +3694,7 @@ fn remove_trash_blocking(
             cancellation,
             "workspace mutation lock was poisoned",
         )?;
-        let root = mutation_target(authority, workspace)?;
+        let root = directory_target(authority, workspace)?;
         let trash = match open_trash_directory(root.directory()?, OsStr::new(TRASH_DIRECTORY), true)
         {
             Ok(trash) => trash,
@@ -6526,6 +6535,49 @@ mod tests {
                 enumerated_workspace_entry(&root, leaf).modified_seconds
             );
         }
+    }
+
+    /// f-20261207-06: a standard user may create `C:\Chess` but not write `C:\` above it. The
+    /// picked folder is granted, promoted and written through the production entry points, which
+    /// open the root's parent read-only and only a changed entry's parent writable.
+    #[cfg(windows)]
+    #[test]
+    fn windows_picked_root_whose_parent_the_user_may_not_write_accepts_workspace_writes() {
+        use crate::infra::path_authority::windows_tests::{
+            assert_write_open_refused, DenyWriteData,
+        };
+        let directory = tempfile::tempdir().expect("temporary registry parent");
+        let drive = directory.path().join("drive");
+        let root = drive.join("Chess");
+        fs::create_dir_all(&root).expect("workspace root");
+        let _deny = DenyWriteData::new(&drive);
+        assert_write_open_refused(&drive);
+
+        let (state, workspace) = promoted_workspace_state(&directory, &root, 4);
+        let folder = create_named_directory(&state, &workspace, "Archive").expect("folder");
+        assert!(root.join("Archive").is_dir());
+        let file = create_test_workspace_entry(&state, &workspace, false).expect("file");
+        assert!(root.join("created.pgn").is_file());
+        rename_workspace_file_blocking(
+            workspace.clone(),
+            file.handle.clone(),
+            "renamed".into(),
+            WorkspaceMetadata::default(),
+            &state.pgn_path_authority,
+            &state.workspace_mutation,
+            &CancellationToken::new(),
+        )
+        .expect("a file in the root is renamed");
+        assert!(root.join("renamed.pgn").is_file());
+        trash_entry(
+            &state.pgn_path_authority,
+            &state.workspace_mutation,
+            &workspace,
+            &folder.handle,
+            &CancellationToken::new(),
+        )
+        .expect("a folder in the root is trashed");
+        assert!(!root.join("Archive").exists());
     }
 
     #[cfg(windows)]

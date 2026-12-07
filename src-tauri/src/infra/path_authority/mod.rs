@@ -343,7 +343,7 @@ fn map_db3_children_cancellable<T>(
 }
 
 #[cfg(all(test, windows))]
-mod windows_tests;
+pub(crate) mod windows_tests;
 
 fn conflict_if_replaced(error: Error, message: &str) -> Error {
     #[cfg(unix)]
@@ -3982,27 +3982,33 @@ fn validate_target(path: &Path, class: PathClass) -> Result<Identity, Error> {
     identity(path)
 }
 
+/// `parent_access` is the access a *file* target's retained parent needs: an atomic save or a
+/// removal writes that parent. A directory's parent only proves the directory's identity and is
+/// opened read-only whatever the operations, so `Root` carries none and a directory picked
+/// through `Dialog` ignores it. Demanding `GENERIC_WRITE` there refused every folder whose parent
+/// a standard Windows user may not write, such as `C:\Chess` below `C:\` (f-20261207-06).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AcquireShape {
     Dialog { parent_access: ParentAccess },
     File { parent_access: ParentAccess },
-    Root { parent_access: ParentAccess },
+    Root,
 }
 
 impl AcquireShape {
     fn for_persistent_class(class: PathClass, parent_access: ParentAccess) -> Self {
         if class == PathClass::PersistentCustomRoot {
-            Self::Root { parent_access }
+            Self::Root
         } else {
             Self::File { parent_access }
         }
     }
 
-    fn parent_access(self) -> ParentAccess {
+    fn parent_access(self, target_is_dir: bool) -> ParentAccess {
         match self {
-            Self::Dialog { parent_access }
-            | Self::File { parent_access }
-            | Self::Root { parent_access } => parent_access,
+            Self::Dialog { parent_access } | Self::File { parent_access } if !target_is_dir => {
+                parent_access
+            }
+            Self::Dialog { .. } | Self::File { .. } | Self::Root => ParentAccess::Readable,
         }
     }
 }
@@ -4033,7 +4039,6 @@ fn acquire_target(path: &Path, shape: AcquireShape) -> Result<AcquiredTarget, Er
     #[cfg(all(test, unix))]
     ACQUIRE_TARGET_CALLS.with(|calls| calls.set(calls.get().saturating_add(1)));
 
-    let parent_access = shape.parent_access();
     let (identity, target_is_dir) = match shape {
         AcquireShape::Dialog { .. } => {
             let meta = fs::symlink_metadata(path)?;
@@ -4045,11 +4050,12 @@ fn acquire_target(path: &Path, shape: AcquireShape) -> Result<AcquiredTarget, Er
             (identity(path)?, meta.is_dir())
         }
         AcquireShape::File { .. } => (validate_target(path, PathClass::PersistentFile)?, false),
-        AcquireShape::Root { .. } => (
+        AcquireShape::Root => (
             validate_target(path, PathClass::PersistentCustomRoot)?,
             true,
         ),
     };
+    let parent_access = shape.parent_access(target_is_dir);
 
     if !has_normal_leaf(path) {
         return Ok(AcquiredTarget {
@@ -4274,9 +4280,7 @@ fn is_engine_root_use(stored: &StoredEntry, operation: PathOperation) -> bool {
 fn engine_read_search_directory(stored: &StoredEntry) -> Result<CapabilityDirectory, Error> {
     let acquired = acquire_stored_target(
         stored,
-        AcquireShape::Root {
-            parent_access: ParentAccess::Readable,
-        },
+        AcquireShape::Root,
         "workspace is unavailable because its root changed",
     )?;
     let directory = if let Some((parent, leaf)) = acquired.parent_and_leaf {
@@ -6131,9 +6135,7 @@ impl PathAuthority {
         }
         let acquired = acquire_stored_target(
             &root_entry.stored,
-            AcquireShape::Root {
-                parent_access: parent_access_for_operations(&[PathOperation::DownloadFile]),
-            },
+            AcquireShape::Root,
             "download root changed before artifact reservation",
         )?;
         let root_path = acquired.path;
@@ -6234,9 +6236,7 @@ impl PathAuthority {
         }
         let acquired = acquire_stored_target(
             &root.stored,
-            AcquireShape::Root {
-                parent_access: parent_access_for_operations(&[PathOperation::DownloadFile]),
-            },
+            AcquireShape::Root,
             "download root changed before artifact activation",
         )?;
         let root_path = acquired.path;
@@ -6328,9 +6328,7 @@ impl PathAuthority {
         // Re-prove the stored spelling immediately before publishing the capability.
         acquire_stored_target(
             &root.stored,
-            AcquireShape::Root {
-                parent_access: parent_access_for_operations(&[PathOperation::DownloadFile]),
-            },
+            AcquireShape::Root,
             "download root changed before artifact activation",
         )?;
         let durability = self.commit_registry(

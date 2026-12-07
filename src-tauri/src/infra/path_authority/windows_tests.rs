@@ -766,10 +766,10 @@ fn default_root_whose_kind_folder_exists_in_another_case_activates_and_resolves_
 
 /// Denies Everyone `FILE_WRITE_DATA` on one directory for the guard's lifetime, the way a
 /// standard user's token meets `C:\Users`. A deny entry binds an elevated runner as well.
-struct DenyWriteData(std::path::PathBuf);
+pub(crate) struct DenyWriteData(std::path::PathBuf);
 
 impl DenyWriteData {
-    fn new(path: &std::path::Path) -> Self {
+    pub(crate) fn new(path: &std::path::Path) -> Self {
         let output = std::process::Command::new("icacls")
             .arg(path)
             .args(["/deny", "*S-1-1-0:(WD)"])
@@ -791,30 +791,71 @@ impl Drop for DenyWriteData {
 
 #[test]
 fn home_whose_parent_the_user_may_not_write_is_acquired() {
-    use std::os::windows::fs::OpenOptionsExt as _;
-    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
     // f-20261207-03: a standard user can write their profile but not `C:\Users` above it.
     let dir = tempfile::tempdir().unwrap();
     let users = dir.path().join("Users");
     let home_path = users.join("player");
     fs::create_dir_all(&home_path).unwrap();
     let _deny = DenyWriteData::new(&users);
-    let write_open = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
-        .open(&users);
-    assert_eq!(
-        write_open.map(|_| ()).unwrap_err().kind(),
-        std::io::ErrorKind::PermissionDenied,
-        "the fixture must refuse write access on the parent"
-    );
+    assert_write_open_refused(&users);
 
     let home = HomeDir::try_for_test(&home_path, RELEASE_APP_IDENTIFIER)
         .expect("home is acquired under a parent the user may not write");
     let authorized = ensure_home_owned_default_dir(&home, VisibleDefaultKind::Databases)
         .expect("the default folder is created inside home");
     assert!(authorized.path().is_dir());
+}
+
+/// Asserts the fixture's deny entry refuses a write open of `path`, so a test that needs it goes
+/// red if the deny does not bite.
+pub(crate) fn assert_write_open_refused(path: &std::path::Path) {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+    let write_open = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path);
+    assert_eq!(
+        write_open.map(|_| ()).unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied,
+        "the fixture must refuse write access on the parent"
+    );
+}
+
+#[test]
+fn picked_folder_whose_parent_the_user_may_not_write_is_a_writable_root() {
+    // f-20261207-06: a standard user may create `C:\Chess` but not write `C:\` above it.
+    let dir = tempfile::tempdir().unwrap();
+    let drive = dir.path().join("drive");
+    let chess = drive.join("Chess");
+    let databases = drive.join("Databases");
+    fs::create_dir_all(&chess).unwrap();
+    fs::create_dir_all(&databases).unwrap();
+    let mut authority = PathAuthority::open(dir.path().join("registry.json"), vec![]).unwrap();
+    let _deny = DenyWriteData::new(&drive);
+    assert_write_open_refused(&drive);
+
+    let workspace = authority
+        .get_or_create_file_workspace_root(&chess, "Chess", None)
+        .expect("a folder below a parent the user may not write registers as a workspace");
+    authority
+        .workspace_root(&workspace, PathOperation::WritePgn)
+        .expect("the workspace root is acquired for a write");
+    let root = authority
+        .workspace_directory_target(&workspace)
+        .expect("the workspace root opens as a directory target");
+    let created =
+        crate::infra::fs::create_dir_at_committed(root.directory().unwrap(), OsStr::new("games"))
+            .expect("a folder is created inside the root");
+    assert!(matches!(
+        created,
+        crate::infra::fs::AtomicFileOutcome::DurableCommit
+    ));
+    assert!(chess.join("games").is_dir());
+    authority
+        .get_or_create_database_root(&databases, "Databases", None)
+        .expect("a sibling folder registers as a database root");
 }
 
 #[test]

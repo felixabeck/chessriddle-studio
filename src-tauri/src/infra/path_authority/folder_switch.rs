@@ -2079,12 +2079,7 @@ impl PathAuthority {
         if self.has_unresolved_journal(kind) {
             return Err(Error::FolderSwitch(FolderSwitchFailure::InterruptedMove));
         }
-        let target_acquired = acquire_target(
-            target_path,
-            AcquireShape::Root {
-                parent_access: ParentAccess::Readable,
-            },
-        )?;
+        let target_acquired = acquire_target(target_path, AcquireShape::Root)?;
         reject_disagreeing_expected_identity(&target_acquired.identity, target_expected_identity)?;
 
         let active_id = self.active_root_id_for_kind(kind);
@@ -2347,13 +2342,8 @@ impl PathAuthority {
                     open_verified_directory(&source_path, (source_identity.a, source_identity.b))
                         .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::IdentityChanged))?;
 
-                let target_acquired = acquire_target(
-                    &target_path,
-                    AcquireShape::Root {
-                        parent_access: ParentAccess::Readable,
-                    },
-                )
-                .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::IdentityChanged))?;
+                let target_acquired = acquire_target(&target_path, AcquireShape::Root)
+                    .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::IdentityChanged))?;
                 if target_acquired.identity != target_identity {
                     return Err(Error::FolderSwitch(FolderSwitchFailure::IdentityChanged));
                 }
