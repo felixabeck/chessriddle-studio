@@ -213,6 +213,11 @@ vi.mock("../common/ConfirmModal", () => ({
     ) : null,
 }));
 vi.mock("../common/GameNotation", () => ({ default: () => null }));
+// The analysis board's Engines panel and listener have their own tests; here they only mark presence.
+vi.mock("@/components/panels/analysis/AnalysisPanel", () => ({
+  default: () => <div data-testid="engines-panel" />,
+}));
+vi.mock("@/components/boards/EvalListener", () => ({ default: () => null }));
 vi.mock("../common/ChallengeHistory", async (original) => {
   const actual = await original<typeof import("../common/ChallengeHistory")>();
   return {
@@ -318,10 +323,24 @@ async function renderSource(puzzleSource?: "chessriddle" | "offline") {
 }
 async function clickTraining(key: string) {
   const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-    (node) => node.textContent === key,
+    (node) => node.textContent === key || node.getAttribute("aria-label") === key,
   );
   expect(button).toBeDefined();
   await act(async () => button!.click());
+}
+/** Opens the top bar's mode menu and picks one of its items (Tactics, Mistakes, the website). */
+async function clickModeMenu(key: string) {
+  const target = document.querySelector<HTMLButtonElement>("[data-training-mode]");
+  expect(target).not.toBeNull();
+  await act(async () => target!.click());
+  let item: HTMLElement | undefined;
+  await vi.waitFor(() => {
+    item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) =>
+      node.textContent?.includes(key),
+    );
+    expect(item).toBeDefined();
+  });
+  await act(async () => item!.click());
 }
 
 test.each([undefined, "offline", "chessriddle"] as const)(
@@ -473,10 +492,10 @@ test.each(["notConnected", "authentication", "invalidGrant"])(
     await clickTraining("Home.ChessRiddle.Connect");
     expect(mocks.chessriddleTrainingNext).toHaveBeenCalledTimes(2);
     expect(mocks.chessriddleMistakeCount).toHaveBeenCalledTimes(2);
-    expect(panel.textContent).toContain("Training.Title");
+    expect(panel.textContent).toContain("Training.VariationTree");
     expect(panel.textContent).toContain("Training.Tactics");
     mocks.chessriddleTrainingNext.mockRejectedValueOnce(error);
-    await clickTraining("Training.Tactics");
+    await clickModeMenu("Training.Tactics");
     await clickTraining("Training.TryAgain");
     expect(sessions.get("puzzles-test")?.phase).toBe("solving");
   },
@@ -568,20 +587,21 @@ test("two mounted training tabs share settings and finished-attempt summaries", 
     expect(panel.textContent).toContain("Training.Motif.fork");
   }
   await act(async () => sessions.submit("training-one", true));
-  for (const row of document.querySelectorAll("[data-training-summary]"))
-    expect(row.textContent).toBe(
-      "Training.Session.TitleTraining.Session.Rating 1508 (+8)Training.Session.Solved 1 / 1Training.Session.Success 100%",
-    );
+  const chips = document.querySelectorAll("[data-training-rating]");
+  expect(chips).toHaveLength(2);
+  for (const chip of chips) {
+    expect(chip.textContent).toBe("Training.You 1508 (+8)");
+    expect(chip.getAttribute("aria-label")).toBe("Training.Session.Rating 1508 (+8)");
+  }
 });
 
 test("before any finished attempt the session summary shows only the rating, using a dash if unknown", async () => {
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
   await renderSource("chessriddle");
-  expect(document.querySelector("[data-training-rating]")?.textContent).toBe(
+  expect(document.querySelector("[data-training-rating]")?.textContent).toBe("Training.You —");
+  expect(document.querySelector("[data-training-rating]")?.getAttribute("aria-label")).toBe(
     "Training.Session.Rating —",
   );
-  expect(document.querySelector("[data-training-solved]")).toBeNull();
-  expect(document.querySelector("[data-training-success]")).toBeNull();
 });
 
 test("settings refused by the backend hides the control silently", async () => {
@@ -592,7 +612,7 @@ test("settings refused by the backend hides the control silently", async () => {
 });
 
 test.each([false, true])(
-  "profile read failure is visible beside the rating and Retry recovers, unreadable=%s",
+  "profile read failure is visible in the training panel and Retry recovers, unreadable=%s",
   async (unreadable) => {
     mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
     if (unreadable)
@@ -602,30 +622,26 @@ test.each([false, true])(
       });
     else mocks.chessriddleAccount.mockRejectedValueOnce("network");
     await renderSource("chessriddle");
-    const summary = document.querySelector("[data-training-summary]")!;
-    expect(summary.querySelector("[role=alert]")?.textContent).toBe(
+    const panel = document.querySelector("[data-training-panel]")!;
+    expect(panel.querySelector("[role=alert]")?.textContent).toBe(
       unreadable ? "Training.Error.Server" : "Training.Error.Network",
     );
-    expect(summary.querySelector("[data-training-rating]")?.textContent).toBe(
-      "Training.Session.Rating —",
-    );
+    expect(panel.querySelector("[data-training-rating]")?.textContent).toBe("Training.You —");
     mocks.chessriddleAccount.mockResolvedValue({
       ...connectedAccount,
       account: { ...connectedAccount.account, tactic_rating: 1550 },
     });
     await clickTraining("Training.Retry");
     expect(mocks.chessriddleAccount).toHaveBeenCalledTimes(2);
-    expect(summary.querySelector("[role=alert]")).toBeNull();
-    expect(summary.querySelector("[data-training-rating]")?.textContent).toBe(
-      "Training.Session.Rating 1550",
-    );
+    expect(panel.querySelector("[role=alert]")).toBeNull();
+    expect(panel.querySelector("[data-training-rating]")?.textContent).toBe("Training.You 1550");
   },
 );
 
 test("the website button invokes the fixed-destination command", async () => {
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
   await renderSource("chessriddle");
-  await clickTraining("Training.Website");
+  await clickModeMenu("Training.Website");
   expect(mocks.chessriddleOpenWebsite).toHaveBeenCalledExactlyOnceWith();
   expect(document.querySelector('[data-training-panel] [role="alert"]')).toBeNull();
 });
@@ -634,12 +650,12 @@ test("a refused website command renders its typed error and can be retried", asy
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
   mocks.chessriddleOpenWebsite.mockRejectedValueOnce("browser");
   await renderSource("chessriddle");
-  await clickTraining("Training.Website");
+  await clickModeMenu("Training.Website");
   expect(mocks.chessriddleOpenWebsite).toHaveBeenCalledExactlyOnceWith();
   expect(document.querySelector('[data-training-panel] [role="alert"]')?.textContent).toBe(
     "Training.Error.Browser",
   );
-  await clickTraining("Training.Website");
+  await clickModeMenu("Training.Website");
   expect(mocks.chessriddleOpenWebsite).toHaveBeenCalledTimes(2);
   expect(document.querySelector('[data-training-panel] [role="alert"]')).toBeNull();
 });
@@ -739,6 +755,104 @@ test("training shortcuts respect bindings, disabled submit, fields, dialogs, mod
       "Training.Shortcuts.Title",
     ),
   );
+});
+
+test("the Rated choice saves the account default, locks after the first move and is hidden for mistakes", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
+  mocks.chessriddleSaveTrainingSettings.mockImplementation(async (values) => values);
+  await renderSource("chessriddle");
+  const option = (value: string) =>
+    document.querySelector<HTMLInputElement>(`[data-training-rated] input[value="${value}"]`);
+  expect(option("rated")?.checked).toBe(true);
+  await act(async () => option("unrated")!.click());
+  expect(sessions.get("puzzles-test")?.rated).toBe(false);
+  await vi.waitFor(() =>
+    expect(mocks.chessriddleSaveTrainingSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ratedDefault: false }),
+    ),
+  );
+  await act(async () => sessions.append("puzzles-test", "e7e5"));
+  expect(option("rated")?.disabled).toBe(true);
+  await act(async () => option("rated")!.click());
+  expect(sessions.get("puzzles-test")?.rated).toBe(false);
+  await act(async () => sessions.next("puzzles-test", "mistakes"));
+  expect(document.querySelector("[data-training-rated]")).toBeNull();
+});
+
+test("a failed save of the Rated choice shows its error in the training panel", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
+  mocks.chessriddleSaveTrainingSettings.mockRejectedValue("network");
+  await renderSource("chessriddle");
+  const panel = document.querySelector("[data-training-panel]")!;
+  expect(panel.querySelector('[role="alert"]')).toBeNull();
+  await act(async () =>
+    document
+      .querySelector<HTMLInputElement>('[data-training-rated] input[value="unrated"]')!
+      .click(),
+  );
+  await vi.waitFor(() =>
+    expect(panel.querySelector('[role="alert"]')?.textContent).toBe("Training.Error.Network"),
+  );
+});
+
+test("after the verdict a board move joins the tree as a variation", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSubmit.mockResolvedValue({
+    isCorrect: true,
+    tooShort: false,
+    rated: true,
+    ratingChange: 8,
+    playerRating: 1508,
+    feedback: { code: "correct" },
+    correctVariation: ["e7e5", "g1f3", "b8c6"],
+  });
+  await renderSource("chessriddle");
+  await act(async () => {
+    for (const token of ["e7e5", "g1f3", "b8c6"]) sessions.append("puzzles-test", token);
+  });
+  await act(async () => sessions.submit("puzzles-test"));
+  expect(sessions.get("puzzles-test")?.phase).toBe("verdict");
+  const tree = () => sessions.get("puzzles-test")!.treeStore!.getState();
+  await act(async () => tree().goToStart());
+  expect(mocks.board?.movable?.color).not.toBeUndefined();
+  await humanMove("d7", "d5");
+  expect(tree().root.children.map((child) => child.san)).toEqual(["e5", "d5"]);
+});
+
+test("training arrow keys leave a focused slider and an open engine-line preview alone", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  await renderSource("chessriddle");
+  await act(async () => {
+    for (const token of ["e7e5", "g1f3", "b8c6"]) sessions.append("puzzles-test", token);
+  });
+  const depth = () => sessions.get("puzzles-test")?.treeStore?.getState().position.length;
+  const press = async (target: Element) =>
+    act(async () => {
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowLeft", code: "ArrowLeft", bubbles: true }),
+      );
+      target.dispatchEvent(
+        new KeyboardEvent("keyup", { key: "ArrowLeft", code: "ArrowLeft", bubbles: true }),
+      );
+    });
+  const slider = document.createElement("div");
+  slider.setAttribute("role", "slider");
+  slider.tabIndex = 0;
+  host.append(slider);
+  slider.focus();
+  await press(slider);
+  expect(depth()).toBe(3);
+  slider.remove();
+  const preview = document.createElement("div");
+  preview.setAttribute("data-engine-line-preview", "");
+  document.body.append(preview);
+  await press(document.body);
+  expect(depth()).toBe(3);
+  preview.remove();
+  await press(document.body);
+  expect(depth()).toBe(2);
 });
 
 function solutionButton() {

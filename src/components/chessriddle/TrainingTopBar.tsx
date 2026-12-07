@@ -1,0 +1,198 @@
+import { Menu, Paper, SegmentedControl, Tooltip, UnstyledButton } from "@mantine/core";
+import { ChevronDown, ExternalLink, Keyboard, Settings, Star } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import type { TrainingSettings } from "@/bindings";
+import { Emoji } from "@/components/common/Emoji";
+import IconAction from "@/components/common/IconAction";
+import { emojiOf } from "@/components/common/iconCatalog";
+import type { TrainingSession } from "@/state/chessRiddleTraining";
+import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTraining";
+import type { trainingSummary } from "@/state/chessRiddleTrainingSummary";
+import { trainingDepth } from "@/utils/chessRiddleTraining";
+import TrainingTimer from "./TrainingTimer";
+import { useTrainingTree } from "./useTrainingSession";
+import classes from "./TrainingTopBar.module.css";
+
+type Summary = ReturnType<typeof trainingSummary.get>;
+
+/** The website's top bar: mode, move counter, Rated/Unrated, timer, the user's rating, settings. */
+export default function TrainingTopBar({
+  id,
+  state,
+  summary,
+  effective,
+  settingsReady,
+  activeFilters,
+  websitePending,
+  onOpenSettings,
+  onOpenShortcuts,
+  onOpenWebsite,
+}: {
+  id: string;
+  state: TrainingSession;
+  summary: Summary;
+  effective: TrainingSettings;
+  settingsReady: boolean;
+  activeFilters: string;
+  websitePending: boolean;
+  onOpenSettings: () => void;
+  onOpenShortcuts: () => void;
+  onOpenWebsite: () => void;
+}) {
+  const { t } = useTranslation();
+  const { puzzle, phase, treeStore, source } = state;
+  const tree = useTrainingTree(treeStore);
+  const solving = phase === "solving";
+  const modeLabel = source === "tactics" ? t("Training.Tactics") : t("Training.Mistakes");
+  const mistakesLabel =
+    state.mistakeCount === null
+      ? t("Training.Mistakes")
+      : t("Training.MistakesCount", { mistakes: state.mistakeCount });
+  const switchDisabled = phase === "submitting" || !state.available;
+  const ratedLocked = !sessions.canChangeRated(id, state);
+  const ratingChange =
+    summary.ratedAttempts > 0 ? ` (${summary.change >= 0 ? "+" : ""}${summary.change})` : "";
+  const ratingDetails =
+    summary.attempts > 0
+      ? `${t("Training.Session.Solved")} ${summary.correct} / ${summary.attempts} · ${t("Training.Session.Success")} ${Math.round((summary.correct / summary.attempts) * 100)}%`
+      : t("Training.Session.Title");
+  return (
+    <Paper withBorder className={classes.bar} data-training-topbar>
+      <Menu
+        position="bottom-start"
+        shadow="md"
+        withinPortal
+        classNames={{ dropdown: classes.menu, itemLabel: classes.menuLabel }}
+      >
+        <Menu.Target>
+          <UnstyledButton
+            className={classes.mode}
+            aria-label={`${t("Training.Mode")}: ${modeLabel}`}
+            data-training-mode
+          >
+            <Emoji glyph={source === "tactics" ? emojiOf("tactics") : emojiOf("due")} />
+            <span className={classes.modeLabel}>{modeLabel}</span>
+            <ChevronDown size={14} aria-hidden />
+          </UnstyledButton>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Item
+            leftSection={<Emoji glyph={emojiOf("tactics")} />}
+            disabled={switchDisabled}
+            aria-current={source === "tactics" ? "true" : undefined}
+            onClick={() => void sessions.next(id, "tactics")}
+          >
+            {t("Training.Tactics")}
+          </Menu.Item>
+          <Menu.Item
+            leftSection={<Emoji glyph={emojiOf("due")} />}
+            disabled={switchDisabled}
+            aria-current={source === "mistakes" ? "true" : undefined}
+            onClick={() => void sessions.next(id, "mistakes")}
+          >
+            {mistakesLabel}
+          </Menu.Item>
+          <Menu.Divider />
+          <Menu.Item
+            leftSection={<ExternalLink size={14} />}
+            disabled={websitePending}
+            onClick={onOpenWebsite}
+          >
+            {t("Training.Website")}
+          </Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+      {effective.showMoveCounter && puzzle && tree && (
+        <span
+          className={classes.chip}
+          aria-label={t("Training.MoveCount", {
+            entered: trainingDepth(tree.root),
+            total: puzzle.solutionPlyCount,
+          })}
+          data-training-move-count
+        >
+          {trainingDepth(tree.root)} / {puzzle.solutionPlyCount}
+        </span>
+      )}
+      {source === "tactics" && puzzle && (
+        <Tooltip label={t("Training.RatedLocked")} disabled={!ratedLocked || !solving}>
+          <SegmentedControl
+            size="xs"
+            radius="xl"
+            className={classes.rated}
+            aria-label={t("Training.RatedChoice")}
+            value={state.rated ? "rated" : "unrated"}
+            disabled={ratedLocked}
+            onChange={(value) => sessions.setRated(id, value === "rated")}
+            data={[
+              {
+                value: "rated",
+                label: (
+                  <span className={classes.ratedLabel}>
+                    <Star size={12} fill="currentColor" aria-hidden />
+                    {t("Training.RatedOption")}
+                  </span>
+                ),
+              },
+              {
+                value: "unrated",
+                label: (
+                  <span className={classes.ratedLabel}>
+                    <Star size={12} aria-hidden />
+                    {t("Training.UnratedOption")}
+                  </span>
+                ),
+              },
+            ]}
+            data-training-rated
+          />
+        </Tooltip>
+      )}
+      {solving && effective.showTimer && state.elapsedStart !== null && (
+        <span className={classes.timer}>
+          <TrainingTimer start={state.elapsedStart} settings={effective} />
+        </span>
+      )}
+      {settingsReady && (
+        <span id={`training-filters-${id}`} className={classes.filters} data-training-filters>
+          {activeFilters}
+        </span>
+      )}
+      <div className={classes.end}>
+        <Tooltip
+          label={ratingDetails}
+          multiline
+          maw="calc(100vw - 2rem)"
+          middlewares={{ flip: true, shift: true }}
+        >
+          <span
+            className={classes.chip}
+            data-training-rating
+            aria-label={`${t("Training.Session.Rating")} ${summary.rating ?? "—"}${ratingChange}`}
+          >
+            <span className={classes.you}>{t("Training.You")}</span> {summary.rating ?? "—"}
+            {ratingChange}
+          </span>
+        </Tooltip>
+        {settingsReady && (
+          <IconAction
+            variant="subtle"
+            label={t("Training.Settings.Title")}
+            title={activeFilters}
+            aria-describedby={`training-filters-${id}`}
+            onClick={onOpenSettings}
+          >
+            <Settings size={18} />
+          </IconAction>
+        )}
+        <IconAction
+          variant="subtle"
+          label={t("Training.Shortcuts.Title")}
+          onClick={onOpenShortcuts}
+        >
+          <Keyboard size={18} />
+        </IconAction>
+      </div>
+    </Paper>
+  );
+}

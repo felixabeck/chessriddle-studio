@@ -48,6 +48,8 @@ pub(crate) struct TrainingSettings {
     pub show_move_counter: bool,
     pub timer_mode: String,
     pub timer_duration: u32,
+    /// The website's `is_rated_default`: whether a new tactic starts rated.
+    pub rated_default: bool,
 }
 
 pub(crate) fn valid_motif(value: &str) -> bool {
@@ -88,6 +90,7 @@ impl TrainingSettings {
             "show_move_counter": self.show_move_counter,
             "timer_mode": self.timer_mode,
             "timer_duration": self.timer_duration,
+            "is_rated_default": self.rated_default,
         }))
     }
 }
@@ -102,6 +105,8 @@ pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
         show_move_counter: serde_json::Value,
         timer_mode: serde_json::Value,
         timer_duration: serde_json::Value,
+        #[serde(default)]
+        is_rated_default: serde_json::Value,
     }
     let wire: Wire = serde_json::from_slice(body).map_err(|_| AccountError::Server)?;
     Ok(TrainingSettings {
@@ -132,6 +137,8 @@ pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
                 (u64::from(MIN_TIMER_DURATION)..=u64::from(MAX_TIMER_DURATION)).contains(value)
             })
             .map_or(DEFAULT_TIMER_DURATION, |value| value as u32),
+        // The server's default: puzzles are rated unless the user turned it off.
+        rated_default: wire.is_rated_default.as_bool().unwrap_or(true),
     })
 }
 
@@ -276,6 +283,8 @@ pub(crate) struct TrainingSubmission {
     pub tree: TrainingTreeNode,
     pub elapsed_ms: u32,
     pub solution_shown: bool,
+    /// The user's Rated/Unrated choice; only a tactic without the shown solution can be rated.
+    pub rated: bool,
     pub idempotency_key: String,
     pub motif: Option<String>,
 }
@@ -349,7 +358,9 @@ pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, Ac
     Ok(SubmitBody {
         variation_tree,
         time_taken_ms: request.elapsed_ms,
-        is_rated: request.source == TrainingSource::Tactics && !request.solution_shown,
+        is_rated: request.rated
+            && request.source == TrainingSource::Tactics
+            && !request.solution_shown,
         solution_shown: request.solution_shown,
         motif: request.motif.clone(),
     })
@@ -709,7 +720,14 @@ mod tests {
         let valid = json!({"puzzle_difficulty_offset":250,"selected_motif":"mateIn2","show_timer":true,"timer_mode":"down","timer_duration":180,"secret":"hidden"});
         let dto = settings(&serde_json::to_vec(&valid).unwrap()).unwrap();
         assert_eq!(dto.difficulty, 250);
-        assert_eq!(dto.body().unwrap().as_object().unwrap().len(), 6);
+        assert_eq!(dto.body().unwrap().as_object().unwrap().len(), 7);
+        assert!(dto.rated_default);
+        assert_eq!(dto.body().unwrap()["is_rated_default"], true);
+        let mut unrated = valid.clone();
+        unrated["is_rated_default"] = json!(false);
+        let unrated = settings(&serde_json::to_vec(&unrated).unwrap()).unwrap();
+        assert!(!unrated.rated_default);
+        assert_eq!(unrated.body().unwrap()["is_rated_default"], false);
         assert!(!dto.show_move_counter);
         assert_eq!(dto.body().unwrap()["show_move_counter"], false);
         assert_eq!(dto.body().unwrap()["selected_motif"], "mateIn2");
@@ -719,7 +737,7 @@ mod tests {
                 .as_object()
                 .unwrap()
                 .len(),
-            6
+            7
         );
         for (field, bad) in [
             ("puzzle_difficulty_offset", json!(42)),
@@ -847,6 +865,7 @@ mod tests {
             tree: chain(&["e7e5", "g1f3"]),
             elapsed_ms: 30000,
             solution_shown: false,
+            rated: true,
             idempotency_key: "bfe2ba6e-b195-4e7d-8b1e-5919ac36a37c".into(),
             motif: None,
         }
@@ -874,6 +893,10 @@ mod tests {
         request.solution_shown = false;
         assert!(submit_body(&request).is_err());
         request.tree = chain(&["e7e5"]);
+        assert!(submit_body(&request).unwrap().is_rated);
+        request.rated = false;
+        assert!(!submit_body(&request).unwrap().is_rated);
+        request.rated = true;
         request.source = TrainingSource::Mistakes;
         assert!(!submit_body(&request).unwrap().is_rated);
         for token in ["0000", "e7e5q", "Nf3", "a9a1"] {

@@ -1654,6 +1654,7 @@ mod tests {
             },
             elapsed_ms: 30000,
             solution_shown: false,
+            rated: true,
             idempotency_key: uuid::Uuid::new_v4().to_string(),
             motif: None,
         }
@@ -1687,7 +1688,7 @@ mod tests {
     }
 
     fn settings_response() -> serde_json::Value {
-        serde_json::json!({"puzzle_difficulty_offset":250,"selected_motif":"fork","show_timer":true,"show_move_counter":true,"timer_mode":"down","timer_duration":180})
+        serde_json::json!({"puzzle_difficulty_offset":250,"selected_motif":"fork","show_timer":true,"show_move_counter":true,"timer_mode":"down","timer_duration":180,"is_rated_default":false})
     }
 
     async fn training_settings(headers: HeaderMap) -> Json<serde_json::Value> {
@@ -2020,6 +2021,7 @@ mod tests {
             show_move_counter: true,
             timer_mode: "down".into(),
             timer_duration: 180,
+            rated_default: false,
         };
         let mut invalid_settings = Vec::new();
         for difficulty in [-501, -1, 1, 501] {
@@ -2123,6 +2125,7 @@ mod tests {
             _ => panic!("expected settings"),
         };
         assert_eq!(settings.difficulty, 250);
+        assert!(!settings.rated_default);
         assert!(matches!(
             owner
                 .request(Action::Settings(Some(settings)))
@@ -2505,6 +2508,7 @@ mod tests {
                 show_move_counter: false,
                 timer_mode: "up".into(),
                 timer_duration: 300,
+                rated_default: true,
             })),
             Action::Motifs,
         ] {

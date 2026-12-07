@@ -1,0 +1,157 @@
+/* The website's Variation Tree card takes the free height of the training column. The notation
+   is virtualized and scrolls inside it, so the card keeps a definite height; only a very short
+   column scrolls as a whole. */
+.card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 10rem;
+  overflow: hidden;
+}
+
+.card[data-result="correct"] {
+  border-color: var(--mantine-color-success-6);
+}
+
+.card[data-result="incorrect"] {
+  border-color: var(--mantine-color-danger-6);
+}
+
+.side {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.change {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--mantine-color-success-light-color);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.change[data-negative="true"] {
+  color: var(--mantine-color-danger-light-color);
+}
+
+.dot {
+  width: 0.85rem;
+  height: 0.85rem;
+  border: 1px solid var(--cf-border-strong);
+  border-radius: 50%;
+  background: var(--cf-eval-bar-light);
+}
+
+.side[data-training-side="black"] .dot {
+  background: var(--cf-eval-bar-dark);
+}
+
+.body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--mantine-spacing-sm);
+  /* Scrolls only when the column is very short, so notices and their buttons stay reachable. */
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+/* Only the moves give up height: they scroll in their own virtualized list, so the result banner
+   and the Start row stay in view. */
+.notation {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 2.5rem;
+}
+
+.result {
+  flex-shrink: 0;
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-sm) 0;
+}
+
+.entranceRow {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: var(--mantine-spacing-xs);
+  border-bottom: 1px dashed var(--cf-border-strong);
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-block: var(--mantine-spacing-sm);
+}
+
+.emptyIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--cf-surface-inset);
+}
+
+.navigation {
+  flex-shrink: 0;
+  padding: 4px var(--mantine-spacing-sm);
+  border-top: 1px solid var(--cf-border);
+}
+
+.undo {
+  margin-left: auto;
+}
+
+/* The website's verdict banner: a semantic tinted fill with a matching border. */
+.verdict {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-start;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border: 1px solid var(--mantine-color-success-6);
+  border-radius: var(--mantine-radius-lg);
+  background: var(--mantine-color-success-light);
+}
+
+.verdict[data-correct="false"] {
+  border-color: var(--mantine-color-danger-6);
+  background: var(--mantine-color-danger-light);
+}
+
+.verdictIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--mantine-color-success-light-color);
+}
+
+.verdict[data-correct="false"] .verdictIcon,
+.verdict[data-correct="false"] .verdictTitle {
+  color: var(--mantine-color-danger-light-color);
+}
+
+.verdictTitle {
+  color: var(--mantine-color-success-light-color);
+}
+
+.verdictText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.celebrate {
+  margin-left: auto;
+  align-self: center;
+}

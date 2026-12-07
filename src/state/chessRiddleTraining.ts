@@ -12,6 +12,7 @@ import { trainingSummary } from "./chessRiddleTrainingSummary";
 import { createTreeStore, type TreeStore } from "./store/tree";
 import { defaultTree } from "@/utils/treeReducer";
 import { produce } from "immer";
+import { parseUci } from "chessops";
 import type { SolutionMarks } from "@/utils/solutionMarks";
 import {
     MAX_TRAINING_SUBMISSION_PLIES,
@@ -63,6 +64,10 @@ export type TrainingSession = {
     hintError: AccountError | null;
     /** A hint was shown for this puzzle, so the server rates the attempt as unrated. */
     hintUsed: boolean;
+    /** The Rated/Unrated choice for this puzzle; always false for mistake retries. */
+    rated: boolean;
+    /** The engine card started the tab's engines once; later the card's own toggle decides. */
+    engineAutoStarted: boolean;
 };
 
 type Entry = {
@@ -123,6 +128,8 @@ export function createChessRiddleTrainingSessions(
                     hintPending: false,
                     hintError: null,
                     hintUsed: false,
+                    rated: false,
+                    engineAutoStarted: false,
                 },
                 request: null,
                 availabilityRequest: null,
@@ -273,6 +280,7 @@ export function createChessRiddleTrainingSessions(
             publish(entry, {
                 puzzle,
                 motif,
+                rated: selectedSource === "tactics" && effective.ratedDefault,
                 treeStore,
                 phase: puzzle ? "solving" : "empty",
                 elapsedStart: puzzle ? now() : null,
@@ -342,6 +350,7 @@ export function createChessRiddleTrainingSessions(
                 Math.max(0, Math.floor(now() - (elapsedStart ?? now()))),
             ),
             solutionShown,
+            rated: entry.state.rated,
             idempotencyKey: uuid(),
             motif: entry.state.motif,
         });
@@ -356,6 +365,17 @@ export function createChessRiddleTrainingSessions(
             !!tree &&
             canSubmitTraining(tree, inputRules(state).threshold) &&
             JSON.stringify(trainingSubmissionTree(tree.root)) !== state.rejectedTree
+        );
+    };
+    /** The toggle only applies before the first move and before a hint, as on the website. */
+    const canChangeRated = (tabId: string, snapshot = get(tabId)) => {
+        const state = snapshot;
+        return (
+            !!state &&
+            state.phase === "solving" &&
+            state.source === "tactics" &&
+            !state.hintUsed &&
+            !state.treeStore?.getState().root.children.length
         );
     };
     const retry = async (tabId: string) => {
@@ -392,6 +412,20 @@ export function createChessRiddleTrainingSessions(
         next,
         submit,
         canSubmit,
+        canChangeRated,
+        /** Sets this puzzle's rating choice and remembers it as the account's default. */
+        setRated(tabId: string, rated: boolean) {
+            const entry = entries.get(tabId);
+            if (!entry || !canChangeRated(tabId) || entry.state.rated === rated) return;
+            publish(entry, { rated });
+            settings.change({ ratedDefault: rated });
+        },
+        /** The engine card's one automatic start per tab. */
+        markEngineAutoStarted(tabId: string) {
+            const entry = entries.get(tabId);
+            if (entry && !entry.state.engineAutoStarted)
+                publish(entry, { engineAutoStarted: true });
+        },
         retry,
         actions,
         subscribe(tabId: string, listener: () => void) {
@@ -427,6 +461,15 @@ export function createChessRiddleTrainingSessions(
             if (gate.existing !== undefined) tree.goToMove([...tree.position, gate.existing]);
             else if (gate.move) tree.makeMove({ payload: gate.move, changeHeaders: false });
             if (entry.state.inputNotice) publish(entry, { inputNotice: null });
+        },
+        /** After the verdict the board is free for analysis; moves join the same tree as variations. */
+        explore(tabId: string, token: string) {
+            const entry = entries.get(tabId);
+            if (!entry || entry.state.phase !== "verdict" || entry.state.atStart) return;
+            const tree = entry.state.treeStore?.getState();
+            const move = parseUci(token);
+            if (!tree || !move) return;
+            tree.makeMove({ payload: move, changeHeaders: false });
         },
         undo(tabId: string, path?: number[]) {
             const entry = entries.get(tabId);

@@ -1,0 +1,109 @@
+/* The website's puzzle top bar: one wrapping row of round chips on a card. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+}
+
+/* The mode button and the chips are the website's round pills. */
+.mode,
+.chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 var(--mantine-spacing-sm);
+  border-radius: var(--mantine-radius-xl);
+  background: var(--cf-interactive);
+  color: var(--cf-foreground);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+}
+
+.mode {
+  gap: 6px;
+}
+
+.mode:hover {
+  background: var(--cf-interactive-hover);
+}
+
+.mode:focus-visible {
+  outline: 2px solid var(--cf-ring);
+  outline-offset: 2px;
+}
+
+.modeLabel {
+  white-space: nowrap;
+}
+
+/* A chip never truncates its number. */
+.chip {
+  gap: 0.3em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.you {
+  color: var(--mantine-color-dimmed);
+  font-weight: 500;
+}
+
+.rated {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.ratedLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.timer {
+  font-variant-numeric: tabular-nums;
+}
+
+.end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.filters {
+  flex: 1 1 6rem;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A narrow column gives the Rated/Unrated switch its own line, and its labels may wrap. */
+@container (max-width: 24rem) {
+  .rated {
+    flex: 1 1 100%;
+  }
+
+  .ratedLabel,
+  .rated :global(.mantine-SegmentedControl-label) {
+    white-space: normal;
+  }
+}
+
+/* The mode menu never outgrows a narrow window; its longer items wrap. */
+.menu {
+  max-width: calc(100vw - 2 * var(--mantine-spacing-xs));
+}
+
+.menuLabel {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

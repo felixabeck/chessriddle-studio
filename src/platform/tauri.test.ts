@@ -258,6 +258,7 @@ test.each([
                     tree: { move: "", children: [] },
                     elapsedMs: 0,
                     solutionShown: true,
+                    rated: false,
                     idempotencyKey: "00000000-0000-4000-8000-000000000001",
                     motif: null,
                 });
@@ -279,6 +280,7 @@ test.each([
                     showMoveCounter: false,
                     timerMode: "up",
                     timerDuration: 300,
+                    ratedDefault: true,
                 });
             case "chessriddleTrainingMotifs":
                 return tauri.chessriddleTrainingMotifs();

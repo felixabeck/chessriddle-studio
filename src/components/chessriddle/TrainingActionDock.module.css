@@ -1,0 +1,37 @@
+/* Pinned to the bottom of the scrolling column, so Submit and Next never scroll away. */
+.dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+}
+
+.divider {
+  align-self: stretch;
+  margin-inline: 2px;
+}
+
+/* The one primary action fills the rest of the row; a long label wraps instead of clipping. */
+/* No min-width override: the button keeps its longest word and wraps to its own line instead. */
+.primary {
+  flex: 1 1 8rem;
+  height: auto;
+  min-height: var(--button-height);
+  padding-block: 0.4em;
+}
+
+.primary :global(.mantine-Button-label) {
+  overflow: visible;
+  text-align: center;
+  white-space: normal;
+}
+
+@container (max-width: 22rem) {
+  .primary :global(.mantine-Button-section) {
+    display: none;
+  }
+}

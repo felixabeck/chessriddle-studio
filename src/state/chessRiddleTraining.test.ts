@@ -951,3 +951,93 @@ test.each([
     await sessions.hint("tab");
     expect(sessions.get("tab")).toMatchObject({ hintError: null, hint: { square: "g1" } });
 });
+
+test("each tactic starts with the saved rated choice; mistake retries are never rated", async () => {
+    const { sessions, settings, api } = fixture({
+        chessriddleTrainingSettings: vi
+            .fn()
+            .mockResolvedValue({ ...defaultTrainingSettings, ratedDefault: false }),
+        chessriddleSaveTrainingSettings: vi.fn().mockImplementation(async (values) => values),
+        chessriddleTrainingMotifs: vi.fn().mockResolvedValue([]),
+    });
+    await sessions.next("tab");
+    expect(sessions.get("tab")?.rated).toBe(false);
+    expect(sessions.canChangeRated("tab")).toBe(true);
+    sessions.setRated("tab", true);
+    expect(sessions.get("tab")?.rated).toBe(true);
+    expect(settings.get().values.ratedDefault).toBe(true);
+    await vi.waitFor(() => expect(settings.get().saving).toBe(false));
+    fill(sessions);
+    await sessions.submit("tab");
+    expect(api.chessriddleTrainingSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({ rated: true }),
+    );
+    await sessions.next("tab");
+    expect(sessions.get("tab")?.rated).toBe(true);
+    await sessions.next("tab", "mistakes");
+    expect(sessions.get("tab")?.rated).toBe(false);
+    expect(sessions.canChangeRated("tab")).toBe(false);
+    sessions.setRated("tab", true);
+    expect(sessions.get("tab")?.rated).toBe(false);
+});
+
+test("the rated choice locks after the first move and after a hint", async () => {
+    const { sessions, settings } = fixture();
+    await sessions.next("tab");
+    expect(sessions.get("tab")?.rated).toBe(true);
+    sessions.append("tab", "e7e5");
+    expect(sessions.canChangeRated("tab")).toBe(false);
+    sessions.setRated("tab", false);
+    expect(sessions.get("tab")?.rated).toBe(true);
+    expect(settings.get().values.ratedDefault).toBe(true);
+    sessions.undo("tab");
+    expect(sessions.canChangeRated("tab")).toBe(true);
+    await sessions.hint("tab");
+    expect(sessions.get("tab")?.hintUsed).toBe(true);
+    expect(sessions.canChangeRated("tab")).toBe(false);
+    await sessions.submit("tab", true);
+    expect(sessions.canChangeRated("tab")).toBe(false);
+});
+
+test("after the verdict board moves join the tree as variations, never at Start", async () => {
+    const { sessions } = fixture();
+    await sessions.next("tab");
+    sessions.explore("tab", "d7d5");
+    expect(sessions.get("tab")?.treeStore?.getState().root.children).toHaveLength(0);
+    fill(sessions);
+    await sessions.submit("tab");
+    expect(sessions.get("tab")?.phase).toBe("verdict");
+    const tree = () => sessions.get("tab")!.treeStore!.getState();
+    tree().goToStart();
+    sessions.explore("tab", "d7d5");
+    expect(tree().root.children.map((child) => child.san)).toEqual(["e5", "d5"]);
+    expect(tree().position).toEqual([1]);
+    sessions.step("tab", "first");
+    sessions.explore("tab", "c7c5");
+    expect(tree().root.children).toHaveLength(2);
+    sessions.explore("tab", "not a move");
+    expect(tree().root.children).toHaveLength(2);
+});
+
+test("the engine's automatic start is latched per tab and survives the next puzzle", async () => {
+    const { sessions } = fixture();
+    await sessions.next("tab");
+    expect(sessions.get("tab")?.engineAutoStarted).toBe(false);
+    sessions.markEngineAutoStarted("tab");
+    expect(sessions.get("tab")?.engineAutoStarted).toBe(true);
+    await sessions.next("tab");
+    expect(sessions.get("tab")?.engineAutoStarted).toBe(true);
+    await sessions.next("tab", "mistakes");
+    expect(sessions.get("tab")?.engineAutoStarted).toBe(true);
+});
+
+test("an unrated tactic is submitted unrated", async () => {
+    const { sessions, api } = fixture();
+    await sessions.next("tab");
+    sessions.setRated("tab", false);
+    fill(sessions);
+    await sessions.submit("tab");
+    expect(api.chessriddleTrainingSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({ rated: false }),
+    );
+});

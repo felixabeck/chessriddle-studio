@@ -44,6 +44,8 @@ export const EMOJI_IDENTITIES = {
     analysis: { glyph: "🔍", chessRiddle: "common.magnifier" },
     play: { glyph: "🤺", chessRiddle: "nav.challenges" },
     puzzles: { glyph: "🧩", chessRiddle: "nav.puzzles" },
+    tactics: { glyph: "⚔️", chessRiddle: "puzzle_type.tactic" },
+    variationTree: { glyph: "🌳", chessRiddle: "common.tree" },
     trainOpenings: { glyph: "🏋️", chessRiddle: "nav.training" },
     repertoire: { glyph: "📖", chessRiddle: "puzzle_type.opening_blunder" },
     importGame: { glyph: "📥" },
@@ -75,6 +77,7 @@ export const EMOJI_IDENTITIES = {
     bug: { glyph: "🐛", chessRiddle: "common.bug" },
     suggestion: { glyph: "💡", chessRiddle: "common.idea" },
     praise: { glyph: "⭐", chessRiddle: "common.star" },
+    celebrate: { glyph: "🎉", chessRiddle: "common.celebration" },
     otherFeedback: { glyph: "✉️", chessRiddle: "common.mail" },
     // Board and editing topics (Settings cards, shortcut groups)
     look: { glyph: "🎨", chessRiddle: "common.palette" },

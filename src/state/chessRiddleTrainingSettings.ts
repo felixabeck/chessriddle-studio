@@ -9,6 +9,7 @@ export const defaultTrainingSettings: TrainingSettings = {
     showMoveCounter: false,
     timerMode: "up",
     timerDuration: 300,
+    ratedDefault: true,
 };
 type Api = Pick<
     typeof tauri,

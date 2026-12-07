@@ -3,6 +3,8 @@ import { useElementSize } from "@mantine/hooks";
 import { useTranslation } from "react-i18next";
 import type { Tab } from "@/state/workspaceTypes";
 import { useRootFontPx } from "@/hooks/useRootFontPx";
+import { Emoji } from "@/components/common/Emoji";
+import { emojiOf } from "@/components/common/iconCatalog";
 import classes from "./PuzzleSourceControl.module.css";
 
 export type PuzzleSource = NonNullable<Tab["puzzleSource"]>;
@@ -33,8 +35,23 @@ export default function PuzzleSourceControl({
         disabled={disabled}
         onChange={(value) => onChange(value as PuzzleSource)}
         data={[
-          { value: "chessriddle", label: t("Puzzle.Source.ChessRiddle") },
-          { value: "offline", label: t("Puzzle.Source.Offline") },
+          {
+            value: "chessriddle",
+            label: (
+              <span className={classes.label}>
+                <img src="/logo.png" alt="" className={classes.logo} />{" "}
+                {t("Puzzle.Source.ChessRiddle")}
+              </span>
+            ),
+          },
+          {
+            value: "offline",
+            label: (
+              <span className={classes.label}>
+                <Emoji glyph={emojiOf("database")} /> {t("Puzzle.Source.Offline")}
+              </span>
+            ),
+          },
         ]}
       />
     </div>

@@ -16,6 +16,7 @@ import { useId, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import AppModal from "@/components/common/AppModal";
 import AppPopover from "@/components/common/AppPopover";
+import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTraining";
 import { trainingSettings as settings } from "@/state/chessRiddleTrainingSettings";
 import { difficultyOptions, motifCategoryLabels, motifLabel } from "./trainingLabels";
 import { ALL_MOTIFS_ICON, CATEGORY_ORDER, CATEGORY_PATHS, motifMeta } from "./motifCatalog";
@@ -34,6 +35,11 @@ export default function TrainingSettings({
   const { t } = useTranslation();
   const state = useSyncExternalStore(settings.subscribe, settings.get);
   const { values } = state;
+  // A new difficulty or motif loads a fitting puzzle at once, as on the website.
+  const reload = () => {
+    const session = sessions.get(id);
+    if (session?.source === "tactics" && session.phase !== "submitting") void sessions.next(id);
+  };
   const disabled = state.status !== "ready" || state.reconciling;
   const durations = [...new Set([60, 180, 300, 600, values.timerDuration])].sort((a, b) => a - b);
   const difficulties = difficultyOptions(t);
@@ -59,14 +65,21 @@ export default function TrainingSettings({
           )}
           disabled={disabled}
           onChange={(value) => {
-            if (value !== null) settings.change({ difficulty: Number(value) });
+            if (value !== null && Number(value) !== values.difficulty) {
+              settings.change({ difficulty: Number(value) });
+              reload();
+            }
           }}
         />
         <MotifPicker
           motifs={state.motifs}
           value={values.motif && state.motifs.includes(values.motif) ? values.motif : null}
           disabled={disabled || !!state.motifError}
-          onChange={(motif) => settings.change({ motif })}
+          onChange={(motif) => {
+            if (motif === values.motif) return;
+            settings.change({ motif });
+            reload();
+          }}
         />
         {state.motifError && (
           <>
@@ -118,7 +131,7 @@ export default function TrainingSettings({
           />
         )}
         <Text size="sm" c="dimmed">
-          {t("Training.Settings.NextPuzzle")}
+          {t("Training.Settings.ReloadNotice")}
         </Text>
         {state.saveError && <TrainingError id={id} error={state.saveError} />}
         {state.error && (

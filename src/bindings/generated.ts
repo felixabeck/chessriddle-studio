@@ -4909,10 +4909,18 @@ export type TrainingReviewRatingLine = { label: string; value: number }
 export type TrainingSessionNote = { id: string; date: string; minutes: number; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; text: string; createdAt: number; updatedAt: number }
 export type TrainingSessionNoteListQuery = { startDate: string | null; endDate: string | null; limit: number; offset: number }
 export type TrainingSessionNoteListResult = { notes: TrainingSessionNote[]; total: number }
-export type TrainingSettings = { difficulty: number; motif: string | null; showTimer: boolean; showMoveCounter: boolean; timerMode: string; timerDuration: number }
+export type TrainingSettings = { difficulty: number; motif: string | null; showTimer: boolean; showMoveCounter: boolean; timerMode: string; timerDuration: number; 
+/**
+ * The website's `is_rated_default`: whether a new tactic starts rated.
+ */
+ratedDefault: boolean }
 export type TrainingSide = "white" | "black"
 export type TrainingSource = "tactics" | "mistakes"
-export type TrainingSubmission = { puzzleId: number; source: TrainingSource; decisionFen: string; tree: TrainingTreeNode; elapsedMs: number; solutionShown: boolean; idempotencyKey: string; motif: string | null }
+export type TrainingSubmission = { puzzleId: number; source: TrainingSource; decisionFen: string; tree: TrainingTreeNode; elapsedMs: number; solutionShown: boolean; 
+/**
+ * The user's Rated/Unrated choice; only a tactic without the shown solution can be rated.
+ */
+rated: boolean; idempotencyKey: string; motif: string | null }
 /**
  * One task on one day.
  */

@@ -53,6 +53,7 @@ const settings: TrainingSettings = {
     showMoveCounter: false,
     timerMode: "up",
     timerDuration: 300,
+    ratedDefault: true,
 };
 const commands: NonNullable<MockScenario["commands"]> = {
     chessriddle_training_available: { result: true },
@@ -282,11 +283,12 @@ for (const locale of ["en-US", "de-DE"] as const) {
                                 .filter((call) => call.command === "chessriddle_training_next")
                                 .length,
                     ),
-                ).toBe(1);
+                    // The first puzzle, then one new puzzle each for the new difficulty and motif.
+                ).toBe(3);
                 await panel
                     .getByRole("button", { name: text["Training.ShowSolution"], exact: true })
                     .click();
-                await expect(panel.locator("[data-training-summary]")).toContainText("1508");
+                await expect(panel.locator("[data-training-rating]")).toContainText("1508");
                 await panel
                     .getByRole("button", { name: text["Training.Next"], exact: true })
                     .click();
@@ -307,9 +309,10 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     calls.filter((call) => call.command === "chessriddle_training_next").at(-1)
                         ?.args,
                 ).toMatchObject({ source: "tactics", difficulty: 250, motif: "fork" });
+                // The motif change loaded a new puzzle, so the first answer already belongs to it.
                 expect(
                     calls.find((call) => call.command === "chessriddle_training_submit")?.args,
-                ).toMatchObject({ request: { motif: null } });
+                ).toMatchObject({ request: { motif: "fork" } });
             });
         }
     });
@@ -430,7 +433,7 @@ test("settings refused by the backend keeps tactics usable", async ({ page, mock
         .getByRole("button", { name: "Show solution", exact: true })
         .click();
     await expect(
-        page.locator("[data-training-panel]").getByText("Correct", { exact: true }),
+        page.locator("[data-training-panel]").getByText("Correct! Well analysed!", { exact: true }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Training settings", exact: true })).toHaveCount(
         0,
@@ -505,7 +508,7 @@ test("each timer control saves its changed value", async ({ page, mockScenario }
         .toEqual([{ settings: shown }, { settings: countdown }, { settings: duration }]);
 });
 
-test("profile read errors stay compact beside the rating and Retry restores it", async ({
+test("profile read errors show in the training panel and Retry restores it", async ({
     page,
     mockScenario,
     assertNoHorizontalOverflow,
@@ -522,20 +525,17 @@ test("profile read errors stay compact beside the rating and Retry restores it",
     });
     await page.goto("/");
     await page.getByRole("button", { name: "Puzzles", exact: true }).click();
-    const summary = page.locator("[data-training-summary]");
-    await expect(summary.locator("[data-training-rating]")).toContainText("—");
-    await expect(summary.getByRole("alert")).toHaveText(en.translation["Training.Error.Network"]);
-    const rating = await summary.locator("[data-training-rating]").boundingBox();
-    const error = await summary.getByRole("alert").boundingBox();
-    expect(error!.x).toBeGreaterThanOrEqual(rating!.x + rating!.width);
+    const panel = page.locator("[data-training-panel]");
+    await expect(panel.locator("[data-training-rating]")).toContainText("—");
+    await expect(panel.getByRole("alert")).toHaveText(en.translation["Training.Error.Network"]);
     await assertNoHorizontalOverflow();
     await testInfo.attach("profile-read-error", {
-        body: await summary.screenshot(),
+        body: await panel.screenshot(),
         contentType: "image/png",
     });
-    await summary.getByRole("button", { name: "Retry", exact: true }).click();
-    await expect(summary.getByRole("alert")).toHaveCount(0);
-    await expect(summary.locator("[data-training-rating]")).toContainText("1500");
+    await panel.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await expect(panel.locator("[data-training-rating]")).toContainText("1500");
 });
 
 for (const showTimer of [true, false]) {
@@ -596,13 +596,13 @@ test("keyboard submit, navigation, ignored keys, next and Analyse", async ({
         await playTrainingMove(page, board, from, to);
     await panel.click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("ArrowLeft");
-    await expect(page.locator('#bottomRight [data-notation-current="true"] button')).toHaveText(
-        /[N♘]f3/,
-    );
+    await expect(
+        page.locator('[data-training-tree] [data-notation-current="true"] button'),
+    ).toHaveText(/[N♘]f3/);
     await page.keyboard.press("ArrowRight");
-    await expect(page.locator('#bottomRight [data-notation-current="true"] button')).toHaveText(
-        /[N♘]c6/,
-    );
+    await expect(
+        page.locator('[data-training-tree] [data-notation-current="true"] button'),
+    ).toHaveText(/[N♘]c6/);
     for (const key of ["Control+Enter", "Meta+Enter", "Alt+a", "h"]) await page.keyboard.press(key);
     await page.evaluate(() =>
         document.body.dispatchEvent(
@@ -656,16 +656,24 @@ test("keyboard submit, navigation, ignored keys, next and Analyse", async ({
     await expect(settingsDialog).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(settingsDialog).toBeHidden();
+    // The engine card waits while solving, shows the Engines panel after the verdict, and
+    // waits again on the next puzzle.
+    const engineCard = page.locator("#bottomRight [data-training-engine]");
+    await expect(engineCard.locator("[data-training-engine-waiting]")).toBeVisible();
     await page.locator("[data-training-panel]").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("Enter");
-    await expect(panel.getByText("Correct", { exact: true })).toBeVisible();
-    await expect(panel.locator("[data-training-rating]")).toHaveText("Rating 1508 (+8)");
-    await expect(panel.locator("[data-training-solved]")).toHaveText("Solved 1 / 1");
-    await expect(panel.locator("[data-training-success]")).toHaveText("Success 100%");
+    await expect(panel.getByText("Correct! Well analysed!", { exact: true })).toBeVisible();
+    await expect(engineCard.locator("[data-training-engine-waiting]")).toHaveCount(0);
+    await expect(
+        engineCard.getByRole("button", { name: "Manage Engines", exact: true }),
+    ).toBeVisible();
+    await expect(panel.locator("[data-training-rating]")).toHaveText("You 1508 (+8)");
+    await expect(panel.locator("[data-training-tree]")).toHaveAttribute("data-result", "correct");
     await page.keyboard.press("a");
     await expect(panel.getByText("Black to move", { exact: true })).toBeVisible();
+    await expect(engineCard.locator("[data-training-engine-waiting]")).toBeVisible();
     await panel.getByRole("button", { name: "Show solution", exact: true }).click();
-    await panel.getByRole("button", { name: "Analyse", exact: true }).click();
+    await page.getByRole("button", { name: "Open in analysis tab", exact: true }).click();
     expect((await activeWorkspaceTab(page))?.type).toBe("analysis");
     await expect(page.locator("#left .cg-wrap")).toHaveClass(/orientation-black/);
     await expect(page.locator("#bottomRight")).toContainText("c6");
@@ -685,16 +693,18 @@ test("account solution length setting shows deepest branch plies and gates submi
     await page.getByRole("button", { name: "Puzzles", exact: true }).click();
     const panel = page.locator("[data-training-panel]");
     const board = page.locator("#left cg-board");
-    await expect(panel.locator("[data-training-move-count]")).toHaveText("Moves: 0 / 3");
+    await expect(panel.locator("[data-training-move-count]")).toHaveText("0 / 3");
     await playTrainingMove(page, board, "e7", "e5");
-    await expect(panel.locator("[data-training-move-count]")).toHaveText("Moves: 1 / 3");
-    await expect(panel.getByRole("button", { name: "Submit", exact: true })).toBeDisabled();
+    await expect(panel.locator("[data-training-move-count]")).toHaveText("1 / 3");
+    await expect(
+        panel.getByRole("button", { name: "Submit solution", exact: true }),
+    ).toBeDisabled();
     await playTrainingMove(page, board, "g1", "f3");
     await playTrainingMove(page, board, "b8", "c6");
-    await expect(panel.locator("[data-training-move-count]")).toHaveText("Moves: 3 / 3");
-    await expect(panel.getByRole("button", { name: "Submit", exact: true })).toBeEnabled();
+    await expect(panel.locator("[data-training-move-count]")).toHaveText("3 / 3");
+    await expect(panel.getByRole("button", { name: "Submit solution", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "First position", exact: true }).click();
-    await expect(panel.locator("[data-training-move-count]")).toHaveText("Moves: 3 / 3");
+    await expect(panel.locator("[data-training-move-count]")).toHaveText("3 / 3");
 });
 
 test("solution length changes immediately on the current puzzle and preserves deeper moves", async ({
@@ -716,34 +726,34 @@ test("solution length changes immediately on the current puzzle and preserves de
     await page.getByRole("button", { name: "Puzzles", exact: true }).click();
     const panel = page.locator("[data-training-panel]");
     const board = page.locator("#left cg-board");
-    const submit = panel.getByRole("button", { name: "Submit", exact: true });
+    const submit = panel.getByRole("button", { name: "Submit solution", exact: true });
     const counter = panel.locator("[data-training-move-count]");
-    await expect(counter).toHaveText("Moves: 0 / 3");
+    await expect(counter).toHaveText("0 / 3");
     await playTrainingMove(page, board, "e7", "e5");
     await expect(submit).toBeDisabled();
     await changeSolutionLength(page, false);
     await expect(counter).toHaveCount(0);
     await expect(submit).toBeEnabled();
     await changeSolutionLength(page, true);
-    await expect(counter).toHaveText("Moves: 1 / 3");
+    await expect(counter).toHaveText("1 / 3");
     await expect(submit).toBeDisabled();
     await playTrainingMove(page, board, "g1", "f3");
     await playTrainingMove(page, board, "b8", "c6");
     await expect(submit).toBeEnabled();
     await playTrainingMove(page, board, "f1", "c4");
-    await expect(counter).toHaveText("Moves: 3 / 3");
+    await expect(counter).toHaveText("3 / 3");
     await expect(
         panel.getByText(en.translation["Training.InputLimit"], { exact: true }),
     ).toBeVisible();
     await changeSolutionLength(page, false);
     await playTrainingMove(page, board, "f1", "c4");
     await changeSolutionLength(page, true);
-    await expect(counter).toHaveText("Moves: 4 / 3");
-    await expect(page.locator('#bottomRight [data-notation-current="true"] button')).toHaveText(
-        /[B♗]c4/,
-    );
+    await expect(counter).toHaveText("4 / 3");
+    await expect(
+        page.locator('[data-training-tree] [data-notation-current="true"] button'),
+    ).toHaveText(/[B♗]c4/);
     await playTrainingMove(page, board, "g8", "f6");
-    await expect(counter).toHaveText("Moves: 4 / 3");
+    await expect(counter).toHaveText("4 / 3");
     await expect(
         panel.getByText(en.translation["Training.InputLimit"], { exact: true }),
     ).toBeVisible();
@@ -760,9 +770,9 @@ test("solution length changes immediately on the current puzzle and preserves de
         await playTrainingMove(page, board, from, to);
     await playTrainingMove(page, board, "c2", "c3");
     await expect(counter).toHaveCount(0);
-    await expect(page.locator('#bottomRight [data-notation-current="true"] button')).toHaveText(
-        /[B♗]c5/,
-    );
+    await expect(
+        page.locator('[data-training-tree] [data-notation-current="true"] button'),
+    ).toHaveText(/[B♗]c5/);
     await expect(
         panel.getByText(en.translation["Training.InputLimit"], { exact: true }),
     ).toBeVisible();
@@ -811,7 +821,7 @@ test("solution length toggles preserve too-short recovery and require a changed 
     await page.getByRole("button", { name: "Puzzles", exact: true }).click();
     const panel = page.locator("[data-training-panel]");
     const board = page.locator("#left cg-board");
-    const submit = panel.getByRole("button", { name: "Submit", exact: true });
+    const submit = panel.getByRole("button", { name: "Submit solution", exact: true });
     for (const [from, to] of [
         ["e7", "e5"],
         ["g1", "f3"],
@@ -840,14 +850,14 @@ test("solution length toggles preserve too-short recovery and require a changed 
             { settings: { ...settings, showMoveCounter: true } },
         ]);
     await playTrainingMove(page, board, "f1", "c4");
-    await expect(panel.locator("[data-training-move-count]")).toHaveText("Moves: 4 / 3");
+    await expect(panel.locator("[data-training-move-count]")).toHaveText("4 / 3");
     await expect(submit).toBeEnabled();
     for (let i = 0; i < 3; i++)
         await panel.getByRole("button", { name: "Undo", exact: true }).click();
-    await expect(panel.locator("[data-training-move-count]")).toHaveText("Moves: 1 / 3");
+    await expect(panel.locator("[data-training-move-count]")).toHaveText("1 / 3");
     await expect(submit).toBeEnabled();
     await submit.click();
-    await expect(panel.getByText("Correct", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Correct! Well analysed!", { exact: true })).toBeVisible();
     const sent = await page.evaluate(() =>
         window.__E2E_TAURI__
             .invocations()
@@ -888,7 +898,7 @@ test("opponent-ending branches require confirmation and cancellation keeps the t
     const board = page.locator("#left cg-board");
     await playTrainingMove(page, board, "e7", "e5");
     await playTrainingMove(page, board, "g1", "f3");
-    await panel.getByRole("button", { name: "Submit", exact: true }).click();
+    await panel.getByRole("button", { name: "Submit solution", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText(en.translation["Training.IncompleteVariationMessage"]);
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -900,12 +910,12 @@ test("opponent-ending branches require confirmation and cancellation keeps the t
                 .filter((call) => call.command === "chessriddle_training_submit"),
         ),
     ).toHaveLength(0);
-    await expect(page.locator('#bottomRight [data-notation-current="true"] button')).toHaveText(
-        /[N♘]f3/,
-    );
-    await panel.getByRole("button", { name: "Submit", exact: true }).click();
+    await expect(
+        page.locator('[data-training-tree] [data-notation-current="true"] button'),
+    ).toHaveText(/[N♘]f3/);
+    await panel.getByRole("button", { name: "Submit solution", exact: true }).click();
     await dialog.getByRole("button", { name: "Submit", exact: true }).click();
-    await expect(panel.getByText("Correct", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Correct! Well analysed!", { exact: true })).toBeVisible();
     const sent = await page.evaluate(() =>
         window.__E2E_TAURI__
             .invocations()
@@ -1008,6 +1018,13 @@ async function captureTraining(
     }
 }
 
+/** Picks Tactics or Mistakes in the top bar's mode menu, as on the website. */
+async function chooseTrainingMode(page: Page, name: string | RegExp) {
+    await page.locator("[data-training-mode]").click();
+    await page.getByRole("menuitem", { name, exact: typeof name === "string" }).click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+}
+
 async function assertControlLabelsFit(panel: Locator) {
     const labels = panel.locator(".mantine-Button-label, .mantine-SegmentedControl-label");
     const split = await splitTextWords(labels);
@@ -1084,7 +1101,7 @@ for (const layout of ["desktop", "narrow"] as const) {
         await playTrainingMove(page, page.locator("#left cg-board"), "e7", "e5");
         await page
             .locator(".mantine-SegmentedControl-label")
-            .filter({ hasText: /^Offline databases$/ })
+            .filter({ hasText: /Offline databases$/ })
             .click();
         await page.getByRole("button", { name: "New Puzzle", exact: true }).click();
         await expect(page.locator("#left cg-board piece")).toHaveCount(32);
@@ -1100,14 +1117,14 @@ for (const layout of ["desktop", "narrow"] as const) {
         await expect(offlineMove).toBeVisible();
         await page
             .locator(".mantine-SegmentedControl-label")
-            .filter({ hasText: /^ChessRiddle$/ })
+            .filter({ hasText: /ChessRiddle$/ })
             .click();
         await expect(
-            page.locator("#bottomRight").getByRole("button", { name: "e5", exact: true }),
+            page.locator("[data-training-tree]").getByRole("button", { name: "e5", exact: true }),
         ).toBeVisible();
         await page
             .locator(".mantine-SegmentedControl-label")
-            .filter({ hasText: /^Offline databases$/ })
+            .filter({ hasText: /Offline databases$/ })
             .click();
         await expect(page.locator("#left cg-board piece")).toHaveCount(32);
         await expect(offlineMove).toBeVisible();
@@ -1196,7 +1213,10 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     }),
                 ).toBeInViewport();
                 await expect(
-                    panel.getByRole("heading", { name: text("Training.Title"), exact: true }),
+                    panel.getByRole("heading", {
+                        name: text("Training.VariationTree"),
+                        exact: true,
+                    }),
                 ).toHaveCount(0);
                 await expect(
                     panel.getByRole("button", { name: text("Training.Tactics"), exact: true }),
@@ -1303,24 +1323,25 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     text("Training.Settings.AllMotifs"),
                 );
                 await expect(panel.locator("[data-training-rating]")).toHaveText(
-                    `${text("Training.Session.Rating")} 1500`,
+                    `${text("Training.You")} 1500`,
                 );
-                await expect(panel.locator("[data-training-solved]")).toHaveCount(0);
-                await expect(panel.locator("[data-training-success]")).toHaveCount(0);
                 const board = page.locator("#left cg-board");
                 await expect(page.locator("#left .cg-wrap")).toHaveClass(/orientation-black/);
                 await expect(board.locator("square.last-move")).toHaveCount(2);
                 await expect(
-                    panel.getByRole("button", { name: text("Training.Submit"), exact: true }),
+                    panel.getByRole("button", {
+                        name: text("Training.SubmitSolution"),
+                        exact: true,
+                    }),
                 ).toBeDisabled();
                 await assertControlLabelsFit(panel);
                 if (layout === "desktop") {
-                    const website = await panel
-                        .getByRole("button", { name: text("Training.Website"), exact: true })
+                    const submit = await panel
+                        .getByRole("button", { name: text("Training.SubmitSolution"), exact: true })
                         .boundingBox();
                     const bounds = await panel.boundingBox();
                     expect(await panel.evaluate((element) => element.scrollTop)).toBe(0);
-                    expect(website!.y + website!.height).toBeLessThanOrEqual(
+                    expect(submit!.y + submit!.height).toBeLessThanOrEqual(
                         bounds!.y + bounds!.height,
                     );
                 }
@@ -1329,8 +1350,8 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 await playTrainingMove(page, board, "g1", "f3");
                 await playTrainingMove(page, board, "b8", "c6");
                 // "Start" and the entrance move 1.e4 lead the entered line, as on the website.
-                const entranceRow = page.locator("#bottomRight [data-training-entrance]");
-                await expect(entranceRow).toHaveText(`${text("Training.Start")}1.e4`);
+                const entranceRow = page.locator("[data-training-tree] [data-training-entrance]");
+                await expect(entranceRow).toHaveText(`1.${text("Training.Start")}e4`);
                 const start = entranceRow.getByRole("button", {
                     name: text("Training.Start"),
                     exact: true,
@@ -1365,11 +1386,11 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 ).toBeVisible();
                 await playTrainingMove(page, board, "e7", "e5");
                 await expect(
-                    page.locator('#bottomRight [data-notation-current="true"] button'),
+                    page.locator('[data-training-tree] [data-notation-current="true"] button'),
                 ).toHaveText("e5");
                 await playTrainingMove(page, board, "f1", "c4");
                 await playTrainingMove(page, board, "g8", "f6");
-                const notation = page.locator("#bottomRight");
+                const notation = page.locator("[data-training-tree]");
                 await expect(notation).toContainText("1...");
                 await expect(notation).toContainText("2.");
                 const sideLine = notation
@@ -1389,7 +1410,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     .getByRole("tab", { name: text("Home.PuzzleTraining"), exact: true })
                     .click();
                 await expect(
-                    page.locator("#bottomRight").getByRole("button", { name: /^[N♘]c6$/ }),
+                    page.locator("[data-training-tree]").getByRole("button", { name: /^[N♘]c6$/ }),
                 ).toBeVisible();
                 // Returning to an overflowing tab can retain scrollIntoView's 4px inset scroll.
                 // Capture the overview from the tab strip's start, as in the solving capture.
@@ -1409,22 +1430,23 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     ),
                 ).toBe(0);
                 await panel
-                    .getByRole("button", { name: text("Training.Submit"), exact: true })
+                    .getByRole("button", { name: text("Training.SubmitSolution"), exact: true })
                     .click();
                 await expect(
                     panel.getByText(text("Training.Incorrect"), { exact: true }),
                 ).toBeVisible();
                 await expect(
-                    page
-                        .locator("#bottomRight")
-                        .getByRole("heading", { name: text("Training.Solution"), exact: true }),
+                    page.locator("[data-training-tree]").getByRole("heading", {
+                        name: text("Training.VariationTree"),
+                        exact: true,
+                    }),
                 ).toBeVisible();
                 // Solution marks as on chessriddle.com, never "!" or "?" NAGs: the moves before
                 // the mistake are correct, the mistake is wrong and its correction a solution move.
                 const solutionMark = (mark: string) =>
-                    page.locator(`#bottomRight [data-notation-solution-mark="${mark}"]`);
+                    page.locator(`[data-training-tree] [data-notation-solution-mark="${mark}"]`);
                 await expect(
-                    page.locator("#bottomRight").getByRole("button", {
+                    page.locator("[data-training-tree]").getByRole("button", {
                         name: new RegExp(`^[N♘]f6 ${text("Notation.SolutionMark.Incorrect")}$`),
                     }),
                 ).toBeVisible();
@@ -1440,7 +1462,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 // Only the move the solver should have entered shows; the stored line stays out.
                 await expect(solutionMark("revealed")).toHaveCount(0);
                 await expect(notation.getByRole("button", { name: /^[B♗]b5/ })).toHaveCount(0);
-                await expect(page.locator("#bottomRight")).not.toContainText(/[!?]/);
+                await expect(page.locator("[data-training-tree]")).not.toContainText(/[!?]/);
                 // The website's sentence on why the answer is wrong.
                 await expect(panel.locator("[data-training-feedback]")).toHaveText(
                     text("Training.Feedback.OpponentDefenseWeak").replace(
@@ -1475,11 +1497,11 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 await expect(page.locator("#left piece.black.pawn")).toHaveCount(8);
                 await assertNoHorizontalOverflow();
                 const overlappingSummaryValues = await panel
-                    .locator("[data-training-summary]")
+                    .locator("[data-training-topbar]")
                     .evaluate((summary) => {
-                        const rects = [...summary.children].map((element) =>
-                            element.getBoundingClientRect(),
-                        );
+                        const rects = [...summary.children]
+                            .filter((element) => !element.hasAttribute("data-training-filters"))
+                            .map((element) => element.getBoundingClientRect());
                         return rects.some((rect, index) =>
                             rects
                                 .slice(index + 1)
@@ -1494,24 +1516,12 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     });
                 expect(overlappingSummaryValues).toBe(false);
                 if (layout === "desktop") {
-                    const summaryTops = await panel
-                        .locator("[data-training-summary] > p")
-                        .evaluateAll((elements) =>
-                            elements.map((element) => element.getBoundingClientRect().top),
-                        );
-                    expect(new Set(summaryTops).size).toBe(1);
                     const next = (await panel
                         .getByRole("button", { name: text("Training.Next"), exact: true })
                         .boundingBox())!;
                     const bounds = (await panel.boundingBox())!;
                     expect(await panel.evaluate((element) => element.scrollTop)).toBe(0);
                     expect(next.y + next.height).toBeLessThan(bounds.y + bounds.height);
-                    const website = await panel
-                        .getByRole("button", { name: text("Training.Website"), exact: true })
-                        .boundingBox();
-                    expect(website!.y + website!.height).toBeLessThanOrEqual(
-                        bounds.y + bounds.height,
-                    );
                 }
                 await captureTraining(page, page, `${locale}-${layout}-verdict.png`);
                 const storedTree = await page.evaluate(
@@ -1542,9 +1552,10 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 });
                 await preserveStorageForReload(page);
                 await expect(
-                    page
-                        .locator("[data-training-panel]")
-                        .getByRole("button", { name: text("Training.Submit"), exact: true }),
+                    page.locator("[data-training-panel]").getByRole("button", {
+                        name: text("Training.SubmitSolution"),
+                        exact: true,
+                    }),
                 ).toBeDisabled();
                 await closeSelectedWorkspaceTab(page);
                 await expect(page.locator("[data-training-panel]")).toHaveCount(0);
@@ -1602,17 +1613,19 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     ],
                 },
             });
-            await panel
-                .getByRole("button", { name: text("Training.Tactics"), exact: true })
-                .click();
+            await chooseTrainingMode(page, text("Training.Tactics"));
             const board = page.locator("#left cg-board");
             await playTrainingMove(page, board, "e7", "e5");
-            await panel.getByRole("button", { name: text("Training.Submit"), exact: true }).click();
+            await panel
+                .getByRole("button", { name: text("Training.SubmitSolution"), exact: true })
+                .click();
             await expect(panel.getByText(text("Training.TooShort"))).toBeVisible();
             await captureTraining(page, panel, `${locale}-too-short.png`);
             await playTrainingMove(page, board, "g1", "f3");
             await playTrainingMove(page, board, "b8", "c6");
-            await panel.getByRole("button", { name: text("Training.Submit"), exact: true }).click();
+            await panel
+                .getByRole("button", { name: text("Training.SubmitSolution"), exact: true })
+                .click();
             await expect(
                 panel.getByText(text("Training.Incorrect"), { exact: true }),
             ).toBeVisible();
@@ -1657,7 +1670,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     exact: true,
                 });
                 if (await tryAgain.count()) await tryAgain.click();
-                else await panel.getByRole("button", { name: /^(Mistakes|Fehler)/ }).click();
+                else await chooseTrainingMode(page, /^(Mistakes|Fehler)/);
                 await panel
                     .getByRole("button", { name: text("Training.ShowSolution"), exact: true })
                     .click();
@@ -1667,7 +1680,10 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     );
                 await expect(panel.getByText(text(key), { exact: true })).toBeVisible();
                 await expect(
-                    panel.getByRole("button", { name: text("Training.Submit"), exact: true }),
+                    panel.getByRole("button", {
+                        name: text("Training.SubmitSolution"),
+                        exact: true,
+                    }),
                 ).toHaveCount(0);
                 await assertControlLabelsFit(panel);
                 if (
@@ -1766,7 +1782,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     }),
                 commands,
             );
-            await panel.getByRole("button", { name: /^(Mistakes|Fehler)/ }).click();
+            await chooseTrainingMode(page, /^(Mistakes|Fehler)/);
             await expect(panel.getByText(text("Training.NoMistakes"))).toBeVisible();
             await expect(panel.locator("[data-training-mistakes-note]")).toHaveText(
                 text("Training.MistakesNote"),
@@ -1844,7 +1860,7 @@ test("a hint marks the piece to move, and Show solution reveals the stored line"
     await expect(
         panel.getByText(en.translation["Training.Incorrect"], { exact: true }),
     ).toBeVisible();
-    const revealed = page.locator('#bottomRight [data-notation-solution-mark="revealed"]');
+    const revealed = page.locator('[data-training-tree] [data-notation-solution-mark="revealed"]');
     await expect(revealed).toHaveCount(2);
     await expect(revealed.last()).toHaveText(
         new RegExp(`^[B♗]b5 ${en.translation["Notation.SolutionMark.Solution"]}$`),

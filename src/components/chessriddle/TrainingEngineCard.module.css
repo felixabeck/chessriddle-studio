@@ -1,0 +1,17 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.waiting {
+  padding: var(--mantine-spacing-md);
+  text-align: center;
+}

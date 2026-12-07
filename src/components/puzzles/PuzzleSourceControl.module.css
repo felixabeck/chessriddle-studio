@@ -13,3 +13,18 @@
   font-size: min(var(--mantine-font-size-sm), 7cqi);
   padding-inline: min(var(--mantine-spacing-xs), 2cqi);
 }
+
+/* Inline with a real space after the icon, so a long label wraps between words like plain text. */
+
+.logo {
+  width: 1.1em;
+  height: 1.1em;
+  vertical-align: -0.15em;
+}
+
+/* In a very narrow column the words need the whole width; the icons step aside. */
+@container (max-width: 9rem) {
+  .label > :first-child {
+    display: none;
+  }
+}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import type { TreeStore } from "@/state/store/tree";
 import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTraining";
 
 export function useTrainingSession(id: string, retryFailedAvailabilityOnMount = false) {
@@ -16,4 +17,18 @@ export function useTrainingSession(id: string, retryFailedAvailabilityOnMount = 
             void sessions.available(id);
     }, [id]);
     return session;
+}
+
+const noTree = () => () => {};
+/**
+ * The training tree's current state, subscribed so each move re-renders the reader. A plain
+ * `getState()` during render is cached by the React Compiler while the store stays the same.
+ */
+export function useTrainingTree(treeStore: TreeStore | null) {
+    const subscribe = useCallback(
+        (listener: () => void) => (treeStore ? treeStore.subscribe(listener) : noTree()),
+        [treeStore],
+    );
+    const snapshot = useCallback(() => treeStore?.getState(), [treeStore]);
+    return useSyncExternalStore(subscribe, snapshot);
 }
