@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { defineConfig, devices } from "@playwright/test";
 
 const chromium = devices["Desktop Chrome"];
@@ -17,7 +18,10 @@ export default defineConfig({
     // The container runs outside the agent's memory scope (docker daemon cgroup), so these workers do
     // not consume its budget. Timings under load average 64-90 from other sessions (wall s):
     // 4=[53.79,47.60,52.58,54.28,50.29]; 6=[36.73,44.12,40.86,37.77,39.31,43.78,43.36]; 10=[38.86].
-    workers: 6,
+    // Never more workers than CPUs: on the 4-vCPU CI runner six workers stretched every test (shard 2
+    // at 4 CPUs: same 6.5-6.7 min wall time, slowest test 30.5 s at 6 workers vs 19.3 s at 4), so
+    // long tests crossed the 45 s timeout (f-20261207-01, d-20261207-01).
+    workers: Math.min(6, availableParallelism()),
     reporter: [
         ["list"],
         ["html", { outputFolder: "artifacts/frontend-audit/html", open: "never" }],
