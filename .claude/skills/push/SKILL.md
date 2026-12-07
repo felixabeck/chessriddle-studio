@@ -403,8 +403,8 @@ pnpm ci:remote:check
   and push it.
 - Wait on **every `Test` job** of the pushed HEAD (`<new>`, which is the records SHA
   when the build-ledger row was pushed; its `Test` run tests the code commit too) and gate on each
-  job's `conclusion`, never on the run having started (the Windows/macOS jobs take about five to
-  ten minutes, and the Linux jobs run in parallel across `frontend`, the three `e2e (n/3)` shard
+  job's `conclusion`, never on the run having started (the `rust-macos-test` job takes up to about
+  65 minutes, and the Linux jobs run in parallel across `frontend`, the three `e2e (n/3)` shard
   jobs, and `rust`; a red shard is read like any red `e2e` job, and the first runs after the split
   attribute the new shard job names `undetermined` because older runs have no job of that name).
   Exception for runner infrastructure: when a red job's failing or timed-out step is a setup step
@@ -420,39 +420,16 @@ pnpm ci:remote:check
   the full 40-character SHA). Exit 3 = no run appeared, check the push; any other non-zero = read
   the jobs: `timeout 7500 bash -c 'S=$(git rev-parse HEAD); for i in $(seq 40); do R=$(gh run list --commit "$S" --workflow Test --json databaseId --jq ".[0].databaseId"); [ -n "$R" ] && exec gh run watch "$R" --exit-status --interval 60; sleep 15; done; exit 3'`
   (run in the background from the pushed checkout, then `gh run view <run-id> --json jobs`).
-  Second exception, in force only while f-20261128-19 is open (`d-20261129-33`): a lost macOS
-  runner. Trigger, all of: `rust-macos-test` is red; its failing step is `Run Rust tests`; its
-  annotation is "The hosted runner lost communication with the server" or "The job has exceeded
-  the maximum execution time"; every other `Test` job of the run concluded `success`. Anything
-  else keeps the paths above and below. After the whole run completed:
-  1. Save the failed attempt's telemetry to a file in the session's temporary directory:
-     `gh api 'repos/felixabeck/chessriddle-studio/commits/<new>/check-runs?check_name=rust-macos-test%20telemetry&filter=all&per_page=100' --jq '.check_runs[] | select(.external_id == "<run-id>-<attempt>") | .output.text'`.
-     When the read fails, matches nothing, or the text is empty, save
-     `telemetry unavailable: <reason>` instead (for no match:
-     `telemetry unavailable: no check run for <run-id>-<attempt>`). That outcome is evidence too
-     (the runner froze before the first publish, or the API refused) and does not change step 2.
-  2. `gh run rerun <run-id> --failed` once and wait again. A failing rerun command, or any red in
-     the second attempt, takes the red-job path below.
-  3. Green second attempt: install exactly as for a green run (clean tree, `HEAD` = `<new>`). Only
-     after the install, annotate f-20261128-19 through `./scripts/findings.py annotate` with the
-     saved file, the silence time (last sample against the step start), the run, attempt and job
-     ids, and a verdict, and publish that ledger commit the way the red-job path publishes its
-     post-push ledger writes. A `build` run releases its run lock and removes its worktree only
-     after that ledger commit is published.
-  4. Every other exit from this exception (the install after a green second attempt failed, the
-     rerun command failed, or the second attempt is red, whatever `ci:remote:check` then
-     classifies it as, including an inherited red the red-job path otherwise answers without a
-     ledger write) writes the same annotation and publishes it on that path before the session
-     ends. The step-1 evidence is never dropped.
-
-  Verdict: suite-caused when the last window shows the free percentage of `memory_pressure`
-  falling toward its critical range or swap growing across samples, free space of `/` or the
-  runner temp directory near exhaustion, or the process count climbing; infrastructure when the
-  last window is steady and then stops; inconclusive when step 1 saved
-  `telemetry unavailable: <reason>` (no silence time then, the annotation names the reason). All
-  verdicts get the same single rerun. The verdict feeds
-  f-20261128-19, which then chooses a resource bound on suite-caused evidence or keeps the rerun
-  as the standing infrastructure response.
+  Second exception: a lost macOS runner (`d-20261207-08`, superseding `d-20261129-33`:
+  f-20261128-19's telemetry showed steady resources and then silence at every loss, which is
+  hosted-runner infrastructure).
+  Trigger, all of: `rust-macos-test` is red; its failing step is `Run Rust tests`; its annotation
+  is "The hosted runner lost communication with the server" or "The job has exceeded the maximum
+  execution time"; every other `Test` job of the run concluded `success`. After the whole run
+  completed, run `gh run rerun <run-id> --failed` once and wait again; the 120-minute bound above
+  counts from the rerun, because a lost first attempt holds the run for up to 90 minutes. A
+  failing rerun command, or any red in the second attempt, takes the red-job path below, whose
+  finding names f-20261128-19. Anything else keeps the paths above and below.
 - If **green** (every `Test` job of `<new>` concludes `success`) and the push went to `master`, run the installer only from a
   checkout whose `HEAD` equals the verified pushed SHA, normally the pushing worktree. Check that
   equality immediately before invoking the installer. A main checkout on `master` is eligible only

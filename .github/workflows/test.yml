@@ -54,10 +54,9 @@ jobs:
 
   rust-macos-test:
     runs-on: macos-26-intel
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      checks: write
+    # Compile plus tests on the Intel runner take up to about 65 minutes (35-minute compile on
+    # 2026-12-02); a 60-minute bound cut two progressing suites (f-20261128-19).
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -81,17 +80,8 @@ jobs:
         with:
           workspaces: src-tauri -> target
 
-      - name: Start runner telemetry
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: /bin/bash .github/scripts/macos-runner-telemetry.sh start
-
       - name: Run Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
-
-      - name: Stop runner telemetry
-        if: always()
-        run: /bin/bash .github/scripts/macos-runner-telemetry.sh stop
 
   rust-windows-test:
     runs-on: windows-latest
