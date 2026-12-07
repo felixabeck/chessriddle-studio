@@ -100,18 +100,20 @@ describe("a run of game notes", () => {
         expect(gameNoteAnswered(stopped, 0, PROPOSAL, CATEGORIES)).toBe(stopped);
     });
 
-    // The seven codes the plan names as failures of one game (H2), written out here.
+    // The seven codes the plan names as failures of one game (H2), and the overload that
+    // d-20261207-06 split from providerFailure, written out here.
     const perGame: CoachError[] = [
         "proposalsUnreadable",
         "answerCutOff",
         "contentFiltered",
         "providerTimeout",
+        "providerOverloaded",
         "providerFailure",
         "network",
         "limitExceeded",
     ];
 
-    test("the per-game codes are exactly the plan's seven", () => {
+    test("the per-game codes are exactly the plan's seven and the overload", () => {
         expect([...PER_GAME_ERRORS].sort()).toEqual([...perGame].sort());
     });
 

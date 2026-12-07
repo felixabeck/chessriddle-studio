@@ -3146,6 +3146,10 @@ export type CoachError =
  */
 "providerTimeout" | 
 /**
+ * The provider is overloaded for the moment and asks to try again later.
+ */
+"providerOverloaded" | 
+/**
  * This tab already runs a turn, or too many turns run at once.
  */
 "busy" | 

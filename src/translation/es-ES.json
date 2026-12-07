@@ -666,6 +666,7 @@
     "Coach.Error.PositionUnreadable": "El modelo no pudo leer una posición legal en la imagen.",
     "Coach.Error.ProposalsUnreadable": "No se pudieron usar las propuestas del modelo para esta parte.",
     "Coach.Error.ProviderFailure": "El servicio dio una respuesta inesperada.",
+    "Coach.Error.ProviderOverloaded": "El servicio está saturado en este momento. Vuelve a intentarlo dentro de unos minutos o elige otro modelo.",
     "Coach.Error.ProviderTimeout": "El servicio no respondió a tiempo. Elige un modelo más rápido y vuelve a intentarlo. Algunos servicios solo esperan unos 30 segundos, y los modelos lentos suelen tardar más, incluso con un esfuerzo menor.",
     "Coach.Error.RateLimited": "El servicio está limitando las solicitudes. Inténtalo más tarde.",
     "Coach.Error.ScoresheetUnreadable": "No se pudo leer ninguna jugada legal de estas fotos. Prueba con una foto más clara de una planilla de ajedrez.",

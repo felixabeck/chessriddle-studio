@@ -82,6 +82,13 @@ pub(crate) fn timed_out(status: u16) -> bool {
     matches!(status, 408 | 504 | 524)
 }
 
+/// Whether an HTTP status says that the provider is overloaded for the moment: 503 Service
+/// Unavailable (Gemini: "This model is currently experiencing high demand") and 529, which some
+/// providers answer for an overloaded model.
+pub(crate) fn overloaded(status: u16) -> bool {
+    matches!(status, 503 | 529)
+}
+
 /// The human-readable part of an error body, in the shapes providers use.
 pub(crate) fn error_text(body: &[u8]) -> String {
     let Ok(value) = serde_json::from_slice::<Value>(body) else {
@@ -145,6 +152,9 @@ pub(crate) fn classify_refusal(
     }
     if timed_out(status) {
         return CoachError::ProviderTimeout;
+    }
+    if overloaded(status) {
+        return CoachError::ProviderOverloaded;
     }
     let message = message.to_ascii_lowercase();
     match status {
@@ -283,12 +293,30 @@ mod tests {
                 "{status}"
             );
         }
-        for status in [500, 502, 503] {
+        for status in [500, 502] {
             assert_eq!(
                 classify_refusal(status, "", false, false),
                 CoachError::ProviderFailure,
                 "{status}"
             );
+        }
+    }
+
+    #[test]
+    fn an_overloaded_provider_is_told_apart_from_an_unexpected_answer() {
+        // Gemini's answer when a model is overloaded, as observed on 2026-12-07.
+        let gemini = "This model is currently experiencing high demand. Spikes in demand are \
+                      usually temporary. Please try again later.";
+        for status in [503, 529] {
+            assert!(overloaded(status), "{status}");
+            assert_eq!(
+                classify_refusal(status, gemini, true, true),
+                CoachError::ProviderOverloaded,
+                "{status}"
+            );
+        }
+        for status in [500, 502, 504] {
+            assert!(!overloaded(status), "{status}");
         }
     }
 

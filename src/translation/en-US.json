@@ -651,6 +651,7 @@
     "Coach.Error.PositionUnreadable": "The model could not read a legal position from the picture.",
     "Coach.Error.ProposalsUnreadable": "The model's proposals for this part could not be used.",
     "Coach.Error.ProviderFailure": "The service gave an unexpected answer.",
+    "Coach.Error.ProviderOverloaded": "The service is overloaded right now. Try again in a few minutes, or choose another model.",
     "Coach.Error.ProviderTimeout": "The service did not answer in time. Choose a faster model and try again. Some services stop waiting after about 30 seconds, and slow models often need longer, even at a low effort.",
     "Coach.Error.RateLimited": "The service is limiting requests. Try again later.",
     "Coach.Error.ScoresheetUnreadable": "No legal moves could be read from these photos. Try a clearer photo of a chess scoresheet.",

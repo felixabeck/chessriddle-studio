@@ -681,6 +681,7 @@
     "Coach.Error.PositionUnreadable": "Model nie zdołał odczytać z obrazu poprawnej pozycji.",
     "Coach.Error.ProposalsUnreadable": "Nie udało się użyć propozycji modelu dla tej części.",
     "Coach.Error.ProviderFailure": "Usługa zwróciła nieoczekiwaną odpowiedź.",
+    "Coach.Error.ProviderOverloaded": "Usługa jest teraz przeciążona. Spróbuj ponownie za kilka minut lub wybierz inny model.",
     "Coach.Error.ProviderTimeout": "Usługa nie odpowiedziała na czas. Wybierz szybszy model i spróbuj ponownie. Niektóre usługi czekają tylko około 30 sekund, a wolne modele często potrzebują więcej czasu, nawet przy niskim poziomie wysiłku.",
     "Coach.Error.RateLimited": "Usługa ogranicza liczbę żądań. Spróbuj ponownie później.",
     "Coach.Error.ScoresheetUnreadable": "Nie udało się odczytać żadnych legalnych posunięć z tych zdjęć. Spróbuj z wyraźniejszym zdjęciem blankietu partii.",

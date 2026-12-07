@@ -651,6 +651,7 @@
     "Coach.Error.PositionUnreadable": "Das Modell konnte aus dem Bild keine gültige Stellung lesen.",
     "Coach.Error.ProposalsUnreadable": "Die Vorschläge des Modells für diesen Teil waren nicht verwendbar.",
     "Coach.Error.ProviderFailure": "Der Dienst hat eine unerwartete Antwort gegeben.",
+    "Coach.Error.ProviderOverloaded": "Der Dienst ist gerade überlastet. Versuche es in ein paar Minuten noch einmal oder wähle ein anderes Modell.",
     "Coach.Error.ProviderTimeout": "Der Dienst hat nicht rechtzeitig geantwortet. Wähle ein schnelleres Modell und versuche es noch einmal. Manche Dienste warten nur etwa 30 Sekunden, und langsame Modelle brauchen oft länger, auch bei geringem Aufwand.",
     "Coach.Error.RateLimited": "Der Dienst begrenzt die Anfragen. Versuche es später erneut.",
     "Coach.Error.ScoresheetUnreadable": "Aus diesen Fotos konnten keine legalen Züge gelesen werden. Versuche es mit einem klareren Foto eines Partieformulars.",

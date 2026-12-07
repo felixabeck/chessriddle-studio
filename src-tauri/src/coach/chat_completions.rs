@@ -1,6 +1,6 @@
 //! The Chat Completions wire format, as OpenAI-compatible services and local runners speak it.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, time::Duration};
 
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
@@ -21,10 +21,16 @@ use crate::infra::net::read_bounded_body;
 
 const DONE: &str = "[DONE]";
 
+/// The pauses before a round that an overloaded provider refused is asked again, one per retry.
+/// Such a refusal comes before any answer, so asking again repeats nothing; an overload usually
+/// passes within seconds.
+const OVERLOAD_PAUSES: &[Duration] = &[Duration::from_secs(2), Duration::from_secs(5)];
+
 pub(crate) struct ChatCompletions {
     client: reqwest::Client,
     address: Address,
     key: Option<String>,
+    overload_pauses: &'static [Duration],
 }
 
 impl ChatCompletions {
@@ -33,6 +39,7 @@ impl ChatCompletions {
             client,
             address,
             key,
+            overload_pauses: OVERLOAD_PAUSES,
         }
     }
 
@@ -319,23 +326,28 @@ impl ModelBackend for ChatCompletions {
             })
             .map(|call| call.id.as_str())
             .collect();
-        let mut builder = self.client.post(url.clone()).json(&request_body(&request));
-        if let Some(key) = self.key.as_deref().filter(|_| self.address.owns(&url)) {
-            builder = builder.bearer_auth(key);
-        }
-        let response = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(RoundFailure::new(CoachError::Cancelled)),
-            response = builder.send() => response.map_err(|error| RoundFailure::new(transport_error(&error)))?,
-        };
-        let status = response.status();
-        if !status.is_success() {
-            let body = tokio::select! {
+        let body = request_body(&request);
+        let mut pauses = self.overload_pauses.iter();
+        let response = loop {
+            let mut builder = self.client.post(url.clone()).json(&body);
+            if let Some(key) = self.key.as_deref().filter(|_| self.address.owns(&url)) {
+                builder = builder.bearer_auth(key);
+            }
+            let response = tokio::select! {
+                biased;
+                () = cancellation.cancelled() => return Err(RoundFailure::new(CoachError::Cancelled)),
+                response = builder.send() => response.map_err(|error| RoundFailure::new(transport_error(&error)))?,
+            };
+            let status = response.status();
+            if status.is_success() {
+                break response;
+            }
+            let refusal = tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return Err(RoundFailure::new(CoachError::Cancelled)),
                 body = read_bounded_body(response, MAX_ERROR_BODY_BYTES) => body.unwrap_or_default(),
             };
-            let message = error_text(&body);
+            let message = error_text(&refusal);
             let error = classify_refusal(
                 status.as_u16(),
                 &message,
@@ -347,8 +359,20 @@ impl ModelBackend for ChatCompletions {
                 status.as_u16(),
                 self.diagnostic(&message)
             );
-            return Err(RoundFailure::new(error));
-        }
+            let pause = match (error, pauses.next()) {
+                (CoachError::ProviderOverloaded, Some(pause)) => *pause,
+                _ => return Err(RoundFailure::new(error)),
+            };
+            log::info!(
+                "coach: the provider is overloaded; asking again in {} ms",
+                pause.as_millis()
+            );
+            tokio::select! {
+                biased;
+                () = cancellation.cancelled() => return Err(RoundFailure::new(CoachError::Cancelled)),
+                () = tokio::time::sleep(pause) => {}
+            }
+        };
         let mut stream = SseStream::new(response);
         let mut round = Accumulator::default();
         loop {
@@ -447,12 +471,18 @@ mod tests {
         ))
     }
 
+    /// Pauses as short as the tests can afford, two of them as in [`OVERLOAD_PAUSES`].
+    const TEST_OVERLOAD_PAUSES: &[Duration] = &[Duration::from_millis(1), Duration::from_millis(1)];
+
     fn backend(server: &test_server::TestServer, key: Option<&str>) -> ChatCompletions {
-        ChatCompletions::new(
-            crate::infra::net::local_streaming_http_client(reqwest::Client::builder()).unwrap(),
-            Address::parse(&server.url("/v1")).unwrap(),
-            key.map(str::to_owned),
-        )
+        ChatCompletions {
+            overload_pauses: TEST_OVERLOAD_PAUSES,
+            ..ChatCompletions::new(
+                crate::infra::net::local_streaming_http_client(reqwest::Client::builder()).unwrap(),
+                Address::parse(&server.url("/v1")).unwrap(),
+                key.map(str::to_owned),
+            )
+        }
     }
 
     fn tools() -> Vec<ToolSpec> {
@@ -946,6 +976,13 @@ mod tests {
                 None,
                 CoachError::ProviderFailure,
             ),
+            // Gemini's answer for an overloaded model (seen 2026-12-07), after every retry.
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!([{ "error": { "code": 503, "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.", "status": "UNAVAILABLE" } }]),
+                None,
+                CoachError::ProviderOverloaded,
+            ),
             // A CDN in front of the provider gave up waiting (seen 2026-11-27 on a photo read).
             (
                 StatusCode::GATEWAY_TIMEOUT,
@@ -966,6 +1003,130 @@ mod tests {
             .unwrap_err();
             assert_eq!(error, RoundFailure::new(expected), "{status} {body}");
         }
+    }
+
+    /// A provider that refuses the first `refusals` requests with `status` and then answers
+    /// "Castle."; the number of requests it was sent.
+    fn refusing_first(
+        refusals: usize,
+        status: StatusCode,
+    ) -> (test_server::TestServer, Arc<Mutex<usize>>) {
+        let requests = Arc::new(Mutex::new(0));
+        let counted = requests.clone();
+        let router = Router::new().route(
+            "/v1/chat/completions",
+            post(move || {
+                let counted = counted.clone();
+                async move {
+                    let mut requests = counted.lock().unwrap();
+                    *requests += 1;
+                    if *requests <= refusals {
+                        (status, Json(json!({ "error": { "message": "busy" } }))).into_response()
+                    } else {
+                        sse(vec![text_delta("Castle."), finish("stop")]).into_response()
+                    }
+                }
+            }),
+        );
+        (test_server::serve(router), requests)
+    }
+
+    #[test]
+    fn a_backend_asks_an_overloaded_provider_again_after_two_and_five_seconds() {
+        assert_eq!(
+            OVERLOAD_PAUSES,
+            [Duration::from_secs(2), Duration::from_secs(5)]
+        );
+        let backend = ChatCompletions::new(
+            reqwest::Client::new(),
+            Address::parse("https://example.com/v1").unwrap(),
+            None,
+        );
+        assert_eq!(backend.overload_pauses, OVERLOAD_PAUSES);
+    }
+
+    #[tokio::test]
+    async fn an_overloaded_provider_is_asked_again_after_each_pause_and_then_given_up_on() {
+        // Refused twice: the third request answers, and the round is the answer.
+        let (server, requests) = refusing_first(2, StatusCode::SERVICE_UNAVAILABLE);
+        let (round, streamed) = run(&backend(&server, None), &user(), None, &[]).await;
+        assert_eq!(round.unwrap().text, "Castle.");
+        assert_eq!(streamed, "Castle.");
+        assert_eq!(*requests.lock().unwrap(), 3);
+
+        // Refused every time: one request and one per pause, then the overload is the answer.
+        for status in [
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::from_u16(529).unwrap(),
+        ] {
+            let (server, requests) = refusing_first(usize::MAX, status);
+            let (round, streamed) = run(&backend(&server, None), &user(), None, &[]).await;
+            assert_eq!(
+                round.unwrap_err(),
+                RoundFailure::new(CoachError::ProviderOverloaded)
+            );
+            assert!(streamed.is_empty());
+            assert_eq!(
+                *requests.lock().unwrap(),
+                1 + TEST_OVERLOAD_PAUSES.len(),
+                "{status}"
+            );
+        }
+
+        // Any other refusal is not asked again.
+        for status in [
+            StatusCode::INTERNAL_SERVER_ERROR,
+            StatusCode::TOO_MANY_REQUESTS,
+        ] {
+            let (server, requests) = refusing_first(usize::MAX, status);
+            let (round, _) = run(&backend(&server, None), &user(), None, &[]).await;
+            assert!(round.is_err());
+            assert_eq!(*requests.lock().unwrap(), 1, "{status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_turn_cancelled_during_an_overload_pause_ends_at_once_without_asking_again() {
+        let (server, requests) = refusing_first(usize::MAX, StatusCode::SERVICE_UNAVAILABLE);
+        const LONG_PAUSE: &[Duration] = &[Duration::from_secs(600)];
+        let backend = ChatCompletions {
+            overload_pauses: LONG_PAUSE,
+            ..backend(&server, None)
+        };
+        let cancellation = CancellationToken::new();
+        let cancel = cancellation.clone();
+        let asked = requests.clone();
+        tokio::spawn(async move {
+            while *asked.lock().unwrap() == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            // Long enough for the refusal to arrive and be read, so the pause is what runs.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            cancel.cancel();
+        });
+        let result = tokio::time::timeout(
+            Duration::from_secs(30),
+            backend.round(
+                RoundRequest {
+                    model: "test-model",
+                    effort: None,
+                    system: "",
+                    messages: &user(),
+                    tools: &[],
+                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    cache_key: None,
+                },
+                &mut |_| {},
+                &cancellation,
+            ),
+        )
+        .await
+        .expect("the pause ends with the cancellation");
+        assert_eq!(
+            result.unwrap_err(),
+            RoundFailure::new(CoachError::Cancelled)
+        );
+        assert_eq!(*requests.lock().unwrap(), 1);
     }
 
     #[tokio::test]

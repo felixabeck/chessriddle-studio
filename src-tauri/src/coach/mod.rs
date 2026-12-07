@@ -823,6 +823,8 @@ impl Coach {
             Err(CoachError::KeyRejected)
         } else if http::timed_out(status) {
             Err(CoachError::ProviderTimeout)
+        } else if http::overloaded(status) {
+            Err(CoachError::ProviderOverloaded)
         } else if status == 429 {
             Err(CoachError::RateLimited)
         } else {
@@ -2615,6 +2617,14 @@ mod tests {
                     get(|| async { StatusCode::GATEWAY_TIMEOUT }),
                 )
                 .route(
+                    "/overloaded/models",
+                    get(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+                )
+                .route(
+                    "/overloaded529/models",
+                    get(|| async { StatusCode::from_u16(529).unwrap() }),
+                )
+                .route(
                     "/html/models",
                     get(|| async { "<html>not a model list</html>" }),
                 )
@@ -2629,6 +2639,8 @@ mod tests {
             ("/limited", CoachError::RateLimited),
             ("/broken", CoachError::ProviderFailure),
             ("/gateway", CoachError::ProviderTimeout),
+            ("/overloaded", CoachError::ProviderOverloaded),
+            ("/overloaded529", CoachError::ProviderOverloaded),
             ("/missing", CoachError::ProviderFailure),
             ("/html", CoachError::ProviderFailure),
             ("/huge", CoachError::ProviderFailure),

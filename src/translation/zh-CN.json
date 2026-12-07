@@ -636,6 +636,7 @@
     "Coach.Error.PositionUnreadable": "模型无法从图片中读出合法的局面。",
     "Coach.Error.ProposalsUnreadable": "无法使用模型对这一部分的建议。",
     "Coach.Error.ProviderFailure": "服务返回了意外的响应。",
+    "Coach.Error.ProviderOverloaded": "服务当前负载过高。请几分钟后重试，或选择其他模型。",
     "Coach.Error.ProviderTimeout": "服务未能及时响应。请选择更快的模型后重试。有些服务只等待约 30 秒，而较慢的模型即使使用较低的推理强度，也常常需要更长时间。",
     "Coach.Error.RateLimited": "服务正在限制请求。请稍后重试。",
     "Coach.Error.ScoresheetUnreadable": "无法从这些照片中识别出任何合法着法。请尝试拍摄更清晰的棋谱照片。",

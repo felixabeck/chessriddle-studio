@@ -651,6 +651,7 @@
     "Coach.Error.PositionUnreadable": "Modellen kunne ikke lese en lovlig stilling fra bildet.",
     "Coach.Error.ProposalsUnreadable": "Modellens forslag for denne delen kunne ikke brukes.",
     "Coach.Error.ProviderFailure": "Tjenesten ga et uventet svar.",
+    "Coach.Error.ProviderOverloaded": "Tjenesten er overbelastet akkurat nå. Prøv igjen om noen minutter, eller velg en annen modell.",
     "Coach.Error.ProviderTimeout": "Tjenesten svarte ikke i tide. Velg en raskere modell og prøv igjen. Noen tjenester venter bare omtrent 30 sekunder, og trege modeller trenger ofte lengre tid, selv med lavt innsatsnivå.",
     "Coach.Error.RateLimited": "Tjenesten begrenser forespørsler. Prøv igjen senere.",
     "Coach.Error.ScoresheetUnreadable": "Ingen lovlige trekk kunne leses fra disse bildene. Prøv et tydeligere bilde av et noteringsskjema.",
