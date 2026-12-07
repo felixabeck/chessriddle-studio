@@ -115,6 +115,8 @@ catalog-network-tests = []
 [dev-dependencies]
 tauri = { version = "2.10.2", features = ["test"] }
 tokio = { version = "1.33", features = ["test-util"] }
+# Reseeds the generator vendor/tempfile names from, to prove the vendored seeding patch.
+fastrand = "2.3.0"
 
 # The keyring session tests build the D-Bus error KWallet answers; the version is the one
 # dbus-secret-service resolves.
@@ -127,6 +129,7 @@ windows-sys = { version = "=0.61.2", features = ["Win32_UI_WindowsAndMessaging"]
 
 [patch.crates-io]
 pgn-reader = { path = "vendor/pgn-reader" }
+tempfile = { path = "vendor/tempfile" }
 
 [patch."https://github.com/franciscoBSalgueiro/vampirc-uci"]
 vampirc-uci = { path = "vendor/vampirc-uci" }

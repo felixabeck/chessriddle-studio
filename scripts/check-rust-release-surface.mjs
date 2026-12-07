@@ -1422,6 +1422,7 @@ export function checkGateInvisibleRegions(
 function scanToml(contents, allowVendoredPatches = false) {
   const approvedVendoredPatches = [
     ["patch.crates-io", 'pgn-reader = { path = "vendor/pgn-reader" }'],
+    ["patch.crates-io", 'tempfile = { path = "vendor/tempfile" }'],
     [
       "patch.https://github.com/franciscoBSalgueiro/vampirc-uci",
       'vampirc-uci = { path = "vendor/vampirc-uci" }',

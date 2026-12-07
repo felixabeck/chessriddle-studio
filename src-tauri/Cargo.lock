@@ -814,6 +814,7 @@ dependencies = [
  "derivative",
  "diesel",
  "errno",
+ "fastrand",
  "flate2",
  "futures-util",
  "governor",
@@ -6683,8 +6684,6 @@ dependencies = [
 [[package]]
 name = "tempfile"
 version = "3.26.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82a72c767771b47409d2345987fda8628641887d5466101319899796367354a0"
 dependencies = [
  "fastrand",
  "getrandom 0.4.3",

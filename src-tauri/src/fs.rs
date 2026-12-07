@@ -5452,6 +5452,23 @@ pub(crate) mod tests {
         assert!(leaves(parent.path()).is_empty());
     }
 
+    // f-20261206-08: tempfile names came from fastrand's thread-local generator alone, seeded from
+    // the clock and thread id, so concurrent test processes drew the same names. On Windows a name
+    // still pending deletion answers ERROR_ACCESS_DENIED, which tempfile does not retry, and the
+    // creation failed. vendor/tempfile seeds every first attempt from system randomness instead:
+    // the same generator state must not repeat a name whose file is already gone.
+    #[test]
+    fn temp_names_do_not_follow_the_thread_generator_state() {
+        let parent = tempdir().unwrap();
+        let mut names = std::collections::HashSet::new();
+        for _ in 0..8 {
+            fastrand::seed(0x5eed);
+            let file = tempfile::NamedTempFile::new_in(parent.path()).unwrap();
+            names.insert(file.path().file_name().unwrap().to_owned());
+        }
+        assert_eq!(names.len(), 8);
+    }
+
     // The fixture relies on a pipe refusing to seek (ESPIPE).
     #[test]
     #[cfg(unix)]

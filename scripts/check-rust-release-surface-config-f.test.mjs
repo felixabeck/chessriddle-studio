@@ -72,6 +72,12 @@ describe("R5 config, test-only scope, and physical source surface", () => {
       ["../pgn-reader", "vendor/other-reader"],
     ],
     [
+      "tempfile",
+      'path = "vendor/tempfile"',
+      "[patch.crates-io]",
+      ["../tempfile", "vendor/other-tempfile"],
+    ],
+    [
       "vampirc-uci",
       'path = "vendor/vampirc-uci"',
       '[patch."https://github.com/franciscoBSalgueiro/vampirc-uci"]',
@@ -92,10 +98,14 @@ describe("R5 config, test-only scope, and physical source surface", () => {
       },
     );
     test("rejects the approved spelling outside its patch table", async () => {
+      // Move only this entry, so a sibling entry in the same patch table cannot carry the result.
+      const entry = `${dependency} = { ${approvedPath} }\n`;
+      expect(packageManifest).toContain(`${approvedTable}\n`);
+      expect(packageManifest).toContain(entry);
       const result = await runCheckerOver([
         {
           path: "src-tauri/Cargo.toml",
-          contents: packageManifest.replace(approvedTable, "[dependencies.other]"),
+          contents: `${packageManifest.replace(entry, "")}\n[dependencies.other]\n${entry}`,
         },
       ]);
       expectCliStatus(result, 1);
