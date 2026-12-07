@@ -32361,7 +32361,7 @@ Red CI repaired in the commit after 6a24a4f89: the verdict captures use scrollba
 
 ### Two e2e tests time out at 45 s on the CI runner while they pass in about 8 s in the local container
 
-* **ID:** f-20261207-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261207-01 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 47707610658
 * **Repair owner:** released — the v1.7.0 release session (Claude Code, tuxedo) records it and does not take the repair.
@@ -32375,3 +32375,6 @@ Red CI repaired in the commit after 6a24a4f89: the verdict captures use scrollba
 
 Recurred on 235cd56cf (f-20261206-03 fix; GameSelector and the files-preview e2e only). In job e2e (2/3) 146386537875, "database-files: windowed All mode …" hit the 45 s test timeout at `pliesHeader.click()` (database-files.spec.ts:4090). The previous run was green for this job, so a new red streak starts at 47745593599. This drain session takes the repair.
 <!-- ledger-meta {"command":"annotate","effect_lines":4,"effect_sha256":"5b324d5c47027096c0c8a2c5936fedd006068ca431491b1df9fb703b5e083030","input_sha256":"755bd4d11b67c07e598139c6d25329cdd5dc6384a7d4bc435d31bdb9ccc99b83","kind":"mutation-receipt","operation":"a60fa0f18f4b28e25f9f09d815afd0383a0fdc8cd7cd312346269e966f625b3f","options":{"section":null},"request_id_sha256":null,"results":["f-20261207-01"],"target":"f-20261207-01","v":1} -->
+
+Fixed in 8a8e13af5 (d-20261207-01). Cause: `playwright.config.ts` ran six workers on the 4-vCPU `ubuntu-latest` runner (the repo is public). The trace of job 146386537875 shows no stall: every action is uniformly slow (ArrowDown 0.5-0.7 s each). Across four recent CI runs, 28 of 674 tests took 30 s or more. Local reproduction in the e2e container limited to `--cpus=4`, shard 2/3: six workers took 6.7 min, test-time sum 2025 s, p90 12.7 s, slowest 30.5 s (the two named tests 30.5 and 28.3 s); four workers took 6.5 min, sum 1326 s, p90 8.4 s, slowest 19.3 s (18.9 and 19.3 s). Workers are now `Math.min(6, availableParallelism())`: unchanged six on this 24-CPU host ("Running 27 tests using 6 workers", files-preview 27/27), four on the CI runner. Rejected: a longer timeout, splitting the two tests (28 tests share the cause), and a CI rerun. Reviewed by agy lenses correctness and root-cause (approved; root-cause asks for the hosted proof, which is the Test run of this push: a red e2e shard there reopens this finding through the own-red path).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"5b5073f3a7312a56305a3e7478601b5621a10f5cedde3fffb8b74d16995b576a","header_sha256":"08a0ac8e465353270b3e4b3168e69d83f7533d586f365f6d8b8004e7add25fe3","header_status":"handled","input_sha256":"6c116b14227bbabc131a3c21c8fbde77882959e31e2da99c077b9100b2d19a4d","kind":"mutation-receipt","operation":"a5891e82d8c3acfd19d8213b5a0e9586daf568d81b43714f0e58de26670fc26b","options":{"section":null},"request_id_sha256":null,"results":["f-20261207-01"],"target":"f-20261207-01","v":1} -->
