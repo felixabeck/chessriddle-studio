@@ -32204,7 +32204,7 @@ Fixed in e04ba34e7. The test's `parsePGN` mock now holds every parse on a `defer
 
 ### e2e "a late game stays in place when headings above it load" fails intermittently in CI since the shared read limit of the Library preview
 
-* **ID:** f-20261206-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261206-03 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Test run 47633664690 on 0b51b212c (job `e2e (2/3)`), Claude Code 2026-12-06
 * **Where:** `e2e/files-preview.spec.ts:454` ("files-preview: a late game stays in place when headings above it load"), `src/components/panels/info/GameSelector.tsx` (scroll anchor and the per-list `createConcurrencyLimit(4)` added for f-20261206-01).
@@ -32212,6 +32212,9 @@ Fixed in e04ba34e7. The test's `parsePGN` mock now holds every parse on a `defer
 * **Defect:** Unconfirmed: either the scroll anchor misses a size change when the headings of a range queued behind the shared read limit arrive in a later commit than the measurement (a visible jump on a long sectioned file under load), or the test measures before the anchor's layout effect for the last batch ran. Related: f-20261206-01, f-20261113-02.
 * **Proof:** the test passes repeatedly under CI-like load (e2e container with parallel workers and a slowed `read_games`), and a product cause, if found, has a unit test that goes red with the anchor correction removed.
 * **CI run:** 47633664690
+
+Fixed in 4e0703de9. Cause (confirmed): `GameSelector` re-measured section heights from a passive `useEffect`, so `measure()`'s rerender was a default-priority update. A page that resolved before that effect flushed rendered together with the remeasure: the pending correction's `sectionLayout` no longer matched, so it was dropped, and the next diff compared against a `measurementsCache` already rebuilt with both pages, so it found no shift. The list grew above the viewport with no scroll correction, which is the CI failure. The shared read limit (f-20261206-01) made two pages land together often enough to surface it. The measuring effect is now a `useLayoutEffect`: `measure()`'s rerender is a SyncLane update that React 19.2 flushes at the end of `commitRoot` (`flushSyncWorkAcrossRoots_impl`), before any queued page can join it. d-20261113-01's one-shift-per-batch design is unchanged. Proof: unit test "section anchor commits its correction before a queued page can render with the remeasure" (flushSync a section commit, scrollTop corrected on return, then a second page adds its own shift) is red with the passive effect (150 vs 176) and green now; all 96 GameSelector tests pass. The e2e now reads list height and scroll offset in one evaluation. Load proof in the e2e container (6 workers, `read_games` slowed by 150 ms, `--repeat-each=24`): 48/48 passed; the whole `files-preview` spec passed 27/27. Rejected: a row-anchored correction (round 1). All three lenses showed it still lost a page when `measure()` ran without a pending correction. Reviewed by agy lenses correctness, root-cause and tests (round 2 approved).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"cc20e04a8c3c2d0ad85016dd4a947121eb1bee3b61b519c33cd320e9207e8c57","header_sha256":"8ed82584afff18b58d53191027194709c40d205b623e3279f3cb21f0c3cddd24","header_status":"handled","input_sha256":"e02d863bd5e7ccb1407339e164d763a9313f0ef22882534ac3b715dd0e94de3d","kind":"mutation-receipt","operation":"e8c9fcd2a7339f10b5bb9cf618d6efa6c53d79154bf9ce7d49bd1203de1389c4","options":{"section":null},"request_id_sha256":null,"results":["f-20261206-03"],"target":"f-20261206-03","v":1} -->
 
 ---
 
