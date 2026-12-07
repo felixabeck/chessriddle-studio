@@ -32339,13 +32339,16 @@ Red CI repaired in the commit after 6a24a4f89: the verdict captures use scrollba
 
 ### PersonalCoachDebrief's "not ready in time" test expires its request after a 40 ms real-time margin and fails under load
 
-* **ID:** f-20261206-10 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261206-10 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-06, `pnpm gates:push -- --frontend` related-tests lane for the training solution marks (f-20261206-07), load average 20
 * **Where:** `src/components/assistant/PersonalCoachDebrief.test.tsx:642-655` ("a request whose lifetime runs out before the lists settle says the Coach was not ready").
 * **Failure scenario:** under the push gate's related-tests run (365 files, imports 251 s) the assertion `expect(status(el)).toBeNull()` right after `mount` fails: the status already reads "Not started: the Coach was not ready in time. Please try again." The file passes 26/26 run alone.
 * **Defect:** the request's `clickedAt` is `Date.now() - COACH_EXPLAIN_REQUEST_MAX_AGE_MS + 40`, so its lifetime ends 40 ms of wall-clock time after creation; when mounting takes longer than that, the expiry fires before the first assertion. The test measures timing instead of controlling the clock.
 * **Proof:** the test drives the expiry with fake timers (or a controlled clock) so the pre-expiry assertion holds at any load; the related-tests lane passes repeatedly with the machine loaded.
+
+Fixed in 120a32566. The test now fakes `setTimeout`, `clearTimeout` and `Date` (`vi.useFakeTimers({ toFake: [...] })`, the precedent of `CoachPanel.test.tsx` O7), creates the request at the fake now, mounts, advances by `COACH_EXPLAIN_REQUEST_MAX_AGE_MS` and asserts it still waits silently, then advances 1 ms and asserts the "not ready in time" line; real timers are restored in `finally` before the late list resolves. The sibling test in `PersonalCoachStartRequest.test.tsx` had the identical 40 ms wall-clock margin and is fixed the same way. Proof: both files 60/60; with a 500 ms busy-wait inserted after mount the test still passes (the old 40 ms margin could not survive it); with the expiry timer's `onExpired` call removed both tests fail (2 failed). Rejected: a larger real-time margin (still a timing measurement). Lenses (agy): correctness and root-cause, both APPROVED.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"098af89ff7b3d5d7fe0c3c3c4c2960ae856e7c2678cfdf70ad9a6227db9f4183","header_sha256":"c5aa66bbb2ea15673fee2154a665e63077587f5b56d6cf59bc00908fffd2fbe7","header_status":"handled","input_sha256":"573e8c8e59f2a81d480b65e3fecfcd79a9577f18746db715665a856b07920511","kind":"mutation-receipt","operation":"6327deee4de3c421a12b227d004f5608c4750c0259fc082810d1f8bffb604db3","options":{"section":null},"request_id_sha256":null,"results":["f-20261206-10"],"target":"f-20261206-10","v":1} -->
 
 ---
 
