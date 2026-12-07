@@ -3192,7 +3192,10 @@ for (const gesture of ["button", "double-click", "Enter"] as const) {
         const openGame = page.getByRole("button", { name: "Open game", exact: true });
         await expect(openGame).toBeDisabled();
         if (gesture === "button") {
-            await second.click();
+            // The row is wider than its pane: a click on the row's centre makes Playwright
+            // scroll the table sideways first, which moves the snapshot. Click the visible
+            // White cell, as the double-click does.
+            await second.getByText("Second White").click();
             await expect(page).toHaveURL(`/databases/${gameOpeningFixture.databaseId}`);
             await expect(second).toHaveAttribute("aria-selected", "true");
             await expect(openGame).toBeEnabled();
