@@ -18,15 +18,15 @@ const FIFTY_MOVE_PLIES: u32 = 100;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum EndgameThrownReason {
-    /// The attacker's move gives up the win.
+    // The attacker's move gives up the win.
     WinLost,
-    /// The defender's move loses.
+    // The defender's move loses.
     DrawLost,
-    /// The move repeats the position for the third time.
+    // The move repeats the position for the third time.
     Repetition,
-    /// The move lets the opponent repeat the position for the third time.
+    // The move lets the opponent repeat the position for the third time.
     AllowsRepetition,
-    /// The move reaches the fifty-move rule.
+    // The move reaches the fifty-move rule.
     FiftyMoves,
 }
 
@@ -34,13 +34,13 @@ pub enum EndgameThrownReason {
 #[serde(rename_all = "camelCase")]
 pub enum EndgameSecuredReason {
     Checkmate,
-    /// The material changed and the result is still the expected one.
+    // The material changed and the result is still the expected one.
     MaterialChanged,
     Stalemate,
     InsufficientMaterial,
     Repetition,
     FiftyMoves,
-    /// The opponent has no line left that forces a precise move.
+    // The opponent has no line left that forces a precise move.
     NoTestLeft,
 }
 

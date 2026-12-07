@@ -3499,79 +3499,19 @@ export type EndgameCatalog = { families: EndgameFamilyEntry[] }
  * The colour the user asked to play.
  */
 export type EndgameColourChoice = "white" | "black" | "random"
-export type EndgameExerciseAnswer = { kind: "exercise"; fen: string; trainee: EndgameSide; technique: EndgameTechnique; level: number } | 
-/**
- * The family's table set is a download and is not installed: an expected state.
- */
-{ kind: "tablesMissing"; tableSet: string }
+export type EndgameExerciseAnswer = { kind: "exercise"; fen: string; trainee: EndgameSide; technique: EndgameTechnique; level: number } | { kind: "tablesMissing"; tableSet: string }
 export type EndgameFamily = "kingPawnKing" | "queenPawn" | "rookPawn" | "bishopKnightMate" | "queenRook" | "rookPawnRook"
 export type EndgameFamilyEntry = { family: EndgameFamily; tableSet: string; tables: EndgameTablesState; techniques: EndgameTechniqueEntry[] }
-export type EndgameJudgeRequest = { startFen: string; role: EndgameRole; 
-/**
- * The moves since the start in UCI, the last one the trainee's.
- */
-moves: string[] }
-export type EndgameJudgement = 
-/**
- * The last move gave the result away; play stops.
- */
-{ kind: "thrown"; reason: EndgameThrownReason; correctMove: string | null } | 
-/**
- * The exercise is solved.
- */
-{ kind: "secured"; reason: EndgameSecuredReason; reply: string | null } | { kind: "continue"; reply: string } | 
-/**
- * The family's table set is a download and is not installed.
- */
-{ kind: "tablesMissing"; tableSet: string }
+export type EndgameJudgeRequest = { startFen: string; role: EndgameRole; moves: string[] }
+export type EndgameJudgement = { kind: "thrown"; reason: EndgameThrownReason; correctMove: string | null } | { kind: "secured"; reason: EndgameSecuredReason; reply: string | null } | { kind: "continue"; reply: string } | { kind: "tablesMissing"; tableSet: string }
 export type EndgameRole = "attacker" | "defender"
-export type EndgameSecuredReason = "checkmate" | 
-/**
- * The material changed and the result is still the expected one.
- */
-"materialChanged" | "stalemate" | "insufficientMaterial" | "repetition" | "fiftyMoves" | 
-/**
- * The opponent has no line left that forces a precise move.
- */
-"noTestLeft"
+export type EndgameSecuredReason = "checkmate" | "materialChanged" | "stalemate" | "insufficientMaterial" | "repetition" | "fiftyMoves" | "noTestLeft"
 export type EndgameSelection = { family: EndgameFamily; role: EndgameRole; technique: EndgameTechnique | null; level: number | null; colour: EndgameColourChoice }
 export type EndgameSide = "white" | "black"
-export type EndgameTablesState = "ready" | 
-/**
- * The family's set is a download and is not installed.
- */
-"missing" | 
-/**
- * What is there cannot be read.
- */
-"unavailable"
+export type EndgameTablesState = "ready" | "missing" | "unavailable"
 export type EndgameTechnique = "pawnWin" | "pawnHold" | "queenPawnWin" | "queenPawnHold" | "rookPawnWin" | "rookPawnHold" | "bishopKnightMate" | "queenRookWin" | "lucena" | "philidor" | "vancura" | "shortSide"
-export type EndgameTechniqueEntry = { technique: EndgameTechnique; role: EndgameRole; 
-/**
- * Positions per level, easiest first.
- */
-levels: number[] }
-export type EndgameThrownReason = 
-/**
- * The attacker's move gives up the win.
- */
-"winLost" | 
-/**
- * The defender's move loses.
- */
-"drawLost" | 
-/**
- * The move repeats the position for the third time.
- */
-"repetition" | 
-/**
- * The move lets the opponent repeat the position for the third time.
- */
-"allowsRepetition" | 
-/**
- * The move reaches the fifty-move rule.
- */
-"fiftyMoves"
+export type EndgameTechniqueEntry = { technique: EndgameTechnique; role: EndgameRole; levels: number[] }
+export type EndgameThrownReason = "winLost" | "drawLost" | "repetition" | "allowsRepetition" | "fiftyMoves"
 /**
  * Prepare marks the supplied current-session attachments as prepared without retiring omitted
  * IDs; an empty list is an explicit prepare with no retained attachments.

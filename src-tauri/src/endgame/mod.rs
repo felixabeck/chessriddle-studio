@@ -44,9 +44,9 @@ const MAX_FEN_CHARS: usize = 100;
 #[serde(rename_all = "camelCase")]
 pub enum EndgameTablesState {
     Ready,
-    /// The family's set is a download and is not installed.
+    // The family's set is a download and is not installed.
     Missing,
-    /// What is there cannot be read.
+    // What is there cannot be read.
     Unavailable,
 }
 
@@ -55,7 +55,7 @@ pub enum EndgameTablesState {
 pub struct EndgameTechniqueEntry {
     pub technique: EndgameTechnique,
     pub role: EndgameRole,
-    /// Positions per level, easiest first.
+    // Positions per level, easiest first.
     pub levels: Vec<u32>,
 }
 
@@ -99,7 +99,7 @@ pub enum EndgameExerciseAnswer {
         technique: EndgameTechnique,
         level: u8,
     },
-    /// The family's table set is a download and is not installed: an expected state.
+    // The family's table set is a download and is not installed: an expected state.
     TablesMissing {
         #[serde(rename = "tableSet")]
         table_set: String,
@@ -111,21 +111,21 @@ pub enum EndgameExerciseAnswer {
 pub struct EndgameJudgeRequest {
     pub start_fen: String,
     pub role: EndgameRole,
-    /// The moves since the start in UCI, the last one the trainee's.
+    // The moves since the start in UCI, the last one the trainee's.
     pub moves: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum EndgameJudgement {
-    /// The last move gave the result away; play stops.
+    // The last move gave the result away; play stops.
     Thrown {
         reason: EndgameThrownReason,
         /// A move from the position before the last move that is not itself thrown.
         #[serde(rename = "correctMove")]
         correct_move: Option<String>,
     },
-    /// The exercise is solved.
+    // The exercise is solved.
     Secured {
         reason: EndgameSecuredReason,
         reply: Option<String>,
@@ -133,7 +133,7 @@ pub enum EndgameJudgement {
     Continue {
         reply: String,
     },
-    /// The family's table set is a download and is not installed.
+    // The family's table set is a download and is not installed.
     TablesMissing {
         #[serde(rename = "tableSet")]
         table_set: String,
