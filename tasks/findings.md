@@ -32425,3 +32425,19 @@ Fixed in 8a8e13af5 (d-20261207-01). Cause: `playwright.config.ts` ran six worker
 * **Failure scenario:** At every start and every time the renderer asks for the default file workspace, the log shows `home directory acquisition failed: I/O failure: Отказано в доступе. (os error 5)` followed by `native operation failed … label=get_default_file_workspace: I/O failure: home directory could not be acquired` (about 20 times in 7 days). At every start the scoresheet photo sweep logs `aborted at library_pgn: permission denied (zero deletions)`. In the recording, the app shows the toast "ChessRiddle Studio is not allowed to read this collection. Choose another." The user's home directory is an ordinary Windows profile that Windows lets her use. Linux and the CI Windows runner do not show this.
 * **Defect:** The Windows arm of the home-directory acquisition refuses a home directory that the user can read. Probably the verified no-follow open asks for an access right, or meets a reparse point or junction in the profile path (for example a OneDrive-redirected or junctioned folder), that an ordinary profile does not grant. Not yet reproduced. The cause is the open on the canonicalised prefix and has to be confirmed on Windows.
 * **Proof:** On a Windows profile whose home path has the property that causes the refusal (reproduced first, for example on a Windows runner or VM), the home directory is acquired, `get_default_file_workspace` answers, the photo sweep does not abort at `library_pgn`, and a unit or platform test fails if the refusal returns.
+
+---
+
+## 2026-12-07 — filed through the inbox spool
+
+### The ChatGPT Plus/Pro note in Settings → AI moved the committed full-page snapshot coach-settings-personal-row.png, so e2e (3/3) is red after 7edd9eb97
+
+* **ID:** f-20261207-04 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-07, Test run of 58ffb498b
+* **CI run:** 47820124720
+* **Repair owner:** f129cf10-4243-441b-94bf-901c66ae0dbc on tuxedo-atlas, 2026-12-07T13:56:19+01:00
+* **Where:** `e2e/coach-page.spec.ts:4018` (`coach-settings-personal-row.png`, full page of Settings → AI with no ChatGPT connection).
+* **Failure scenario:** 7edd9eb97 adds the note "Continue with ChatGPT needs a ChatGPT Plus or Pro plan …" above the sign-in buttons while no ChatGPT connection is ready. The test "Settings AI category renders Personal coach row with a switch for every connection, turning one on through the notice" screenshots the whole page with API connections only, so the note shifts everything below it and the screenshot no longer matches. Before push only `e2e/coach.spec.ts` was run, because it is the only spec that names the sign-in button.
+* **Defect:** The committed snapshot predates the intended note. The page itself is correct.
+* **Proof:** In the e2e container the snapshot differs only by the added note line and the shift below it. Re-recorded, the test passes there, and the e2e (3/3) job of the repair push is green.
