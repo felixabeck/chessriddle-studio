@@ -4485,11 +4485,14 @@ mod win {
         Ok((parent, leaf))
     }
 
+    /// The parent is opened read-only: it only proves the leaf's identity and is dropped, and
+    /// demanding `GENERIC_WRITE` on it refused every home directory, because a standard user
+    /// may not write `C:\Users` (f-20261207-03). Write access is requested on the leaf only.
     pub(super) fn open_writable_verified_directory(
         path: &Path,
         expected: (u64, u64),
     ) -> Result<VerifiedDir, Error> {
-        let (parent, leaf) = open_verified_parent(path, expected, true, ParentAccess::Writable)?;
+        let (parent, leaf) = open_verified_parent(path, expected, true, ParentAccess::Readable)?;
         let opened = open_writable_leaf_directory(&parent, &leaf)?;
         VerifiedDir::new(opened, expected)
     }
@@ -5704,7 +5707,8 @@ pub(crate) fn open_verified_directory(
     expected: (u64, u64),
 ) -> Result<VerifiedDir, Error> {
     use rustix::fs::{self as rfs, Mode, OFlags};
-    let (parent, leaf) = open_verified_parent(path, expected, true, ParentAccess::Writable)?;
+    // Readable like the Windows arm: the parent only locates and verifies the leaf.
+    let (parent, leaf) = open_verified_parent(path, expected, true, ParentAccess::Readable)?;
     let opened = File::from(
         rfs::openat(
             &parent,

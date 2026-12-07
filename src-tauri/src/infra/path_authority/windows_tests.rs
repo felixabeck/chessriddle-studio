@@ -764,6 +764,59 @@ fn default_root_whose_kind_folder_exists_in_another_case_activates_and_resolves_
         .unwrap();
 }
 
+/// Denies Everyone `FILE_WRITE_DATA` on one directory for the guard's lifetime, the way a
+/// standard user's token meets `C:\Users`. A deny entry binds an elevated runner as well.
+struct DenyWriteData(std::path::PathBuf);
+
+impl DenyWriteData {
+    fn new(path: &std::path::Path) -> Self {
+        let output = std::process::Command::new("icacls")
+            .arg(path)
+            .args(["/deny", "*S-1-1-0:(WD)"])
+            .output()
+            .expect("icacls runs");
+        assert!(output.status.success(), "icacls /deny: {output:?}");
+        Self(path.to_path_buf())
+    }
+}
+
+impl Drop for DenyWriteData {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("icacls")
+            .arg(&self.0)
+            .args(["/remove:d", "*S-1-1-0"])
+            .output();
+    }
+}
+
+#[test]
+fn home_whose_parent_the_user_may_not_write_is_acquired() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+    // f-20261207-03: a standard user can write their profile but not `C:\Users` above it.
+    let dir = tempfile::tempdir().unwrap();
+    let users = dir.path().join("Users");
+    let home_path = users.join("player");
+    fs::create_dir_all(&home_path).unwrap();
+    let _deny = DenyWriteData::new(&users);
+    let write_open = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(&users);
+    assert_eq!(
+        write_open.map(|_| ()).unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied,
+        "the fixture must refuse write access on the parent"
+    );
+
+    let home = HomeDir::try_for_test(&home_path, RELEASE_APP_IDENTIFIER)
+        .expect("home is acquired under a parent the user may not write");
+    let authorized = ensure_home_owned_default_dir(&home, VisibleDefaultKind::Databases)
+        .expect("the default folder is created inside home");
+    assert!(authorized.path().is_dir());
+}
+
 #[test]
 fn windows_collision_folding_matches_rtl_upcase() {
     // 1. Production RtlUpcaseUnicodeChar collision folding. Greek σ folds to Σ; the final

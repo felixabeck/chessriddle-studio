@@ -2291,6 +2291,9 @@ fn phase_a_parent_access_predicate_and_call_sites_are_explicit() {
     );
     let fs_open_directory =
         compact(&fs_source[braced_body(fs_source, "pub(crate) fn open_verified_directory(")]);
+    let fs_open_windows_directory = compact(
+        &fs_source[braced_body(fs_source, "pub(super) fn open_writable_verified_directory(")],
+    );
     let acquire = compact(&authority[braced_body(authority, "fn acquire_target(")]);
     let shape = compact(&authority[braced_body(authority, "enum AcquireShape {")]);
     let checks = [
@@ -2315,8 +2318,12 @@ fn phase_a_parent_access_predicate_and_call_sites_are_explicit() {
         (current.contains("ParentAccess::Readable"), "probe_current access"),
         (retained.contains("ParentAccess::Writable"), "retained workspace access"),
         (
-            fs_open_directory.contains("ParentAccess::Writable"),
+            fs_open_directory.contains("ParentAccess::Readable"),
             "verified directory access",
+        ),
+        (
+            fs_open_windows_directory.contains("ParentAccess::Readable"),
+            "Windows verified directory access",
         ),
         (
             search_index.matches("ParentAccess::Readable").count() == 2,
