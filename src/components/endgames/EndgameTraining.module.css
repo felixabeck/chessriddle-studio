@@ -1,0 +1,99 @@
+.panelContainer {
+  height: 100%;
+  container-type: inline-size;
+}
+
+.panel {
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--mantine-spacing-md);
+  padding-block: var(--mantine-spacing-xs);
+}
+
+.headingRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-xs);
+}
+
+/* Session results: three counts, each a label over its number. */
+.results {
+  display: flex;
+  gap: var(--mantine-spacing-md);
+  margin: 0;
+}
+
+.results div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.results dt {
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+.results dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.selection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+}
+
+/* Under a running exercise the selection is a separate, secondary block. */
+.exercise ~ .selection {
+  padding-top: var(--mantine-spacing-xs);
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.exercise {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: var(--mantine-spacing-xs);
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+/* The one strong element: a thrown move or a solved exercise, with its actions right under it. */
+.verdict {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-sm);
+  border-inline-start: 4px solid var(--verdict-color);
+  border-radius: var(--mantine-radius-sm);
+  background: color-mix(in srgb, var(--verdict-color) 10%, transparent);
+}
+
+.verdict[data-verdict="thrown"] {
+  --verdict-color: var(--mantine-color-danger-filled, var(--mantine-color-red-filled));
+}
+
+.verdict[data-verdict="secured"] {
+  --verdict-color: var(--mantine-color-success-filled, var(--mantine-color-green-filled));
+}
+
+.verdictActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mantine-spacing-xs);
+}
+
+.notation {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}

@@ -6,8 +6,6 @@ import {
     canSubmitTraining,
     trainingDecision,
     trainingSubmissionTree,
-    walkTrainingLine,
-    trainingAnalysisTree,
     trainingLine,
     trainingMoveNotice,
     trainingNeedsConfirmation,
@@ -15,9 +13,15 @@ import {
     trainingVerdictTree,
 } from "./chessRiddleTraining";
 import { createTab } from "./tabs";
+import { uciLineTree, walkUciLine } from "./uciLine";
 import { deserializeStorageValue } from "@/state/store/debouncedStorage";
 import { treeIteratorMainLine, type TreeNode, type TreeState } from "./treeReducer";
 import { createStore } from "jotai";
+
+const trainingTree = (
+    puzzle: Pick<TrainingPuzzle, "decisionFen" | "sideToMove">,
+    line: readonly string[],
+) => uciLineTree(puzzle.decisionFen, line, puzzle.sideToMove);
 import { tabsAtom } from "@/state/atoms";
 vi.mock("@/platform/tauri", () => ({
     tauri: {
@@ -45,14 +49,14 @@ test("entrance replay and SAN are anchored to Black and the FEN move number", ()
         decisionFen: puzzle.decisionFen.replace("0 1", "0 19"),
     };
     expect(trainingDecision(custom).turn).toBe("black");
-    const steps = walkTrainingLine(custom.decisionFen, ["e7e5", "g1f3", "b8c6"]);
+    const steps = walkUciLine(custom.decisionFen, ["e7e5", "g1f3", "b8c6"]);
     expect(steps.map(({ turn, fullmoves }) => [turn, fullmoves])).toEqual([
         ["black", 19],
         ["white", 20],
         ["black", 20],
         ["white", 21],
     ]);
-    const tree = trainingAnalysisTree(custom, ["e7e5", "g1f3", "b8c6"]);
+    const tree = trainingTree(custom, ["e7e5", "g1f3", "b8c6"]);
     expect([...treeIteratorMainLine(tree.root)].slice(1).map(({ node }) => node.san)).toEqual([
         "e5",
         "Nf3",
@@ -62,7 +66,7 @@ test("entrance replay and SAN are anchored to Black and the FEN move number", ()
 });
 
 test("tree input gate navigates existing moves and enforces solver, depth and child limits", () => {
-    const tree = trainingAnalysisTree(puzzle, ["e7e5", "g1f3", "b8c6"]);
+    const tree = trainingTree(puzzle, ["e7e5", "g1f3", "b8c6"]);
     expect(trainingMoveNotice(tree, "e7e5", 3)).toEqual({ existing: 0 });
     expect(trainingMoveNotice(tree, "c7c5", 3)).toEqual({ notice: "oneSolverMove" });
     tree.position = [0];
@@ -77,28 +81,18 @@ test("tree input gate navigates existing moves and enforces solver, depth and ch
     expect(trainingDepth(tree.root)).toBe(3);
     expect(trainingNeedsConfirmation(tree.root)).toBe(false);
     tree.root.children[0].children.push(
-        trainingAnalysisTree({ ...puzzle, decisionFen: tree.root.children[0].fen }, ["f1c4"]).root
+        trainingTree({ ...puzzle, decisionFen: tree.root.children[0].fen }, ["f1c4"]).root
             .children[0],
     );
     expect(trainingNeedsConfirmation(tree.root)).toBe(true);
     tree.root.children[0].children = Array(10).fill(tree.root.children[0].children[0]);
     tree.position = [0];
     expect(trainingMoveNotice(tree, "d2d4", 7)).toEqual({ notice: "inputLimit" });
-    expect(() => trainingDecision({ ...puzzle, entranceMove: "e2e5" })).toThrow(
-        "Illegal training move",
-    );
+    expect(() => trainingDecision({ ...puzzle, entranceMove: "e2e5" })).toThrow("Illegal move");
     expect(() => trainingDecision({ ...puzzle, decisionFen: INITIAL_FEN })).toThrow(
         "Inconsistent training position",
     );
-    const seven = trainingAnalysisTree(puzzle, [
-        "e7e5",
-        "g1f3",
-        "b8c6",
-        "f1c4",
-        "g8f6",
-        "d2d3",
-        "f8c5",
-    ]);
+    const seven = trainingTree(puzzle, ["e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d3", "f8c5"]);
     seven.position = Array(7).fill(0);
     expect(trainingMoveNotice(seven, "e1g1", 7)).toEqual({ notice: "inputLimit" });
 });
@@ -119,20 +113,16 @@ test("terminal positions enable submit before the cap and solution walking valid
         entranceMove: "g2g4",
         decisionFen: "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2",
     };
-    expect(canSubmitTraining({ ...trainingAnalysisTree(short, ["d8h4"]), position: [0] }, 7)).toBe(
-        true,
-    );
+    expect(canSubmitTraining({ ...trainingTree(short, ["d8h4"]), position: [0] }, 7)).toBe(true);
     expect(trainingDecision(mating).isCheckmate()).toBe(true);
-    expect(walkTrainingLine(short.decisionFen, ["d8h4"])[1].san).toBe("Qh4#");
-    expect(() => walkTrainingLine(short.decisionFen, ["d8h4", "a2a3"])).toThrow(
-        "Illegal training move",
-    );
+    expect(walkUciLine(short.decisionFen, ["d8h4"])[1].san).toBe("Qh4#");
+    expect(() => walkUciLine(short.decisionFen, ["d8h4", "a2a3"])).toThrow("Illegal move");
 });
 
 test("promotions, en passant and castling use chess legality", () => {
-    expect(walkTrainingLine("4k3/P7/8/8/8/8/8/4K3 w - - 0 1", ["a7a8n"])[1].san).toBe("a8=N");
-    expect(walkTrainingLine("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2", ["e5d6"])[1].san).toBe("exd6");
-    expect(walkTrainingLine("4k3/8/8/8/8/8/8/4K2R w K - 0 1", ["e1g1"])[1].san).toBe("O-O");
+    expect(walkUciLine("4k3/P7/8/8/8/8/8/4K3 w - - 0 1", ["a7a8n"])[1].san).toBe("a8=N");
+    expect(walkUciLine("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2", ["e5d6"])[1].san).toBe("exd6");
+    expect(walkUciLine("4k3/8/8/8/8/8/8/4K2R w K - 0 1", ["e1g1"])[1].san).toBe("O-O");
 });
 
 test.each([
@@ -142,7 +132,7 @@ test.each([
     ["r3k3/8/8/8/8/8/8/4K3 b q - 0 1", "e8c8", "e8a8"],
 ])("castling gestures share canonical tree identity from %s", (fen, standard, rook) => {
     for (const token of [standard, rook]) {
-        const tree = trainingAnalysisTree({ ...puzzle, decisionFen: fen }, [token]);
+        const tree = trainingTree({ ...puzzle, decisionFen: fen }, [token]);
         expect(makeUci(tree.root.children[0].move!)).toBe(standard);
         for (const gesture of [standard, rook])
             expect(trainingMoveNotice(tree, gesture, 7)).toEqual({ existing: 0 });
@@ -159,7 +149,7 @@ test("verdict marks a canonical castling move reported with its rook gesture", (
         decisionFen: "4k3/8/8/8/8/8/8/4K2R w K - 0 1",
         sideToMove: "white" as const,
     };
-    const submittedRoot = trainingAnalysisTree(castlingPuzzle, ["e1g1"]).root;
+    const submittedRoot = trainingTree(castlingPuzzle, ["e1g1"]).root;
     const { tree, marks } = trainingVerdictTree(
         castlingPuzzle,
         submittedRoot,
@@ -206,9 +196,9 @@ const allNags = (node: TreeNode): number[] =>
 test("a correct verdict marks every entered move correct and leaves the stored line out", () => {
     // The solver enters two defences of their own, 2.Bc4 Nf6 and 2.d4 exd4; the server's line
     // runs 2.Nf3 Nc6 3.Bb5 and is one solution among several.
-    const submittedRoot = trainingAnalysisTree(puzzle, ["e7e5", "f1c4", "g8f6"]).root;
+    const submittedRoot = trainingTree(puzzle, ["e7e5", "f1c4", "g8f6"]).root;
     submittedRoot.children[0].children.push(
-        trainingAnalysisTree(puzzle, ["e7e5", "d2d4", "e5d4"]).root.children[0].children[0],
+        trainingTree(puzzle, ["e7e5", "d2d4", "e5d4"]).root.children[0].children[0],
     );
     const { tree, marks } = trainingVerdictTree(
         puzzle,
@@ -228,9 +218,9 @@ test("a correct verdict marks every entered move correct and leaves the stored l
 });
 
 test("after Show solution the unplayed stored line is revealed", () => {
-    const submittedRoot = trainingAnalysisTree(puzzle, ["e7e5", "f1c4", "g8f6"]).root;
+    const submittedRoot = trainingTree(puzzle, ["e7e5", "f1c4", "g8f6"]).root;
     submittedRoot.children[0].children.push(
-        trainingAnalysisTree(puzzle, ["e7e5", "d2d4", "e5d4"]).root.children[0].children[0],
+        trainingTree(puzzle, ["e7e5", "d2d4", "e5d4"]).root.children[0].children[0],
     );
     const { tree, marks } = trainingVerdictTree(
         puzzle,
@@ -256,8 +246,8 @@ test("after Show solution the unplayed stored line is revealed", () => {
 test("a wrong verdict marks the moves before the mistake correct and adds only the correction", () => {
     // 1...e5 2.Nf3 Nf6? with 2...Nc6 right; 2.Bc4 was entered too but never checked. The stored
     // line 3.Bb5 after the correction stays out: only the move the solver should have entered shows.
-    const submitted = trainingAnalysisTree(puzzle, ["e7e5", "g1f3", "g8f6"]);
-    const bishop = trainingAnalysisTree(puzzle, ["e7e5", "f1c4"]).root.children[0].children[0];
+    const submitted = trainingTree(puzzle, ["e7e5", "g1f3", "g8f6"]);
+    const bishop = trainingTree(puzzle, ["e7e5", "f1c4"]).root.children[0].children[0];
     submitted.root.children[0].children.push(bishop);
     const wrong: TrainingVerdict = {
         ...verdictBase,
@@ -296,10 +286,7 @@ test.each([
 ] as const)(
     "Analyse creates a real tab with the complete legal mainline from %s",
     async (fen, line, side) => {
-        const initialTree = trainingAnalysisTree(
-            { ...puzzle, decisionFen: fen, sideToMove: side },
-            line,
-        );
+        const initialTree = trainingTree({ ...puzzle, decisionFen: fen, sideToMove: side }, line);
         const store = createStore();
         const id = await createTab({
             tab: { name: "Analysis", type: "analysis" },
@@ -314,7 +301,7 @@ test.each([
         expect(stored.state.headers.orientation).toBe(side);
         expect(stored.state.position).toEqual([]);
         const actual = [...treeIteratorMainLine(stored.state.root)];
-        const steps = walkTrainingLine(fen, line);
+        const steps = walkUciLine(fen, line);
         expect(actual.map(({ node }) => node.fen)).toEqual(steps.map((step) => step.fen));
         expect(actual.slice(1).map(({ node }) => node.san)).toEqual(
             steps.slice(1).map((step) => step.san),
@@ -331,14 +318,13 @@ test("trainingLine is the current branch's moves, castling as the king's destina
         decisionFen: "4k3/8/8/8/8/8/8/4K2R w K - 0 1",
         sideToMove: "white" as const,
     };
-    const tree = trainingAnalysisTree(castlingPuzzle, ["e1g1", "e8d7", "f1f7"]);
+    const tree = trainingTree(castlingPuzzle, ["e1g1", "e8d7", "f1f7"]);
     // Castling entered with the rook gesture, and a side line 2.Rf8 after 1...Kd7.
     tree.root.children[0].move = parseUci("e1h1")!;
     tree.root.children[0].children[0].children.push(
-        trainingAnalysisTree(
-            { ...castlingPuzzle, decisionFen: tree.root.children[0].children[0].fen },
-            ["f1f8"],
-        ).root.children[0],
+        trainingTree({ ...castlingPuzzle, decisionFen: tree.root.children[0].children[0].fen }, [
+            "f1f8",
+        ]).root.children[0],
     );
     expect(trainingLine({ root: tree.root, position: [] })).toEqual([]);
     expect(trainingLine({ root: tree.root, position: [0, 0, 0] })).toEqual([

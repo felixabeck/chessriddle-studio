@@ -161,6 +161,7 @@
           "src/components/common/GoModeInput.tsx",
           "src/components/common/TimeInput.tsx",
           "src/components/common/searchLimitHelp.ts",
+          "src/components/endgames/**",
           "src/components/engines/**",
           "src/components/puzzles/**",
           "src/utils/chessRiddleTraining.ts",
@@ -169,7 +170,8 @@
           "src/utils/engines.ts",
           "src/utils/puzzles.ts",
           "src/utils/signedCatalog.ts",
-          "src/utils/solutionMarks.ts"
+          "src/utils/solutionMarks.ts",
+          "src/utils/uciLine.ts"
         ]
       },
       {

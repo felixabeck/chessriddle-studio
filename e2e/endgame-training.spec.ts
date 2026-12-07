@@ -1,0 +1,245 @@
+import type { Page } from "@playwright/test";
+import type {
+    EndgameCatalog,
+    EndgameExerciseAnswer,
+    EndgameJudgement,
+} from "../src/bindings/generated";
+import en from "../src/translation/en-US.json" with { type: "json" };
+import {
+    expect,
+    playBoardMove,
+    test,
+    waitForTransitionsSettled,
+    type MockScenario,
+} from "./fixtures";
+
+const text = en.translation;
+
+const catalog: EndgameCatalog = {
+    families: [
+        {
+            family: "kingPawnKing",
+            tableSet: "builtin",
+            tables: "ready",
+            techniques: [
+                { technique: "pawnWin", role: "attacker", levels: [7345, 6141, 6516] },
+                { technique: "pawnHold", role: "defender", levels: [4658, 2140, 2562] },
+            ],
+        },
+        {
+            family: "bishopKnightMate",
+            tableSet: "builtin",
+            tables: "ready",
+            techniques: [{ technique: "bishopKnightMate", role: "attacker", levels: [10, 10, 10] }],
+        },
+    ],
+};
+
+const exercise: EndgameExerciseAnswer = {
+    kind: "exercise",
+    fen: "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+    trainee: "white",
+    technique: "pawnWin",
+    level: 2,
+};
+
+const judgements: EndgameJudgement[] = [
+    { kind: "thrown", reason: "winLost", correctMove: "e1d2" },
+    { kind: "continue", reply: "e8d7" },
+    { kind: "secured", reason: "materialChanged", reply: null },
+];
+
+function scenario(): MockScenario {
+    return {
+        commands: {
+            endgame_catalog: { result: catalog },
+            endgame_next_exercise: { result: exercise },
+            endgame_judge_move: { outcomes: judgements.map((result) => ({ result })) },
+        },
+    };
+}
+
+async function judgedMoveLists(page: Page) {
+    return page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter((call) => call.command === "endgame_judge_move")
+            .map((call) => (call.args as { request: { moves: string[] } }).request.moves),
+    );
+}
+
+test("the Endgames tab picks a position, stops a thrown move, takes it back and is solved", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario(scenario());
+    await page.goto("/");
+    await page.getByRole("button", { name: text["Home.Card.Endgames.Title"], exact: true }).click();
+
+    const panel = page.locator("[data-endgame-panel]");
+    const selection = panel.locator("[data-endgame-selection]");
+    await expect(selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true })).toHaveValue(
+        text["Endgames.Family.KingPawnKing"],
+    );
+    // The bishop and knight mate has no defender role.
+    await selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true }).click();
+    await page.getByRole("option", { name: text["Endgames.Family.BishopKnightMate"] }).click();
+    await expect(
+        selection.getByRole("radio", { name: text["Endgames.Defender"], exact: true }),
+    ).toBeDisabled();
+    await selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true }).click();
+    await page.getByRole("option", { name: text["Endgames.Family.KingPawnKing"] }).click();
+    await selection.getByText(text["Endgames.Level.Hard"], { exact: true }).click();
+    await waitForTransitionsSettled(page);
+    await expect(page).toHaveScreenshot("selection.png");
+
+    await panel.getByRole("button", { name: text["Endgames.NewPosition"], exact: true }).click();
+    await expect(panel.locator("[data-endgame-exercise]")).toContainText(
+        `${text["Endgames.YouPlayWhite"]} ${text["Endgames.Goal.Win"]}`,
+    );
+    const nextExercise = await page.evaluate(() =>
+        window.__E2E_TAURI__.invocations().find((call) => call.command === "endgame_next_exercise"),
+    );
+    expect(nextExercise?.args).toEqual({
+        selection: {
+            family: "kingPawnKing",
+            role: "attacker",
+            technique: null,
+            level: 2,
+            colour: "white",
+        },
+    });
+
+    const board = page.locator("#left cg-board");
+    await playBoardMove(page, board, "e2", "e4");
+    const thrown = panel.locator('[data-verdict="thrown"]');
+    await expect(thrown).toContainText(text["Endgames.Thrown.WinLost"]);
+    await waitForTransitionsSettled(page);
+    await expect(page).toHaveScreenshot("thrown.png");
+
+    await thrown.getByRole("button", { name: text["Endgames.TakeBack"], exact: true }).click();
+    await expect(thrown).toHaveCount(0);
+    await playBoardMove(page, board, "e1", "d2");
+    await expect(panel).toHaveAttribute("data-endgame-moves", "e1d2 e8d7");
+    await playBoardMove(page, board, "d2", "d3");
+    const secured = panel.locator('[data-verdict="secured"]');
+    await expect(secured).toContainText(text["Endgames.Secured.MaterialWon"]);
+    await expect(panel.locator("[data-endgame-results]")).toContainText(
+        text["Endgames.Results.WithTakeBacks"],
+    );
+    expect(await judgedMoveLists(page)).toEqual([["e2e4"], ["e1d2"], ["e1d2", "e8d7", "d2d3"]]);
+    await waitForTransitionsSettled(page);
+    await expect(page).toHaveScreenshot("secured.png");
+});
+
+test("show a correct move draws it and the position counts as not solved", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({
+        commands: {
+            ...scenario().commands,
+            endgame_judge_move: {
+                outcomes: [
+                    { result: { kind: "thrown", reason: "winLost", correctMove: "e1d2" } },
+                    { result: { kind: "secured", reason: "materialChanged", reply: null } },
+                ],
+            },
+        },
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: text["Home.Card.Endgames.Title"], exact: true }).click();
+    const panel = page.locator("[data-endgame-panel]");
+    await panel.getByRole("button", { name: text["Endgames.NewPosition"], exact: true }).click();
+    const board = page.locator("#left cg-board");
+    await playBoardMove(page, board, "e2", "e4");
+    await panel.getByRole("button", { name: text["Endgames.ShowMove"], exact: true }).click();
+    await expect(panel.locator("[data-endgame-shown-move]")).toHaveText(
+        text["Endgames.ShownMoveNote"],
+    );
+    await expect(page.locator("#left svg.cg-shapes g")).toHaveCount(1);
+    await playBoardMove(page, board, "e1", "d2");
+    await expect(panel.locator('[data-verdict="secured"]')).toBeVisible();
+    const results = panel.locator("[data-endgame-results] div");
+    await expect(results.nth(2)).toContainText(`${text["Endgames.Results.NotSolved"]}1`);
+});
+
+test("failed and unavailable catalogues offer a retry, and a failed judgement offers retry and take back", async ({
+    page,
+    mockScenario,
+}) => {
+    const unavailable: EndgameCatalog = {
+        families: catalog.families.map((entry) =>
+            entry.family === "kingPawnKing" ? { ...entry, tables: "unavailable" } : entry,
+        ),
+    };
+    await mockScenario({
+        commands: {
+            ...scenario().commands,
+            endgame_catalog: {
+                outcomes: [
+                    {
+                        error: {
+                            tag: "backend-error",
+                            category: "unexpected",
+                            message: "catalogue failed",
+                        },
+                    },
+                    { result: unavailable },
+                    { result: catalog },
+                ],
+            },
+            endgame_judge_move: {
+                outcomes: [
+                    { result: { kind: "thrown", reason: "winLost", correctMove: null } },
+                    {
+                        error: {
+                            tag: "backend-error",
+                            category: "missing-resource",
+                            message: "required wdl table not found: KPvK",
+                        },
+                    },
+                    { result: { kind: "continue", reply: "e8d7" } },
+                ],
+            },
+        },
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: text["Home.Card.Endgames.Title"], exact: true }).click();
+    const panel = page.locator("[data-endgame-panel]");
+    const newPosition = panel.getByRole("button", {
+        name: text["Endgames.NewPosition"],
+        exact: true,
+    });
+    const catalogFailure = panel.locator('[data-endgame-failure="catalog"]');
+    await expect(catalogFailure).toContainText(text["Endgames.Error.Unexpected"]);
+    await catalogFailure.getByRole("button", { name: text["Endgames.Retry"], exact: true }).click();
+    await expect(catalogFailure).toHaveCount(0);
+    const unavailableAlert = panel.locator("[data-endgame-unavailable]");
+    await expect(unavailableAlert).toContainText(text["Endgames.Error.Tables"]);
+    await expect(newPosition).toBeDisabled();
+    await unavailableAlert
+        .getByRole("button", { name: text["Endgames.Retry"], exact: true })
+        .click();
+    await expect(unavailableAlert).toHaveCount(0);
+    await newPosition.click();
+
+    const board = page.locator("#left cg-board");
+    await playBoardMove(page, board, "e2", "e4");
+    const thrown = panel.locator('[data-verdict="thrown"]');
+    await expect(thrown).toContainText(text["Endgames.Thrown.WinLost"]);
+    // Without a correct move there is nothing to show.
+    await expect(thrown.getByRole("button", { name: text["Endgames.ShowMove"] })).toHaveCount(0);
+    await thrown.getByRole("button", { name: text["Endgames.TakeBack"], exact: true }).click();
+
+    await playBoardMove(page, board, "e1", "d2");
+    const failed = panel.locator('[data-endgame-failure="judge"]');
+    await expect(failed).toContainText(text["Endgames.Error.Tables"]);
+    await expect(
+        failed.getByRole("button", { name: text["Endgames.TakeBack"], exact: true }),
+    ).toBeVisible();
+    await failed.getByRole("button", { name: text["Endgames.Retry"], exact: true }).click();
+    await expect(failed).toHaveCount(0);
+    await expect(panel).toHaveAttribute("data-endgame-moves", "e1d2 e8d7");
+    await expect(panel).toHaveAttribute("data-endgame-phase", "playing");
+});

@@ -275,6 +275,8 @@ const coachReviewOnly = process.argv.includes("--coach-review");
 const coachNotebookOnly = process.argv.includes("--coach-notebook");
 const scoresheetPasteOnly = process.argv.includes("--scoresheet-paste");
 const boardPasteOnly = process.argv.includes("--board-paste");
+// The Endgames tab against the built-in tables: a thrown move, take-back, shown moves, solved.
+const endgameTrainingOnly = process.argv.includes("--endgame-training");
 const timedRunOnly = process.argv.includes("--timed-run");
 const workspaceRestoreOnly = process.argv.includes("--workspace-restore");
 // Real pointer drags in the Library: a game row onto a database, a file row onto a folder, a
@@ -296,6 +298,7 @@ export const EXCLUSIVE_FLOW_FLAGS = [
   "--coach-notebook",
   "--coach-review",
   "--database-selection",
+  "--endgame-training",
   "--external-link",
   "--fallback-engine-install",
   "--game-report",
@@ -15986,6 +15989,194 @@ async function verifyBoardPaste(appEnvironment, screenshotDirectory) {
   }
 }
 
+/** The Endgames panel's state as the renderer exposes it on its data attributes. */
+async function readEndgamePanel(session) {
+  return session.execute(
+    `const panel = document.querySelector('[data-endgame-panel]');
+     if (!panel) return null;
+     return {
+       phase: panel.dataset.endgamePhase ?? null,
+       fen: panel.dataset.endgameFen ?? null,
+       moves: (panel.dataset.endgameMoves ?? "").split(" ").filter(Boolean),
+       arrow: panel.dataset.endgameArrow ?? null,
+       family: panel.querySelector('[data-endgame-selection] input')?.value ?? null,
+       text: panel.innerText,
+     };`,
+  );
+}
+
+/** The position after `moves` from `fen`, for choosing the next trainee move. */
+function endgamePosition(fen, moves) {
+  const position = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
+  for (const uci of moves) {
+    const move = practiceLegalMoves(position).find(
+      (candidate) => practiceMoveUci(candidate) === uci,
+    );
+    if (!move) throw new Error(`move ${uci} is not legal in the endgame line`);
+    position.play(move);
+  }
+  return position;
+}
+
+/** Plays a UCI move on the Endgames board, choosing the queen when it promotes. */
+async function playEndgameMove(session, uci) {
+  await playPracticeBoardMove(session, uci, "endgame-move");
+  if (uci.length === 5) {
+    const queen = await reachableStableCoordinates(
+      session,
+      "promotion queen",
+      `document.querySelector('[role="dialog"][aria-modal="true"] button')`,
+    );
+    await clickAt(session, queen.x, queen.y);
+  }
+}
+
+/** A trainee move from the current position that the real judge calls thrown, or null. */
+async function findThrownMove(session, state, label) {
+  const position = endgamePosition(state.fen, state.moves);
+  for (const move of practiceLegalMoves(position)) {
+    const uci = practiceMoveUci(move);
+    const judgement = await invokeIpc(session, `${label}${uci}`, "endgame_judge_move", {
+      request: { startFen: state.fen, role: "attacker", moves: [...state.moves, uci] },
+    });
+    if (judgement.kind === "thrown") return { uci, judgement };
+  }
+  return null;
+}
+
+async function verifyEndgameTraining(screenshotDirectory) {
+  const screenshot = async (name) => {
+    if (!screenshotDirectory) return;
+    await mkdir(screenshotDirectory, { recursive: true });
+    const path = join(screenshotDirectory, `${name}.png`);
+    await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
+    console.log(`  .. ${name} screenshot: ${path}`);
+  };
+  const waitForPhase = (label, phases) =>
+    waitFor(label, async () => {
+      const state = await readEndgamePanel(session);
+      return state && phases.includes(state.phase) ? state : false;
+    });
+  // After a move the phase may still read "playing" before the judging state renders: wait until
+  // the move list has grown past the one the move was played from.
+  const waitForJudged = (label, before, phases) =>
+    waitFor(label, async () => {
+      const state = await readEndgamePanel(session);
+      return state && phases.includes(state.phase) && state.moves.length > before.moves.length
+        ? state
+        : false;
+    });
+  let session = null;
+  try {
+    session = await Session.open(APP_BINARY);
+    const startupOk = await assertion("EG0 endgame renderer starts", () =>
+      waitForRendererIpcReady(session, "endgame-training"),
+    );
+
+    const started = await assertion(
+      "EG1 New Tab → Endgames opens the tab and a pawn endgame starts with the built-in tables",
+      async () => {
+        if (!startupOk) throw new Error("EG0 renderer startup failed");
+        await clickButton(session, "Endgames");
+        await waitFor("endgame catalogue", async () => {
+          const state = await readEndgamePanel(session);
+          return state?.family === "King and pawn against king" ? state : false;
+        });
+        await screenshot("endgame-selection");
+        await clickButton(session, "New position");
+        const state = await waitForPhase("an exercise to play", ["playing"]);
+        if (!state.fen || !/ w - - 0 1$/.test(state.fen)) {
+          throw new Error(`expected a White-to-move start, got ${state.fen}`);
+        }
+        const tab = (await readActiveTabTree(session)).tab;
+        if (tab?.type !== "endgames") throw new Error(`active tab is ${tab?.type}, not endgames`);
+        return state;
+      },
+    );
+
+    const thrown = await assertion(
+      "EG2 a move that throws the win stops play with the reason; Take back removes it",
+      async () => {
+        if (!started) throw new Error("EG1 failed");
+        // assertion() answers a boolean: read the panel again.
+        let state = await waitForPhase("the exercise", ["playing"]);
+        let found = await findThrownMove(session, state, "__endgameProbe");
+        // A start where every move wins: play the first legal move until a mistake is possible.
+        while (!found) {
+          const position = endgamePosition(state.fen, state.moves);
+          await playEndgameMove(session, practiceMoveUci(practiceLegalMoves(position)[0]));
+          state = await waitForJudged("the reply", state, ["playing", "secured"]);
+          if (state.phase === "secured")
+            throw new Error("the exercise was solved before a mistake was possible");
+          found = await findThrownMove(session, state, "__endgameProbe");
+        }
+        await playEndgameMove(session, found.uci);
+        const after = await waitForPhase("the thrown verdict", ["thrown"]);
+        if (!after.text.includes("This move gives away the win.")) {
+          throw new Error(`thrown verdict text missing: ${after.text}`);
+        }
+        await screenshot("endgame-thrown");
+        await clickButton(session, "Take back");
+        const back = await waitForPhase("the take-back", ["playing"]);
+        if (back.moves.length !== state.moves.length) {
+          throw new Error(`take-back left ${back.moves.join(" ")}`);
+        }
+        return true;
+      },
+    );
+
+    await assertion(
+      "EG3 shown correct moves lead to a solved exercise that counts as not solved",
+      async () => {
+        if (!thrown) throw new Error("EG2 failed");
+        let state = await readEndgamePanel(session);
+        for (let turn = 0; turn < 120 && state.phase !== "secured"; turn++) {
+          const before = state;
+          const found = await findThrownMove(session, state, "__endgameProbe");
+          if (found) {
+            await playEndgameMove(session, found.uci);
+            await waitForPhase("the thrown verdict", ["thrown"]);
+            await clickButton(session, "Show a correct move");
+            const shown = await waitForPhase("the shown move", ["playing"]);
+            if (!shown.arrow) throw new Error("Show a correct move drew no arrow");
+            await playEndgameMove(session, shown.arrow);
+          } else {
+            const position = endgamePosition(state.fen, state.moves);
+            await playEndgameMove(session, practiceMoveUci(practiceLegalMoves(position)[0]));
+          }
+          state = await waitForJudged("the judgement", before, ["playing", "secured", "thrown"]);
+          if (state.phase === "thrown")
+            throw new Error(`a shown or winning move was thrown: ${state.moves.join(" ")}`);
+        }
+        if (state.phase !== "secured")
+          throw new Error("the exercise was not solved within 120 moves");
+        if (!state.text.includes("Solved")) throw new Error(`solved text missing: ${state.text}`);
+        const counts = await session.execute(
+          `return [...document.querySelectorAll('[data-endgame-results] dd')].map((node) => node.textContent);`,
+        );
+        if (counts.join(",") !== "0,0,1")
+          throw new Error(`session results were ${counts.join(",")}`);
+        await screenshot("endgame-secured");
+        console.log(`  .. solved after ${state.moves.length} plies: ${state.moves.join(" ")}`);
+      },
+    );
+
+    await assertion("EG-Close endgame application exits cleanly", async () => {
+      const closed = await closeApplicationThroughTitlebar(session, "endgame-training");
+      if (!closed.gone || closed.survivors.length > 0) {
+        throw new Error(`endgame processes survived close: ${closed.survivors.join(", ")}`);
+      }
+    });
+  } finally {
+    if (session) {
+      const quit = await session.quit();
+      if (!quit.released) {
+        console.log(`  .. endgame WebDriver session release returned: ${quit.error}`);
+      }
+    }
+  }
+}
+
 const XDG_OPEN_STUB_LOG_NAME = "xdg-open-calls.log";
 // Allow any asynchronous WebKitGTK navigation attempt after a link click to settle before checking `location.href`.
 const EXTERNAL_LINK_LOCATION_SETTLE_MS = 150;
@@ -16383,6 +16574,10 @@ async function main() {
       await verifyScoresheetPaste(profileDirectory, appEnvironment, screenshotDirectory);
     } else if (boardPasteOnly) {
       await verifyBoardPaste(appEnvironment, screenshotDirectory);
+    } else if (endgameTrainingOnly) {
+      await verifyEndgameTraining(
+        await flowScreenshotDirectory("endgame-training", screenshotDirectory),
+      );
     } else if (timedRunOnly) {
       const timedRunScreenshotDirectory =
         screenshotDirectory ?? join(profileDirectory, "timed-run-screenshots");

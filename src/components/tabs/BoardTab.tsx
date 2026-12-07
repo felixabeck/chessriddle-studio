@@ -7,7 +7,13 @@ import {
   useState,
 } from "react";
 import type { DraggableProvidedDragHandleProps } from "@hello-pangea/dnd";
-import { AnalysisIcon, PuzzlesIcon, GameIcon, DatabaseIcon } from "@/components/common/iconCatalog";
+import {
+  AnalysisIcon,
+  PuzzlesIcon,
+  EndgamesIcon,
+  GameIcon,
+  DatabaseIcon,
+} from "@/components/common/iconCatalog";
 import { getTabFile, tabLabelWithFile, type Tab } from "@/utils/tabs";
 import classes from "./BoardTab.module.css";
 import { FileIcon } from "../files/FileIcon";
@@ -106,6 +112,9 @@ export function BoardTab({
 export function BoardTabIcon({ tab }: { tab: Tab }) {
   if (tab.type === "puzzles") {
     return <PuzzlesIcon size="0.875rem" />;
+  }
+  if (tab.type === "endgames") {
+    return <EndgamesIcon size="0.875rem" />;
   }
   if (tab.type === "play") {
     return <GameIcon size="0.875rem" />;

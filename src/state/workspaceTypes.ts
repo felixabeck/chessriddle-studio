@@ -125,7 +125,7 @@ const currentTabSchema = z.object({
     name: z.string(),
     value: z.string(),
     treeKey: z.string().uuid().optional(),
-    type: z.enum(["new", "play", "analysis", "puzzles"]),
+    type: z.enum(["new", "play", "analysis", "puzzles", "endgames"]),
     puzzleSource: z.enum(["chessriddle", "offline"]).optional().catch(undefined),
     gameOrigin: gameOriginSchema,
     explorer: tabExplorerSchema.optional(),
@@ -215,6 +215,14 @@ export function canonicalTabExplorerOptions(
 
 export function getTabTreeKey(tab: Tab): string {
     return tab.treeKey ?? tab.value;
+}
+
+/**
+ * Whether a tab keeps a stored game tree. The New Tab page and the endgame trainer do not: they
+ * close without a discard question and never block quitting.
+ */
+export function tabOwnsTree(tab: Pick<Tab, "type">): boolean {
+    return tab.type !== "new" && tab.type !== "endgames";
 }
 
 export function newWorkspaceId(reservedIds: Iterable<string> = []) {

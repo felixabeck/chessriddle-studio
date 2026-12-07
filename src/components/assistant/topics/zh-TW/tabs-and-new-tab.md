@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: 分頁與新分頁頁面
 summary: 開啟、切換、重新排序、重新命名、複製與關閉分頁，並從新分頁頁面開始工作。
-source: 561d4eeb7d72343f
+source: 9035dfc0553ffeb6
 ---
 
 頂部導覽列包含應用程式選單、釘選至 [[page:library]] ({{label:SideBar.Library}}) 的連結、已開啟的頁面分頁（[[page:accounts]]、[[page:engines]]、[[page:settings]]）、棋盤分頁，以及 {{label:Navigation.Feedback}} 與 {{label:Navigation.Assistant}} 按鈕。
@@ -13,6 +13,7 @@ source: 561d4eeb7d72343f
 - {{label:Home.Card.PlayChess.Button}}：與引擎或另一位棋手對弈。
 - {{label:Home.Card.AnalysisBoard.Title}}：開啟空白的分析棋盤。
 - {{label:Home.Card.Puzzle.Title}}：開啟戰術謎題訓練。
+- {{label:Home.Card.Endgames.Title}}：與 Studio 對弈，練習理論殘局。
 - {{label:Home.Card.NewRepertoire.Title}}：建立新的開局庫檔案。
 - {{label:Home.Card.ImportGame.Button}}：匯入 PGN 檔案、貼上的 PGN、線上對局連結或 FEN 局面。
 

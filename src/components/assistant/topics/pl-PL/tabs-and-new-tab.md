@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Karty i strona Nowa karta
 summary: Otwieraj, przełączaj, zmieniaj kolejność, zmieniaj nazwy, duplikuj i zamykaj karty oraz rozpoczynaj pracę ze strony Nowa karta.
-source: 561d4eeb7d72343f
+source: 9035dfc0553ffeb6
 ---
 
 Górny wiersz nawigacji zawiera menu aplikacji, przypięty odnośnik do [[page:library]] ({{label:SideBar.Library}}), otwarte karty stron ([[page:accounts]], [[page:engines]], [[page:settings]]), karty szachownicy oraz przyciski {{label:Navigation.Feedback}} i {{label:Navigation.Assistant}}.
@@ -13,6 +13,7 @@ Na [[page:new-tab]] przyciski akcji uruchamiają zadania w bieżącej karcie:
 - {{label:Home.Card.PlayChess.Button}}: zagraj przeciwko silnikowi lub innemu graczowi.
 - {{label:Home.Card.AnalysisBoard.Title}}: otwórz pustą tablicę analizy.
 - {{label:Home.Card.Puzzle.Title}}: otwórz trening zagadek.
+- {{label:Home.Card.Endgames.Title}}: ćwicz teoretyczne końcówki przeciwko Studio.
 - {{label:Home.Card.NewRepertoire.Title}}: utwórz nowy plik repertuaru debiutowego.
 - {{label:Home.Card.ImportGame.Button}}: zaimportuj plik PGN, wklejony PGN, link do partii online lub zapis FEN.
 

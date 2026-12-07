@@ -1,0 +1,24 @@
+---
+id: endgames
+title: Endgame training
+summary: Play theoretical endgames against Studio, which checks every move with endgame tables.
+---
+
+To train endgames, open [[page:new-tab]] and click {{label:Home.Card.Endgames.Title}}. The tab works offline: Studio carries the endgame tables it needs.
+
+Choose what to practice in the panel on the right:
+- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}}, or {{label:Endgames.Family.QueenRook}}.
+- {{label:Endgames.RoleLabel}}: as {{label:Endgames.Attacker}} you get a won position and must win it; as {{label:Endgames.Defender}} you get a drawn position a pawn or a piece down and must hold the draw. The two mates have no defender role.
+- {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}}, or {{label:Endgames.Level.Any}}. Harder positions need more moves and more moments where only one move keeps the result.
+- {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}}, or {{label:Endgames.Random}}. This only decides which side you play.
+
+Click {{label:Endgames.NewPosition}} and play your move on the board. Studio answers with the toughest defence or the most testing attack.
+
+If a move throws the result away, play stops at once and Studio says why. Then choose:
+- {{label:Endgames.TakeBack}}: remove the move and try another one.
+- {{label:Endgames.ShowMove}}: remove the move and see a correct move as an arrow. The position then counts as not solved.
+- {{label:Endgames.NewPosition}}: leave this position.
+
+A position is solved when the result is safe: for the attacker at checkmate or when the material changes and the win stays; for the defender at a draw by rule, when the material changes and the draw stays, or when Studio has no way left to test you. Click {{label:Endgames.NextPosition}} for the next one, or {{label:Training.Analyse}} to open the moves on an analysis board.
+
+The counts at the top show this session's results: {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}}, and {{label:Endgames.Results.NotSolved}}.

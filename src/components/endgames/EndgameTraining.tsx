@@ -1,0 +1,435 @@
+import {
+  Alert,
+  Badge,
+  Button,
+  Group,
+  Loader,
+  Paper,
+  Portal,
+  SegmentedControl,
+  Select,
+  Stack,
+  Text,
+  Title,
+} from "@mantine/core";
+import type { Key } from "@lichess-org/chessground/types";
+import { makeSquare, makeUci, parseUci } from "chessops";
+import { useAtom, useSetAtom } from "jotai";
+import { type ReactNode, useCallback, useEffect, useId, useSyncExternalStore } from "react";
+import { useTranslation } from "react-i18next";
+import GameNotation from "@/components/common/GameNotation";
+import { TreeStateProvider } from "@/components/common/TreeStateContext";
+import { notifyUnlessCancelled } from "@/components/files/notifyError";
+import PuzzleBoardSurface from "@/components/puzzles/PuzzleBoardSurface";
+import { tabsAtom } from "@/state/atoms";
+import {
+  effectiveSelection,
+  endgameSelectionAtom,
+  endgameSessions as sessions,
+  initialSession,
+  levelCounts,
+  traineeToMove,
+  type StoredEndgameSelection,
+} from "@/state/endgameTraining";
+import { positionFromFen } from "@/utils/chessops";
+import { createTab, runTabCreation } from "@/utils/tabs";
+import { uciLineTree } from "@/utils/uciLine";
+import type { EndgameCatalog, EndgameTechnique } from "@/bindings";
+import classes from "./EndgameTraining.module.css";
+import {
+  failureMessage,
+  familyLabel,
+  levelNames,
+  securedMessage,
+  techniqueLabel,
+  thrownMessage,
+} from "./endgameLabels";
+
+const NO_SESSION = initialSession();
+
+/** A pure read: a render of a tab that is closing never recreates its session. */
+function useEndgameSession(id: string) {
+  const subscribe = useCallback((listener: () => void) => sessions.subscribe(id, listener), [id]);
+  const snapshot = useCallback(() => sessions.get(id) ?? NO_SESSION, [id]);
+  return useSyncExternalStore(subscribe, snapshot);
+}
+
+export default function EndgameTraining({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const session = useEndgameSession(id);
+  const [stored, setStored] = useAtom(endgameSelectionAtom);
+  const setTabs = useSetAtom(tabsAtom);
+  const { catalog, phase, exercise, moves, thrown, secured, failure, results, treeStore } = session;
+  const selection = catalog ? effectiveSelection(stored, catalog) : null;
+
+  useEffect(() => {
+    const state = sessions.get(id) ?? NO_SESSION;
+    if (!state.catalog && !state.catalogPending && !state.catalogFailure)
+      void sessions.loadCatalog(id);
+  }, [id]);
+
+  const tree = useSyncExternalStore(
+    useCallback((listener) => treeStore?.subscribe(listener) ?? (() => {}), [treeStore]),
+    () => treeStore?.getState(),
+  );
+  const node = tree?.currentNode();
+  const position = node ? positionFromFen(node.fen)[0] : null;
+  const atEnd = tree ? tree.position.length === moves.length : false;
+  const canPlay = phase === "playing" && traineeToMove(moves) && atEnd;
+  const lastMove = node?.move ?? undefined;
+  const arrow = session.arrow ? parseUci(session.arrow) : undefined;
+  const arrowShapes =
+    arrow && "from" in arrow && atEnd
+      ? [
+          {
+            orig: makeSquare(arrow.from) as Key,
+            dest: makeSquare(arrow.to) as Key,
+            brush: "green",
+          },
+        ]
+      : [];
+
+  const family = catalog?.families.find((entry) => entry.family === selection?.family);
+  const roleTechniques = family?.techniques.filter((entry) => entry.role === selection?.role) ?? [];
+  const chosenTechniques = selection?.technique
+    ? roleTechniques.filter((entry) => entry.technique === selection.technique)
+    : roleTechniques;
+  const levels = levelCounts(chosenTechniques);
+  const names = levelNames(levels.length, t);
+  const unavailable = family?.tables === "unavailable";
+  const update = (patch: Partial<StoredEndgameSelection>) =>
+    setStored((previous) => ({ ...previous, ...patch }));
+  const start = () => {
+    if (selection && !unavailable) void sessions.next(id, selection);
+  };
+  const attacker = exercise?.role === "attacker";
+  const busy = phase === "loading" || phase === "judging";
+
+  const analyse = () => {
+    if (!exercise) return;
+    void runTabCreation({
+      create: () =>
+        createTab({
+          tab: { name: t("Endgames.AnalysisTitle"), type: "analysis" },
+          setTabs,
+          initialTree: uciLineTree(exercise.fen, moves, exercise.trainee),
+        }),
+      onError: (error) => notifyUnlessCancelled(t("Common.Error"), error),
+    });
+  };
+
+  return (
+    <>
+      <Portal target="#left" style={{ height: "100%" }}>
+        {position && exercise && (
+          <PuzzleBoardSurface
+            position={position}
+            orientation={exercise.trainee}
+            lastMove={lastMove}
+            canPlay={canPlay}
+            onMove={(move) => sessions.play(id, makeUci(move))}
+            drawable={{ autoShapes: arrowShapes }}
+          />
+        )}
+      </Portal>
+      <Portal target="#topRight" className={classes.panelContainer}>
+        <Paper
+          withBorder
+          className={classes.panel}
+          data-endgame-panel
+          data-endgame-phase={phase}
+          data-endgame-fen={exercise?.fen}
+          data-endgame-moves={moves.join(" ")}
+          data-endgame-arrow={session.arrow ?? undefined}
+        >
+          <Stack gap="xs">
+            <div className={classes.headingRow}>
+              <Title order={3}>{t("Endgames.Title")}</Title>
+              <dl className={classes.results} data-endgame-results>
+                <div>
+                  <dt>{t("Endgames.Results.FirstTry")}</dt>
+                  <dd>{results.firstTry}</dd>
+                </div>
+                <div>
+                  <dt>{t("Endgames.Results.WithTakeBacks")}</dt>
+                  <dd>{results.withTakeBacks}</dd>
+                </div>
+                <div>
+                  <dt>{t("Endgames.Results.NotSolved")}</dt>
+                  <dd>{results.notSolved}</dd>
+                </div>
+              </dl>
+            </div>
+
+            {session.catalogPending && !catalog && (
+              <Group role="status" gap="xs">
+                <Loader size="sm" />
+                <Text>{t("Endgames.Loading")}</Text>
+              </Group>
+            )}
+
+            {exercise && (
+              <div className={classes.exercise} data-endgame-exercise>
+                <Group gap="xs" wrap="wrap" justify="space-between">
+                  <Text fw={600}>
+                    {exercise.trainee === "white"
+                      ? t("Endgames.YouPlayWhite")
+                      : t("Endgames.YouPlayBlack")}{" "}
+                    {attacker ? t("Endgames.Goal.Win") : t("Endgames.Goal.Hold")}
+                  </Text>
+                  <Badge variant="light" data-endgame-level>
+                    {levelNames(techniqueLevelCount(catalog, exercise.technique), t)[
+                      exercise.level
+                    ] ?? ""}
+                  </Badge>
+                </Group>
+                <Text size="sm" c="dimmed">
+                  {techniqueLabel(exercise.technique, t)}
+                </Text>
+              </div>
+            )}
+
+            {phase === "loading" && (
+              <Group role="status" gap="xs">
+                <Loader size="sm" />
+                <Text>{t("Endgames.SettingUp")}</Text>
+              </Group>
+            )}
+            {phase === "judging" && (
+              <Group role="status" gap="xs">
+                <Loader size="sm" />
+                <Text>{t("Endgames.Judging")}</Text>
+              </Group>
+            )}
+            {phase === "playing" && session.arrow && (
+              <Text size="sm" role="status" data-endgame-shown-move>
+                {t("Endgames.ShownMoveNote")}
+              </Text>
+            )}
+
+            {phase === "thrown" && thrown && (
+              <div
+                className={classes.verdict}
+                data-verdict="thrown"
+                role="alert"
+                ref={revealVerdict}
+              >
+                <Text fw={600}>{thrownMessage(thrown.reason, t)}</Text>
+                <div className={classes.verdictActions}>
+                  <Button onClick={() => sessions.takeBack(id)} data-endgame-take-back>
+                    {t("Endgames.TakeBack")}
+                  </Button>
+                  {thrown.correctMove && (
+                    <Button
+                      variant="default"
+                      onClick={() => sessions.showMove(id)}
+                      data-endgame-show-move
+                    >
+                      {t("Endgames.ShowMove")}
+                    </Button>
+                  )}
+                  <Button variant="default" onClick={start}>
+                    {t("Endgames.NewPosition")}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {phase === "secured" && secured && (
+              <div
+                className={classes.verdict}
+                data-verdict="secured"
+                role="status"
+                ref={revealVerdict}
+              >
+                <Text fw={600}>{t("Endgames.Solved")}</Text>
+                <Text size="sm">{securedMessage(secured, attacker, t)}</Text>
+                <div className={classes.verdictActions}>
+                  <Button onClick={start} data-endgame-next>
+                    {t("Endgames.NextPosition")}
+                  </Button>
+                  <Button variant="default" onClick={analyse}>
+                    {t("Training.Analyse")}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {session.catalogFailure && (
+              <Alert color="warning" role="alert" data-endgame-failure="catalog">
+                <Stack gap="xs" align="flex-start">
+                  <Text>{failureMessage(session.catalogFailure, t)}</Text>
+                  <Button onClick={() => void sessions.loadCatalog(id)}>
+                    {t("Endgames.Retry")}
+                  </Button>
+                </Stack>
+              </Alert>
+            )}
+
+            {phase === "failed" && failure && (
+              <Alert color="warning" role="alert" data-endgame-failure={failure.operation}>
+                <Stack gap="xs">
+                  <Text>{failureMessage(failure.category, t)}</Text>
+                  <Group gap="xs">
+                    <Button onClick={() => void sessions.retry(id)}>{t("Endgames.Retry")}</Button>
+                    {failure.operation === "judge" && (
+                      <Button variant="default" onClick={() => sessions.takeBack(id)}>
+                        {t("Endgames.TakeBack")}
+                      </Button>
+                    )}
+                    {selection && (
+                      <Button variant="default" onClick={start}>
+                        {t("Endgames.NewPosition")}
+                      </Button>
+                    )}
+                  </Group>
+                </Stack>
+              </Alert>
+            )}
+
+            {catalog && selection && (
+              <div className={classes.selection} data-endgame-selection>
+                <Select
+                  label={t("Endgames.FamilyLabel")}
+                  allowDeselect={false}
+                  value={selection.family}
+                  data={catalog.families.map((entry) => ({
+                    value: entry.family,
+                    label: familyLabel(entry.family, t),
+                  }))}
+                  onChange={(value) =>
+                    value && update({ family: value, technique: null, level: null })
+                  }
+                />
+                <ChoiceRow label={t("Endgames.RoleLabel")}>
+                  <SegmentedControl
+                    fullWidth
+                    value={selection.role}
+                    onChange={(value) => update({ role: value, technique: null, level: null })}
+                    data={(["attacker", "defender"] as const).map((role) => ({
+                      value: role,
+                      label: role === "attacker" ? t("Endgames.Attacker") : t("Endgames.Defender"),
+                      disabled: !family?.techniques.some((entry) => entry.role === role),
+                    }))}
+                  />
+                </ChoiceRow>
+                {roleTechniques.length > 1 && (
+                  <Select
+                    label={t("Endgames.TechniqueLabel")}
+                    allowDeselect={false}
+                    value={selection.technique ?? "any"}
+                    data={[
+                      { value: "any", label: t("Endgames.AnyTechnique") },
+                      ...roleTechniques.map((entry) => ({
+                        value: entry.technique,
+                        label: techniqueLabel(entry.technique, t),
+                      })),
+                    ]}
+                    onChange={(value) =>
+                      update({ technique: value === "any" ? null : value, level: null })
+                    }
+                  />
+                )}
+                {levels.length > 1 && (
+                  <ChoiceRow label={t("Endgames.LevelLabel")}>
+                    <SegmentedControl
+                      fullWidth
+                      value={selection.level === null ? "any" : String(selection.level)}
+                      onChange={(value) =>
+                        update({ level: value === "any" ? null : Number(value) })
+                      }
+                      data={[
+                        { value: "any", label: t("Endgames.Level.Any") },
+                        ...names.map((name, level) => ({
+                          value: String(level),
+                          label: name,
+                          disabled: (levels[level] ?? 0) === 0,
+                        })),
+                      ]}
+                    />
+                  </ChoiceRow>
+                )}
+                <ChoiceRow label={t("Endgames.ColourLabel")}>
+                  <SegmentedControl
+                    fullWidth
+                    value={selection.colour}
+                    onChange={(value) =>
+                      update({ colour: value as StoredEndgameSelection["colour"] })
+                    }
+                    data={[
+                      { value: "white", label: t("Endgames.White") },
+                      { value: "black", label: t("Endgames.Black") },
+                      { value: "random", label: t("Endgames.Random") },
+                    ]}
+                  />
+                </ChoiceRow>
+                <Button
+                  onClick={start}
+                  disabled={unavailable || busy}
+                  variant={exercise && phase !== "secured" ? "default" : "filled"}
+                  data-endgame-new
+                >
+                  {t("Endgames.NewPosition")}
+                </Button>
+                {unavailable && (
+                  <Alert color="warning" role="alert" data-endgame-unavailable>
+                    <Stack gap="xs" align="flex-start">
+                      <Text>{t("Endgames.Error.Tables")}</Text>
+                      <Button
+                        onClick={() => void sessions.loadCatalog(id)}
+                        loading={session.catalogPending}
+                      >
+                        {t("Endgames.Retry")}
+                      </Button>
+                    </Stack>
+                  </Alert>
+                )}
+              </div>
+            )}
+
+            {!exercise && phase === "idle" && catalog && (
+              <Text size="sm" c="dimmed">
+                {t("Endgames.Intro")}
+              </Text>
+            )}
+          </Stack>
+        </Paper>
+      </Portal>
+      <Portal target="#bottomRight" style={{ height: "100%" }}>
+        <Paper withBorder p="md" h="100%" className={classes.notation}>
+          {treeStore && (
+            <TreeStateProvider store={treeStore}>
+              <GameNotation moveActions={false} />
+            </TreeStateProvider>
+          )}
+        </Paper>
+      </Portal>
+    </>
+  );
+}
+
+/** A verdict that appears is scrolled into the panel's view: on a short window it is the one thing to see. */
+function revealVerdict(node: HTMLDivElement | null) {
+  node?.scrollIntoView?.({ block: "nearest" });
+}
+
+/** How many levels the exercise's own technique has, for its level's name. */
+function techniqueLevelCount(catalog: EndgameCatalog | null, technique: EndgameTechnique): number {
+  for (const family of catalog?.families ?? [])
+    for (const entry of family.techniques)
+      if (entry.technique === technique) return entry.levels.length;
+  return 0;
+}
+
+/** A labelled group of segmented choices. */
+function ChoiceRow({ label, children }: { label: string; children: ReactNode }) {
+  const labelId = useId();
+  return (
+    <div className={classes.choice} role="group" aria-labelledby={labelId}>
+      <Text size="sm" fw={500} component="span" id={labelId}>
+        {label}
+      </Text>
+      {children}
+    </div>
+  );
+}

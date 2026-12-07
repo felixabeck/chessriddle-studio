@@ -23,7 +23,7 @@ import IconAction from "@/components/common/IconAction";
 import { emojiOf } from "@/components/common/iconCatalog";
 import type { TrainingSession } from "@/state/chessRiddleTraining";
 import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTraining";
-import { walkTrainingLine } from "@/utils/chessRiddleTraining";
+import { walkUciLine } from "@/utils/uciLine";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import TrainingCardHeader from "./TrainingCardHeader";
 import { trainingFeedbackMessage } from "./trainingLabels";
@@ -47,7 +47,7 @@ export default function VariationTreeCard({
   // The opponent's move into the puzzle, shown after "Start" as on the website.
   const entrance = useMemo(() => {
     if (!puzzle) return null;
-    const [before, after] = walkTrainingLine(puzzle.preEntranceFen, [puzzle.entranceMove]);
+    const [before, after] = walkUciLine(puzzle.preEntranceFen, [puzzle.entranceMove]);
     return {
       number: `${before.fullmoves}${before.turn === "white" ? "." : "..."}`,
       san: after.san,

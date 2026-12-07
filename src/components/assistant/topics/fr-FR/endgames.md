@@ -1,0 +1,25 @@
+---
+id: endgames
+title: Entraînement aux finales
+summary: Jouez des finales théoriques contre Studio, qui vérifie chaque coup avec les tables de finales.
+source: 0ba0a5726350ee76
+---
+
+Pour vous entraîner aux finales, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.Endgames.Title}}. L’onglet fonctionne hors ligne : Studio embarque les tables de finales dont il a besoin.
+
+Choisissez ce que vous voulez travailler dans le panneau de droite :
+- {{label:Endgames.FamilyLabel}} : {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}} ou {{label:Endgames.Family.QueenRook}}.
+- {{label:Endgames.RoleLabel}} : en tant qu’{{label:Endgames.Attacker}}, vous recevez une position gagnante et devez la gagner ; en tant que {{label:Endgames.Defender}}, vous recevez une position nulle avec un pion ou une pièce de moins et devez tenir la nulle. Les deux mats n’ont pas de rôle de défenseur.
+- {{label:Endgames.LevelLabel}} : {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} ou {{label:Endgames.Level.Any}}. Les positions plus difficiles demandent plus de coups et plus de moments où un seul coup garde le résultat.
+- {{label:Endgames.ColourLabel}} : {{label:Endgames.White}}, {{label:Endgames.Black}} ou {{label:Endgames.Random}}. Cela décide seulement du camp que vous jouez.
+
+Cliquez sur {{label:Endgames.NewPosition}} et jouez votre coup sur l’échiquier. Studio répond avec la défense la plus tenace ou l’attaque la plus exigeante.
+
+Si un coup gâche le résultat, la partie s’arrête aussitôt et Studio vous dit pourquoi. Vous choisissez alors :
+- {{label:Endgames.TakeBack}} : le coup disparaît et vous en essayez un autre.
+- {{label:Endgames.ShowMove}} : le coup disparaît et une flèche montre un bon coup. La position compte alors comme non résolue.
+- {{label:Endgames.NewPosition}} : vous quittez cette position.
+
+Une position est résolue quand le résultat est assuré : pour l’attaquant au mat ou quand le matériel change et que le gain reste ; pour le défenseur à une nulle réglementaire, quand le matériel change et que la nulle reste, ou quand Studio n’a plus aucun moyen de vous mettre à l’épreuve. Cliquez sur {{label:Endgames.NextPosition}} pour la suivante, ou sur {{label:Training.Analyse}} pour ouvrir les coups sur un échiquier d’analyse.
+
+Les compteurs en haut montrent les résultats de cette session : {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}} et {{label:Endgames.Results.NotSolved}}.

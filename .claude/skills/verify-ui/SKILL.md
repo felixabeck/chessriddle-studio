@@ -82,6 +82,11 @@ now does (proof 2 below).
    two-game PGN's first game in the same tab with the several-games notice (`BP1`), text that is
    no chess shows its message and leaves the board (`BP2`), and the ⋯ menu pastes a FEN (`BP3`).
    It needs no keyring.
+   `pnpm verify:app --endgame-training` opens New Tab → Endgames, starts a pawn endgame as attacker
+   against the built-in tables, finds a move the real judge calls thrown (`endgame_judge_move`), plays
+   it on the board and sees the stop and its reason (`EG2`), takes it back, then plays on with
+   "Show a correct move" arrows until the exercise is solved and the session counts it as not
+   solved (`EG3`). It needs no network.
 
    **What it cannot reach, permanently:** native GTK chrome. The menu bar, the
    window decorations and every file dialog are drawn by GTK, not by the page,

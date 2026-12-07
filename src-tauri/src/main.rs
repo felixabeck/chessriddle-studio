@@ -14,6 +14,7 @@ mod clipboard_game;
 mod coach;
 mod credentials;
 mod db;
+mod endgame;
 mod engine;
 mod error;
 mod feedback;
@@ -1855,6 +1856,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             chessriddle::chessriddle_training_submit,
             chessriddle::chessriddle_training_hint,
             chessriddle::chessriddle_open_upgrade,
+            endgame::endgame_catalog,
+            endgame::endgame_next_exercise,
+            endgame::endgame_judge_move,
             chessriddle::chessriddle_training_settings,
             chessriddle::chessriddle_save_training_settings,
             chessriddle::chessriddle_training_motifs,
@@ -2583,6 +2587,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         error
     })?;
     app.manage(app_state);
+    // The endgame trainer's tablebase service; its tables are built on first use.
+    app.manage(Arc::new(endgame::EndgameTables::default()));
     app.run({
         let guard = Arc::new(ExitGuard::default());
         move |app, event| {
@@ -7521,6 +7527,19 @@ mod blocking_offload_scans {
             (
                 "migrate_legacy_lichess_token",
                 "migrates Lichess token into native credential store only",
+            ),
+            // endgame/mod.rs (embedded tables and pools; touches no switchable folder)
+            (
+                "endgame_catalog",
+                "lists embedded endgame pools and in-memory table readiness only",
+            ),
+            (
+                "endgame_next_exercise",
+                "picks from embedded endgame pools only; touches no switchable folder",
+            ),
+            (
+                "endgame_judge_move",
+                "probes in-memory endgame tables only; touches no switchable folder",
             ),
             // opening.rs (embedded ECO opening tables in memory)
             (

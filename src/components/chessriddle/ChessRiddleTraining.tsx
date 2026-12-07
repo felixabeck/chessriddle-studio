@@ -18,7 +18,8 @@ import { keyMapAtom } from "@/state/keybinds";
 import { tauri } from "@/platform/tauri";
 import { ChessRiddleCommandError, requiresChessRiddleConnection } from "@/platform/chessriddle";
 import type { AccountError } from "@/bindings";
-import { trainingNeedsConfirmation, trainingAnalysisTree } from "@/utils/chessRiddleTraining";
+import { trainingNeedsConfirmation } from "@/utils/chessRiddleTraining";
+import { uciLineTree } from "@/utils/uciLine";
 import { createTab, runTabCreation } from "@/utils/tabs";
 import {
   isEngineLinePreviewOpen,
@@ -154,7 +155,11 @@ export default function ChessRiddleTraining({
               createTab({
                 tab: { name: t("Puzzle.AnalysisTitle"), type: "analysis" },
                 setTabs,
-                initialTree: trainingAnalysisTree(puzzle, verdict.correctVariation),
+                initialTree: uciLineTree(
+                  puzzle.decisionFen,
+                  verdict.correctVariation,
+                  puzzle.sideToMove,
+                ),
               }),
             onError: (error) => notifyUnlessCancelled(t("Common.Error"), error),
           })

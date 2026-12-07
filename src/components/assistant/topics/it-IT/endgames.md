@@ -1,0 +1,25 @@
+---
+id: endgames
+title: Allenamento sui finali
+summary: Gioca finali teorici contro Studio, che controlla ogni mossa con le tablebase.
+source: 0ba0a5726350ee76
+---
+
+Per allenarti sui finali, apri [[page:new-tab]] e fai clic su {{label:Home.Card.Endgames.Title}}. La scheda funziona offline: Studio include le tablebase di cui ha bisogno.
+
+Scegli cosa allenare nel pannello a destra:
+- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}} oppure {{label:Endgames.Family.QueenRook}}.
+- {{label:Endgames.RoleLabel}}: come {{label:Endgames.Attacker}} ricevi una posizione vinta e devi vincerla; come {{label:Endgames.Defender}} ricevi una posizione di patta con un pedone o un pezzo in meno e devi mantenere la patta. I due matti non hanno il ruolo di difensore.
+- {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} oppure {{label:Endgames.Level.Any}}. Le posizioni più difficili richiedono più mosse e più momenti in cui una sola mossa mantiene il risultato.
+- {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} oppure {{label:Endgames.Random}}. Decide solo con quale colore giochi.
+
+Fai clic su {{label:Endgames.NewPosition}} e gioca la tua mossa sulla scacchiera. Studio risponde con la difesa più tenace o con l’attacco più insidioso.
+
+Se una mossa butta via il risultato, il gioco si ferma subito e Studio ti dice perché. Poi scegli:
+- {{label:Endgames.TakeBack}}: la mossa sparisce e ne provi un’altra.
+- {{label:Endgames.ShowMove}}: la mossa sparisce e una freccia mostra una mossa corretta. La posizione conta allora come non risolta.
+- {{label:Endgames.NewPosition}}: lasci questa posizione.
+
+Una posizione è risolta quando il risultato è sicuro: per l’attaccante con lo scacco matto o quando il materiale cambia e la vittoria resta; per il difensore con una patta da regolamento, quando il materiale cambia e la patta resta, oppure quando Studio non ha più modo di metterti alla prova. Fai clic su {{label:Endgames.NextPosition}} per la successiva oppure su {{label:Training.Analyse}} per aprire le mosse su una scacchiera di analisi.
+
+I contatori in alto mostrano i risultati di questa sessione: {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}} e {{label:Endgames.Results.NotSolved}}.

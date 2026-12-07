@@ -180,6 +180,7 @@ and meaning. Entries marked closest by meaning have no exact reference slot.
 | Settings and engine configuration | `Settings` | `shared/icon-catalog.json:793` |
 | Privacy category | `Shield` | `shared/icon-catalog.json:676` |
 | Puzzle tabs and puzzle file icon | `Puzzle` | `shared/icon-catalog.json:757` |
+| Endgames tab (the endgame trainer; its New Tab action shows the ⏳ emoji, ChessRiddle's `motif.endgame`) | `ChessKing` | Closest by meaning |
 | Tournament | `Trophy` | `shared/icon-catalog.json:721` |
 | Engine rating and engine download size | `Gauge`, `HardDriveDownload` | Closest by meaning |
 | Information and help | `Info` | `shared/icon-catalog.json:697` |

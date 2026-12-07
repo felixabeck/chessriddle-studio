@@ -1,12 +1,11 @@
-import { type Chess, type Move, kingCastlesTo, makeUci, parseUci } from "chessops";
-import { castlingSide } from "chessops/chess";
+import { type Chess, makeUci, parseUci } from "chessops";
 import { makeFen } from "chessops/fen";
-import { makeSan } from "chessops/san";
 import type { TrainingPuzzle, TrainingTreeNode, TrainingVerdict } from "@/bindings";
 import { makeMove } from "@/state/store/tree";
 import { positionFromFen } from "./chessops";
 import { type SolutionMark, type SolutionMarks, solutionMarkKey } from "./solutionMarks";
 import { defaultTree, getBoardState, type TreeNode, type TreeState } from "./treeReducer";
+import { canonicalMove, uciMove as move, uciPosition as position } from "./uciLine";
 
 // Mirrors the native submission bound from the server contract.
 export const MAX_TRAINING_SUBMISSION_PLIES = 7;
@@ -15,27 +14,6 @@ export const MAX_TRAINING_CHILDREN = 10;
 export const MAX_TRAINING_DURATION_MS = 86_400_000;
 // Mirrors the native exclusion bound from the server contract.
 export const MAX_TRAINING_EXCLUSIONS = 50;
-
-function position(fen: string): Chess {
-    const [pos] = positionFromFen(fen);
-    if (!pos) throw new Error("Invalid training position");
-    return pos;
-}
-
-function move(pos: Chess, token: string) {
-    if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(token)) throw new Error("Invalid training move");
-    const parsed = parseUci(token);
-    if (!parsed || !pos.isLegal(parsed)) throw new Error("Illegal training move");
-    return canonicalMove(pos, parsed);
-}
-
-/** The server expects standard king-destination UCI for either castling gesture. */
-function canonicalMove(pos: Chess, parsed: Move): Move {
-    const side = castlingSide(pos, parsed);
-    return side && "from" in parsed
-        ? { from: parsed.from, to: kingCastlesTo(pos.turn, side) }
-        : parsed;
-}
 
 /** Replay the opponent's entrance, anchored to the supplied root position. */
 export function trainingDecision(puzzle: TrainingPuzzle): Chess {
@@ -48,20 +26,6 @@ export function trainingDecision(puzzle: TrainingPuzzle): Chess {
     )
         throw new Error("Inconsistent training position");
     return pos;
-}
-
-export function walkTrainingLine(fen: string, line: readonly string[]) {
-    const pos = position(fen);
-    const steps = [
-        { fen: makeFen(pos.toSetup()), san: "", turn: pos.turn, fullmoves: pos.fullmoves },
-    ];
-    for (const token of line) {
-        const parsed = move(pos, token);
-        const san = makeSan(pos, parsed);
-        pos.play(parsed);
-        steps.push({ fen: makeFen(pos.toSetup()), san, turn: pos.turn, fullmoves: pos.fullmoves });
-    }
-    return steps;
 }
 
 export function trainingDepth(node: TreeNode): number {
@@ -224,23 +188,4 @@ export function trainingVerdictTree(
     }
     tree.position = [];
     return { tree, marks };
-}
-
-/** Build the analysis mainline locally, without crossing the native PGN lexer. */
-export function trainingAnalysisTree(puzzle: TrainingPuzzle, line: readonly string[]) {
-    const steps = walkTrainingLine(puzzle.decisionFen, line);
-    const tree = defaultTree(puzzle.decisionFen);
-    tree.headers.orientation = puzzle.sideToMove;
-    let parent = tree.root;
-    for (let index = 0; index < line.length; index++) {
-        const step = steps[index + 1];
-        const child = {
-            ...defaultTree(step.fen).root,
-            move: move(position(parent.fen), line[index]),
-            san: step.san,
-        };
-        parent.children = [child];
-        parent = child;
-    }
-    return tree;
 }

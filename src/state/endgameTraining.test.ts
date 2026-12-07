@@ -1,0 +1,352 @@
+// The atoms load first, as in the app: tab families register while they initialise.
+import "./atoms";
+import { describe, expect, test, vi } from "vitest";
+import type {
+    EndgameCatalog,
+    EndgameExerciseAnswer,
+    EndgameJudgement,
+    EndgameSelection,
+} from "@/bindings";
+import {
+    createEndgameSessions,
+    effectiveSelection,
+    endgameSelectionSchema,
+    levelCounts,
+    traineeToMove,
+    type StoredEndgameSelection,
+} from "./endgameTraining";
+
+const PAWN_WIN = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
+
+const catalog: EndgameCatalog = {
+    families: [
+        {
+            family: "kingPawnKing",
+            tableSet: "builtin",
+            tables: "ready",
+            techniques: [
+                { technique: "pawnWin", role: "attacker", levels: [5, 4, 3] },
+                { technique: "pawnHold", role: "defender", levels: [2, 2] },
+            ],
+        },
+        {
+            family: "bishopKnightMate",
+            tableSet: "builtin",
+            tables: "ready",
+            techniques: [{ technique: "bishopKnightMate", role: "attacker", levels: [1, 1, 1] }],
+        },
+    ],
+};
+
+const selection: EndgameSelection = {
+    family: "kingPawnKing",
+    role: "attacker",
+    technique: null,
+    level: null,
+    colour: "white",
+};
+
+const exercise: EndgameExerciseAnswer = {
+    kind: "exercise",
+    fen: PAWN_WIN,
+    trainee: "white",
+    technique: "pawnWin",
+    level: 1,
+};
+
+function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (cause: unknown) => void;
+    const promise = new Promise<T>((done, fail) => {
+        resolve = done;
+        reject = fail;
+    });
+    return { promise, resolve, reject };
+}
+
+function api() {
+    return {
+        endgameCatalog: vi.fn(async () => catalog),
+        endgameNextExercise: vi.fn(async (_selection: EndgameSelection) => exercise),
+        endgameJudgeMove: vi.fn(
+            async (_request: { startFen: string; role: string; moves: string[] }) =>
+                ({ kind: "continue", reply: "e8d7" }) as EndgameJudgement,
+        ),
+    };
+}
+
+async function started(fake = api()) {
+    const sessions = createEndgameSessions(fake);
+    await sessions.next("tab", selection);
+    return { sessions, fake };
+}
+
+describe("endgame sessions", () => {
+    test("a move is judged with the whole list and the reply is played", async () => {
+        const { sessions, fake } = await started();
+        expect(sessions.get("tab")?.phase).toBe("playing");
+        sessions.play("tab", "e1d2");
+        expect(sessions.get("tab")?.phase).toBe("judging");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("playing"));
+        expect(fake.endgameJudgeMove).toHaveBeenCalledWith({
+            startFen: PAWN_WIN,
+            role: "attacker",
+            moves: ["e1d2"],
+        });
+        expect(sessions.get("tab")?.moves).toEqual(["e1d2", "e8d7"]);
+        expect(sessions.get("tab")?.treeStore?.getState().position).toEqual([0, 0]);
+    });
+
+    test("moves are refused on the opponent's turn, while judging and off the end of the line", async () => {
+        const fake = api();
+        const pending = deferred<EndgameJudgement>();
+        fake.endgameJudgeMove.mockReturnValueOnce(pending.promise);
+        const { sessions } = await started(fake);
+        sessions.play("tab", "e1d2");
+        sessions.play("tab", "e1f2");
+        expect(fake.endgameJudgeMove).toHaveBeenCalledTimes(1);
+        pending.resolve({ kind: "continue", reply: "e8d7" });
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("playing"));
+        sessions.get("tab")?.treeStore?.getState().goToStart();
+        sessions.play("tab", "d2d3");
+        expect(fake.endgameJudgeMove).toHaveBeenCalledTimes(1);
+        expect(traineeToMove(["e1d2"])).toBe(false);
+    });
+
+    test("an answer for a list that is no longer current is dropped", async () => {
+        const fake = api();
+        const pending = deferred<EndgameJudgement>();
+        fake.endgameJudgeMove.mockReturnValueOnce(pending.promise);
+        const { sessions } = await started(fake);
+        sessions.play("tab", "e2e4");
+        // A new position replaces the exercise before the judgement arrives.
+        await sessions.next("tab", selection);
+        pending.resolve({ kind: "thrown", reason: "winLost", correctMove: "e1d2" });
+        await Promise.resolve();
+        expect(sessions.get("tab")?.phase).toBe("playing");
+        expect(sessions.get("tab")?.moves).toEqual([]);
+    });
+
+    test("an answer for a closed tab finds no session", async () => {
+        const fake = api();
+        const pending = deferred<EndgameJudgement>();
+        fake.endgameJudgeMove.mockReturnValueOnce(pending.promise);
+        const { sessions } = await started(fake);
+        sessions.play("tab", "e1d2");
+        sessions.remove("tab");
+        pending.resolve({ kind: "continue", reply: "e8d7" });
+        await Promise.resolve();
+        expect(sessions.get("tab")).toBeUndefined();
+    });
+
+    test("a thrown move stops play; taking it back lets the trainee move again", async () => {
+        const fake = api();
+        fake.endgameJudgeMove.mockResolvedValueOnce({
+            kind: "thrown",
+            reason: "winLost",
+            correctMove: "e1d2",
+        });
+        const { sessions } = await started(fake);
+        sessions.play("tab", "e2e4");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("thrown"));
+        expect(sessions.get("tab")?.thrown).toEqual({ reason: "winLost", correctMove: "e1d2" });
+        sessions.play("tab", "e1d2");
+        expect(fake.endgameJudgeMove).toHaveBeenCalledTimes(1);
+        sessions.takeBack("tab");
+        const state = sessions.get("tab")!;
+        expect(state.phase).toBe("playing");
+        expect(state.moves).toEqual([]);
+        expect(state.tookBack).toBe(true);
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("playing"));
+        expect(fake.endgameJudgeMove).toHaveBeenLastCalledWith(
+            expect.objectContaining({ moves: ["e1d2"] }),
+        );
+    });
+
+    test("showing a correct move removes the thrown move, draws it and costs the solve", async () => {
+        const fake = api();
+        fake.endgameJudgeMove
+            .mockResolvedValueOnce({ kind: "thrown", reason: "winLost", correctMove: "e1d2" })
+            .mockResolvedValueOnce({ kind: "secured", reason: "checkmate", reply: null });
+        const { sessions } = await started(fake);
+        sessions.play("tab", "e2e4");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("thrown"));
+        sessions.showMove("tab");
+        expect(sessions.get("tab")).toMatchObject({
+            phase: "playing",
+            moves: [],
+            arrow: "e1d2",
+            shownMove: true,
+        });
+        sessions.play("tab", "e1d2");
+        expect(sessions.get("tab")?.arrow).toBeNull();
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("secured"));
+        expect(sessions.get("tab")?.results).toEqual({
+            firstTry: 0,
+            withTakeBacks: 0,
+            notSolved: 1,
+        });
+    });
+
+    test("show a correct move does nothing when the answer names no move", async () => {
+        const fake = api();
+        fake.endgameJudgeMove.mockResolvedValueOnce({
+            kind: "thrown",
+            reason: "drawLost",
+            correctMove: null,
+        });
+        const { sessions } = await started(fake);
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("thrown"));
+        sessions.showMove("tab");
+        expect(sessions.get("tab")?.phase).toBe("thrown");
+        expect(sessions.get("tab")?.arrow).toBeNull();
+    });
+
+    test("results count first-try solves, solves with take-backs and abandoned positions", async () => {
+        const fake = api();
+        fake.endgameJudgeMove
+            .mockResolvedValueOnce({ kind: "secured", reason: "materialChanged", reply: "e8d7" })
+            .mockResolvedValueOnce({ kind: "thrown", reason: "winLost", correctMove: "e1d2" })
+            .mockResolvedValueOnce({ kind: "secured", reason: "checkmate", reply: null })
+            .mockResolvedValueOnce({ kind: "continue", reply: "e8d7" });
+        const { sessions } = await started(fake);
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("secured"));
+        expect(sessions.get("tab")?.moves).toEqual(["e1d2", "e8d7"]);
+        expect(sessions.get("tab")?.secured).toBe("materialChanged");
+        await sessions.next("tab", selection);
+        sessions.play("tab", "e2e4");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("thrown"));
+        sessions.takeBack("tab");
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("secured"));
+        await sessions.next("tab", selection);
+        // A fresh position left without a move is not counted.
+        await sessions.next("tab", selection);
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("playing"));
+        await sessions.next("tab", selection);
+        expect(sessions.get("tab")?.results).toEqual({
+            firstTry: 1,
+            withTakeBacks: 1,
+            notSolved: 1,
+        });
+    });
+
+    test("a failed judgement keeps the move, locks the board and offers retry and take-back", async () => {
+        const fake = api();
+        fake.endgameJudgeMove.mockRejectedValueOnce(new Error("probe failed"));
+        const { sessions } = await started(fake);
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("failed"));
+        expect(sessions.get("tab")?.failure).toEqual({
+            operation: "judge",
+            category: "unexpected",
+        });
+        expect(sessions.get("tab")?.moves).toEqual(["e1d2"]);
+        sessions.play("tab", "e1f2");
+        expect(fake.endgameJudgeMove).toHaveBeenCalledTimes(1);
+        await sessions.retry("tab");
+        expect(fake.endgameJudgeMove).toHaveBeenLastCalledWith(
+            expect.objectContaining({ moves: ["e1d2"] }),
+        );
+        expect(sessions.get("tab")?.phase).toBe("playing");
+
+        fake.endgameJudgeMove.mockRejectedValueOnce(new Error("probe failed"));
+        sessions.play("tab", "d2d3");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("failed"));
+        sessions.takeBack("tab");
+        expect(sessions.get("tab")?.moves).toEqual(["e1d2", "e8d7"]);
+        expect(sessions.get("tab")?.phase).toBe("playing");
+    });
+
+    test("a catalogue retry after a failed judgement leaves that failure and its take-back", async () => {
+        const fake = api();
+        const sessions = createEndgameSessions(fake);
+        await sessions.loadCatalog("tab");
+        await sessions.next("tab", selection);
+        fake.endgameJudgeMove.mockRejectedValueOnce(new Error("probe failed"));
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("failed"));
+        fake.endgameCatalog.mockRejectedValueOnce(new Error("no"));
+        await sessions.loadCatalog("tab");
+        await sessions.loadCatalog("tab");
+        expect(sessions.get("tab")?.catalogFailure).toBeNull();
+        expect(sessions.get("tab")?.phase).toBe("failed");
+        expect(sessions.get("tab")?.failure?.operation).toBe("judge");
+        sessions.takeBack("tab");
+        expect(sessions.get("tab")?.phase).toBe("playing");
+        expect(sessions.get("tab")?.moves).toEqual([]);
+    });
+
+    test("failed catalogue and next-exercise requests are retried as they were", async () => {
+        const fake = api();
+        fake.endgameCatalog.mockRejectedValueOnce(new Error("no"));
+        fake.endgameNextExercise.mockRejectedValueOnce(new Error("no"));
+        const sessions = createEndgameSessions(fake);
+        await sessions.loadCatalog("tab");
+        expect(sessions.get("tab")?.catalogFailure).toBe("unexpected");
+        // The catalogue never touches the exercise: its phase and failure stay as they were.
+        expect(sessions.get("tab")?.phase).toBe("idle");
+        expect(sessions.get("tab")?.failure).toBeNull();
+        await sessions.loadCatalog("tab");
+        expect(sessions.get("tab")?.catalog).toBe(catalog);
+        expect(sessions.get("tab")?.catalogFailure).toBeNull();
+        await sessions.next("tab", { ...selection, level: 2 });
+        expect(sessions.get("tab")?.failure?.operation).toBe("next");
+        await sessions.retry("tab");
+        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith({ ...selection, level: 2 });
+        expect(sessions.get("tab")?.phase).toBe("playing");
+    });
+});
+
+describe("selection", () => {
+    const stored: StoredEndgameSelection = {
+        family: "kingPawnKing",
+        role: "defender",
+        technique: "pawnHold",
+        level: 1,
+        colour: "black",
+    };
+
+    test("a stored selection the catalogue offers is used as it is", () => {
+        expect(effectiveSelection(stored, catalog)).toEqual({ ...stored });
+    });
+
+    test("entries the catalogue lacks fall back without changing the stored value", () => {
+        const unknown = { ...stored, family: "rookPawnRook", technique: "lucena", level: 2 };
+        const copy = structuredClone(unknown);
+        expect(effectiveSelection(unknown, catalog)).toEqual({
+            family: "kingPawnKing",
+            role: "defender",
+            technique: null,
+            level: null,
+            colour: "black",
+        });
+        expect(unknown).toEqual(copy);
+        // A role the family lacks falls back to its first role.
+        expect(effectiveSelection({ ...stored, family: "bishopKnightMate" }, catalog)?.role).toBe(
+            "attacker",
+        );
+        expect(effectiveSelection(stored, { families: [] })).toBeNull();
+    });
+
+    test("the stored form is bounded identifiers, not today's catalogue", () => {
+        expect(
+            endgameSelectionSchema.safeParse({ ...stored, family: "someLaterFamily" }).success,
+        ).toBe(true);
+        expect(endgameSelectionSchema.safeParse({ ...stored, family: "" }).success).toBe(false);
+        expect(
+            endgameSelectionSchema.safeParse({ ...stored, family: "x".repeat(65) }).success,
+        ).toBe(false);
+        expect(endgameSelectionSchema.safeParse({ ...stored, colour: "green" }).success).toBe(
+            false,
+        );
+    });
+
+    test("level counts add up over techniques", () => {
+        expect(levelCounts([{ levels: [1, 2, 3] }, { levels: [4, 5] }])).toEqual([5, 7, 3]);
+    });
+});

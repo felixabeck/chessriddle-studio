@@ -597,6 +597,20 @@ export default function NewTabHome({ id }: { id: string }) {
         },
       },
       {
+        icon: <Emoji glyph={emojiOf("endgames")} size="1.125rem" />,
+        description: t("Home.Card.Endgames.Desc"),
+        label: t("Home.Card.Endgames.Title"),
+        onClick: () => {
+          setTabs((prev: Tab[]) =>
+            prev.map((tab) =>
+              tab.value === id && tab.type === "new"
+                ? { ...tab, name: t("Home.Card.Endgames.Title"), type: "endgames" }
+                : tab,
+            ),
+          );
+        },
+      },
+      {
         icon: <Emoji glyph={emojiOf("trainOpenings")} size="1.125rem" />,
         description: t("Home.Card.TrainOpenings.Desc"),
         label: t("Home.Card.TrainOpenings.Title"),

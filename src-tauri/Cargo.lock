@@ -845,6 +845,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "shakmaty",
+ "shakmaty-syzygy",
  "specta",
  "specta-typescript",
  "strsim 0.11.0",
@@ -5755,14 +5756,31 @@ dependencies = [
 
 [[package]]
 name = "shakmaty"
-version = "0.27.1"
+version = "0.27.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8969aea589c3356aa6c0251dbd9c27d0586224f2cb1f068f33d756966f58fb7a"
+checksum = "f414cadc4e727893d1a3b0dca62aaef4c1c821dcbd969f0b10a92e12d684d53a"
 dependencies = [
  "arrayvec",
  "bitflags 2.11.0",
  "btoi",
  "nohash-hasher",
+ "serde",
+]
+
+[[package]]
+name = "shakmaty-syzygy"
+version = "0.25.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c029d0ba61da1e7767d5b4e190b6adb9e9c6f72dc01e690e68aede6889d05c2d"
+dependencies = [
+ "arrayvec",
+ "bitflags 2.11.0",
+ "byteorder",
+ "libc",
+ "once_cell",
+ "rustc-hash",
+ "shakmaty",
+ "tracing",
 ]
 
 [[package]]

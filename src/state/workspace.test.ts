@@ -3454,3 +3454,25 @@ test("a database tab's list round-trips, and a restored workspace with a corrupt
         expect("list" in loaded.tabs[0]!.gameOrigin).toBe(false);
     }
 });
+
+test("a legacy endgames tab gets a fresh id and no tree clone", () => {
+    sessionStorage.clear();
+    sessionStorage.setItem(
+        WORKSPACE_STORAGE_KEY,
+        serializeStorageValue({
+            version: 2,
+            tabs: [{ ...legacyTab, value: "legacy-endgames", type: "endgames" }],
+            activeTab: "legacy-endgames",
+        }),
+    );
+    const clone = vi.spyOn(tabStorage, "clone");
+
+    const workspace = loadStoredWorkspace();
+
+    expect(clone).not.toHaveBeenCalled();
+    clone.mockRestore();
+    expect(workspace.tabs).toHaveLength(1);
+    expect(workspace.tabs[0]).toMatchObject({ type: "endgames" });
+    expect(workspace.tabs[0]!.value).not.toBe("legacy-endgames");
+    expect(sessionStorage.getItem(workspace.tabs[0]!.value)).toBeNull();
+});

@@ -1,0 +1,25 @@
+---
+id: endgames
+title: Тренування ендшпілю
+summary: Грайте теоретичні ендшпілі проти Studio, який перевіряє кожен хід за таблицями ендшпілю.
+source: 0ba0a5726350ee76
+---
+
+Щоб тренувати ендшпілі, відкрийте [[page:new-tab]] і натисніть {{label:Home.Card.Endgames.Title}}. Вкладка працює без інтернету: потрібні таблиці ендшпілю Studio містить сам.
+
+Виберіть, що тренувати, на панелі праворуч:
+- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}} або {{label:Endgames.Family.QueenRook}}.
+- {{label:Endgames.RoleLabel}}: як {{label:Endgames.Attacker}} ви отримуєте виграну позицію і маєте її виграти; як {{label:Endgames.Defender}} ви отримуєте нічийну позицію без пішака або фігури і маєте утримати нічию. У двох матових закінченнях ролі захисника немає.
+- {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} або {{label:Endgames.Level.Any}}. Складніші позиції потребують більше ходів, і частіше результат зберігає лише один хід.
+- {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} або {{label:Endgames.Random}}. Це визначає лише, за яку сторону ви граєте.
+
+Натисніть {{label:Endgames.NewPosition}} і зробіть хід на дошці. Studio відповідає найупертішим захистом або найнебезпечнішою атакою.
+
+Якщо хід упускає результат, гра одразу зупиняється, і Studio пояснює причину. Потім виберіть:
+- {{label:Endgames.TakeBack}}: хід скасовується, і ви пробуєте інший.
+- {{label:Endgames.ShowMove}}: хід скасовується, а стрілка показує правильний хід. Позиція тоді вважається не розв’язаною.
+- {{label:Endgames.NewPosition}}: ви залишаєте цю позицію.
+
+Позицію розв’язано, коли результат забезпечено: для атакуючого при маті або коли матеріал змінюється і виграш зберігається; для захисника при нічиї за правилами, коли матеріал змінюється і нічия зберігається, або коли Studio більше не може вас перевірити. Натисніть {{label:Endgames.NextPosition}} для наступної позиції або {{label:Training.Analyse}}, щоб відкрити ходи на дошці аналізу.
+
+Лічильники вгорі показують результати цієї сесії: {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}} і {{label:Endgames.Results.NotSolved}}.

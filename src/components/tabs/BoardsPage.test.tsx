@@ -292,6 +292,9 @@ vi.mock("../common/IconAction", () => ({
   },
 }));
 vi.mock("../puzzles/Puzzles", () => ({ default: () => <div data-testid="puzzles-child" /> }));
+vi.mock("../endgames/EndgameTraining", () => ({
+  default: ({ id }: { id: string }) => <div data-testid="endgames-child">{id}</div>,
+}));
 vi.mock("./ConfirmChangesModal", () => ({
   default: (props: any) => {
     fixtures.confirm = props;
@@ -1507,6 +1510,16 @@ test.each(recoveryRoutes)(
     ).toEqual([String(type === "analysis")]);
   },
 );
+
+test("an endgames tab renders its trainer without a tree store or recovery gate", async () => {
+  store.set(tabsAtom, [{ ...fixtures.tabs[0]!, type: "endgames" }]);
+  await renderPage();
+  await vi.waitFor(() =>
+    expect(container.querySelector('[data-testid="endgames-child"]')).not.toBeNull(),
+  );
+  expect(fixtures.providerStores.size).toBe(0);
+  expect(fixtures.createTreeStore).not.toHaveBeenCalled();
+});
 
 test("BoardsPage passes kind prop reacting to isRepertoireTab, preparation opening, and preparation replacement", async () => {
   const repTab: TabFixture = {

@@ -2,9 +2,9 @@
   "version": 1,
   "unit": "gzipBytes",
   "limits": {
-    "entry": 710000,
+    "entry": 720000,
     "largestLazy": 700000,
-    "total": 3680000
+    "total": 3700000
   },
   "measurement": {
     "source": "pnpm build-vite",

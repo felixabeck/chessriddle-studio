@@ -2,6 +2,7 @@ import {
     BookBookmark,
     Brain,
     ChartNoAxesColumn,
+    ChessKing,
     ChessKnight,
     ChevronRight,
     ChevronsRight,
@@ -46,6 +47,7 @@ export const EMOJI_IDENTITIES = {
     puzzles: { glyph: "🧩", chessRiddle: "nav.puzzles" },
     tactics: { glyph: "⚔️", chessRiddle: "puzzle_type.tactic" },
     variationTree: { glyph: "🌳", chessRiddle: "common.tree" },
+    endgames: { glyph: "⏳", chessRiddle: "motif.endgame" },
     trainOpenings: { glyph: "🏋️", chessRiddle: "nav.training" },
     repertoire: { glyph: "📖", chessRiddle: "puzzle_type.opening_blunder" },
     importGame: { glyph: "📥" },
@@ -125,6 +127,8 @@ export const EngineIcon: LucideIcon = Brain;
 export const GameIcon: LucideIcon = ChessKnight;
 export const DatabaseIcon: LucideIcon = Database;
 export const PuzzlesIcon: LucideIcon = Puzzle;
+/** The endgame trainer: its board tab. */
+export const EndgamesIcon: LucideIcon = ChessKing;
 export const RepertoireIcon: LucideIcon = BookBookmark;
 export const TournamentIcon: LucideIcon = Trophy;
 export const SettingsIcon: LucideIcon = Settings;
@@ -158,6 +162,7 @@ export const LUCIDE_IDENTITIES = {
     game: { icon: GameIcon, chessRiddle: "board" },
     database: { icon: DatabaseIcon },
     puzzles: { icon: PuzzlesIcon, chessRiddle: "puzzles" },
+    endgames: { icon: EndgamesIcon },
     repertoire: { icon: RepertoireIcon },
     tournament: { icon: TournamentIcon, chessRiddle: "leaderboard" },
     settings: { icon: SettingsIcon, chessRiddle: "settings" },

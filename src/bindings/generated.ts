@@ -77,6 +77,30 @@ async chessriddleOpenUpgrade() : Promise<Result<null, AccountError>> {
     else return { status: "error", error: e  as any };
 }
 },
+async endgameCatalog() : Promise<Result<EndgameCatalog, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("endgame_catalog") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async endgameNextExercise(selection: EndgameSelection) : Promise<Result<EndgameExerciseAnswer, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("endgame_next_exercise", { selection }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async endgameJudgeMove(request: EndgameJudgeRequest) : Promise<Result<EndgameJudgement, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("endgame_judge_move", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async chessriddleTrainingSettings() : Promise<Result<TrainingSettings, AccountError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("chessriddle_training_settings") };
@@ -3457,6 +3481,72 @@ export type EloGameScope =
  */
 "all"
 export type EloSide = "white" | "black"
+export type EndgameCatalog = { families: EndgameFamilyEntry[] }
+/**
+ * The colour the user asked to play.
+ */
+export type EndgameColourChoice = "white" | "black" | "random"
+export type EndgameExerciseAnswer = { kind: "exercise"; fen: string; trainee: EndgameSide; technique: EndgameTechnique; level: number }
+export type EndgameFamily = "kingPawnKing" | "queenPawn" | "rookPawn" | "bishopKnightMate" | "queenRook"
+export type EndgameFamilyEntry = { family: EndgameFamily; tableSet: string; tables: EndgameTablesState; techniques: EndgameTechniqueEntry[] }
+export type EndgameJudgeRequest = { startFen: string; role: EndgameRole; 
+/**
+ * The moves since the start in UCI, the last one the trainee's.
+ */
+moves: string[] }
+export type EndgameJudgement = 
+/**
+ * The last move gave the result away; play stops.
+ */
+{ kind: "thrown"; reason: EndgameThrownReason; correctMove: string | null } | 
+/**
+ * The exercise is solved.
+ */
+{ kind: "secured"; reason: EndgameSecuredReason; reply: string | null } | { kind: "continue"; reply: string }
+export type EndgameRole = "attacker" | "defender"
+export type EndgameSecuredReason = "checkmate" | 
+/**
+ * The material changed and the result is still the expected one.
+ */
+"materialChanged" | "stalemate" | "insufficientMaterial" | "repetition" | "fiftyMoves" | 
+/**
+ * The opponent has no line left that forces a precise move.
+ */
+"noTestLeft"
+export type EndgameSelection = { family: EndgameFamily; role: EndgameRole; technique: EndgameTechnique | null; level: number | null; colour: EndgameColourChoice }
+export type EndgameSide = "white" | "black"
+export type EndgameTablesState = "ready" | 
+/**
+ * What is there cannot be read.
+ */
+"unavailable"
+export type EndgameTechnique = "pawnWin" | "pawnHold" | "queenPawnWin" | "queenPawnHold" | "rookPawnWin" | "rookPawnHold" | "bishopKnightMate" | "queenRookWin"
+export type EndgameTechniqueEntry = { technique: EndgameTechnique; role: EndgameRole; 
+/**
+ * Positions per level, easiest first.
+ */
+levels: number[] }
+export type EndgameThrownReason = 
+/**
+ * The attacker's move gives up the win.
+ */
+"winLost" | 
+/**
+ * The defender's move loses.
+ */
+"drawLost" | 
+/**
+ * The move repeats the position for the third time.
+ */
+"repetition" | 
+/**
+ * The move lets the opponent repeat the position for the third time.
+ */
+"allowsRepetition" | 
+/**
+ * The move reaches the fifty-move rule.
+ */
+"fiftyMoves"
 /**
  * Prepare marks the supplied current-session attachments as prepared without retiring omitted
  * IDs; an empty list is an explicit prepare with no retained attachments.

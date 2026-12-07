@@ -392,6 +392,9 @@ test("unsaved-changes coverage is persistent origin or analysis, and ignores dir
     expect(
         asksBeforeDiscardingChanges({ ...fileTab, type: "puzzles", gameOrigin: none } as Tab),
     ).toBe(false);
+    expect(
+        asksBeforeDiscardingChanges({ ...fileTab, type: "endgames", gameOrigin: none } as Tab),
+    ).toBe(false);
     expect(asksBeforeDiscardingChanges({ ...fileTab, type: "new", gameOrigin: none } as Tab)).toBe(
         false,
     );

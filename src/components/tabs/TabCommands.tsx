@@ -33,6 +33,7 @@ import { pageTabsAtom, type PageTab } from "@/state/pageTabs";
 import { restorePuzzleSession } from "@/state/puzzleSession";
 import { clearSettingsScroll } from "@/state/settingsNavigation";
 import { tabStorage } from "@/state/store/tabStorage";
+import { tabOwnsTree } from "@/state/workspaceTypes";
 import {
   closeTreeStore,
   getOrCreateTreeStore,
@@ -308,18 +309,25 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
         if (!retiredTab) return;
         const jotaiStore = getDefaultStore();
         if (jotaiStore.get(closingTabsAtom).has(value)) return;
-        const store = getOrCreateTreeStore(value, undefined, getTabTreeKey(retiredTab));
+        // A tab without a tree (New Tab, Endgames) has no stored tree to guard and none to create.
+        const ownsTree = tabOwnsTree(retiredTab);
+        const store = ownsTree
+          ? getOrCreateTreeStore(value, undefined, getTabTreeKey(retiredTab))
+          : null;
         if (
-          (retiredTab.type === "play" ||
-            retiredTab.type === "analysis" ||
-            retiredTab.type === "puzzles") &&
+          ownsTree &&
           UNREPLACEABLE_STORAGE.includes(tabStorage.getStatus(getTabTreeKey(retiredTab)).kind)
         ) {
           showTab(value);
           return;
         }
         // An origin-less analysis tree is the user's unsaved work (the modal's Save routes origin "none" to append-to-picked-file); play and puzzle trees mark themselves dirty on every move and keep closing directly.
-        if (asksBeforeDiscardingChanges(retiredTab) && store.getState().dirty && !discard) {
+        if (
+          store &&
+          asksBeforeDiscardingChanges(retiredTab) &&
+          store.getState().dirty &&
+          !discard
+        ) {
           setPendingClose({ tabId: value, store, intent, pasted });
           return;
         }
@@ -536,6 +544,8 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
             tab: { ...tab },
             setTabs,
             seed: (id) => {
+              // The endgame trainer keeps no tree, so its duplicate starts empty.
+              if (tab.type === "endgames") return;
               if (tab.type === "puzzles") {
                 const tree =
                   tabStorage.readForClone(getTabTreeKey(tab), tab.treeKey !== undefined) ??

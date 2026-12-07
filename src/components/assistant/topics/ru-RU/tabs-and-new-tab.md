@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Вкладки и страница новой вкладки
 summary: Открытие, переключение, изменение порядка, переименование, дублирование и закрытие вкладок, а также начало работы со страницы новой вкладки.
-source: 561d4eeb7d72343f
+source: 9035dfc0553ffeb6
 ---
 
 Верхняя панель навигации содержит меню приложения, закреплённую ссылку на [[page:library]] ({{label:SideBar.Library}}), открытые вкладки страниц ([[page:accounts]], [[page:engines]], [[page:settings]]), вкладки досок, а также кнопки {{label:Navigation.Feedback}} и {{label:Navigation.Assistant}}.
@@ -13,6 +13,7 @@ source: 561d4eeb7d72343f
 - {{label:Home.Card.PlayChess.Button}}: игра против движка или другого человека.
 - {{label:Home.Card.AnalysisBoard.Title}}: открытие пустой доски для анализа.
 - {{label:Home.Card.Puzzle.Title}}: переход к тренировке тактики.
+- {{label:Home.Card.Endgames.Title}}: тренировка теоретических эндшпилей против Studio.
 - {{label:Home.Card.NewRepertoire.Title}}: создание нового файла дебютного репертуара.
 - {{label:Home.Card.ImportGame.Button}}: импорт PGN-файла, вставленного текста PGN, ссылки на онлайн-партию или позиции FEN.
 

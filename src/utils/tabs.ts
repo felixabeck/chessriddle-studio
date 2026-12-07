@@ -11,6 +11,7 @@ import { reportPersistError } from "@/state/persistError";
 import {
     getTabTreeKey,
     newWorkspaceId,
+    tabOwnsTree,
     tabSchema,
     type GameOrigin,
     type Tab,
@@ -111,7 +112,7 @@ export function tabLabelWithFile(tab: Tab | null | undefined, name: string): str
 
 /** Coverage only: persistent origin, or an analysis tab of any origin. Does not read dirty. */
 export function asksBeforeDiscardingChanges(tab?: Tab | null): boolean {
-    if (!tab || tab.type === "new") return false;
+    if (!tab || !tabOwnsTree(tab)) return false;
     return isPersistentGameOrigin(tab) || tab.type === "analysis";
 }
 

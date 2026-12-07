@@ -6,6 +6,7 @@ import BoardAnalysis from "../boards/BoardAnalysis";
 import BoardGame from "../boards/BoardGame";
 import { TreeStateProvider } from "../common/TreeStateContext";
 import Puzzles from "../puzzles/Puzzles";
+import EndgameTraining from "../endgames/EndgameTraining";
 import NewTabHome from "./NewTabHome";
 import FileFreshnessGate from "./FileFreshnessGate";
 import TreeRecoveryGate from "./TreeRecoveryGate";
@@ -45,6 +46,16 @@ function TabSwitch({ tab, closeTab }: { tab: Tab; closeTab: (tabId: string) => v
     return (
       <WorkspaceTabScope tabId={tab.value}>
         <NewTabHome id={tab.value} />
+      </WorkspaceTabScope>
+    );
+  }
+  // The endgame trainer keeps no stored tree: no tree store, no recovery gate.
+  if (tab.type === "endgames") {
+    return (
+      <WorkspaceTabScope tabId={tab.value}>
+        <BoardTabLayout>
+          <EndgameTraining id={tab.value} />
+        </BoardTabLayout>
       </WorkspaceTabScope>
     );
   }

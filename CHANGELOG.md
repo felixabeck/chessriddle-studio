@@ -2,6 +2,12 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## Unreleased
+
+### New: endgame training
+
+- Endgames: a new action on the New Tab page opens an Endgames tab. Choose an endgame (king and pawn against king, queen against pawn, rook against pawn, the bishop and knight mate, queen against rook), your role (attacker: win a won position; defender: hold a drawn position a pawn or a piece down), a level and your colour, and play it out against Studio. Studio checks every move with endgame tables that come with the app, so it works offline. A move that throws the result away stops play at once and says why; take it back, see a correct move, or start a new position. The tab counts the positions you solved at the first try, with take-backs, and the ones you did not solve.
+
 ## 1.7.0
 
 This release is mostly about repertoires: a Repertoire panel on every repertoire board with your opening tree and the reference database's figures, kept across restarts. Databases gain game selection, renumbering and a reference database you build on your own computer, and the Coach gets a training calendar.

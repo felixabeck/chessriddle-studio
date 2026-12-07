@@ -12,6 +12,7 @@ On [[page:new-tab]], the action buttons start a workflow in the current tab:
 - {{label:Home.Card.PlayChess.Button}}: play against an engine or another human.
 - {{label:Home.Card.AnalysisBoard.Title}}: open an empty analysis board.
 - {{label:Home.Card.Puzzle.Title}}: open puzzle training.
+- {{label:Home.Card.Endgames.Title}}: practice theoretical endgames against Studio.
 - {{label:Home.Card.NewRepertoire.Title}}: create a new opening repertoire file.
 - {{label:Home.Card.ImportGame.Button}}: import a PGN file, pasted PGN, online game link, or FEN.
 

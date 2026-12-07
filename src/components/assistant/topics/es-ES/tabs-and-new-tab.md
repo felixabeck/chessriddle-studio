@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Pestañas y la página Nueva pestaña
 summary: Abre, cambia, reordena, renombra, duplica y cierra pestañas, y empieza a trabajar desde la página Nueva pestaña.
-source: 561d4eeb7d72343f
+source: 9035dfc0553ffeb6
 ---
 
 La fila de navegación superior contiene el menú de la aplicación, un enlace fijado a [[page:library]] ({{label:SideBar.Library}}), las pestañas de página abiertas ([[page:accounts]], [[page:engines]], [[page:settings]]), tus pestañas de tablero y los botones {{label:Navigation.Feedback}} y {{label:Navigation.Assistant}}.
@@ -13,6 +13,7 @@ En [[page:new-tab]], los botones de acción inician un flujo de trabajo en la pe
 - {{label:Home.Card.PlayChess.Button}}: jugar contra un motor o contra otra persona.
 - {{label:Home.Card.AnalysisBoard.Title}}: abrir un tablero de análisis vacío.
 - {{label:Home.Card.Puzzle.Title}}: abrir el entrenamiento de puzles.
+- {{label:Home.Card.Endgames.Title}}: practicar finales teóricos contra Studio.
 - {{label:Home.Card.NewRepertoire.Title}}: crear un nuevo archivo de repertorio de aperturas.
 - {{label:Home.Card.ImportGame.Button}}: importar un archivo PGN, PGN pegado, un enlace de partida en línea o un FEN.
 

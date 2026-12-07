@@ -1,0 +1,404 @@
+import { atomWithStorage } from "jotai/utils";
+import { z } from "zod";
+import type {
+    EndgameCatalog,
+    EndgameFamily,
+    EndgameRole,
+    EndgameSecuredReason,
+    EndgameSelection,
+    EndgameTechnique,
+    EndgameThrownReason,
+} from "@/bindings";
+import { normalizeError, type AppErrorCategory } from "@/platform/errors";
+import { tauri } from "@/platform/tauri";
+import { uciLineTree } from "@/utils/uciLine";
+import { registerTabDisposer } from "./atoms/tabFamilies";
+import { createTreeStore, type TreeStore } from "./store/tree";
+import { createZodStorage } from "./utils";
+
+/** A stored identifier: never a closed list of today's catalogue, so a later one cannot reset it. */
+const identifierSchema = z.string().min(1).max(64);
+
+export const endgameSelectionSchema = z
+    .object({
+        family: identifierSchema,
+        role: identifierSchema,
+        technique: identifierSchema.nullable(),
+        level: z.number().int().min(0).max(9).nullable(),
+        colour: z.enum(["white", "black", "random"]),
+    })
+    .strict();
+
+export type StoredEndgameSelection = z.infer<typeof endgameSelectionSchema>;
+
+const DEFAULT_SELECTION: StoredEndgameSelection = {
+    family: "kingPawnKing",
+    role: "attacker",
+    technique: null,
+    level: null,
+    colour: "white",
+};
+
+/** The last selection in the Endgames tab: the only endgame state that reaches storage. */
+export const endgameSelectionAtom = atomWithStorage<StoredEndgameSelection>(
+    "endgame-selection",
+    DEFAULT_SELECTION,
+    createZodStorage(endgameSelectionSchema, localStorage),
+);
+
+/**
+ * The selection the catalogue offers, derived from the stored one: an entry the catalogue does not
+ * offer falls back to the first family and role, a technique or level it lacks to "any". The
+ * stored value itself is never changed here.
+ */
+export function effectiveSelection(
+    stored: StoredEndgameSelection,
+    catalog: EndgameCatalog,
+): EndgameSelection | null {
+    const first = catalog.families[0];
+    if (!first) return null;
+    const family = catalog.families.find((entry) => entry.family === stored.family) ?? first;
+    const roles = (["attacker", "defender"] as const).filter((role) =>
+        family.techniques.some((technique) => technique.role === role),
+    );
+    const role: EndgameRole = roles.find((candidate) => candidate === stored.role) ?? roles[0]!;
+    const techniques = family.techniques.filter((technique) => technique.role === role);
+    const technique = techniques.find((entry) => entry.technique === stored.technique) ?? null;
+    const levels = levelCounts(technique ? [technique] : techniques);
+    const level = stored.level !== null && (levels[stored.level] ?? 0) > 0 ? stored.level : null;
+    return {
+        family: family.family,
+        role,
+        technique: technique?.technique ?? null,
+        level,
+        colour: stored.colour,
+    };
+}
+
+/** Positions per level over several techniques, easiest first. */
+export function levelCounts(techniques: readonly { levels: readonly number[] }[]): number[] {
+    const counts: number[] = [];
+    for (const technique of techniques)
+        technique.levels.forEach((count, level) => {
+            counts[level] = (counts[level] ?? 0) + count;
+        });
+    return counts;
+}
+
+export type EndgameExercise = {
+    fen: string;
+    trainee: "white" | "black";
+    family: EndgameFamily;
+    role: EndgameRole;
+    technique: EndgameTechnique;
+    level: number;
+};
+
+export type EndgamePhase =
+    | "idle"
+    | "loading"
+    | "playing"
+    | "judging"
+    | "thrown"
+    | "secured"
+    | "failed";
+
+/** A failed exercise request: the next position or a judgement. */
+export type EndgameFailure = {
+    operation: "next" | "judge";
+    category: AppErrorCategory;
+};
+
+export type EndgameResults = { firstTry: number; withTakeBacks: number; notSolved: number };
+
+export type EndgameSession = {
+    catalog: EndgameCatalog | null;
+    catalogPending: boolean;
+    /** A failed catalogue request, kept apart from the exercise so neither clears the other. */
+    catalogFailure: AppErrorCategory | null;
+    phase: EndgamePhase;
+    exercise: EndgameExercise | null;
+    /** Every move since the start in UCI, the opponent's replies included. */
+    moves: readonly string[];
+    thrown: { reason: EndgameThrownReason; correctMove: string | null } | null;
+    secured: EndgameSecuredReason | null;
+    /** A correct move drawn on the board after "Show a correct move". */
+    arrow: string | null;
+    tookBack: boolean;
+    shownMove: boolean;
+    failure: EndgameFailure | null;
+    results: EndgameResults;
+    /** The notation of `moves`, rebuilt whenever they change; never stored. */
+    treeStore: TreeStore | null;
+};
+
+type EndgameApi = Pick<typeof tauri, "endgameCatalog" | "endgameNextExercise" | "endgameJudgeMove">;
+
+type Entry = {
+    state: EndgameSession;
+    /** The request whose answer is still wanted; a newer request or a take-back replaces it. */
+    request: symbol | null;
+    catalogRequest: symbol | null;
+    /** The selection of the last next-exercise request, for Retry. */
+    lastSelection: EndgameSelection | null;
+    listeners: Set<() => void>;
+};
+
+export function initialSession(): EndgameSession {
+    return {
+        catalog: null,
+        catalogPending: false,
+        catalogFailure: null,
+        phase: "idle",
+        exercise: null,
+        moves: [],
+        thrown: null,
+        secured: null,
+        arrow: null,
+        tookBack: false,
+        shownMove: false,
+        failure: null,
+        results: { firstTry: 0, withTakeBacks: 0, notSolved: 0 },
+        treeStore: null,
+    };
+}
+
+/** Whose turn it is after `moves`: the trainee moves on even counts. */
+export function traineeToMove(moves: readonly string[]): boolean {
+    return moves.length % 2 === 0;
+}
+
+/** Sessions live in memory per tab, like ChessRiddle training: nothing of an exercise is stored. */
+export function createEndgameSessions(api: EndgameApi) {
+    const entries = new Map<string, Entry>();
+    const ensure = (tabId: string) => {
+        let entry = entries.get(tabId);
+        if (!entry) {
+            entry = {
+                state: initialSession(),
+                request: null,
+                catalogRequest: null,
+                lastSelection: null,
+                listeners: new Set(),
+            };
+            entries.set(tabId, entry);
+        }
+        return entry;
+    };
+    const publish = (entry: Entry, patch: Partial<EndgameSession>) => {
+        entry.state = { ...entry.state, ...patch };
+        for (const listener of entry.listeners) listener();
+    };
+    const notation = (exercise: EndgameExercise, moves: readonly string[]) => {
+        const store = createTreeStore(
+            undefined,
+            uciLineTree(exercise.fen, moves, exercise.trainee),
+        );
+        store.getState().goToEnd();
+        return store;
+    };
+    const live = (tabId: string, entry: Entry, identity: symbol) =>
+        entries.get(tabId) === entry && entry.request === identity;
+    const category = (cause: unknown) => normalizeError(cause).category;
+    const failure = (operation: EndgameFailure["operation"], cause: unknown): EndgameFailure => ({
+        operation,
+        category: category(cause),
+    });
+    /** An exercise left before it was solved counts as not solved once the trainee had moved. */
+    const abandon = (entry: Entry) => {
+        const { exercise, moves, phase, results } = entry.state;
+        if (!exercise || phase === "secured" || moves.length === 0) return results;
+        return { ...results, notSolved: results.notSolved + 1 };
+    };
+    const solved = (state: EndgameSession): EndgameResults => {
+        const { results } = state;
+        if (state.shownMove) return { ...results, notSolved: results.notSolved + 1 };
+        if (state.tookBack) return { ...results, withTakeBacks: results.withTakeBacks + 1 };
+        return { ...results, firstTry: results.firstTry + 1 };
+    };
+
+    const judge = async (tabId: string, entry: Entry, moves: readonly string[]) => {
+        const exercise = entry.state.exercise;
+        if (!exercise) return;
+        const identity = Symbol("endgame judgement");
+        entry.request = identity;
+        publish(entry, {
+            phase: "judging",
+            moves,
+            failure: null,
+            treeStore: notation(exercise, moves),
+        });
+        try {
+            const judgement = await api.endgameJudgeMove({
+                startFen: exercise.fen,
+                role: exercise.role,
+                moves: [...moves],
+            });
+            if (!live(tabId, entry, identity)) return;
+            if (judgement.kind === "thrown") {
+                publish(entry, {
+                    phase: "thrown",
+                    thrown: { reason: judgement.reason, correctMove: judgement.correctMove },
+                });
+                return;
+            }
+            const next = judgement.reply ? [...moves, judgement.reply] : moves;
+            if (judgement.kind === "continue") {
+                publish(entry, {
+                    phase: "playing",
+                    moves: next,
+                    treeStore: notation(exercise, next),
+                });
+                return;
+            }
+            publish(entry, {
+                phase: "secured",
+                secured: judgement.reason,
+                moves: next,
+                treeStore: notation(exercise, next),
+                results: solved(entry.state),
+            });
+        } catch (cause) {
+            if (live(tabId, entry, identity))
+                publish(entry, { phase: "failed", failure: failure("judge", cause) });
+        }
+    };
+
+    return {
+        get: (tabId: string) => entries.get(tabId)?.state,
+        subscribe(tabId: string, listener: () => void) {
+            const entry = ensure(tabId);
+            entry.listeners.add(listener);
+            return () => entry.listeners.delete(listener);
+        },
+        /** Releases a closed tab's session; a pending answer then finds no entry and is dropped. */
+        remove(tabId: string) {
+            entries.delete(tabId);
+        },
+        async loadCatalog(tabId: string) {
+            const entry = ensure(tabId);
+            const identity = Symbol("endgame catalogue");
+            entry.catalogRequest = identity;
+            const current = () => entries.get(tabId) === entry && entry.catalogRequest === identity;
+            publish(entry, {
+                catalogPending: true,
+                catalogFailure: null,
+            });
+            try {
+                const catalog = await api.endgameCatalog();
+                if (current()) publish(entry, { catalog, catalogPending: false });
+            } catch (cause) {
+                if (current())
+                    publish(entry, { catalogPending: false, catalogFailure: category(cause) });
+            }
+        },
+        /** Asks for a new position; the one on the board, if unsolved and played, counts as not solved. */
+        async next(tabId: string, selection: EndgameSelection) {
+            const entry = ensure(tabId);
+            const identity = Symbol("endgame exercise");
+            entry.request = identity;
+            entry.lastSelection = selection;
+            publish(entry, {
+                phase: "loading",
+                results: abandon(entry),
+                exercise: null,
+                moves: [],
+                thrown: null,
+                secured: null,
+                arrow: null,
+                tookBack: false,
+                shownMove: false,
+                failure: null,
+                treeStore: null,
+            });
+            try {
+                const answer = await api.endgameNextExercise(selection);
+                if (!live(tabId, entry, identity)) return;
+                const exercise: EndgameExercise = {
+                    fen: answer.fen,
+                    trainee: answer.trainee,
+                    family: selection.family,
+                    role: selection.role,
+                    technique: answer.technique,
+                    level: answer.level,
+                };
+                publish(entry, {
+                    phase: "playing",
+                    exercise,
+                    treeStore: notation(exercise, []),
+                });
+            } catch (cause) {
+                if (live(tabId, entry, identity))
+                    publish(entry, { phase: "failed", failure: failure("next", cause) });
+            }
+        },
+        /** The trainee's move; accepted only on the trainee's turn while the exercise runs. */
+        play(tabId: string, uci: string) {
+            const entry = entries.get(tabId);
+            const state = entry?.state;
+            if (!entry || !state?.exercise || state.phase !== "playing") return;
+            if (!traineeToMove(state.moves)) return;
+            // Moves are entered only at the end of the line, never while browsing back in it.
+            const tree = state.treeStore?.getState();
+            if (tree && tree.position.length !== state.moves.length) return;
+            publish(entry, { arrow: null });
+            void judge(tabId, entry, [...state.moves, uci]);
+        },
+        /** Removes the trainee's last move after a thrown move or a failed judgement. */
+        takeBack(tabId: string) {
+            const entry = entries.get(tabId);
+            const state = entry?.state;
+            if (!entry || !state?.exercise) return;
+            const failedJudgement =
+                state.phase === "failed" && state.failure?.operation === "judge";
+            if (state.phase !== "thrown" && !failedJudgement) return;
+            entry.request = null;
+            const moves = state.moves.slice(0, -1);
+            publish(entry, {
+                phase: "playing",
+                moves,
+                thrown: null,
+                failure: null,
+                tookBack: true,
+                treeStore: notation(state.exercise, moves),
+            });
+        },
+        /** After a thrown move: removes it and draws the correct move; the exercise is then not solved. */
+        showMove(tabId: string) {
+            const entry = entries.get(tabId);
+            const state = entry?.state;
+            if (!entry || !state?.exercise || state.phase !== "thrown") return;
+            const correctMove = state.thrown?.correctMove;
+            if (!correctMove) return;
+            entry.request = null;
+            const moves = state.moves.slice(0, -1);
+            publish(entry, {
+                phase: "playing",
+                moves,
+                thrown: null,
+                arrow: correctMove,
+                shownMove: true,
+                treeStore: notation(state.exercise, moves),
+            });
+        },
+        /** Repeats the failed exercise request: the same selection or the same move list. */
+        async retry(tabId: string) {
+            const entry = entries.get(tabId);
+            const failed = entry?.state.failure;
+            if (!entry || !failed) return;
+            if (failed.operation === "next" && entry.lastSelection)
+                await this.next(tabId, entry.lastSelection);
+            else if (failed.operation === "judge") await judge(tabId, entry, entry.state.moves);
+        },
+    };
+}
+
+export type EndgameSessions = ReturnType<typeof createEndgameSessions>;
+
+export const endgameSessions = createEndgameSessions({
+    endgameCatalog: () => tauri.endgameCatalog(),
+    endgameNextExercise: (selection) => tauri.endgameNextExercise(selection),
+    endgameJudgeMove: (request) => tauri.endgameJudgeMove(request),
+});
+
+registerTabDisposer((tabId) => endgameSessions.remove(tabId));

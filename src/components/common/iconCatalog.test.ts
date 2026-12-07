@@ -33,6 +33,7 @@ const GUIDE_TOPIC_CONCEPTS: Record<string, EmojiId> = {
     "play-against-engine": "play",
     repertoires: "repertoire",
     puzzles: "puzzles",
+    endgames: "endgames",
     coach: "coach",
     "coach-notebook": "coachNotebook",
     "coach-training": "coachTraining",

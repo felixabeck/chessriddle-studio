@@ -1,0 +1,25 @@
+---
+id: endgames
+title: Тренировка эндшпиля
+summary: Играйте теоретические эндшпили против Studio, который проверяет каждый ход по таблицам эндшпиля.
+source: 0ba0a5726350ee76
+---
+
+Чтобы тренировать эндшпили, откройте [[page:new-tab]] и нажмите {{label:Home.Card.Endgames.Title}}. Вкладка работает без интернета: нужные таблицы эндшпиля Studio содержит сам.
+
+Выберите, что тренировать, на панели справа:
+- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}} или {{label:Endgames.Family.QueenRook}}.
+- {{label:Endgames.RoleLabel}}: как {{label:Endgames.Attacker}} вы получаете выигранную позицию и должны её выиграть; как {{label:Endgames.Defender}} вы получаете ничейную позицию без пешки или фигуры и должны удержать ничью. В двух матовых окончаниях роли защищающегося нет.
+- {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} или {{label:Endgames.Level.Any}}. В более сложных позициях нужно больше ходов, и чаще результат сохраняет только один ход.
+- {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} или {{label:Endgames.Random}}. Это определяет только, за какую сторону вы играете.
+
+Нажмите {{label:Endgames.NewPosition}} и сделайте ход на доске. Studio отвечает самой упорной защитой или самой опасной атакой.
+
+Если ход упускает результат, игра сразу останавливается, и Studio объясняет причину. Затем выберите:
+- {{label:Endgames.TakeBack}}: ход отменяется, и вы пробуете другой.
+- {{label:Endgames.ShowMove}}: ход отменяется, а стрелка показывает правильный ход. Позиция тогда считается нерешённой.
+- {{label:Endgames.NewPosition}}: вы покидаете эту позицию.
+
+Позиция решена, когда результат обеспечен: для атакующего при мате или когда материал меняется и выигрыш сохраняется; для защищающегося при ничьей по правилам, когда материал меняется и ничья сохраняется, или когда Studio больше не может вас проверить. Нажмите {{label:Endgames.NextPosition}} для следующей позиции или {{label:Training.Analyse}}, чтобы открыть ходы на доске для анализа.
+
+Счётчики вверху показывают результаты этой сессии: {{label:Endgames.Results.FirstTry}}, {{label:Endgames.Results.WithTakeBacks}} и {{label:Endgames.Results.NotSolved}}.

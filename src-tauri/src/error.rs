@@ -361,6 +361,14 @@ pub enum Error {
     #[error("The database has no search index")]
     NotIndexed,
 
+    /// An endgame table set could not be read or does not hold what a family needs.
+    #[error("Endgame tables unavailable: {0}")]
+    EndgameTables(String),
+
+    /// A Syzygy probe failed.
+    #[error("Endgame table probe failed: {0}")]
+    Tablebase(Box<shakmaty_syzygy::SyzygyError>),
+
     #[error("These players cannot be merged because they have played against each other")]
     PlayersFacedEachOther,
 
@@ -740,6 +748,13 @@ impl Error {
             Self::EngineFailure { .. } => ErrorCategory::EngineFailure,
             Self::PuzzleThemesUnavailable => ErrorCategory::PuzzleThemesUnavailable,
             Self::NotIndexed => ErrorCategory::NotIndexed,
+            Self::EndgameTables(_) => ErrorCategory::MissingResource,
+            Self::Tablebase(error) => match error.as_ref() {
+                shakmaty_syzygy::SyzygyError::Castling
+                | shakmaty_syzygy::SyzygyError::TooManyPieces => ErrorCategory::InvalidInput,
+                // A missing, unreadable or corrupt table: the tables are what failed.
+                _ => ErrorCategory::MissingResource,
+            },
             Self::FolderSwitch(failure) => match failure {
                 FolderSwitchFailure::TargetUnwritable | FolderSwitchFailure::SourceUnreadable => {
                     ErrorCategory::Permission

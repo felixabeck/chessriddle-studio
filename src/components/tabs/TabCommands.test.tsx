@@ -68,7 +68,7 @@ const fixtures = vi.hoisted(() => ({
 type TabFixture = {
   gameOrigin: Tab["gameOrigin"];
   name: string;
-  type: "new" | "play" | "analysis" | "puzzles";
+  type: Tab["type"];
   value: string;
   treeKey?: string;
   explorer?: Tab["explorer"];
@@ -426,6 +426,42 @@ test("select, duplicate, rename, reorder and new tab are callable without Boards
   expect(fixtures.createTab).toHaveBeenCalledOnce();
   await vi.waitFor(() => expect(fixtures.navigate).toHaveBeenCalledWith({ to: "/" }));
 });
+
+test("duplicating an endgames tab seeds no tree", async () => {
+  store.set(
+    tabsAtom,
+    store
+      .get(tabsAtom)
+      .map((tab) => (tab.value === "current" ? { ...tab, type: "endgames" } : tab)),
+  );
+  await renderOwner();
+  await act(async () => latest!.duplicateTab("current"));
+  expect(store.get(tabsAtom)).toHaveLength(3);
+  expect(store.get(tabsAtom)[2]).toMatchObject({ type: "endgames" });
+  expect(fixtures.cloneDurable).not.toHaveBeenCalled();
+  expect(fixtures.seed).not.toHaveBeenCalled();
+});
+
+test.each(["new", "endgames"] as const)(
+  "closing a %s tab over unreadable storage creates no tree and closes",
+  async (type) => {
+    fixtures.tabs = [
+      { value: "current", name: "Current", type: "analysis", gameOrigin: { kind: "none" } },
+      { value: "treeless", name: "Treeless", type, gameOrigin: { kind: "none" } },
+    ];
+    store.set(tabsAtom, fixtures.tabs);
+    fixtures.treeStatuses.set("treeless", { kind: "unreadable", rawValue: "broken" });
+    await renderOwner();
+    fixtures.createTreeStore.mockClear();
+
+    await act(async () => {
+      await latest!.closeTab("treeless");
+    });
+
+    expect(fixtures.createTreeStore).not.toHaveBeenCalled();
+    expect(fixtures.closeWorkspaceTab).toHaveBeenCalledWith("treeless");
+  },
+);
 
 test("selectTab and newTab navigate to the boards page from another route", async () => {
   fixtures.pathname = "/library";
