@@ -32539,3 +32539,17 @@ Fixed in 266425b57. The guard `getResolvedPathLength(root, position) !== positio
 * **Proof:** In the next `rust-windows-test` runs, "Run Rust tests" reports no `Compiling`/`Finished` lines (or a sub-minute fingerprint check) and starts its tests within a minute of the step's start, and the step stays well inside its bound.
 * **Correction (2026-12-07):** the repair owner's host is tuxedo-atlas, not tuxedo-felix. The filing session (AI model recommendations) does not repair this: it is a CI workflow defect outside that task's area (universal rule 4b), so the reservation above is released and the finding is open for the next drain.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"bca56942d099d98fa7e81699ec1a2aecf974da37078ad320dc5ea27e1152dec7","input_sha256":"9061be6d6f01671b96d3a098f6ac605980a9c402bcf55a38f7caf1c497ecbd63","kind":"mutation-receipt","operation":"1de22dfe5d255b80e9de45bbe4fcc7d5de8851b50971c0760a9a476059c1f4cc","options":{"section":null},"request_id_sha256":null,"results":["f-20261207-08"],"target":"f-20261207-08","v":1} -->
+
+---
+
+## 2026-12-07 — filed through the inbox spool
+
+### e2e coach-page: the Training Calendar event-dialog snapshot flakes on the input focus border
+
+* **ID:** f-20261207-09 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-07, full container e2e run of the endgame trainer (worktree endgame-trainer, on `c3ffa635d` plus staged Phase 2)
+* **Where:** `e2e/coach-page.spec.ts:6411` ("Coach Training Calendar: add, tick and comment a task, add a tournament, and see the month"), snapshot `coach-training-event-dialog-coach-page.png` at line 6484.
+* **Failure scenario:** One full `pnpm test:e2e:container` run failed that snapshot: the diff marks only the focus border of the Title and Place inputs of the "Add date" dialog, nothing else. The same test passed in the earlier full run of the same session and on an immediate rerun of the test alone. A red e2e shard blocks the push gate until rerun.
+* **Defect:** The screenshot is taken while an input's focus ring may still be settling (focus moves between the dialog's fields before the capture), so the capture depends on timing.
+* **Proof:** The test passes in 20 consecutive container runs of `--grep "Coach Training Calendar: add, tick and comment"` without a snapshot update.
