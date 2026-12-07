@@ -7,6 +7,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 ### New: endgame training
 
 - Endgames: a new action on the New Tab page opens an Endgames tab. Choose an endgame (king and pawn against king, queen against pawn, rook against pawn, the bishop and knight mate, queen against rook), your role (attacker: win a won position; defender: hold a drawn position a pawn or a piece down), a level and your colour, and play it out against Studio. Studio checks every move with endgame tables that come with the app, so it works offline. A move that throws the result away stops play at once and says why; take it back, see a correct move, or start a new position. The tab counts the positions you solved at the first try, with take-backs, and the ones you did not solve.
+- Rook endings in the Endgames tab: rook and pawn against rook with the Lucena position to win and the Philidor, Vančura and short-side defences to hold. Their endgame tables (33 MB, Syzygy tables by Ronald de Man) are a one-time download from the tab; after it, the exercise starts at once and works offline.
 
 ## 1.7.0
 

@@ -101,6 +101,19 @@ async endgameJudgeMove(request: EndgameJudgeRequest) : Promise<Result<EndgameJud
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * The destination of a table-set download: the app-owned `endgame-tables` directory, created
+ * here, registered so that every download into it is the table-set class. Not a switchable
+ * folder, so it waits for no folder migration.
+ */
+async issueEndgameTableDownloadDestination() : Promise<Result<PathRef, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("issue_endgame_table_download_destination") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async chessriddleTrainingSettings() : Promise<Result<TrainingSettings, AccountError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("chessriddle_training_settings") };
@@ -3486,8 +3499,12 @@ export type EndgameCatalog = { families: EndgameFamilyEntry[] }
  * The colour the user asked to play.
  */
 export type EndgameColourChoice = "white" | "black" | "random"
-export type EndgameExerciseAnswer = { kind: "exercise"; fen: string; trainee: EndgameSide; technique: EndgameTechnique; level: number }
-export type EndgameFamily = "kingPawnKing" | "queenPawn" | "rookPawn" | "bishopKnightMate" | "queenRook"
+export type EndgameExerciseAnswer = { kind: "exercise"; fen: string; trainee: EndgameSide; technique: EndgameTechnique; level: number } | 
+/**
+ * The family's table set is a download and is not installed: an expected state.
+ */
+{ kind: "tablesMissing"; tableSet: string }
+export type EndgameFamily = "kingPawnKing" | "queenPawn" | "rookPawn" | "bishopKnightMate" | "queenRook" | "rookPawnRook"
 export type EndgameFamilyEntry = { family: EndgameFamily; tableSet: string; tables: EndgameTablesState; techniques: EndgameTechniqueEntry[] }
 export type EndgameJudgeRequest = { startFen: string; role: EndgameRole; 
 /**
@@ -3502,7 +3519,11 @@ export type EndgameJudgement =
 /**
  * The exercise is solved.
  */
-{ kind: "secured"; reason: EndgameSecuredReason; reply: string | null } | { kind: "continue"; reply: string }
+{ kind: "secured"; reason: EndgameSecuredReason; reply: string | null } | { kind: "continue"; reply: string } | 
+/**
+ * The family's table set is a download and is not installed.
+ */
+{ kind: "tablesMissing"; tableSet: string }
 export type EndgameRole = "attacker" | "defender"
 export type EndgameSecuredReason = "checkmate" | 
 /**
@@ -3517,10 +3538,14 @@ export type EndgameSelection = { family: EndgameFamily; role: EndgameRole; techn
 export type EndgameSide = "white" | "black"
 export type EndgameTablesState = "ready" | 
 /**
+ * The family's set is a download and is not installed.
+ */
+"missing" | 
+/**
  * What is there cannot be read.
  */
 "unavailable"
-export type EndgameTechnique = "pawnWin" | "pawnHold" | "queenPawnWin" | "queenPawnHold" | "rookPawnWin" | "rookPawnHold" | "bishopKnightMate" | "queenRookWin"
+export type EndgameTechnique = "pawnWin" | "pawnHold" | "queenPawnWin" | "queenPawnHold" | "rookPawnWin" | "rookPawnHold" | "bishopKnightMate" | "queenRookWin" | "lucena" | "philidor" | "vancura" | "shortSide"
 export type EndgameTechniqueEntry = { technique: EndgameTechnique; role: EndgameRole; 
 /**
  * Positions per level, easiest first.

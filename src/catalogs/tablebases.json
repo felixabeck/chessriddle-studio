@@ -1,0 +1,11 @@
+[
+    {
+        "id": "krpkr",
+        "title": "Rook endgame tables",
+        "description": "Syzygy tables for rook and pawn against rook (KRPvKR WDL and DTZ, and the WDL tables of KQRvKR, KRRvKR, KRBvKR and KRNvKR), by Ronald de Man.",
+        "size": 34245396,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-endgames-krpkr-2026-12/krpkr.tables",
+        "sha256": "ffb6404e5836d3d650b2cd69e379af6564632da80bac45bceb97da4f1a619c16",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjk2WXnGB7iBTkUbl4dGLOnkvtdIjOFemvrEqVb+BQZonZMqIyhCOzxrS8JRl8MpOxKO0I971Tee086MRwhezowA=\ntrusted comment: timestamp:1796680324\tfile:payload.txt\nQLF/zvzIXQQLtO49BsXwJUdtrhiwLn6ggqTafU8Tf3rCATI6CiG+a5u0U/vDZ3JjGLslOlpGPISmpwLz4VgvDQ==\n"
+    }
+]

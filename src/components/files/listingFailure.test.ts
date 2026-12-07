@@ -106,6 +106,10 @@ const keys = [
     "Engines.LoadError.RootMissing",
     "Engines.LoadError.Unusable",
     "Engines.LoadError.RootPermission",
+    "Endgames.TableSet.LoadError.Changed",
+    "Endgames.TableSet.LoadError.Missing",
+    "Endgames.TableSet.LoadError.Unusable",
+    "Endgames.TableSet.LoadError.Permission",
 ];
 const catalogues = shippedCatalogues();
 function Sentence({ translationKey }: { translationKey: string }) {
@@ -185,3 +189,22 @@ test.each(catalogues.filter(({ locale }) => !locale.startsWith("en-")))(
             );
     },
 );
+
+test("the table-set domain names its own folder and never asks for another one", async () => {
+    const i18n = await catalogueI18n("en-US");
+    for (const [rootFailure, sentence] of [
+        ["changed", "The endgame tables folder changed during the download. Try again."],
+        ["missing", "The endgame tables folder is no longer available. Try again."],
+        ["unusable", "The endgame tables folder cannot be opened. Try again."],
+        ["permission", "ChessRiddle Studio is not allowed to write the endgame tables folder."],
+        ["too-large", undefined],
+    ] as const) {
+        expect(
+            rootFailureMessage(
+                "tableSet",
+                { tag: "backend-error", category: "io", message: "unrelated", rootFailure },
+                i18n.t,
+            ),
+        ).toBe(sentence);
+    }
+});

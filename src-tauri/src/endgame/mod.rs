@@ -1,7 +1,8 @@
 //! Endgame training: theoretical positions judged with Syzygy tablebases.
 //!
-//! Three commands, all pure functions of their arguments; the native side keeps no exercise
-//! state. Positions come from pools built in advance (`pool`), moves are judged against local
+//! Three exercise commands, pure functions of their arguments and of the installed tables (the
+//! native side keeps no exercise state), and a fourth that issues the download destination of a
+//! table set. Positions come from pools built in advance (`pool`), moves are judged against local
 //! tables (`tables`, `service`), and the opponent's reply is chosen by `judge`.
 
 #[cfg(test)]
@@ -24,13 +25,15 @@ use tauri::State;
 
 use crate::error::Error;
 use crate::infra::blocking::BLOCKING_GATEWAY;
+use catalogue::TableSource;
 use catalogue::{EndgameFamily, EndgameRole, EndgameTechnique};
+use judge::{uci, JudgeError, Judgement};
 pub use judge::{EndgameSecuredReason, EndgameThrownReason};
-use judge::{JudgeError, Judgement};
 use pool::{embedded, Pool};
 pub use select::EndgameSelection;
-pub use service::EndgameTables;
-use service::{probe_error, readiness, Readiness};
+use service::{is_missing_table, probe_error, Readiness};
+pub use service::{AppOwnedSetDirectory, EndgameTables};
+use std::sync::Arc;
 
 /// At most five pieces: the largest table the catalogue uses.
 const MAX_PIECES: usize = 5;
@@ -41,6 +44,8 @@ const MAX_FEN_CHARS: usize = 100;
 #[serde(rename_all = "camelCase")]
 pub enum EndgameTablesState {
     Ready,
+    /// The family's set is a download and is not installed.
+    Missing,
     /// What is there cannot be read.
     Unavailable,
 }
@@ -94,6 +99,11 @@ pub enum EndgameExerciseAnswer {
         technique: EndgameTechnique,
         level: u8,
     },
+    /// The family's table set is a download and is not installed: an expected state.
+    TablesMissing {
+        #[serde(rename = "tableSet")]
+        table_set: String,
+    },
 }
 
 #[derive(Debug, Clone, Deserialize, Type)]
@@ -123,10 +133,11 @@ pub enum EndgameJudgement {
     Continue {
         reply: String,
     },
-}
-
-fn uci(chess_move: &Move) -> String {
-    chess_move.to_uci(CastlingMode::Standard).to_string()
+    /// The family's table set is a download and is not installed.
+    TablesMissing {
+        #[serde(rename = "tableSet")]
+        table_set: String,
+    },
 }
 
 fn fen(position: &Chess) -> String {
@@ -136,26 +147,25 @@ fn fen(position: &Chess) -> String {
 fn tables_state(readiness: &Readiness) -> EndgameTablesState {
     match readiness {
         Readiness::Ready(_) => EndgameTablesState::Ready,
+        Readiness::Missing(_) => EndgameTablesState::Missing,
         Readiness::Unavailable(_) => EndgameTablesState::Unavailable,
     }
 }
 
-fn table_set_id(_family: EndgameFamily) -> &'static str {
-    catalogue::BUILT_IN_SET
+fn table_set_id(family: EndgameFamily) -> &'static str {
+    match family.table_source() {
+        TableSource::BuiltIn => catalogue::BUILT_IN_SET,
+        TableSource::Download(id) => id,
+    }
 }
 
 /// The catalogue answers whatever state the tables are in, so one unusable family never hides
 /// the others.
 pub fn catalog(service: &EndgameTables) -> Result<EndgameCatalog, Error> {
-    // One look at the tables per call: a failed build is reported once, not per family.
-    let tables = service.tables();
     let mut families = Vec::new();
-    for family in catalogue::families() {
-        let state = readiness(&tables, family);
-        // A failed build was logged where it failed.
-        if let (Ok(_), Readiness::Unavailable(reason)) = (&tables, &state) {
-            log::error!("endgame tables for {family:?} unavailable: {reason}");
-        }
+    // Failures are logged by the service where they happen.
+    for family in catalogue::FAMILIES {
+        let state = service.readiness(family);
         let mut techniques = Vec::new();
         for &technique in family.techniques() {
             let pool = Pool::decode(technique, embedded(technique))?;
@@ -175,13 +185,15 @@ pub fn catalog(service: &EndgameTables) -> Result<EndgameCatalog, Error> {
     Ok(EndgameCatalog { families })
 }
 
-/// The tables an exercise command needs, or the error that makes the family unavailable.
+/// The tables an exercise command needs: `Ok(Err(set id))` when the family's set is not
+/// installed, an error when what is there cannot be read.
 fn ready_tables(
     service: &EndgameTables,
     family: EndgameFamily,
-) -> Result<std::sync::Arc<tables::Tables>, Error> {
-    match readiness(&service.tables(), family) {
-        Readiness::Ready(tables) => Ok(tables),
+) -> Result<Result<Arc<tables::Tables>, &'static str>, Error> {
+    match service.readiness(family) {
+        Readiness::Ready(tables) => Ok(Ok(tables)),
+        Readiness::Missing(id) => Ok(Err(id)),
         Readiness::Unavailable(reason) => Err(Error::EndgameTables(reason)),
     }
 }
@@ -193,7 +205,11 @@ pub fn next_exercise(
 ) -> Result<EndgameExerciseAnswer, Error> {
     // An impossible combination is invalid input whatever the tables' state.
     select::techniques(&selection)?;
-    ready_tables(service, selection.family)?;
+    if let Err(id) = ready_tables(service, selection.family)? {
+        return Ok(EndgameExerciseAnswer::TablesMissing {
+            table_set: id.to_owned(),
+        });
+    }
     let exercise = select::pick(&selection, random)?;
     Ok(EndgameExerciseAnswer::Exercise {
         fen: fen(&exercise.position),
@@ -265,9 +281,21 @@ pub fn judge_move(
 ) -> Result<EndgameJudgement, Error> {
     let (start, family) = start_position(&request.start_fen, request.role)?;
     let moves = parse_moves(&start, &request.moves)?;
-    let tables = ready_tables(service, family)?;
-    let judgement =
-        judge::judge(&tables, &start, request.role, &moves).map_err(|error| match error {
+    let tables = match ready_tables(service, family)? {
+        Ok(tables) => tables,
+        Err(id) => {
+            return Ok(EndgameJudgement::TablesMissing {
+                table_set: id.to_owned(),
+            })
+        }
+    };
+    let judgement = service
+        .probing(
+            tables,
+            |tables| judge::judge(tables, &start, request.role, &moves),
+            |error| matches!(error, JudgeError::Probe(error) if is_missing_table(error)),
+        )
+        .map_err(|error| match error {
             JudgeError::InvalidInput(message) => Error::InvalidInput(message),
             JudgeError::Probe(error) => probe_error(error),
             JudgeError::Tables(message) => {
@@ -324,6 +352,32 @@ pub async fn endgame_judge_move(
         .await
 }
 
+/// The destination of a table-set download: the app-owned `endgame-tables` directory, created
+/// here, registered so that every download into it is the table-set class. Not a switchable
+/// folder, so it waits for no folder migration.
+#[tauri::command]
+#[specta::specta]
+pub async fn issue_endgame_table_download_destination(
+    app: tauri::AppHandle,
+    state: State<'_, crate::AppState>,
+) -> Result<crate::infra::path_authority::PathRef, Error> {
+    let authority = state.pgn_path_authority.clone();
+    crate::infra::operations::run_accepted_blocking(
+        &state.operations,
+        "issue_endgame_table_download_destination",
+        move || {
+            let app_data = crate::infra::path_authority::AppDataDir::for_app(&app)?;
+            let directory = crate::infra::path_authority::ensure_app_owned_default_dir(
+                &app_data,
+                crate::infra::path_authority::AppOwnedDefaultRoot::EndgameTables,
+            )?;
+            authority
+                .with_mut(|authority| authority.endgame_tables_download_destination(&directory))?
+        },
+    )
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -335,19 +389,96 @@ mod tests {
         let service = EndgameTables::default();
         let catalog = catalog(&service).unwrap();
         let ids: Vec<EndgameFamily> = catalog.families.iter().map(|entry| entry.family).collect();
-        assert_eq!(ids, catalogue::families());
+        assert_eq!(ids, catalogue::FAMILIES.to_vec());
         for entry in &catalog.families {
-            assert_eq!(
-                entry.tables,
-                EndgameTablesState::Ready,
-                "{:?}",
-                entry.family
-            );
+            let (state, set) = match entry.family.table_source() {
+                TableSource::BuiltIn => (EndgameTablesState::Ready, catalogue::BUILT_IN_SET),
+                TableSource::Download(id) => (EndgameTablesState::Missing, id),
+            };
+            assert_eq!(entry.tables, state, "{:?}", entry.family);
+            assert_eq!(entry.table_set, set, "{:?}", entry.family);
             for technique in &entry.techniques {
                 assert!(!technique.levels.is_empty() && technique.levels.len() <= 3);
                 assert!(technique.levels.iter().all(|&count| count > 0));
             }
         }
+    }
+
+    #[test]
+    fn a_family_whose_set_is_not_installed_answers_tables_missing() {
+        let service = EndgameTables::new(service::tests::MemoryDirectory::default());
+        let answer = next_exercise(
+            &service,
+            EndgameSelection {
+                family: EndgameFamily::RookPawnRook,
+                role: EndgameRole::Defender,
+                technique: None,
+                level: None,
+                colour: EndgameColourChoice::Random,
+            },
+            &mut StdRng::seed_from_u64(2),
+        )
+        .unwrap();
+        assert_eq!(
+            answer,
+            EndgameExerciseAnswer::TablesMissing {
+                table_set: catalogue::ROOK_SET.into()
+            }
+        );
+        let judged = judge_move(
+            &service,
+            EndgameJudgeRequest {
+                start_fen: "3K4/3P2k1/8/8/8/8/r7/5R2 w - - 0 1".into(),
+                role: EndgameRole::Attacker,
+                moves: vec!["f1f2".into()],
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            judged,
+            EndgameJudgement::TablesMissing {
+                table_set: catalogue::ROOK_SET.into()
+            }
+        );
+        // An impossible combination is still invalid input, installed or not.
+        assert!(matches!(
+            next_exercise(
+                &service,
+                EndgameSelection {
+                    family: EndgameFamily::RookPawnRook,
+                    role: EndgameRole::Attacker,
+                    technique: Some(EndgameTechnique::Philidor),
+                    level: None,
+                    colour: EndgameColourChoice::White,
+                },
+                &mut StdRng::seed_from_u64(2),
+            ),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn a_refused_table_directory_makes_only_the_rook_family_unavailable() {
+        let directory = service::tests::MemoryDirectory::default();
+        *directory.refused.lock().unwrap() = true;
+        let service = EndgameTables::new(directory);
+        let catalog = catalog(&service).unwrap();
+        for entry in &catalog.families {
+            let expected = match entry.family.table_source() {
+                TableSource::BuiltIn => EndgameTablesState::Ready,
+                TableSource::Download(_) => EndgameTablesState::Unavailable,
+            };
+            assert_eq!(entry.tables, expected, "{:?}", entry.family);
+        }
+        let judged = judge_move(
+            &service,
+            EndgameJudgeRequest {
+                start_fen: "3K4/3P2k1/8/8/8/8/r7/5R2 w - - 0 1".into(),
+                role: EndgameRole::Attacker,
+                moves: vec!["f1f2".into()],
+            },
+        );
+        assert!(matches!(judged, Err(Error::EndgameTables(_))), "{judged:?}");
     }
 
     /// The built-in set without the bishop and knight tables.
@@ -360,7 +491,7 @@ mod tests {
             .collect();
         let set = tables::LoadedSet::parse(
             "partial",
-            tables::SetBytes::Shared(table_set::encode(kept).into()),
+            tables::SetBytes::Owned(table_set::encode(kept).into()),
         )
         .unwrap();
         EndgameTables::with_tables(tables::Tables::new(vec![set]).unwrap())
@@ -371,10 +502,11 @@ mod tests {
         let service = without_bishop_knight();
         let catalog = catalog(&service).unwrap();
         for entry in &catalog.families {
-            let expected = if entry.family == EndgameFamily::BishopKnightMate {
-                EndgameTablesState::Unavailable
-            } else {
-                EndgameTablesState::Ready
+            let expected = match (entry.family, entry.family.table_source()) {
+                (EndgameFamily::BishopKnightMate, _) => EndgameTablesState::Unavailable,
+                // No set directory at all: the download family is simply not installed.
+                (_, TableSource::Download(_)) => EndgameTablesState::Missing,
+                (_, TableSource::BuiltIn) => EndgameTablesState::Ready,
             };
             assert_eq!(entry.tables, expected, "{:?}", entry.family);
         }
@@ -446,7 +578,7 @@ mod tests {
         );
         let broken = tables::LoadedSet::parse(
             "broken",
-            tables::SetBytes::Shared(
+            tables::SetBytes::Owned(
                 table_set::encode(vec![(
                     "KPvK.rtbw".to_owned(),
                     table_set::tests::fake_table("KPvK.rtbw"),
@@ -488,7 +620,9 @@ mod tests {
             &mut random,
         )
         .unwrap();
-        let EndgameExerciseAnswer::Exercise { fen, trainee, .. } = answer;
+        let EndgameExerciseAnswer::Exercise { fen, trainee, .. } = answer else {
+            panic!("the built-in pawn family is installed");
+        };
         assert_eq!(trainee, EndgameSide::Black);
         let (start, family) = start_position(&fen, EndgameRole::Attacker).unwrap();
         assert_eq!(family, EndgameFamily::KingPawnKing);

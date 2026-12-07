@@ -130,6 +130,13 @@ test("the Endgames tab picks a position, stops a thrown move, takes it back and 
     expect(await judgedMoveLists(page)).toEqual([["e2e4"], ["e1d2"], ["e1d2", "e8d7", "d2d3"]]);
     await waitForTransitionsSettled(page);
     await expect(page).toHaveScreenshot("secured.png");
+
+    // Analyse opens the played line in a new analysis tab.
+    await secured.getByRole("button", { name: text["Training.Analyse"], exact: true }).click();
+    await expect(
+        page.getByRole("tab", { name: new RegExp(text["Endgames.AnalysisTitle"]) }),
+    ).toBeVisible();
+    await expect(page.locator("#bottomRight")).toContainText("d3");
 });
 
 test("show a correct move draws it and the position counts as not solved", async ({
@@ -242,4 +249,130 @@ test("failed and unavailable catalogues offer a retry, and a failed judgement of
     await expect(failed).toHaveCount(0);
     await expect(panel).toHaveAttribute("data-endgame-moves", "e1d2 e8d7");
     await expect(panel).toHaveAttribute("data-endgame-phase", "playing");
+});
+
+test("a rook family whose tables are missing shows their download and starts after it", async ({
+    page,
+    mockScenario,
+}) => {
+    const rook = {
+        family: "rookPawnRook",
+        tableSet: "krpkr",
+        techniques: [
+            { technique: "lucena", role: "attacker", levels: [11, 5, 3] },
+            { technique: "philidor", role: "defender", levels: [9, 4, 6] },
+        ],
+    } as const;
+    const missing: EndgameCatalog = {
+        families: [...catalog.families, { ...rook, tables: "missing" }],
+    };
+    const installed: EndgameCatalog = {
+        families: [...catalog.families, { ...rook, tables: "ready" }],
+    };
+    const lucena: EndgameExerciseAnswer = {
+        kind: "exercise",
+        fen: "3K4/3P2k1/8/8/8/8/r7/5R2 w - - 0 1",
+        trainee: "white",
+        technique: "lucena",
+        level: 2,
+    };
+    await mockScenario({
+        commands: {
+            ...scenario().commands,
+            endgame_catalog: { outcomes: [{ result: missing }, { result: installed }] },
+            endgame_next_exercise: { result: lucena },
+            // The bundled catalog's signature is the production one; the mock accepts it.
+            verify_signed_bytes: { result: null },
+            get_progress: { result: null },
+            issue_endgame_table_download_destination: { result: { id: "endgame-tables" } },
+            prepare_download: { result: "endgame-table-ticket" },
+            download_file: { result: null },
+        },
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: text["Home.Card.Endgames.Title"], exact: true }).click();
+    const panel = page.locator("[data-endgame-panel]");
+    const selection = panel.locator("[data-endgame-selection]");
+    await selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true }).click();
+    await page.getByRole("option", { name: text["Endgames.Family.RookPawnRook"] }).click();
+
+    const card = panel.locator('[data-endgame-table-set="krpkr"]');
+    await expect(card).toContainText(text["Endgames.TableSet.Title"]);
+    await expect(card).toContainText(text["Endgames.TableSet.Credit"]);
+    await expect(
+        panel.getByRole("button", { name: text["Endgames.NewPosition"], exact: true }),
+    ).toHaveCount(0);
+    await waitForTransitionsSettled(page);
+    await expect(page).toHaveScreenshot("table-set.png");
+
+    await card.getByRole("button", { name: en.translation["Common.Install"], exact: true }).click();
+    await expect(panel.locator("[data-endgame-exercise]")).toContainText(
+        text["Endgames.Technique.Lucena"],
+    );
+    const calls = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter((call) =>
+                ["download_file", "endgame_next_exercise", "endgame_catalog"].includes(
+                    call.command,
+                ),
+            )
+            .map((call) => ({ command: call.command, args: call.args })),
+    );
+    const download = calls.find((call) => call.command === "download_file");
+    expect(download?.args).toMatchObject({
+        destination: { id: "endgame-tables" },
+        filename: "krpkr.tables",
+    });
+    expect(calls.map((call) => call.command)).toEqual([
+        "endgame_catalog",
+        "download_file",
+        "endgame_catalog",
+        "endgame_next_exercise",
+    ]);
+});
+
+test("a table-set catalog that fails verification offers no download", async ({
+    page,
+    mockScenario,
+}) => {
+    const missing: EndgameCatalog = {
+        families: [
+            ...catalog.families,
+            {
+                family: "rookPawnRook",
+                tableSet: "krpkr",
+                tables: "missing",
+                techniques: [{ technique: "lucena", role: "attacker", levels: [3, 2, 1] }],
+            },
+        ],
+    };
+    await mockScenario({
+        commands: {
+            ...scenario().commands,
+            endgame_catalog: { result: missing },
+            verify_signed_bytes: {
+                error: {
+                    tag: "backend-error",
+                    category: "invalid-input",
+                    message: "artifact signature verification failed",
+                },
+            },
+        },
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: text["Home.Card.Endgames.Title"], exact: true }).click();
+    const panel = page.locator("[data-endgame-panel]");
+    const selection = panel.locator("[data-endgame-selection]");
+    await selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true }).click();
+    await page.getByRole("option", { name: text["Endgames.Family.RookPawnRook"] }).click();
+    await expect(panel.locator("[data-endgame-table-set-error]")).toHaveText(
+        text["Endgames.TableSet.CatalogUnverified"],
+    );
+    await expect(panel.getByRole("button", { name: en.translation["Common.Install"] })).toHaveCount(
+        0,
+    );
+    await expect(
+        panel.getByRole("button", { name: text["Endgames.NewPosition"], exact: true }),
+    ).toHaveCount(0);
 });

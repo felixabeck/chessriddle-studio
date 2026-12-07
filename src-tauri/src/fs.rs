@@ -116,6 +116,8 @@ enum OpClass {
     Engine,
     Db,
     PuzzleDb,
+    /// An endgame table-set file into the app-owned `endgame-tables` root.
+    EndgameTables,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,7 +156,11 @@ impl OpClass {
                 PathOperation::PuzzleRead | PathOperation::PuzzleDelete
             )
         });
-        let marker_classes = usize::from(engine) + usize::from(database) + usize::from(puzzle);
+        let tables = operations
+            .iter()
+            .any(|operation| matches!(operation, PathOperation::EndgameTableInstall));
+        let marker_classes =
+            usize::from(engine) + usize::from(database) + usize::from(puzzle) + usize::from(tables);
         if marker_classes > 1 {
             return Err(Error::InvalidInput(
                 "download destination mixes operation classes".into(),
@@ -188,7 +194,15 @@ impl OpClass {
                     | PathOperation::PuzzleDelete
             )
         });
-        if engine && only_engine {
+        let only_tables = operations.iter().all(|operation| {
+            matches!(
+                operation,
+                PathOperation::DownloadFile | PathOperation::EndgameTableInstall
+            )
+        });
+        if tables && only_tables && operations.contains(&PathOperation::DownloadFile) {
+            Ok(Self::EndgameTables)
+        } else if engine && only_engine {
             Ok(Self::Engine)
         } else if database && only_database {
             Ok(Self::Db)
@@ -209,14 +223,17 @@ impl OpClass {
             Self::Engine => 500 * 1024 * 1024,
             Self::Db => 10 * 1024 * 1024 * 1024,
             Self::PuzzleDb => 5 * 1024 * 1024 * 1024,
+            Self::EndgameTables => crate::endgame::table_set::MAX_SET_BYTES,
         }
     }
 
     fn payload_format(&self) -> PayloadFormat {
         match self {
             Self::Engine => PayloadFormat::Archive,
-            // A Lichess export and the database/puzzle data sets are all single files.
-            Self::Lichess | Self::Db | Self::PuzzleDb => PayloadFormat::PlainFile,
+            // A Lichess export, the database/puzzle data sets and a table set are single files.
+            Self::Lichess | Self::Db | Self::PuzzleDb | Self::EndgameTables => {
+                PayloadFormat::PlainFile
+            }
         }
     }
 
@@ -228,6 +245,7 @@ impl OpClass {
                 Self::Engine => 2 * 1024 * 1024 * 1024,
                 Self::Db => 10 * 1024 * 1024 * 1024,
                 Self::PuzzleDb => 5 * 1024 * 1024 * 1024,
+                Self::EndgameTables => crate::endgame::table_set::MAX_SET_BYTES,
             },
             per_entry: match self {
                 Self::Engine => 512 * 1024 * 1024,
@@ -296,7 +314,10 @@ fn validate_artifact_integrity_with(
     integrity: Option<&ArtifactIntegrity>,
     verify: impl Fn(&[u8], &str) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let required = matches!(op, OpClass::Engine | OpClass::Db | OpClass::PuzzleDb);
+    let required = matches!(
+        op,
+        OpClass::Engine | OpClass::Db | OpClass::PuzzleDb | OpClass::EndgameTables
+    );
     let Some(integrity) = integrity else {
         return if required {
             Err(Error::InvalidInput(
@@ -716,6 +737,20 @@ fn accept_plain_download_payload(file: &mut std::fs::File) -> Result<(), Error> 
     Ok(())
 }
 
+/// A table-set download is accepted only as a valid table-set file ("Table sets" of the endgame
+/// trainer plan): the size cap has already bounded it to `MAX_SET_BYTES`.
+fn accept_table_set_payload(file: &mut std::fs::File) -> Result<(), Error> {
+    file.rewind()?;
+    let mut bytes = Vec::new();
+    (&mut *file)
+        .take(crate::endgame::table_set::MAX_SET_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    file.rewind()?;
+    crate::endgame::table_set::parse(&bytes)
+        .map(|_| ())
+        .map_err(|error| Error::InvalidInput(format!("not an endgame table set: {error}")))
+}
+
 /// Zstandard frame magic number (RFC 8878, section 3.1.1).
 const ZSTD_FRAME_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 /// The first 16 bytes of every SQLite 3 database file.
@@ -1081,7 +1116,8 @@ fn download_destination_migration_kind(
             OpClass::Db => Some(crate::infra::path_authority::FolderSwitchKind::Database),
             OpClass::PuzzleDb => Some(crate::infra::path_authority::FolderSwitchKind::Puzzle),
             OpClass::Engine => Some(crate::infra::path_authority::FolderSwitchKind::Engine),
-            OpClass::Lichess => None,
+            // The table root is app-owned, never a switchable folder.
+            OpClass::Lichess | OpClass::EndgameTables => None,
         })
 }
 
@@ -1478,7 +1514,19 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
                 crate::infra::path_authority::PathOperation::DownloadFile,
                 std::slice::from_ref(&filename),
             )?;
-            if matches!(op, OpClass::Db | OpClass::PuzzleDb) && !resolved.names_missing_leaf() {
+            if op == OpClass::EndgameTables
+                && filename
+                    .to_str()
+                    .and_then(crate::endgame::service::downloaded_set_id)
+                    .is_none()
+            {
+                return Err(Error::InvalidInput(
+                    "an endgame table set is named by its set id".into(),
+                ));
+            }
+            if matches!(op, OpClass::Db | OpClass::PuzzleDb | OpClass::EndgameTables)
+                && !resolved.names_missing_leaf()
+            {
                 return Err(Error::Conflict(
                     crate::error::WORKSPACE_FILE_NAME_TAKEN.into(),
                 ));
@@ -1588,6 +1636,9 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
                     }
                     let payload = if matches!(op, OpClass::Db | OpClass::PuzzleDb) {
                         accept_database_download_payload(&mut staged_file)?
+                    } else if op == OpClass::EndgameTables {
+                        accept_table_set_payload(&mut staged_file)?;
+                        DatabasePayload::Plain
                     } else {
                         accept_plain_download_payload(&mut staged_file)?;
                         DatabasePayload::Plain
@@ -1700,19 +1751,20 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
                         }
                         Ok(())
                     };
-                    let outcome = if matches!(op, OpClass::Db | OpClass::PuzzleDb) {
-                        resolved.atomic_create_download_cancellable_with_commit_gate(
-                            worker_cancellation,
-                            &commit_gate,
-                            write,
-                        )
-                    } else {
-                        resolved.atomic_replace_download_cancellable_with_commit_gate(
-                            worker_cancellation,
-                            &commit_gate,
-                            write,
-                        )
-                    };
+                    let outcome =
+                        if matches!(op, OpClass::Db | OpClass::PuzzleDb | OpClass::EndgameTables) {
+                            resolved.atomic_create_download_cancellable_with_commit_gate(
+                                worker_cancellation,
+                                &commit_gate,
+                                write,
+                            )
+                        } else {
+                            resolved.atomic_replace_download_cancellable_with_commit_gate(
+                                worker_cancellation,
+                                &commit_gate,
+                                write,
+                            )
+                        };
                     outcome.map(|outcome| (outcome, None))
                 }
             }
@@ -4306,7 +4358,15 @@ pub(crate) mod tests {
             OpClass::from_operations(&[DownloadFile, EngineExecute]).unwrap(),
             OpClass::Engine
         );
+        assert_eq!(
+            OpClass::from_operations(&[EndgameTableInstall, DownloadFile]).unwrap(),
+            OpClass::EndgameTables
+        );
         for operations in [
+            vec![EndgameTableInstall],
+            vec![EndgameTableInstall, PuzzleRead, DownloadFile],
+            vec![EndgameTableInstall, DatabaseRead, DownloadFile],
+            vec![EndgameTableInstall, DownloadArchive],
             vec![DatabaseRead, PuzzleRead],
             vec![EngineInstall, DatabaseRead],
             vec![EngineConfigure, PuzzleDelete],
@@ -7639,7 +7699,7 @@ pub(crate) mod tests {
 
     #[test]
     fn database_and_engine_artifacts_require_a_signed_manifest() {
-        for op in [OpClass::Db, OpClass::Engine] {
+        for op in [OpClass::Db, OpClass::Engine, OpClass::EndgameTables] {
             let error = validate_artifact_integrity(op, "https://www.encroissant.org/file", None)
                 .unwrap_err();
             assert_eq!(
@@ -7941,6 +8001,40 @@ pub(crate) mod tests {
             };
             validate_artifact_integrity(
                 OpClass::PuzzleDb,
+                entry["downloadLink"].as_str().unwrap(),
+                Some(&integrity),
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn catalog_minisign_production_verifies_committed_table_set_catalog() {
+        let document = include_str!("../../src/catalogs/tablebases.json");
+        let signature = include_str!("../../src/catalogs/tablebases.json.minisig");
+        tauri::async_runtime::block_on(verify_signed_bytes(document.into(), signature.into()))
+            .unwrap();
+        assert!(tauri::async_runtime::block_on(verify_signed_bytes(
+            format!("{document} "),
+            signature.into(),
+        ))
+        .is_err());
+
+        let entries: Vec<serde_json::Value> = serde_json::from_str(document).unwrap();
+        let ids: Vec<&str> = entries
+            .iter()
+            .map(|entry| entry["id"].as_str().unwrap())
+            .collect();
+        // Every set the endgame catalogue downloads is offered, and nothing else.
+        assert_eq!(ids, crate::endgame::service::download_set_ids());
+        for entry in &entries {
+            assert!(entry["size"].as_u64().unwrap() <= crate::endgame::table_set::MAX_SET_BYTES);
+            let integrity = ArtifactIntegrity {
+                sha256: entry["sha256"].as_str().unwrap().into(),
+                signature: entry["signature"].as_str().unwrap().into(),
+            };
+            validate_artifact_integrity(
+                OpClass::EndgameTables,
                 entry["downloadLink"].as_str().unwrap(),
                 Some(&integrity),
             )
@@ -12255,6 +12349,178 @@ pub(crate) mod tests {
                 usize::from(during_transfer)
             );
         }
+    }
+
+    #[tokio::test]
+    async fn the_registered_endgame_tables_destination_is_the_table_set_class() {
+        use crate::infra::path_authority::{
+            ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot, PathAuthority,
+        };
+
+        let dir = tempdir().unwrap();
+        let directory = ensure_app_owned_default_dir(
+            &AppDataDir::for_test(dir.path()),
+            AppOwnedDefaultRoot::EndgameTables,
+        )
+        .unwrap();
+        let mut authority =
+            PathAuthority::open(dir.path().join("path-authority.json"), Vec::new()).unwrap();
+        let destination = authority
+            .endgame_tables_download_destination(&directory)
+            .unwrap();
+        let operations = authority.download_operations(&destination).unwrap();
+        assert_eq!(
+            OpClass::from_operations(&operations).unwrap(),
+            OpClass::EndgameTables
+        );
+        // Issuing it again reuses the same registration.
+        assert_eq!(
+            authority
+                .endgame_tables_download_destination(&directory)
+                .unwrap(),
+            destination
+        );
+
+        // A valid set downloads into the app-owned directory through it.
+        let payload: &'static [u8] =
+            Box::leak(crate::endgame::service::tests::fake_rook_set().into_boxed_slice());
+        let transport = Arc::new(MockTransport {
+            responses: Mutex::new(vec![Ok(mock_successful_response(payload))]),
+            requests_seen: Mutex::new(vec![]),
+        });
+        let state = AppState {
+            http_transport: transport,
+            ..AppState::default()
+        };
+        state.pgn_path_authority.install(authority).unwrap();
+        let app = test_progress_app();
+        let (job_id, lease) = test_download_lease(&state);
+        download_to_destination_inner(
+            "endgame_table_set_registered",
+            "https://example.com/krpkr.tables",
+            destination,
+            "krpkr.tables".into(),
+            app.handle(),
+            &state,
+            None,
+            None,
+            job_id,
+            false,
+            Some(&unsigned_test_integrity(payload)),
+            lease.token(),
+            lease.commit_gate(),
+            None,
+            None,
+            Box::new(accept_any_integrity),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::read(directory.path().join("krpkr.tables")).unwrap(),
+            payload
+        );
+    }
+
+    #[tokio::test]
+    async fn the_table_set_class_takes_only_a_valid_set_under_its_own_name_and_never_replaces() {
+        use crate::endgame::service::tests::fake_rook_set;
+        use crate::infra::path_authority::PathOperation;
+
+        let valid: &'static [u8] = Box::leak(fake_rook_set().into_boxed_slice());
+        let invalid: &'static [u8] = b"not a table set at all";
+        // (file name, payload, a file already there, expected outcome)
+        let cases: [(&str, &'static [u8], bool, Option<&str>); 4] = [
+            ("krpkr.tables", valid, false, None),
+            ("krpkr.db3", valid, false, Some("named by its set id")),
+            (
+                "krpkr.tables",
+                invalid,
+                false,
+                Some("not an endgame table set"),
+            ),
+            (
+                "krpkr.tables",
+                valid,
+                true,
+                Some(crate::error::WORKSPACE_FILE_NAME_TAKEN),
+            ),
+        ];
+        for (name, payload, occupied, refusal) in cases {
+            let dir = tempdir().unwrap();
+            let (authority, destination, root) = test_downloads_destination_with_operations(
+                &dir,
+                vec![
+                    PathOperation::EndgameTableInstall,
+                    PathOperation::DownloadFile,
+                ],
+            );
+            let target = root.join(name);
+            if occupied {
+                std::fs::write(&target, b"installed earlier").unwrap();
+            }
+            let transport = Arc::new(MockTransport {
+                responses: Mutex::new(vec![Ok(mock_successful_response(payload))]),
+                requests_seen: Mutex::new(vec![]),
+            });
+            let state = AppState {
+                http_transport: transport.clone(),
+                ..AppState::default()
+            };
+            state.pgn_path_authority.install(authority).unwrap();
+            let app = test_progress_app();
+            let (job_id, lease) = test_download_lease(&state);
+            let result = download_to_destination_inner(
+                "endgame_table_set",
+                &format!("https://example.com/{name}"),
+                destination,
+                name.into(),
+                app.handle(),
+                &state,
+                None,
+                None,
+                job_id,
+                false,
+                Some(&unsigned_test_integrity(payload)),
+                lease.token(),
+                lease.commit_gate(),
+                None,
+                None,
+                Box::new(accept_any_integrity),
+            )
+            .await;
+            match refusal {
+                None => {
+                    result.unwrap();
+                    assert_eq!(std::fs::read(&target).unwrap(), payload);
+                }
+                Some(expected) => {
+                    let error = result.unwrap_err();
+                    assert!(error.to_string().contains(expected), "{name}: {error}");
+                    if occupied {
+                        assert_eq!(std::fs::read(&target).unwrap(), b"installed earlier");
+                    } else {
+                        assert!(!target.exists(), "{name}");
+                    }
+                }
+            }
+            // A foreign name or an occupied leaf is refused before the network.
+            let before_network = refusal.is_some() && (occupied || name != "krpkr.tables");
+            assert_eq!(
+                transport.requests_seen.lock().unwrap().len(),
+                usize::from(!before_network),
+                "{name}"
+            );
+        }
+        // No bearer token travels with a table set.
+        let error = validate_download_request(
+            OpClass::EndgameTables,
+            "https://example.com/krpkr.tables",
+            Some("token"),
+            &CancellationToken::new(),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("Token only allowed for Lichess"));
+        assert_eq!(OpClass::EndgameTables.max_size(), 64 * 1024 * 1024);
     }
 
     #[test]

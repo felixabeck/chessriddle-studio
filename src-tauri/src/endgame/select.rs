@@ -159,7 +159,10 @@ mod tests {
     fn mirror_and_colour_flip_keep_the_result_and_the_trainee_to_move() {
         let tables = built_in_tables().unwrap();
         let mut random = StdRng::seed_from_u64(11);
-        for technique in TECHNIQUES {
+        // The rook selections are probed by the rook verification tests (`endgame_rook_`).
+        for technique in TECHNIQUES.into_iter().filter(|technique| {
+            technique.family().table_source() == crate::endgame::catalogue::TableSource::BuiltIn
+        }) {
             let expected = match technique.role() {
                 EndgameRole::Attacker => Value::Win,
                 EndgameRole::Defender => Value::Draw,

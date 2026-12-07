@@ -2,16 +2,18 @@
 id: endgames
 title: 残局训练
 summary: 与 Studio 对弈理论残局，Studio 用残局库检查每一步着法。
-source: 0ba0a5726350ee76
+source: 8b98f7479b9827f0
 ---
 
-要训练残局，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.Endgames.Title}}。此标签页可离线使用：Studio 自带所需的残局库。
+要训练残局，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.Endgames.Title}}。Studio 自带除一种之外所有残局的残局表，因此该标签页可离线使用；{{label:Endgames.Family.RookPawnRook}} 的残局表只需下载一次。
 
 在右侧面板中选择要练习的内容：
-- {{label:Endgames.FamilyLabel}}：{{label:Endgames.Family.KingPawnKing}}、{{label:Endgames.Family.QueenPawn}}、{{label:Endgames.Family.RookPawn}}、{{label:Endgames.Family.BishopKnightMate}} 或 {{label:Endgames.Family.QueenRook}}。
-- {{label:Endgames.RoleLabel}}：作为 {{label:Endgames.Attacker}}，您会得到一个胜势局面，必须赢下它；作为 {{label:Endgames.Defender}}，您会得到一个少一兵或少一子的和棋局面，必须守住和棋。两种杀王残局没有防守方角色。
+- {{label:Endgames.FamilyLabel}}：{{label:Endgames.Family.KingPawnKing}}、{{label:Endgames.Family.QueenPawn}}、{{label:Endgames.Family.RookPawn}}、{{label:Endgames.Family.BishopKnightMate}}、{{label:Endgames.Family.QueenRook}} 或 {{label:Endgames.Family.RookPawnRook}}。
+- {{label:Endgames.RoleLabel}}：作为 {{label:Endgames.Attacker}}，您会得到一个胜势局面，必须赢下它；作为 {{label:Endgames.Defender}}，您会得到一个少一兵或少一子的和棋局面，必须守住和棋。{{label:Endgames.Family.BishopKnightMate}} 和 {{label:Endgames.Family.QueenRook}} 没有防守方角色。
 - {{label:Endgames.LevelLabel}}：{{label:Endgames.Level.Easy}}、{{label:Endgames.Level.Medium}}、{{label:Endgames.Level.Hard}} 或 {{label:Endgames.Level.Any}}。越难的局面需要越多步数，也有越多只有一步棋能保住结果的时刻。
 - {{label:Endgames.ColourLabel}}：{{label:Endgames.White}}、{{label:Endgames.Black}} 或 {{label:Endgames.Random}}。这只决定您执哪一方。
+
+第一次选择 {{label:Endgames.Family.RookPawnRook}} 时，{{label:Endgames.NewPosition}} 的位置会显示其残局表（33 MB）的卡片。点击 {{label:Common.Install}}：下载完成后第一个局面开始，之后的练习可离线进行。在 {{label:Endgames.TechniqueLabel}} 中，进攻方选择 {{label:Endgames.Technique.Lucena}}，防守方选择 {{label:Endgames.Technique.Philidor}}、{{label:Endgames.Technique.Vancura}} 或 {{label:Endgames.Technique.ShortSide}}。
 
 点击 {{label:Endgames.NewPosition}}，然后在棋盘上走出您的着法。Studio 会以最顽强的防守或最具考验的进攻来应对。
 

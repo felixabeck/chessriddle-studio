@@ -2,16 +2,18 @@
 id: endgames
 title: Entrenamiento de finales
 summary: Juega finales teóricos contra Studio, que comprueba cada jugada con las tablebases.
-source: 0ba0a5726350ee76
+source: 8b98f7479b9827f0
 ---
 
-Para entrenar finales, abre [[page:new-tab]] y haz clic en {{label:Home.Card.Endgames.Title}}. La pestaña funciona sin conexión: Studio incluye las tablebases que necesita.
+Para entrenar finales, abre [[page:new-tab]] y haz clic en {{label:Home.Card.Endgames.Title}}. Studio incluye las tablas de finales de todos los finales menos uno, así que la pestaña funciona sin conexión; las tablas de {{label:Endgames.Family.RookPawnRook}} se descargan una sola vez.
 
 Elige qué practicar en el panel de la derecha:
-- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}} o {{label:Endgames.Family.QueenRook}}.
-- {{label:Endgames.RoleLabel}}: como {{label:Endgames.Attacker}} recibes una posición ganada y debes ganarla; como {{label:Endgames.Defender}} recibes una posición de tablas con un peón o una pieza de menos y debes mantener las tablas. Los dos mates no tienen papel de defensor.
+- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}}, {{label:Endgames.Family.QueenRook}} o {{label:Endgames.Family.RookPawnRook}}.
+- {{label:Endgames.RoleLabel}}: como {{label:Endgames.Attacker}} recibes una posición ganada y debes ganarla; como {{label:Endgames.Defender}} recibes una posición de tablas con un peón o una pieza de menos y debes mantener las tablas. {{label:Endgames.Family.BishopKnightMate}} y {{label:Endgames.Family.QueenRook}} no tienen papel de defensor.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} o {{label:Endgames.Level.Any}}. Las posiciones más difíciles necesitan más jugadas y más momentos en los que solo una jugada mantiene el resultado.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} o {{label:Endgames.Random}}. Esto solo decide con qué bando juegas.
+
+La primera vez que eliges {{label:Endgames.Family.RookPawnRook}}, una tarjeta con sus tablas de finales (33 MB) ocupa el lugar de {{label:Endgames.NewPosition}}. Haz clic en {{label:Common.Install}}: al terminar la descarga empieza la primera posición, y las sesiones siguientes funcionan sin conexión. En {{label:Endgames.TechniqueLabel}} eliges {{label:Endgames.Technique.Lucena}} como atacante y {{label:Endgames.Technique.Philidor}}, {{label:Endgames.Technique.Vancura}} o {{label:Endgames.Technique.ShortSide}} como defensor.
 
 Haz clic en {{label:Endgames.NewPosition}} y juega tu jugada en el tablero. Studio responde con la defensa más tenaz o el ataque más exigente.
 

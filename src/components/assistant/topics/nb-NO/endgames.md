@@ -2,16 +2,18 @@
 id: endgames
 title: Sluttspilltrening
 summary: Spill teoretiske sluttspill mot Studio, som kontrollerer hvert trekk mot sluttspilldatabaser.
-source: 0ba0a5726350ee76
+source: 8b98f7479b9827f0
 ---
 
-For å trene sluttspill åpner du [[page:new-tab]] og klikker {{label:Home.Card.Endgames.Title}}. Fanen virker uten nett: Studio har med seg sluttspilldatabasene den trenger.
+For å trene sluttspill åpner du [[page:new-tab]] og klikker {{label:Home.Card.Endgames.Title}}. Studio har med sluttspilltabellene for alle sluttspill unntatt ett, så fanen virker uten nett; tabellene for {{label:Endgames.Family.RookPawnRook}} lastes ned én gang.
 
 Velg hva du vil øve på i panelet til høyre:
-- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}} eller {{label:Endgames.Family.QueenRook}}.
-- {{label:Endgames.RoleLabel}}: Som {{label:Endgames.Attacker}} får du en vunnet stilling og må vinne den; som {{label:Endgames.Defender}} får du en remisstilling med en bonde eller en offiser mindre og må holde remis. De to mattføringene har ingen forsvarerrolle.
+- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}}, {{label:Endgames.Family.QueenRook}} eller {{label:Endgames.Family.RookPawnRook}}.
+- {{label:Endgames.RoleLabel}}: Som {{label:Endgames.Attacker}} får du en vunnet stilling og må vinne den; som {{label:Endgames.Defender}} får du en remisstilling med en bonde eller en offiser mindre og må holde remis. {{label:Endgames.Family.BishopKnightMate}} og {{label:Endgames.Family.QueenRook}} har ingen forsvarerrolle.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} eller {{label:Endgames.Level.Any}}. Vanskeligere stillinger krever flere trekk og flere øyeblikk der bare ett trekk holder resultatet.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} eller {{label:Endgames.Random}}. Dette bestemmer bare hvilken side du spiller.
+
+Første gang du velger {{label:Endgames.Family.RookPawnRook}}, står et kort for sluttspilltabellene (33 MB) der {{label:Endgames.NewPosition}} ellers står. Klikk {{label:Common.Install}}: når nedlastingen er ferdig, starter den første stillingen, og senere økter virker uten nett. Under {{label:Endgames.TechniqueLabel}} velger du {{label:Endgames.Technique.Lucena}} som angriper og {{label:Endgames.Technique.Philidor}}, {{label:Endgames.Technique.Vancura}} eller {{label:Endgames.Technique.ShortSide}} som forsvarer.
 
 Klikk {{label:Endgames.NewPosition}} og spill trekket ditt på brettet. Studio svarer med det seigeste forsvaret eller det mest krevende angrepet.
 

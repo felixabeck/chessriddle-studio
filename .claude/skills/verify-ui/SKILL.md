@@ -87,6 +87,11 @@ now does (proof 2 below).
    it on the board and sees the stop and its reason (`EG2`), takes it back, then plays on with
    "Show a correct move" arrows until the exercise is solved and the session counts it as not
    solved (`EG3`). It needs no network.
+   `pnpm verify:app --endgame-table-set` picks Rook and pawn against rook in a fresh profile, sees the
+   download card instead of New position (`ET1`), installs the rook table set from the hosted data
+   release through the signed catalog and checks `endgame-tables/krpkr.tables` in the app data
+   directory, then sees a rook exercise start without a restart (`ET2`) and one move judged by the
+   downloaded tables (`ET3`). It needs the network (34 MB).
 
    **What it cannot reach, permanently:** native GTK chrome. The menu bar, the
    window decorations and every file dialog are drawn by GTK, not by the page,

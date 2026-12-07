@@ -2,16 +2,18 @@
 id: endgames
 title: 엔드게임 훈련
 summary: Studio를 상대로 이론 엔드게임을 두고, Studio가 모든 수를 엔드게임 테이블로 확인합니다.
-source: 0ba0a5726350ee76
+source: 8b98f7479b9827f0
 ---
 
-엔드게임을 훈련하려면 [[page:new-tab]]을 열고 {{label:Home.Card.Endgames.Title}}을(를) 클릭하세요. 이 탭은 오프라인에서도 작동합니다. Studio에 필요한 엔드게임 테이블이 들어 있습니다.
+엔드게임을 훈련하려면 [[page:new-tab]]을 열고 {{label:Home.Card.Endgames.Title}}을(를) 클릭하세요. Studio에는 한 가지를 제외한 모든 엔드게임의 테이블이 들어 있어 이 탭은 오프라인에서도 작동합니다. {{label:Endgames.Family.RookPawnRook}} 테이블은 한 번만 다운로드하면 됩니다.
 
 오른쪽 패널에서 연습할 내용을 고르세요:
-- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}} 또는 {{label:Endgames.Family.QueenRook}}.
-- {{label:Endgames.RoleLabel}}: {{label:Endgames.Attacker}}(으)로는 이긴 포지션을 받아 승리해야 합니다. {{label:Endgames.Defender}}(으)로는 폰이나 기물이 하나 적은 무승부 포지션을 받아 무승부를 지켜야 합니다. 두 메이트에는 수비자 역할이 없습니다.
+- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}}, {{label:Endgames.Family.QueenRook}} 또는 {{label:Endgames.Family.RookPawnRook}}.
+- {{label:Endgames.RoleLabel}}: {{label:Endgames.Attacker}}(으)로는 이긴 포지션을 받아 승리해야 합니다. {{label:Endgames.Defender}}(으)로는 폰이나 기물이 하나 적은 무승부 포지션을 받아 무승부를 지켜야 합니다. {{label:Endgames.Family.BishopKnightMate}}와 {{label:Endgames.Family.QueenRook}}에는 수비자 역할이 없습니다.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} 또는 {{label:Endgames.Level.Any}}. 어려운 포지션일수록 수가 더 많고, 단 한 수만 결과를 지키는 순간도 더 많습니다.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} 또는 {{label:Endgames.Random}}. 이것은 어느 편을 둘지만 정합니다.
+
+{{label:Endgames.Family.RookPawnRook}}를 처음 선택하면 {{label:Endgames.NewPosition}} 대신 해당 엔드게임 테이블(33 MB) 카드가 표시됩니다. {{label:Common.Install}}을 클릭하세요. 다운로드가 끝나면 첫 포지션이 시작되고, 이후 세션은 오프라인에서도 작동합니다. {{label:Endgames.TechniqueLabel}}에서 공격자는 {{label:Endgames.Technique.Lucena}}, 수비자는 {{label:Endgames.Technique.Philidor}}, {{label:Endgames.Technique.Vancura}}, {{label:Endgames.Technique.ShortSide}} 중에서 고릅니다.
 
 {{label:Endgames.NewPosition}}을(를) 클릭하고 보드에서 수를 두세요. Studio는 가장 끈질긴 수비나 가장 까다로운 공격으로 응수합니다.
 

@@ -281,6 +281,74 @@ describe("endgame sessions", () => {
         expect(sessions.get("tab")?.moves).toEqual([]);
     });
 
+    test("a tables-missing answer returns to the selection and reloads the catalogue", async () => {
+        const fake = api();
+        fake.endgameNextExercise.mockResolvedValueOnce({
+            kind: "tablesMissing",
+            tableSet: "krpkr",
+        });
+        const sessions = createEndgameSessions(fake);
+        await sessions.loadCatalog("tab");
+        expect(fake.endgameCatalog).toHaveBeenCalledTimes(1);
+        await sessions.next("tab", { ...selection, family: "rookPawnRook" });
+        await vi.waitFor(() => expect(fake.endgameCatalog).toHaveBeenCalledTimes(2));
+        expect(sessions.get("tab")?.phase).toBe("idle");
+        expect(sessions.get("tab")?.exercise).toBeNull();
+        expect(sessions.get("tab")?.failure).toBeNull();
+
+        // A judgement that finds the set gone does the same and drops the exercise.
+        await sessions.next("tab", selection);
+        fake.endgameJudgeMove.mockResolvedValueOnce({ kind: "tablesMissing", tableSet: "krpkr" });
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("idle"));
+        expect(sessions.get("tab")?.exercise).toBeNull();
+        await vi.waitFor(() => expect(fake.endgameCatalog).toHaveBeenCalledTimes(3));
+    });
+
+    test("after an install a position starts only for the open, idle tab on that family", async () => {
+        const rookFamily: Omit<EndgameCatalog["families"][number], "tables"> = {
+            family: "rookPawnRook",
+            tableSet: "krpkr",
+            techniques: [{ technique: "lucena", role: "attacker", levels: [3, 2, 1] }],
+        };
+        const withRook = (tables: "ready" | "missing"): EndgameCatalog => ({
+            families: [...catalog.families, { ...rookFamily, tables }],
+        });
+        const rookSelection: EndgameSelection = { ...selection, family: "rookPawnRook" };
+        const fake = api();
+        fake.endgameCatalog.mockResolvedValue(withRook("ready"));
+        const sessions = createEndgameSessions(fake);
+
+        // A tab closed during the download is not brought back.
+        await sessions.afterInstall("closed", "rookPawnRook", () => rookSelection);
+        expect(sessions.get("closed")).toBeUndefined();
+        expect(fake.endgameCatalog).not.toHaveBeenCalled();
+
+        // An idle tab on the family starts with the selection current after the download.
+        await sessions.loadCatalog("tab");
+        const changed = { ...rookSelection, colour: "black" } as const;
+        await sessions.afterInstall("tab", "rookPawnRook", () => changed);
+        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith(changed);
+
+        // A running exercise is never replaced, and another family's selection starts nothing.
+        fake.endgameNextExercise.mockClear();
+        await sessions.next("tab", selection);
+        fake.endgameNextExercise.mockClear();
+        await sessions.afterInstall("tab", "rookPawnRook", () => rookSelection);
+        expect(fake.endgameNextExercise).not.toHaveBeenCalled();
+        const idle = createEndgameSessions(fake);
+        await idle.loadCatalog("tab");
+        await idle.afterInstall("tab", "rookPawnRook", () => selection);
+        expect(fake.endgameNextExercise).not.toHaveBeenCalled();
+
+        // A catalogue that still says missing starts nothing.
+        fake.endgameCatalog.mockResolvedValue(withRook("missing"));
+        const stillMissing = createEndgameSessions(fake);
+        await stillMissing.loadCatalog("tab");
+        await stillMissing.afterInstall("tab", "rookPawnRook", () => rookSelection);
+        expect(fake.endgameNextExercise).not.toHaveBeenCalled();
+    });
+
     test("failed catalogue and next-exercise requests are retried as they were", async () => {
         const fake = api();
         fake.endgameCatalog.mockRejectedValueOnce(new Error("no"));

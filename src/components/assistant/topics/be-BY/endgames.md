@@ -2,16 +2,18 @@
 id: endgames
 title: Трэніроўка эндшпілю
 summary: Гуляйце тэарэтычныя эндшпілі супраць Studio, які правярае кожны ход па табліцах эндшпілю.
-source: 0ba0a5726350ee76
+source: 8b98f7479b9827f0
 ---
 
-Каб трэніраваць эндшпілі, адкрыйце [[page:new-tab]] і націсніце {{label:Home.Card.Endgames.Title}}. Укладка працуе без інтэрнэту: патрэбныя табліцы эндшпілю Studio змяшчае сам.
+Каб трэніраваць эндшпілі, адкрыйце [[page:new-tab]] і націсніце {{label:Home.Card.Endgames.Title}}. Studio змяшчае эндшпільныя табліцы для ўсіх эндшпіляў, акрамя аднаго, таму ўкладка працуе без інтэрнэту; табліцы для эндшпіля «{{label:Endgames.Family.RookPawnRook}}» спампоўваюцца адзін раз.
 
 Выберыце, што трэніраваць, на панэлі справа:
-- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}} або {{label:Endgames.Family.QueenRook}}.
-- {{label:Endgames.RoleLabel}}: як {{label:Endgames.Attacker}} вы атрымліваеце выйграную пазіцыю і павінны яе выйграць; як {{label:Endgames.Defender}} вы атрымліваеце нічыйную пазіцыю без пешкі або фігуры і павінны ўтрымаць нічыю. У двух матавых канчатках ролі абаронцы няма.
+- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}}, {{label:Endgames.Family.QueenRook}} або {{label:Endgames.Family.RookPawnRook}}.
+- {{label:Endgames.RoleLabel}}: як {{label:Endgames.Attacker}} вы атрымліваеце выйграную пазіцыю і павінны яе выйграць; як {{label:Endgames.Defender}} вы атрымліваеце нічыйную пазіцыю без пешкі або фігуры і павінны ўтрымаць нічыю. У эндшпілях «{{label:Endgames.Family.BishopKnightMate}}» і «{{label:Endgames.Family.QueenRook}}» ролі абаронцы няма.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} або {{label:Endgames.Level.Any}}. Складаныя пазіцыі патрабуюць больш хадоў, і часцей вынік захоўвае толькі адзін ход.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} або {{label:Endgames.Random}}. Гэта вызначае толькі, за які бок вы гуляеце.
+
+Калі вы ўпершыню выбіраеце «{{label:Endgames.Family.RookPawnRook}}», на месцы кнопкі «{{label:Endgames.NewPosition}}» з’яўляецца картка з эндшпільнымі табліцамі (33 МБ). Націсніце «{{label:Common.Install}}»: пасля спампоўкі пачнецца першая пазіцыя, а наступныя сеансы працуюць без інтэрнэту. У полі «{{label:Endgames.TechniqueLabel}}» атакуючы выбірае «{{label:Endgames.Technique.Lucena}}», абаронца — «{{label:Endgames.Technique.Philidor}}», «{{label:Endgames.Technique.Vancura}}» або «{{label:Endgames.Technique.ShortSide}}».
 
 Націсніце {{label:Endgames.NewPosition}} і зрабіце ход на дошцы. Studio адказвае самай упартай абаронай або самай небяспечнай атакай.
 

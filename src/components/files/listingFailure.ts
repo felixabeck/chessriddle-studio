@@ -13,7 +13,7 @@ export type ListingFailure =
     | "tooLarge"
     | "interruptedMove";
 
-export type RootFailureDomain = "database" | "puzzle" | "engine" | "files";
+export type RootFailureDomain = "database" | "puzzle" | "engine" | "files" | "tableSet";
 
 /** A missing domain label leaves the caller's existing error presentation intact. */
 export function rootFailureMessage(
@@ -93,6 +93,25 @@ export function rootFailureMessage(
                 "interrupted-move": t("Engines.LoadError.InterruptedMove", {
                     defaultValue:
                         "An engine folder move was interrupted. ChessRiddle Studio will finish it on the next start.",
+                }),
+            };
+            break;
+        case "tableSet":
+            // The endgame tables live in an app-owned folder: there is no other folder to choose.
+            messages = {
+                changed: t("Endgames.TableSet.LoadError.Changed", {
+                    defaultValue:
+                        "The endgame tables folder changed during the download. Try again.",
+                }),
+                missing: t("Endgames.TableSet.LoadError.Missing", {
+                    defaultValue: "The endgame tables folder is no longer available. Try again.",
+                }),
+                unusable: t("Endgames.TableSet.LoadError.Unusable", {
+                    defaultValue: "The endgame tables folder cannot be opened. Try again.",
+                }),
+                permission: t("Endgames.TableSet.LoadError.Permission", {
+                    defaultValue:
+                        "ChessRiddle Studio is not allowed to write the endgame tables folder.",
                 }),
             };
             break;

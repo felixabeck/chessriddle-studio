@@ -30,6 +30,7 @@ pub enum EndgameFamily {
     RookPawn,
     BishopKnightMate,
     QueenRook,
+    RookPawnRook,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
@@ -43,26 +44,36 @@ pub enum EndgameTechnique {
     RookPawnHold,
     BishopKnightMate,
     QueenRookWin,
+    Lucena,
+    Philidor,
+    Vancura,
+    ShortSide,
+}
+
+/// Where a family's tables come from: the built-in set, or a downloaded set with this id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableSource {
+    BuiltIn,
+    Download(&'static str),
 }
 
 /// The built-in set's id: every table with at most four pieces, embedded in the binary.
 pub const BUILT_IN_SET: &str = "builtin";
+/// The rook set's id: `KRPvKR` and the five-piece tables its promotions reach.
+pub const ROOK_SET: &str = "krpkr";
 
-pub const FAMILIES: [EndgameFamily; 5] = [
+/// The families the catalogue offers, in display order.
+pub const FAMILIES: [EndgameFamily; 6] = [
     EndgameFamily::KingPawnKing,
     EndgameFamily::QueenPawn,
     EndgameFamily::RookPawn,
     EndgameFamily::BishopKnightMate,
     EndgameFamily::QueenRook,
+    EndgameFamily::RookPawnRook,
 ];
 
-/// The families the catalogue offers, in display order.
-pub fn families() -> Vec<EndgameFamily> {
-    FAMILIES.to_vec()
-}
-
 #[cfg(test)]
-pub const TECHNIQUES: [EndgameTechnique; 8] = [
+pub const TECHNIQUES: [EndgameTechnique; 12] = [
     EndgameTechnique::PawnWin,
     EndgameTechnique::PawnHold,
     EndgameTechnique::QueenPawnWin,
@@ -71,6 +82,10 @@ pub const TECHNIQUES: [EndgameTechnique; 8] = [
     EndgameTechnique::RookPawnHold,
     EndgameTechnique::BishopKnightMate,
     EndgameTechnique::QueenRookWin,
+    EndgameTechnique::Lucena,
+    EndgameTechnique::Philidor,
+    EndgameTechnique::Vancura,
+    EndgameTechnique::ShortSide,
 ];
 
 const W: Color = Color::White;
@@ -105,6 +120,24 @@ impl EndgameFamily {
                 (B, Role::King),
                 (B, Role::Rook),
             ],
+            Self::RookPawnRook => &[
+                (W, Role::King),
+                (W, Role::Rook),
+                (W, Role::Pawn),
+                (B, Role::King),
+                (B, Role::Rook),
+            ],
+        }
+    }
+
+    pub fn table_source(self) -> TableSource {
+        match self {
+            Self::RookPawnRook => TableSource::Download(ROOK_SET),
+            Self::KingPawnKing
+            | Self::QueenPawn
+            | Self::RookPawn
+            | Self::BishopKnightMate
+            | Self::QueenRook => TableSource::BuiltIn,
         }
     }
 
@@ -121,6 +154,7 @@ impl EndgameFamily {
             Self::RookPawn => &[T::RookPawnWin, T::RookPawnHold],
             Self::BishopKnightMate => &[T::BishopKnightMate],
             Self::QueenRook => &[T::QueenRookWin],
+            Self::RookPawnRook => &[T::Lucena, T::Philidor, T::Vancura, T::ShortSide],
         }
     }
 
@@ -162,6 +196,7 @@ impl EndgameTechnique {
             Self::RookPawnWin | Self::RookPawnHold => F::RookPawn,
             Self::BishopKnightMate => F::BishopKnightMate,
             Self::QueenRookWin => F::QueenRook,
+            Self::Lucena | Self::Philidor | Self::Vancura | Self::ShortSide => F::RookPawnRook,
         }
     }
 
@@ -171,8 +206,14 @@ impl EndgameTechnique {
             | Self::QueenPawnWin
             | Self::RookPawnWin
             | Self::BishopKnightMate
-            | Self::QueenRookWin => EndgameRole::Attacker,
-            Self::PawnHold | Self::QueenPawnHold | Self::RookPawnHold => EndgameRole::Defender,
+            | Self::QueenRookWin
+            | Self::Lucena => EndgameRole::Attacker,
+            Self::PawnHold
+            | Self::QueenPawnHold
+            | Self::RookPawnHold
+            | Self::Philidor
+            | Self::Vancura
+            | Self::ShortSide => EndgameRole::Defender,
         }
     }
 
@@ -187,6 +228,10 @@ impl EndgameTechnique {
             Self::RookPawnHold => "rook-pawn-hold",
             Self::BishopKnightMate => "bishop-knight-mate",
             Self::QueenRookWin => "queen-rook-win",
+            Self::Lucena => "lucena",
+            Self::Philidor => "philidor",
+            Self::Vancura => "vancura",
+            Self::ShortSide => "short-side",
         }
     }
 
@@ -211,8 +256,112 @@ impl EndgameTechnique {
             | Self::RookPawnHold
             | Self::BishopKnightMate
             | Self::QueenRookWin => true,
+            // Pawn on the 7th rank on files b to g, the attacker's king on the promotion square;
+            // the attacker's rook cuts the defending king off (its file lies strictly between the
+            // pawn's and the king's), the king no lower than its own 4th rank.
+            Self::Lucena => {
+                let (Some(pawn), Some(king), Some(rook), Some(defender_king)) = (
+                    at(W, Role::Pawn),
+                    at(W, Role::King),
+                    at(W, Role::Rook),
+                    at(B, Role::King),
+                ) else {
+                    return false;
+                };
+                let between = |file: File| {
+                    let (low, high) = if pawn.file() < defender_king.file() {
+                        (pawn.file(), defender_king.file())
+                    } else {
+                        (defender_king.file(), pawn.file())
+                    };
+                    low < file && file < high
+                };
+                pawn.rank() == Rank::Seventh
+                    && is_b_to_g(pawn.file())
+                    && king == Square::from_coords(pawn.file(), Rank::Eighth)
+                    && between(rook.file())
+                    && defender_king.rank() >= Rank::Fifth
+            }
+            // Pawn on its 4th or 5th rank on files b to g; the defending king on the promotion
+            // square or beside it on the back rank, its rook on its third rank (the textbook
+            // barrier); the attacker's king not beyond its 5th rank.
+            Self::Philidor => {
+                let (Some(pawn), Some(attacker_king), Some(defender_king), Some(defender_rook)) = (
+                    at(W, Role::Pawn),
+                    at(W, Role::King),
+                    at(B, Role::King),
+                    at(B, Role::Rook),
+                ) else {
+                    return false;
+                };
+                matches!(pawn.rank(), Rank::Fourth | Rank::Fifth)
+                    && is_b_to_g(pawn.file())
+                    && defender_king.rank() == Rank::Eighth
+                    && file_distance(defender_king.file(), pawn.file()) <= 1
+                    && defender_rook.rank() == Rank::Sixth
+                    && attacker_king.rank() <= Rank::Fifth
+            }
+            // Rook pawn on its 6th rank, the attacker's rook on the promotion square; the
+            // defending rook beside the pawn on its rank, the defending king on the far side
+            // (at least five files away) on its 7th or 8th rank.
+            Self::Vancura => {
+                let (Some(pawn), Some(rook), Some(defender_king), Some(defender_rook)) = (
+                    at(W, Role::Pawn),
+                    at(W, Role::Rook),
+                    at(B, Role::King),
+                    at(B, Role::Rook),
+                ) else {
+                    return false;
+                };
+                matches!(pawn.file(), File::A | File::H)
+                    && pawn.rank() == Rank::Sixth
+                    && rook == Square::from_coords(pawn.file(), Rank::Eighth)
+                    && defender_rook.rank() == Rank::Sixth
+                    && file_distance(defender_king.file(), pawn.file()) >= 5
+                    && defender_king.rank() >= Rank::Seventh
+            }
+            // Pawn on its 5th or 6th rank on files c to f, the attacker's king on the 6th rank on
+            // or beside the pawn's file; the defending king on the back rank, on the promotion
+            // square or on the side of the pawn with fewer files; the defending rook on the long
+            // side, at least three files from the pawn, ready to check from the flank.
+            Self::ShortSide => {
+                let (Some(pawn), Some(attacker_king), Some(defender_king), Some(defender_rook)) = (
+                    at(W, Role::Pawn),
+                    at(W, Role::King),
+                    at(B, Role::King),
+                    at(B, Role::Rook),
+                ) else {
+                    return false;
+                };
+                let pawn_file = pawn.file();
+                let short_side = |file: File| {
+                    if pawn_file <= File::D {
+                        file < pawn_file
+                    } else {
+                        file > pawn_file
+                    }
+                };
+                matches!(pawn.rank(), Rank::Fifth | Rank::Sixth)
+                    && (File::C..=File::F).contains(&pawn_file)
+                    && !short_side(defender_rook.file())
+                    && file_distance(defender_rook.file(), pawn_file) >= 3
+                    && attacker_king.rank() == Rank::Sixth
+                    && file_distance(attacker_king.file(), pawn_file) <= 1
+                    && defender_king.rank() == Rank::Eighth
+                    && (defender_king.file() == pawn_file || short_side(defender_king.file()))
+            }
         }
     }
+}
+
+#[cfg(test)]
+fn is_b_to_g(file: File) -> bool {
+    (File::B..=File::G).contains(&file)
+}
+
+#[cfg(test)]
+fn file_distance(left: File, right: File) -> u32 {
+    (i32::from(left) - i32::from(right)).unsigned_abs()
 }
 
 /// The canonical trainee colour of a role: the attacker is White.
@@ -313,7 +462,23 @@ pub(crate) mod tests {
     use crate::endgame::tables::tests::position;
 
     /// M6 of the plan: every reference position with its technique (attacker is White).
-    pub(crate) const REFERENCES: [(EndgameTechnique, &str); 8] = [
+    pub(crate) const REFERENCES: [(EndgameTechnique, &str); 12] = [
+        (
+            EndgameTechnique::Lucena,
+            "3K4/3P2k1/8/8/8/8/r7/5R2 w - - 0 1",
+        ),
+        (
+            EndgameTechnique::Philidor,
+            "4k3/7R/r7/3KP3/8/8/8/8 b - - 0 1",
+        ),
+        (
+            EndgameTechnique::Vancura,
+            "R7/6k1/P4r2/1K6/8/8/8/8 b - - 0 1",
+        ),
+        (
+            EndgameTechnique::ShortSide,
+            "5k2/1R6/5K2/5P2/8/8/8/r7 b - - 0 1",
+        ),
         (EndgameTechnique::PawnWin, "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"),
         (EndgameTechnique::PawnHold, "8/4k3/8/8/3KP3/8/8/8 b - - 0 1"),
         // The plan's M6 queen-pawn references are trivial under the grade (1.Qc3 forces a
@@ -374,6 +539,75 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert!(!EndgameTechnique::QueenPawnWin.admits(&squares));
+    }
+
+    #[test]
+    fn the_rook_predicates_refuse_their_neighbours() {
+        let admits = |technique: EndgameTechnique, fen: &str| {
+            let squares = squares_of(EndgameFamily::RookPawnRook, position(fen).board()).unwrap();
+            technique.admits(&squares)
+        };
+        // Lucena without the cut-off: the rook not between pawn and defending king.
+        assert!(!admits(
+            EndgameTechnique::Lucena,
+            "3K4/3P2k1/8/8/8/8/r7/R7 w - - 0 1"
+        ));
+        // Lucena with the pawn on a rook file, and with the king off the promotion square.
+        assert!(!admits(
+            EndgameTechnique::Lucena,
+            "K7/P5k1/8/8/8/8/r7/5R2 w - - 0 1"
+        ));
+        assert!(!admits(
+            EndgameTechnique::Lucena,
+            "4K3/3P2k1/8/8/8/8/r7/5R2 w - - 0 1"
+        ));
+        // Philidor with the attacking king beyond its fifth rank, and with the defending king two
+        // files away.
+        assert!(!admits(
+            EndgameTechnique::Philidor,
+            "4k3/2K4R/r7/4P3/8/8/8/8 b - - 0 1"
+        ));
+        assert!(!admits(
+            EndgameTechnique::Philidor,
+            "6k1/7R/r7/3KP3/8/8/8/8 b - - 0 1"
+        ));
+        // Philidor with the defending rook off its third rank.
+        assert!(!admits(
+            EndgameTechnique::Philidor,
+            "4k3/7R/8/3KP3/r7/8/8/8 b - - 0 1"
+        ));
+        // Vancura with the rook beside the pawn instead of in front of it, with the defending
+        // rook off the pawn's rank, and with the defending king near the pawn.
+        assert!(!admits(
+            EndgameTechnique::Vancura,
+            "1R6/6k1/P4r2/1K6/8/8/8/8 b - - 0 1"
+        ));
+        assert!(!admits(
+            EndgameTechnique::Vancura,
+            "R7/6k1/P7/1K6/5r2/8/8/8 b - - 0 1"
+        ));
+        assert!(!admits(
+            EndgameTechnique::Vancura,
+            "R7/2k5/P4r2/1K6/8/8/8/8 b - - 0 1"
+        ));
+        // Short side with a b-pawn (a one-file short side) and with the rook on the short side.
+        assert!(!admits(
+            EndgameTechnique::ShortSide,
+            "k7/1R6/1K6/1P6/8/8/8/7r b - - 0 1"
+        ));
+        assert!(!admits(
+            EndgameTechnique::ShortSide,
+            "5k2/1R6/5K2/5P2/8/8/8/7r b - - 0 1"
+        ));
+        // Short side: the defending king on the long side is refused, on the short side admitted.
+        assert!(!admits(
+            EndgameTechnique::ShortSide,
+            "3k4/1R6/5K2/5P2/8/8/8/r7 b - - 0 1"
+        ));
+        assert!(admits(
+            EndgameTechnique::ShortSide,
+            "6k1/1R6/5K2/5P2/8/8/8/r7 b - - 0 1"
+        ));
     }
 
     #[test]

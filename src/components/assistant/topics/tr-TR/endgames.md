@@ -2,16 +2,18 @@
 id: endgames
 title: Oyunsonu antrenmanı
 summary: Studio'ya karşı teorik oyunsonları oynayın; Studio her hamleyi oyunsonu tablolarıyla kontrol eder.
-source: 0ba0a5726350ee76
+source: 8b98f7479b9827f0
 ---
 
-Oyunsonu çalışmak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.Endgames.Title}} öğesine tıklayın. Sekme çevrimdışı çalışır: Studio gereken oyunsonu tablolarını kendisi taşır.
+Oyunsonu çalışmak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.Endgames.Title}} öğesine tıklayın. Studio, biri dışında tüm oyunsonlarının tablolarını içerir; bu yüzden sekme çevrimdışı çalışır. {{label:Endgames.Family.RookPawnRook}} tabloları bir kez indirilir.
 
 Sağdaki panelde ne çalışacağınızı seçin:
-- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}} veya {{label:Endgames.Family.QueenRook}}.
-- {{label:Endgames.RoleLabel}}: {{label:Endgames.Attacker}} olarak kazanılmış bir konum alırsınız ve onu kazanmalısınız; {{label:Endgames.Defender}} olarak bir piyon veya bir taş eksikle berabere bir konum alırsınız ve beraberliği korumalısınız. İki mat türünde savunan rolü yoktur.
+- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}}, {{label:Endgames.Family.QueenRook}} veya {{label:Endgames.Family.RookPawnRook}}.
+- {{label:Endgames.RoleLabel}}: {{label:Endgames.Attacker}} olarak kazanılmış bir konum alırsınız ve onu kazanmalısınız; {{label:Endgames.Defender}} olarak bir piyon veya bir taş eksikle berabere bir konum alırsınız ve beraberliği korumalısınız. {{label:Endgames.Family.BishopKnightMate}} ve {{label:Endgames.Family.QueenRook}} için savunan rolü yoktur.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} veya {{label:Endgames.Level.Any}}. Zor konumlar daha fazla hamle ve sonucu yalnızca tek bir hamlenin koruduğu daha fazla an içerir.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} veya {{label:Endgames.Random}}. Bu yalnızca hangi tarafı oynayacağınızı belirler.
+
+{{label:Endgames.Family.RookPawnRook}} oyunsonunu ilk kez seçtiğinizde, {{label:Endgames.NewPosition}} düğmesinin yerinde tabloları için bir kart (33 MB) görünür. {{label:Common.Install}} düğmesine tıklayın: indirme bitince ilk pozisyon başlar ve sonraki oturumlar çevrimdışı çalışır. {{label:Endgames.TechniqueLabel}} seçeneğinde saldıran olarak {{label:Endgames.Technique.Lucena}}, savunan olarak {{label:Endgames.Technique.Philidor}}, {{label:Endgames.Technique.Vancura}} veya {{label:Endgames.Technique.ShortSide}} seçilir.
 
 {{label:Endgames.NewPosition}} düğmesine tıklayın ve hamlenizi tahtada yapın. Studio en inatçı savunmayla veya en zorlayıcı hücumla karşılık verir.
 

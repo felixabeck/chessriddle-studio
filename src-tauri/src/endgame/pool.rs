@@ -41,6 +41,10 @@ pub fn embedded(technique: EndgameTechnique) -> &'static [u8] {
         T::RookPawnHold => include_bytes!("../../data/endgame/rook-pawn-hold.pool"),
         T::BishopKnightMate => include_bytes!("../../data/endgame/bishop-knight-mate.pool"),
         T::QueenRookWin => include_bytes!("../../data/endgame/queen-rook-win.pool"),
+        T::Lucena => include_bytes!("../../data/endgame/lucena.pool"),
+        T::Philidor => include_bytes!("../../data/endgame/philidor.pool"),
+        T::Vancura => include_bytes!("../../data/endgame/vancura.pool"),
+        T::ShortSide => include_bytes!("../../data/endgame/short-side.pool"),
     }
 }
 
@@ -292,6 +296,7 @@ pub fn is_attacker(technique: EndgameTechnique) -> bool {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::endgame::catalogue::TableSource;
     use crate::endgame::catalogue::{squares_of, stored_form, tests::REFERENCES, TECHNIQUES};
     use crate::endgame::service::built_in_tables;
     use crate::endgame::tables::{tests::position, Value};
@@ -423,11 +428,17 @@ pub(crate) mod tests {
         }
     }
 
+    fn is_built_in(technique: EndgameTechnique) -> bool {
+        technique.family().table_source() == TableSource::BuiltIn
+    }
+
+    /// Every committed pool is checked for structure; the built-in ones also against the tables
+    /// (the rook pools get that check in the rook verification tests).
     #[test]
-    fn every_committed_built_in_pool_holds_valid_entries_and_a_sample_holds_its_result() {
+    fn every_committed_pool_holds_valid_entries_and_a_built_in_sample_holds_its_result() {
         let tables = built_in_tables().expect("built-in tables");
         for technique in TECHNIQUES {
-            check_pool(technique, Some(&tables), 97);
+            check_pool(technique, is_built_in(technique).then_some(&tables), 97);
         }
     }
 
@@ -435,13 +446,79 @@ pub(crate) mod tests {
     #[ignore = "probes every entry of every built-in pool; run by hand after a pool build"]
     fn endgame_full_pool_check() {
         let tables = built_in_tables().expect("built-in tables");
-        for technique in TECHNIQUES {
+        for technique in TECHNIQUES
+            .into_iter()
+            .filter(|technique| is_built_in(*technique))
+        {
             check_pool(technique, Some(&tables), 1);
         }
     }
 
     #[test]
-    fn every_built_in_reference_position_is_in_its_pool() {
+    fn the_trivial_rook_positions_are_not_in_the_lucena_pool() {
+        for fen in [
+            "1K6/1P6/8/8/7r/R7/8/7k w - - 0 1",
+            "4K3/r3P3/8/6k1/3R4/8/8/8 w - - 0 1",
+        ] {
+            assert!(!contains(EndgameTechnique::Lucena, fen), "{fen}");
+        }
+    }
+
+    /// The level of a reference position in its pool.
+    fn level_in_pool(technique: EndgameTechnique, fen: &str) -> Option<u8> {
+        let pool = Pool::decode(technique, embedded(technique)).unwrap();
+        let squares = squares_of(technique.family(), position(fen).board()).unwrap();
+        let stored = stored_form(technique.family(), &squares);
+        (0..pool.len()).find_map(|index| {
+            pool.entry(index)
+                .filter(|(entry, _)| *entry == stored)
+                .map(|(_, level)| level)
+        })
+    }
+
+    fn rook_techniques() -> Vec<EndgameTechnique> {
+        TECHNIQUES
+            .into_iter()
+            .filter(|technique| !is_built_in(*technique))
+            .collect()
+    }
+
+    #[test]
+    #[ignore = "needs the rook table set: ENDGAME_ROOK_SET=<file>"]
+    fn endgame_rook_pools_match_the_tables() {
+        let tables = crate::endgame::service::tests::tables_with_rook_set();
+        for technique in rook_techniques() {
+            check_pool(technique, Some(&tables), 1);
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the rook table set: ENDGAME_ROOK_SET=<file>"]
+    fn endgame_rook_references_hold_their_results_and_levels() {
+        let tables = crate::endgame::service::tests::tables_with_rook_set();
+        for (technique, fen) in REFERENCES {
+            if is_built_in(technique) {
+                continue;
+            }
+            let expected = if is_attacker(technique) {
+                Value::Win
+            } else {
+                Value::Draw
+            };
+            let position = position(fen);
+            assert_eq!(tables.value(&position, false).unwrap(), expected, "{fen}");
+            assert_eq!(tables.value(&position, true).unwrap(), expected, "{fen}");
+            let level = level_in_pool(technique, fen)
+                .unwrap_or_else(|| panic!("{fen} is not in the {} pool", technique.id()));
+            println!("{} reference {fen}: level {level}", technique.id());
+            if technique == EndgameTechnique::Lucena {
+                assert!(level >= 1, "the Lucena reference is in the easiest level");
+            }
+        }
+    }
+
+    #[test]
+    fn every_reference_position_is_in_its_pool() {
         for (technique, fen) in REFERENCES {
             assert!(
                 contains(technique, fen),

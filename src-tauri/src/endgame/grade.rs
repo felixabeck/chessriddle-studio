@@ -57,7 +57,7 @@ pub fn changes_material(chess_move: &Move) -> bool {
     chess_move.is_capture() || chess_move.is_promotion()
 }
 
-fn after(position: &Chess, chess_move: &Move) -> Chess {
+pub(super) fn after(position: &Chess, chess_move: &Move) -> Chess {
     let mut child = position.clone();
     child.play_unchecked(chess_move);
     child

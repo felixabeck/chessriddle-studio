@@ -14,6 +14,7 @@ export function familyLabel(family: EndgameFamily, t: TFunction): string {
         rookPawn: t("Endgames.Family.RookPawn"),
         bishopKnightMate: t("Endgames.Family.BishopKnightMate"),
         queenRook: t("Endgames.Family.QueenRook"),
+        rookPawnRook: t("Endgames.Family.RookPawnRook"),
     };
     return labels[family];
 }
@@ -28,6 +29,10 @@ export function techniqueLabel(technique: EndgameTechnique, t: TFunction): strin
         rookPawnHold: t("Endgames.Technique.RookPawnHold"),
         bishopKnightMate: t("Endgames.Technique.BishopKnightMate"),
         queenRookWin: t("Endgames.Technique.QueenRookWin"),
+        lucena: t("Endgames.Technique.Lucena"),
+        philidor: t("Endgames.Technique.Philidor"),
+        vancura: t("Endgames.Technique.Vancura"),
+        shortSide: t("Endgames.Technique.ShortSide"),
     };
     return labels[technique];
 }

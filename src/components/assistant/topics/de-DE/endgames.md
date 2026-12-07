@@ -2,16 +2,18 @@
 id: endgames
 title: Endspieltraining
 summary: Spiele theoretische Endspiele gegen Studio, das jeden Zug mit Endspieltabellen prüft.
-source: 0ba0a5726350ee76
+source: 8b98f7479b9827f0
 ---
 
-Um Endspiele zu trainieren, öffne [[page:new-tab]] und klicke auf {{label:Home.Card.Endgames.Title}}. Der Tab funktioniert offline: Studio bringt die nötigen Endspieltabellen mit.
+Um Endspiele zu trainieren, öffne [[page:new-tab]] und klicke auf {{label:Home.Card.Endgames.Title}}. Studio bringt die Endspieltabellen für alle Endspiele bis auf eines mit, deshalb funktioniert der Tab offline; die Tabellen für {{label:Endgames.Family.RookPawnRook}} lädst du einmal herunter.
 
 Wähle im Panel rechts, was du üben willst:
-- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}} oder {{label:Endgames.Family.QueenRook}}.
-- {{label:Endgames.RoleLabel}}: Als {{label:Endgames.Attacker}} bekommst du eine gewonnene Stellung und musst sie gewinnen; als {{label:Endgames.Defender}} bekommst du eine Remisstellung mit einem Bauern oder einer Figur weniger und musst das Remis halten. Die beiden Mattführungen haben keine Verteidigerrolle.
+- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}}, {{label:Endgames.Family.QueenRook}} oder {{label:Endgames.Family.RookPawnRook}}.
+- {{label:Endgames.RoleLabel}}: Als {{label:Endgames.Attacker}} bekommst du eine gewonnene Stellung und musst sie gewinnen; als {{label:Endgames.Defender}} bekommst du eine Remisstellung mit einem Bauern oder einer Figur weniger und musst das Remis halten. {{label:Endgames.Family.BishopKnightMate}} und {{label:Endgames.Family.QueenRook}} haben keine Verteidigerrolle.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} oder {{label:Endgames.Level.Any}}. Schwerere Stellungen brauchen mehr Züge und mehr Momente, in denen nur ein Zug das Ergebnis hält.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} oder {{label:Endgames.Random}}. Das bestimmt nur, welche Seite du spielst.
+
+Wenn du zum ersten Mal {{label:Endgames.Family.RookPawnRook}} wählst, steht an der Stelle von {{label:Endgames.NewPosition}} eine Karte für die Endspieltabellen (33 MB). Klicke auf {{label:Common.Install}}: Nach dem Download startet die erste Stellung, und spätere Sitzungen funktionieren offline. Als {{label:Endgames.TechniqueLabel}} wählst du als Angreifer {{label:Endgames.Technique.Lucena}} und als Verteidiger {{label:Endgames.Technique.Philidor}}, {{label:Endgames.Technique.Vancura}} oder {{label:Endgames.Technique.ShortSide}}.
 
 Klicke auf {{label:Endgames.NewPosition}} und spiele deinen Zug auf dem Brett. Studio antwortet mit der zähesten Verteidigung oder dem schwierigsten Angriff.
 

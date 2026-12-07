@@ -2,16 +2,18 @@
 id: endgames
 title: Allenamento sui finali
 summary: Gioca finali teorici contro Studio, che controlla ogni mossa con le tablebase.
-source: 0ba0a5726350ee76
+source: 8b98f7479b9827f0
 ---
 
-Per allenarti sui finali, apri [[page:new-tab]] e fai clic su {{label:Home.Card.Endgames.Title}}. La scheda funziona offline: Studio include le tablebase di cui ha bisogno.
+Per allenarti sui finali, apri [[page:new-tab]] e fai clic su {{label:Home.Card.Endgames.Title}}. Studio include le tabelle dei finali per tutti i finali tranne uno, quindi la scheda funziona offline; le tabelle per {{label:Endgames.Family.RookPawnRook}} si scaricano una sola volta.
 
 Scegli cosa allenare nel pannello a destra:
-- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}} oppure {{label:Endgames.Family.QueenRook}}.
-- {{label:Endgames.RoleLabel}}: come {{label:Endgames.Attacker}} ricevi una posizione vinta e devi vincerla; come {{label:Endgames.Defender}} ricevi una posizione di patta con un pedone o un pezzo in meno e devi mantenere la patta. I due matti non hanno il ruolo di difensore.
+- {{label:Endgames.FamilyLabel}}: {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}}, {{label:Endgames.Family.QueenRook}} oppure {{label:Endgames.Family.RookPawnRook}}.
+- {{label:Endgames.RoleLabel}}: come {{label:Endgames.Attacker}} ricevi una posizione vinta e devi vincerla; come {{label:Endgames.Defender}} ricevi una posizione di patta con un pedone o un pezzo in meno e devi mantenere la patta. {{label:Endgames.Family.BishopKnightMate}} e {{label:Endgames.Family.QueenRook}} non hanno il ruolo di difensore.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} oppure {{label:Endgames.Level.Any}}. Le posizioni più difficili richiedono più mosse e più momenti in cui una sola mossa mantiene il risultato.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} oppure {{label:Endgames.Random}}. Decide solo con quale colore giochi.
+
+La prima volta che scegli {{label:Endgames.Family.RookPawnRook}}, una scheda per le sue tabelle dei finali (33 MB) prende il posto di {{label:Endgames.NewPosition}}. Fai clic su {{label:Common.Install}}: al termine del download parte la prima posizione, e le sessioni successive funzionano offline. In {{label:Endgames.TechniqueLabel}} scegli {{label:Endgames.Technique.Lucena}} come attaccante e {{label:Endgames.Technique.Philidor}}, {{label:Endgames.Technique.Vancura}} o {{label:Endgames.Technique.ShortSide}} come difensore.
 
 Fai clic su {{label:Endgames.NewPosition}} e gioca la tua mossa sulla scacchiera. Studio risponde con la difesa più tenace o con l’attacco più insidioso.
 

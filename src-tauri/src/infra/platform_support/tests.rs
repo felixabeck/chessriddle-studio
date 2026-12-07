@@ -2260,6 +2260,7 @@ fn phase_a_parent_access_predicate_and_call_sites_are_explicit() {
         (PathOperation::DownloadFile, ParentAccess::Writable),
         (PathOperation::DownloadArchive, ParentAccess::Writable),
         (PathOperation::EngineInstall, ParentAccess::Writable),
+        (PathOperation::EndgameTableInstall, ParentAccess::Writable),
         (PathOperation::SnapshotWrite, ParentAccess::Writable),
         (PathOperation::LogWrite, ParentAccess::Writable),
         (PathOperation::OpenShell, ParentAccess::Readable),

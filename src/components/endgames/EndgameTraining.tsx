@@ -14,7 +14,7 @@ import {
 } from "@mantine/core";
 import type { Key } from "@lichess-org/chessground/types";
 import { makeSquare, makeUci, parseUci } from "chessops";
-import { useAtom, useSetAtom } from "jotai";
+import { getDefaultStore, useAtom, useSetAtom } from "jotai";
 import { type ReactNode, useCallback, useEffect, useId, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import GameNotation from "@/components/common/GameNotation";
@@ -36,6 +36,7 @@ import { createTab, runTabCreation } from "@/utils/tabs";
 import { uciLineTree } from "@/utils/uciLine";
 import type { EndgameCatalog, EndgameTechnique } from "@/bindings";
 import classes from "./EndgameTraining.module.css";
+import TableSetCard from "./TableSetCard";
 import {
   failureMessage,
   familyLabel,
@@ -97,10 +98,15 @@ export default function EndgameTraining({ id }: { id: string }) {
   const levels = levelCounts(chosenTechniques);
   const names = levelNames(levels.length, t);
   const unavailable = family?.tables === "unavailable";
+  /** The family's table set is a download that is not installed: its card replaces the button. */
+  const missing = family?.tables === "missing" ? family : null;
+  const missingSet = missing?.tableSet ?? null;
+  /** Whether a new position can be asked for in the current selection. */
+  const canStart = Boolean(selection) && !unavailable && !missingSet;
   const update = (patch: Partial<StoredEndgameSelection>) =>
     setStored((previous) => ({ ...previous, ...patch }));
   const start = () => {
-    if (selection && !unavailable) void sessions.next(id, selection);
+    if (selection && canStart) void sessions.next(id, selection);
   };
   const attacker = exercise?.role === "attacker";
   const busy = phase === "loading" || phase === "judging";
@@ -228,7 +234,7 @@ export default function EndgameTraining({ id }: { id: string }) {
                       {t("Endgames.ShowMove")}
                     </Button>
                   )}
-                  <Button variant="default" onClick={start}>
+                  <Button variant="default" onClick={start} disabled={!canStart}>
                     {t("Endgames.NewPosition")}
                   </Button>
                 </div>
@@ -245,7 +251,7 @@ export default function EndgameTraining({ id }: { id: string }) {
                 <Text fw={600}>{t("Endgames.Solved")}</Text>
                 <Text size="sm">{securedMessage(secured, attacker, t)}</Text>
                 <div className={classes.verdictActions}>
-                  <Button onClick={start} data-endgame-next>
+                  <Button onClick={start} disabled={!canStart} data-endgame-next>
                     {t("Endgames.NextPosition")}
                   </Button>
                   <Button variant="default" onClick={analyse}>
@@ -278,7 +284,7 @@ export default function EndgameTraining({ id }: { id: string }) {
                       </Button>
                     )}
                     {selection && (
-                      <Button variant="default" onClick={start}>
+                      <Button variant="default" onClick={start} disabled={!canStart}>
                         {t("Endgames.NewPosition")}
                       </Button>
                     )}
@@ -363,14 +369,25 @@ export default function EndgameTraining({ id }: { id: string }) {
                     ]}
                   />
                 </ChoiceRow>
-                <Button
-                  onClick={start}
-                  disabled={unavailable || busy}
-                  variant={exercise && phase !== "secured" ? "default" : "filled"}
-                  data-endgame-new
-                >
-                  {t("Endgames.NewPosition")}
-                </Button>
+                {missing ? (
+                  <TableSetCard
+                    tableSet={missing.tableSet}
+                    onInstalled={() =>
+                      sessions.afterInstall(id, missing.family, (current) =>
+                        effectiveSelection(getDefaultStore().get(endgameSelectionAtom), current),
+                      )
+                    }
+                  />
+                ) : (
+                  <Button
+                    onClick={start}
+                    disabled={unavailable || busy}
+                    variant={exercise && phase !== "secured" ? "default" : "filled"}
+                    data-endgame-new
+                  >
+                    {t("Endgames.NewPosition")}
+                  </Button>
+                )}
                 {unavailable && (
                   <Alert color="warning" role="alert" data-endgame-unavailable>
                     <Stack gap="xs" align="flex-start">

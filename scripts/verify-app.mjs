@@ -277,6 +277,9 @@ const scoresheetPasteOnly = process.argv.includes("--scoresheet-paste");
 const boardPasteOnly = process.argv.includes("--board-paste");
 // The Endgames tab against the built-in tables: a thrown move, take-back, shown moves, solved.
 const endgameTrainingOnly = process.argv.includes("--endgame-training");
+// The rook family's table set: its card, the real download from the hosted data release, the set
+// file in the app-owned directory, then a rook exercise and one judged move without a restart.
+const endgameTableSetOnly = process.argv.includes("--endgame-table-set");
 const timedRunOnly = process.argv.includes("--timed-run");
 const workspaceRestoreOnly = process.argv.includes("--workspace-restore");
 // Real pointer drags in the Library: a game row onto a database, a file row onto a folder, a
@@ -298,6 +301,7 @@ export const EXCLUSIVE_FLOW_FLAGS = [
   "--coach-notebook",
   "--coach-review",
   "--database-selection",
+  "--endgame-table-set",
   "--endgame-training",
   "--external-link",
   "--fallback-engine-install",
@@ -16177,6 +16181,127 @@ async function verifyEndgameTraining(screenshotDirectory) {
   }
 }
 
+/** The rook table set as the signed catalog lists it. */
+const ROOK_TABLE_SET = { file: "krpkr.tables", bytes: 34_245_396 };
+/** A 34 MB download from GitHub's release CDN. */
+const TABLE_SET_DOWNLOAD_TIMEOUT_MS = 300_000;
+
+async function verifyEndgameTableSet(profileDirectory, screenshotDirectory) {
+  const screenshot = async (name) => {
+    if (!screenshotDirectory) return;
+    await mkdir(screenshotDirectory, { recursive: true });
+    const path = join(screenshotDirectory, `${name}.png`);
+    await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
+    console.log(`  .. ${name} screenshot: ${path}`);
+  };
+  const setFile = join(
+    profileDirectory,
+    ".local/share/com.chessriddle.studio/endgame-tables",
+    ROOK_TABLE_SET.file,
+  );
+  let session = null;
+  try {
+    session = await Session.open(APP_BINARY);
+    const startupOk = await assertion("ET0 endgame renderer starts", () =>
+      waitForRendererIpcReady(session, "endgame-table-set"),
+    );
+
+    const card = await assertion(
+      "ET1 the rook family's tables are missing and its download card replaces New position",
+      async () => {
+        if (!startupOk) throw new Error("ET0 renderer startup failed");
+        if (existsSync(setFile)) throw new Error(`${setFile} exists before the download`);
+        await clickButton(session, "Endgames");
+        const input = await reachableStableCoordinates(
+          session,
+          "the endgame family select",
+          `document.querySelector('[data-endgame-selection] input')`,
+        );
+        await clickAt(session, input.x, input.y);
+        const option = await reachableStableCoordinates(
+          session,
+          "the rook family option",
+          `[...document.querySelectorAll('[role="option"]')].find((item) => item.textContent.trim() === arguments[0])`,
+          ["Rook and pawn against rook"],
+        );
+        await clickAt(session, option.x, option.y);
+        await waitFor("the table-set card", () =>
+          session.execute(
+            `const card = document.querySelector('[data-endgame-table-set="krpkr"]');
+             return Boolean(card) && card.innerText.includes("Rook endgame tables")
+               && !document.querySelector('[data-endgame-new]');`,
+          ),
+        );
+        await screenshot("endgame-table-set-card");
+        return true;
+      },
+    );
+
+    const started = await assertion(
+      "ET2 Install downloads the signed set into the app-owned directory and a rook exercise starts without a restart",
+      async () => {
+        if (!card) throw new Error("ET1 failed");
+        const install = await reachableStableCoordinates(
+          session,
+          "the Install button",
+          `[...document.querySelectorAll('[data-endgame-table-set] button')].find((button) => button.textContent.trim() === "Install")`,
+        );
+        await clickAt(session, install.x, install.y);
+        const state = await waitFor(
+          "a rook exercise",
+          async () => {
+            const panel = await readEndgamePanel(session);
+            return panel?.phase === "playing" &&
+              /R/.test(panel.fen ?? "") &&
+              /r/.test(panel.fen ?? "")
+              ? panel
+              : false;
+          },
+          { timeoutMs: TABLE_SET_DOWNLOAD_TIMEOUT_MS, everyMs: 1_000 },
+        );
+        const size = statSync(setFile).size;
+        if (size !== ROOK_TABLE_SET.bytes) {
+          throw new Error(`${setFile} has ${size} bytes, expected ${ROOK_TABLE_SET.bytes}`);
+        }
+        console.log(`  .. ${setFile}: ${size} bytes; exercise ${state.fen}`);
+        await screenshot("endgame-table-set-exercise");
+        return state;
+      },
+    );
+
+    await assertion("ET3 one rook move is judged by the downloaded tables", async () => {
+      if (!started) throw new Error("ET2 failed");
+      const state = await readEndgamePanel(session);
+      const position = endgamePosition(state.fen, state.moves);
+      await playEndgameMove(session, practiceMoveUci(practiceLegalMoves(position)[0]));
+      const judged = await waitFor("the rook judgement", async () => {
+        const panel = await readEndgamePanel(session);
+        return panel &&
+          ["playing", "secured", "thrown"].includes(panel.phase) &&
+          panel.moves.length > state.moves.length
+          ? panel
+          : false;
+      });
+      console.log(`  .. judged ${judged.moves.join(" ")}: ${judged.phase}`);
+      await screenshot("endgame-table-set-judged");
+    });
+
+    await assertion("ET-Close endgame application exits cleanly", async () => {
+      const closed = await closeApplicationThroughTitlebar(session, "endgame-table-set");
+      if (!closed.gone || closed.survivors.length > 0) {
+        throw new Error(`endgame processes survived close: ${closed.survivors.join(", ")}`);
+      }
+    });
+  } finally {
+    if (session) {
+      const quit = await session.quit();
+      if (!quit.released) {
+        console.log(`  .. endgame WebDriver session release returned: ${quit.error}`);
+      }
+    }
+  }
+}
+
 const XDG_OPEN_STUB_LOG_NAME = "xdg-open-calls.log";
 // Allow any asynchronous WebKitGTK navigation attempt after a link click to settle before checking `location.href`.
 const EXTERNAL_LINK_LOCATION_SETTLE_MS = 150;
@@ -16577,6 +16702,11 @@ async function main() {
     } else if (endgameTrainingOnly) {
       await verifyEndgameTraining(
         await flowScreenshotDirectory("endgame-training", screenshotDirectory),
+      );
+    } else if (endgameTableSetOnly) {
+      await verifyEndgameTableSet(
+        profileDirectory,
+        await flowScreenshotDirectory("endgame-table-set", screenshotDirectory),
       );
     } else if (timedRunOnly) {
       const timedRunScreenshotDirectory =

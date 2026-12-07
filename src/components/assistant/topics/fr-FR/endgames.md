@@ -2,16 +2,18 @@
 id: endgames
 title: Entraînement aux finales
 summary: Jouez des finales théoriques contre Studio, qui vérifie chaque coup avec les tables de finales.
-source: 0ba0a5726350ee76
+source: 8b98f7479b9827f0
 ---
 
-Pour vous entraîner aux finales, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.Endgames.Title}}. L’onglet fonctionne hors ligne : Studio embarque les tables de finales dont il a besoin.
+Pour vous entraîner aux finales, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.Endgames.Title}}. Studio embarque les tables de finales de toutes les finales sauf une, donc l’onglet fonctionne hors ligne ; les tables de {{label:Endgames.Family.RookPawnRook}} se téléchargent une seule fois.
 
 Choisissez ce que vous voulez travailler dans le panneau de droite :
-- {{label:Endgames.FamilyLabel}} : {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}} ou {{label:Endgames.Family.QueenRook}}.
-- {{label:Endgames.RoleLabel}} : en tant qu’{{label:Endgames.Attacker}}, vous recevez une position gagnante et devez la gagner ; en tant que {{label:Endgames.Defender}}, vous recevez une position nulle avec un pion ou une pièce de moins et devez tenir la nulle. Les deux mats n’ont pas de rôle de défenseur.
+- {{label:Endgames.FamilyLabel}} : {{label:Endgames.Family.KingPawnKing}}, {{label:Endgames.Family.QueenPawn}}, {{label:Endgames.Family.RookPawn}}, {{label:Endgames.Family.BishopKnightMate}}, {{label:Endgames.Family.QueenRook}} ou {{label:Endgames.Family.RookPawnRook}}.
+- {{label:Endgames.RoleLabel}} : en tant qu’{{label:Endgames.Attacker}}, vous recevez une position gagnante et devez la gagner ; en tant que {{label:Endgames.Defender}}, vous recevez une position nulle avec un pion ou une pièce de moins et devez tenir la nulle. {{label:Endgames.Family.BishopKnightMate}} et {{label:Endgames.Family.QueenRook}} n’ont pas de rôle de défenseur.
 - {{label:Endgames.LevelLabel}} : {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} ou {{label:Endgames.Level.Any}}. Les positions plus difficiles demandent plus de coups et plus de moments où un seul coup garde le résultat.
 - {{label:Endgames.ColourLabel}} : {{label:Endgames.White}}, {{label:Endgames.Black}} ou {{label:Endgames.Random}}. Cela décide seulement du camp que vous jouez.
+
+La première fois que vous choisissez {{label:Endgames.Family.RookPawnRook}}, une carte pour ses tables de finales (33 Mo) prend la place de {{label:Endgames.NewPosition}}. Cliquez sur {{label:Common.Install}} : une fois le téléchargement terminé, la première position démarre, et les sessions suivantes fonctionnent hors ligne. Dans {{label:Endgames.TechniqueLabel}}, choisissez {{label:Endgames.Technique.Lucena}} en attaque, et {{label:Endgames.Technique.Philidor}}, {{label:Endgames.Technique.Vancura}} ou {{label:Endgames.Technique.ShortSide}} en défense.
 
 Cliquez sur {{label:Endgames.NewPosition}} et jouez votre coup sur l’échiquier. Studio répond avec la défense la plus tenace ou l’attaque la plus exigeante.
 

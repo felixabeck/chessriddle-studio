@@ -7,7 +7,7 @@ use shakmaty_syzygy::SyzygyError;
 use specta::Type;
 
 use super::catalogue::EndgameRole;
-use super::grade::{changes_material, GradeError, Search};
+use super::grade::{after, changes_material, GradeError, Search};
 use super::tables::{Tables, Value};
 
 /// The longest move list a judgement replays.
@@ -111,13 +111,7 @@ impl History {
     }
 }
 
-fn after(position: &Chess, chess_move: &Move) -> Chess {
-    let mut child = position.clone();
-    child.play_unchecked(chess_move);
-    child
-}
-
-fn uci(chess_move: &Move) -> String {
+pub(super) fn uci(chess_move: &Move) -> String {
     chess_move.to_uci(CastlingMode::Standard).to_string()
 }
 
@@ -717,7 +711,7 @@ pub(crate) mod tests {
         );
         let tables = Tables::new(vec![LoadedSet::parse(
             "partial",
-            SetBytes::Shared(bytes.into()),
+            SetBytes::Owned(bytes.into()),
         )
         .unwrap()])
         .unwrap();
@@ -744,6 +738,66 @@ pub(crate) mod tests {
             judge(&tables, &start, EndgameRole::Defender, &[king_move]),
             Err(JudgeError::Probe(_))
         ));
+    }
+
+    #[test]
+    #[ignore = "needs the rook table set: ENDGAME_ROOK_SET=<file>"]
+    fn endgame_rook_judging_carries_the_lucena_through_its_promotion() {
+        let tables = crate::endgame::service::tests::tables_with_rook_set();
+        let start = position("3K4/3P2k1/8/8/8/8/r7/5R2 w - - 0 1");
+        let mut played: Vec<Move> = Vec::new();
+        for _ in 0..60 {
+            let mut position = start.clone();
+            for chess_move in &played {
+                position.play_unchecked(chess_move);
+            }
+            // The winning move that makes the most progress toward the promotion: the promotion
+            // itself, then the shortest way to the next zeroing move, a capture last (it would
+            // end the exercise before the pawn queens).
+            let (_, chess_move, judgement) = position
+                .legal_moves()
+                .into_iter()
+                .filter_map(|candidate| {
+                    let mut line = played.clone();
+                    line.push(candidate.clone());
+                    let judgement = judge(&tables, &start, EndgameRole::Attacker, &line).unwrap();
+                    if matches!(judgement, Judgement::Thrown { .. }) {
+                        return None;
+                    }
+                    let rank = if candidate.is_promotion() {
+                        0
+                    } else if candidate.is_capture() {
+                        u32::MAX
+                    } else {
+                        1 + tables
+                            .distance_to_zeroing(&after(&position, &candidate))
+                            .unwrap()
+                    };
+                    Some(((rank, uci(&candidate)), candidate, judgement))
+                })
+                .min_by(|left, right| left.0.cmp(&right.0))
+                .expect("a winning move exists in a won position");
+            played.push(chess_move);
+            match judgement {
+                Judgement::Continue { reply } => played.push(reply),
+                Judgement::Secured { reason, reply } => {
+                    played.extend(reply);
+                    let line: Vec<String> = played.iter().map(uci).collect();
+                    println!("Lucena secured by {reason:?}: {}", line.join(" "));
+                    assert!(
+                        matches!(
+                            reason,
+                            EndgameSecuredReason::MaterialChanged | EndgameSecuredReason::Checkmate
+                        ),
+                        "{reason:?}"
+                    );
+                    assert!(played.iter().any(Move::is_promotion), "{line:?}");
+                    return;
+                }
+                Judgement::Thrown { .. } => unreachable!(),
+            }
+        }
+        panic!("the Lucena was not secured within 60 moves");
     }
 
     #[test]

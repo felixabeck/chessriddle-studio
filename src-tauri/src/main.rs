@@ -1859,6 +1859,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             endgame::endgame_catalog,
             endgame::endgame_next_exercise,
             endgame::endgame_judge_move,
+            endgame::issue_endgame_table_download_destination,
             chessriddle::chessriddle_training_settings,
             chessriddle::chessriddle_save_training_settings,
             chessriddle::chessriddle_training_motifs,
@@ -2587,8 +2588,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         error
     })?;
     app.manage(app_state);
-    // The endgame trainer's tablebase service; its tables are built on first use.
-    app.manage(Arc::new(endgame::EndgameTables::default()));
+    // The endgame trainer's tablebase service; its tables are built on first use, and its
+    // downloaded sets are read from the app-owned endgame-tables directory.
+    let endgame_handle = app.handle().clone();
+    app.manage(Arc::new(endgame::EndgameTables::new(
+        endgame::AppOwnedSetDirectory::new(move || {
+            crate::infra::path_authority::AppDataDir::for_app(&endgame_handle)
+        }),
+    )));
     app.run({
         let guard = Arc::new(ExitGuard::default());
         move |app, event| {
@@ -6472,6 +6479,28 @@ mod blocking_offload_scans {
             "issue_engine_image_blocking must not join engine-images itself: {image}"
         );
 
+        let endgame = include_str!("endgame/mod.rs");
+        let tables = body_at_indent(
+            endgame,
+            &fn_signature(endgame, "issue_endgame_table_download_destination"),
+        );
+        let tables_at = tables
+            .find("ensure_app_owned_default_dir(")
+            .unwrap_or_else(|| {
+                panic!("the table destination must use ensure_app_owned_default_dir: {tables}")
+            });
+        assert!(
+            tables[tables_at..].contains("AppOwnedDefaultRoot::EndgameTables"),
+            "the table destination must pass EndgameTables: {tables}"
+        );
+        let service = include_str!("endgame/service.rs");
+        assert!(
+            service.contains("AppOwnedDefaultRoot::EndgameTables")
+                && !tables.contains("\"endgame-tables\"")
+                && !service.contains("\"endgame-tables\""),
+            "the endgame-tables leaf is spelled only by the path authority"
+        );
+
         let open_default = body_at_indent(workspace_authority, "fn kind_folder_open_path(");
         let open_call = "resolve_visible_default_dir(";
         let open_at = open_default.find(open_call).unwrap_or_else(|| {
@@ -7528,18 +7557,23 @@ mod blocking_offload_scans {
                 "migrate_legacy_lichess_token",
                 "migrates Lichess token into native credential store only",
             ),
-            // endgame/mod.rs (embedded tables and pools; touches no switchable folder)
+            // endgame/mod.rs (embedded tables and pools, and the app-owned endgame-tables
+            // directory, which is never a switchable folder)
             (
                 "endgame_catalog",
-                "lists embedded endgame pools and in-memory table readiness only",
+                "lists embedded endgame pools and table readiness from the app-owned endgame-tables directory only",
             ),
             (
                 "endgame_next_exercise",
-                "picks from embedded endgame pools only; touches no switchable folder",
+                "picks from embedded endgame pools and checks table readiness in the app-owned endgame-tables directory only",
             ),
             (
                 "endgame_judge_move",
-                "probes in-memory endgame tables only; touches no switchable folder",
+                "probes endgame tables from the app-owned endgame-tables directory only; touches no switchable folder",
+            ),
+            (
+                "issue_endgame_table_download_destination",
+                "registers the app-owned endgame-tables directory, which has no folder switch",
             ),
             // opening.rs (embedded ECO opening tables in memory)
             (

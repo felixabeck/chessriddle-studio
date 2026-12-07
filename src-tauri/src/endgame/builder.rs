@@ -16,6 +16,7 @@ use std::time::Instant;
 use shakmaty::fen::Fen;
 use shakmaty::{EnPassantMode, Position, Square};
 
+use super::catalogue::TableSource;
 use super::catalogue::{
     canonical_trainee, position_from_squares, squares_of, stored_form, tests::REFERENCES,
     EndgameRole, EndgameTechnique, TECHNIQUES,
@@ -23,7 +24,7 @@ use super::catalogue::{
 use super::grade::build::{score, AttackerSearch, MIN_ATTACKER_DISTANCE};
 use super::grade::Search;
 use super::pool::{self, level_cuts, level_of, POOL_CAP};
-use super::service::built_in_tables;
+use super::service::{built_in_tables, tests::tables_with_rook_set};
 use super::table_set;
 use super::tables::{Tables, Value};
 
@@ -332,7 +333,11 @@ fn endgame_build_pools() {
             std::thread::Builder::new()
                 .stack_size(BUILD_STACK_BYTES)
                 .spawn(move || {
-                    let tables = built_in_tables().expect("built-in tables");
+                    // A downloaded family's pools need its set: `ENDGAME_ROOK_SET`.
+                    let tables = match technique.family().table_source() {
+                        TableSource::BuiltIn => built_in_tables().expect("built-in tables"),
+                        TableSource::Download(_) => tables_with_rook_set(),
+                    };
                     let (bytes, text) = build(technique, &tables);
                     std::fs::write(format!("{out}/{}.pool", technique.id()), bytes)
                         .expect("write pool");

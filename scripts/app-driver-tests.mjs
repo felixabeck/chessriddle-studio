@@ -232,6 +232,7 @@ test("verify-app single-flow modes including --coach-notebook, --coach-review, -
   assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--external-link"));
   assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--library-drag"));
   assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--repertoire-scale"));
+  assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--endgame-table-set"));
   for (const targetFlag of [
     "--coach-notebook",
     "--coach-review",

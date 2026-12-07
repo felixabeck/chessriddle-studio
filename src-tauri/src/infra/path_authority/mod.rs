@@ -1953,6 +1953,8 @@ pub enum PathOperation {
     DownloadFile,
     DownloadArchive,
     EngineInstall,
+    /// Marks the app-owned endgame-tables root, so its downloads are the table-set class.
+    EndgameTableInstall,
     SnapshotWrite,
     LogWrite,
     OpenShell,
@@ -1978,6 +1980,7 @@ fn is_database_file_operation(op: PathOperation) -> bool {
         | PathOperation::DownloadFile
         | PathOperation::DownloadArchive
         | PathOperation::EngineInstall
+        | PathOperation::EndgameTableInstall
         | PathOperation::SnapshotWrite
         | PathOperation::LogWrite
         | PathOperation::OpenShell => false,
@@ -2119,6 +2122,8 @@ enum EntryPurpose {
     EngineResource,
     OpeningBook,
     EngineImage,
+    /// The app-owned endgame-tables directory: receives table-set downloads only.
+    EndgameTablesRoot,
 }
 
 #[derive(
@@ -2219,6 +2224,10 @@ fn canonical_operations(purpose: EntryPurpose) -> Vec<PathOperation> {
         EntryPurpose::EngineResource => vec![PathOperation::EngineResourceRead],
         EntryPurpose::OpeningBook => vec![PathOperation::OpeningBookRead],
         EntryPurpose::EngineImage => vec![PathOperation::ImageRead],
+        EntryPurpose::EndgameTablesRoot => vec![
+            PathOperation::EndgameTableInstall,
+            PathOperation::DownloadFile,
+        ],
     }
 }
 
@@ -2231,6 +2240,7 @@ fn purpose_matches_shape(purpose: EntryPurpose, class: PathClass, target_is_dir:
             | EntryPurpose::DatabaseFolder
             | EntryPurpose::PuzzleRoot
             | EntryPurpose::EngineRoot
+            | EntryPurpose::EndgameTablesRoot
     ) || (purpose == EntryPurpose::EngineResource && target_is_dir);
     let expected_class = if expected_dir {
         PathClass::PersistentCustomRoot
@@ -2260,6 +2270,7 @@ fn purpose_for_shape(
         EntryPurpose::EngineResource,
         EntryPurpose::OpeningBook,
         EntryPurpose::EngineImage,
+        EntryPurpose::EndgameTablesRoot,
     ];
     candidates.into_iter().find(|purpose| {
         purpose_matches_shape(*purpose, class, target_is_dir)
@@ -2278,7 +2289,10 @@ fn owner_families_for_purpose(purpose: EntryPurpose) -> Option<Vec<PathOwnerFami
             Family::PracticeDeck,
         ],
         EntryPurpose::DownloadDestination => vec![Family::DownloadDestination],
-        EntryPurpose::DatabaseRoot | EntryPurpose::PuzzleRoot | EntryPurpose::EngineRoot => vec![],
+        EntryPurpose::DatabaseRoot
+        | EntryPurpose::PuzzleRoot
+        | EntryPurpose::EngineRoot
+        | EntryPurpose::EndgameTablesRoot => vec![],
         EntryPurpose::DatabaseFile => vec![
             Family::RecentFiles,
             Family::ReferenceDatabase,
@@ -2453,6 +2467,8 @@ pub(crate) enum AppOwnedDefaultRoot {
     Coach,
     VersionHistory,
     PositionStatistics,
+    /// Downloaded endgame table sets.
+    EndgameTables,
     #[cfg(target_os = "macos")]
     EngineLaunch,
 }
@@ -2474,6 +2490,7 @@ impl AppOwnedDefaultRoot {
         Self::Coach,
         Self::VersionHistory,
         Self::PositionStatistics,
+        Self::EndgameTables,
         #[cfg(target_os = "macos")]
         Self::EngineLaunch,
     ];
@@ -2494,6 +2511,7 @@ impl AppOwnedDefaultRoot {
             Self::Coach => "coach",
             Self::VersionHistory => "version-history",
             Self::PositionStatistics => "position-statistics",
+            Self::EndgameTables => "endgame-tables",
             #[cfg(target_os = "macos")]
             Self::EngineLaunch => "engine-launch",
         }
@@ -2518,7 +2536,9 @@ impl AppOwnedDefaultRoot {
             | Self::Engines
             | Self::EngineImages
             | Self::Puzzles
-            | Self::Practice => None,
+            | Self::Practice
+            // Public data, like the puzzle sets.
+            | Self::EndgameTables => None,
         }
     }
 }
@@ -4461,6 +4481,7 @@ fn is_write_operation(op: PathOperation) -> bool {
             | PathOperation::DatabaseExport
             | PathOperation::PuzzleDelete
             | PathOperation::EngineInstall
+            | PathOperation::EndgameTableInstall
             | PathOperation::SnapshotWrite
             | PathOperation::LogWrite
     )
@@ -4484,6 +4505,7 @@ fn allows_missing_leaf(op: PathOperation) -> bool {
         | PathOperation::ImageRead
         | PathOperation::DocumentRead
         | PathOperation::EngineInstall
+        | PathOperation::EndgameTableInstall
         | PathOperation::SnapshotWrite
         | PathOperation::LogWrite
         | PathOperation::OpenShell => false,
@@ -5227,6 +5249,23 @@ impl PathAuthority {
             "puzzle",
             expected_identity,
         )?))
+    }
+
+    /// The download destination for table-set files: the app-owned endgame-tables directory,
+    /// registered with operations that make every download into it the table-set class.
+    pub(crate) fn endgame_tables_download_destination(
+        &mut self,
+        directory: &AuthorizedDir,
+    ) -> Result<PathRef, Error> {
+        let root = self.get_or_create_root(
+            directory.path(),
+            "Endgame tables",
+            canonical_operations(EntryPurpose::EndgameTablesRoot),
+            "endgame tables",
+            Some(directory.identity()),
+        )?;
+        let _ = self.resolve(&root, PathOperation::DownloadFile, &[])?;
+        Ok(root)
     }
 
     pub(crate) fn get_or_create_engine_root(
@@ -6599,6 +6638,7 @@ const APP_OWNED_DEFAULT_ROOT_LEAVES: &[(AppOwnedDefaultRoot, &str)] = &[
         AppOwnedDefaultRoot::PositionStatistics,
         "position-statistics",
     ),
+    (AppOwnedDefaultRoot::EndgameTables, "endgame-tables"),
     #[cfg(target_os = "macos")]
     (AppOwnedDefaultRoot::EngineLaunch, "engine-launch"),
 ];

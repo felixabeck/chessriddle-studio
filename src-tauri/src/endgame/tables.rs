@@ -18,16 +18,14 @@ use super::table_set::{self, TableSetError, TableSetIndex};
 #[derive(Clone)]
 pub enum SetBytes {
     Static(&'static [u8]),
-    #[cfg(test)]
-    Shared(Arc<[u8]>),
+    Owned(Arc<[u8]>),
 }
 
 impl SetBytes {
     fn as_slice(&self) -> &[u8] {
         match self {
             Self::Static(bytes) => bytes,
-            #[cfg(test)]
-            Self::Shared(bytes) => bytes,
+            Self::Owned(bytes) => bytes,
         }
     }
 }
@@ -249,7 +247,7 @@ pub(crate) mod tests {
     fn a_slice_reads_only_its_own_range() {
         let bytes: Arc<[u8]> = Arc::from((0u8..100).collect::<Vec<_>>());
         let slice = TableSlice {
-            bytes: SetBytes::Shared(bytes),
+            bytes: SetBytes::Owned(bytes),
             offset: 10,
             length: 20,
         };
@@ -271,8 +269,8 @@ pub(crate) mod tests {
     fn a_table_name_in_two_sets_is_refused() {
         let table = table_set::tests::fake_table("KPvK.rtbw");
         let bytes = table_set::encode(vec![("KPvK.rtbw".to_owned(), table)]);
-        let first = LoadedSet::parse("a", SetBytes::Shared(Arc::from(bytes.clone()))).unwrap();
-        let second = LoadedSet::parse("b", SetBytes::Shared(Arc::from(bytes))).unwrap();
+        let first = LoadedSet::parse("a", SetBytes::Owned(Arc::from(bytes.clone()))).unwrap();
+        let second = LoadedSet::parse("b", SetBytes::Owned(Arc::from(bytes))).unwrap();
         let error = Tables::new(vec![first, second]).expect_err("duplicate refused");
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }

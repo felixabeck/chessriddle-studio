@@ -190,3 +190,37 @@ title is a new download and earlier copies keep working). Within the same year k
    download accepts a zstd stream like the database download. Test with the Rust test
    `catalog_minisign_production_verifies_committed_puzzle_catalog`, `src/utils/db.test.ts`, and an
    install from Puzzles → Add puzzle database in the real app.
+
+## Endgame table sets
+
+The Endgames tab's rook family (rook and pawn against rook) needs Syzygy tables that are too large
+to bundle. They travel as one table-set file per family (`src-tauri/src/endgame/table_set.rs`),
+hosted as a data release and listed in `src/catalogs/tablebases.json`. The tables are by Ronald de
+Man (https://github.com/syzygy1/tb), whose README permits free redistribution; the release notes
+and the card credit him. The first set: `krpkr`, release `data-endgames-krpkr-2026-12`, 34,245,396
+bytes, sha256 `ffb6404e5836d3d650b2cd69e379af6564632da80bac45bceb97da4f1a619c16`.
+
+1. **Download the tables** from https://tablebase.lichess.ovh/tables/standard/3-4-5-wdl/ and
+   `/3-4-5-dtz/` and check each against the sha256 list one level up. The rook set holds
+   `KRPvKR.rtbw`, `KRPvKR.rtbz`, `KQRvKR.rtbw`, `KRRvKR.rtbw`, `KRBvKR.rtbw` and `KRNvKR.rtbw`.
+2. **Build the set** with the developer test (the same input always gives the same bytes):
+
+   ```bash
+   ENDGAME_SET_SOURCE=<dir> ENDGAME_SET_NAMES=KQRvKR.rtbw,KRBvKR.rtbw,KRNvKR.rtbw,KRPvKR.rtbw,KRPvKR.rtbz,KRRvKR.rtbw ENDGAME_SET_OUT=<dir>/krpkr.tables agent-gate cargo test --bins -- --ignored --exact endgame::builder::endgame_build_table_set
+   ```
+
+3. **Pools and checks.** The rook pools are built with the set
+   (`ENDGAME_ROOK_SET=<file> ENDGAME_POOL_TECHNIQUES=lucena,philidor,vancura,short-side`, see
+   `src-tauri/src/endgame/builder.rs`), and the rook verification tests run against it:
+   `ENDGAME_ROOK_SET=<file> agent-gate cargo test --bins -- --ignored endgame_rook_`.
+4. **Host** it as a data release, never an app release:
+   `gh release create data-endgames-<id>-<YYYY-MM> <file> -R felixabeck/chessriddle-studio --prerelease --latest=false --title "Data: … (for ChessRiddle Studio)" --notes-file <notes>`.
+   The notes credit Ronald de Man and name the tables, the source and the sha256. Then check that
+   `gh release view --json tagName` still names the app release and that the asset URL answers 200
+   with the expected length and sha256.
+5. **Catalog entry and signatures**: `id`, `title`, `description`, `size`, `downloadLink`,
+   `sha256`; sign the entry payload and the catalog exactly as in step 8 of "Lumbra's Gigabase",
+   writing `src/catalogs/tablebases.json.minisig`.
+6. **Test**: `catalog_minisign_production_verifies_committed_table_set_catalog`,
+   `e2e/endgame-training.spec.ts` and `pnpm verify:app --endgame-table-set` (it downloads the
+   hosted file). Keep the data release as long as a released app version points to it.

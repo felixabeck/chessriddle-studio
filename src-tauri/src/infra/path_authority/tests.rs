@@ -1605,6 +1605,7 @@ fn is_database_file_operation_classifies_every_variant() {
             | PathOperation::DownloadFile
             | PathOperation::DownloadArchive
             | PathOperation::EngineInstall
+            | PathOperation::EndgameTableInstall
             | PathOperation::SnapshotWrite
             | PathOperation::LogWrite
             | PathOperation::OpenShell => false,
@@ -1630,6 +1631,7 @@ fn is_database_file_operation_classifies_every_variant() {
         PathOperation::DownloadFile,
         PathOperation::DownloadArchive,
         PathOperation::EngineInstall,
+        PathOperation::EndgameTableInstall,
         PathOperation::SnapshotWrite,
         PathOperation::LogWrite,
         PathOperation::OpenShell,

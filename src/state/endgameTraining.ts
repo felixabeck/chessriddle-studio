@@ -217,6 +217,30 @@ export function createEndgameSessions(api: EndgameApi) {
         return { ...results, firstTry: results.firstTry + 1 };
     };
 
+    /** A family's set is not installed: back to the selection, whose catalogue shows its download. */
+    const tablesMissing = (tabId: string, entry: Entry) => {
+        publish(entry, { phase: "idle", exercise: null, moves: [], treeStore: null });
+        void loadCatalog(tabId);
+    };
+
+    const loadCatalog = async (tabId: string) => {
+        const entry = ensure(tabId);
+        const identity = Symbol("endgame catalogue");
+        entry.catalogRequest = identity;
+        const current = () => entries.get(tabId) === entry && entry.catalogRequest === identity;
+        publish(entry, {
+            catalogPending: true,
+            catalogFailure: null,
+        });
+        try {
+            const catalog = await api.endgameCatalog();
+            if (current()) publish(entry, { catalog, catalogPending: false });
+        } catch (cause) {
+            if (current())
+                publish(entry, { catalogPending: false, catalogFailure: category(cause) });
+        }
+    };
+
     const judge = async (tabId: string, entry: Entry, moves: readonly string[]) => {
         const exercise = entry.state.exercise;
         if (!exercise) return;
@@ -235,6 +259,10 @@ export function createEndgameSessions(api: EndgameApi) {
                 moves: [...moves],
             });
             if (!live(tabId, entry, identity)) return;
+            if (judgement.kind === "tablesMissing") {
+                tablesMissing(tabId, entry);
+                return;
+            }
             if (judgement.kind === "thrown") {
                 publish(entry, {
                     phase: "thrown",
@@ -275,23 +303,7 @@ export function createEndgameSessions(api: EndgameApi) {
         remove(tabId: string) {
             entries.delete(tabId);
         },
-        async loadCatalog(tabId: string) {
-            const entry = ensure(tabId);
-            const identity = Symbol("endgame catalogue");
-            entry.catalogRequest = identity;
-            const current = () => entries.get(tabId) === entry && entry.catalogRequest === identity;
-            publish(entry, {
-                catalogPending: true,
-                catalogFailure: null,
-            });
-            try {
-                const catalog = await api.endgameCatalog();
-                if (current()) publish(entry, { catalog, catalogPending: false });
-            } catch (cause) {
-                if (current())
-                    publish(entry, { catalogPending: false, catalogFailure: category(cause) });
-            }
-        },
+        loadCatalog,
         /** Asks for a new position; the one on the board, if unsolved and played, counts as not solved. */
         async next(tabId: string, selection: EndgameSelection) {
             const entry = ensure(tabId);
@@ -314,6 +326,10 @@ export function createEndgameSessions(api: EndgameApi) {
             try {
                 const answer = await api.endgameNextExercise(selection);
                 if (!live(tabId, entry, identity)) return;
+                if (answer.kind === "tablesMissing") {
+                    tablesMissing(tabId, entry);
+                    return;
+                }
                 const exercise: EndgameExercise = {
                     fen: answer.fen,
                     trainee: answer.trainee,
@@ -380,6 +396,29 @@ export function createEndgameSessions(api: EndgameApi) {
                 shownMove: true,
                 treeStore: notation(state.exercise, moves),
             });
+        },
+        /**
+         * After a family's table set was installed: reloads the catalogue (the service finds the
+         * set on that call) and, when the tab is still open, idle on that family and the family is
+         * now ready, asks for a position with the selection current at that moment, unless an
+         * unsolved exercise is on the board. A tab closed during the download is not brought back.
+         */
+        async afterInstall(
+            tabId: string,
+            family: EndgameSelection["family"],
+            currentSelection: (catalog: EndgameCatalog) => EndgameSelection | null,
+        ) {
+            if (!entries.has(tabId)) return;
+            await loadCatalog(tabId);
+            const entry = entries.get(tabId);
+            const catalog = entry?.state.catalog;
+            if (!entry || !catalog || entry.state.catalogFailure) return;
+            // A running exercise of another family is never replaced; a solved one may be.
+            if (entry.state.exercise && entry.state.phase !== "secured") return;
+            const ready = catalog.families.find((candidate) => candidate.family === family);
+            const selection = currentSelection(catalog);
+            if (ready?.tables !== "ready" || selection?.family !== family) return;
+            await this.next(tabId, selection);
         },
         /** Repeats the failed exercise request: the same selection or the same move list. */
         async retry(tabId: string) {
