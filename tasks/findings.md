@@ -32392,3 +32392,18 @@ Recurred on 235cd56cf (f-20261206-03 fix; GameSelector and the files-preview e2e
 
 Fixed in 8a8e13af5 (d-20261207-01). Cause: `playwright.config.ts` ran six workers on the 4-vCPU `ubuntu-latest` runner (the repo is public). The trace of job 146386537875 shows no stall: every action is uniformly slow (ArrowDown 0.5-0.7 s each). Across four recent CI runs, 28 of 674 tests took 30 s or more. Local reproduction in the e2e container limited to `--cpus=4`, shard 2/3: six workers took 6.7 min, test-time sum 2025 s, p90 12.7 s, slowest 30.5 s (the two named tests 30.5 and 28.3 s); four workers took 6.5 min, sum 1326 s, p90 8.4 s, slowest 19.3 s (18.9 and 19.3 s). Workers are now `Math.min(6, availableParallelism())`: unchanged six on this 24-CPU host ("Running 27 tests using 6 workers", files-preview 27/27), four on the CI runner. Rejected: a longer timeout, splitting the two tests (28 tests share the cause), and a CI rerun. Reviewed by agy lenses correctness and root-cause (approved; root-cause asks for the hosted proof, which is the Test run of this push: a red e2e shard there reopens this finding through the own-red path).
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"5b5073f3a7312a56305a3e7478601b5621a10f5cedde3fffb8b74d16995b576a","header_sha256":"08a0ac8e465353270b3e4b3168e69d83f7533d586f365f6d8b8004e7add25fe3","header_status":"handled","input_sha256":"6c116b14227bbabc131a3c21c8fbde77882959e31e2da99c077b9100b2d19a4d","kind":"mutation-receipt","operation":"a5891e82d8c3acfd19d8213b5a0e9586daf568d81b43714f0e58de26670fc26b","options":{"section":null},"request_id_sha256":null,"results":["f-20261207-01"],"target":"f-20261207-01","v":1} -->
+
+---
+
+## 2026-12-07 — filed through the inbox spool
+
+### CI e2e (1/3): board-focus-webkit presses Escape before the grip menu holds focus, and the menu stays open
+
+* **ID:** f-20261207-02 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 47805269625
+* **Defect:** `e2e/board-focus.spec.ts:97` clicks the arrange grip, waits only until the menu is visible and presses Escape at once. Under CI load in WebKit the Escape can arrive before the menu has taken focus, so it does not reach the menu and the menu stays open (`getByRole("menu")` still 1 after 8 s). The test's own comment says the menu "keeps the keyboard", which it never waits for.
+* **Failure scenario:** Test run 47805269625 on 095c0c6cb (first red run, the same run), job `e2e (1/3)` 146581457091: `board-focus-webkit` fails at line 118 while the chromium project's same test passes; locally in the e2e container the WebKit test passes 3 of 3 on 095c0c6cb + the puzzle-training-parity commits.
+* **Spotted outside diff:** direct work 2026-12-07 puzzle-training-parity, `pnpm ci:remote:check` before push; that change does not touch board focus, menus or this spec.
+* **Proof:** the test waits until focus is inside the menu before pressing Escape, passes repeatedly in the container in WebKit, and the next Test run's e2e jobs are green.
+* **Repair owner:** ee63c3fe-55f1-41c2-89e3-bfd7f9980261 on tuxedo-atlas, 2026-12-07T11:44:09Z
