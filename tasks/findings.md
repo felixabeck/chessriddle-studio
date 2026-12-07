@@ -32350,13 +32350,18 @@ Red CI repaired in the commit after 6a24a4f89: the verdict captures use scrollba
 
 ### Lines from here's delete confirmation names "Edit → Undo", which Windows and Linux do not have and which on macOS does not undo the deletion
 
-* **ID:** f-20261206-11 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261206-11 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** review lens (review-root-cause, agy) on the v1.7.0 release notes, 2026-12-06; verified in the code by the release session.
 * **Where:** `src/components/panels/practice/RepertoireLinesList.tsx:305` (`Board.Repertoire.Lines.DeleteUndo` with `menu: t("Menu.Edit")`, `action: t("Menu.Edit.Undo")`), all 16 catalogues; `src/routes/-appMenu.ts:262-294` (`macOSEditMenu` only when `isMacOS`).
 * **Failure scenario:** a Windows or Linux user deletes several lines in the Repertoire panel's "Lines from here" list; the confirmation says "Edit → Undo brings them back", but the window has no Edit menu. On macOS the Edit menu's Undo is a predefined native text item (`src/routes/__root.tsx:96-100`), and `src/state/keybinds.macos.test.tsx:82` asserts `firedByNativeMenu("UNDO")` is false, so choosing it does not restore the lines. The working route is the UNDO keybinding (`Ctrl/Cmd+Z`, `src/state/keybinds.ts:119-123`).
 * **Defect:** the hint names a menu path instead of the action that actually undoes a tree edit.
 * **Next:** name the UNDO shortcut from the keybinding store (the user may have rebound it) instead of a menu path, or give the confirmation an Undo action; update the 16 catalogues through `pnpm i18n:extract`. The v1.7.0 release notes already say "Undo (Ctrl/Cmd+Z)".
+* **Handled 2026-12-07 (drain):** the "Lines from here" delete confirmation now names the Undo key instead of a menu path. `RepertoireLinesList` reads `keyMapAtom.UNDO.keys` (so a rebound key is shown) and interpolates `formatKeymap(...)` into `Board.Repertoire.Lines.DeleteUndo` as `{{key}}` — the same pattern `Board.Action.SavePGN` uses in `BoardControls.tsx`. All 16 catalogues changed from "{{menu}} → {{action}} …" to "{{key}} …"; `pnpm i18n:extract` produced no further change. The test now rebinds UNDO to `alt+u`, asserts the hint carries that key, and asserts no `Menu.Edit` text appears; it fails with the fix reverted (1 failed / 12 passed) and passes with it (13/13).
+* **Rejected:** an Undo button inside the confirmation. The deletion has not happened yet when the dialog shows, and the success notification already follows; a key hint keeps the dialog unchanged.
+* **Also fixed (same defect, found by review-root-cause):** the Repertoires Guide topic (English + 14 translations, `src/components/assistant/topics/**/repertoires.md`) said the same; it now names {{label:Settings.Keybinds.Actions.UNDO}} with `Ctrl/Cmd+Z`, the convention of `keyboard-shortcuts.md`, with the translations' source hash updated. `RepertoireInfo.test.tsx` mocks `@/platform/native` because its lazy import of the list now loads `keybinds.ts`. `e2e/repertoire-lists.spec.ts` asserts the rendered "ctrl+z brings them back." (container run 3 passed).
+* **Commit:** c57d16657. Lenses (agy): correctness, root-cause, tests, chess-semantics; round 2 all APPROVED.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"20070ae2cbc3768fcbee9a81b70fa3421f6141186b93146b216d90eced42e88d","header_sha256":"6d4afe4c9b6031c25286224902429f7c472c30b559eb132d9836a22f0f872bb9","header_status":"handled","input_sha256":"8d61ed519f6af211af8c2373cdbc2232c45491f1e32258de35353f59513384a7","kind":"mutation-receipt","operation":"43cda191f50e8e351bb8cc538a27900a308fdd685a6ebe6483a30ce116be82d4","options":{"section":null},"request_id_sha256":null,"results":["f-20261206-11"],"target":"f-20261206-11","v":1} -->
 
 ---
 
