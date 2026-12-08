@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles et entraînement tactique
 summary: Résolvez des exercices tactiques avec l’entraînement en ligne ChessRiddle ou avec des bases de problèmes hors ligne.
-source: 2aea440c2e8bca84
+source: dd73f8cbb623d71a
 ---
 
 Pour commencer à résoudre des problèmes, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.Puzzle.Title}}.
@@ -18,4 +18,5 @@ Lorsque l’entraînement ChessRiddle est disponible, vous pouvez basculer entre
 **{{label:Puzzle.Source.Offline}}** utilise des bases de problèmes locales stockées dans [[setting:puzzles-directory]] :
 - Ouvrez le menu déroulant des bases et choisissez {{label:Common.AddNew}} pour télécharger une base de problèmes depuis le catalogue, ou cliquez sur {{label:Puzzle.ChooseLocalFolder}} pour choisir un dossier local.
 - Cliquez sur {{label:SideBar.Settings}} (l’icône d’engrenage) pour définir {{label:Puzzle.RatingRange}}, filtrer par {{label:Puzzle.Theme}} et activer ou désactiver {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} et {{label:Puzzle.TrackPuzzleTime}}.
+- {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} ou {{label:Training.Reply.Slow}}) définit combien de temps Studio attend après votre coup avant de jouer la réponse de l’adversaire. C’est le même réglage que dans l’onglet des finales.
 - Supprimez la base de problèmes sélectionnée avec {{label:Puzzle.DeleteDatabase}}.

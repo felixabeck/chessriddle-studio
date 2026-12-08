@@ -2,7 +2,7 @@
 id: puzzles
 title: Sjakknøtter og taktikktrening
 summary: Løs taktikkoppgaver med nettbasert ChessRiddle-trening eller frakoblede oppgavedatabaser.
-source: 2aea440c2e8bca84
+source: dd73f8cbb623d71a
 ---
 
 For å begynne å løse oppgaver åpner du [[page:new-tab]] og klikker {{label:Home.Card.Puzzle.Title}}.
@@ -18,4 +18,5 @@ Når ChessRiddle-trening er tilgjengelig, kan du bytte mellom {{label:Puzzle.Sou
 **{{label:Puzzle.Source.Offline}}** bruker lokale oppgavedatabaser lagret i [[setting:puzzles-directory]]:
 - Åpne databaselisten og velg {{label:Common.AddNew}} for å laste ned en oppgavedatabase fra katalogen, eller klikk {{label:Puzzle.ChooseLocalFolder}} for å velge en lokal mappe.
 - Klikk {{label:SideBar.Settings}} (tannhjulikonet) for å angi {{label:Puzzle.RatingRange}}, filtrere etter {{label:Puzzle.Theme}} og slå av/på {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} og {{label:Puzzle.TrackPuzzleTime}}.
+- {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} eller {{label:Training.Reply.Slow}}) bestemmer hvor lenge Studio venter etter trekket ditt før det spiller motstanderens svar. Det er den samme innstillingen som i sluttspillfanen.
 - Fjern den valgte oppgavedatabasen med {{label:Puzzle.DeleteDatabase}}.

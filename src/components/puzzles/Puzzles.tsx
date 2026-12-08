@@ -41,6 +41,7 @@ import { normalizeError, runDestructiveWithRefresh } from "@/platform/errors";
 import {
   captureTreePositionOwner,
   getPuzzleProgress,
+  pendingReply,
   type Completion,
   getPuzzleDatabases,
   type Puzzle,
@@ -767,7 +768,10 @@ function PuzzleSessionView({ sourceControl }: { sourceControl: ReactNode }) {
       ? positionFromFen(puzzles[currentPuzzle]?.fen)[0]?.turn
       : null;
 
-  const hintMove = getPuzzleProgress(puzzles[currentPuzzle], root, position).nextMove;
+  // While the opponent's reply waits out the reply speed, the next stored move is not the trainee's.
+  const hintMove = pendingReply(puzzles[currentPuzzle], root, position)
+    ? null
+    : getPuzzleProgress(puzzles[currentPuzzle], root, position).nextMove;
 
   async function deleteDatabase(deletedDb: PathRef, close: () => void) {
     try {
@@ -815,6 +819,7 @@ function PuzzleSessionView({ sourceControl }: { sourceControl: ReactNode }) {
           generatePuzzle={(database, isCurrent) => generatePuzzle(database, false, isCurrent)}
           db={effectiveSelectedDb}
           blocked={completionRetry?.attemptId === attemptId && completionRetry.owns()}
+          playingSolution={isPlayingSolution}
         />
       </Portal>
       <Portal target="#topRight" style={{ height: "100%" }}>

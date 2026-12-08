@@ -18,21 +18,19 @@ import { getDefaultStore, useAtom, useSetAtom } from "jotai";
 import { type ReactNode, useCallback, useEffect, useId, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import GameNotation from "@/components/common/GameNotation";
+import ReplyPaceControl from "@/components/puzzles/ReplyPaceControl";
 import { TreeStateProvider } from "@/components/common/TreeStateContext";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import PuzzleBoardSurface from "@/components/puzzles/PuzzleBoardSurface";
 import { tabsAtom } from "@/state/atoms";
 import {
   effectiveSelection,
-  endgameReplyPaceAtom,
   endgameSelectionAtom,
   endgameSessions as sessions,
   initialSession,
   levelCounts,
-  REPLY_PACES,
   asksToSwitch,
   traineeToMove,
-  type ReplyPace,
   type StoredEndgameSelection,
 } from "@/state/endgameTraining";
 import { positionFromFen } from "@/utils/chessops";
@@ -45,7 +43,6 @@ import {
   failureMessage,
   familyLabel,
   levelNames,
-  replyPaceLabel,
   securedMessage,
   techniqueLabel,
   thrownMessage,
@@ -64,7 +61,6 @@ export default function EndgameTraining({ id }: { id: string }) {
   const { t } = useTranslation();
   const session = useEndgameSession(id);
   const [stored, setStored] = useAtom(endgameSelectionAtom);
-  const [pace, setPace] = useAtom(endgameReplyPaceAtom);
   const setTabs = useSetAtom(tabsAtom);
   const { catalog, phase, exercise, moves, thrown, secured, failure, results, treeStore } = session;
   const selection = catalog ? effectiveSelection(stored, catalog) : null;
@@ -385,17 +381,8 @@ export default function EndgameTraining({ id }: { id: string }) {
                       ]}
                     />
                   </ChoiceRow>
-                  <ChoiceRow label={t("Endgames.ReplyLabel")}>
-                    <SegmentedControl
-                      fullWidth
-                      value={pace}
-                      onChange={(value) => setPace(value as ReplyPace)}
-                      data={REPLY_PACES.map((value) => ({
-                        value,
-                        label: replyPaceLabel(value, t),
-                      }))}
-                      data-endgame-reply-pace
-                    />
+                  <ChoiceRow label={t("Training.ReplyLabel")}>
+                    <ReplyPaceControl />
                   </ChoiceRow>
                 </div>
                 {offerSwitch ? (

@@ -28,7 +28,7 @@ import { positionFromFen } from "@/utils/chessops";
 import { INITIAL_FEN } from "chessops/fen";
 import { getPuzzleProgress, type Puzzle } from "@/utils/puzzles";
 import { defaultPuzzleDatabaseProgressId } from "@/utils/db";
-import { defaultTree, getNodeAtPath, type TreeState } from "@/utils/treeReducer";
+import { defaultTree, getBoardState, getNodeAtPath, type TreeState } from "@/utils/treeReducer";
 import {
   puzzleTimerFamily,
   eraseDrawablesOnClickAtom,
@@ -44,6 +44,7 @@ import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTrai
 import { trainingSettings } from "@/state/chessRiddleTrainingSettings";
 import { trainingSummary } from "@/state/chessRiddleTrainingSummary";
 import { keyMapAtom } from "@/state/keybinds";
+import { replyPaceAtom, type ReplyPace } from "@/state/replyPace";
 import * as puzzleSessions from "@/state/puzzleSession";
 import { TauriCommandError } from "@/platform/tauri";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -1896,6 +1897,161 @@ test("a still-owned human move installs the normal stored reply through the actu
   expect(mocks.notificationShow).not.toHaveBeenCalled();
 });
 
+async function renderPausedReply() {
+  const atoms = await renderPriorPuzzle(
+    [puzzleRow({ moves: ["e2e4", "e7e5", "g1f3", "b8c6"] })],
+    0,
+    ["e4"],
+  );
+  await act(async () => {
+    atoms.set(jumpToNextPuzzleAtom, false);
+    atoms.set(replyPaceAtom, "normal");
+  });
+  vi.useFakeTimers();
+  return atoms;
+}
+
+/** The reply's own timers, told apart from sound and storage timers by their delay. */
+function watchReplyTimers(delay = 700) {
+  const set = vi.spyOn(globalThis, "setTimeout");
+  const clear = vi.spyOn(globalThis, "clearTimeout");
+  const scheduled = () =>
+    set.mock.calls.flatMap((call, index) =>
+      call[1] === delay ? [set.mock.results[index]!.value as unknown] : [],
+    );
+  return {
+    scheduled: () => scheduled().length,
+    cancelled: () => scheduled().filter((id) => clear.mock.calls.some(([c]) => c === id)).length,
+  };
+}
+
+test("at Normal reply speed the move stands 0.7 s before the reply and the board takes no move meanwhile", async () => {
+  await renderPausedReply();
+  const timers = watchReplyTimers();
+  await humanMove("e7", "e5");
+  expect(timers.scheduled()).toBe(1);
+  expect(treeStore.getState().currentNode().san).toBe("e5");
+  expect(mocks.board!.movable!.color).toBeUndefined();
+  // The next stored move is the opponent's, so there is no hint to give yet.
+  expect(hintButton().disabled).toBe(true);
+  await act(async () => vi.advanceTimersByTime(699));
+  expect(treeStore.getState().currentNode().san).toBe("e5");
+  await act(async () => vi.advanceTimersByTime(1));
+  expect(treeStore.getState().position).toEqual([0, 0, 0]);
+  expect(treeStore.getState().currentNode().san).toBe("Nf3");
+  expect(mocks.board!.movable!.color).toBe("black");
+  expect(hintButton().disabled).toBe(false);
+  expect(storedPuzzles()[0].completion).toBe("incomplete");
+  // Stepping back to a position whose reply already stands schedules nothing.
+  await act(async () => treeStore.getState().goToMove([0, 0]));
+  expect(timers.scheduled()).toBe(1);
+  await act(async () => treeStore.getState().goToMove([0, 0, 0]));
+  await humanMove("b8", "c6");
+  expect(treeStore.getState().currentNode().san).toBe("Nc6");
+  expect(storedPuzzles()[0].completion).toBe("correct");
+  expect(timers.scheduled()).toBe(1);
+  expect(mocks.notificationShow).not.toHaveBeenCalled();
+});
+
+test("stepping back during the pause drops the reply and coming back plays it after a new pause", async () => {
+  await renderPausedReply();
+  const timers = watchReplyTimers();
+  await humanMove("e7", "e5");
+  expect(timers.scheduled()).toBe(1);
+  await act(async () => treeStore.getState().goToPrevious());
+  expect(timers.cancelled()).toBe(1);
+  await act(async () => vi.advanceTimersByTime(1500));
+  expect(treeStore.getState().position).toEqual([0]);
+  expect(getNodeAtPath(treeStore.getState().root, [0, 0]).children).toHaveLength(0);
+  await act(async () => treeStore.getState().goToMove([0, 0]));
+  await act(async () => vi.advanceTimersByTime(699));
+  expect(treeStore.getState().currentNode().san).toBe("e5");
+  await act(async () => vi.advanceTimersByTime(1));
+  expect(treeStore.getState().currentNode().san).toBe("Nf3");
+});
+
+test("a puzzle closed during the pause never receives its reply", async () => {
+  await renderPausedReply();
+  const timers = watchReplyTimers();
+  await humanMove("e7", "e5");
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  expect(timers.cancelled()).toBe(1);
+  await act(async () => vi.advanceTimersByTime(1500));
+  expect(getNodeAtPath(treeStore.getState().root, [0, 0]).children).toHaveLength(0);
+});
+
+test("after a wrong move the next correct move still waits for its reply", async () => {
+  await renderPausedReply();
+  await humanMove("d7", "d5");
+  expect(storedPuzzles()[0].completion).toBe("incorrect");
+  expect(treeStore.getState().position).toEqual([0]);
+  const timers = watchReplyTimers();
+  await humanMove("e7", "e5");
+  expect(timers.scheduled()).toBe(1);
+  expect(treeStore.getState().currentNode().san).toBe("e5");
+  await act(async () => vi.advanceTimersByTime(700));
+  expect(treeStore.getState().currentNode().san).toBe("Nf3");
+});
+
+test("a Slow speed stored earlier, as in the Endgames tab, waits 1.5 s", async () => {
+  localStorage.setItem("endgame-reply-pace", JSON.stringify("slow"));
+  const atoms = await renderPriorPuzzle(
+    [puzzleRow({ moves: ["e2e4", "e7e5", "g1f3", "b8c6"] })],
+    0,
+    ["e4"],
+    selectedDb,
+    "stored",
+  );
+  await act(async () => atoms.set(jumpToNextPuzzleAtom, false));
+  vi.useFakeTimers();
+  const timers = watchReplyTimers(1500);
+  await humanMove("e7", "e5");
+  expect(timers.scheduled()).toBe(1);
+  await act(async () => vi.advanceTimersByTime(1499));
+  expect(treeStore.getState().currentNode().san).toBe("e5");
+  await act(async () => vi.advanceTimersByTime(1));
+  expect(treeStore.getState().currentNode().san).toBe("Nf3");
+});
+
+test("a new puzzle during the pause never receives the old reply", async () => {
+  await renderPausedReply();
+  await humanMove("e7", "e5");
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[aria-label="Puzzle.NewPuzzle"]')!.click();
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  const replaced = treeStore.getState();
+  expect(getBoardState(replaced.root.fen)).toBe(getBoardState("8/8/8/8/8/8/8/K6k w - - 0 1"));
+  await act(async () => vi.advanceTimersByTimeAsync(1500));
+  expect(treeStore.getState()).toBe(replaced);
+  expect(mocks.notificationShow).not.toHaveBeenCalled();
+});
+
+test("View Solution during the pause plays the line once, without a second reply", async () => {
+  const atoms = await loadPlaybackPuzzle("e2e4 e7e5 g1f3 b8c6");
+  await act(async () => atoms.set(replyPaceAtom, "normal"));
+  vi.useFakeTimers();
+  await humanMove("e7", "e5");
+  await act(async () => solutionButton().click());
+  await act(async () => vi.advanceTimersByTimeAsync(3000));
+  const state = treeStore.getState();
+  expect(getNodeAtPath(state.root, [0, 0]).children).toHaveLength(1);
+  expect(getNodeAtPath(state.root, [0, 0, 0]).san).toBe("Nf3");
+  expect(getNodeAtPath(state.root, [0, 0, 0]).children).toHaveLength(1);
+  expect(getNodeAtPath(state.root, [0, 0, 0, 0]).san).toBe("Nc6");
+  expect(mocks.notificationShow).not.toHaveBeenCalled();
+});
+
+test("the opening move a puzzle loads with is never played as a reply", async () => {
+  await renderPausedReply();
+  const timers = watchReplyTimers();
+  await act(async () => treeStore.getState().setFen(INITIAL_FEN));
+  expect(timers.scheduled()).toBe(0);
+  await act(async () => vi.advanceTimersByTime(1500));
+  expect(treeStore.getState().root.children).toHaveLength(0);
+});
+
 test("still-owned immediate advance keeps the final move visible until admitting a fetched successor", async () => {
   const query = deferred<NativePuzzle>();
   mocks.getPuzzle.mockReturnValueOnce(query.promise);
@@ -2585,10 +2741,11 @@ async function renderPriorPuzzle(
   index = 0,
   line = ["e4", "e5", "Nf3"],
   database: PathRef | null = selectedDb,
+  replyPace: ReplyPace | "stored" = "instant",
 ) {
   const initial = defaultTree();
   initial.puzzleSession = testSession(rows, index, database);
-  const atoms = await renderPuzzles({ initial });
+  const atoms = await renderPuzzles({ initial, replyPace });
   await act(async () => {
     treeStore.getState().transitionPuzzleSession((draft) => {
       draft.puzzleSession!.selectedAttemptId =
@@ -2963,16 +3120,21 @@ async function renderPuzzles({
   trackTime = false,
   legacy = false,
   atoms,
+  replyPace = "instant",
 }: {
   initial?: TreeState;
   trackTime?: boolean;
   legacy?: boolean;
   atoms?: ReturnType<typeof createStore>;
+  /** Instant unless a test is about the pause: most tests read the reply right after the move.
+   * "stored" leaves the value the app reads from storage. */
+  replyPace?: ReplyPace | "stored";
 } = {}) {
   const store = atoms ?? createStore();
   if (!atoms) {
     store.set(selectedPuzzleDbAtom, selectedDb);
     store.set(trackPuzzleTimeAtom, trackTime);
+    if (replyPace !== "stored") store.set(replyPaceAtom, replyPace);
   }
   if (!legacy && !initial && sessionStorage.getItem("puzzles-test-puzzles")) {
     initial = defaultTree();

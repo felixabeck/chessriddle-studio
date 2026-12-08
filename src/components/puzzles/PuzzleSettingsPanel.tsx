@@ -19,6 +19,7 @@ import {
   trackPuzzleTimeAtom,
 } from "@/state/atoms";
 import { formatThemeLabel } from "@/utils/format";
+import ReplyPaceControl from "@/components/puzzles/ReplyPaceControl";
 
 const puzzleRatingMarks = [600, 1700, 2800] as const;
 
@@ -87,6 +88,12 @@ function PuzzleSettingsPanel({
               clearable
               searchable
             />
+            <div>
+              <Text size="sm" fw={500} mb={4}>
+                {t("Training.ReplyLabel")}
+              </Text>
+              <ReplyPaceControl label={t("Training.ReplyLabel")} />
+            </div>
             <SimpleGrid cols={2} spacing="sm">
               <Switch
                 label={t("Puzzle.Progressive")}

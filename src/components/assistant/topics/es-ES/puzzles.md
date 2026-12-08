@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles y entrenamiento táctico
 summary: Resuelve táctica con el entrenamiento en línea de ChessRiddle o con bases de datos de puzles sin conexión.
-source: 2aea440c2e8bca84
+source: dd73f8cbb623d71a
 ---
 
 Para empezar a resolver puzles, abre [[page:new-tab]] y haz clic en {{label:Home.Card.Puzzle.Title}}.
@@ -18,4 +18,5 @@ Cuando el entrenamiento de ChessRiddle esté disponible, puedes cambiar entre {{
 **{{label:Puzzle.Source.Offline}}** utiliza bases de datos locales guardadas en [[setting:puzzles-directory]]:
 - Abre el desplegable de bases de datos y elige {{label:Common.AddNew}} para descargar una base de datos de puzles del catálogo o haz clic en {{label:Puzzle.ChooseLocalFolder}} para seleccionar una carpeta local.
 - Haz clic en {{label:SideBar.Settings}} (el icono del engranaje) para definir {{label:Puzzle.RatingRange}}, filtrar por {{label:Puzzle.Theme}} y activar o desactivar {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} y {{label:Puzzle.TrackPuzzleTime}}.
+- {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} o {{label:Training.Reply.Slow}}) define cuánto espera Studio después de tu jugada antes de jugar la respuesta del rival. Es el mismo ajuste que en la pestaña de finales.
 - Elimina la base de datos de puzles seleccionada con {{label:Puzzle.DeleteDatabase}}.

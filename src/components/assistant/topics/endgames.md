@@ -11,7 +11,7 @@ Choose what to practice in the panel on the right:
 - {{label:Endgames.RoleLabel}}: as {{label:Endgames.Attacker}} you get a won position and must win it; as {{label:Endgames.Defender}} you get a drawn position a pawn or a piece down and must hold the draw. {{label:Endgames.Family.BishopKnightMate}} and {{label:Endgames.Family.QueenRook}} have no defender role.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}}, or {{label:Endgames.Level.Any}}. Harder positions need more moves and more moments where only one move keeps the result.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}}, or {{label:Endgames.Random}}. This only decides which side you play.
-- {{label:Endgames.ReplyLabel}}: {{label:Endgames.Reply.Instant}}, {{label:Endgames.Reply.Normal}}, or {{label:Endgames.Reply.Slow}}. This sets how long Studio waits after your move before it plays its reply.
+- {{label:Training.ReplyLabel}}: {{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}}, or {{label:Training.Reply.Slow}}. This sets how long Studio waits after your move before it plays its reply.
 
 If you change a choice before your first move, or after a position is over, a matching position starts at once. If you have already moved in the position, Studio asks first: {{label:Endgames.NewPosition}} starts a matching one, and {{label:Endgames.KeepPlaying}} keeps the position on the board. Your new choices then apply to the next position.
 

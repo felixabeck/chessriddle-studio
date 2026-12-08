@@ -2,7 +2,7 @@
 id: puzzles
 title: Задачі та тактичне тренування
 summary: Розв’язуйте тактичні задачі за допомогою онлайн-тренування ChessRiddle або офлайн-баз задач.
-source: 2aea440c2e8bca84
+source: dd73f8cbb623d71a
 ---
 
 Щоб почати розв’язувати задачі, відкрийте [[page:new-tab]] та натисніть {{label:Home.Card.Puzzle.Title}}.
@@ -18,4 +18,5 @@ source: 2aea440c2e8bca84
 **{{label:Puzzle.Source.Offline}}** використовує локальні бази задач, що зберігаються в [[setting:puzzles-directory]]:
 - Відкрийте випадний список баз даних і виберіть {{label:Common.AddNew}}, щоб завантажити базу задач із каталогу, або натисніть {{label:Puzzle.ChooseLocalFolder}}, щоб вибрати локальну теку.
 - Натисніть {{label:SideBar.Settings}} (значок шестірні), щоб задати {{label:Puzzle.RatingRange}}, відфільтрувати за {{label:Puzzle.Theme}} і перемкнути {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} та {{label:Puzzle.TrackPuzzleTime}}.
+- {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} або {{label:Training.Reply.Slow}}) визначає, скільки Studio чекає після вашого ходу, перш ніж зіграти відповідь суперника. Це те саме налаштування, що й у вкладці ендшпілів.
 - Видалити вибрану базу задач можна за допомогою {{label:Puzzle.DeleteDatabase}}.

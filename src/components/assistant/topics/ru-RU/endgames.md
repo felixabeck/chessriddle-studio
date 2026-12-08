@@ -2,7 +2,7 @@
 id: endgames
 title: Тренировка эндшпиля
 summary: Играйте теоретические эндшпили против Studio, который проверяет каждый ход по таблицам эндшпиля.
-source: 48dec6944f9c0aa3
+source: 57ed0f47d5cfee0e
 ---
 
 Чтобы тренировать эндшпили, откройте [[page:new-tab]] и нажмите {{label:Home.Card.Endgames.Title}}. Studio содержит эндшпильные таблицы для всех окончаний, кроме одного, поэтому вкладка работает без интернета; таблицы для окончания «{{label:Endgames.Family.RookPawnRook}}» загружаются один раз.
@@ -12,7 +12,7 @@ source: 48dec6944f9c0aa3
 - {{label:Endgames.RoleLabel}}: как {{label:Endgames.Attacker}} вы получаете выигранную позицию и должны её выиграть; как {{label:Endgames.Defender}} вы получаете ничейную позицию без пешки или фигуры и должны удержать ничью. В окончаниях «{{label:Endgames.Family.BishopKnightMate}}» и «{{label:Endgames.Family.QueenRook}}» роли защищающегося нет.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} или {{label:Endgames.Level.Any}}. В более сложных позициях нужно больше ходов, и чаще результат сохраняет только один ход.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} или {{label:Endgames.Random}}. Это определяет только, за какую сторону вы играете.
-- {{label:Endgames.ReplyLabel}}: {{label:Endgames.Reply.Instant}}, {{label:Endgames.Reply.Normal}} или {{label:Endgames.Reply.Slow}}. Определяет, сколько Studio ждёт после вашего хода, прежде чем ответить.
+- {{label:Training.ReplyLabel}}: {{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} или {{label:Training.Reply.Slow}}. Определяет, сколько Studio ждёт после вашего хода, прежде чем ответить.
 
 Если изменить выбор до первого хода или после окончания позиции, сразу начинается подходящая позиция. Если вы уже сделали ход в позиции, Studio сначала спрашивает: {{label:Endgames.NewPosition}} начинает подходящую позицию, а {{label:Endgames.KeepPlaying}} оставляет позицию на доске. Новый выбор тогда действует со следующей позиции.
 

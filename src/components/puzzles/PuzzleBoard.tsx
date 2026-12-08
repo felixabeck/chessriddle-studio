@@ -1,6 +1,6 @@
 import { useForceUpdate } from "@mantine/hooks";
 import { type Move, makeUci } from "chessops";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import { useContext, useEffect, useRef } from "react";
 import { useStore } from "zustand";
 import { useTranslation } from "react-i18next";
@@ -9,11 +9,13 @@ import { validateMoveSequence } from "@/state/store/tree";
 import { useNodeDrawables } from "@/chessground/useNodeDrawables";
 import type { PathRef } from "@/bindings";
 import { jumpToNextPuzzleAtom } from "@/state/atoms";
+import { replyDelay, replyPaceAtom } from "@/state/replyPace";
 import { positionFromFen } from "@/utils/chessops";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import {
   captureTreePositionOwner,
   getPuzzleProgress,
+  pendingReply,
   puzzleMoveMatches,
   type Completion,
   type Puzzle,
@@ -31,6 +33,7 @@ function PuzzleBoard({
   generatePuzzle,
   db,
   blocked = false,
+  playingSolution = false,
 }: {
   puzzles: Puzzle[];
   currentPuzzle: number;
@@ -42,6 +45,8 @@ function PuzzleBoard({
   generatePuzzle: (db: PathRef, isCurrent?: () => boolean) => Promise<void>;
   db: PathRef | null;
   blocked?: boolean;
+  /** View Solution plays the reply itself. */
+  playingSolution?: boolean;
 }) {
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
@@ -53,6 +58,7 @@ function PuzzleBoard({
   const makeMoves = useStore(store, (s) => s.makeMoves);
   const reset = useForceUpdate();
   const [jumpToNextPuzzleImmediately] = useAtom(jumpToNextPuzzleAtom);
+  const pause = replyDelay(useAtomValue(replyPaceAtom));
 
   const currentNode = getNodeAtPath(root, position);
 
@@ -94,8 +100,26 @@ function PuzzleBoard({
   const progress = getPuzzleProgress(puzzle, root, position);
   const currentMove = progress.step ?? 0;
   const orientation = puzzlePos ? (puzzlePos.turn === "white" ? "black" : "white") : "white";
+  // The opponent's reply waits out the reply speed after the trainee's move; while it is due the
+  // board takes no move. Stepping away cancels it and coming back to that position schedules it again.
+  const dueReply = blocked || playingSolution ? null : pendingReply(puzzle, root, position);
+  const session = useStore(store, (s) => s.puzzleSession);
+  useEffect(() => {
+    if (!dueReply) return;
+    const owns = captureOwner();
+    const timer = setTimeout(() => {
+      if (!owns()) return;
+      const answered = makeMoves({ payload: [dueReply], mainline: true, changeHeaders: false });
+      if (!answered.success) notifyUnlessCancelled(t("Common.Error"), answered.error);
+    }, pause);
+    return () => clearTimeout(timer);
+    // `captureOwner` and `t` are new functions each render; the list carries every value the owner
+    // snapshot reads (tree, cursor, session, puzzle, database) and the pause.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dueReply, root, position, session, puzzle, currentPuzzle, databaseKey, pause]);
   const canPlay =
     !blocked &&
+    !dueReply &&
     puzzle &&
     puzzlePos &&
     progress.atFrontier &&
@@ -116,12 +140,13 @@ function PuzzleBoard({
     newPos.play(move);
 
     if (puzzleMoveMatches(pos, move, puzzle.moves[currentMove]) || newPos.isCheckmate()) {
-      const newMoves = [
-        uci,
-        ...(newPos.isCheckmate() ? [] : puzzle.moves.slice(currentMove + 1, currentMove + 2)),
-      ];
+      const reply = newPos.isCheckmate()
+        ? []
+        : puzzle.moves.slice(currentMove + 1, currentMove + 2);
+      // Instant keeps one step: the move and its reply land together. Otherwise the reply waits
+      // out the reply speed as `dueReply`.
       const result = makeMoves({
-        payload: newMoves,
+        payload: pause > 0 ? [uci] : [uci, ...reply],
         mainline: true,
         changeHeaders: false,
       });

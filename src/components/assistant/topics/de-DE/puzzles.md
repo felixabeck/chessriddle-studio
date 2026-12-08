@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles und Taktiktraining
 summary: Löse Taktikaufgaben mit dem Online-Training von ChessRiddle oder mit lokalen Puzzledatenbanken.
-source: 2aea440c2e8bca84
+source: dd73f8cbb623d71a
 ---
 
 Um Puzzles zu lösen, öffne [[page:new-tab]] und klicke auf {{label:Home.Card.Puzzle.Title}}.
@@ -18,4 +18,5 @@ Wenn das ChessRiddle-Training verfügbar ist, kannst du oben im Puzzle-Panel mit
 **{{label:Puzzle.Source.Offline}}** nutzt lokale Puzzledatenbanken, die in [[setting:puzzles-directory]] liegen:
 - Öffne das Datenbank-Auswahlmenü und wähle {{label:Common.AddNew}}, um eine Puzzledatenbank aus dem Katalog herunterzuladen, oder klicke auf {{label:Puzzle.ChooseLocalFolder}}, um einen lokalen Ordner auszuwählen.
 - Klicke auf {{label:SideBar.Settings}} (das Zahnradsymbol), um {{label:Puzzle.RatingRange}} festzulegen, nach {{label:Puzzle.Theme}} zu filtern sowie {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} und {{label:Puzzle.TrackPuzzleTime}} umzuschalten.
+- {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} oder {{label:Training.Reply.Slow}}) legt fest, wie lange Studio nach deinem Zug wartet, bevor es die Antwort des Gegners spielt. Es ist dieselbe Einstellung wie im Endspiel-Tab.
 - Entferne die ausgewählte Puzzledatenbank mit {{label:Puzzle.DeleteDatabase}}.

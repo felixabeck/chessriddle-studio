@@ -7,7 +7,7 @@ import type { TreeStore } from "@/state/store/tree";
 import i18n from "@/i18n";
 import { uciNormalize } from "@/utils/chess";
 import { parseSanOrUci, positionFromFen, translateChessopsError } from "@/utils/chessops";
-import { getBoardState, type TreeNode, type TreeState } from "@/utils/treeReducer";
+import { getBoardState, getNodeAtPath, type TreeNode, type TreeState } from "@/utils/treeReducer";
 
 import type { Puzzle } from "@/state/puzzleSession";
 export type { Completion, Puzzle } from "@/state/puzzleSession";
@@ -86,6 +86,27 @@ export function getPuzzleProgress(
     const nextMove =
         pos && !pos.isEnd() && move && isNormal(move) && pos.isLegal(move) ? move : null;
     return { step, atFrontier, nextMove };
+}
+
+/**
+ * The stored opponent reply due at this position: the trainee has just moved at the puzzle's
+ * frontier and the next stored move is the opponent's. Step 0 is the opening move a puzzle loads
+ * with, never a reply; a finished puzzle has none.
+ */
+export function pendingReply(
+    puzzle: Pick<Puzzle, "fen" | "moves" | "completion"> | null | undefined,
+    root: TreeNode,
+    position: readonly number[],
+): string | null {
+    if (!puzzle || (puzzle.completion !== "incomplete" && puzzle.completion !== "incorrect"))
+        return null;
+    const progress = getPuzzleProgress(puzzle, root, position);
+    if (!progress.step || !progress.atFrontier) return null;
+    const [start] = positionFromFen(puzzle.fen);
+    const [pos] = positionFromFen(getNodeAtPath(root, [...position]).fen);
+    // The opponent is the side to move in the puzzle's FEN, before its opening move.
+    if (!start || !pos || pos.isEnd() || pos.turn !== start.turn) return null;
+    return puzzle.moves[progress.step] ?? null;
 }
 
 export function captureTreePositionOwner(

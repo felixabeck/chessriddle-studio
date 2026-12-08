@@ -2,7 +2,7 @@
 id: endgames
 title: Treino de finais
 summary: Jogue finais teóricos contra o Studio, que verifica cada lance com as bases de finais.
-source: 48dec6944f9c0aa3
+source: 57ed0f47d5cfee0e
 ---
 
 Para treinar finais, abra [[page:new-tab]] e clique em {{label:Home.Card.Endgames.Title}}. O Studio inclui as tabelas de finais de todos os finais exceto um, por isso o separador funciona sem ligação; as tabelas de {{label:Endgames.Family.RookPawnRook}} descarregam-se uma única vez.
@@ -12,7 +12,7 @@ Escolha o que quer praticar no painel à direita:
 - {{label:Endgames.RoleLabel}}: como {{label:Endgames.Attacker}} recebe uma posição ganha e tem de a ganhar; como {{label:Endgames.Defender}} recebe uma posição de empate com um peão ou uma peça a menos e tem de segurar o empate. {{label:Endgames.Family.BishopKnightMate}} e {{label:Endgames.Family.QueenRook}} não têm papel de defensor.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} ou {{label:Endgames.Level.Any}}. As posições mais difíceis precisam de mais lances e de mais momentos em que só um lance mantém o resultado.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} ou {{label:Endgames.Random}}. Isto só decide com que lado joga.
-- {{label:Endgames.ReplyLabel}}: {{label:Endgames.Reply.Instant}}, {{label:Endgames.Reply.Normal}} ou {{label:Endgames.Reply.Slow}}. Define quanto tempo o Studio espera depois do seu lance antes de responder.
+- {{label:Training.ReplyLabel}}: {{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} ou {{label:Training.Reply.Slow}}. Define quanto tempo o Studio espera depois do seu lance antes de responder.
 
 Se mudar uma escolha antes do seu primeiro lance, ou quando uma posição terminou, começa logo uma posição adequada. Se já jogou na posição, o Studio pergunta primeiro: {{label:Endgames.NewPosition}} começa uma adequada e {{label:Endgames.KeepPlaying}} mantém a posição no tabuleiro. As novas escolhas valem então para a posição seguinte.
 

@@ -187,9 +187,9 @@ test("a changed selection loads a position at once, and asks first once a positi
     await expect(panel).toHaveAttribute("data-endgame-moves", "e1d2 e8d7");
 
     // The reply speed is a choice of its own: it never replaces the position.
-    await selection.getByText(text["Endgames.Reply.Slow"], { exact: true }).click();
+    await selection.getByText(text["Training.Reply.Slow"], { exact: true }).click();
     await expect(
-        selection.getByRole("radio", { name: text["Endgames.Reply.Slow"], exact: true }),
+        selection.getByRole("radio", { name: text["Training.Reply.Slow"], exact: true }),
     ).toBeChecked();
     await expect(offer).toHaveCount(0);
 

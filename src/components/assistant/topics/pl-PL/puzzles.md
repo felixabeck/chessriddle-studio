@@ -2,7 +2,7 @@
 id: puzzles
 title: Zagadki i trening taktyczny
 summary: Rozwiązuj zadania taktyczne w internetowym treningu ChessRiddle lub z lokalnych baz zagadek offline.
-source: 2aea440c2e8bca84
+source: dd73f8cbb623d71a
 ---
 
 Aby zacząć rozwiązywać zagadki, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.Puzzle.Title}}.
@@ -18,4 +18,5 @@ Gdy dostępny jest trening ChessRiddle, możesz przełączać się między {{lab
 **{{label:Puzzle.Source.Offline}}** korzysta z lokalnych baz zagadek przechowywanych w [[setting:puzzles-directory]]:
 - Otwórz listę rozwijaną baz i wybierz {{label:Common.AddNew}}, aby pobrać bazę zagadek z katalogu, lub kliknij {{label:Puzzle.ChooseLocalFolder}}, aby wskazać lokalny folder.
 - Kliknij {{label:SideBar.Settings}} (ikona koła zębatego), aby ustawić {{label:Puzzle.RatingRange}}, filtrować według {{label:Puzzle.Theme}} oraz przełączać {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} i {{label:Puzzle.TrackPuzzleTime}}.
+- {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} lub {{label:Training.Reply.Slow}}) określa, jak długo Studio czeka po Twoim ruchu, zanim zagra odpowiedź przeciwnika. To samo ustawienie co w karcie końcówek.
 - Usuń wybraną bazę zagadek przyciskiem {{label:Puzzle.DeleteDatabase}}.

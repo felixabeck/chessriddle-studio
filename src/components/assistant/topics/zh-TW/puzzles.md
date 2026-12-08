@@ -2,7 +2,7 @@
 id: puzzles
 title: 戰術謎題與訓練
 summary: 透過 ChessRiddle 線上訓練或離線謎題資料庫進行戰術練習。
-source: 2aea440c2e8bca84
+source: dd73f8cbb623d71a
 ---
 
 若要開始解題，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.Puzzle.Title}}。
@@ -18,4 +18,5 @@ source: 2aea440c2e8bca84
 **{{label:Puzzle.Source.Offline}}** 使用儲存在 [[setting:puzzles-directory]] 中的本機謎題資料庫：
 - 開啟資料庫下拉選單並選擇 {{label:Common.AddNew}} 從目錄下載謎題資料庫，或點擊 {{label:Puzzle.ChooseLocalFolder}} 選取本機資料夾。
 - 點擊 {{label:SideBar.Settings}}（齒輪圖示）設定 {{label:Puzzle.RatingRange}}、依 {{label:Puzzle.Theme}} 篩選，並切換 {{label:Puzzle.Progressive}}、{{label:Puzzle.HideRating}}、{{label:Puzzle.JumpToNextPuzzleImmediately}} 與 {{label:Puzzle.TrackPuzzleTime}}。
+- {{label:Training.ReplyLabel}}（{{label:Training.Reply.Instant}}、{{label:Training.Reply.Normal}}或{{label:Training.Reply.Slow}}）決定你走棋後 Studio 等多久再走出對手的應著。它與殘局分頁中的設定相同。
 - 使用 {{label:Puzzle.DeleteDatabase}} 移除所選的謎題資料庫。

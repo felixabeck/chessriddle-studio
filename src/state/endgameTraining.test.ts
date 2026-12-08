@@ -1,6 +1,5 @@
 // The atoms load first, as in the app: tab families register while they initialise.
 import "./atoms";
-import { getDefaultStore } from "jotai";
 import { describe, expect, test, vi } from "vitest";
 import type {
     EndgameCatalog,
@@ -10,9 +9,7 @@ import type {
 } from "@/bindings";
 import {
     createEndgameSessions,
-    currentReplyDelay,
     effectiveSelection,
-    endgameReplyPaceAtom,
     endgameSelectionSchema,
     initialSession,
     levelCounts,
@@ -525,17 +522,6 @@ describe("reply pause", () => {
         sessions.play("tab", "e1d2");
         await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("secured"));
         expect(pauses).toEqual([]);
-    });
-
-    test("the stored reply speed sets the pause and reaches storage", () => {
-        const store = getDefaultStore();
-        expect(currentReplyDelay()).toBe(700);
-        store.set(endgameReplyPaceAtom, "slow");
-        expect(currentReplyDelay()).toBe(1500);
-        expect(localStorage.getItem("endgame-reply-pace")).toBe(JSON.stringify("slow"));
-        store.set(endgameReplyPaceAtom, "instant");
-        expect(currentReplyDelay()).toBe(0);
-        store.set(endgameReplyPaceAtom, "normal");
     });
 
     test("a new position or a closed tab during the pause drops the reply", async () => {

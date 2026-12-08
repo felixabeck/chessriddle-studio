@@ -1,4 +1,3 @@
-import { getDefaultStore } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { z } from "zod";
 import type {
@@ -16,6 +15,7 @@ import { uciLineTree } from "@/utils/uciLine";
 import { registerTabDisposer } from "./atoms/tabFamilies";
 import { createTreeStore, type TreeStore } from "./store/tree";
 import { createZodStorage } from "./utils";
+import { currentReplyDelay } from "./replyPace";
 
 /** A stored identifier: never a closed list of today's catalogue, so a later one cannot reset it. */
 const identifierSchema = z.string().min(1).max(64);
@@ -84,23 +84,6 @@ export function levelCounts(techniques: readonly { levels: readonly number[] }[]
             counts[level] = (counts[level] ?? 0) + count;
         });
     return counts;
-}
-
-/** How long Studio waits before its reply, so the trainee can follow it (Felix, 2026-12-08). */
-export const REPLY_PACES = ["instant", "normal", "slow"] as const;
-export type ReplyPace = (typeof REPLY_PACES)[number];
-const REPLY_DELAY_MS: Record<ReplyPace, number> = { instant: 0, normal: 700, slow: 1500 };
-
-/** Stored apart from the selection: the selection is what a position is asked for with. */
-export const endgameReplyPaceAtom = atomWithStorage<ReplyPace>(
-    "endgame-reply-pace",
-    "normal",
-    createZodStorage(z.enum(REPLY_PACES), localStorage),
-);
-
-/** The pause the stored reply speed asks for, read when a reply arrives. */
-export function currentReplyDelay(): number {
-    return REPLY_DELAY_MS[getDefaultStore().get(endgameReplyPaceAtom)];
 }
 
 /** Whether two selections ask for the same positions. */

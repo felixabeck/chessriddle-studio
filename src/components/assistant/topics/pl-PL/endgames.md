@@ -2,7 +2,7 @@
 id: endgames
 title: Trening końcówek
 summary: Graj teoretyczne końcówki przeciwko Studio, który sprawdza każdy ruch w tablicach końcówek.
-source: 48dec6944f9c0aa3
+source: 57ed0f47d5cfee0e
 ---
 
 Aby trenować końcówki, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.Endgames.Title}}. Studio zawiera tablice końcówek dla wszystkich końcówek poza jedną, więc karta działa bez internetu; tablice dla {{label:Endgames.Family.RookPawnRook}} pobierasz jednorazowo.
@@ -12,7 +12,7 @@ W panelu po prawej wybierz, co chcesz ćwiczyć:
 - {{label:Endgames.RoleLabel}}: jako {{label:Endgames.Attacker}} dostajesz wygraną pozycję i musisz ją wygrać; jako {{label:Endgames.Defender}} dostajesz remisową pozycję z pionem lub figurą mniej i musisz utrzymać remis. {{label:Endgames.Family.BishopKnightMate}} i {{label:Endgames.Family.QueenRook}} nie mają roli broniącego się.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} lub {{label:Endgames.Level.Any}}. Trudniejsze pozycje wymagają więcej ruchów i mają więcej momentów, w których tylko jeden ruch utrzymuje wynik.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} lub {{label:Endgames.Random}}. To decyduje tylko o tym, którą stroną grasz.
-- {{label:Endgames.ReplyLabel}}: {{label:Endgames.Reply.Instant}}, {{label:Endgames.Reply.Normal}} lub {{label:Endgames.Reply.Slow}}. Określa, jak długo Studio czeka po twoim ruchu, zanim odpowie.
+- {{label:Training.ReplyLabel}}: {{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} lub {{label:Training.Reply.Slow}}. Określa, jak długo Studio czeka po twoim ruchu, zanim odpowie.
 
 Jeśli zmienisz wybór przed pierwszym ruchem albo po zakończeniu pozycji, od razu startuje pasująca pozycja. Jeśli wykonałeś już ruch w tej pozycji, Studio najpierw pyta: {{label:Endgames.NewPosition}} uruchamia pasującą pozycję, a {{label:Endgames.KeepPlaying}} zostawia pozycję na szachownicy. Nowe wybory obowiązują wtedy od następnej pozycji.
 

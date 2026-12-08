@@ -10,6 +10,7 @@ import { TreeStateContext, VariationChooserContext } from "@/components/common/T
 import { createTreeStore } from "@/state/store/tree";
 import { createVariationChooserStore } from "@/state/store/variationChooser";
 import { jumpToNextPuzzleAtom } from "@/state/atoms";
+import { replyPaceAtom } from "@/state/replyPace";
 import { defaultTree } from "@/utils/treeReducer";
 import type { Completion, Puzzle } from "@/utils/puzzles";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -68,10 +69,19 @@ afterEach(async () => {
   host.remove();
 });
 
-async function renderBoard(moves: string[], jump = false, fen = INITIAL_FEN, initialFen = fen) {
+async function renderBoard(
+  moves: string[],
+  jump = false,
+  fen = INITIAL_FEN,
+  initialFen = fen,
+  played: string[] = [],
+) {
   const store = createTreeStore(undefined, defaultTree(initialFen));
+  // A loaded puzzle stands after its opening move, which the side not training plays.
+  if (played.length > 0) store.getState().makeMoves({ payload: played, changeHeaders: false });
   const atoms = createStore();
   atoms.set(jumpToNextPuzzleAtom, jump);
+  atoms.set(replyPaceAtom, "instant");
   const changeCompletion = vi.fn().mockImplementation(async (completion: Completion) => {
     puzzle.completion = completion;
   });
@@ -131,10 +141,17 @@ test.each(["malformed", "e7e4"])(
 );
 
 test("PuzzleBoard applies a correct pair with one sound and no premature completion", async () => {
-  const { store, changeCompletion } = await renderBoard(["e2e4", "e7e5", "g1f3"]);
-  await act(async () => mocks.afterMove!("e2", "e4"));
-  expect(store.getState().position).toEqual([0, 0]);
-  expect(store.getState().currentNode().san).toBe("e5");
+  const { store, changeCompletion } = await renderBoard(
+    ["e2e4", "e7e5", "g1f3", "b8c6"],
+    false,
+    INITIAL_FEN,
+    INITIAL_FEN,
+    ["e2e4"],
+  );
+  mocks.playSound.mockClear();
+  await act(async () => mocks.afterMove!("e7", "e5"));
+  expect(store.getState().position).toEqual([0, 0, 0]);
+  expect(store.getState().currentNode().san).toBe("Nf3");
   expect(mocks.playSound).toHaveBeenCalledOnce();
   expect(changeCompletion).not.toHaveBeenCalled();
   expect(mocks.notify).not.toHaveBeenCalled();

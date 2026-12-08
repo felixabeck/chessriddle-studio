@@ -2,7 +2,7 @@
 id: endgames
 title: Entraînement aux finales
 summary: Jouez des finales théoriques contre Studio, qui vérifie chaque coup avec les tables de finales.
-source: 48dec6944f9c0aa3
+source: 57ed0f47d5cfee0e
 ---
 
 Pour vous entraîner aux finales, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.Endgames.Title}}. Studio embarque les tables de finales de toutes les finales sauf une, donc l’onglet fonctionne hors ligne ; les tables de {{label:Endgames.Family.RookPawnRook}} se téléchargent une seule fois.
@@ -12,7 +12,7 @@ Choisissez ce que vous voulez travailler dans le panneau de droite :
 - {{label:Endgames.RoleLabel}} : en tant qu’{{label:Endgames.Attacker}}, vous recevez une position gagnante et devez la gagner ; en tant que {{label:Endgames.Defender}}, vous recevez une position nulle avec un pion ou une pièce de moins et devez tenir la nulle. {{label:Endgames.Family.BishopKnightMate}} et {{label:Endgames.Family.QueenRook}} n’ont pas de rôle de défenseur.
 - {{label:Endgames.LevelLabel}} : {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} ou {{label:Endgames.Level.Any}}. Les positions plus difficiles demandent plus de coups et plus de moments où un seul coup garde le résultat.
 - {{label:Endgames.ColourLabel}} : {{label:Endgames.White}}, {{label:Endgames.Black}} ou {{label:Endgames.Random}}. Cela décide seulement du camp que vous jouez.
-- {{label:Endgames.ReplyLabel}} : {{label:Endgames.Reply.Instant}}, {{label:Endgames.Reply.Normal}} ou {{label:Endgames.Reply.Slow}}. Ce choix fixe combien de temps Studio attend après votre coup avant de répondre.
+- {{label:Training.ReplyLabel}} : {{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} ou {{label:Training.Reply.Slow}}. Ce choix fixe combien de temps Studio attend après votre coup avant de répondre.
 
 Si vous changez un choix avant votre premier coup, ou quand une position est terminée, une position correspondante démarre aussitôt. Si vous avez déjà joué dans la position, Studio demande d’abord : {{label:Endgames.NewPosition}} en démarre une correspondante, et {{label:Endgames.KeepPlaying}} garde la position sur l’échiquier. Vos nouveaux choix valent alors pour la position suivante.
 

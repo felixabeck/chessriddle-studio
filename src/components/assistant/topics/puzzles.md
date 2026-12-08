@@ -17,4 +17,5 @@ When ChessRiddle training is available, you can switch between {{label:Puzzle.So
 **{{label:Puzzle.Source.Offline}}** uses local puzzle databases stored in [[setting:puzzles-directory]]:
 - Open the database dropdown and choose {{label:Common.AddNew}} to download a puzzle database from the catalog or click {{label:Puzzle.ChooseLocalFolder}} to pick a local folder.
 - Click {{label:SideBar.Settings}} (the gear icon) to set {{label:Puzzle.RatingRange}}, filter by {{label:Puzzle.Theme}}, and toggle {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}}, and {{label:Puzzle.TrackPuzzleTime}}.
+- {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} or {{label:Training.Reply.Slow}}) sets how long Studio waits after your move before it plays the opponent's reply. It is the same setting as in the Endgames tab.
 - Remove the selected puzzle database with {{label:Puzzle.DeleteDatabase}}.

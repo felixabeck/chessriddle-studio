@@ -2,7 +2,7 @@
 id: endgames
 title: Allenamento sui finali
 summary: Gioca finali teorici contro Studio, che controlla ogni mossa con le tablebase.
-source: 48dec6944f9c0aa3
+source: 57ed0f47d5cfee0e
 ---
 
 Per allenarti sui finali, apri [[page:new-tab]] e fai clic su {{label:Home.Card.Endgames.Title}}. Studio include le tabelle dei finali per tutti i finali tranne uno, quindi la scheda funziona offline; le tabelle per {{label:Endgames.Family.RookPawnRook}} si scaricano una sola volta.
@@ -12,7 +12,7 @@ Scegli cosa allenare nel pannello a destra:
 - {{label:Endgames.RoleLabel}}: come {{label:Endgames.Attacker}} ricevi una posizione vinta e devi vincerla; come {{label:Endgames.Defender}} ricevi una posizione di patta con un pedone o un pezzo in meno e devi mantenere la patta. {{label:Endgames.Family.BishopKnightMate}} e {{label:Endgames.Family.QueenRook}} non hanno il ruolo di difensore.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} oppure {{label:Endgames.Level.Any}}. Le posizioni più difficili richiedono più mosse e più momenti in cui una sola mossa mantiene il risultato.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} oppure {{label:Endgames.Random}}. Decide solo con quale colore giochi.
-- {{label:Endgames.ReplyLabel}}: {{label:Endgames.Reply.Instant}}, {{label:Endgames.Reply.Normal}} o {{label:Endgames.Reply.Slow}}. Stabilisce quanto Studio aspetta dopo la tua mossa prima di rispondere.
+- {{label:Training.ReplyLabel}}: {{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} o {{label:Training.Reply.Slow}}. Stabilisce quanto Studio aspetta dopo la tua mossa prima di rispondere.
 
 Se cambi una scelta prima della tua prima mossa, o quando una posizione è finita, parte subito una posizione adatta. Se hai già mosso nella posizione, Studio chiede prima: {{label:Endgames.NewPosition}} ne avvia una adatta e {{label:Endgames.KeepPlaying}} tiene la posizione sulla scacchiera. Le nuove scelte valgono allora per la posizione successiva.
 

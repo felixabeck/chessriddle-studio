@@ -2,7 +2,7 @@
 id: puzzles
 title: 谜题与战术训练
 summary: 使用 ChessRiddle 在线训练或离线谜题数据库解答战术题。
-source: 2aea440c2e8bca84
+source: dd73f8cbb623d71a
 ---
 
 要开始解题，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.Puzzle.Title}}。
@@ -18,4 +18,5 @@ source: 2aea440c2e8bca84
 **{{label:Puzzle.Source.Offline}}** 使用保存在 [[setting:puzzles-directory]] 中的本地谜题数据库：
 - 打开数据库下拉菜单并选择 {{label:Common.AddNew}} 从目录下载谜题数据库，或点击 {{label:Puzzle.ChooseLocalFolder}} 选择本地文件夹。
 - 点击 {{label:SideBar.Settings}}（齿轮图标）设置 {{label:Puzzle.RatingRange}}、按 {{label:Puzzle.Theme}} 筛选，以及切换 {{label:Puzzle.Progressive}}、{{label:Puzzle.HideRating}}、{{label:Puzzle.JumpToNextPuzzleImmediately}} 和 {{label:Puzzle.TrackPuzzleTime}}。
+- {{label:Training.ReplyLabel}}（{{label:Training.Reply.Instant}}、{{label:Training.Reply.Normal}}或{{label:Training.Reply.Slow}}）决定你走棋后 Studio 等多久再走出对手的应着。它与残局标签页中的设置相同。
 - 使用 {{label:Puzzle.DeleteDatabase}} 移除所选的谜题数据库。

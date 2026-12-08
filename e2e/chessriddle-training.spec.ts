@@ -1210,6 +1210,76 @@ for (const layout of ["desktop", "narrow"] as const) {
     });
 }
 
+test("offline puzzles wait for the chosen reply speed, set in the puzzle settings", async ({
+    page,
+    mockScenario,
+}) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => {
+        localStorage.setItem("puzzle-db", JSON.stringify({ id: "offline-puzzles" }));
+        localStorage.setItem("board-animation-speed", JSON.stringify("off"));
+        localStorage.setItem("track-puzzle-time", "false");
+    });
+    await mockScenario({
+        commands: {
+            ...commands,
+            list_puzzle_databases: {
+                result: [
+                    {
+                        title: "Offline.db3",
+                        description: "Offline",
+                        puzzleCount: 1,
+                        storageSize: "1024",
+                        path: { id: "offline-puzzles" },
+                    },
+                ],
+            },
+            get_puzzle_themes: { result: [] },
+            get_themes_for_puzzle: { result: [] },
+            get_puzzle: {
+                result: {
+                    id: 7,
+                    fen: INITIAL_FEN,
+                    moves: "e2e4 e7e5 g1f3 b8c6",
+                    rating: 1200,
+                    rating_deviation: 50,
+                    popularity: 1,
+                    nb_plays: 1,
+                },
+            },
+        },
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Puzzles", exact: true }).click();
+    await page
+        .locator(".mantine-SegmentedControl-label")
+        .filter({ hasText: /Offline databases$/ })
+        .click();
+    const offlinePanel = page.locator("#topRight .mantine-Paper-root").first();
+    await offlinePanel.getByRole("button", { name: "Settings", exact: true }).click();
+    const slow = offlinePanel.getByRole("radio", { name: "Slow", exact: true });
+    await expect(offlinePanel.getByText("Reply speed", { exact: true })).toBeVisible();
+    await expect(offlinePanel.getByRole("radio", { name: "Normal", exact: true })).toBeChecked();
+    await offlinePanel
+        .locator(".mantine-SegmentedControl-label")
+        .filter({ hasText: /^Slow$/ })
+        .click();
+    await expect(slow).toBeChecked();
+    expect(await page.evaluate(() => localStorage.getItem("endgame-reply-pace"))).toBe(
+        JSON.stringify("slow"),
+    );
+    await captureTraining(page, offlinePanel, "offline-reply-speed-settings.png");
+    await page.getByRole("button", { name: "New Puzzle", exact: true }).click();
+    await expect(page.locator("#left cg-board piece")).toHaveCount(32);
+    const notation = page.locator("#bottomRight");
+    await playTrainingMove(page, page.locator("#left cg-board"), "e7", "e5");
+    await expect(notation.getByText("e5", { exact: true })).toBeVisible();
+    // Slow waits 1.5 s: the reply is still missing right after the move, then arrives.
+    // The notation draws the knight as a figurine, so the reply reads as "f3".
+    await expect(notation).not.toContainText("f3");
+    await expect(notation).toContainText("f3", { timeout: 5000 });
+});
+
 test("unavailable connection keeps the existing offline Puzzles entry and view", async ({
     page,
 }) => {

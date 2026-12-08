@@ -2,7 +2,7 @@
 id: puzzles
 title: Головоломки и тактическая тренировка
 summary: Решение тактических задач с помощью онлайн-тренировки ChessRiddle или локальных баз головоломок.
-source: 2aea440c2e8bca84
+source: dd73f8cbb623d71a
 ---
 
 Чтобы начать решать задачи, откройте [[page:new-tab]] и нажмите {{label:Home.Card.Puzzle.Title}}.
@@ -18,4 +18,5 @@ source: 2aea440c2e8bca84
 **{{label:Puzzle.Source.Offline}}** использует локальные базы задач, хранящиеся в [[setting:puzzles-directory]]:
 - Откройте выпадающий список баз и выберите {{label:Common.AddNew}}, чтобы загрузить базу задач из каталога, или нажмите {{label:Puzzle.ChooseLocalFolder}}, чтобы указать локальную папку.
 - Нажмите {{label:SideBar.Settings}} (значок шестерёнки), чтобы задать {{label:Puzzle.RatingRange}}, отфильтровать по {{label:Puzzle.Theme}} и переключить параметры {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} и {{label:Puzzle.TrackPuzzleTime}}.
+- {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} или {{label:Training.Reply.Slow}}) определяет, сколько Studio ждёт после вашего хода, прежде чем сыграть ответ соперника. Это та же настройка, что и во вкладке эндшпилей.
 - Удалить выбранную базу задач можно кнопкой {{label:Puzzle.DeleteDatabase}}.

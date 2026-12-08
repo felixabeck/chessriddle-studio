@@ -2,7 +2,7 @@
 id: endgames
 title: Entrenamiento de finales
 summary: Juega finales teóricos contra Studio, que comprueba cada jugada con las tablebases.
-source: 48dec6944f9c0aa3
+source: 57ed0f47d5cfee0e
 ---
 
 Para entrenar finales, abre [[page:new-tab]] y haz clic en {{label:Home.Card.Endgames.Title}}. Studio incluye las tablas de finales de todos los finales menos uno, así que la pestaña funciona sin conexión; las tablas de {{label:Endgames.Family.RookPawnRook}} se descargan una sola vez.
@@ -12,7 +12,7 @@ Elige qué practicar en el panel de la derecha:
 - {{label:Endgames.RoleLabel}}: como {{label:Endgames.Attacker}} recibes una posición ganada y debes ganarla; como {{label:Endgames.Defender}} recibes una posición de tablas con un peón o una pieza de menos y debes mantener las tablas. {{label:Endgames.Family.BishopKnightMate}} y {{label:Endgames.Family.QueenRook}} no tienen papel de defensor.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} o {{label:Endgames.Level.Any}}. Las posiciones más difíciles necesitan más jugadas y más momentos en los que solo una jugada mantiene el resultado.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} o {{label:Endgames.Random}}. Esto solo decide con qué bando juegas.
-- {{label:Endgames.ReplyLabel}}: {{label:Endgames.Reply.Instant}}, {{label:Endgames.Reply.Normal}} o {{label:Endgames.Reply.Slow}}. Indica cuánto espera Studio después de tu jugada antes de responder.
+- {{label:Training.ReplyLabel}}: {{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} o {{label:Training.Reply.Slow}}. Indica cuánto espera Studio después de tu jugada antes de responder.
 
 Si cambias una opción antes de tu primera jugada, o cuando una posición ha terminado, empieza enseguida una posición que encaja. Si ya has jugado en la posición, Studio pregunta primero: {{label:Endgames.NewPosition}} empieza una que encaja y {{label:Endgames.KeepPlaying}} mantiene la posición del tablero. Tus nuevas opciones valen entonces para la posición siguiente.
 
