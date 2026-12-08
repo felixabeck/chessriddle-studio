@@ -12229,7 +12229,10 @@ async function waitForLibraryDragHover(session, name) {
 // another panel, another board tab and the Library (no loading line, row 39), and one edit (Delete
 // at the end of the main line, five times with the Repertoire panel open and five times with the
 // Info tab open), then saves and reloads. It asserts that each step completes and prints the timings. Each edit must
-// stay within the edit bounds below (f-20261201-06); open, save and reload have no time limit.
+// stay within the edit bounds below (f-20261201-06); open, save and reload have no time limit. After the
+// reload a line with a new position is imported through "Import PGN" (the cursor stays): the coverage
+// figures stay on screen marked as being updated, the loading line never shows, and the marker
+// clears (RS6, d-20261208-04).
 const REPERTOIRE_SCALE_MIN_NODES = 6_000;
 const REPERTOIRE_SCALE_NAME = "verify-repertoire-scale";
 const REPERTOIRE_SCALE_REFERENCE_NAME = "verify-repertoire-scale-reference";
@@ -13070,7 +13073,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
         `),
       );
     });
-    await rs("RS5 after a reload the tab shows the edited tree", async () => {
+    const restored = await rs("RS5 after a reload the tab shows the edited tree", async () => {
       if (!saved) throw new Error("RS4 the file was not saved");
       // The sentinel is gone only in the reloaded document, so the old one cannot pass the check.
       await session.execute("window.__scaleBeforeReload = true; location.reload(); return true;");
@@ -13093,6 +13096,95 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
         session,
       );
     });
+    await rs(
+      "RS6 an imported line's new position keeps the older coverage on screen, marked as updating, without a loading line",
+      async () => {
+        if (!restored) throw new Error("RS5 the tab did not reload");
+        // The restored cursor can stand where every move is below the threshold: the first moves
+        // carry coverage bars.
+        await clickButton(session, "Go to start", true);
+        await waitFor(
+          "the reloaded panel's coverage",
+          () =>
+            session.execute(
+              `return !!document.querySelector('[role="progressbar"][aria-label="Your coverage"]') &&
+                !document.querySelector('[data-coverage-loading]') &&
+                !document.querySelector('[data-coverage-refreshing]');`,
+            ),
+          { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
+        );
+        // A first move the tree does not hold: its position is new to the statistics store.
+        const snapshot = await readActiveTabTree(session);
+        const held = new Set(snapshot.tree.root.children.map((child) => child.san));
+        const first = ["h4", "a4", "g4", "b4"].find((san) => !held.has(san));
+        if (!first) throw new Error("the generated tree holds every candidate first move");
+        await session.execute(`
+          const state = { loading: false, refreshing: false, refreshingWithFigures: false };
+          window.__scaleImport = state;
+          const check = () => {
+            if (document.querySelector('[data-coverage-loading]')) state.loading = true;
+            if (document.querySelector('[data-coverage-refreshing]')) {
+              state.refreshing = true;
+              if (document.querySelector('[role="progressbar"][aria-label="Your coverage"]')) {
+                state.refreshingWithFigures = true;
+              }
+            }
+          };
+          const observer = new MutationObserver(check);
+          observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+          window.__scaleImportStop = () => observer.disconnect();
+          return true;
+        `);
+        await clickButton(session, "Import PGN");
+        await waitFor("the import dialog's text field", () =>
+          session.execute(`return !!document.querySelector('[role="dialog"] textarea');`),
+        );
+        await fillInput(session, '[role="dialog"] textarea', `1. ${first} *`);
+        await session.execute(
+          `[...document.querySelectorAll('[role="dialog"] button')]
+            .find((button) => button.textContent.trim() === 'Import')?.click();
+           return true;`,
+        );
+        await waitFor(
+          "the imported move in the tree",
+          async () =>
+            (await readActiveTabTree(session)).tree?.root.children.some(
+              (child) => child.san === first,
+            ) ?? false,
+          { timeoutMs: 30_000, everyMs: 50 },
+        );
+        try {
+          await waitFor(
+            "the coverage to be complete again after the updating marker",
+            () =>
+              session.execute(
+                `return window.__scaleImport.refreshing &&
+                  !document.querySelector('[data-coverage-refreshing]') &&
+                  !document.querySelector('[data-coverage-loading]') &&
+                  !!document.querySelector('[role="progressbar"][aria-label="Your coverage"]');`,
+              ),
+            { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
+          );
+        } catch (error) {
+          const observed = await session
+            .execute("return window.__scaleImport;")
+            .catch(() => "unreadable");
+          throw new Error(
+            `${error instanceof Error ? error.message : String(error)}; observed ${JSON.stringify(observed)}`,
+            { cause: error },
+          );
+        }
+        const seen = await session.execute(
+          "window.__scaleImportStop(); return window.__scaleImport;",
+        );
+        console.log(`  .. repertoire-scale import: ${JSON.stringify(seen)}`);
+        if (seen.loading)
+          throw new Error("the loading line replaced the coverage after the import");
+        if (!seen.refreshingWithFigures) {
+          throw new Error("the updating marker never showed together with the coverage figures");
+        }
+      },
+    );
   } finally {
     const median = (view, key) => {
       const sorted = timings.edits

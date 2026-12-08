@@ -117,7 +117,10 @@ now does (proof 2 below).
    then steps through the tree reading the panel's move table, deletes the main line's last move
    five times with the Repertoire panel open and five times with the Info tab open, saves and
    reloads, and prints the card, open, coverage-request, return, per-edit, save and reload
-   timings (`RS1`–`RS5`). Each edit must stay within
+   timings (`RS1`–`RS5`); after the reload it imports a line with a new position through "Import
+   PGN" and asserts that the coverage figures stay on screen with the updating marker ("Updating
+   coverage for your new moves..."), that the loading line never shows and that the marker clears
+   (`RS6`). Each edit must stay within
    the edit bounds of `scripts/verify-app.mjs` (longest frame gap and notation frame, move-count
    frame; f-20261201-06), and `RS3c` asserts that the tree storage flush compressed in its worker.
    Open, save and reload have no time limit. Run it against a release build of the change.
