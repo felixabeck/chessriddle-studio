@@ -90,10 +90,10 @@ async function fixture() {
         run: cargo install cargo-nextest --version 0.9.152 --locked
       - name: Build Rust tests
         timeout-minutes: 20
-        run: cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --no-run
+        run: cargo nextest list --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --list-type binaries-only --message-format json > "$env:RUNNER_TEMP/rust-test-binaries.json"
       - name: Run Rust tests
         timeout-minutes: 24
-        run: cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci
+        run: cargo nextest run --manifest-path src-tauri/Cargo.toml --profile ci --binaries-metadata "$env:RUNNER_TEMP/rust-test-binaries.json"
   frontend:
     steps:
       - name: Install Rust toolchain
@@ -716,8 +716,11 @@ const rustTestJobContracts = [
     runnerClause: "7a",
     commandClause: "7b",
     commandLabel: "missing Windows nextest receipt",
-    command: "cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci",
-    replacement: "cargo test --manifest-path src-tauri/Cargo.toml --all-targets",
+    command:
+      'cargo nextest run --manifest-path src-tauri/Cargo.toml --profile ci --binaries-metadata "$env:RUNNER_TEMP/rust-test-binaries.json"',
+    // The pre-f-20261207-08 test step, which ran a second cargo build inside the test bound.
+    replacement:
+      "cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci",
   },
 ];
 
@@ -970,11 +973,11 @@ test("reports each Rust test-job contract clause through the CLI", async (t) => 
   const buildStep = [
     "      - name: Build Rust tests",
     "        timeout-minutes: 20",
-    "        run: cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --no-run",
+    '        run: cargo nextest list --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --list-type binaries-only --message-format json > "$env:RUNNER_TEMP/rust-test-binaries.json"',
     "",
   ].join("\n");
   const buildCommand =
-    "cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --no-run";
+    'cargo nextest list --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --list-type binaries-only --message-format json > "$env:RUNNER_TEMP/rust-test-binaries.json"';
   for (const [clause, label, mutate, message] of [
     [
       "7g",

@@ -126,10 +126,11 @@ jobs:
           fi
 
       # Compilation has its own bound, so the test step's bound and nextest's global-timeout measure
-      # test execution only (f-20261202-11).
+      # test execution only (f-20261202-11). The test step runs the binaries this step lists and
+      # never invokes a cargo build: a second build rebuilt the whole crate (f-20261207-08).
       - name: Build Rust tests
         timeout-minutes: 20
-        run: cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --no-run
+        run: cargo nextest list --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --list-type binaries-only --message-format json > "$env:RUNNER_TEMP/rust-test-binaries.json"
 
       - name: Mount FAT32 and exFAT measurement volumes
         shell: pwsh
@@ -150,7 +151,7 @@ jobs:
 
       - name: Run Rust tests
         timeout-minutes: 24
-        run: cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci
+        run: cargo nextest run --manifest-path src-tauri/Cargo.toml --profile ci --binaries-metadata "$env:RUNNER_TEMP/rust-test-binaries.json"
 
       - name: Print and check volume measurements
         if: always()

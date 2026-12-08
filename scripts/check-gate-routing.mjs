@@ -53,9 +53,10 @@ const CI_ONLY_SCRIPTS = new Set([
 ]);
 const CI_ONLY_COMMANDS = new Set([
   "cargo test --manifest-path src-tauri/Cargo.toml --all-targets",
-  "cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci",
-  // The Windows job builds the same test binaries in their own bounded step (f-20261202-11).
-  "cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --no-run",
+  // The Windows job builds and lists its test binaries in their own bounded step (f-20261202-11),
+  // and the test step runs exactly those binaries without a second cargo build (f-20261207-08).
+  'cargo nextest list --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --list-type binaries-only --message-format json > "$env:RUNNER_TEMP/rust-test-binaries.json"',
+  'cargo nextest run --manifest-path src-tauri/Cargo.toml --profile ci --binaries-metadata "$env:RUNNER_TEMP/rust-test-binaries.json"',
   ...[...CI_ONLY_SCRIPTS].map((name) => `pnpm ${name}`),
 ]);
 

@@ -956,7 +956,7 @@ test("rejects re-adding per-push frontend mutation to test.yml and accepts CI-on
     const workflowPath = join(root, ".github/workflows/test.yml");
     await writeFile(
       workflowPath,
-      `${await readFile(workflowPath, "utf8")}  - name: Rust Windows tests\n    run: cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci\n`,
+      `${await readFile(workflowPath, "utf8")}  - name: Rust Windows tests\n    run: cargo nextest run --manifest-path src-tauri/Cargo.toml --profile ci --binaries-metadata "$env:RUNNER_TEMP/rust-test-binaries.json"\n`,
     );
     assert.deepEqual(await checkGateRouting(root, { paths }), []);
   });
@@ -966,7 +966,7 @@ test("rejects re-adding per-push frontend mutation to test.yml and accepts CI-on
     const workflowPath = join(root, ".github/workflows/test.yml");
     await writeFile(
       workflowPath,
-      `${await readFile(workflowPath, "utf8")}  - name: Build Rust tests\n    run: cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --no-run\n`,
+      `${await readFile(workflowPath, "utf8")}  - name: Build Rust tests\n    run: cargo nextest list --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --list-type binaries-only --message-format json > "$env:RUNNER_TEMP/rust-test-binaries.json"\n`,
     );
     assert.deepEqual(await checkGateRouting(root, { paths }), []);
   });
@@ -989,7 +989,7 @@ test("rejects re-adding per-push frontend mutation to test.yml and accepts CI-on
     const workflowPath = join(root, ".github/workflows/test.yml");
     await writeFile(
       workflowPath,
-      `${await readFile(workflowPath, "utf8")}  - name: Conditional cargo nextest\n    if: runner.os == 'Windows'\n    run: cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci\n`,
+      `${await readFile(workflowPath, "utf8")}  - name: Conditional cargo nextest\n    if: runner.os == 'Windows'\n    run: cargo nextest run --manifest-path src-tauri/Cargo.toml --profile ci --binaries-metadata "$env:RUNNER_TEMP/rust-test-binaries.json"\n`,
     );
     assert.match(
       (await checkGateRouting(root, { paths })).join("\n"),
@@ -1002,7 +1002,7 @@ test("rejects re-adding per-push frontend mutation to test.yml and accepts CI-on
     const workflowPath = join(root, ".github/workflows/test.yml");
     await writeFile(
       workflowPath,
-      `${await readFile(workflowPath, "utf8")}  - name: Ignored cargo nextest\n    continue-on-error: true\n    run: cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci\n`,
+      `${await readFile(workflowPath, "utf8")}  - name: Ignored cargo nextest\n    continue-on-error: true\n    run: cargo nextest run --manifest-path src-tauri/Cargo.toml --profile ci --binaries-metadata "$env:RUNNER_TEMP/rust-test-binaries.json"\n`,
     );
     assert.match(
       (await checkGateRouting(root, { paths })).join("\n"),
