@@ -32732,3 +32732,21 @@ Fixed in 5d00b12a1: the fixture builds its pool with min_idle 0 and takes the he
 
 Fixed in 287e32f9e: the board-focus return (`src/utils/boardFocus.ts` `holdsMarkedText`) leaves focus where it is while the page holds marked text that the focused element belongs to (page root, an element containing the range, or one the range covers, such as an inline move button a drag began on). Proof: a real drag selection of the question in a board tab's Coach panel stays marked after release and the move keys still step, then a plain click unmarks it and the board takes focus, in all coach-board projects including the new coach-board-webkit; red in all five projects without the fix (WebKit: selection ""). Unit tests cover body, containing and covered elements. agy lenses (correctness, root-cause, tests, code-quality, minimalism) approved after one repair round.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"48878dd440d67c4e2ff37e00526f49100dcd46c02476f6deceb7395fa078d605","header_sha256":"3770b5253e6d4722618949f4edf21a6b5a5e6f705c1a39662e75b0af2ffe88ee","header_status":"handled","input_sha256":"4d4914965891c0158330aa1103377df38c725e9de051879d304c8875925c3fe2","kind":"mutation-receipt","operation":"668bab1c08e60af6e7b6797f2f20f0d3024368973590d677d0c036afe4cfbf35","options":{"section":null},"request_id_sha256":null,"results":["f-20261208-08"],"target":"f-20261208-08","v":1} -->
+
+---
+
+## 2026-12-08 — filed through the inbox spool
+
+### Linux CI: a replaced book is read as the same file when the runner reuses its inode
+* **ID:** f-20261208-09 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Impact class:** tooling
+* **Found by:** book PDF build, CI wait after push 065727cca (Claude Code)
+* **Where:** `src-tauri/src/book/tests.rs` `a_moved_or_replaced_book_is_missing_or_a_conflict`.
+* **Defect:** the test "replaces" the book by deleting it and writing the same bytes to the same path. The path authority's file identity is device and inode; on the Linux runner the freshly freed inode is handed straight back, so the new file has the old identity and `read_book_info` answers Ok instead of a missing-resource or conflict error. The product check is right (a different file object is refused); the test does not make a different object.
+* **Failure scenario:** `cargo test` on the ubuntu runner: `src/book/tests.rs:791` panicked with `Ok(BookInfo { ... title: "book" ... })`.
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/48114738583
+* **Proof:** job 147648977970 log, `book::tests::a_moved_or_replaced_book_is_missing_or_a_conflict ... FAILED`; 5169 other tests passed.
+* **CI run:** 48114738583
+* **Repair owner:** book-pdf build session on tuxedo, 2026-12-08T17:40Z
+* **Fix:** write the replacement beside the book and rename it over the book (both files exist at once, so their inodes differ), as `pdf_book_promotion_refuses_a_file_replaced_after_it_was_read` does.
