@@ -723,6 +723,8 @@ test("without gaps the updating line still shows while an edit's new position lo
   await flush();
   expect(host.querySelector("[data-coverage-refreshing]")).not.toBeNull();
   expect(host.textContent).toContain("Board.Practice.Build.Updating");
+  // Completeness is not claimed for figures being updated.
+  expect(host.textContent).not.toContain("Board.Practice.Build.NoGapsFound");
   expect(renderedCoverage("e4")).toBe("100");
 });
 

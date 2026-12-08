@@ -202,7 +202,7 @@ export function usePracticeStatistics(): PracticeStatistics {
 
 /**
  * Reads `fens` from the statistics store and declares them as this hook's demand: the store fetches
- * what it does not hold (one scan at a time, edits coalesced, d-20261208-04). The demand is replaced
+ * what it does not hold (one scan at a time, edits coalesced, d-20261208-05). The demand is replaced
  * when the positions change and removed on unmount, so an edit or a cursor move never cancels a
  * running scan whose positions are still wanted. A failed batch is a failure until Retry; a new
  * identity starts over.
@@ -240,13 +240,13 @@ function useReferenceStatisticsQuery(
 
   const state = useMemo(() => {
     void storeVersion;
-    return statisticsDemandState(consumer);
-  }, [consumer, storeVersion]);
+    return identity && fens ? statisticsDemandState(consumer, identity, fens) : null;
+  }, [consumer, identity, fens, storeVersion]);
 
   return {
     statistics: held,
-    failed: held === null && state.failed,
-    progressId: held === null ? state.progressId : null,
+    failed: held === null && state?.failed === true,
+    progressId: held === null ? (state?.progressId ?? null) : null,
     retry: retryStatistics,
   };
 }
@@ -254,8 +254,8 @@ function useReferenceStatisticsQuery(
 export type PositionStatisticsStatus = "absent" | "loading" | "error" | "success";
 
 /**
- * The reference statistics of one position (the cursor's). Read from the store; when the store
- * does not hold it, a one-position request of its own that a tree request waits for.
+ * The reference statistics of one position (the cursor's): from the store, or read at once when it
+ * does not hold it (taking the tree's missing positions along; on a first load alone and first).
  */
 export function usePositionStatistics(
   fen: string,

@@ -682,8 +682,9 @@ function MovesTable({
     coverageStatus === "loading" || coverageStatus === "pending" || coverageRefreshing;
   const loadingPosition = showStatistics && positionStatus === "loading";
   // Older figures while new positions load are shown, marked busy; a row's games come from the
-  // cursor's own read, so its coverage waits for that too.
-  const coverageKnown = (coverageStatus === "success" || coverageRefreshing) && !loadingPosition;
+  // cursor's own read, so its coverage waits for that read to succeed too.
+  const coverageKnown =
+    (coverageStatus === "success" || coverageRefreshing) && positionStatus === "success";
 
   const row = (move: TableRow, dimmed: boolean) => {
     const count = move.node ? partCounts?.get(move.node) : undefined;

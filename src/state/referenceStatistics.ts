@@ -9,7 +9,7 @@ import {
 } from "@/utils/repertoire";
 
 /**
- * Reference statistics kept for the session (d-20261206-03, scheduling d-20261208-04): per board
+ * Reference statistics kept for the session (d-20261206-03, scheduling d-20261208-04 and -05): per board
  * state (`getBoardState`) the compact entry the repertoire views use, for one reference identity at
  * a time. The store lives as long as the renderer; the native counts it asks for survive a restart
  * (`searchPositionsCounts`).
@@ -20,13 +20,15 @@ import {
  * - one batch scans at a time; a cursor read may run beside a tree batch that is a first load;
  * - a running batch is cancelled only when its identity is left or nobody wants its positions any
  *   more, never because a tree was edited or a cursor moved;
- * - tree positions an edit adds are sent together once the demands were quiet for `QUIET_MS`, at
- *   the latest `MAX_DEFER_MS` after the first unsent change; a first load is sent at once;
+ * - a cursor read is sent at once and takes every missing tree position along (a scan costs about
+ *   the same for one position or a few); tree positions an edit adds without a cursor read are sent
+ *   together once the demands were quiet for `QUIET_MS`, at the latest `MAX_DEFER_MS` after the
+ *   first unsent change; a first load is sent at once, its cursor position alone first;
  * - a failed batch stops what failed until Retry (no automatic resend, one notice per batch).
  *
- * Bound: at most `REFERENCE_STATISTICS_BOUND` positions, twice the repertoire tree bound of 100,000
- * nodes. An insert that would pass it first drops every position no demand wants; when the wanted
- * positions alone pass it, the reply is not kept.
+ * Bound: `REFERENCE_STATISTICS_BOUND` positions, twice the repertoire tree bound of 100,000 nodes.
+ * An insert that would pass it first drops every position no demand wants; positions a demand
+ * wants are always kept, so above the bound the store holds only what the open views want.
  */
 export const REFERENCE_STATISTICS_BOUND = 200_000;
 /** How long the tree demands stay unchanged before the positions an edit added are sent. */
@@ -203,7 +205,8 @@ function reportFailure(batch: Batch, error: unknown) {
         if (!batch.kinds.has(kind)) continue;
         for (const record of currentDemands()) {
             if (record.demand.kind !== kind) continue;
-            if (record.demand.fens.some((fen) => batch.fens.has(fen))) {
+            // A position another batch answered meanwhile failed for nobody.
+            if (record.demand.fens.some((fen) => !entries.has(fen) && batch.fens.has(fen))) {
                 record.demand.onFailure(error);
                 return;
             }
@@ -340,11 +343,14 @@ function schedule() {
         }
         if (recordMissing && record.completeFor !== firstLoadKey(record)) firstLoad = true;
     }
-    for (const fen of cursorMissing) treeMissing.delete(fen);
 
     const now = Date.now();
-    if (treeMissing.size === 0) firstUnsentAt = null;
-    else firstUnsentAt ??= now;
+    if (treeMissing.size === 0) {
+        firstUnsentAt = null;
+        treeDueNow = false;
+    } else {
+        firstUnsentAt ??= now;
+    }
     const dueAt =
         firstUnsentAt === null
             ? null
@@ -352,22 +358,28 @@ function schedule() {
     const treeDue =
         treeMissing.size > 0 && (firstLoad || treeDueNow || (dueAt !== null && now >= dueAt));
 
-    if (treeMissing.size === 0) treeDueNow = false;
-
+    let treeSent = false;
     if (active === null) {
-        const fens = new Set(cursorMissing);
+        let fens: Set<string> | null = null;
         const kinds = new Set<StatisticsDemandKind>();
-        if (cursorMissing.size > 0) kinds.add("cursor");
-        // A first load can scan for a minute: the cursor's position is read alone first, as a
-        // one-position scan is quick, and the tree's batch follows when it ends.
-        const cursorFirst = treeDue && firstLoad && cursorMissing.size > 0;
-        if (treeDue && !cursorFirst) {
-            for (const fen of treeMissing) fens.add(fen);
-            kinds.add("tree");
+        if (firstLoad && cursorMissing.size > 0) {
+            // A first load can scan for a minute: the cursor's position is read alone first, as a
+            // one-position scan is quick, and the tree's batch follows when it ends. A failure
+            // here is the cursor's only; the tree still sends the position.
+            fens = cursorMissing;
+            kinds.add("cursor");
+        } else if (cursorMissing.size > 0 || treeDue) {
+            // A cursor read takes every missing tree position along. The batch is the tree's too
+            // when the tree misses one of its positions (the cursor's included), so a failure
+            // stops both until Retry.
+            fens = new Set([...cursorMissing, ...treeMissing]);
+            if (cursorMissing.size > 0) kinds.add("cursor");
+            if (treeMissing.size > 0) kinds.add("tree");
         }
-        if (fens.size > 0) {
+        if (fens !== null) {
             active = startBatch(database, fens, kinds, kinds.has("tree") && firstLoad);
             if (kinds.has("tree")) {
+                treeSent = true;
                 firstUnsentAt = null;
                 treeDueNow = false;
             }
@@ -377,7 +389,7 @@ function schedule() {
     }
 
     // The batch ending re-schedules; a timer is needed only for positions waiting to become due.
-    if (firstUnsentAt !== null && !treeDue && dueAt !== null) armTimer(dueAt);
+    if (!treeSent && !treeDue && dueAt !== null) armTimer(dueAt);
     else clearTimer();
     // A consumer's state (failed, the batch carrying its positions) may have changed with its
     // demand even when nothing started: every pass lets the hooks re-read it.
@@ -426,7 +438,6 @@ export function retryStatistics(): void {
     failedTree = new Set();
     failedCursor = new Set();
     treeDueNow = true;
-    emit();
     schedule();
 }
 
@@ -439,10 +450,25 @@ export type StatisticsDemandState = {
 
 const IDLE_STATE: StatisticsDemandState = Object.freeze({ failed: false, progressId: null });
 
-/** The failure and progress of `consumer`'s demand, re-read on every store change. */
-export function statisticsDemandState(consumer: Consumer): StatisticsDemandState {
+/**
+ * The failure and progress of `consumer`'s demand for `fens` under `requested`, re-read on every
+ * store change. In the render that changes the positions or the reference the store still holds
+ * the previous demand: idle until the new one is declared.
+ */
+export function statisticsDemandState(
+    consumer: Consumer,
+    requested: string,
+    fens: readonly string[],
+): StatisticsDemandState {
     const record = demands.get(consumer);
-    if (!record || record.demand.identity !== identity) return IDLE_STATE;
+    if (
+        !record ||
+        identity !== requested ||
+        record.demand.identity !== requested ||
+        record.demand.fens !== fens
+    ) {
+        return IDLE_STATE;
+    }
     const failed = demandFailed(record.demand);
     let carrier: Batch | null = null;
     for (const fen of record.demand.fens) {
