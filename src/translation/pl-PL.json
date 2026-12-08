@@ -2210,6 +2210,7 @@
     "Endgames.Secured.InsufficientMaterial": "Żadna ze stron nie może już dać mata.",
     "Endgames.Secured.MaterialHeld": "Materiał się zmienił, a remis jest pewny.",
     "Endgames.Secured.MaterialWon": "Materiał się zmienił, a wygrana jest pewna.",
+    "Endgames.Secured.MoveLimit": "Remis utrzymany wystarczająco długo. Remis jest pewny.",
     "Endgames.Secured.NoTestLeft": "Przeciwnik nie ma już jak cię sprawdzić. Remis jest pewny.",
     "Endgames.Secured.Repetition": "Remis przez trzykrotne powtórzenie pozycji.",
     "Endgames.Secured.Stalemate": "Patt.",

@@ -37,12 +37,16 @@ describe("endgame texts", () => {
             "repetition",
             "fiftyMoves",
             "noTestLeft",
+            "moveLimit",
         ] as const) {
             expect(securedMessage(reason, true, t)).not.toMatch(/^missing:/);
             expect(securedMessage(reason, false, t)).not.toMatch(/^missing:/);
         }
         expect(securedMessage("materialChanged", true, t)).not.toBe(
             securedMessage("materialChanged", false, t),
+        );
+        expect(securedMessage("moveLimit", false, t)).toBe(
+            "You held the draw long enough. The draw is safe.",
         );
     });
 });

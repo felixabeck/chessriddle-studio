@@ -1567,3 +1567,11 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-08):** "I am also fine with your recommendation to show slightly older clearly marked figures."
 - **Decided by the implementing session (not Felix's words):** the pause (1 s without a change, at most 5 s), the marker's wording, that a changed side, threshold, Start or reference shows the loading line instead of older figures, and that a failure shows Retry instead of older figures. Technical record: d-20261208-04, amended by d-20261208-05.
 - **Date:** 2026-12-08.
+
+## 2026-12-08 — Endgames: levels by decisions, Studio's winning attempts (feedback sheet rows 63 and 64)
+
+- **Question:** A friend found a "Schwer" king-and-pawn exercise where the defending king was outside the pawn's square (row 63), and that in rook-and-pawn against rook Studio as the attacker traded rooks, ran into threefold repetitions and accepted the draw without a single winning try (row 64). How should the levels be graded, and how should Studio play when the user defends?
+- **Choice (Felix, 2026-12-08, accepting the recommendation):** Levels follow the decisions the position asks for (moments where only one move keeps the result, then moves that throw it away; length only breaks ties). Positions where the pawn simply runs to promotion stay only in Easy. When the user defends, Studio avoids trades and repetitions while it can, prefers replies after which many of the user's moves lose, and keeps playing; the exercise ends by rule, by a material change or repetition Studio could not avoid, when Studio has no pressure left, or after 40 moves of the user.
+- **Felix's words (verbatim, 2026-12-08):** "Alright, then only do 63 and 64 together and the next one I will do in a later session separate. Do everything as you recommend."
+- **Decided by the implementing session (not Felix's words):** the exact score order and weights, the trap count as the pressure measure, the order of Studio's tie-breaks (fresh positions, then pawn progress), that a move cap ends with "You held the draw long enough. The draw is safe.", and that defender pools keep their grading. Row 61 (empty board before the first position) is a separate later task.
+- **Date:** 2026-12-08.

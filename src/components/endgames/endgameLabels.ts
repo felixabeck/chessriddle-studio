@@ -71,6 +71,7 @@ export function securedMessage(
         repetition: t("Endgames.Secured.Repetition"),
         fiftyMoves: t("Endgames.Secured.FiftyMoves"),
         noTestLeft: t("Endgames.Secured.NoTestLeft"),
+        moveLimit: t("Endgames.Secured.MoveLimit"),
     };
     return messages[reason];
 }

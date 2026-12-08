@@ -2032,6 +2032,7 @@
     "Endgames.Secured.InsufficientMaterial": "Keine Seite kann noch mattsetzen.",
     "Endgames.Secured.MaterialHeld": "Das Material hat sich geändert und das Remis ist sicher.",
     "Endgames.Secured.MaterialWon": "Das Material hat sich geändert und der Gewinn ist sicher.",
+    "Endgames.Secured.MoveLimit": "Du hast das Remis lange genug gehalten. Das Remis ist sicher.",
     "Endgames.Secured.NoTestLeft": "Dein Gegner kann dich nicht mehr prüfen. Das Remis ist sicher.",
     "Endgames.Secured.Repetition": "Remis durch dreifache Stellungswiederholung.",
     "Endgames.Secured.Stalemate": "Patt.",

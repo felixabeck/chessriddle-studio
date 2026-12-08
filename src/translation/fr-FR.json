@@ -2121,6 +2121,7 @@
     "Endgames.Secured.InsufficientMaterial": "Aucun camp ne peut plus mater.",
     "Endgames.Secured.MaterialHeld": "Le matériel a changé et la nulle est assurée.",
     "Endgames.Secured.MaterialWon": "Le matériel a changé et le gain est assuré.",
+    "Endgames.Secured.MoveLimit": "Vous avez tenu la nulle assez longtemps. La nulle est assurée.",
     "Endgames.Secured.NoTestLeft": "Votre adversaire n’a plus aucun moyen de vous mettre à l’épreuve. La nulle est assurée.",
     "Endgames.Secured.Repetition": "Nulle par triple répétition.",
     "Endgames.Secured.Stalemate": "Pat.",

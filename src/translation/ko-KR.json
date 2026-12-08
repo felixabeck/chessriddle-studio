@@ -1943,6 +1943,7 @@
     "Endgames.Secured.InsufficientMaterial": "이제 어느 쪽도 체크메이트할 수 없습니다.",
     "Endgames.Secured.MaterialHeld": "기물 구성이 바뀌었고 무승부가 확실합니다.",
     "Endgames.Secured.MaterialWon": "기물 구성이 바뀌었고 승리가 확실합니다.",
+    "Endgames.Secured.MoveLimit": "충분히 오래 무승부를 지켰습니다. 무승부가 확실합니다.",
     "Endgames.Secured.NoTestLeft": "상대는 더 이상 당신을 시험할 방법이 없습니다. 무승부가 확실합니다.",
     "Endgames.Secured.Repetition": "3회 반복에 따른 무승부.",
     "Endgames.Secured.Stalemate": "스테일메이트.",

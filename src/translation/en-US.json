@@ -2032,6 +2032,7 @@
     "Endgames.Secured.InsufficientMaterial": "Neither side can checkmate any more.",
     "Endgames.Secured.MaterialHeld": "The material changed and the draw is safe.",
     "Endgames.Secured.MaterialWon": "The material changed and the win is safe.",
+    "Endgames.Secured.MoveLimit": "You held the draw long enough. The draw is safe.",
     "Endgames.Secured.NoTestLeft": "Your opponent has no way left to test you. The draw is safe.",
     "Endgames.Secured.Repetition": "Draw by threefold repetition.",
     "Endgames.Secured.Stalemate": "Stalemate.",

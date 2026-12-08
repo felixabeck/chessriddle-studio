@@ -2,6 +2,13 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## Unreleased
+
+### Endgames
+
+- Levels follow the decisions a position asks for: harder positions have more moments where only one move keeps the result and more moves that throw it away, no longer just more moves. A king-and-pawn position where the pawn simply runs to promotion comes only at the easiest level.
+- When you defend, Studio keeps trying to win: it avoids trades and repetitions while it can and plays on as long as you can still go wrong. After you have held the draw for 40 moves, the position counts as solved.
+
 ## 1.8.0
 
 This release brings endgame training checked by endgame tables, a Puzzles tab that looks and works like the puzzle page on chessriddle.com, and Library sync across several devices. Repertoire coverage now updates much faster after an edit, and Studio works for Windows users without administrator rights.

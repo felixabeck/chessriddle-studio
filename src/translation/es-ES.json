@@ -2121,6 +2121,7 @@
     "Endgames.Secured.InsufficientMaterial": "Ningún bando puede ya dar mate.",
     "Endgames.Secured.MaterialHeld": "El material ha cambiado y las tablas están aseguradas.",
     "Endgames.Secured.MaterialWon": "El material ha cambiado y la victoria está asegurada.",
+    "Endgames.Secured.MoveLimit": "Has mantenido las tablas el tiempo suficiente. Las tablas están aseguradas.",
     "Endgames.Secured.NoTestLeft": "Tu rival ya no tiene forma de ponerte a prueba. Las tablas están aseguradas.",
     "Endgames.Secured.Repetition": "Tablas por triple repetición.",
     "Endgames.Secured.Stalemate": "Rey ahogado.",

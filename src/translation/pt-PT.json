@@ -2121,6 +2121,7 @@
     "Endgames.Secured.InsufficientMaterial": "Nenhum dos lados consegue dar mate.",
     "Endgames.Secured.MaterialHeld": "O material mudou e o empate está garantido.",
     "Endgames.Secured.MaterialWon": "O material mudou e a vitória está garantida.",
+    "Endgames.Secured.MoveLimit": "Seguraste o empate tempo suficiente. O empate está garantido.",
     "Endgames.Secured.NoTestLeft": "O teu adversário já não tem forma de te pôr à prova. O empate está garantido.",
     "Endgames.Secured.Repetition": "Empate por tripla repetição.",
     "Endgames.Secured.Stalemate": "Rei afogado.",

@@ -177,8 +177,9 @@ impl<'t> Search<'t> {
         Ok(moves)
     }
 
-    /// Trainee to move in a drawn position with `plies` of look-ahead left.
-    fn holding_node(&mut self, position: &Chess, plies: u8) -> Result<u8, GradeError> {
+    /// Trainee to move in a drawn position with `plies` of look-ahead left: the only-move moments
+    /// the trainee cannot avoid.
+    pub(super) fn holding_node(&mut self, position: &Chess, plies: u8) -> Result<u8, GradeError> {
         if plies == 0 {
             return Ok(0);
         }
@@ -207,7 +208,10 @@ impl<'t> Search<'t> {
     /// The opponent's non-losing replies in a drawn position, in a fixed order, each with the
     /// position after it; replies that change material or end the game are left out, because
     /// they secure the draw.
-    fn testing_replies(&mut self, position: &Chess) -> Result<Vec<(Move, Chess)>, GradeError> {
+    pub(super) fn testing_replies(
+        &mut self,
+        position: &Chess,
+    ) -> Result<Vec<(Move, Chess)>, GradeError> {
         let mut replies = Vec::new();
         for reply in position.legal_moves() {
             if changes_material(&reply) {
@@ -242,27 +246,6 @@ impl<'t> Search<'t> {
         }
         self.pressing.insert((key, plies), worst);
         Ok(worst)
-    }
-
-    /// Opponent to move in a drawn position: the reply after which the trainee faces the most
-    /// only-move moments within the full look-ahead, with that count. Ties go to the first reply
-    /// in UCI order. `None` when no reply tests the trainee.
-    pub fn most_testing_reply(
-        &mut self,
-        position: &Chess,
-    ) -> Result<Option<(Move, u8)>, GradeError> {
-        let mut replies = self.testing_replies(position)?;
-        replies.sort_by_cached_key(|(reply, _)| {
-            reply.to_uci(shakmaty::CastlingMode::Standard).to_string()
-        });
-        let mut best: Option<(Move, u8)> = None;
-        for (reply, child) in replies {
-            let narrow = self.holding_node(&child, LOOKAHEAD_PLIES)?;
-            if narrow > 0 && best.as_ref().is_none_or(|(_, current)| narrow > *current) {
-                best = Some((reply, narrow));
-            }
-        }
-        Ok(best)
     }
 }
 
@@ -524,6 +507,27 @@ pub mod build {
     }
 
     impl Search<'_> {
+        /// Opponent to move in a drawn position: the reply after which the trainee faces the most
+        /// only-move moments within the full look-ahead, with that count. Ties go to the first
+        /// reply in UCI order. `None` when no reply tests the trainee.
+        pub fn most_testing_reply(
+            &mut self,
+            position: &Chess,
+        ) -> Result<Option<(Move, u8)>, GradeError> {
+            let mut replies = self.testing_replies(position)?;
+            replies.sort_by_cached_key(|(reply, _)| {
+                reply.to_uci(shakmaty::CastlingMode::Standard).to_string()
+            });
+            let mut best: Option<(Move, u8)> = None;
+            for (reply, child) in replies {
+                let narrow = self.holding_node(&child, LOOKAHEAD_PLIES)?;
+                if narrow > 0 && best.as_ref().is_none_or(|(_, current)| narrow > *current) {
+                    best = Some((reply, narrow));
+                }
+            }
+            Ok(best)
+        }
+
         /// The defender's only-move moments within the look-ahead.
         pub fn grade_defender(&mut self, position: &Chess) -> Result<Grade, GradeError> {
             self.holding_node(position, LOOKAHEAD_PLIES)

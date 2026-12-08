@@ -7,13 +7,16 @@ use shakmaty_syzygy::SyzygyError;
 use specta::Type;
 
 use super::catalogue::EndgameRole;
-use super::grade::{after, changes_material, GradeError, Search};
+use super::grade::{after, changes_material, GradeError, Search, LOOKAHEAD_PLIES};
 use super::tables::{Tables, Value};
 
 /// The longest move list a judgement replays.
 pub const MAX_JUDGED_PLIES: usize = 1_000;
 /// Plies without a capture or pawn move after which the fifty-move rule draws.
 const FIFTY_MOVE_PLIES: u32 = 100;
+/// Trainee moves after which a held defender exercise is solved (Felix, 2026-12-08, feedback row
+/// 64: "a cap of about 40 of your moves").
+const DEFENDER_MOVE_LIMIT: usize = 40;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -40,8 +43,10 @@ pub enum EndgameSecuredReason {
     InsufficientMaterial,
     Repetition,
     FiftyMoves,
-    // The opponent has no line left that forces a precise move.
+    // The opponent has no reply left that forces a precise move or leaves a losing one.
     NoTestLeft,
+    // The defender held the draw for DEFENDER_MOVE_LIMIT moves.
+    MoveLimit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -350,10 +355,16 @@ pub fn judge(
             if material {
                 return Ok(secured(EndgameSecuredReason::MaterialChanged, None));
             }
+            if moves.len().div_ceil(2) >= DEFENDER_MOVE_LIMIT {
+                return Ok(secured(EndgameSecuredReason::MoveLimit, None));
+            }
             let mut search = Search::new(tables, &position);
-            let Some((reply, _)) = search.most_testing_reply(&position)? else {
+            let Some((reply, features)) = defender_reply(&mut search, &position, &history)? else {
                 return Ok(secured(EndgameSecuredReason::NoTestLeft, None));
             };
+            if !features.has_pressure() {
+                return Ok(secured(EndgameSecuredReason::NoTestLeft, None));
+            }
             let answered = after(&position, &reply);
             history.push(&answered, reply.is_zeroing());
             // The testing replies never end the game, so only a draw by rule can follow.
@@ -363,6 +374,151 @@ pub fn judge(
             Ok(Judgement::Continue { reply })
         }
     }
+}
+
+/// What makes one of Studio's candidate replies in a defender exercise more or less testing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ReplyFeatures {
+    /// How the reply lets the draw be secured at once: [`WayOut::None`], the trainee has a
+    /// draw-keeping move that ends the exercise (a material change, stalemate, insufficient
+    /// material, a third occurrence or the fifty-move rule), or the reply itself ends it (a third
+    /// occurrence or the fifty-move rule).
+    way_out: WayOut,
+    /// Only-move moments the reply forces within the look-ahead.
+    narrow: u8,
+    /// The trainee's legal moves after the reply that lose.
+    traps: usize,
+    /// Earlier occurrences of the position after the reply.
+    occurrences: usize,
+    /// How far Studio's pawn has advanced from its own side (rank index 1 to 6, 0 without one).
+    progress: u8,
+    uci: String,
+}
+
+/// Ascending order is preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum WayOut {
+    None,
+    TraineeMayTake,
+    ReplyEnds,
+}
+
+/// Ascending order is preference: no way out, more only-move moments, more trap moves, a fresher
+/// position, more pawn progress, then UCI order.
+type ReplyKey<'f> = (
+    WayOut,
+    std::cmp::Reverse<u8>,
+    std::cmp::Reverse<usize>,
+    usize,
+    std::cmp::Reverse<u8>,
+    &'f str,
+);
+
+impl ReplyFeatures {
+    fn key(&self) -> ReplyKey<'_> {
+        (
+            self.way_out,
+            std::cmp::Reverse(self.narrow),
+            std::cmp::Reverse(self.traps),
+            self.occurrences,
+            std::cmp::Reverse(self.progress),
+            &self.uci,
+        )
+    }
+
+    /// Whether the reply still asks the trainee to find something.
+    fn has_pressure(&self) -> bool {
+        self.narrow > 0 || self.traps > 0
+    }
+}
+
+/// How far `colour`'s pawn has advanced from its own side: rank index 1 (its second rank) to 6.
+fn pawn_progress(position: &Chess, colour: Color) -> u8 {
+    position
+        .board()
+        .by_piece(shakmaty::Piece {
+            color: colour,
+            role: shakmaty::Role::Pawn,
+        })
+        .into_iter()
+        .map(|square| {
+            let rank = u8::from(square.rank());
+            match colour {
+                Color::White => rank,
+                Color::Black => 7 - rank,
+            }
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// Studio's reply `reply` from `position` (Studio to move) in a defender exercise, described for
+/// ranking. `history` holds `position` already.
+fn reply_features(
+    search: &mut Search,
+    position: &Chess,
+    reply: &Move,
+    answered: &Chess,
+    history: &History,
+) -> Result<ReplyFeatures, JudgeError> {
+    let mut history = history.clone();
+    history.push(answered, reply.is_zeroing());
+    let occurrences = history.count(answered) - 1;
+    let mut way_out = if occurrences + 1 >= 3 || answered.halfmoves() >= FIFTY_MOVE_PLIES {
+        WayOut::ReplyEnds
+    } else {
+        WayOut::None
+    };
+    let mut traps = 0usize;
+    for answer in answered.legal_moves() {
+        let next = after(answered, &answer);
+        if search.value(&next)?.negate() < Value::Draw {
+            traps += 1;
+            continue;
+        }
+        if way_out != WayOut::None {
+            continue;
+        }
+        let repeats = !answer.is_zeroing() && history.count(&next) + 1 >= 3;
+        if changes_material(&answer)
+            || next.is_stalemate()
+            || next.is_insufficient_material()
+            || repeats
+            || next.halfmoves() >= FIFTY_MOVE_PLIES
+        {
+            way_out = WayOut::TraineeMayTake;
+        }
+    }
+    let narrow = search.holding_node(answered, LOOKAHEAD_PLIES)?;
+    Ok(ReplyFeatures {
+        way_out,
+        narrow,
+        traps,
+        occurrences,
+        progress: pawn_progress(answered, position.turn()),
+        uci: uci(reply),
+    })
+}
+
+/// Studio's reply in a defender exercise (Studio to move in a drawn position, `history` holding
+/// it): the most testing one by [`ReplyFeatures::key`], among the replies that keep the draw
+/// without changing material or ending the game. `None` when there is no such reply.
+fn defender_reply(
+    search: &mut Search,
+    position: &Chess,
+    history: &History,
+) -> Result<Option<(Move, ReplyFeatures)>, JudgeError> {
+    let mut best: Option<(Move, ReplyFeatures)> = None;
+    for (reply, answered) in search.testing_replies(position)? {
+        let features = reply_features(search, position, &reply, &answered, history)?;
+        if best
+            .as_ref()
+            .is_none_or(|(_, current)| features.key() < current.key())
+        {
+            best = Some((reply, features));
+        }
+    }
+    Ok(best)
 }
 
 fn secured(reason: EndgameSecuredReason, reply: Option<Move>) -> Judgement {
@@ -400,6 +556,9 @@ pub(crate) mod tests {
     }
 
     const PAWN_WIN: &str = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
+    /// A held queen-against-pawn defence that the move-limit test plays to its end without a
+    /// capture or pawn move.
+    const DEFENDER_LIMIT_START: &str = "8/8/8/8/8/8/k1p3K1/7Q b - - 0 1";
 
     #[test]
     fn a_move_that_keeps_the_win_gets_a_reply() {
@@ -830,5 +989,384 @@ pub(crate) mod tests {
             judge(&tables, &start, EndgameRole::Attacker, &after_mistake),
             Err(JudgeError::InvalidInput(_))
         ));
+    }
+
+    /// Plays `list` from `start` and returns the position reached, with its history.
+    fn replay(start: &Chess, list: &[Move]) -> (Chess, History) {
+        let mut history = History::default();
+        let mut position = start.clone();
+        history.push(&position, true);
+        for chess_move in list {
+            position.play_unchecked(chess_move);
+            history.push(&position, chess_move.is_zeroing());
+        }
+        (position, history)
+    }
+
+    /// Whether the trainee, to move in `position`, has a draw-keeping move that changes material.
+    fn trainee_can_trade(search: &mut Search, position: &Chess) -> bool {
+        position.legal_moves().iter().any(|answer| {
+            changes_material(answer)
+                && search.value(&after(position, answer)).unwrap().negate() >= Value::Draw
+        })
+    }
+
+    #[test]
+    fn studio_does_not_offer_the_defender_a_trade_it_can_avoid() {
+        let tables = built_in_tables().unwrap();
+        let start = position("8/8/8/8/8/8/k1p3K1/7Q b - - 0 1");
+        let list = moves(&start, &["a2b2"]);
+        let (studio, _) = replay(&start, &list);
+        let mut search = Search::new(&tables, &studio);
+        // The former choice let the defender change material at once.
+        let (old, _) = search.most_testing_reply(&studio).unwrap().unwrap();
+        assert_eq!(uci(&old), "g2f2");
+        assert!(trainee_can_trade(&mut search, &after(&studio, &old)));
+        let Judgement::Continue { reply } =
+            judge(&tables, &start, EndgameRole::Defender, &list).unwrap()
+        else {
+            panic!("the defender's move keeps the exercise going");
+        };
+        assert!(
+            !trainee_can_trade(&mut search, &after(&studio, &reply)),
+            "{}",
+            uci(&reply)
+        );
+    }
+
+    #[test]
+    fn studio_avoids_a_third_occurrence_while_another_reply_exists() {
+        let tables = built_in_tables().unwrap();
+        let start = position("8/8/8/8/8/8/k1p3K1/7Q b - - 0 1");
+        let (studio, history) = replay(&start, &moves(&start, &["a2b2"]));
+        let mut search = Search::new(&tables, &studio);
+        let (fresh, features) = defender_reply(&mut search, &studio, &history)
+            .unwrap()
+            .unwrap();
+        assert_eq!(features.occurrences, 0);
+        // The same position after that reply was already seen twice: the reply would be a third
+        // occurrence, so another one is chosen.
+        let mut seen = history.clone();
+        let repeated = after(&studio, &fresh);
+        seen.push(&repeated, false);
+        seen.push(&repeated, false);
+        let (other, features) = defender_reply(&mut search, &studio, &seen)
+            .unwrap()
+            .unwrap();
+        assert_ne!(uci(&other), uci(&fresh));
+        assert_ne!(features.way_out, WayOut::ReplyEnds, "{features:?}");
+    }
+
+    #[test]
+    fn a_defender_with_moves_that_lose_is_tested_on_instead_of_released() {
+        let tables = built_in_tables().unwrap();
+        let start = position("8/8/8/8/8/1R1p4/8/K2k4 b - - 0 1");
+        let list = moves(&start, &["d3d2", "a1b1", "d1e2"]);
+        let (studio, _) = replay(&start, &list);
+        // Nothing forces an only-move within the look-ahead, which used to end the exercise.
+        let mut search = Search::new(&tables, &studio);
+        assert!(search.most_testing_reply(&studio).unwrap().is_none());
+        let judgement = judge(&tables, &start, EndgameRole::Defender, &list).unwrap();
+        assert!(
+            matches!(judgement, Judgement::Continue { .. }),
+            "{judgement:?}"
+        );
+    }
+
+    /// A defender's draw-keeping move in `position`: one that keeps the material first, then one
+    /// that does not zero the clock, then the fewest earlier occurrences, then UCI order.
+    fn defender_move(tables: &Tables, position: &Chess, history: &History) -> Move {
+        position
+            .legal_moves()
+            .into_iter()
+            .filter(|candidate| {
+                tables
+                    .value(&after(position, candidate), changes_material(candidate))
+                    .unwrap()
+                    .negate()
+                    >= Value::Draw
+            })
+            .min_by_key(|candidate| {
+                (
+                    changes_material(candidate),
+                    candidate.is_zeroing(),
+                    history.count(&after(position, candidate)),
+                    uci(candidate),
+                )
+            })
+            .expect("a draw-keeping move")
+    }
+
+    /// Plays a defender exercise with [`defender_move`] against Studio's judged replies for at
+    /// most `trainee_moves` moves. Returns the moves and every judgement, the last one the first
+    /// that is not `Continue`.
+    fn play_defender(start: &Chess, trainee_moves: usize) -> (Vec<Move>, Vec<Judgement>) {
+        let tables = built_in_tables().unwrap();
+        let mut list: Vec<Move> = Vec::new();
+        let mut judgements = Vec::new();
+        for _ in 0..trainee_moves {
+            let (position, history) = replay(start, &list);
+            list.push(defender_move(&tables, &position, &history));
+            let judgement = judge(&tables, start, EndgameRole::Defender, &list).unwrap();
+            judgements.push(judgement.clone());
+            match judgement {
+                Judgement::Continue { reply } => list.push(reply),
+                _ => break,
+            }
+        }
+        (list, judgements)
+    }
+
+    #[test]
+    fn a_held_defender_exercise_ends_after_the_move_limit() {
+        let start = position(DEFENDER_LIMIT_START);
+        let (list, judgements) = play_defender(&start, DEFENDER_MOVE_LIMIT);
+        assert_eq!(
+            judgements.len(),
+            DEFENDER_MOVE_LIMIT,
+            "{:?}",
+            judgements.last()
+        );
+        for judgement in &judgements[..DEFENDER_MOVE_LIMIT - 1] {
+            assert!(
+                matches!(judgement, Judgement::Continue { .. }),
+                "{judgement:?}"
+            );
+        }
+        assert_eq!(list.len(), 2 * DEFENDER_MOVE_LIMIT - 1);
+        assert_eq!(
+            judgements[DEFENDER_MOVE_LIMIT - 1],
+            secured(EndgameSecuredReason::MoveLimit, None)
+        );
+
+        // A rule that ends the game on that same move comes first: with the clock started where
+        // the last move reaches the fifty-move rule, the result is the rule's.
+        assert!(list.iter().all(|chess_move| !chess_move.is_zeroing()));
+        let tables = built_in_tables().unwrap();
+        let clocked = position(&DEFENDER_LIMIT_START.replace(" 0 1", " 21 1"));
+        assert_eq!(
+            judge(&tables, &clocked, EndgameRole::Defender, &list).unwrap(),
+            secured(EndgameSecuredReason::FiftyMoves, None)
+        );
+    }
+
+    #[test]
+    fn replies_rank_by_way_out_then_pressure_then_freshness_then_progress() {
+        let base = ReplyFeatures {
+            way_out: WayOut::None,
+            narrow: 1,
+            traps: 5,
+            occurrences: 1,
+            progress: 3,
+            uci: "b1b2".into(),
+        };
+        let worse_candidates = [
+            ReplyFeatures {
+                way_out: WayOut::TraineeMayTake,
+                narrow: 9,
+                traps: 99,
+                occurrences: 0,
+                progress: 6,
+                uci: "a1a2".into(),
+            },
+            ReplyFeatures {
+                narrow: 0,
+                traps: 99,
+                occurrences: 0,
+                progress: 6,
+                uci: "a1a2".into(),
+                ..base.clone()
+            },
+            ReplyFeatures {
+                traps: 4,
+                occurrences: 0,
+                progress: 6,
+                uci: "a1a2".into(),
+                ..base.clone()
+            },
+            ReplyFeatures {
+                occurrences: 2,
+                progress: 6,
+                uci: "a1a2".into(),
+                ..base.clone()
+            },
+            ReplyFeatures {
+                progress: 2,
+                uci: "a1a2".into(),
+                ..base.clone()
+            },
+            ReplyFeatures {
+                uci: "c1c2".into(),
+                ..base.clone()
+            },
+        ];
+        // Each candidate differs from `base` first in one field and ranks behind it.
+        for worse in &worse_candidates {
+            assert!(base.key() < worse.key(), "{worse:?}");
+        }
+        // A reply that ends the game itself ranks behind one the trainee only may use.
+        let ends = ReplyFeatures {
+            way_out: WayOut::ReplyEnds,
+            narrow: 9,
+            ..worse_candidates[0].clone()
+        };
+        assert!(worse_candidates[0].key() < ends.key());
+        assert!(base.has_pressure());
+        let quiet = ReplyFeatures {
+            narrow: 0,
+            traps: 0,
+            ..base.clone()
+        };
+        assert!(!quiet.has_pressure());
+    }
+
+    #[test]
+    fn reply_features_read_pawn_progress_from_studios_side_and_count_occurrences() {
+        let white = position("k7/8/8/4P3/8/8/8/K7 w - - 0 1");
+        assert_eq!(pawn_progress(&white, Color::White), 4);
+        assert_eq!(pawn_progress(&white, Color::Black), 0);
+        let black = crate::endgame::select::flip_colours(&white);
+        assert_eq!(pawn_progress(&black, Color::Black), 4);
+        let advanced = position("k7/8/4P3/8/8/8/8/K7 w - - 0 1");
+        assert_eq!(pawn_progress(&advanced, Color::White), 5);
+
+        let tables = built_in_tables().unwrap();
+        let start = position("8/8/8/8/8/8/k1p3K1/7Q b - - 0 1");
+        let (studio, history) = replay(&start, &moves(&start, &["a2b2"]));
+        let mut search = Search::new(&tables, &studio);
+        let reply = moves(&studio, &["h1h8"]).remove(0);
+        let answered = after(&studio, &reply);
+        let fresh = reply_features(&mut search, &studio, &reply, &answered, &history).unwrap();
+        assert_eq!(fresh.occurrences, 0);
+        let mut seen = history.clone();
+        seen.push(&answered, false);
+        let once = reply_features(&mut search, &studio, &reply, &answered, &seen).unwrap();
+        assert_eq!(once.occurrences, 1);
+    }
+
+    #[test]
+    fn every_way_the_trainee_could_end_the_exercise_marks_the_reply() {
+        let tables = built_in_tables().unwrap();
+        // ...Kc7 stalemates White after 1.Ka8: the only way out.
+        let before = position("1K6/P7/2k5/8/8/8/8/8 w - - 0 1");
+        let (_, history) = replay(&before, &[]);
+        let mut search = Search::new(&tables, &before);
+        let reply = moves(&before, &["b8a8"]).remove(0);
+        let answered = after(&before, &reply);
+        let stalemate = reply_features(&mut search, &before, &reply, &answered, &history).unwrap();
+        assert_eq!(stalemate.way_out, WayOut::TraineeMayTake);
+
+        let start = position(DEFENDER_LIMIT_START);
+        let (studio, history) = replay(&start, &moves(&start, &["a2b2"]));
+        let mut search = Search::new(&tables, &studio);
+        let reply = moves(&studio, &["h1h8"]).remove(0);
+        let answered = after(&studio, &reply);
+        let quiet = reply_features(&mut search, &studio, &reply, &answered, &history).unwrap();
+        assert_eq!(quiet.way_out, WayOut::None);
+        // A trainee answer that would be a third occurrence.
+        let answer = defender_move(&tables, &answered, &history);
+        let mut seen = history.clone();
+        seen.push(&after(&answered, &answer), false);
+        seen.push(&after(&answered, &answer), false);
+        let repeats = reply_features(&mut search, &studio, &reply, &answered, &seen).unwrap();
+        assert_eq!(repeats.way_out, WayOut::TraineeMayTake);
+        // A trainee answer that reaches the fifty-move rule, and a reply that reaches it itself.
+        for (clock, expected) in [(97, WayOut::TraineeMayTake), (98, WayOut::ReplyEnds)] {
+            let clocked = position(&DEFENDER_LIMIT_START.replace(" 0 1", &format!(" {clock} 1")));
+            let (studio, history) = replay(&clocked, &moves(&clocked, &["a2b2"]));
+            let answered = after(&studio, &reply);
+            let features =
+                reply_features(&mut search, &studio, &reply, &answered, &history).unwrap();
+            assert_eq!(features.way_out, expected, "clock {clock}");
+        }
+    }
+
+    /// The trainee's legal moves after `answered` that lose.
+    fn losing_answers(search: &mut Search, answered: &Chess) -> usize {
+        answered
+            .legal_moves()
+            .iter()
+            .filter(|answer| search.value(&after(answered, answer)).unwrap().negate() < Value::Draw)
+            .count()
+    }
+
+    #[test]
+    fn reply_features_count_every_losing_answer_and_studios_pawn_from_either_colour() {
+        let tables = built_in_tables().unwrap();
+        let before = position("1K6/P7/2k5/8/8/8/8/8 w - - 0 1");
+        let flipped = crate::endgame::select::flip_colours(&before);
+        for (position, reply) in [(before, "b8a8"), (flipped, "b1a1")] {
+            let (_, history) = replay(&position, &[]);
+            let mut search = Search::new(&tables, &position);
+            let reply = moves(&position, &[reply]).remove(0);
+            let answered = after(&position, &reply);
+            let features =
+                reply_features(&mut search, &position, &reply, &answered, &history).unwrap();
+            assert_eq!(features.progress, 6, "{features:?}");
+            assert_eq!(features.traps, losing_answers(&mut search, &answered));
+        }
+        let start = position(DEFENDER_LIMIT_START);
+        let (studio, history) = replay(&start, &moves(&start, &["a2b2"]));
+        let mut search = Search::new(&tables, &studio);
+        let reply = moves(&studio, &["h1h8"]).remove(0);
+        let answered = after(&studio, &reply);
+        let features = reply_features(&mut search, &studio, &reply, &answered, &history).unwrap();
+        let losing = losing_answers(&mut search, &answered);
+        assert!(losing > 1, "{losing}");
+        assert_eq!(features.traps, losing);
+        assert_eq!(features.progress, 0);
+
+        // Progress is read after the reply: a pawn advance in a drawn position counts its new rank.
+        let pawn = position("8/4k3/8/4P3/8/8/8/K7 w - - 0 1");
+        let (_, history) = replay(&pawn, &[]);
+        let mut search = Search::new(&tables, &pawn);
+        let advance = moves(&pawn, &["e5e6"]).remove(0);
+        let answered = after(&pawn, &advance);
+        let features = reply_features(&mut search, &pawn, &advance, &answered, &history).unwrap();
+        assert_eq!(features.progress, 5);
+    }
+
+    /// One start per rook defence: the first position of each pool's hardest level.
+    #[test]
+    #[ignore = "needs the rook table set: ENDGAME_ROOK_SET=<file>; time it in a release build"]
+    fn endgame_rook_defences_are_tested_for_ten_moves_within_the_budget() {
+        use crate::endgame::catalogue::EndgameTechnique;
+        use crate::endgame::pool::{embedded, Pool};
+        let tables = crate::endgame::service::tests::tables_with_rook_set();
+        for technique in [
+            EndgameTechnique::Philidor,
+            EndgameTechnique::Vancura,
+            EndgameTechnique::ShortSide,
+        ] {
+            let pool = Pool::decode(technique, embedded(technique)).unwrap();
+            let hardest = pool.counts().len() as u8 - 1;
+            let index = pool.level_range(hardest).unwrap().start;
+            let (start, _) = pool.position(index).unwrap();
+            let mut list: Vec<Move> = Vec::new();
+            for move_number in 1..=10 {
+                let (position, history) = replay(&start, &list);
+                list.push(defender_move(&tables, &position, &history));
+                let began = std::time::Instant::now();
+                let judgement = judge(&tables, &start, EndgameRole::Defender, &list).unwrap();
+                let took = began.elapsed();
+                println!(
+                    "{} move {move_number}: {:?} in {took:?}",
+                    technique.id(),
+                    judgement
+                );
+                assert!(
+                    took.as_secs_f64() < 1.5,
+                    "{} move {move_number}",
+                    technique.id()
+                );
+                let Judgement::Continue { reply } = judgement else {
+                    panic!(
+                        "{} ended at move {move_number}: {judgement:?}",
+                        technique.id()
+                    );
+                };
+                list.push(reply);
+            }
+        }
     }
 }

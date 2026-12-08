@@ -2210,6 +2210,7 @@
     "Endgames.Secured.InsufficientMaterial": "Ни одна из сторон больше не может поставить мат.",
     "Endgames.Secured.MaterialHeld": "Материал изменился, ничья обеспечена.",
     "Endgames.Secured.MaterialWon": "Материал изменился, выигрыш обеспечен.",
+    "Endgames.Secured.MoveLimit": "Вы удерживали ничью достаточно долго. Ничья обеспечена.",
     "Endgames.Secured.NoTestLeft": "У соперника больше нет способов вас проверить. Ничья обеспечена.",
     "Endgames.Secured.Repetition": "Ничья из-за троекратного повторения позиции.",
     "Endgames.Secured.Stalemate": "Пат.",

@@ -2121,6 +2121,7 @@
     "Endgames.Secured.InsufficientMaterial": "Nessuna delle due parti può più dare matto.",
     "Endgames.Secured.MaterialHeld": "Il materiale è cambiato e la patta è sicura.",
     "Endgames.Secured.MaterialWon": "Il materiale è cambiato e la vittoria è sicura.",
+    "Endgames.Secured.MoveLimit": "Hai tenuto la patta abbastanza a lungo. La patta è sicura.",
     "Endgames.Secured.NoTestLeft": "Il tuo avversario non ha più modo di metterti alla prova. La patta è sicura.",
     "Endgames.Secured.Repetition": "Patta per triplice ripetizione.",
     "Endgames.Secured.Stalemate": "Stallo.",

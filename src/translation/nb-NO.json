@@ -2032,6 +2032,7 @@
     "Endgames.Secured.InsufficientMaterial": "Ingen av sidene kan sette matt lenger.",
     "Endgames.Secured.MaterialHeld": "Materiellet har endret seg, og remisen er sikret.",
     "Endgames.Secured.MaterialWon": "Materiellet har endret seg, og gevinsten er sikret.",
+    "Endgames.Secured.MoveLimit": "Du har holdt remis lenge nok. Remisen er sikret.",
     "Endgames.Secured.NoTestLeft": "Motstanderen din har ingen måter igjen å teste deg på. Remisen er sikret.",
     "Endgames.Secured.Repetition": "Remis ved tre ganger gjentakelse.",
     "Endgames.Secured.Stalemate": "Patt.",

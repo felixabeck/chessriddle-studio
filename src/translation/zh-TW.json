@@ -1943,6 +1943,7 @@
     "Endgames.Secured.InsufficientMaterial": "雙方都已無法將死。",
     "Endgames.Secured.MaterialHeld": "子力已變化，和棋已穩。",
     "Endgames.Secured.MaterialWon": "子力已變化，勝局已穩。",
+    "Endgames.Secured.MoveLimit": "你已守住和棋足夠久。和棋已穩。",
     "Endgames.Secured.NoTestLeft": "對手已沒有辦法再考驗你。和棋已穩。",
     "Endgames.Secured.Repetition": "因三次重複局面和棋。",
     "Endgames.Secured.Stalemate": "逼和。",

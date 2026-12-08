@@ -2032,6 +2032,7 @@
     "Endgames.Secured.InsufficientMaterial": "Artık iki taraf da mat edemez.",
     "Endgames.Secured.MaterialHeld": "Materyal değişti ve beraberlik garanti.",
     "Endgames.Secured.MaterialWon": "Materyal değişti ve galibiyet garanti.",
+    "Endgames.Secured.MoveLimit": "Beraberliği yeterince uzun süre korudunuz. Beraberlik garanti.",
     "Endgames.Secured.NoTestLeft": "Rakibinizin sizi zorlayacak bir yolu kalmadı. Beraberlik garanti.",
     "Endgames.Secured.Repetition": "Üç kez tekrarla beraberlik.",
     "Endgames.Secured.Stalemate": "Pat.",
