@@ -215,6 +215,30 @@ test("database-credit: the catalog offers the Lichess, reference, correspondence
     await expect(correspondence).toHaveScreenshot("database-credit-permission-card.png");
 });
 
+test("database-credit: the catalog list fills the window and the dialog itself never scrolls", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({ commands: noDatabases });
+    await page.setViewportSize({ width: 1920, height: 1200 });
+    const dialog = await openAddDatabase(page);
+    await expect(dialog.getByText("TCEC Engine Games", { exact: true })).toBeVisible();
+    const content = page.locator(".mantine-Modal-content");
+    const list = dialog.locator(".mantine-ScrollArea-root").first();
+    const sizes = await content.evaluate((element) => ({
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+    }));
+    // Only the card list scrolls, never the dialog around it.
+    expect(sizes.scrollHeight).toBeLessThanOrEqual(sizes.clientHeight);
+    const box = await list.boundingBox();
+    // The list grows with the window instead of stopping at the old fixed 500 px.
+    expect(box!.height).toBeGreaterThan(800);
+    const reference = catalogCard(dialog, "Reference Database (Lumbra + Lichess)");
+    await expect(reference.getByRole("button", { name: "Install", exact: true })).toBeInViewport();
+    await page.screenshot({ path: test.info().outputPath("add-database-1200.png") });
+});
+
 test("database-credit: the reference card credits both sources and keeps the opt-ins unticked", async ({
     page,
     mockScenario,

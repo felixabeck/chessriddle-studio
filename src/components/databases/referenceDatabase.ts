@@ -1,6 +1,7 @@
 import type { DatabaseHandle } from "@/bindings";
 import {
     catalogDatabaseFilename,
+    catalogRootRow,
     combinedSourceEntries,
     expectedCatalogSources,
     installedCatalogCopy,
@@ -17,7 +18,10 @@ export type SourceStep =
     | { action: "download"; entry: DownloadableDatabaseInfo };
 
 /** Why a source stops the install before anything is deleted or downloaded. */
-export type SourceBlock = { title: string; reason: "folder" | "unreadable" | "busy" };
+export type SourceBlock = {
+    title: string;
+    reason: "folder" | "unreadable" | "busy" | "preparing";
+};
 
 export type ReferencePlan =
     | { blocked: SourceBlock }
@@ -31,9 +35,9 @@ export type ReferencePlan =
 
 /**
  * Plans an install of `combined` with the `selected` optional sources. A source
- * copy in a folder, an unreadable copy at its leaf, or a source whose own card is
- * downloading blocks the install; these checks need no download and run before
- * anything is deleted.
+ * copy in a folder, an unreadable copy at its leaf, a copy the Library is still
+ * preparing, or a source whose own card is downloading blocks the install; these
+ * checks need no download and run before anything is deleted.
  */
 export function planReferenceInstall(
     catalog: readonly DatabaseCatalogEntry[],
@@ -62,6 +66,8 @@ export function planReferenceInstall(
                 entry,
                 file: copy.file,
             });
+        } else if (preparingSource(databases, entry.title)) {
+            return { blocked: { title: entry.title, reason: "preparing" } };
         } else if (workspaceFilenames.includes(leaf)) {
             return { blocked: { title: entry.title, reason: "unreadable" } };
         } else {
@@ -83,6 +89,22 @@ export class MissingSourceError extends Error {
     }
 }
 
+/**
+ * Whether the Library lists the root copy of a catalog source as not ready yet: a
+ * database Studio opens for the first time, a freshly downloaded one included, is
+ * checked and possibly upgraded in the background and reads as upgrading or busy
+ * until that finishes.
+ */
+function preparingSource(databases: readonly ManagedDatabaseInfo[], title: string): boolean {
+    const row = catalogRootRow(databases, title);
+    return row?.type === "error" && row.transient !== undefined;
+}
+
+/** Pause between Library reads while a source is still being prepared. */
+export const SOURCE_SETTLE_INTERVAL_MS = 1000;
+/** How long the install waits for its sources to be ready before it gives up. */
+export const SOURCE_SETTLE_LIMIT_MS = 30 * 60 * 1000;
+
 export interface ReferenceInstallActions {
     /** Library delete of one database (clears renderer state that names it). */
     deleteDatabase: (file: DatabaseHandle) => Promise<void>;
@@ -91,7 +113,10 @@ export interface ReferenceInstallActions {
      * reloads the Library before it settles, so a later failure leaves it listed for a retry.
      */
     download: (entry: DownloadableDatabaseInfo) => Promise<void>;
-    /** Reloads the Library and returns its databases. */
+    /**
+     * Reloads the Library and returns its databases. It is called again while a source is
+     * still being prepared, so it must not be cancelled by the Library's own refreshes.
+     */
     reload: () => Promise<readonly ManagedDatabaseInfo[]>;
     /** Builds the target from the base (first) and the further sources. */
     build: (
@@ -101,11 +126,32 @@ export interface ReferenceInstallActions {
     ) => Promise<void>;
     /** Reports a failure to remove a source after a successful build. */
     onRemoveFailure: (title: string, cause: unknown) => void;
+    /** Resolves after `ms` milliseconds. */
+    wait: (ms: number) => Promise<void>;
+}
+
+/**
+ * Reads the Library until no source of the install is still being prepared, or
+ * until {@link SOURCE_SETTLE_LIMIT_MS} has passed, and returns the last listing: a
+ * source read once, right after its download, may not be ready yet although
+ * nothing is wrong with it.
+ */
+async function listingWithReadySources(
+    steps: readonly SourceStep[],
+    actions: ReferenceInstallActions,
+): Promise<readonly ManagedDatabaseInfo[]> {
+    for (let waited = 0; ; waited += SOURCE_SETTLE_INTERVAL_MS) {
+        const databases = await actions.reload();
+        const preparing = steps.some((step) => preparingSource(databases, step.entry.title));
+        if (!preparing || waited >= SOURCE_SETTLE_LIMIT_MS) return databases;
+        await actions.wait(SOURCE_SETTLE_INTERVAL_MS);
+    }
 }
 
 /**
  * Runs a planned install: removes the installed combined database (an update),
- * replaces outdated sources, downloads missing ones, builds, and only after a
+ * replaces outdated sources, downloads missing ones, waits until the Library has
+ * them ready, builds, and only after a
  * successful build removes the sources when asked to. A failure stops the run;
  * the sources installed so far stay, so a retry reuses them.
  */
@@ -120,7 +166,7 @@ export async function runReferenceInstall(
         if (step.action === "replace") await actions.deleteDatabase(step.file);
         if (step.action !== "reuse") await actions.download(step.entry);
     }
-    const databases = await actions.reload();
+    const databases = await listingWithReadySources(steps, actions);
     const files = steps.map((step) => {
         const copy = installedCatalogCopy(databases, step.entry.title);
         if (!copy) throw new MissingSourceError(step.entry.title);

@@ -1832,6 +1832,7 @@
     "Databases.Preparation.TrainLines": "練習這些變化",
     "Databases.Reference.BlockedBusy": "{{title}} 仍在下載。下載完成後再試一次。",
     "Databases.Reference.BlockedFolder": "請將 {{title}} 從其資料夾移到資料庫的最上層，或將其刪除，然後再試一次。",
+    "Databases.Reference.BlockedPreparing": "{{title}} 仍在資料庫中準備。請稍後再試。",
     "Databases.Reference.BlockedUnreadable": "無法讀取 {{title}}。請在資料庫中將其刪除，然後再試一次。",
     "Databases.Reference.Building": "正在建立…",
     "Databases.Reference.ConfirmDownloads": "會先下載 {{titles}}。",

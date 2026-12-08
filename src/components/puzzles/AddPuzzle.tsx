@@ -13,7 +13,7 @@ import {
 import { formatBytes, formatNumber } from "@/utils/format";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { choosePuzzleDatabase } from "@/utils/puzzles";
-import CatalogDownloadCard from "../common/CatalogDownloadCard";
+import CatalogDownloadCard, { CATALOG_LIST_MAX_HEIGHT } from "../common/CatalogDownloadCard";
 import { CatalogVerificationError } from "@/utils/signedCatalog";
 import AppModal from "../common/AppModal";
 
@@ -66,7 +66,7 @@ function AddPuzzle({
       }}
       title={t("Databases.Add.Title")}
     >
-      <ScrollArea.Autosize mah={500} offsetScrollbars>
+      <ScrollArea.Autosize mah={CATALOG_LIST_MAX_HEIGHT} offsetScrollbars>
         <Stack>
           <Button variant="default" onClick={() => void chooseLocalWorkspace()}>
             {t("Puzzle.ChooseLocalFolder")}

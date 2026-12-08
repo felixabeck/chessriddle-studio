@@ -1832,6 +1832,7 @@
     "Databases.Preparation.TrainLines": "이 라인 연습하기",
     "Databases.Reference.BlockedBusy": "{{title}}을(를) 아직 내려받는 중입니다. 끝나면 다시 시도하세요.",
     "Databases.Reference.BlockedFolder": "{{title}}을(를) 폴더에서 라이브러리 최상위로 옮기거나 삭제한 뒤 다시 시도하세요.",
+    "Databases.Reference.BlockedPreparing": "{{title}}을(를) 아직 라이브러리에서 준비하는 중입니다. 잠시 후 다시 시도하세요.",
     "Databases.Reference.BlockedUnreadable": "{{title}}을(를) 읽을 수 없습니다. 라이브러리에서 삭제한 뒤 다시 시도하세요.",
     "Databases.Reference.Building": "만드는 중…",
     "Databases.Reference.ConfirmDownloads": "먼저 {{titles}}을(를) 내려받습니다.",

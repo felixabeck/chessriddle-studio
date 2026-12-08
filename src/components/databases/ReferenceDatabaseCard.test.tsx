@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   mergeDatabases: vi.fn(async () => null),
   download: vi.fn(),
   busy: new Set<string>(),
+  publish: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -58,6 +59,8 @@ vi.mock("./DatabaseCredit", () => ({ CombinedDatabaseCredit: () => null }));
 vi.mock("@/hooks/downloadJobs", () => ({
   isDownloadJobRunning: (id: string) => mocks.busy.has(id),
 }));
+vi.mock("swr", () => ({ useSWRConfig: () => ({ mutate: vi.fn() }) }));
+vi.mock("@/hooks/useDatabaseList", () => ({ publishDatabaseList: mocks.publish }));
 vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled: vi.fn() }));
 vi.mock("@/platform/tauri", () => ({
   tauri: {
@@ -139,6 +142,7 @@ const reloadDatabases = vi.fn(async () => ({ databases: libraryAfterReload }) as
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.busy.clear();
+  mocks.publish.mockImplementation(async () => ({ databases: libraryAfterReload }));
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -199,9 +203,19 @@ test("the confirmation names downloads, replacements, the rebuild and the space"
   expect(message).toContain("Databases.Reference.ConfirmSpace");
 });
 
+const preparing = {
+  type: "error",
+  file: handle("Broadcasts"),
+  filename: "Broadcasts.db3",
+  indexed: false,
+  transient: "upgrading",
+  error: "upgrading",
+} as ManagedDatabaseInfo;
+
 test.each([
   ["folder", [installed("Base", { parent: { id: "folder" } } as never)], "BlockedFolder"],
   ["busy", [], "BlockedBusy"],
+  ["preparing", [preparing], "BlockedPreparing"],
 ] as const)(
   "a %s source stops Update before the installed copy is deleted",
   async (_case, sources, key) => {
@@ -224,8 +238,9 @@ test("Update deletes the installed copy, downloads, reloads after each download 
 
   expect(deleteDatabase.mock.calls.map(([file]) => file.id.id)).toEqual(["Reference"]);
   expect(mocks.download).toHaveBeenCalledWith("db:https://example.org/Broadcasts", "Broadcasts");
-  // Once after the download, once to find the sources.
-  expect(reloadDatabases).toHaveBeenCalledTimes(2);
+  // The download reloads the Library; the install reads it again to find the sources.
+  expect(reloadDatabases).not.toHaveBeenCalled();
+  expect(mocks.publish).toHaveBeenCalledTimes(2);
   expect(mocks.mergeDatabases).toHaveBeenCalledWith(
     "conversion:1",
     handle("target"),

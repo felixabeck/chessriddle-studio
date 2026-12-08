@@ -10,6 +10,8 @@ import {
     MissingSourceError,
     planReferenceInstall,
     runReferenceInstall,
+    SOURCE_SETTLE_INTERVAL_MS,
+    SOURCE_SETTLE_LIMIT_MS,
     type SourceStep,
 } from "./referenceDatabase";
 
@@ -65,6 +67,17 @@ function installed(
         ...extra,
     } as ManagedDatabaseInfo;
 }
+
+/** The Library row of a database Studio is still checking or upgrading. */
+const preparing = (title: string): ManagedDatabaseInfo =>
+    ({
+        type: "error",
+        file: handle(title),
+        filename: `${title}.db3`,
+        indexed: false,
+        transient: "upgrading",
+        error: "upgrading",
+    }) as ManagedDatabaseInfo;
 
 const plan = (
     databases: ManagedDatabaseInfo[],
@@ -126,6 +139,18 @@ describe("planReferenceInstall", () => {
             reason: "busy",
         });
     });
+
+    it("blocks on a copy the Library is still preparing, and only a permanent failure is unreadable", () => {
+        expect(plan([installed("Base", "2026-12"), preparing("Broadcasts")]).blocked).toEqual({
+            title: "Broadcasts",
+            reason: "preparing",
+        });
+        const failed = { ...preparing("Broadcasts"), transient: undefined } as ManagedDatabaseInfo;
+        expect(plan([installed("Base", "2026-12"), failed]).blocked).toEqual({
+            title: "Broadcasts",
+            reason: "unreadable",
+        });
+    });
 });
 
 describe("runReferenceInstall", () => {
@@ -158,6 +183,9 @@ describe("runReferenceInstall", () => {
                     calls.push(`build ${base.id.id} + ${more.map((file) => file.id.id).join(",")}`);
                 }),
                 onRemoveFailure: vi.fn(),
+                wait: vi.fn(async (ms: number) => {
+                    calls.push(`wait ${ms}`);
+                }),
                 ...overrides,
             },
         };
@@ -219,6 +247,40 @@ describe("runReferenceInstall", () => {
         await expect(
             runReferenceInstall(steps, sources, { installed: null, removeSources: false }, run),
         ).rejects.toEqual(new MissingSourceError("Broadcasts"));
+        expect(run.build).not.toHaveBeenCalled();
+    });
+
+    it("reads the Library again until a downloaded source is ready, then builds", async () => {
+        const listings = [
+            [installed("Base", "2026-12"), preparing("Broadcasts")],
+            [installed("Base", "2026-12"), preparing("Broadcasts")],
+            [installed("Base", "2026-12"), installed("Broadcasts", "2026-11")],
+        ];
+        const { calls, actions: run } = actions({
+            reload: vi.fn(async () => {
+                calls.push("reload");
+                return listings.shift()!;
+            }),
+        });
+        await runReferenceInstall(steps, sources, { installed: null, removeSources: false }, run);
+        expect(calls.slice(2)).toEqual([
+            "reload",
+            `wait ${SOURCE_SETTLE_INTERVAL_MS}`,
+            "reload",
+            `wait ${SOURCE_SETTLE_INTERVAL_MS}`,
+            "reload",
+            "build Base + Broadcasts",
+        ]);
+    });
+
+    it("gives up with the missing source when it is never ready", async () => {
+        const { actions: run } = actions({
+            reload: vi.fn(async () => [installed("Base", "2026-12"), preparing("Broadcasts")]),
+        });
+        await expect(
+            runReferenceInstall(steps, sources, { installed: null, removeSources: false }, run),
+        ).rejects.toEqual(new MissingSourceError("Broadcasts"));
+        expect(run.wait).toHaveBeenCalledTimes(SOURCE_SETTLE_LIMIT_MS / SOURCE_SETTLE_INTERVAL_MS);
         expect(run.build).not.toHaveBeenCalled();
     });
 });

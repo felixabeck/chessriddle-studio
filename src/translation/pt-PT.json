@@ -1998,6 +1998,7 @@
     "Databases.Preparation.TrainLines": "Treinar estas linhas",
     "Databases.Reference.BlockedBusy": "{{title}} ainda está a ser transferida. Tente novamente quando terminar.",
     "Databases.Reference.BlockedFolder": "Mova {{title}} da sua pasta para o nível superior da Biblioteca ou elimine-a e tente novamente.",
+    "Databases.Reference.BlockedPreparing": "{{title}} ainda está a ser preparada na Biblioteca. Tente novamente daqui a pouco.",
     "Databases.Reference.BlockedUnreadable": "Não é possível ler {{title}}. Elimine-a na Biblioteca e tente novamente.",
     "Databases.Reference.Building": "A criar…",
     "Databases.Reference.ConfirmDownloads": "Primeiro transfere {{titles}}.",

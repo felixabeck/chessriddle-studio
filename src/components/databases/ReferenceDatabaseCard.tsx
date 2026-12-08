@@ -1,11 +1,13 @@
 import { Checkbox, Stack } from "@mantine/core";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSWRConfig } from "swr";
 import type { TFunction } from "i18next";
 import type { DatabaseHandle } from "@/bindings";
 import { tauri } from "@/platform/tauri";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { isDownloadJobRunning } from "@/hooks/downloadJobs";
+import { publishDatabaseList } from "@/hooks/useDatabaseList";
 import {
   catalogDatabaseFilename,
   combinedDatabaseProgressId,
@@ -38,6 +40,8 @@ function blockMessage(t: TFunction, block: SourceBlock): string {
       return t("Databases.Reference.BlockedUnreadable", { title: block.title });
     case "busy":
       return t("Databases.Reference.BlockedBusy", { title: block.title });
+    case "preparing":
+      return t("Databases.Reference.BlockedPreparing", { title: block.title });
   }
 }
 
@@ -62,7 +66,11 @@ export default function ReferenceDatabaseCard({
   reloadDatabases: () => Promise<DatabaseList | undefined>;
 }) {
   const { t } = useTranslation();
+  const { mutate } = useSWRConfig();
   const runConversion = useLibraryConversion(reloadDatabases);
+  // The install's own Library reads: unlike reloadDatabases, the Library's refresh while a source
+  // is being prepared does not cancel them, which would stop the install without a word.
+  const reloadLibrary = () => publishDatabaseList(mutate);
   const { required, optional } = combinedSourceEntries(catalog, entry);
   const installed = installedCatalogCopy(databases, entry.title);
   // The optional sources the installed copy was built from, as a stable key.
@@ -223,10 +231,11 @@ export default function ReferenceDatabaseCard({
                     catalogDatabaseFilename(source.title),
                     async () =>
                       tauri.databaseDownloadDestination((await tauri.getDatabaseWorkspace()).root),
-                    reloadDatabases,
+                    reloadLibrary,
                   ),
-                reload: async () => (await reloadDatabases())?.databases ?? [],
+                reload: async () => (await reloadLibrary())?.databases ?? [],
                 build,
+                wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
                 onRemoveFailure: (title, cause) =>
                   notifyUnlessCancelled(
                     t("Databases.Reference.RemoveFailed", { title }),

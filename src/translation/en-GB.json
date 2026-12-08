@@ -1915,6 +1915,7 @@
     "Databases.Preparation.TrainLines": "Train these lines",
     "Databases.Reference.BlockedBusy": "{{title}} is still downloading. Try again when it has finished.",
     "Databases.Reference.BlockedFolder": "Move {{title}} out of its folder to the top level of the Library, or delete it, then try again.",
+    "Databases.Reference.BlockedPreparing": "{{title}} is still being prepared in the Library. Try again in a moment.",
     "Databases.Reference.BlockedUnreadable": "{{title}} cannot be read. Delete it in the Library, then try again.",
     "Databases.Reference.Building": "Building…",
     "Databases.Reference.ConfirmDownloads": "It first downloads {{titles}}.",

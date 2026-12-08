@@ -31,7 +31,7 @@ import { notifyUnlessCancelled, runUnlessCancelled } from "@/components/files/no
 import { CatalogVerificationError } from "@/utils/signedCatalog";
 import AppModal from "../common/AppModal";
 import FileInput from "../common/FileInput";
-import CatalogDownloadCard from "../common/CatalogDownloadCard";
+import CatalogDownloadCard, { CATALOG_LIST_MAX_HEIGHT } from "../common/CatalogDownloadCard";
 import { DatabaseCredit } from "./DatabaseCredit";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { buildIntoNewDatabase, useLibraryConversion } from "./newDatabase";
@@ -169,7 +169,7 @@ function AddDatabase({
               <Loader />
             </Center>
           )}
-          <ScrollArea.Autosize h={500} offsetScrollbars>
+          <ScrollArea.Autosize mah={CATALOG_LIST_MAX_HEIGHT} offsetScrollbars>
             {/* Cards keep their own height: the reference card is much taller than the others. */}
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} style={{ alignItems: "start" }}>
               {defaultDatabases?.map((db) => {

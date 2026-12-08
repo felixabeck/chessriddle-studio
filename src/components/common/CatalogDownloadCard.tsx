@@ -46,6 +46,13 @@ export interface CatalogInstall {
 }
 
 /**
+ * Maximum height of a catalog dialog's card list: the window height minus the
+ * dialog's margins, title and tab row, so every card stays reachable by scrolling
+ * the list and the dialog itself never scrolls.
+ */
+export const CATALOG_LIST_MAX_HEIGHT = "calc(90dvh - 10rem)";
+
+/**
  * Downloads one catalog item to `leaf` in the destination under the item's own
  * job, verifying the catalog digest, and runs `onInstalled` before the job
  * settles. A card for the same `progressId` shows its progress.

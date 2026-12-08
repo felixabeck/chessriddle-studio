@@ -2081,6 +2081,7 @@
     "Databases.Preparation.TrainLines": "Тренировать эти варианты",
     "Databases.Reference.BlockedBusy": "{{title}} ещё загружается. Повторите попытку, когда загрузка завершится.",
     "Databases.Reference.BlockedFolder": "Переместите {{title}} из папки на верхний уровень Библиотеки или удалите её и повторите попытку.",
+    "Databases.Reference.BlockedPreparing": "{{title}} ещё готовится в Библиотеке. Повторите попытку через минуту.",
     "Databases.Reference.BlockedUnreadable": "Не удаётся прочитать {{title}}. Удалите её в Библиотеке и повторите попытку.",
     "Databases.Reference.Building": "Сборка…",
     "Databases.Reference.ConfirmDownloads": "Сначала будет загружено: {{titles}}.",

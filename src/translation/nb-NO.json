@@ -1915,6 +1915,7 @@
     "Databases.Preparation.TrainLines": "Øv på disse linjene",
     "Databases.Reference.BlockedBusy": "{{title}} lastes fortsatt ned. Prøv igjen når den er ferdig.",
     "Databases.Reference.BlockedFolder": "Flytt {{title}} ut av mappen til øverste nivå i biblioteket, eller slett den, og prøv igjen.",
+    "Databases.Reference.BlockedPreparing": "{{title}} klargjøres fortsatt i biblioteket. Prøv igjen om et øyeblikk.",
     "Databases.Reference.BlockedUnreadable": "{{title}} kan ikke leses. Slett den i biblioteket og prøv igjen.",
     "Databases.Reference.Building": "Bygger…",
     "Databases.Reference.ConfirmDownloads": "Først lastes {{titles}} ned.",

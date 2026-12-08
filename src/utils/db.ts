@@ -411,21 +411,29 @@ export function expectedCatalogSources(
     );
 }
 
+/**
+ * The Library row at a catalog entry's leaf in the Databases root, readable or
+ * not; linked collections and copies in a folder are never it.
+ */
+export function catalogRootRow(
+    databases: readonly ManagedDatabaseInfo[],
+    title: string,
+): ManagedDatabaseInfo | null {
+    const leaf = catalogDatabaseFilename(title);
+    return (
+        databases.find(
+            (database) => !database.collection && !database.parent && database.filename === leaf,
+        ) ?? null
+    );
+}
+
 /** The readable root copy at a catalog entry's leaf, as the Lumbra update finds it. */
 export function installedCatalogCopy(
     databases: readonly ManagedDatabaseInfo[],
     title: string,
 ): SuccessManagedDatabase | null {
-    const leaf = catalogDatabaseFilename(title);
-    return (
-        databases.find(
-            (database): database is SuccessManagedDatabase =>
-                database.type === "success" &&
-                !database.collection &&
-                !database.parent &&
-                database.filename === leaf,
-        ) ?? null
-    );
+    const row = catalogRootRow(databases, title);
+    return row?.type === "success" ? row : null;
 }
 
 /**

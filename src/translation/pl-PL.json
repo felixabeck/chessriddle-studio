@@ -2081,6 +2081,7 @@
     "Databases.Preparation.TrainLines": "Trenuj te warianty",
     "Databases.Reference.BlockedBusy": "{{title}} wciąż się pobiera. Spróbuj ponownie po zakończeniu.",
     "Databases.Reference.BlockedFolder": "Przenieś {{title}} z folderu na najwyższy poziom Biblioteki lub usuń ją, a potem spróbuj ponownie.",
+    "Databases.Reference.BlockedPreparing": "{{title}} jest jeszcze przygotowywana w Bibliotece. Spróbuj ponownie za chwilę.",
     "Databases.Reference.BlockedUnreadable": "Nie można odczytać {{title}}. Usuń ją w Bibliotece i spróbuj ponownie.",
     "Databases.Reference.Building": "Tworzenie…",
     "Databases.Reference.ConfirmDownloads": "Najpierw pobiera {{titles}}.",

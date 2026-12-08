@@ -1915,6 +1915,7 @@
     "Databases.Preparation.TrainLines": "Bu varyantları çalış",
     "Databases.Reference.BlockedBusy": "{{title}} hâlâ indiriliyor. Bittiğinde yeniden deneyin.",
     "Databases.Reference.BlockedFolder": "{{title}} veritabanını klasöründen Kitaplık'ın en üst düzeyine taşıyın veya silin, sonra yeniden deneyin.",
+    "Databases.Reference.BlockedPreparing": "{{title}} Kitaplık'ta hâlâ hazırlanıyor. Biraz sonra yeniden deneyin.",
     "Databases.Reference.BlockedUnreadable": "{{title}} okunamıyor. Kitaplık'ta silin ve yeniden deneyin.",
     "Databases.Reference.Building": "Oluşturuluyor…",
     "Databases.Reference.ConfirmDownloads": "Önce {{titles}} indirilir.",

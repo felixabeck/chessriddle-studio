@@ -1915,6 +1915,7 @@
     "Databases.Preparation.TrainLines": "Diese Varianten üben",
     "Databases.Reference.BlockedBusy": "{{title}} wird noch heruntergeladen. Versuche es erneut, wenn der Download fertig ist.",
     "Databases.Reference.BlockedFolder": "Verschiebe {{title}} aus dem Ordner auf die oberste Ebene der Bibliothek oder lösche die Datenbank, dann versuche es erneut.",
+    "Databases.Reference.BlockedPreparing": "{{title}} wird in der Bibliothek noch vorbereitet. Versuche es gleich noch einmal.",
     "Databases.Reference.BlockedUnreadable": "{{title}} kann nicht gelesen werden. Lösche die Datenbank in der Bibliothek und versuche es erneut.",
     "Databases.Reference.Building": "Wird erstellt…",
     "Databases.Reference.ConfirmDownloads": "Vorher lädt es {{titles}} herunter.",

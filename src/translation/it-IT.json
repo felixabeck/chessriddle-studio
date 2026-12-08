@@ -1998,6 +1998,7 @@
     "Databases.Preparation.TrainLines": "Allena queste linee",
     "Databases.Reference.BlockedBusy": "{{title}} è ancora in download. Riprova quando ha finito.",
     "Databases.Reference.BlockedFolder": "Sposta {{title}} fuori dalla sua cartella al livello principale della Libreria o eliminalo, poi riprova.",
+    "Databases.Reference.BlockedPreparing": "{{title}} è ancora in preparazione nella Libreria. Riprova tra un momento.",
     "Databases.Reference.BlockedUnreadable": "Impossibile leggere {{title}}. Eliminalo nella Libreria, poi riprova.",
     "Databases.Reference.Building": "Creazione…",
     "Databases.Reference.ConfirmDownloads": "Prima scarica {{titles}}.",
