@@ -1475,8 +1475,19 @@ impl ScanTestHooks {
     }
 }
 
-/// Entry indices to replay, ascending, each with the query indices it is a candidate for.
-type SignatureVisits = Vec<(usize, Vec<usize>)>;
+/// The games to replay, ascending and each once, and per game the queries it is a candidate for:
+/// `queries[starts[i]..starts[i + 1]]` for `entries[i]`.
+struct SignatureVisits {
+    entries: Vec<usize>,
+    starts: Vec<usize>,
+    queries: Vec<usize>,
+}
+
+impl SignatureVisits {
+    fn queries_of(&self, slot: usize) -> &[usize] {
+        &self.queries[self.starts[slot]..self.starts[slot + 1]]
+    }
+}
 
 /// The games to replay for `queries`, each with the queries it may answer, when every query is an
 /// exact position within the index's signature depth and their lists name at most half as many
@@ -1522,14 +1533,20 @@ fn signature_visits(
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
     }
-    visits.sort_unstable();
-    let mut grouped: SignatureVisits = Vec::new();
+    visits.par_sort_unstable();
+    let mut grouped = SignatureVisits {
+        entries: Vec::new(),
+        starts: Vec::new(),
+        queries: Vec::with_capacity(visits.len()),
+    };
     for (entry, query_index) in visits {
-        match grouped.last_mut() {
-            Some((last, entry_queries)) if *last == entry => entry_queries.push(query_index),
-            _ => grouped.push((entry, vec![query_index])),
+        if grouped.entries.last() != Some(&entry) {
+            grouped.entries.push(entry);
+            grouped.starts.push(grouped.queries.len());
         }
+        grouped.queries.push(query_index);
     }
+    grouped.starts.push(grouped.queries.len());
     Ok(Some(grouped))
 }
 
@@ -1559,7 +1576,9 @@ fn scan_position_stats<R: tauri::Runtime>(
     let matcher = ReplayQueries::new(queries);
     let openings: DashMap<(usize, String), PositionStats> = DashMap::new();
     let processed = AtomicUsize::new(0);
-    let total = listed.as_ref().map_or(index.len(), Vec::len);
+    let total = listed
+        .as_ref()
+        .map_or(index.len(), |visits| visits.entries.len());
     let progress_error_diagnosed = AtomicBool::new(false);
     let visit = |token: &CancellationToken,
                  entry: SearchGameEntryRef<'_>,
@@ -1619,17 +1638,18 @@ fn scan_position_stats<R: tauri::Runtime>(
         Ok(())
     };
     match &listed {
-        Some(visits) => visits
-            .par_iter()
+        Some(visits) => index
+            .par_entries_at(&visits.entries)
             .map_init(
                 || cancellation.child_token(),
-                |token, (entry_index, queries_of_entry)| {
-                    let entry = index.get_entry_ref(*entry_index).ok_or_else(|| {
+                |token, (slot, entry)| {
+                    let entry = entry.ok_or_else(|| {
                         Error::InvalidInput(format!(
-                            "search index has no entry {entry_index} listed under a signature"
+                            "search index has no entry {} listed under a signature",
+                            visits.entries[slot]
                         ))
                     })?;
-                    visit(token, entry, queries_of_entry)
+                    visit(token, entry, visits.queries_of(slot))
                 },
             )
             .try_for_each(|result| result)?,
@@ -9025,6 +9045,17 @@ mod signature_scan_tests {
             ));
         }
         let _instrument = super::tests::SearchInstrument::start();
+        // Not cancelled, the unreached position lists no game: nothing is replayed or found.
+        PROCESS_ENTRY_CALLS.store(0, Ordering::SeqCst);
+        assert!(scan(
+            &index,
+            std::slice::from_ref(&unreached),
+            false,
+            &CancellationToken::new()
+        )
+        .unwrap()
+        .is_empty());
+        assert_eq!(PROCESS_ENTRY_CALLS.load(Ordering::SeqCst), 0);
         BATCH_CANCEL_AFTER_ENTRY.set(Some(1));
         assert!(matches!(
             scan(

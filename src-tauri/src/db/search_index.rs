@@ -39,12 +39,14 @@ pub(crate) const CHUNK_PAYLOAD_TARGET_BYTES: usize = 4 * 1024 * 1024;
 /// second word is its entry count, at most `CHUNK_ENTRY_LIMIT`.
 const SEGMENT_RECORD_TAG: u64 = 1 << 63;
 /// Every game's signatures are recorded up to its first depth above this bound
-/// (`db::position_signature`). Measured on a 12.4M-game reference (2026-12-08): 98 % or more of
-/// the positions up to ply 24 lie within it, and its segments cost about 43 bytes per game.
-const SIGNATURE_DEPTH_BOUND: u16 = 24;
+/// (`db::position_signature`). Measured on a 12.4M-game reference (2026-12-08): 207 of 210
+/// positions sampled at plies 6-24 lie within it (179 with a bound of 24), its segments add about
+/// 82 bytes per game (43 with 24), and a position within it costs 0.9 CPU-seconds on average
+/// instead of the full scan's 17.5.
+const SIGNATURE_DEPTH_BOUND: u16 = 32;
 /// A signature segment covers the entries of the chunks written since the previous segment, at
 /// least this many unless it is the last one. Its writer holds one `(key, offset)` pair per recorded
-/// signature, about 200 MB for a segment of this size.
+/// signature, about 17 per game with the depth bound above: some 300 MB for a segment of this size.
 const SIGNATURE_SEGMENT_ENTRIES: usize = 1 << 20;
 
 #[derive(Debug, Clone, Copy)]
@@ -1023,6 +1025,9 @@ pub struct MmapSearchIndex {
     /// Ascending, contiguous, covering every entry; empty only for an empty index.
     segments: Arc<[SegmentMetadata]>,
     signature_depth: u16,
+    /// How often a chunk archive was accessed, for tests that pin how reads touch chunks.
+    #[cfg(test)]
+    chunk_accesses: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 #[derive(Clone, Debug)]
@@ -1300,10 +1305,15 @@ impl MmapSearchIndex {
             chunks: chunks.into(),
             segments: segments.into(),
             signature_depth,
+            #[cfg(test)]
+            chunk_accesses: Arc::default(),
         })
     }
 
     fn archived_chunk(&self, chunk: &ChunkMetadata) -> &ArchivedSearchIndexChunk {
+        #[cfg(test)]
+        self.chunk_accesses
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // `open` fully validates this immutable mapping. The checked access is
         // repeated to keep the lifetime local and avoid self-referential state.
         rkyv::access::<ArchivedSearchIndexChunk, rkyv::rancor::Error>(
@@ -1321,7 +1331,9 @@ impl MmapSearchIndex {
         &self.source
     }
 
-    /// The entry at `index` in archive order, or `None` past the end.
+    /// The entry at `index` in archive order, or `None` past the end. Each call accesses its
+    /// chunk's archive; production reads entries through `par_iter` or `par_entries_at`.
+    #[cfg(test)]
     pub fn get_entry_ref(&self, index: usize) -> Option<SearchGameEntryRef<'_>> {
         let chunk = self.chunks.get(
             self.chunks
@@ -1389,6 +1401,38 @@ impl MmapSearchIndex {
             index: self,
             next: 0,
         }
+    }
+
+    /// The entries at the ascending archive indices `indices`, in parallel over chunks, each chunk
+    /// that holds one of them accessed once and no other: `(slot, entry)` for `indices[slot]`,
+    /// `None` for an index past the end.
+    pub(crate) fn par_entries_at<'a>(
+        &'a self,
+        indices: &'a [usize],
+    ) -> impl ParallelIterator<Item = (usize, Option<SearchGameEntryRef<'a>>)> + 'a {
+        let past_end = indices.partition_point(|index| *index < self.entry_count);
+        self.chunks
+            .par_iter()
+            .flat_map_iter(move |chunk| {
+                let start = indices.partition_point(|index| *index < chunk.first_entry);
+                let end =
+                    indices.partition_point(|index| *index < chunk.first_entry + chunk.entry_count);
+                let archived = (start < end).then(|| self.archived_chunk(chunk));
+                (start..end).map(move |slot| {
+                    let entry = archived.and_then(|archived| {
+                        archived
+                            .entries
+                            .get(indices[slot] - chunk.first_entry)
+                            .map(SearchGameEntryRef::from)
+                    });
+                    (slot, entry)
+                })
+            })
+            .chain(
+                (past_end..indices.len())
+                    .into_par_iter()
+                    .map(|slot| (slot, None)),
+            )
     }
 
     pub fn par_iter(&self) -> impl ParallelIterator<Item = SearchGameEntryRef<'_>> + '_ {
@@ -2910,6 +2954,45 @@ mod tests {
             index.signature_candidates(0, &cancelled),
             Err(Error::Cancellation)
         ));
+    }
+
+    /// Indices across chunk boundaries come back with their own entries, one past the end with
+    /// none; each chunk holding an index is accessed once and a chunk holding none is not.
+    #[test]
+    fn entries_at_ascending_indices_are_read_once_per_chunk_that_holds_one() {
+        use std::sync::atomic::Ordering;
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("indices.ecsi");
+        let entries = (0..12)
+            .map(|id| test_entry(id, vec![12, 12]))
+            .collect::<Vec<_>>();
+        with_small_records(3, || SearchIndexChunk { entries }.write_to(&path)).unwrap();
+        let index = MmapSearchIndex::open(&path).unwrap();
+        // Chunks hold 0-2, 3-5, 6-8 and 9-11; 3-5 holds no requested index.
+        assert_eq!(index.chunks.len(), 4);
+        let indices = [0, 1, 2, 7, 8, 11, 12];
+        index.chunk_accesses.store(0, Ordering::SeqCst);
+        let mut found = index
+            .par_entries_at(&indices)
+            .map(|(slot, entry)| (slot, entry.map(|entry| entry.id)))
+            .collect::<Vec<_>>();
+        found.sort();
+        assert_eq!(
+            found,
+            vec![
+                (0, Some(0)),
+                (1, Some(1)),
+                (2, Some(2)),
+                (3, Some(7)),
+                (4, Some(8)),
+                (5, Some(11)),
+                (6, None)
+            ]
+        );
+        assert_eq!(index.chunk_accesses.load(Ordering::SeqCst), 3);
+        index.chunk_accesses.store(0, Ordering::SeqCst);
+        assert_eq!(index.par_entries_at(&[]).count(), 0);
+        assert_eq!(index.chunk_accesses.load(Ordering::SeqCst), 0);
     }
 
     #[test]
