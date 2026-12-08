@@ -49,13 +49,13 @@ pub(crate) struct BoardBox {
 }
 
 /// Prefix sums of ink (255 − grey) for constant-time box means.
-struct Integral {
+pub(super) struct Integral {
     width: usize,
     sums: Vec<f64>,
 }
 
 impl Integral {
-    fn new(image: &Gray<'_>) -> Self {
+    pub(super) fn new(image: &Gray<'_>) -> Self {
         let width = image.width + 1;
         let mut sums = vec![0.0f64; width * (image.height + 1)];
         for y in 0..image.height {
@@ -69,7 +69,7 @@ impl Integral {
     }
 
     /// Mean ink of the pixel box `[x0,x1) × [y0,y1)` (clamped to the image), 0..=1.
-    fn mean(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> f64 {
+    pub(super) fn mean(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> f64 {
         let height = self.sums.len() / self.width - 1;
         let clamp_x = |v: f64| (v.round().max(0.0) as usize).min(self.width - 1);
         let clamp_y = |v: f64| (v.round().max(0.0) as usize).min(height);

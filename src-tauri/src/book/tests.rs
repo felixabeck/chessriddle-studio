@@ -7,7 +7,7 @@ use image::{GrayImage, Luma, RgbImage};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    detect::{find_board_in, find_boards, BoardBox, MAX_DIAGRAMS_PER_PAGE},
+    detect::{find_board_in, find_boards, BoardBox, Integral, MAX_DIAGRAMS_PER_PAGE},
     helper::{self, Request},
     open_book, placement_of, read_book_info,
     recognize::{read_board_classes, BadWeights, Gray, Network},
@@ -18,7 +18,7 @@ use crate::{
         scoresheet_pdf::{
             test_pdf::PdfBuilder, tests::helper_spec, HelperFailure, HELPER_DEADLINE,
         },
-        scoresheet_photo::encode_rgb_jpeg_bounded,
+        scoresheet_photo::{encode_rgb_jpeg_bounded, MAX_OUTPUT_JPEG_BYTES},
     },
     error::{Error, ErrorCategory},
     infra::path_authority::{PathAuthority, SharedPathAuthority},
@@ -165,6 +165,10 @@ fn malformed_page_answers_fail_the_whole_call() {
             answer.push(0);
             answer
         }),
+        (
+            "jpeg longer than the cap",
+            page_answer(&vec![0u8; MAX_OUTPUT_JPEG_BYTES + 1], &[]),
+        ),
         ("too many diagrams", {
             let one = diagram_bytes([0, 0, 10, 10], &classes, 0.5);
             page_answer(b"j", &vec![one; MAX_DIAGRAMS_PER_PAGE + 1])
@@ -217,6 +221,16 @@ fn region_and_info_answers_are_checked() {
         helper::parse_info(&negative),
         Err(HelperFailure::MalformedOutput)
     );
+    for (width, height) in [(f32::NAN, 1.0), (1.0, f32::INFINITY), (1.0, 0.0)] {
+        let mut size = 1u32.to_le_bytes().to_vec();
+        size.extend_from_slice(&width.to_le_bytes());
+        size.extend_from_slice(&height.to_le_bytes());
+        assert_eq!(
+            helper::parse_info(&size),
+            Err(HelperFailure::MalformedOutput),
+            "{width} × {height}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -351,6 +365,43 @@ fn a_box_around_a_board_finds_it_and_a_box_of_text_or_paper_finds_nothing() {
     );
 }
 
+#[test]
+fn boards_flush_with_the_page_edges_are_found() {
+    let mut page = blank_page();
+    draw_board(&mut page, 0, 0, 50, false, false);
+    draw_board(&mut page, 1448 - 400, 2048 - 400, 50, false, false);
+    let boards = find_boards(&view(&page));
+    assert_eq!(boards.len(), 2, "{boards:?}");
+    assert!(close_to(&boards[0], 0.0, 0.0, 400.0), "{:?}", boards[0]);
+    assert!(
+        close_to(&boards[1], 1048.0, 1648.0, 400.0),
+        "{:?}",
+        boards[1]
+    );
+}
+
+#[test]
+fn a_box_narrower_than_the_smallest_board_finds_nothing() {
+    // A board of the smallest side (96 px) is found in a box a little wider than it, and not in
+    // one a pixel narrower, though the search could still fit it there.
+    let mut page = blank_page();
+    draw_board(&mut page, 300, 400, 12, false, false);
+    let found = find_board_in(&view(&page), 298.0, 398.0, 398.0, 498.0).expect("board in box");
+    assert!(close_to(&found, 300.0, 400.0, 96.0), "{found:?}");
+    assert_eq!(find_board_in(&view(&page), 300.0, 400.0, 395.0, 495.0), None);
+}
+
+#[test]
+fn the_ink_of_an_empty_box_is_zero() {
+    let mut page = blank_page();
+    draw_board(&mut page, 300, 400, 50, false, false);
+    let integral = Integral::new(&view(&page));
+    assert!(integral.mean(300.0, 400.0, 700.0, 800.0) > 0.0);
+    assert_eq!(integral.mean(500.0, 400.0, 500.0, 800.0), 0.0);
+    assert_eq!(integral.mean(300.0, 600.0, 700.0, 600.0), 0.0);
+    assert_eq!(integral.mean(2000.0, 400.0, 2600.0, 800.0), 0.0);
+}
+
 // ---------------------------------------------------------------------------------------------
 // The network
 // ---------------------------------------------------------------------------------------------
@@ -367,6 +418,10 @@ fn the_shipped_weights_parse_and_damaged_weights_are_refused() {
     let mut longer = shipped.to_vec();
     longer.extend_from_slice(&[0, 0, 0, 0]);
     assert_eq!(Network::parse(&longer).err(), Some(BadWeights));
+    assert_eq!(Network::parse(b"CRDM").err(), Some(BadWeights));
+    let mut wrong_version = shipped.to_vec();
+    wrong_version[4..8].copy_from_slice(&2u32.to_le_bytes());
+    assert_eq!(Network::parse(&wrong_version).err(), Some(BadWeights));
     let mut wrong_magic = shipped.to_vec();
     wrong_magic[0] = b'X';
     assert_eq!(Network::parse(&wrong_magic).err(), Some(BadWeights));
@@ -829,6 +884,18 @@ fn a_real_helper_child_reads_the_book() {
     )
     .unwrap();
     assert_eq!(helper::parse_info(&answer).unwrap().len(), 1);
+}
+
+#[test]
+fn an_empty_book_is_refused_before_a_child_starts() {
+    let result = helper::run_request(
+        &helper_spec("hang"),
+        &Request::Info,
+        Vec::new(),
+        HELPER_DEADLINE,
+        &CancellationToken::new(),
+    );
+    assert_eq!(result, Err(HelperFailure::DecodeFailure));
 }
 
 #[test]
