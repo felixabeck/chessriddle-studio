@@ -287,7 +287,11 @@ type NativeReadCommandName =
     | "coachImportPart"
     | "coachImportCompare"
     | "coachReadGameNote"
-    | "coachAttachMaterialFile";
+    | "coachAttachMaterialFile"
+    | "bookOpen"
+    | "bookInfo"
+    | "bookRenderPage"
+    | "bookRecognizeRegion";
 type NativeReadFacade<T> = T extends (
     ...args: [...infer Args, string | null]
 ) => Promise<infer Result>
@@ -348,6 +352,10 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     coachImportCompare: 1,
     coachReadGameNote: 1,
     coachAttachMaterialFile: 1,
+    bookOpen: 0,
+    bookInfo: 1,
+    bookRenderPage: 2,
+    bookRecognizeRegion: 3,
 };
 
 const EXPECTED_SESSION_COMMANDS = new Set<PropertyKey>([

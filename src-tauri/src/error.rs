@@ -294,6 +294,10 @@ pub enum Error {
     #[error("parsing failure")]
     Zip(#[source] Box<zip::result::ZipError>),
 
+    /// A chess book (PDF) that is not readable: encrypted, empty, damaged, or its helper failed.
+    #[error("the book could not be read")]
+    UnreadableBook,
+
     #[error(transparent)]
     ParseInt(Box<std::num::ParseIntError>),
 
@@ -690,9 +694,11 @@ impl Error {
                 std::io::ErrorKind::PermissionDenied => ErrorCategory::Permission,
                 _ => ErrorCategory::Io,
             },
-            Self::Zip(_) | Self::ParseInt(_) | Self::Fen(_) | Self::ParseUciMove(_) => {
-                ErrorCategory::Parsing
-            }
+            Self::Zip(_)
+            | Self::ParseInt(_)
+            | Self::Fen(_)
+            | Self::ParseUciMove(_)
+            | Self::UnreadableBook => ErrorCategory::Parsing,
             Self::Tauri(_) | Self::TauriOpener(_) => ErrorCategory::Platform,
             Self::Reqwest(_) => ErrorCategory::Network,
             Self::RemoteHttpRejection(detail) => match detail.status {

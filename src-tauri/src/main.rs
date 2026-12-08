@@ -4,6 +4,7 @@
 )]
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 
+mod book;
 mod cancellable_read;
 mod chess;
 mod chessbase;
@@ -766,6 +767,8 @@ pub struct AppState {
     pub(crate) review_cache: Arc<crate::coach::ReviewCache>,
     pub(crate) notebook: Arc<crate::coach::NotebookStore>,
     pub(crate) material_files: Arc<crate::coach::MaterialFileStore>,
+    /// At most two book helper children at a time over the process.
+    pub(crate) book_helpers: Arc<crate::book::BookHelpers>,
     game_manager: Arc<GameManager>,
     progress_state: progress::ProgressStore,
     pub(crate) operations: OperationRegistry,
@@ -817,6 +820,7 @@ impl AppState {
             review_cache: Arc::new(crate::coach::ReviewCache::new()),
             material_files: Arc::new(crate::coach::MaterialFileStore::new()),
             notebook: Arc::new(crate::coach::NotebookStore::new()),
+            book_helpers: Arc::default(),
             game_manager: Arc::new(GameManager::default()),
             progress_state: Default::default(),
             operations,
@@ -1944,6 +1948,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             issue_engine_image,
             read_engine_image,
             issue_opening_book,
+            book::book_open,
+            book::book_info,
+            book::book_render_page,
+            book::book_recognize_region,
             open_engine_workspace,
             open_database_workspace,
             issue_file_workspace,
@@ -7025,6 +7033,22 @@ mod blocking_offload_scans {
             (
                 "scoresheet_paste_photo",
                 "reads an image from the clipboard; touches no file root",
+            ),
+            (
+                "book_open",
+                "reads one user-picked PDF through a PdfBookRead dialog grant into the book helper child; no Database/Puzzle/Engine root",
+            ),
+            (
+                "book_info",
+                "reads the tab's PdfBook handle (a user-picked PDF) in the book helper child; no Database/Puzzle/Engine root",
+            ),
+            (
+                "book_render_page",
+                "reads the tab's PdfBook handle (a user-picked PDF) in the book helper child; no Database/Puzzle/Engine root",
+            ),
+            (
+                "book_recognize_region",
+                "reads the tab's PdfBook handle (a user-picked PDF) in the book helper child; no Database/Puzzle/Engine root",
             ),
             (
                 "scoresheet_take_dropped_photos",

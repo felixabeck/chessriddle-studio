@@ -12,6 +12,10 @@ import { swapMove, turnFromFen } from "@/utils/chessops";
  * (`chosenSide`, `onChosenSideChange` and `choiceWithoutFen`: the lesson dialog while it holds a
  * picture that is not read yet): then it shows and changes that choice. A change while the text is
  * a FEN updates the chosen side too, so clearing the field keeps the side the player last chose.
+ *
+ * With `selection` (a chess book's diagram) the control shows only the holder's choice, which may
+ * be none yet: no side is preselected, and choosing one calls `selection.onSelect`; `fen` is then
+ * only the holder's and is not rewritten here.
  */
 export function SideToMoveControl({
   fen,
@@ -20,6 +24,7 @@ export function SideToMoveControl({
   chosenSide,
   onChosenSideChange,
   choiceWithoutFen = false,
+  selection,
   testId,
 }: {
   fen: string;
@@ -29,6 +34,8 @@ export function SideToMoveControl({
   onChosenSideChange?: (side: Color) => void;
   /** Whether the chosen side can be changed while the text is no FEN. */
   choiceWithoutFen?: boolean;
+  /** A choice the holder keeps apart from the FEN, unselected (`null`) until the player picks. */
+  selection?: { side: Color | null; onSelect: (side: Color) => void };
   testId?: string;
 }) {
   const { t } = useTranslation();
@@ -43,9 +50,13 @@ export function SideToMoveControl({
       </Text>
       <SegmentedControl
         size="xs"
-        value={side ?? chosenSide ?? "white"}
+        value={selection ? (selection.side ?? "") : (side ?? chosenSide ?? "white")}
         onChange={(value) => {
           const color: Color = value === "black" ? "black" : "white";
+          if (selection) {
+            selection.onSelect(color);
+            return;
+          }
           onChosenSideChange?.(color);
           // Only text that parses reaches swapMove, which throws on anything else.
           if (side === undefined || color === side) return;
@@ -55,7 +66,7 @@ export function SideToMoveControl({
           { value: "white", label: t("Fen.White") },
           { value: "black", label: t("Fen.Black") },
         ]}
-        disabled={disabled || (side === undefined && !keepsChoice)}
+        disabled={disabled || (!selection && side === undefined && !keepsChoice)}
         aria-labelledby={labelId}
         data-testid={testId}
       />

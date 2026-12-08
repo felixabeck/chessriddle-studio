@@ -1,5 +1,6 @@
 import {
     BookBookmark,
+    BookOpenText,
     Brain,
     ChartNoAxesColumn,
     ChessKing,
@@ -51,6 +52,7 @@ export const EMOJI_IDENTITIES = {
     trainOpenings: { glyph: "🏋️", chessRiddle: "nav.training" },
     repertoire: { glyph: "📖", chessRiddle: "puzzle_type.opening_blunder" },
     importGame: { glyph: "📥" },
+    chessBook: { glyph: "📕" },
     library: { glyph: "🗃️", chessRiddle: "nav.library" },
     tabsFiles: { glyph: "🗂️" },
     database: { glyph: "🗄️" },
@@ -145,6 +147,8 @@ export const PracticeIcon: LucideIcon = Dumbbell;
 export const GameInfoIcon: LucideIcon = Tags;
 /** A scoresheet photo under review: the board panel's Photo tab. */
 export const ScoresheetPhotoIcon: LucideIcon = Image;
+/** A chess book (PDF) beside the board: the board panel's Book tab. */
+export const ChessBookIcon: LucideIcon = BookOpenText;
 /** Chess notation: the move list panel on the board. */
 export const NotationIcon: LucideIcon = ListOrdered;
 export const UltraBulletIcon: LucideIcon = ChevronsRight;
@@ -173,6 +177,7 @@ export const LUCIDE_IDENTITIES = {
     feedback: { icon: FeedbackIcon, chessRiddle: "feedback" },
     streak: { icon: StreakIcon, chessRiddle: "streak" },
     practice: { icon: PracticeIcon, chessRiddle: "training" },
+    chessBook: { icon: ChessBookIcon },
     gameInfo: { icon: GameInfoIcon },
     scoresheetPhoto: { icon: ScoresheetPhotoIcon },
     notation: { icon: NotationIcon },

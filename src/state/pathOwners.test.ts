@@ -337,6 +337,29 @@ describe("collectOriginalPathOwners", () => {
         expect(invalid.trustedFamilies).not.toContain("sessionWorkspace");
     });
 
+    test("retains the book a stored tab has open, with sessionWorkspace trusted", () => {
+        const id = crypto.randomUUID();
+        sessionStorage.setItem(
+            "workspace",
+            serializeStorageValue({
+                version: 1,
+                tabs: [
+                    {
+                        name: "Book",
+                        value: id,
+                        type: "analysis",
+                        gameOrigin: { kind: "none" },
+                        book: { handle: { id: path("tab-book"), kind: "pdfBook" }, page: 4 },
+                    },
+                ],
+                activeTab: id,
+            }),
+        );
+        const owners = collectOriginalPathOwners(localStorage, sessionStorage);
+        expect(owners.trustedFamilies).toContain("sessionWorkspace");
+        expect(owners.retainedIds).toContainEqual(path("tab-book"));
+    });
+
     test("trusts and bounds a valid oversized directory record without rewriting the snapshot", () => {
         const ids = Array.from(
             { length: MAX_EXPANDED_DIRECTORY_IDS + 5 },

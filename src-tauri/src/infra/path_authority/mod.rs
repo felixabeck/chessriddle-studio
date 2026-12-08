@@ -64,8 +64,8 @@ pub(crate) use database_tree::DatabaseTreeDirectory;
 use dialogs::DialogGrant;
 use engine_attachments::ActiveImageIssuances;
 pub(crate) use engine_attachments::{
-    document_reader_for, engine_image_reader_for, image_reader_for, read_engine_image_bytes,
-    read_verified_document_bytes, read_verified_image_bytes,
+    document_reader_for, engine_image_reader_for, image_reader_for, pdf_book_reader_for,
+    read_engine_image_bytes, read_verified_document_bytes, read_verified_image_bytes,
 };
 #[cfg(target_os = "macos")]
 pub(crate) use engine_attachments::{
@@ -1713,6 +1713,29 @@ impl OpeningBookDescriptor {
         self.file
     }
 }
+/// Opaque chess book (PDF) open in a board tab. It reads the book and nothing else.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+pub struct PdfBookHandle {
+    pub id: PathRef,
+    pub kind: PdfBookHandleKind,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PdfBookHandleKind {
+    PdfBook,
+}
+impl PdfBookHandle {
+    pub(crate) fn new(id: PathRef) -> Self {
+        Self {
+            id,
+            kind: PdfBookHandleKind::PdfBook,
+        }
+    }
+    pub(crate) fn path_ref(&self) -> &PathRef {
+        &self.id
+    }
+}
+
 impl OpeningBookHandle {
     pub(crate) fn new(id: PathRef) -> Self {
         Self {
@@ -1950,6 +1973,8 @@ pub enum PathOperation {
     ImageRead,
     /// Reads one document the user picked for a notes import (Coach 5a): a single-use grant.
     DocumentRead,
+    /// Reads a chess book (PDF) the player opened beside the board.
+    PdfBookRead,
     DownloadFile,
     DownloadArchive,
     EngineInstall,
@@ -1977,6 +2002,7 @@ fn is_database_file_operation(op: PathOperation) -> bool {
         | PathOperation::OpeningBookRead
         | PathOperation::ImageRead
         | PathOperation::DocumentRead
+        | PathOperation::PdfBookRead
         | PathOperation::DownloadFile
         | PathOperation::DownloadArchive
         | PathOperation::EngineInstall
@@ -2130,6 +2156,8 @@ enum EntryPurpose {
     EngineImage,
     /// The app-owned endgame-tables directory: receives table-set downloads only.
     EndgameTablesRoot,
+    /// A chess book (PDF) open in a board tab.
+    PdfBook,
 }
 
 #[derive(
@@ -2229,6 +2257,7 @@ fn canonical_operations(purpose: EntryPurpose) -> Vec<PathOperation> {
         EntryPurpose::EngineExecutable => engine_file_operations(),
         EntryPurpose::EngineResource => vec![PathOperation::EngineResourceRead],
         EntryPurpose::OpeningBook => vec![PathOperation::OpeningBookRead],
+        EntryPurpose::PdfBook => vec![PathOperation::PdfBookRead],
         EntryPurpose::EngineImage => vec![PathOperation::ImageRead],
         EntryPurpose::EndgameTablesRoot => vec![
             PathOperation::EndgameTableInstall,
@@ -2277,6 +2306,7 @@ fn purpose_for_shape(
         EntryPurpose::OpeningBook,
         EntryPurpose::EngineImage,
         EntryPurpose::EndgameTablesRoot,
+        EntryPurpose::PdfBook,
     ];
     candidates.into_iter().find(|purpose| {
         purpose_matches_shape(*purpose, class, target_is_dir)
@@ -2312,6 +2342,8 @@ fn owner_families_for_purpose(purpose: EntryPurpose) -> Option<Vec<PathOwnerFami
         EntryPurpose::PuzzleFile => vec![Family::PuzzleDatabase],
         EntryPurpose::EngineExecutable => vec![Family::Engines],
         EntryPurpose::OpeningBook => vec![Family::OpeningBook],
+        // Kept while a persisted board tab names the book (`tab.book`), like a file tab's game.
+        EntryPurpose::PdfBook => vec![Family::SessionWorkspace],
         EntryPurpose::EngineResource | EntryPurpose::EngineImage => return None,
     })
 }
@@ -4510,6 +4542,7 @@ fn allows_missing_leaf(op: PathOperation) -> bool {
         | PathOperation::OpeningBookRead
         | PathOperation::ImageRead
         | PathOperation::DocumentRead
+        | PathOperation::PdfBookRead
         | PathOperation::EngineInstall
         | PathOperation::EndgameTableInstall
         | PathOperation::SnapshotWrite

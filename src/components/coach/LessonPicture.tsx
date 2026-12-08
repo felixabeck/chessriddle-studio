@@ -1,22 +1,18 @@
 import { Button, Group, Loader, Stack, Text } from "@mantine/core";
 import type { Color } from "chessops";
-import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
+import { useAtomValue, useSetAtom, useStore } from "jotai";
 import { Clipboard, ImagePlus, Undo2, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { BoardOrientation, CoachError, ScoresheetPhoto } from "@/bindings";
-import {
-  AiModelButton,
-  aiSelectionHint,
-  useAiModelSelection,
-} from "@/components/panels/coach/AiModelSelection";
+import { AiModelButton, aiSelectionHint } from "@/components/panels/coach/AiModelSelection";
 import { AiNoticeModal } from "@/components/panels/coach/AiNoticeModal";
 import { AiSelectionHint } from "@/components/panels/coach/AiSelectionHint";
 import { usePictureErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { useTabCommands } from "@/components/tabs/TabCommands";
 import { coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
-import { pictureNoticeAcceptedAtom, withNoticeAccepted } from "@/state/coach";
+import { pictureNoticeAcceptedAtom } from "@/state/coach";
 import {
   assistantAvailableAtom,
   coachConnectionHandlesAtom,
@@ -26,7 +22,8 @@ import { requestSettingsNavigation } from "@/state/settingsNavigation";
 import { isPictureShortcut } from "@/utils/textField";
 import classes from "./CoachPage.module.css";
 import { PictureThumbnail } from "./PictureThumbnail";
-import { trackPositionRead, usePositionReadUnsettled } from "./positionReads";
+import { usePositionReadUnsettled } from "./positionReads";
+import { usePictureRead } from "./usePictureRead";
 
 /**
  * The lesson's picture as the dialog shows it: none, one pasted or chosen and not stored yet
@@ -371,128 +368,53 @@ function PictureReader({
   onRestore: (fen: string, orientation: BoardOrientation) => void;
 }) {
   const { t } = useTranslation();
-  const errorMessages = usePictureErrorMessages();
-  const modelSelection = useAiModelSelection();
-  const { chosen } = modelSelection;
-  const [noticeAccepted, setNoticeAccepted] = useAtom(pictureNoticeAcceptedAtom);
-
-  // True from the start of a read until its command has settled, also after Stop.
-  const [reading, setReading] = useState(false);
-  const [stopping, setStopping] = useState(false);
-  const [readError, setReadError] = useState<string | null>(null);
-  const [noBoard, setNoBoard] = useState(false);
   const [undo, setUndo] = useState<ReadUndo | null>(null);
-  const windowReadUnsettled = usePositionReadUnsettled();
-
-  const mountedRef = useRef(true);
-  const busyRef = useRef(false);
-  const readIdRef = useRef(0);
-  const controllerRef = useRef<AbortController | null>(null);
   const positionRef = useRef({ fen: positionFen, orientation });
   positionRef.current = { fen: positionFen, orientation };
-
-  /** Ends the running read: its late answer or rejection changes nothing. */
-  const stopRead = useCallback(() => {
-    readIdRef.current += 1;
-    const controller = controllerRef.current;
-    if (controller) {
-      controllerRef.current = null;
-      controller.abort();
-      setStopping(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      stopRead();
-      // The notice belongs to this reader: it closes with it (Remove picture, losing the connection).
-      setNoticeOpen(false);
-    };
-  }, [stopRead, setNoticeOpen]);
+  const handleRead = useCallback(
+    (fen: string, readOrientation: BoardOrientation) => {
+      const before = positionRef.current;
+      setUndo(
+        before.fen.trim() !== ""
+          ? { readFen: fen, previousFen: before.fen, previousOrientation: before.orientation }
+          : null,
+      );
+      onRead(fen, readOrientation);
+    },
+    [onRead],
+  );
+  const {
+    modelSelection,
+    errorMessages,
+    reading,
+    stopping,
+    readError,
+    noBoard,
+    windowReadUnsettled,
+    requestRead,
+    acceptNotice,
+    stopRead,
+  } = usePictureRead({
+    picture,
+    sideToMove,
+    noticeAcceptedAtom: pictureNoticeAcceptedAtom,
+    onRead: handleRead,
+    noticeOpen,
+    onNoticeOpenChange: setNoticeOpen,
+  });
+  const { chosen } = modelSelection;
 
   useEffect(() => {
     if (saving) stopRead();
   }, [saving, stopRead]);
 
-  // A new picture ends the reading of the one before and its result lines.
+  // A new picture drops the Undo line of the one before.
   useEffect(() => {
-    stopRead();
-    setReadError(null);
-    setNoBoard(false);
     setUndo(null);
-  }, [picture, stopRead]);
+  }, [picture]);
 
   // The Undo line lasts until the next change of the field.
   const activeUndo = undo !== null && undo.readFen === positionFen ? undo : null;
-
-  const runRead = useCallback(async () => {
-    const connection = chosen.connection;
-    const model = chosen.model;
-    if (!connection || !model || busyRef.current) return;
-    const readId = ++readIdRef.current;
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    busyRef.current = true;
-    setReading(true);
-    setStopping(false);
-    setReadError(null);
-    setNoBoard(false);
-    const isCurrent = () => mountedRef.current && readIdRef.current === readId;
-    const call = tauri.coachReadPosition(
-      {
-        connection: connection.handle,
-        model: model.id,
-        effort: chosen.effort ?? undefined,
-        picture,
-        sideToMove,
-      },
-      { signal: controller.signal },
-    );
-    trackPositionRead(call);
-    try {
-      const result = await call;
-      if (!isCurrent()) return;
-      if (result.status === "noBoard") {
-        setNoBoard(true);
-        return;
-      }
-      const before = positionRef.current;
-      setUndo(
-        before.fen.trim() !== ""
-          ? {
-              readFen: result.fen,
-              previousFen: before.fen,
-              previousOrientation: before.orientation,
-            }
-          : null,
-      );
-      onRead(result.fen, result.orientation);
-    } catch (cause) {
-      if (!isCurrent()) return;
-      const code = coachErrorCode(cause);
-      if (code !== "cancelled") setReadError(errorMessages[code]);
-    } finally {
-      // The read counts as running until its command has settled, also after Stop.
-      if (controllerRef.current === controller) controllerRef.current = null;
-      busyRef.current = false;
-      if (mountedRef.current) {
-        setReading(false);
-        setStopping(false);
-      }
-    }
-  }, [chosen.connection, chosen.effort, chosen.model, errorMessages, onRead, picture, sideToMove]);
-
-  const requestRead = useCallback(() => {
-    const connection = chosen.connection;
-    if (!connection || !chosen.model || busyRef.current) return;
-    if (!noticeAccepted.includes(connection.handle)) {
-      setNoticeOpen(true);
-      return;
-    }
-    void runRead();
-  }, [chosen.connection, chosen.model, noticeAccepted, runRead, setNoticeOpen]);
 
   const held = reading || intakeBusy || windowReadUnsettled;
   const selectionHint = aiSelectionHint(modelSelection, errorMessages, t);
@@ -579,14 +501,7 @@ function PictureReader({
           body={t("Coach.Notebook.Picture.Notice.Body", { provider: chosen.connection.label })}
           acceptLabel={t("Coach.Notebook.Picture.Notice.Accept")}
           onCancel={() => setNoticeOpen(false)}
-          onAccept={() => {
-            const handle = chosen.connection?.handle;
-            setNoticeOpen(false);
-            if (!handle) return;
-            // A functional update, so an acceptance never drops another one.
-            setNoticeAccepted((accepted) => withNoticeAccepted(accepted, handle));
-            void runRead();
-          }}
+          onAccept={acceptNotice}
         />
       )}
     </Stack>

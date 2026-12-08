@@ -80,7 +80,12 @@ function AnalysisBoardTab({ tab, closeTab }: { tab: Tab; closeTab: (tabId: strin
   const kind = useAnalysisTabLayoutKind(tab);
   return (
     <FileFreshnessGate tab={tab} closeTab={closeTab}>
-      <BoardTabLayout arrangeable kind={kind} repertoire={isRepertoireTab(tab)}>
+      <BoardTabLayout
+        arrangeable
+        kind={kind}
+        repertoire={isRepertoireTab(tab)}
+        book={tab.book !== undefined}
+      >
         <BoardAnalysis />
       </BoardTabLayout>
     </FileFreshnessGate>

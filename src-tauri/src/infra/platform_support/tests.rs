@@ -2279,6 +2279,7 @@ fn phase_a_parent_access_predicate_and_call_sites_are_explicit() {
         (PathOperation::OpeningBookRead, ParentAccess::Readable),
         (PathOperation::ImageRead, ParentAccess::Readable),
         (PathOperation::DocumentRead, ParentAccess::Readable),
+        (PathOperation::PdfBookRead, ParentAccess::Readable),
         (PathOperation::DownloadFile, ParentAccess::Writable),
         (PathOperation::DownloadArchive, ParentAccess::Writable),
         (PathOperation::EngineInstall, ParentAccess::Writable),

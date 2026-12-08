@@ -5787,3 +5787,110 @@ fn get_or_create_database_root_with_owned_display_name_covers_reuse_recovery_and
         .unwrap();
     assert_ne!(recovered.path_ref(), first.path_ref());
 }
+
+/// A chess book: the picker's grant reads the file once, then promotes to a persistent `PdfBook`
+/// capability that reads the book and nothing else.
+#[test]
+fn pdf_book_grant_reads_once_then_promotes_to_a_read_only_book() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.pdf");
+    fs::write(&path, b"%PDF-1.4 fixture").unwrap();
+    let mut authority = authority(&dir, Arc::new(TestClock::new(0)));
+    let grant = authority
+        .grant_dialog(
+            &path,
+            "book",
+            PathClass::BoundedDialogGrant,
+            PathOperation::PdfBookRead,
+            Duration::from_secs(60),
+            2,
+        )
+        .unwrap();
+    authority.open_pdf_book_path(&grant, 1024).unwrap();
+    let book = authority.promote_pdf_book(&grant, "book".into()).unwrap();
+    assert_eq!(
+        authority.persistent[&book.id.id].stored.purpose,
+        Some(EntryPurpose::PdfBook)
+    );
+    assert!(authority.open_pdf_book_path(book.path_ref(), 1024).is_ok());
+    for operation in [
+        PathOperation::ReadPgn,
+        PathOperation::ImageRead,
+        PathOperation::DocumentRead,
+    ] {
+        assert!(authority.resolve(book.path_ref(), operation, &[]).is_err());
+    }
+    // The grant is gone after the promotion.
+    assert!(authority.open_pdf_book_path(&grant, 1024).is_err());
+}
+
+/// The file replaced between the read and the promotion is not the object that was read: the
+/// promotion refuses and registers nothing.
+#[test]
+fn pdf_book_promotion_refuses_a_file_replaced_after_it_was_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.pdf");
+    fs::write(&path, b"%PDF-1.4 first").unwrap();
+    let mut authority = authority(&dir, Arc::new(TestClock::new(0)));
+    let grant = authority
+        .grant_dialog(
+            &path,
+            "book",
+            PathClass::BoundedDialogGrant,
+            PathOperation::PdfBookRead,
+            Duration::from_secs(60),
+            2,
+        )
+        .unwrap();
+    authority.open_pdf_book_path(&grant, 1024).unwrap();
+    let replacement = dir.path().join("other.pdf");
+    fs::write(&replacement, b"%PDF-1.4 second").unwrap();
+    fs::rename(&replacement, &path).unwrap();
+    let error = authority
+        .promote_pdf_book(&grant, "book".into())
+        .unwrap_err();
+    assert!(matches!(error.unlabelled(), Error::Conflict(_)));
+    assert!(authority.persistent.is_empty());
+}
+
+/// A book a stored tab names keeps its capability at startup; one no tab names is revoked.
+#[test]
+fn pdf_books_follow_the_session_workspace_at_startup() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = dir.path().join("registry.json");
+    let open_path = dir.path().join("open.pdf");
+    let closed_path = dir.path().join("closed.pdf");
+    for path in [&open_path, &closed_path] {
+        fs::write(path, b"%PDF-1.4 fixture").unwrap();
+    }
+    let promote = |authority: &mut PathAuthority, path: &Path| {
+        let grant = authority
+            .grant_dialog(
+                path,
+                "book",
+                PathClass::BoundedDialogGrant,
+                PathOperation::PdfBookRead,
+                Duration::from_secs(60),
+                2,
+            )
+            .unwrap();
+        authority.promote_pdf_book(&grant, "book".into()).unwrap()
+    };
+    let (open, closed) = {
+        let mut initial = PathAuthority::open(registry.clone(), vec![]).unwrap();
+        (
+            promote(&mut initial, &open_path),
+            promote(&mut initial, &closed_path),
+        )
+    };
+    let mut authority = PathAuthority::open(registry, vec![]).unwrap();
+    authority
+        .reconcile_startup_owners(StartupPathOwners {
+            retained_ids: vec![open.id.clone()],
+            trusted_families: vec![PathOwnerFamily::SessionWorkspace],
+        })
+        .unwrap();
+    assert!(authority.persistent.contains_key(&open.id.id));
+    assert!(!authority.persistent.contains_key(&closed.id.id));
+    assert!(authority.open_pdf_book_path(open.path_ref(), 1024).is_ok());
+}

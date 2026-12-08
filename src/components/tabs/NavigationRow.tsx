@@ -34,6 +34,7 @@ import {
   LibraryIcon,
   AiChatIcon,
   FeedbackIcon,
+  ChessBookIcon,
 } from "@/components/common/iconCatalog";
 import cx from "clsx";
 import {
@@ -134,6 +135,7 @@ const IN_APP_MENU_ICONS: Record<string, typeof SettingsIcon> = {
   new_analysis: SquarePlus,
   game_from_photo: Camera,
   open_file: FolderOpen,
+  open_book: ChessBookIcon,
   save: Save,
   save_to: Database,
   print: Printer,

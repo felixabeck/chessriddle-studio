@@ -58,6 +58,7 @@ function callbacks(overrides: Partial<AppMenuCallbacks> = {}): AppMenuCallbacks 
         createNewTab: () => undefined,
         newAnalysis: () => undefined,
         openPhotoGame: () => undefined,
+        openBook: () => undefined,
         openNewFile: () => undefined,
         saveGame: () => undefined,
         saveGameTo: () => undefined,
@@ -106,6 +107,7 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         "new_tab",
         "new_analysis",
         "open_file",
+        "open_book",
         "|",
         "save",
         "save_to",
@@ -129,6 +131,7 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         "new_tab",
         "new_analysis",
         "open_file",
+        "open_book",
         "save",
         "save_to",
         "print",
@@ -177,6 +180,7 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         "new_tab",
         "new_analysis",
         "open_file",
+        "open_book",
         "save",
         "save_to",
         "print",
@@ -284,6 +288,7 @@ test("macOS tree has Application/Edit, no File Exit, no Help About", () => {
         "new_tab",
         "new_analysis",
         "open_file",
+        "open_book",
         "save",
         "save_to",
         "print",
@@ -603,6 +608,9 @@ test("bindAppMenuCallbacks returns runMenu's promise for each wired command", as
         },
         openNewFile: async () => {
             throw new Error("open failed");
+        },
+        openBook: async () => {
+            seen.push("open-book");
         },
         saveGame: async () => {
             seen.push("save");

@@ -1,5 +1,5 @@
-//! Integration test proving the real `chessriddle-studio` binary handles the hidden
-//! scoresheet PDF helper argument at the very top of `fn main()`, before any Tauri setup.
+//! Integration tests proving the real `chessriddle-studio` binary handles the hidden
+//! scoresheet PDF and book helper arguments at the very top of `fn main()`, before any Tauri setup.
 
 use std::{
     io::{Read, Write},
@@ -112,4 +112,55 @@ fn real_app_binary_renders_one_page_pdf_in_helper_mode() {
         jpeg.starts_with(&[0xFF, 0xD8, 0xFF]),
         "expected JPEG SOI header"
     );
+}
+
+/// The book reader's hidden argument reaches its own helper in the real binary: an `info` request
+/// (mode byte 1, then the PDF's length and bytes) answers one page of 595 × 842 points.
+#[test]
+fn real_app_binary_answers_book_info_in_book_helper_mode() {
+    let bin = std::env::var("CARGO_BIN_EXE_chessriddle-studio")
+        .expect("CARGO_BIN_EXE_chessriddle-studio must be set by Cargo");
+    let pdf = make_minimal_one_page_pdf();
+    let mut child = Command::new(bin)
+        .arg("--internal-book-pdf")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn chessriddle-studio in book helper mode");
+    let mut stdout_pipe = child.stdout.take().expect("helper stdout");
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        stdout_pipe
+            .read_to_end(&mut buf)
+            .expect("read helper stdout");
+        buf
+    });
+    {
+        let mut stdin = child.stdin.take().expect("helper stdin");
+        stdin.write_all(&[1]).expect("write mode");
+        stdin
+            .write_all(&(pdf.len() as u32).to_le_bytes())
+            .expect("write pdf_len");
+        stdin.write_all(&pdf).expect("write pdf bytes");
+        stdin.flush().expect("flush stdin");
+    }
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("try_wait helper") {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("real-binary book helper timed out");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let stdout = reader.join().expect("join stdout reader");
+    assert!(status.success(), "book helper exited with {status:?}");
+    assert_eq!(stdout.len(), 4 + 8, "one page: count, width, height");
+    assert_eq!(u32::from_le_bytes(stdout[0..4].try_into().unwrap()), 1);
+    assert_eq!(f32::from_le_bytes(stdout[4..8].try_into().unwrap()), 595.0);
+    assert_eq!(f32::from_le_bytes(stdout[8..12].try_into().unwrap()), 842.0);
 }

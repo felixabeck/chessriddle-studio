@@ -153,11 +153,14 @@ type BoardTabLayoutProps =
        * panel. A stored layout's Repertoire area is hidden on every other board.
        */
       repertoire: boolean;
+      /** Whether the tab has a chess book beside its board, which alone has the Book panel. */
+      book?: boolean;
     }
   | {
       children: ReactNode;
       arrangeable?: false;
       kind?: undefined;
+      book?: undefined;
       repertoire?: undefined;
     };
 
@@ -166,6 +169,7 @@ export default function BoardTabLayout({
   arrangeable = false,
   kind,
   repertoire = false,
+  book = false,
 }: BoardTabLayoutProps) {
   const [windowsState, setWindowsState] = useAtom(windowsStateAtom);
   const [kindLayout, setKindLayout] = useAtom(boardLayoutFamily(kind ?? "game"));
@@ -217,13 +221,22 @@ export default function BoardTabLayout({
     const next = new Set<HideableAreaId>();
     if (!coachEnabled) next.add("coach");
     if (!hasScoresheetPhoto) next.add("photo");
+    if (!book) next.add("book");
     if (!repertoire) next.add("repertoire");
     if (tabsHiddenHere) next.add("topRight");
     for (const area of hiddenEngineAreas(storedArrangement, engines)) {
       next.add(area);
     }
     return next;
-  }, [coachEnabled, hasScoresheetPhoto, repertoire, tabsHiddenHere, storedArrangement, engines]);
+  }, [
+    coachEnabled,
+    hasScoresheetPhoto,
+    book,
+    repertoire,
+    tabsHiddenHere,
+    storedArrangement,
+    engines,
+  ]);
   const displayedArrangement = useMemo(
     () => shownArrangement(storedArrangement, hiddenAreas),
     [storedArrangement, hiddenAreas],

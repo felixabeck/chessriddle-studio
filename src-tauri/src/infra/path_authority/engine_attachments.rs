@@ -1049,6 +1049,16 @@ pub(crate) fn document_reader_for(
     authority.with_mut(|authority| authority.open_document_path(path, max_bytes))?
 }
 
+/// Takes the process-wide authority lock only long enough to open and bound a chess book's
+/// descriptor. The guard is dropped before this function returns.
+pub(crate) fn pdf_book_reader_for(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    path: &PathRef,
+    max_bytes: usize,
+) -> Result<(VerifiedFile, u64), Error> {
+    authority.with_mut(|authority| authority.open_pdf_book_path(path, max_bytes))?
+}
+
 /// Consumes a picked document's no-follow descriptor like [`read_verified_image_bytes`], and
 /// stops with [`Error::Cancellation`] between chunks once `cancellation` is cancelled.
 pub(crate) fn read_verified_document_bytes(

@@ -30,6 +30,7 @@ export type AppMenuCallbacks = {
     newAnalysis: () => void;
     openPhotoGame: () => void;
     openNewFile: () => void | Promise<void>;
+    openBook: () => void | Promise<void>;
     saveGame: () => void | Promise<void>;
     saveGameTo: () => void | Promise<void>;
     printGame: () => void | Promise<void>;
@@ -187,6 +188,11 @@ function fileMenuOptions({
             id: "open_file",
             shortcut: openFileShortcut,
             action: callbacks.openNewFile,
+        },
+        {
+            label: `${t("Menu.File.OpenBook")}${menuEllipsis}`,
+            id: "open_book",
+            action: callbacks.openBook,
         },
         { kind: "separator" },
         {
@@ -455,6 +461,7 @@ export type AppMenuCommandBindings = {
     newAnalysis: () => void;
     openPhotoGame: () => void;
     openNewFile: () => Promise<unknown>;
+    openBook: () => Promise<unknown>;
     saveGame: () => Promise<unknown>;
     saveGameTo: () => Promise<unknown>;
     printGame: () => Promise<unknown>;
@@ -480,6 +487,7 @@ export function bindAppMenuCallbacks(bindings: AppMenuCommandBindings): AppMenuC
         newAnalysis: bindings.newAnalysis,
         openPhotoGame: bindings.openPhotoGame,
         openNewFile: () => bindings.runMenu(bindings.openNewFile),
+        openBook: () => bindings.runMenu(bindings.openBook),
         saveGame: () => bindings.runMenu(bindings.saveGame),
         saveGameTo: () => bindings.runMenu(bindings.saveGameTo),
         printGame: () => bindings.runMenu(bindings.printGame),

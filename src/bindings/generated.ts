@@ -947,6 +947,51 @@ async issueOpeningBook() : Promise<Result<OpeningBookHandle, ErrorPayload>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Opens the file picker for a chess book (PDF) and answers the opened book. The lease is claimed
+ * before the picker opens, so a slow choice keeps its reservation and Stop reaches the wait.
+ */
+async bookOpen(ticket: string | null) : Promise<Result<BookInfo, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("book_open", { ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Reads a stored book again (a restored tab).
+ */
+async bookInfo(handle: PdfBookHandle, ticket: string | null) : Promise<Result<BookInfo, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("book_info", { handle, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Renders one page (1-based) of a book and finds its diagrams.
+ */
+async bookRenderPage(handle: PdfBookHandle, page: number, ticket: string | null) : Promise<Result<BookPage, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("book_render_page", { handle, page, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Looks for a diagram inside a box the player drew on a page (1-based).
+ */
+async bookRecognizeRegion(handle: PdfBookHandle, page: number, area: PageBox, ticket: string | null) : Promise<Result<RegionReading, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("book_recognize_region", { handle, page, area, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async openEngineWorkspace() : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_engine_workspace") };
@@ -3053,6 +3098,42 @@ export type BestMoves = { nodes: bigint; depth: number; score: Score; uciMoves: 
 export type BestMovesPayload = { bestLines: BestMoves[]; engine: string; tab: string; fen: string; moves: string[]; progress: number; generation: string }
 export type BoardOrientation = "white" | "black"
 /**
+ * One diagram found on a page.
+ */
+export type BookDiagram = { 
+/**
+ * Where the diagram's 8×8 squares are on the page.
+ */
+area: PageBox; 
+/**
+ * The FEN board field as printed, White at the bottom of the picture.
+ */
+placement: string; 
+/**
+ * The lowest certainty over the 64 squares, 0..=1.
+ */
+confidence: number }
+/**
+ * A book as the renderer knows it.
+ */
+export type BookInfo = { handle: PdfBookHandle; 
+/**
+ * The file's name.
+ */
+title: string; 
+/**
+ * Width ÷ height of every page, in page order.
+ */
+pageRatios: number[] }
+/**
+ * One rendered page.
+ */
+export type BookPage = { 
+/**
+ * The page as a JPEG data URL, long edge 2048 px.
+ */
+picture: string; diagrams: BookDiagram[] }
+/**
  * A date the player entered: a tournament, a club evening, or another date.
  */
 export type CalendarEvent = { id: string; kind: CalendarEventKind; title: string; startDate: string; endDate: string; 
@@ -4185,12 +4266,21 @@ export type OverviewUnavailable =
  * The repertoire files could not be listed or read.
  */
 "repertoire"
+/**
+ * A box on a page in page units (0..=1000 of the page's width and height), `x0 < x1`, `y0 < y1`.
+ */
+export type PageBox = { x0: number; y0: number; x1: number; y1: number }
 export type PathAvailability = "available" | "unavailable"
 export type PathOwnerFamily = "engines" | "downloadDestination" | "fileWorkspace" | "recentFiles" | "referenceDatabase" | "puzzleDatabase" | "openingBook" | "sessionWorkspace" | "expandedDirectories" | "expandedDatabaseFolders" | "databaseView" | "practiceDeck"
 /**
  * Opaque renderer-safe identifier. It deliberately has no path parsing API.
  */
 export type PathRef = { id: string }
+/**
+ * Opaque chess book (PDF) open in a board tab. It reads the book and nothing else.
+ */
+export type PdfBookHandle = { id: PathRef; kind: PdfBookHandleKind }
+export type PdfBookHandleKind = "pdfBook"
 export type PendingGame = { contentId: string; priorFailedAttempts: number }
 /**
  * Source of an activity update during a running personal Coach turn (Carried item 5).
@@ -4707,6 +4797,10 @@ export type QueryOptions<SortT> = { skipCount: boolean; page?: number | null; pa
 export type QueryResponse<T> = { data: T; count: number | null }
 export type RecentGame = { date: string; game_id: number }
 export type ReconcileSourceResult = { pending: PendingGame[]; counts: ReviewCacheCounts }
+/**
+ * What a box on a page held.
+ */
+export type RegionReading = { status: "diagram"; diagram: BookDiagram } | { status: "noDiagram" }
 export type RemoteHttpRejection = { status: number; authorizationSent: boolean }
 export type RemovedFileVersions = { bucket: string; kind: VersionKind; displayName: string; bytes: number; versions: FileVersion[] }
 export type RenumberResult = { 

@@ -34,6 +34,7 @@ import {
 import { gameSignature } from "@/utils/databaseGame";
 import { runTabCreation, type Tab } from "@/utils/tabs";
 import { openFile } from "@/utils/openFile";
+import { pickBook } from "@/utils/openBook";
 import { useGameOpen } from "@/components/common/gameOpen";
 import { useDatabaseGameOpener } from "@/components/common/useOpenDatabaseGame";
 import GameSelector, { type GameSelectorRow } from "@/components/panels/info/GameSelector";
@@ -632,6 +633,25 @@ export default function NewTabHome({ id }: { id: string }) {
         label: t("Home.Card.NewRepertoire.Title"),
         onClick: () => {
           setOpenRepertoireModal(true);
+        },
+      },
+      {
+        icon: <Emoji glyph={emojiOf("chessBook")} size="1.125rem" />,
+        description: t("Home.Card.OpenBook.Desc"),
+        label: t("Home.Card.OpenBook.Button"),
+        onClick: async () => {
+          try {
+            const { info, book } = await pickBook();
+            setTabs((prev: Tab[]) =>
+              prev.map((tab) =>
+                tab.value === id && tab.type === "new"
+                  ? { ...tab, name: info.title, type: "analysis", book }
+                  : tab,
+              ),
+            );
+          } catch (error) {
+            notifyUnlessCancelled(t("Common.Error"), error);
+          }
         },
       },
       {

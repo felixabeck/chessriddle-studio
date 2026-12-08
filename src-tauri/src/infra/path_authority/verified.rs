@@ -73,6 +73,17 @@ impl super::PathAuthority {
         )
     }
 
+    /// Opens a chess book through its [`super::PathOperation::PdfBookRead`] grant or capability and
+    /// applies the pre-read metadata bound. The caller reads through
+    /// [`super::read_verified_document_bytes`] after the guard has been dropped.
+    pub(super) fn open_pdf_book_path(
+        &mut self,
+        path: &super::PathRef,
+        max_bytes: usize,
+    ) -> Result<(VerifiedFile, u64), super::Error> {
+        self.open_bounded_file(path, super::PathOperation::PdfBookRead, max_bytes, "book")
+    }
+
     /// Resolves `path` for exactly `operation`, refuses a capability that is not a file or whose
     /// metadata length is beyond `max_bytes`, and answers the no-follow descriptor with that length.
     fn open_bounded_file(

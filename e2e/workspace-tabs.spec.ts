@@ -217,7 +217,7 @@ test("workspace-tabs: home has compact actions and one reachable Library list", 
             async (action) => (await action.boundingBox())!,
         ),
     );
-    expect(actions).toHaveLength(7);
+    expect(actions).toHaveLength(8);
     for (let i = 1; i < actions.length; i++) {
         expect(actions[i].y).toBeCloseTo(actions[0].y, 0);
         expect(actions[i].x - (actions[i - 1].x + actions[i - 1].width)).toBeCloseTo(
@@ -284,7 +284,7 @@ test("workspace-tabs: home actions wrap without horizontal scrolling at 200% fon
     await page.addInitScript(() => localStorage.setItem("font-size", "200"));
     await page.goto("/");
     const actions = page.locator("[data-home-action]");
-    await expect(actions).toHaveCount(7);
+    await expect(actions).toHaveCount(8);
     const first = (await actions.first().boundingBox())!;
     const last = (await actions.last().boundingBox())!;
     expect(last.y).toBeGreaterThan(first.y);

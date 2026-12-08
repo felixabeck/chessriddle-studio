@@ -8,6 +8,7 @@ export const HELP_TOPIC_GROUPS = [
             { id: "analysis-board", emoji: "🔍" },
             { id: "library-and-files", emoji: "🗃️" },
             { id: "import-game", emoji: "📥" },
+            { id: "chess-books", emoji: "📕" },
             { id: "keyboard-shortcuts", emoji: "⌨️" },
         ],
     },

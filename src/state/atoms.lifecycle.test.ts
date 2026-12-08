@@ -2176,3 +2176,24 @@ test("a refused workspace write keeps the replaced tab, skips onCommitted and re
     vi.restoreAllMocks();
     disposeTabAtoms(replaced.value);
 });
+
+test("a board with a chess book opens on its Book panel until another panel is chosen", () => {
+    const store = createStore();
+    const bookTab = {
+        name: "Manual",
+        value: "book-tab",
+        type: "analysis" as const,
+        gameOrigin: { kind: "none" as const },
+        book: { handle: { id: { id: "book-cap" }, kind: "pdfBook" as const }, page: 3 },
+    };
+    const plainTab = { ...bookTab, value: "plain-tab", book: undefined };
+    store.set(tabsAtom, [bookTab, plainTab]);
+    onTestFinished(() => {
+        tabFamily.remove("book-tab");
+        tabFamily.remove("plain-tab");
+    });
+    expect(store.get(tabFamily("book-tab"))).toBe("book");
+    expect(store.get(tabFamily("plain-tab"))).not.toBe("book");
+    store.set(tabFamily("book-tab"), "analysis");
+    expect(store.get(tabFamily("book-tab"))).toBe("analysis");
+});

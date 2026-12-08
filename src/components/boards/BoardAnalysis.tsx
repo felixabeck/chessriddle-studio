@@ -14,6 +14,7 @@ import {
   RepertoireIcon,
   ReportIcon,
   ScoresheetPhotoIcon,
+  ChessBookIcon,
 } from "@/components/common/iconCatalog";
 import { parseUci, type Piece } from "chessops";
 import { useAtom, useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
@@ -124,6 +125,11 @@ const BoardLayoutModal = lazy(() => import("./BoardLayoutModal"));
 const SavePositionToNotebookModal = lazy(() => import("./SavePositionToNotebookModal"));
 const GameNoteModal = lazy(() => import("./GameNoteModal"));
 const AddLinesToRepertoireModal = lazy(() => import("@/components/tabs/AddLinesToRepertoireModal"));
+
+/** Testable seam for the Book panel's lazy chunk loader. */
+export const bookPanelLoader = {
+  load: () => import("../panels/book/BookPanel"),
+};
 
 /** Testable seam for the Photo panel's lazy chunk loader. */
 export const scoresheetPhotoPanelLoader = {
@@ -422,9 +428,11 @@ function BoardAnalysis() {
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const hasScoresheetPhoto = useStore(store, (s) => hasScoresheetPhotoPanel(s));
   const isRepertoire = isRepertoireTab(currentTab);
+  const hasBook = currentTab?.book !== undefined;
   const isPanelAvailable = (panel: PanelAreaId) =>
     (panel !== "coach" || coachEnabled) &&
     (panel !== "photo" || hasScoresheetPhoto) &&
+    (panel !== "book" || hasBook) &&
     (panel !== "repertoire" || isRepertoire);
   const panelMeta: Record<PanelAreaId, { title: string; Icon: typeof AnalysisIcon }> = {
     repertoire: { title: t("Board.Tabs.Repertoire"), Icon: RepertoireIcon },
@@ -434,6 +442,7 @@ function BoardAnalysis() {
     annotate: { title: t("Board.Tabs.Annotate"), Icon: NotebookPen },
     coach: { title: t("Board.Tabs.Coach"), Icon: AiChatIcon },
     photo: { title: t("Board.Tabs.Photo"), Icon: ScoresheetPhotoIcon },
+    book: { title: t("Board.Tabs.Book"), Icon: ChessBookIcon },
     info: { title: t("Board.Tabs.Info"), Icon: GameInfoIcon },
   };
   // A repertoire board's strip starts with its Repertoire panel, then Practice.
@@ -454,6 +463,7 @@ function BoardAnalysis() {
     ...(hasScoresheetPhoto && !shownPanelAreas.has("photo")
       ? [{ value: "photo", ...panelMeta.photo }]
       : []),
+    ...(hasBook && !shownPanelAreas.has("book") ? [{ value: "book", ...panelMeta.book }] : []),
     ...(!shownPanelAreas.has("info") ? [{ value: "info", ...panelMeta.info }] : []),
   ];
   const stripTabIds = stripTabs.map((item) => item.value);
@@ -463,7 +473,8 @@ function BoardAnalysis() {
     ? currentTabSelected
     : stripTabIds.includes("annotate")
       ? "annotate"
-      : (stripTabIds.find((id) => id !== "practice" && id !== "photo") ?? "annotate");
+      : (stripTabIds.find((id) => id !== "practice" && id !== "photo" && id !== "book") ??
+        "annotate");
   // A panel returning to a shown strip is selected. One returning to the hidden strip leaves the
   // selection on the tab that was last visible, so "Show tabs" shows that tab again.
   useEffect(() => {
@@ -666,6 +677,16 @@ function BoardAnalysis() {
         operation="scoresheet-photo-panel-load"
         logLabel="Scoresheet photo panel failed to load"
         loadFailedText={t("Scoresheet.LoadFailed")}
+        retryLabel={t("Common.Retry")}
+      />
+    ),
+    book: () => (
+      <RetryableLazyPanel
+        load={() => bookPanelLoader.load()}
+        panelProps={{}}
+        operation="book-panel-load"
+        logLabel="Book panel failed to load"
+        loadFailedText={t("Book.LoadFailed")}
         retryLabel={t("Common.Retry")}
       />
     ),

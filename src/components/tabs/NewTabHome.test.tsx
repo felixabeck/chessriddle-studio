@@ -21,6 +21,7 @@ import NewTabHome from "./NewTabHome";
 import { accessibleText } from "@/tests/accessibleText";
 
 const mocks = vi.hoisted(() => ({
+  bookOpen: vi.fn(),
   language: "en-US",
   available: vi.fn(),
   listing: { data: undefined as Entry[] | undefined, isLoading: true, error: undefined as unknown },
@@ -94,6 +95,7 @@ vi.mock("@/platform/tauri", () => ({
     getDbGame: mocks.getGame,
     getDbInfo: mocks.info,
     chessriddleTrainingAvailable: mocks.available,
+    bookOpen: mocks.bookOpen,
   },
 }));
 vi.mock("@/utils/db", async (original) => ({
@@ -1051,7 +1053,7 @@ test("the English catalogue names the photo only in the Import Game description 
 
 test("compact actions replace their own tab and pass import ownership", async () => {
   await render();
-  expect(host.querySelectorAll("[data-home-action]")).toHaveLength(7);
+  expect(host.querySelectorAll("[data-home-action]")).toHaveLength(8);
   expect(
     [...host.querySelectorAll("[data-home-action]")].map((action) => ({
       emoji: action.querySelector('[aria-hidden="true"]')?.textContent,
@@ -1064,6 +1066,7 @@ test("compact actions replace their own tab and pass import ownership", async ()
     { emoji: "⏳", label: "Home.Card.Endgames.Title" },
     { emoji: "🏋️", label: "Home.Card.TrainOpenings.Title" },
     { emoji: "📖", label: "Home.Card.NewRepertoire.Title" },
+    { emoji: "📕", label: "Home.Card.OpenBook.Button" },
     { emoji: "📥", label: "Home.Card.ImportGame.Button" },
   ]);
   const title = host.querySelector("[data-home-title]")!;
@@ -1113,7 +1116,7 @@ test.each([true, false, "failed"] as const)(
     if (available === "failed") mocks.available.mockRejectedValue("server");
     else mocks.available.mockResolvedValue(available);
     await render();
-    expect(host.querySelectorAll("[data-home-action]")).toHaveLength(7);
+    expect(host.querySelectorAll("[data-home-action]")).toHaveLength(8);
     await click("Home.Card.Puzzle.Title");
     expect(store.get(tabsAtom)[0]).toMatchObject({ type: "puzzles", name: "Home.PuzzleTraining" });
     expect(store.get(tabsAtom)[0].puzzleSource).toBe(
@@ -1507,4 +1510,17 @@ test("repeated chapter gestures during a pending open create exactly one tab", a
     expect.objectContaining({ type: "analysis", name: "Second chapter" }),
   ]);
   expect(mocks.navigate).toHaveBeenCalledOnce();
+});
+
+test("Open book turns this tab into an analysis tab with the picked book on its first page", async () => {
+  const handle = { id: { id: "book-cap" }, kind: "pdfBook" as const };
+  mocks.bookOpen.mockResolvedValue({ handle, title: "Endgame manual", pageRatios: [0.7, 0.7] });
+  await render();
+  await click("Home.Card.OpenBook.Button");
+  await act(async () => {});
+  expect(store.get(tabsAtom)[0]).toMatchObject({
+    type: "analysis",
+    name: "Endgame manual",
+    book: { handle, page: 1 },
+  });
 });

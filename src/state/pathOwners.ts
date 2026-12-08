@@ -208,6 +208,9 @@ function collectOriginalSnapshots(local?: Storage, session?: Storage): OriginalO
             if (tab.explorer?.comparison) {
                 ids.add(pathRefKey(tab.explorer.comparison.database.id));
             }
+            if (tab.book) {
+                ids.add(pathRefKey(tab.book.handle.id));
+            }
         }
     };
     let workspaceTrusted = collectOne(

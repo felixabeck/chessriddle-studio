@@ -1,0 +1,6 @@
+# Offline training of the diagram reader (scripts/diagram-model/train.py); not used by the app.
+# The CPU build of torch is enough: pip install --index-url https://download.pytorch.org/whl/cpu torch
+torch==2.15.0
+numpy==2.5.5
+pillow==13.0.0
+cairosvg==2.9.1

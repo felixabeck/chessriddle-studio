@@ -181,3 +181,29 @@ test("a database origin's list parses to itself and an invalid list fails only t
     const { list: _dropped, ...origin } = tab.gameOrigin;
     expect(storedTabSchema.parse(invalid)).toEqual({ ...tab, gameOrigin: origin });
 });
+
+test("a tab's book parses to itself; a corrupt book fails the strict schema and is dropped on restore", () => {
+    const book = { handle: { id: { id: "book-cap" }, kind: "pdfBook" as const }, page: 12 };
+    const tab = {
+        name: "Endgame manual",
+        value: "tab",
+        type: "analysis" as const,
+        gameOrigin: { kind: "none" as const },
+        book,
+    };
+    expect(tabSchema.parse(tab)).toEqual(tab);
+    expect(storedTabSchema.parse(tab)).toEqual(tab);
+    for (const corrupt of [
+        { ...book, page: 0 },
+        { ...book, page: 1.5 },
+        { ...book, handle: { id: { id: "" }, kind: "pdfBook" } },
+        { ...book, handle: { id: { id: "x" }, kind: "openingBook" } },
+        { ...book, extra: true },
+    ]) {
+        const stored = { ...tab, book: corrupt };
+        expect(tabSchema.safeParse(stored).success).toBe(false);
+        const restored = storedTabSchema.parse(stored);
+        expect(restored).not.toHaveProperty("book");
+        expect(restored.name).toBe("Endgame manual");
+    }
+});

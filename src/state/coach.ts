@@ -123,6 +123,16 @@ export const pictureNoticeAcceptedAtom = createNoticeAcceptedAtom("picture-notic
     getOnInit: true,
 });
 
+/**
+ * The connections for which the user accepted the notice before a chess book's picture is sent (a
+ * diagram from the Book panel, or book pages for the book's moves). Per connection handle, newest
+ * last; separate from the lesson picture's notice, which says something else.
+ */
+export const bookPictureNoticeAcceptedAtom = createNoticeAcceptedAtom(
+    "book-picture-notice-accepted",
+    { getOnInit: true },
+);
+
 /** Opens the provider's page where the usage of a ChatGPT plan is managed, in the system browser. */
 export function openCoachUsage() {
     tauri.coachOpenUsage().catch((cause: unknown) => {

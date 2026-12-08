@@ -66,11 +66,12 @@ import {
 } from "@/state/keybinds";
 import { pickPgnFile } from "@/utils/files";
 import { openFile } from "@/utils/openFile";
+import { pickBook } from "@/utils/openBook";
 import { installBoardFocusReturn } from "@/utils/boardFocus";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { createQuitTabSaver } from "@/state/quitSave";
 import type { WorkspaceSessionMirror } from "@/state/workspaceSession";
-import type { Tab } from "@/utils/tabs";
+import { createTab, runTabCreation, type Tab } from "@/utils/tabs";
 import {
   assembleNativeMenuResources,
   bindAppMenuCallbacks,
@@ -243,6 +244,17 @@ function RootShell() {
     [navigate, setTabs],
   );
 
+  const openBook = useCallback(async () => {
+    const { info, book } = await pickBook();
+    await runTabCreation({
+      create: () => createTab({ tab: { name: info.title, type: "analysis", book }, setTabs }),
+      onSuccess: async () => {
+        await navigate({ to: "/" });
+      },
+      onError: (error) => notifyMenuError(error),
+    });
+  }, [navigate, notifyMenuError, setTabs]);
+
   const openCoach = useCallback(() => navigate({ to: "/coach" }), [navigate]);
   const openSettings = useCallback(() => showPageTab("settings"), [showPageTab]);
   const openAccounts = useCallback(() => showPageTab("accounts"), [showPageTab]);
@@ -357,6 +369,7 @@ function RootShell() {
         newAnalysis,
         openPhotoGame,
         openNewFile,
+        openBook,
         saveGame: () => requestBoardFileCommand("save"),
         saveGameTo: () => requestBoardFileCommand("saveTo"),
         printGame: () => requestBoardFileCommand("print"),
@@ -386,6 +399,7 @@ function RootShell() {
       openFeedback,
       openGuide,
       openNewFile,
+      openBook,
       openPhotoGame,
       openSettings,
       requestQuit,

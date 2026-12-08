@@ -180,7 +180,7 @@ fn encode_jpeg(rgb: &RgbImage, quality: u8) -> Result<Vec<u8>, CoachError> {
     Ok(out)
 }
 
-pub(super) fn encode_rgb_jpeg_bounded(
+pub(crate) fn encode_rgb_jpeg_bounded(
     rgb: &RgbImage,
     max_output_bytes: usize,
 ) -> Result<Vec<u8>, CoachError> {

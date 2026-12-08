@@ -17,6 +17,7 @@ export const PANEL_AREA_IDS = [
     "annotate",
     "coach",
     "photo",
+    "book",
     "info",
 ] as const;
 export type PanelAreaId = (typeof PANEL_AREA_IDS)[number];

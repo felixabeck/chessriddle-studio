@@ -1,42 +1,13 @@
-import { Button, Checkbox, Group, Select, Stack, Text } from "@mantine/core";
+import { Button, Group, Select, Stack, Text } from "@mantine/core";
 import type { Setup } from "chessops";
-import { EMPTY_FEN, INITIAL_FEN, makeFen, parseFen } from "chessops/fen";
-import { memo, useCallback, useContext, useMemo } from "react";
+import { EMPTY_FEN, INITIAL_FEN, parseFen } from "chessops/fen";
+import { memo, useContext, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
-import { getCastlingSquare, swapMove } from "@/utils/chessops";
+import { CastlingRightsControl } from "@/components/common/CastlingRightsControl";
+import { swapMove } from "@/utils/chessops";
 import FenSearch from "./FenSearch";
-
-type Castlingrights = {
-  k: boolean;
-  q: boolean;
-};
-
-function getCastlingRights(setup: Setup) {
-  let whiteCastling: Castlingrights = { k: false, q: false };
-  let blackCastling: Castlingrights = { k: false, q: false };
-
-  if (setup) {
-    const whiteKingSquare = getCastlingSquare(setup, "w", "k");
-    const whiteQueenSquare = getCastlingSquare(setup, "w", "q");
-    const blackKingSquare = getCastlingSquare(setup, "b", "k");
-    const blackQueenSquare = getCastlingSquare(setup, "b", "q");
-    whiteCastling = {
-      k: whiteKingSquare !== undefined ? setup.castlingRights.has(whiteKingSquare) : false,
-      q: whiteQueenSquare !== undefined ? setup.castlingRights.has(whiteQueenSquare) : false,
-    };
-    blackCastling = {
-      k: blackKingSquare !== undefined ? setup.castlingRights.has(blackKingSquare) : false,
-      q: blackQueenSquare !== undefined ? setup.castlingRights.has(blackQueenSquare) : false,
-    };
-  }
-
-  return {
-    whiteCastling,
-    blackCastling,
-  };
-}
 
 function FenInput({ currentFen }: { currentFen: string }) {
   const [setup, error] = useMemo(
@@ -60,25 +31,6 @@ function FenInputInner({ currentFen, setup }: { currentFen: string; setup: Setup
 
   const store = useContext(TreeStateContext)!;
   const setFen = useStore(store, (s) => s.setFen);
-
-  const { whiteCastling, blackCastling } = useMemo(() => getCastlingRights(setup), [setup]);
-
-  const setCastlingRights = useCallback(
-    (color: "w" | "b", side: "q" | "k", value: boolean) => {
-      if (setup) {
-        const castlingSquare = getCastlingSquare(setup, color, side);
-        if (castlingSquare !== undefined) {
-          setFen(
-            makeFen({
-              ...setup,
-              castlingRights: setup.castlingRights.set(castlingSquare, value),
-            }),
-          );
-        }
-      }
-    },
-    [setup, setFen],
-  );
 
   return (
     <Stack gap="sm">
@@ -110,38 +62,7 @@ function FenInputInner({ currentFen, setup }: { currentFen: string; setup: Setup
             />
           </Group>
         </Stack>
-        <Group>
-          <Stack>
-            <Text size="sm">{t("Fen.White")}</Text>
-            <Checkbox
-              label="O-O"
-              checked={whiteCastling.k}
-              onChange={(e) => setCastlingRights("w", "k", e.currentTarget.checked)}
-              disabled={!setup}
-            />
-            <Checkbox
-              label="O-O-O"
-              checked={whiteCastling.q}
-              onChange={(e) => setCastlingRights("w", "q", e.currentTarget.checked)}
-              disabled={!setup}
-            />
-          </Stack>
-          <Stack>
-            <Text size="sm">{t("Fen.Black")}</Text>
-            <Checkbox
-              label="O-O"
-              checked={blackCastling.k}
-              onChange={(e) => setCastlingRights("b", "k", e.currentTarget.checked)}
-              disabled={!setup}
-            />
-            <Checkbox
-              label="O-O-O"
-              checked={blackCastling.q}
-              onChange={(e) => setCastlingRights("b", "q", e.currentTarget.checked)}
-              disabled={!setup}
-            />
-          </Stack>
-        </Group>
+        <CastlingRightsControl fen={currentFen} onChange={setFen} />
       </Group>
     </Stack>
   );

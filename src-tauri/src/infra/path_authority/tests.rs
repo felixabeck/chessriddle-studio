@@ -1602,6 +1602,7 @@ fn is_database_file_operation_classifies_every_variant() {
             | PathOperation::OpeningBookRead
             | PathOperation::ImageRead
             | PathOperation::DocumentRead
+            | PathOperation::PdfBookRead
             | PathOperation::DownloadFile
             | PathOperation::DownloadArchive
             | PathOperation::EngineInstall
@@ -1628,6 +1629,7 @@ fn is_database_file_operation_classifies_every_variant() {
         PathOperation::OpeningBookRead,
         PathOperation::ImageRead,
         PathOperation::DocumentRead,
+        PathOperation::PdfBookRead,
         PathOperation::DownloadFile,
         PathOperation::DownloadArchive,
         PathOperation::EngineInstall,

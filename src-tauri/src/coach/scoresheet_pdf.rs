@@ -227,6 +227,8 @@ pub(crate) fn maybe_run_from_args() -> Option<i32> {
         Some(run_helper_stdio())
     } else if arg == OsStr::new(super::pdf_text::TEXT_HELPER_ARG) {
         Some(super::pdf_text::run_text_helper_stdio())
+    } else if arg == OsStr::new(crate::book::helper::BOOK_HELPER_ARG) {
+        Some(crate::book::helper::run_book_helper_stdio())
     } else {
         None
     }
@@ -466,7 +468,7 @@ pub(crate) fn read_pdf_request<R: Read>(
 }
 
 /// A length-prefixed byte frame of 1 to `max_bytes` bytes, reserved before it is read.
-fn read_bounded_bytes<R: Read>(reader: &mut R, max_bytes: usize) -> Result<Vec<u8>, ()> {
+pub(crate) fn read_bounded_bytes<R: Read>(reader: &mut R, max_bytes: usize) -> Result<Vec<u8>, ()> {
     let len = read_u32_le(reader).map_err(|_| ())? as usize;
     if len == 0 || len > max_bytes {
         return Err(());
@@ -559,6 +561,96 @@ pub(crate) fn validate_page_contents(page: &Page<'_>) -> Result<(), PdfRenderErr
     Ok(())
 }
 
+/// Renders one PDF page in-process onto white, scaled so its long edge is `long_edge` pixels.
+///
+/// Shared by the scoresheet renderer and the book helper (`crate::book::helper`). Refuses a
+/// degenerate crop box, undecodable content streams and an image that fails to decode. Production
+/// callers must invoke this only inside an isolated helper process.
+pub(crate) fn rasterize_page<'a>(
+    page: &'a Page<'a>,
+    cache: &RenderCache<'a>,
+    render_settings: &RenderSettings,
+    long_edge: u32,
+) -> Result<RgbImage, PdfRenderError> {
+    let crop_box = page.intersected_crop_box();
+    let box_w = crop_box.width();
+    let box_h = crop_box.height();
+    if !crop_box.x0.is_finite()
+        || !crop_box.y0.is_finite()
+        || !crop_box.x1.is_finite()
+        || !crop_box.y1.is_finite()
+        || !box_w.is_finite()
+        || !box_h.is_finite()
+        || box_w <= MIN_CROP_BOX_DIMENSION
+        || box_h <= MIN_CROP_BOX_DIMENSION
+    {
+        return Err(PdfRenderError::DegeneratePage);
+    }
+
+    validate_page_contents(page)?;
+
+    let (render_w, render_h) = page.render_dimensions();
+    if !render_w.is_finite() || !render_h.is_finite() || render_w <= 0.0 || render_h <= 0.0 {
+        return Err(PdfRenderError::DegeneratePage);
+    }
+
+    let scale = (long_edge as f32) / render_w.max(render_h);
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err(PdfRenderError::DegeneratePage);
+    }
+    let scaled_w = (render_w * scale) as u32;
+    let scaled_h = (render_h * scale) as u32;
+    if scaled_w == 0 || scaled_h == 0 || scaled_w > long_edge || scaled_h > long_edge {
+        return Err(PdfRenderError::DegeneratePage);
+    }
+
+    let image_decode_failed = Arc::new(AtomicBool::new(false));
+    let warning_flag = Arc::clone(&image_decode_failed);
+    let interpreter_settings = InterpreterSettings {
+        warning_sink: Arc::new(move |warning| {
+            if matches!(warning, InterpreterWarning::ImageDecodeFailure) {
+                warning_flag.store(true, Ordering::SeqCst);
+            }
+        }),
+        ..InterpreterSettings::default()
+    };
+
+    let pixmap = hayro::render(
+        page,
+        cache,
+        &interpreter_settings,
+        render_settings,
+        &PixmapSettings {
+            x_scale: scale,
+            y_scale: scale,
+            bg_color: WHITE,
+        },
+    );
+
+    if image_decode_failed.load(Ordering::SeqCst) {
+        return Err(PdfRenderError::ImageDecodeFailure);
+    }
+
+    let width = u32::from(pixmap.width());
+    let height = u32::from(pixmap.height());
+    if width == 0 || height == 0 {
+        return Err(PdfRenderError::DegeneratePage);
+    }
+
+    let mut rgb = RgbImage::new(width, height);
+    for (dst, src) in rgb.pixels_mut().zip(pixmap.data()) {
+        // Pixmap is rendered onto opaque WHITE; composite any residual premultiplied alpha
+        // over white so transparent pixels never darken.
+        let inv_a = 255u8.saturating_sub(src.a);
+        *dst = Rgb([
+            src.r.saturating_add(inv_a),
+            src.g.saturating_add(inv_a),
+            src.b.saturating_add(inv_a),
+        ]);
+    }
+    Ok(rgb)
+}
+
 /// Renders up to `max_pages` of a PDF in-process into bounded JPEG byte buffers.
 ///
 /// Production callers must invoke this only inside the isolated helper process.
@@ -582,84 +674,7 @@ pub(crate) fn render_pdf_pages(
     let mut encoded_pages = Vec::with_capacity(to_render);
 
     for page in &pages[..to_render] {
-        let crop_box = page.intersected_crop_box();
-        let box_w = crop_box.width();
-        let box_h = crop_box.height();
-        if !crop_box.x0.is_finite()
-            || !crop_box.y0.is_finite()
-            || !crop_box.x1.is_finite()
-            || !crop_box.y1.is_finite()
-            || !box_w.is_finite()
-            || !box_h.is_finite()
-            || box_w <= MIN_CROP_BOX_DIMENSION
-            || box_h <= MIN_CROP_BOX_DIMENSION
-        {
-            return Err(PdfRenderError::DegeneratePage);
-        }
-
-        validate_page_contents(page)?;
-
-        let (render_w, render_h) = page.render_dimensions();
-        if !render_w.is_finite() || !render_h.is_finite() || render_w <= 0.0 || render_h <= 0.0 {
-            return Err(PdfRenderError::DegeneratePage);
-        }
-
-        let long_edge = render_w.max(render_h);
-        let scale = (MAX_LONG_EDGE as f32) / long_edge;
-        if !scale.is_finite() || scale <= 0.0 {
-            return Err(PdfRenderError::DegeneratePage);
-        }
-        let scaled_w = (render_w * scale) as u32;
-        let scaled_h = (render_h * scale) as u32;
-        if scaled_w == 0 || scaled_h == 0 || scaled_w > MAX_LONG_EDGE || scaled_h > MAX_LONG_EDGE {
-            return Err(PdfRenderError::DegeneratePage);
-        }
-
-        let image_decode_failed = Arc::new(AtomicBool::new(false));
-        let warning_flag = Arc::clone(&image_decode_failed);
-        let interpreter_settings = InterpreterSettings {
-            warning_sink: Arc::new(move |warning| {
-                if matches!(warning, InterpreterWarning::ImageDecodeFailure) {
-                    warning_flag.store(true, Ordering::SeqCst);
-                }
-            }),
-            ..InterpreterSettings::default()
-        };
-
-        let pixmap = hayro::render(
-            page,
-            &cache,
-            &interpreter_settings,
-            &render_settings,
-            &PixmapSettings {
-                x_scale: scale,
-                y_scale: scale,
-                bg_color: WHITE,
-            },
-        );
-
-        if image_decode_failed.load(Ordering::SeqCst) {
-            return Err(PdfRenderError::ImageDecodeFailure);
-        }
-
-        let width = u32::from(pixmap.width());
-        let height = u32::from(pixmap.height());
-        if width == 0 || height == 0 {
-            return Err(PdfRenderError::DegeneratePage);
-        }
-
-        let mut rgb = RgbImage::new(width, height);
-        for (dst, src) in rgb.pixels_mut().zip(pixmap.data()) {
-            // Pixmap is rendered onto opaque WHITE; composite any residual premultiplied alpha
-            // over white so transparent pixels never darken.
-            let inv_a = 255u8.saturating_sub(src.a);
-            *dst = Rgb([
-                src.r.saturating_add(inv_a),
-                src.g.saturating_add(inv_a),
-                src.b.saturating_add(inv_a),
-            ]);
-        }
-
+        let rgb = rasterize_page(page, &cache, &render_settings, MAX_LONG_EDGE)?;
         let jpeg = encode_rgb_jpeg_bounded(&rgb, MAX_OUTPUT_JPEG_BYTES)
             .map_err(|_| PdfRenderError::EncodeFailed)?;
         encoded_pages.push(jpeg);
@@ -1110,7 +1125,7 @@ pub(super) fn render_pdf_in_test_helper(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{test_pdf::*, *};
 
     const TEST_HELPER_MODE_ENV: &str = "CHESSFABLE_PDF_HELPER_TEST_MODE";
@@ -1447,7 +1462,7 @@ mod tests {
         );
     }
 
-    pub(super) fn helper_spec(mode: &str) -> HelperCommandSpec {
+    pub(crate) fn helper_spec(mode: &str) -> HelperCommandSpec {
         HelperCommandSpec {
             exe: std::env::current_exe().expect("current test executable"),
             args: Vec::new(),
@@ -1470,6 +1485,7 @@ mod tests {
             let code = match mode.as_str() {
                 "normal" => run_helper_stdio(),
                 "text" => crate::coach::pdf_text::run_text_helper_stdio(),
+                "book" => crate::book::helper::run_book_helper_stdio(),
                 "abort" => {
                     // Suppress core dumps / crash dialogs before simulating a parser abort.
                     #[cfg(unix)]

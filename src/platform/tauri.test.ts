@@ -45,6 +45,10 @@ const mocks = vi.hoisted(() => ({
     coachPastePicture: vi.fn(),
     coachChoosePicture: vi.fn(),
     coachReadPosition: vi.fn(),
+    bookOpen: vi.fn(),
+    bookInfo: vi.fn(),
+    bookRenderPage: vi.fn(),
+    bookRecognizeRegion: vi.fn(),
     coachPickDocument: vi.fn(),
     coachImportPart: vi.fn(),
     coachImportCompare: vi.fn(),
@@ -989,6 +993,30 @@ test.each([
     expect((rejected as Error).message).not.toContain("private diagnostic");
 });
 
+test("the book commands forward their own arguments, then the window's read ticket", async () => {
+    const { tauri } = await import("./tauri");
+    const handle = { id: { id: "book" }, kind: "pdfBook" } as const;
+    const area = { x0: 1, y0: 2, x1: 3, y1: 4 };
+    mocks.prepareNativeRead.mockResolvedValue({ status: "ok", data: "book-ticket" });
+    for (const command of [
+        mocks.bookOpen,
+        mocks.bookInfo,
+        mocks.bookRenderPage,
+        mocks.bookRecognizeRegion,
+    ]) {
+        command.mockResolvedValue({ status: "ok", data: null });
+    }
+    const signal = new AbortController().signal;
+    await tauri.bookOpen({ signal });
+    expect(mocks.bookOpen).toHaveBeenLastCalledWith("book-ticket");
+    await tauri.bookInfo(handle, { signal });
+    expect(mocks.bookInfo).toHaveBeenLastCalledWith(handle, "book-ticket");
+    await tauri.bookRenderPage(handle, 7, { signal });
+    expect(mocks.bookRenderPage).toHaveBeenLastCalledWith(handle, 7, "book-ticket");
+    await tauri.bookRecognizeRegion(handle, 7, area, { signal });
+    expect(mocks.bookRecognizeRegion).toHaveBeenLastCalledWith(handle, 7, area, "book-ticket");
+});
+
 test("getDbGame forwards identity as the third argument and owns its abort ticket", async () => {
     const { tauri } = await import("./tauri");
     const database = { id: { id: "db" }, kind: "database" } as const;
@@ -1074,6 +1102,10 @@ vi.mock("@/bindings/generated", () => ({
         coachPastePicture: mocks.coachPastePicture,
         coachChoosePicture: mocks.coachChoosePicture,
         coachReadPosition: mocks.coachReadPosition,
+        bookOpen: mocks.bookOpen,
+        bookInfo: mocks.bookInfo,
+        bookRenderPage: mocks.bookRenderPage,
+        bookRecognizeRegion: mocks.bookRecognizeRegion,
         coachPickDocument: mocks.coachPickDocument,
         coachImportPart: mocks.coachImportPart,
         coachReadGameNote: mocks.coachReadGameNote,

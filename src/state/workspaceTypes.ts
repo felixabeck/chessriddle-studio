@@ -4,6 +4,7 @@ import {
     databaseHandleSchema,
     explorerOnlineSourceSchema,
     linkedGameLocatorSchema,
+    pdfBookHandleSchema,
 } from "@/utils/pathCapabilities";
 import type { LocalOptions } from "@/utils/db";
 import {
@@ -121,6 +122,22 @@ const tabExplorerSchema = z
     .strict()
     .refine((value) => Object.keys(value).length > 0);
 
+/** Largest page number a stored book page may name (the native page index is a u32). */
+const MAX_BOOK_PAGE = 4_294_967_295;
+
+/**
+ * The chess book open beside a tab's board and the page the player was on (1-based). Strict and
+ * non-transforming, so a stored value parses to itself.
+ */
+export const tabBookSchema = z
+    .object({
+        handle: pdfBookHandleSchema,
+        page: z.number().int().min(1).max(MAX_BOOK_PAGE),
+    })
+    .strict();
+
+export type TabBook = z.infer<typeof tabBookSchema>;
+
 const currentTabSchema = z.object({
     name: z.string(),
     value: z.string(),
@@ -129,6 +146,7 @@ const currentTabSchema = z.object({
     puzzleSource: z.enum(["chessriddle", "offline"]).optional().catch(undefined),
     gameOrigin: gameOriginSchema,
     explorer: tabExplorerSchema.optional(),
+    book: tabBookSchema.optional(),
 });
 
 export type GameOrigin = z.infer<typeof gameOriginSchema>;
@@ -156,6 +174,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Drops an invalid `book`, so the tab and its game survive; the panel offers "Open book" again. */
+function withoutInvalidBook(value: unknown): unknown {
+    if (!isRecord(value) || !Object.hasOwn(value, "book")) return value;
+    if (tabBookSchema.safeParse(value.book).success) return value;
+    const { book: _dropped, ...rest } = value;
+    return rest;
+}
+
 /** Drops an invalid database `list`, so the tab survives and steps in game-number order. */
 function withoutInvalidDatabaseList(value: unknown): unknown {
     if (!isRecord(value) || !isRecord(value.gameOrigin)) return value;
@@ -167,11 +193,11 @@ function withoutInvalidDatabaseList(value: unknown): unknown {
 }
 
 /**
- * Lenient tab schema for reading stored workspaces: drops only an invalid `explorer` or an
- * invalid database `list`.
+ * Lenient tab schema for reading stored workspaces: drops only an invalid `explorer`, an invalid
+ * database `list` or an invalid `book`.
  */
 export const storedTabSchema: z.ZodType<Tab, z.ZodTypeDef, unknown> = z.preprocess(
-    withoutInvalidDatabaseList,
+    (value) => withoutInvalidBook(withoutInvalidDatabaseList(value)),
     buildTabSchema(tabExplorerSchema.optional().catch(undefined)).transform((tab) => {
         if (tab.explorer !== undefined) return tab;
         const { explorer: _dropped, ...rest } = tab;

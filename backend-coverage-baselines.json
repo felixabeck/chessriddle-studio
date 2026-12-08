@@ -74,6 +74,7 @@
         "id": "auxiliary-domain-services",
         "source": "backend",
         "paths": [
+          "src-tauri/src/book/**",
           "src-tauri/src/endgame/**",
           "src-tauri/src/feedback.rs",
           "src-tauri/src/opening.rs",

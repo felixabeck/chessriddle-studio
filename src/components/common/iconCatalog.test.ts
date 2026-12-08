@@ -25,6 +25,7 @@ const GUIDE_TOPIC_CONCEPTS: Record<string, EmojiId> = {
     "analysis-board": "analysis",
     "library-and-files": "library",
     "import-game": "importGame",
+    "chess-books": "chessBook",
     "keyboard-shortcuts": "keyboard",
     databases: "database",
     "chessbase-import": "chessbaseImport",

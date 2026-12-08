@@ -322,6 +322,8 @@ export function areaDisplayName(
             return t("Board.Tabs.Coach");
         case "photo":
             return t("Board.Tabs.Photo");
+        case "book":
+            return t("Board.Tabs.Book");
         case "info":
             return t("Board.Tabs.Info");
     }

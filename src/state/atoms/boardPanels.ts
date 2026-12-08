@@ -19,19 +19,22 @@ export const showDiagramsFamily = tabAtomFamily((_tab: string) => atom(true));
 
 /**
  * A board's selected strip tab. Until one is chosen, a repertoire board shows its Repertoire panel
- * (whether opened, restored or a new chapter draft) and every other board the default-panel setting
- * as it stood when the board's atom was created (the app runs on the default store); later setting
- * changes leave existing boards where they are.
+ * (whether opened, restored or a new chapter draft), a board with a chess book its Book panel
+ * (opened or restored), and every other board the default-panel setting as it stood when the
+ * board's atom was created (the app runs on the default store); later setting changes leave
+ * existing boards where they are.
  */
 export const tabFamily = tabAtomFamily((tabId: string) => {
     const defaultPanel = getDefaultStore().get(defaultPanelTabAtom);
     const chosen = atom<string | null>(null);
     const selected: WritableAtom<string, [SetStateAction<string>], void> = atom(
-        (get) =>
-            get(chosen) ??
-            (isRepertoireTab(get(tabsAtom).find((tab) => tab.value === tabId))
-                ? "repertoire"
-                : defaultPanel),
+        (get) => {
+            const picked = get(chosen);
+            if (picked !== null) return picked;
+            const tab = get(tabsAtom).find((candidate) => candidate.value === tabId);
+            if (isRepertoireTab(tab)) return "repertoire";
+            return tab?.book ? "book" : defaultPanel;
+        },
         (get, set, update: SetStateAction<string>) =>
             set(chosen, typeof update === "function" ? update(get(selected)) : update),
     );

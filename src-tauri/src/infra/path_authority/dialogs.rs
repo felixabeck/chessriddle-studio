@@ -318,6 +318,37 @@ impl PathAuthority {
         }
         Ok(grant)
     }
+    /// Promotes a picked book's `PdfBookRead` dialog grant to a persistent `PdfBook` capability.
+    /// Like every promotion it re-acquires the target and refuses with `Conflict` when the file
+    /// or its parent is no longer the object the grant captured (the one that was read).
+    pub(crate) fn promote_pdf_book(
+        &mut self,
+        dialog: &PathRef,
+        display_name: String,
+    ) -> Result<super::PdfBookHandle, Error> {
+        let commit = self.promote_dialog(
+            dialog,
+            PathClass::PersistentFile,
+            display_name,
+            super::canonical_operations(super::EntryPurpose::PdfBook),
+        )?;
+        Ok(super::keep_adopted_handle(
+            commit.durability,
+            super::PdfBookHandle::new(commit.id),
+        ))
+    }
+
+    /// Drops a dialog grant that will not be used (a picked book that failed to open).
+    pub(crate) fn revoke_dialog(&mut self, dialog: &PathRef) {
+        self.dialogs.remove(&dialog.id);
+    }
+
+    /// Dialog grants still held, for tests that prove a failed flow leaves none behind.
+    #[cfg(test)]
+    pub(crate) fn dialog_grant_count(&self) -> usize {
+        self.dialogs.len()
+    }
+
     pub(super) fn evict_dialogs(&mut self) {
         let now = self.clock.now();
         self.dialogs.retain(|_, g| g.expires_at > now);

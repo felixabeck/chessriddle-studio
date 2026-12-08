@@ -1,0 +1,15 @@
+---
+id: chess-books
+title: 西洋棋書籍 (PDF)
+summary: 在棋盤旁開啟 PDF 格式的西洋棋書籍，點擊棋圖把局面放到棋盤上並進行分析。
+source: bff591781dac6e36
+---
+
+要開啟西洋棋書籍，請選擇 {{label:Menu.File}} -> {{label:Menu.File.OpenBook}}，或在 [[page:new-tab]] 中點擊 {{label:Home.Card.OpenBook.Button}}，然後選擇一個 PDF 檔案。書籍會在分析分頁中開啟：左側是棋盤，右側的 {{label:Board.Tabs.Book}} 面板顯示書頁。Studio 會記住你看到的頁碼，重新啟動後也一樣。
+
+- Studio 會自動找到每頁上的棋圖。把指標移到棋圖上可以看到它的邊框，點擊即可開啟。
+- 如果某個棋圖沒有邊框，請點擊 {{label:Book.SelectDiagram}} 並在它周圍畫一個框。
+- 對話框會顯示辨識出的局面。請與書本對照，必要時修正格子，選擇輪到哪一方走棋，然後點擊 {{label:Book.Dialog.Analyse}}。如果書中的棋盤是從黑方視角印刷的，請先點擊 {{label:Book.Dialog.TurnBoard}}。
+- 該局面會取代此分頁棋盤上的對局。如果該對局有未儲存的變更，Studio 會先詢問。
+- 辨識在本機上進行，不需要 AI 連線。在 [[settings-category:coach]] 中設定 AI 連線後，對話框也可以用 AI 辨識棋圖。首次辨識前，Studio 會說明會傳送什麼。
+- 如果書籍檔案被移動或重新命名，面板會提供 {{label:Book.OpenAgain}}。

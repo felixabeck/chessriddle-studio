@@ -1,0 +1,15 @@
+---
+id: chess-books
+title: Sjakkbøker (PDF)
+summary: Åpne en sjakkbok som PDF ved siden av brettet, klikk på et diagram for å sette stillingen på brettet, og analyser den.
+source: bff591781dac6e36
+---
+
+For å åpne en sjakkbok velger du {{label:Menu.File}} -> {{label:Menu.File.OpenBook}} eller klikker {{label:Home.Card.OpenBook.Button}} i [[page:new-tab]] og velger en PDF-fil. Boken åpnes i en analysefane: brettet til venstre, sidene i panelet {{label:Board.Tabs.Book}} til høyre. Studio husker siden du var på, også etter en omstart.
+
+- Studio finner diagrammene på hver side selv. Hold pekeren over et diagram for å se omrisset, og klikk på det.
+- Hvis et diagram ikke har omriss, klikker du {{label:Book.SelectDiagram}} og tegner en ramme rundt det.
+- En dialog viser den gjenkjente stillingen. Sammenlign den med boken, rett felt om nødvendig, velg hvem som er i trekket og klikk {{label:Book.Dialog.Analyse}}. Hvis boken viser brettet fra svarts side, klikker du først {{label:Book.Dialog.TurnBoard}}.
+- Stillingen erstatter partiet på brettet i denne fanen. Hvis partiet har ulagrede endringer, spør Studio først.
+- Gjenkjenningen skjer på denne datamaskinen og trenger ingen KI-tilkobling. Med en KI-tilkobling i [[settings-category:coach]] kan dialogen også lese diagrammet med KI. Før første lesing sier Studio hva den sender.
+- Hvis bokfilen ble flyttet eller fikk nytt navn, tilbyr panelet {{label:Book.OpenAgain}}.

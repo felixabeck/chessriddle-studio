@@ -93,6 +93,7 @@
       "source": "backend",
       "minimumCoverage": { "lines": 75, "functions": 58, "branches": 90 },
       "paths": [
+        "src-tauri/src/book/**",
         "src-tauri/src/endgame/**",
         "src-tauri/src/opening.rs",
         "src-tauri/src/progress.rs",

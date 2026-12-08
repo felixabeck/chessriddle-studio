@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { DatabaseHandle, FileWorkspaceHandle, PathRef } from "@/bindings";
+import type { DatabaseHandle, FileWorkspaceHandle, PathRef, PdfBookHandle } from "@/bindings";
 
 type NestedCapabilityHandle = { id: PathRef };
 
@@ -37,6 +37,13 @@ export const databaseHandleSchema: z.ZodType<DatabaseHandle> = z.object({
     id: pathRefSchema,
     kind: z.literal("database"),
 });
+/** A chess book open in a board tab. Strict: a stored value parses to itself. */
+export const pdfBookHandleSchema: z.ZodType<PdfBookHandle> = z
+    .object({
+        id: pathRefSchema.strict(),
+        kind: z.literal("pdfBook"),
+    })
+    .strict();
 
 /** A Lichess explorer source, used for a tab's first source, further columns, and the app-wide second column. */
 export const explorerOnlineSourceSchema = z.enum(["lch_all", "lch_master"]);
