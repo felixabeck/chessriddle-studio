@@ -2,12 +2,56 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
-## Unreleased
+## 1.8.0
+
+This release brings endgame training checked by endgame tables, a Puzzles tab that looks and works like the puzzle page on chessriddle.com, and Library sync across several devices. Repertoire coverage now updates much faster after an edit, and Studio works for Windows users without administrator rights.
 
 ### New: endgame training
 
 - Endgames: a new action on the New Tab page opens an Endgames tab. Choose an endgame (king and pawn against king, queen against pawn, rook against pawn, the bishop and knight mate, queen against rook), your role (attacker: win a won position; defender: hold a drawn position a pawn or a piece down), a level and your colour, and play it out against Studio. Studio checks every move with endgame tables that come with the app, so it works offline. A move that throws the result away stops play at once and says why; take it back, see a correct move, or start a new position. The tab counts the positions you solved at the first try, with take-backs, and the ones you did not solve.
 - Rook endings in the Endgames tab: rook and pawn against rook with the Lucena position to win and the Philidor, Vančura and short-side defences to hold. Their endgame tables (33 MB, Syzygy tables by Ronald de Man) are a one-time download from the tab; after it, the exercise starts at once and works offline.
+- Changing the endgame, role, technique, level or colour loads a matching position at once. Once you have started a position, the tab asks "Start a new position with these settings?" (New position or Keep playing).
+- Reply speed: Studio's reply waits a moment after your move (Normal, 0.7 seconds) so you see your own move land. Choose Instant, Normal or Slow (1.5 seconds) beside the colour. Offline database puzzles use the same setting, which is also in their puzzle settings.
+
+### New: ChessRiddle puzzles like on the website
+
+- The Puzzles tab's ChessRiddle training now follows chessriddle.com's puzzle page: a top bar with Tactics or Mistakes, the move counter, Rated or Unrated, the timer and your rating; the Variation Tree with the result and its rating change; Hint and Show solution beside Submit solution, then Next puzzle.
+- After a wrong answer the Variation Tree shows your wrong move and the correct one, with the website's explanation, such as which defence of the opponent was not the best. The full solution line appears only after Show solution.
+- Hint circles the square of the piece to move. The attempt is then unrated.
+- "Start" and the opponent's move that set up the puzzle lead the move list.
+- After the result, an engine analyses the puzzle in the lower right area, and moves you play on the board join the Variation Tree.
+- A new difficulty or motif loads a matching puzzle at once.
+- Training settings are your ChessRiddle account's settings: a change in Studio or on the website applies to both. Show moves is new in Studio: with it off, the board keeps the puzzle position while you enter your moves, as on the website.
+
+### New: Library sync on several devices
+
+- The sync dialog lists files under "On ChessRiddle, not on this device": get the databases and PGN files you synced from another computer onto this one, linked to the same website file.
+- A newer version from another device replaces an unchanged file here; Studio checks the website every minute. It saves the old file as a version first, and if that fails it does not update.
+- A file changed on two devices stops syncing and asks: Use the website version, Keep mine, or Keep both.
+
+### Repertoires
+
+- After an edit, the Repertoire panel keeps the figures it had on screen, marked "Updating coverage for your new moves...", while it loads the new positions. A new move shows a dash until its figures arrive.
+- New positions load much faster: Studio now usually searches only the games that can reach a position, instead of every game, and quick moves one after another no longer restart the search. A database's search index is rebuilt the first time you search it after the update; this takes a while for a large database, and the new index is about half again as large.
+
+### The Coach
+
+- Recommended models: the model list starts with a short list of recommended models, with the rest under "Show all models" at the end of the list. A new connection starts with its recommended model. After a refusal or a limit, the answer offers the next recommended model.
+- Select and copy the text of questions and answers in the Coach and the Assistant.
+- At the board, moves of your game's main line that the Coach names in an answer are buttons: click one to put the board on that move.
+- When a service you use with an API key answers that it is overloaded, Studio asks again after 2 and 5 seconds. If it is still overloaded, Studio says so and suggests another model, instead of "The service gave an unexpected answer."
+- Settings → AI says that Continue with ChatGPT needs a ChatGPT Plus or Pro plan, and a free account's refused sign-in says the same.
+
+### Board
+
+- Clicking a move in the notation, or a move row in the Repertoire panel, plays its move sound, as the arrow keys do. A checkmate sounds as a check.
+
+### Fixed
+
+- Windows: a user without administrator rights got "Access denied" (os error 5) for the Library, the default file folder and the scoresheet photo import, and could not use a folder such as C:\Chess as a database, puzzle, engine or PGN folder.
+- Windows: a file name with a character Windows does not allow (such as ? or *) is refused before anything is written, and a failed new repertoire or import says what went wrong (a name Windows does not allow, or the PGN Collection folder in Settings) instead of "I/O failure".
+- A long game list no longer jumps when two pages load at once.
+- After you delete lines in the Repertoire panel, the message names the Undo shortcut (Ctrl/Cmd+Z) instead of a menu item that exists only on macOS.
 
 ## 1.7.0
 
