@@ -32669,7 +32669,7 @@ Already fixed by a6b2862ce under f-20261208-03, which was filed in parallel for 
 ## 2026-12-08 — filed through the inbox spool
 
 ### Remote CI repair: Test
-* **ID:** f-20261208-06 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261208-06 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 72d2e92e-ec21-4247-8189-bc29cbf78ba9
 
 * **Impact class:** tooling
@@ -32680,3 +32680,5 @@ Already fixed by a6b2862ce under f-20261208-03, which was filed in parallel for 
 * **Proof:** `gh run view 47994645345 --log-failed`
 * **CI run:** 47994645345
 * **Repair owner:** 5ae789f6-2081-4b36-b850-334990eb4490 on tuxedo-atlas, 2026-12-08T05:53:47Z
+* **Closed (2026-12-08):** the red was a stale e2e expectation, not a code defect. 0b1fe5673 (d-20261208-05) made a cursor read carry the tree's missing positions, so `workspace-tabs.spec.ts` "successful Italian marked-start coverage…" now sees one merged `search_positions_counts` call (`[startFen, …path]`) instead of two; the spec's counts were updated 3→2, 4→3, 5→4 and the merged payload asserted cursor-first. Proof: the test passes in the e2e container (`pnpm test:e2e:container -- --project=workspace-tabs -g "Italian marked-start"`); review-root-cause and review-correctness approved. Other `search_positions_counts` count assertions (workspace-tabs 825-925, retry first-load path) are unaffected. Commit: see `git log -1 -- e2e/workspace-tabs.spec.ts`.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e5e69984039b0d3fa17cd904dc3c5a3f710afd307782b73708c8bcd3c5160f75","header_sha256":"e551ea5a4d138524bd47cb7c1127240b71a92d1aeb263c057d143fa680a146ed","header_status":"handled","input_sha256":"b751bb0b5d363b16ec34a170070a2f58e904a8800673f0b292f12fd18fa06ea7","kind":"mutation-receipt","operation":"2c2cd08dcd3b1c0267bd19e89e57c838bb01175d74df95ed517aa5d2c92f59a1","options":{"section":null},"request_id_sha256":null,"results":["f-20261208-06"],"target":"f-20261208-06","v":1} -->
