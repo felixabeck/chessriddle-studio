@@ -3262,53 +3262,52 @@ mod tests {
 
     /// Copying a database rebinds its sidecar's source and keeps every segment byte for byte; the
     /// source reader reads a segmented file's source.
-    #[cfg(unix)]
     #[test]
     fn rebinding_a_segmented_sidecar_keeps_its_candidates() {
         use shakmaty::Position;
-        let dir = tempdir().unwrap();
-        let database = dir.path().join("games.db3");
-        std::fs::write(&database, b"database").unwrap();
-        let object =
-            crate::infra::path_authority::opened_file_identity(&File::open(&database).unwrap())
-                .unwrap();
-        let modified = database.metadata().unwrap().modified().unwrap();
-        let sidecar = get_index_path(&database);
+        // The fixture's parent and leaf; the source fields are what the rebind compares.
+        let case = MappedSidecarCase::new();
         let (entries, positions) = signature_fixture();
+        let object = (17, 29);
+        let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000);
         let source = IndexSource {
             object,
             revision: 4,
             database_length: 8,
-            database_modified_nanos: modified
-                .duration_since(std::time::SystemTime::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
+            database_modified_nanos: 1_800_000_000 * 1_000_000_000,
         };
         with_small_records(4, || {
             SearchIndexChunk {
                 entries: entries.clone(),
             }
-            .write_to_with_source(&sidecar, source.clone())
+            .write_to_with_source(&case.sidecar, source.clone())
         })
         .unwrap()
         .expect_durable();
-        let before = MmapSearchIndex::open(&sidecar).unwrap();
+        let token = CancellationToken::new();
+        let keys = positions
+            .iter()
+            .flatten()
+            .map(|chess| crate::db::position_signature::signature(chess.board()).key)
+            .collect::<Vec<_>>();
+        // Read before the rebind and unmapped again: Windows refuses to replace a mapped file.
+        let (segments, candidates) = {
+            let before = MmapSearchIndex::open(&case.sidecar).unwrap();
+            let candidates = keys
+                .iter()
+                .map(|key| before.signature_candidates(*key, &token).unwrap())
+                .collect::<Vec<_>>();
+            (before.segments.len(), candidates)
+        };
         assert_eq!(
-            read_index_source(&mut File::open(&sidecar).unwrap()).unwrap(),
+            read_index_source(&mut File::open(&case.sidecar).unwrap()).unwrap(),
             source
         );
 
-        let (parent, database_leaf) = open_verified_parent(
-            &database,
-            object,
-            false,
-            crate::infra::fs::ParentAccess::Readable,
-        )
-        .unwrap();
         let new_object = (object.0, object.1.wrapping_add(1));
         assert!(rebind_index_source_at(
-            &parent,
-            &preferred_sidecar_leaf(&database_leaf),
+            &case.parent(),
+            &case.leaf(),
             SidecarFileStamp {
                 object,
                 length: 8,
@@ -3321,15 +3320,13 @@ mod tests {
             },
         )
         .unwrap());
-        let after = MmapSearchIndex::open(&sidecar).unwrap();
+        let after = MmapSearchIndex::open(&case.sidecar).unwrap();
         assert_eq!(after.source().object, new_object);
-        assert_eq!(after.segments.len(), before.segments.len());
-        let token = CancellationToken::new();
-        for chess in positions.iter().flatten() {
-            let key = crate::db::position_signature::signature(chess.board()).key;
+        assert_eq!(after.segments.len(), segments);
+        for (key, candidates) in keys.iter().zip(candidates) {
             assert_eq!(
-                after.signature_candidates(key, &token).unwrap(),
-                before.signature_candidates(key, &token).unwrap()
+                after.signature_candidates(*key, &token).unwrap(),
+                candidates
             );
         }
     }
