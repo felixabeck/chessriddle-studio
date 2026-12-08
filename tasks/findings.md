@@ -32527,7 +32527,7 @@ Fixed in 266425b57. The guard `getResolvedPathLength(root, position) !== positio
 
 ### rust-windows-test compiles the test binaries twice, so "Run Rust tests" spends ~10 of its 24 minutes compiling and timed out on ef1588bc6
 
-* **ID:** f-20261207-08 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261207-08 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-07, CI wait after the push of `ef1588bc6` (AI model recommendations, a renderer-only change)
 * **CI run:** 47922901371
@@ -32542,6 +32542,12 @@ Fixed in 266425b57. The guard `getResolvedPathLength(root, position) !== positio
 
 * **Seen again 2026-12-08:** Test run 47950090544 on `7a942c53a` (a records-only commit; the identical code tree had `rust-windows-test` green in runs 47943143245 and 47943207139). "Run Rust tests" compiled again ("Finished `test` profile ... in 8m 12s") and timed out after 24 minutes at test 3655/3719.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"25adbecf4a34c5951d13aa8e5472d69a16833c5511b5f217dd44af85275e2de1","input_sha256":"9259b34bca16957ae9a64ffc7eb2b0d139532f47b6865d07b6dd802dddbc5be5","kind":"mutation-receipt","operation":"a411fc5b96e5969df784193d820023a9b17526ed298c645e0b310e6b6cc9afbb","options":{"section":null},"request_id_sha256":null,"results":["f-20261207-08"],"target":"f-20261207-08","v":1} -->
+
+* **Handled 2026-12-08 (drain 564b3f6a-450d-42ff-a427-dc16514c2139, inline):** `7e4a21bc2` removes the second cargo build from the test step instead of hunting the fingerprint input. "Build Rust tests" now runs `cargo nextest list ... --all-targets --profile ci --list-type binaries-only --message-format json > "$env:RUNNER_TEMP/rust-test-binaries.json"`, and "Run Rust tests" runs `cargo nextest run --manifest-path src-tauri/Cargo.toml --profile ci --binaries-metadata "$env:RUNNER_TEMP/rust-test-binaries.json"`, which never invokes cargo build. Clauses 7b/7g of `scripts/check-tool-version-parity.mjs` and the CI-only set of `scripts/check-gate-routing.mjs` pin both exact commands; the 7b test's mutation is the old rebuilding command. Decision `d-20261208-01` (amends only d-20261202-85's step commands; bounds unchanged).
+  * **Cause bypassed, not diagnosed:** the job log of 47950090544 shows only `chessriddle-studio` recompiling in the test step; the step env differed by the three runtime-only `CHESSFABLE_*` variables. The exact dirty fingerprint input was not identified; with no second build it has no effect.
+  * **Proof:** Test run 47971079656 on `94b27d141`, job 147157048968: build step 9m 39s; "Run Rust tests" started 02:39:57, `Starting 3719 tests` at 02:40:09 with no `Compiling`/`Finished` lines, Summary 905.9 s, 3719 passed, 15 skipped; volume measurement check green; job success.
+  * **Rejected:** `cargo nextest archive` (copies GBs of debug binaries for the same reuse); moving the mount step before the build (removes one suspect only).
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"dd9faf823a0f59ea344b7eb821b4e98eacc711aae6b6d16252bed970b84a39d7","header_sha256":"9484d508cb4ddcd9b44ea880fa9b61a378086ab2ed8d0f5b1c5c7e3daf9a1c16","header_status":"handled","input_sha256":"64666eb24533ce63d8ac072fba30eca68a5ce0ca9fb585c4ba1d581c334d574c","kind":"mutation-receipt","operation":"c90ae4ab4f2106c235b3b34be97d0e9c19d97af573d973da7f28690994ee04b7","options":{"section":null},"request_id_sha256":null,"results":["f-20261207-08"],"target":"f-20261207-08","v":1} -->
 
 ---
 
