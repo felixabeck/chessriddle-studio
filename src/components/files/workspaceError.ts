@@ -60,6 +60,40 @@ export function filesMutationErrorMessage(error: unknown, fallback: string, t: T
     return fallback;
 }
 
+/**
+ * How far a named-file creation got before it failed: `collection` when the PGN collection folder
+ * itself could not be opened (nothing was written), `create` once the file write was attempted.
+ */
+export type CreateFileStage = "collection" | "create";
+
+/**
+ * Guidance for a refused creation of a named Library file (the repertoire dialogs and the import
+ * dialog). Never shows the backend's label, such as "I/O failure", as the message.
+ */
+export function createFileErrorMessage(
+    error: unknown,
+    stage: CreateFileStage,
+    t: TFunction,
+): string {
+    if (normalizeError(error).category === "cancelled") return "";
+    if (stage === "collection")
+        return t("Files.Refusal.CollectionUnavailable", {
+            defaultValue:
+                "ChessRiddle Studio could not open the PGN collection folder. Choose a folder under {{location}} and try again.",
+            location: [
+                t("SideBar.Settings"),
+                t("Settings.Directories"),
+                t("Settings.Directories.Files"),
+            ].join(" → "),
+        });
+    if (normalizeError(error).backendCategory === "invalid-input")
+        return t("Files.Refusal.InvalidName", {
+            defaultValue:
+                'You cannot use this name as a file name. Remove characters such as < > : " / \\ | ? * or choose another name.',
+        });
+    return filesMutationErrorMessage(error, t("Files.OperationFailed"), t);
+}
+
 /** Preserve the original refusal, including when the captured listing cannot be reconciled. */
 export async function runFilesMutationWithRefresh<T>(
     run: () => Promise<T>,

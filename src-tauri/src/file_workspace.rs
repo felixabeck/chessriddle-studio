@@ -6580,6 +6580,48 @@ mod tests {
         assert!(!root.join("Archive").exists());
     }
 
+    /// A name Windows refuses is an `InvalidInput` refusal before anything is written. Before the
+    /// Win32 character set was checked, `NtCreateFile` answered ERROR_INVALID_NAME and the user
+    /// saw a bare "I/O failure" (a 1.7.0 report: "When I try and create a repertoire I get I/O
+    /// failure").
+    #[cfg(windows)]
+    #[test]
+    fn windows_refuses_a_name_with_a_win32_reserved_character_as_invalid_input() {
+        let (_directory, state, workspace) = workspace_state();
+        let root = workspace_root(&state.pgn_path_authority, &workspace).expect("root");
+        let listing = || {
+            let mut leaves: Vec<_> = fs::read_dir(&root)
+                .expect("root listing")
+                .map(|entry| entry.expect("root entry").file_name())
+                .collect();
+            leaves.sort();
+            leaves
+        };
+        let before = listing();
+        let names = [
+            "Najdorf?",
+            "1.e4*",
+            "\"Main\"",
+            "<White>",
+            "a|b",
+            "tab\there",
+        ];
+        for name in names {
+            let file = create_named_text(&state, &workspace, name, "*");
+            assert!(
+                matches!(file, Err(Error::InvalidInput(_))),
+                "file {name:?}: {file:?}"
+            );
+            let folder = create_named_directory(&state, &workspace, name);
+            assert!(
+                matches!(folder, Err(Error::InvalidInput(_))),
+                "folder {name:?}: {folder:?}"
+            );
+        }
+        // No PGN, sidecar, staging file or folder is left behind.
+        assert_eq!(listing(), before, "nothing is written");
+    }
+
     #[cfg(windows)]
     #[test]
     fn windows_directory_create_seconds_equal_enumeration() {

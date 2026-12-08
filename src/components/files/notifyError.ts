@@ -46,15 +46,26 @@ export function inlineFailureMessage(
     return visible ? failureMessage(visible, domain, fallback).message : undefined;
 }
 
+/**
+ * `fallback` replaces the error's own message when no more specific guidance applies (a root
+ * failure, a cleanup failure, a taken name), so a caller with translated copy never shows the
+ * backend's label.
+ */
 export function notifyUnlessCancelled(
     title: string,
     error: unknown,
     domain?: RootFailureDomain,
+    fallback?: string,
 ): void {
     if (isErrorReported(error)) return;
     const visible = errorUnlessCancelled(error);
     if (visible) {
-        const { message, remoteRejection } = failureMessage(visible, domain, visible.message);
+        const { message, remoteRejection } = failureMessage(
+            visible,
+            domain,
+            // An empty fallback (a cancelled creation) never empties the notification.
+            fallback || visible.message,
+        );
         notifications.show({
             color: "danger",
             title,

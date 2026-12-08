@@ -2008,11 +2008,17 @@ fn parent_of(path: &Path) -> &Path {
 /// the policy itself cfg-free lets Linux tests execute every Windows-shaped case.
 pub(crate) fn windows_component_refusal(name: &OsStr) -> Option<&'static str> {
     let text = name.to_string_lossy();
-    if text
-        .chars()
-        .any(|character| matches!(character, ':' | '/' | '\\' | '\0'))
-    {
-        return Some("Windows path components may not contain a separator, colon, or NUL");
+    // Every character the Win32 namespace refuses in a name. Anything that passed here used to
+    // reach `NtCreateFile` and come back as ERROR_INVALID_NAME, a generic "I/O failure".
+    if text.chars().any(|character| {
+        matches!(
+            character,
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '\0'..='\u{1f}'
+        )
+    }) {
+        return Some(
+            "Windows path components may not contain < > : \" / \\ | ? * or a control character",
+        );
     }
     if text.encode_utf16().count() > 255 {
         return Some("Windows path component exceeds 255 UTF-16 units");

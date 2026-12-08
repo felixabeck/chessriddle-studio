@@ -6,7 +6,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import type { FileMetadata } from "../files/file";
-import { workspaceErrorMessage } from "../files/workspaceError";
+import {
+  createFileErrorMessage,
+  type CreateFileStage,
+  workspaceErrorMessage,
+} from "../files/workspaceError";
 import { useAbortableAction } from "@/hooks/useAbortableAction";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { normalizeError } from "@/platform/errors";
@@ -89,7 +93,13 @@ export default function CreateRepertoireModal({
         return;
       }
 
+      // Which step failed decides the message; a failed open keeps the file it created.
+      let stage: CreateFileStage | "open" = "collection";
       try {
+        const workspace = await ensureFileWorkspace();
+        if (!isMounted()) return;
+        if (!workspace) return;
+        stage = "create";
         const emptyPgn = headersToPGN({
           id: 0,
           fen: INITIAL_FEN,
@@ -100,10 +110,6 @@ export default function CreateRepertoireModal({
           site: "",
           orientation: color,
         });
-
-        const workspace = await ensureFileWorkspace();
-        if (!isMounted()) return;
-        if (!workspace) return;
         const result = await createFile({
           filename: trimmedName,
           filetype: "repertoire",
@@ -115,11 +121,12 @@ export default function CreateRepertoireModal({
         if (!isMounted()) return;
 
         if (result.isErr) {
-          setError(workspaceErrorMessage(result.error, result.error.message, t));
+          setError(createFileErrorMessage(result.error, "create", t));
           return;
         }
 
         const fileInfo = result.value;
+        stage = "open";
         const id = await openFile(fileInfo, setTabs, { tabName: trimmedName });
         if (!isMounted()) return;
         if (id === null) return;
@@ -129,7 +136,11 @@ export default function CreateRepertoireModal({
         setOpened(false);
       } catch (err) {
         if (!isMounted()) return;
-        setError(workspaceErrorMessage(err, normalizeError(err).message, t));
+        setError(
+          stage === "open"
+            ? workspaceErrorMessage(err, normalizeError(err).message, t)
+            : createFileErrorMessage(err, stage, t),
+        );
       }
     });
   }

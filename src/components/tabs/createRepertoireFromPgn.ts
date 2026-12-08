@@ -4,7 +4,7 @@ import type { getDefaultStore } from "jotai";
 import type { FileWorkspaceHandle } from "@/bindings";
 import type { FileMetadata } from "@/components/files/file";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import { workspaceErrorMessage } from "@/components/files/workspaceError";
+import { createFileErrorMessage, type CreateFileStage } from "@/components/files/workspaceError";
 import {
     errorUnlessCancelled,
     normalizeError,
@@ -95,11 +95,15 @@ export type CreateRepertoireFromPgnResult =
     | { status: "cancelled" }
     | { status: "refused"; stage: "source" | "create"; message: string; error?: unknown };
 
-function createRefusal(error: unknown, t: TFunction): CreateRepertoireFromPgnResult {
+function createRefusal(
+    error: unknown,
+    fileStage: CreateFileStage,
+    t: TFunction,
+): CreateRepertoireFromPgnResult {
     return {
         status: "refused",
         stage: "create",
-        message: workspaceErrorMessage(error, normalizeError(error).message, t),
+        message: createFileErrorMessage(error, fileStage, t),
         error,
     };
 }
@@ -145,11 +149,12 @@ export async function submitCreateRepertoireFromPgn({
         outcome = await runAbortable(request);
     } catch (error) {
         if (errorUnlessCancelled(error) === null) return;
+        const message = createFileErrorMessage(error, "create", t);
         if (!isMounted()) {
-            notifyUnlessCancelled(t("Common.Error"), error, "files");
+            notifyUnlessCancelled(t("Common.Error"), error, "files", message);
             return;
         }
-        onCreateRefusal(workspaceErrorMessage(error, normalizeError(error).message, t));
+        onCreateRefusal(message);
         return;
     }
 
@@ -159,6 +164,7 @@ export async function submitCreateRepertoireFromPgn({
                 t("Common.Error"),
                 outcome.error ?? new Error(outcome.message),
                 "files",
+                outcome.message,
             );
         }
         return;
@@ -326,14 +332,14 @@ export async function runRepertoireCreation({
             listingCache,
         });
         if (createResult.isErr) {
-            return createRefusal(createResult.error, t);
+            return createRefusal(createResult.error, "create", t);
         }
         fileInfo = createResult.value;
     } catch (error) {
         if (errorUnlessCancelled(error) === null || (!createAttempted && signal?.aborted)) {
             return { status: "cancelled" };
         }
-        return createRefusal(error, t);
+        return createRefusal(error, createAttempted ? "create" : "collection", t);
     }
     await stage?.created(fileInfo);
 

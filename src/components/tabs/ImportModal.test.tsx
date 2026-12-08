@@ -764,8 +764,9 @@ test.each([
   },
   {
     message: "Conflict: source PGN changed",
-    expected: "Conflict: source PGN changed",
-    hidden: "Name already used",
+    expected:
+      "The operation could not use the current collection state. Review the current files and choose the item or destination again.",
+    hidden: "Conflict: source PGN changed",
   },
 ])("saved file conflict $message retains input and shows $expected", async (failure) => {
   const { tauri, TauriCommandError } = await import("@/platform/tauri");
@@ -849,6 +850,7 @@ test.each(["saved file", "pasted PGN"])(
       "Common.Error",
       cause,
       "files",
+      "The file operation failed, and cleanup also failed. Files or folders may remain. Check the collection before trying again.",
     );
     expect(fixtures.openFile).not.toHaveBeenCalled();
     expect(fixtures.replaceNewTab).not.toHaveBeenCalled();
@@ -1169,7 +1171,13 @@ test("reports an import failure through a notification after the modal unmounts"
     await request.promise;
   });
   await vi.waitFor(() => expect(fixtures.notifyUnlessCancelled).toHaveBeenCalledOnce());
-  expect(fixtures.notifyUnlessCancelled).toHaveBeenCalledWith("Common.Error", error, "files");
+  // Not a file creation: the notification keeps the error's own presentation.
+  expect(fixtures.notifyUnlessCancelled).toHaveBeenCalledWith(
+    "Common.Error",
+    error,
+    "files",
+    undefined,
+  );
   expect(fixtures.replaceNewTab).not.toHaveBeenCalled();
 });
 
@@ -1552,6 +1560,52 @@ test("whitespace-only pasted PGN keeps Import button disabled and empty repertoi
   expect(fixtures.createFile).not.toHaveBeenCalled();
 });
 
+test.each(["pasted", "pasted and saved", "chosen file saved"] as const)(
+  "a %s PGN whose PGN collection cannot be opened says so and creates nothing",
+  async (source) => {
+    const { TauriCommandError } = await import("@/platform/tauri");
+    fixtures.ensureFileWorkspace.mockRejectedValueOnce(
+      new TauriCommandError({ tag: "backend-error", category: "io", message: "I/O failure" }),
+    );
+    const setOpen = await renderModal();
+    if (source === "chosen file saved") await chooseFile();
+    else await pastePgn("1. e4 *");
+    if (source !== "pasted") {
+      await act(async () =>
+        host.querySelector<HTMLInputElement>('[data-testid="save-to-collection"]')!.click(),
+      );
+      await setInputValue(input("Common.Name"), "Kept");
+    }
+    await clickSubmit();
+
+    expect(host.textContent).toContain(
+      "ChessRiddle Studio could not open the PGN collection folder.",
+    );
+    expect(host.textContent).not.toContain("I/O failure");
+    expect(fixtures.createFile).not.toHaveBeenCalled();
+    expect(fixtures.openFile).not.toHaveBeenCalled();
+    expect(fixtures.notifyUnlessCancelled).not.toHaveBeenCalled();
+    expect(setOpen).not.toHaveBeenCalled();
+  },
+);
+
+test("a pasted PGN whose file cannot be created shows Files guidance instead of the backend label", async () => {
+  const { TauriCommandError } = await import("@/platform/tauri");
+  fixtures.ensureFileWorkspace.mockResolvedValueOnce({ id: { id: "ws" }, kind: "fileWorkspace" });
+  fixtures.createFile.mockResolvedValueOnce(
+    Result.err(
+      new TauriCommandError({ tag: "backend-error", category: "io", message: "I/O failure" }),
+    ),
+  );
+  await renderModal();
+  await pastePgn("1. e4 *");
+  await clickSubmit();
+
+  expect(host.textContent).toContain("Files.OperationFailed");
+  expect(host.textContent).not.toContain("I/O failure");
+  expect(fixtures.openFile).not.toHaveBeenCalled();
+});
+
 test("repertoire create-stage refusal shows on the name field while mounted", async () => {
   fixtures.lexPgnGames.mockResolvedValueOnce({
     status: "games",
@@ -1572,7 +1626,7 @@ test("repertoire create-stage refusal shows on the name field while mounted", as
   await clickSubmit();
 
   expect(host.querySelector('[data-testid="error-Common.Name"]')?.textContent).toBe(
-    "name taken or disk failed",
+    "Files.OperationFailed",
   );
   expect(fixtures.notifyUnlessCancelled).not.toHaveBeenCalled();
 });
@@ -1617,6 +1671,7 @@ test.each(["Err", "reject"] as const)(
       "Common.Error",
       createError,
       "files",
+      "Files.OperationFailed",
     );
   },
 );

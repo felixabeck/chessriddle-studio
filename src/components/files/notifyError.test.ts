@@ -326,6 +326,35 @@ test("listener and async notification catches respect explicit reporting ownersh
     expect(notifications.show).not.toHaveBeenCalled();
 });
 
+test("a caller's fallback replaces the backend label but never more specific guidance", () => {
+    const io = { tag: "backend-error", category: "io", message: "I/O failure" };
+    notifyUnlessCancelled("Error", io, "files", "translated guidance");
+    expect(notifications.show).toHaveBeenLastCalledWith(
+        expect.objectContaining({ message: "translated guidance" }),
+    );
+    const cleanup = { tag: "backend-error", category: "operation-and-cleanup", message: "x" };
+    notifyUnlessCancelled("Error", cleanup, "files");
+    const cleanupCopy = vi.mocked(notifications.show).mock.lastCall![0].message;
+    notifyUnlessCancelled("Error", cleanup, "files", "translated guidance");
+    expect(notifications.show).toHaveBeenLastCalledWith(
+        expect.objectContaining({ message: cleanupCopy }),
+    );
+    const rooted = { ...io, rootFailure: "missing" };
+    notifyUnlessCancelled("Error", rooted, "files");
+    const rootCopy = vi.mocked(notifications.show).mock.lastCall![0].message;
+    expect(rootCopy).not.toBe("I/O failure");
+    notifyUnlessCancelled("Error", rooted, "files", "translated guidance");
+    expect(notifications.show).toHaveBeenLastCalledWith(
+        expect.objectContaining({ message: rootCopy }),
+    );
+    notifyUnlessCancelled("Error", { ...io, message: "Cancellation" }, "files", "translated");
+    expect(notifications.show).toHaveBeenCalledTimes(5);
+    notifyUnlessCancelled("Error", io, "files", "");
+    expect(notifications.show).toHaveBeenLastCalledWith(
+        expect.objectContaining({ message: "I/O failure" }),
+    );
+});
+
 test("files cleanup notifications select localized copy without changing other domains", () => {
     const cause = {
         tag: "backend-error",

@@ -270,7 +270,8 @@ test.each(["reject", "Err"])(
 
     expect(container.querySelector('[role="dialog"]')?.getAttribute("data-pending")).toBe("false");
     expect(container.querySelector('[aria-label="Close dialog"]')).not.toBeNull();
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Creation failed");
+    // The backend's own wording never reaches the dialog.
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Files.OperationFailed");
     expect(container.querySelector("input")?.value).toBe("White");
     expect(container.querySelector("input")?.disabled).toBe(false);
     expect(container.querySelector("fieldset")?.disabled).toBe(false);
@@ -429,8 +430,9 @@ test.each([
   },
   {
     message: "Conflict: workspace file already exists",
-    expected: "Conflict: workspace file already exists",
-    hidden: "Name already used",
+    expected:
+      "The operation could not use the current collection state. Review the current files and choose the item or destination again.",
+    hidden: "Conflict: workspace file already exists",
   },
 ])("repertoire conflict $message preserves its name and shows $expected", async (failure) => {
   const create = vi.spyOn(tauri, "createWorkspaceFile").mockRejectedValueOnce(
@@ -451,6 +453,96 @@ test.each([
   expect(fixtures.openFile).not.toHaveBeenCalled();
   expect(fixtures.storeSet).not.toHaveBeenCalled();
   expect(fixtures.navigate).not.toHaveBeenCalled();
+  expect(setOpened).not.toHaveBeenCalled();
+});
+
+// The 1.7.0 Windows report: the PGN collection could not be acquired and the dialog showed the
+// backend label "I/O failure".
+const collectionFailure = () =>
+  new TauriCommandError({ tag: "backend-error", category: "io", message: "I/O failure" });
+const COLLECTION_UNAVAILABLE = "ChessRiddle Studio could not open the PGN collection folder.";
+
+test("an empty repertoire whose PGN collection cannot be opened says so, keeps the name, and writes nothing", async () => {
+  fixtures.ensureFileWorkspace.mockRejectedValueOnce(collectionFailure());
+  await submitRepertoire();
+
+  const alert = container.querySelector('[role="alert"]')?.textContent ?? "";
+  expect(alert).toContain(COLLECTION_UNAVAILABLE);
+  expect(container.textContent).not.toContain("I/O failure");
+  expect(container.querySelector("input")?.value).toBe("White");
+  expect(fixtures.createFile).not.toHaveBeenCalled();
+  expect(setOpened).not.toHaveBeenCalled();
+});
+
+test("a repertoire name the system refuses asks for another name instead of reporting an I/O failure", async () => {
+  vi.spyOn(tauri, "createWorkspaceFile").mockRejectedValueOnce(
+    new TauriCommandError({
+      tag: "backend-error",
+      category: "invalid-input",
+      message: 'Windows path components may not contain < > : " / \\ | ? * or a control character',
+    }),
+  );
+  fixtures.createFile.mockImplementation(actualFiles.createFile);
+  await submitRepertoire();
+
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "You cannot use this name as a file name.",
+  );
+  expect(container.textContent).not.toContain("Windows path components");
+  expect(container.querySelector("input")?.value).toBe("White");
+  expect(setOpened).not.toHaveBeenCalled();
+});
+
+test("an empty repertoire whose tab cannot open after creation keeps that failure's own message", async () => {
+  fixtures.openFile.mockRejectedValueOnce(new Error("tab refused"));
+  await submitRepertoire();
+
+  expect(fixtures.createFile).toHaveBeenCalledOnce();
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("tab refused");
+  expect(container.textContent).not.toContain("Files.OperationFailed");
+  expect(setOpened).not.toHaveBeenCalled();
+});
+
+test("a repertoire from PGN whose file creation throws an invalid-name refusal asks for another name", async () => {
+  fixtures.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [{ status: "ok", tokens: [{ type: "San", value: "e4" }] }],
+  } satisfies LexPgnGamesOutcome);
+  fixtures.createFile.mockRejectedValueOnce(
+    new TauriCommandError({
+      tag: "backend-error",
+      category: "invalid-input",
+      message: "Windows path components may not contain a control character",
+    }),
+  );
+
+  await renderCreateForm("Najdorf?", "black", "1. e4 *");
+  await act(async () => submitForm());
+
+  expect(fixtures.createFile).toHaveBeenCalledOnce();
+  expect(container.querySelector("label [role='alert']")?.textContent).toContain(
+    "You cannot use this name as a file name.",
+  );
+  expect(container.textContent).not.toContain("Windows path components");
+  expect(fixtures.notifyUnlessCancelled).not.toHaveBeenCalled();
+  expect(setOpened).not.toHaveBeenCalled();
+});
+
+test("a repertoire from PGN whose PGN collection cannot be opened says so on the name field", async () => {
+  fixtures.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [{ status: "ok", tokens: [{ type: "San", value: "e4" }] }],
+  } satisfies LexPgnGamesOutcome);
+  fixtures.ensureFileWorkspace.mockRejectedValueOnce(collectionFailure());
+
+  await renderCreateForm("Najdorf", "black", "1. e4 *");
+  await act(async () => submitForm());
+
+  expect(container.querySelector("label [role='alert']")?.textContent).toContain(
+    COLLECTION_UNAVAILABLE,
+  );
+  expect(container.textContent).not.toContain("I/O failure");
+  expect(fixtures.createFile).not.toHaveBeenCalled();
   expect(setOpened).not.toHaveBeenCalled();
 });
 
@@ -771,7 +863,7 @@ test("mounted create-stage refusal in PGN path lands on the Name field, not the 
   await act(async () => submitForm());
 
   const nameAlert = container.querySelector("label [role='alert']");
-  expect(nameAlert?.textContent).toBe("Name already exists");
+  expect(nameAlert?.textContent).toBe("Files.OperationFailed");
   expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
   expect(fixtures.notifyUnlessCancelled).not.toHaveBeenCalled();
   expect(setOpened).not.toHaveBeenCalled();
@@ -803,6 +895,7 @@ test.each(["Err", "reject"] as const)(
       "Common.Error",
       createError,
       "files",
+      "Files.OperationFailed",
     );
     root = createRoot(container);
   },
@@ -816,7 +909,7 @@ test("unexpected throw from createRepertoireFromPgn reports inline when mounted 
   await renderCreateForm("Throws Mounted", "white", "1. e4 *");
   await act(async () => submitForm());
   expect(container.querySelector("label [role='alert']")?.textContent).toBe(
-    "unexpected helper throw",
+    "Files.OperationFailed",
   );
   expect(fixtures.notifyUnlessCancelled).not.toHaveBeenCalled();
 
@@ -829,7 +922,12 @@ test("unexpected throw from createRepertoireFromPgn reports inline when mounted 
   });
 
   await vi.waitFor(() => expect(fixtures.notifyUnlessCancelled).toHaveBeenCalledOnce());
-  expect(fixtures.notifyUnlessCancelled).toHaveBeenCalledWith("Common.Error", boom, "files");
+  expect(fixtures.notifyUnlessCancelled).toHaveBeenCalledWith(
+    "Common.Error",
+    boom,
+    "files",
+    "Files.OperationFailed",
+  );
   root = createRoot(container);
 });
 

@@ -4,7 +4,11 @@ import { useAtomValue, useStore } from "jotai";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
-import { workspaceErrorMessage } from "../files/workspaceError";
+import {
+  createFileErrorMessage,
+  type CreateFileStage,
+  workspaceErrorMessage,
+} from "../files/workspaceError";
 import { match } from "ts-pattern";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { useAbortableAction } from "@/hooks/useAbortableAction";
@@ -104,18 +108,31 @@ export default function ImportModal({
   const store = useStore();
   const { canCancel, abort, isMounted, runAbortable } = useAbortableAction(openModal);
 
-  function reportImportError(cause: unknown, fieldError = false) {
+  /** `stage` marks a failure to create the imported file in the PGN collection. */
+  function reportImportError(
+    cause: unknown,
+    { field = false, stage }: { field?: boolean; stage?: CreateFileStage } = {},
+  ) {
+    const createMessage = stage ? createFileErrorMessage(cause, stage, t) : undefined;
     // A tab switch can unmount the owner's page while an import is pending.
     if (isMounted()) {
-      const message = workspaceErrorMessage(
-        cause,
-        cause instanceof Error ? cause.message : String(cause),
-        t,
-      );
-      if (fieldError) setError(message);
+      const message =
+        createMessage ??
+        workspaceErrorMessage(cause, cause instanceof Error ? cause.message : String(cause), t);
+      if (field) setError(message);
       else setSubmitError(message);
     } else {
-      notifyUnlessCancelled(t("Common.Error"), cause, "files");
+      notifyUnlessCancelled(t("Common.Error"), cause, "files", createMessage);
+    }
+  }
+
+  /** The PGN collection, or null when it was cancelled or its failure is already reported. */
+  async function acquireImportWorkspace() {
+    try {
+      return await ensureFileWorkspace();
+    } catch (cause) {
+      reportImportError(cause, { stage: "collection" });
+      return null;
     }
   }
 
@@ -189,7 +206,7 @@ export default function ImportModal({
               const count = file.numGames;
               let loaded = await loadFileGame(file.handle, 0);
               if (save) {
-                const workspace = await ensureFileWorkspace();
+                const workspace = await acquireImportWorkspace();
                 if (!workspace) return;
                 const newFile = await createFile({
                   filename,
@@ -204,7 +221,7 @@ export default function ImportModal({
                   listingCache,
                 });
                 if (newFile.isErr) {
-                  reportImportError(newFile.error, true);
+                  reportImportError(newFile.error, { field: true, stage: "create" });
                   return;
                 }
                 fileInfo = newFile.value;
@@ -250,7 +267,7 @@ export default function ImportModal({
               endSourceOpen();
             }
           } else {
-            const workspace = await ensureFileWorkspace();
+            const workspace = await acquireImportWorkspace();
             if (!workspace) return;
             const created = await createFile({
               filename: save ? filename : `import-${Date.now()}`,
@@ -261,11 +278,8 @@ export default function ImportModal({
               listingCache,
             });
             if (created.isErr) {
-              if (save) {
-                reportImportError(created.error, true);
-                return;
-              }
-              throw created.error;
+              reportImportError(created.error, { field: save, stage: "create" });
+              return;
             }
             await openFile(created.value, setTabs);
           }

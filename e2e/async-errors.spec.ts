@@ -431,6 +431,86 @@ for (const locale of ["en-US", "de-DE"] as const) {
     }
 }
 
+// A 1.7.0 Windows report showed the backend label "I/O failure" in the New Repertoire dialog.
+// Each refusal now names what failed and what to do, and never shows the backend's wording.
+for (const locale of ["en-US", "de-DE"] as const) {
+    for (const failure of ["collection", "name"] as const) {
+        test(`New Repertoire ${failure} refusal: ${locale} at 320px and 200%`, async ({
+            page,
+            mockScenario,
+            assertNoHorizontalOverflow,
+            capture,
+        }) => {
+            const copy =
+                locale === "de-DE" ? germanCatalogue.translation : englishCatalogue.translation;
+            const diagnostic =
+                failure === "collection"
+                    ? "I/O failure"
+                    : 'Windows path components may not contain < > : " / \\ | ? * or a control character';
+            await page.setViewportSize({ width: 320, height: 900 });
+            await page.addInitScript((language) => {
+                localStorage.setItem("font-size", "200");
+                localStorage.setItem("i18nextLng", language);
+            }, locale);
+            await mockScenario({
+                commands: {
+                    [failure === "collection"
+                        ? "get_default_file_workspace"
+                        : "create_workspace_file"]: {
+                        error: {
+                            tag: "backend-error",
+                            category: failure === "collection" ? "io" : "invalid-input",
+                            message: diagnostic,
+                        },
+                    },
+                },
+            });
+            await page.goto("/");
+            await page
+                .getByRole("button", { name: copy["Home.Card.NewRepertoire.Title"], exact: true })
+                .click();
+            const dialog = page.getByRole("dialog", {
+                name: copy["Home.Card.NewRepertoire.Title"],
+            });
+            const input = dialog.getByRole("textbox", { name: copy["Common.Name"], exact: true });
+            await input.fill("Najdorf?");
+            const submit = dialog.getByRole("button", { name: copy["Common.Create"], exact: true });
+            await submit.click();
+
+            const expected =
+                failure === "collection"
+                    ? copy["Files.Refusal.CollectionUnavailable"].replace(
+                          "{{location}}",
+                          [
+                              copy["SideBar.Settings"],
+                              copy["Settings.Directories"],
+                              copy["Settings.Directories.Files"],
+                          ].join(" → "),
+                      )
+                    : copy["Files.Refusal.InvalidName"];
+            await expect(dialog).toContainText(expected);
+            await expect(page.locator("body")).not.toContainText(diagnostic);
+            await expect(input).toHaveValue("Najdorf?");
+            const invocations = await page.evaluate(() => window.__E2E_TAURI__.invocations());
+            expect(
+                invocations.filter((call) => call.command === "create_workspace_file"),
+            ).toHaveLength(failure === "collection" ? 0 : 1);
+            await submit.scrollIntoViewIfNeeded();
+            await expect(submit).toBeEnabled();
+            await assertNothingClipped(submit, { mode: "reachable" });
+            await assertDialogWithinViewport(dialog);
+            await assertNothingClipped(dialog, { mode: "reachable" });
+            await assertNoHorizontalOverflow();
+            // The message sits under the Name field, which the screenshot must show.
+            await input.scrollIntoViewIfNeeded();
+            await assertNothingClipped(input, { mode: "reachable" });
+            const screenshot = `new-repertoire-${failure}-refusal-320-200-${locale}`;
+            await expect(dialog).toHaveScreenshot(`${screenshot}.png`);
+            await capture(screenshot);
+        });
+    }
+}
+
 async function assertNativeTextValueReachable(input: Locator, expectedValue: string) {
     await input.focus();
     await input.press("End");

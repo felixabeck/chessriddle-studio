@@ -4,6 +4,7 @@ import { normalizeError } from "@/platform/errors";
 import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
 import { TauriCommandError } from "@/platform/tauri";
 import {
+    createFileErrorMessage,
     filesMutationErrorMessage,
     runFilesMutationWithRefresh,
     workspaceErrorMessage,
@@ -136,6 +137,80 @@ test.each(shippedCatalogues())(
         }
     },
 );
+
+const homeFailure = new TauriCommandError({
+    tag: "backend-error",
+    category: "io",
+    message: "I/O failure",
+});
+
+test.each(shippedCatalogues())(
+    "$locale translates the file-creation refusals without fallback",
+    async ({ locale, translation }) => {
+        const translator = await catalogueI18n(locale as SupportedLocale);
+        const english = await catalogueI18n("en-US");
+        const collection = createFileErrorMessage(homeFailure, "collection", translator.t);
+        expect(translation["Files.Refusal.CollectionUnavailable"]).toContain("{{location}}");
+        expect(collection).toBe(
+            translator.t("Files.Refusal.CollectionUnavailable", {
+                location: `${translation["SideBar.Settings"]} → ${translation["Settings.Directories"]} → ${translation["Settings.Directories.Files"]}`,
+            }),
+        );
+        expect(collection).toContain(translation["Settings.Directories.Files"]);
+        const invalid = new TauriCommandError({
+            tag: "backend-error",
+            category: "invalid-input",
+            message:
+                'Windows path components may not contain < > : " / \\ | ? * or a control character',
+        });
+        const name = translation["Files.Refusal.InvalidName"];
+        expect(name).toBeTruthy();
+        expect(name).toContain('< > : " / \\ | ? *');
+        expect(createFileErrorMessage(invalid, "create", translator.t)).toBe(name);
+        for (const key of ["Files.Refusal.CollectionUnavailable", "Files.Refusal.InvalidName"]) {
+            expect(translation[key] === english.t(key)).toBe(locale.startsWith("en-"));
+        }
+    },
+);
+
+test("file creation never shows the backend's I/O label", async () => {
+    const translator = await catalogueI18n("en-US");
+    expect(createFileErrorMessage(homeFailure, "collection", translator.t)).toBe(
+        "ChessRiddle Studio could not open the PGN collection folder. Choose a folder under Settings → Files & folders → PGN Collection and try again.",
+    );
+    expect(createFileErrorMessage(homeFailure, "create", translator.t)).toBe(
+        "The file operation could not be completed. Please try again.",
+    );
+    expect(createFileErrorMessage(new Error("I/O failure"), "create", translator.t)).toBe(
+        "The file operation could not be completed. Please try again.",
+    );
+});
+
+test("file creation keeps the shared Files guidance for every other refusal", async () => {
+    const translator = await catalogueI18n("en-US");
+    const taken = new TauriCommandError({
+        tag: "backend-error",
+        category: "conflict",
+        message: "private diagnostic",
+        nameTaken: true,
+    });
+    expect(createFileErrorMessage(taken, "create", translator.t)).toBe("Name already used");
+    expect(createFileErrorMessage(cleanup, "create", translator.t)).toBe(
+        translator.t("Files.OperationAndCleanupFailed"),
+    );
+    for (const [category, key] of refusals.filter(([category]) => category !== "invalid-input")) {
+        const cause = { tag: "backend-error", category, message: "private diagnostic" };
+        expect(createFileErrorMessage(cause, "create", translator.t)).toBe(translator.t(key));
+    }
+    for (const stage of ["collection", "create"] as const)
+        expect(
+            createFileErrorMessage(
+                { tag: "backend-error", category: "cancellation", message: "Cancellation" },
+                stage,
+                translator.t,
+            ),
+        ).toBe("");
+});
 
 test.each(["metadata exceeds size bound", "native operation capacity reached"])(
     "resource-limit guidance covers %s without diagnosing the producer",

@@ -2167,9 +2167,31 @@ fn windows_component_gate_covers_namespace_shapes_and_both_gates() {
         "lpt9",
         "COM¹",
         "lpt².db3",
+        "Najdorf?.pgn",
+        "1.e4*.pgn",
+        "\"Main line\".pgn",
+        "<White>.pgn",
+        "a>b.pgn",
+        "a|b.pgn",
+        "tab\there.pgn",
+        "bell\u{7}.pgn",
+        "unit\u{1f}.pgn",
     ] {
         check(
             crate::infra::path_authority::windows_component_refusal(OsStr::new(name)).is_some(),
+            name,
+        );
+    }
+    // Characters next to the refused set stay usable in names.
+    for name in [
+        "Sicilian, Najdorf (6.Bg5).pgn",
+        "Caro-Kann & Slav [main].pgn",
+        "e4 e5 #1 + 100% !.pgn",
+        "Französisch – Winawer.pgn",
+        "delete\u{7f}.pgn",
+    ] {
+        check(
+            crate::infra::path_authority::windows_component_refusal(OsStr::new(name)).is_none(),
             name,
         );
     }
