@@ -10,10 +10,11 @@ import {
   SegmentedControl,
   Stack,
   Text,
+  TextInput,
 } from "@mantine/core";
-import { useAtom } from "jotai";
-import { ExternalLink } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useAtom, useStore } from "jotai";
+import { ExternalLink, Search } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import useSWR from "swr/immutable";
 import { IconAction } from "@/components/common/IconAction";
@@ -21,8 +22,10 @@ import { inlineFailureMessage } from "@/components/files/notifyError";
 import { RetryableLazyPanel } from "@/components/common/PanelErrorBoundary";
 import type { RatedPlayer, RatingHistory, RatingSystem } from "@/components/home/ratingSystems";
 import { fideRatingSystem } from "@/components/home/ratingSystems/fide";
+import { ratingForGame } from "@/components/home/ratingSystems/ratingAtGame";
 import {
   useLinkedRatingId,
+  useLoadRatingHistory,
   useRatedPlayer,
   useRatingCandidates,
   useRatingHistory,
@@ -38,6 +41,40 @@ import { loadFlagpack } from "./flagpack";
 
 // The chart library loads with the first history shown, not with the board route.
 const loadHistoryChart = () => import("@/components/home/ratingSystems/RatingHistoryChart");
+
+/** A player chosen for a game: the rating system's spelling of the name and its ID. */
+type ChosenPlayer = { id: string; name: string };
+
+/**
+ * The game a player is chosen for: the facts its rating is picked by, and where the choice goes.
+ * `rating` is the system's rating at the game's date, or `null` when there is none to give.
+ */
+export type FideGameTarget = {
+  facts: { date: string | null | undefined; timeControl: string | null | undefined };
+  onUse: (choice: { name: string; rating: number | null }) => void;
+};
+
+/** "Use for this game" on a player: which one is loading, and what choosing one does. */
+type GameAction = {
+  pendingId: string | undefined;
+  onUse: (player: ChosenPlayer) => void;
+};
+
+function UseForGameButton({ action, player }: { action: GameAction; player: ChosenPlayer }) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      size="xs"
+      variant="light"
+      loading={action.pendingId === player.id}
+      disabled={action.pendingId !== undefined && action.pendingId !== player.id}
+      onClick={() => action.onUse(player)}
+      data-use-for-game={player.id}
+    >
+      {t("Databases.FIDE.UseForGame")}
+    </Button>
+  );
+}
 
 // Called only while the dialog is open: closed, it renders no player.
 function useFlag(federation: string | null | undefined) {
@@ -161,12 +198,15 @@ function LinkedPlayer({
   name,
   onChange,
   onUnlink,
+  gameAction,
 }: {
   system: RatingSystem;
   id: string;
   name: string;
   onChange: () => void;
   onUnlink: () => void;
+  /** Game mode: offered once the record has loaded, for the record's own name. */
+  gameAction?: GameAction;
 }) {
   const { t } = useTranslation();
   const { data: player, error, isLoading, mutate } = useRatedPlayer(system, id);
@@ -195,6 +235,9 @@ function LinkedPlayer({
         </Group>
       )}
       <Group justify="flex-end" gap="xs">
+        {gameAction && player && (
+          <UseForGameButton action={gameAction} player={{ id, name: player.name }} />
+        )}
         <Button variant="default" size="xs" onClick={onChange}>
           {t("Databases.FIDE.Change")}
         </Button>
@@ -206,20 +249,27 @@ function LinkedPlayer({
   );
 }
 
+/** What a candidate row offers: linking the name to it, or using it for a game. */
+type CandidateChoice =
+  | {
+      link: {
+        linkedId: string | undefined;
+        /** Whether the store accepts this candidate for the name; no pick is offered otherwise. */
+        canPick: (candidate: RatedPlayer) => boolean;
+        onPick: (candidate: RatedPlayer) => void;
+      };
+    }
+  | { game: GameAction };
+
 function CandidateList({
   system,
   name,
-  linkedId,
-  canPick,
-  onPick,
+  choice,
   onCancel,
 }: {
   system: RatingSystem;
   name: string;
-  linkedId: string | undefined;
-  /** Whether the store accepts this candidate for the name; no pick action is offered otherwise. */
-  canPick: (candidate: RatedPlayer) => boolean;
-  onPick: (candidate: RatedPlayer) => void;
+  choice: CandidateChoice;
   onCancel?: () => void;
 }) {
   const { t } = useTranslation();
@@ -248,7 +298,7 @@ function CandidateList({
         <Text>{t("Databases.FIDE.PlayerNotFound")}</Text>
       ) : (
         <>
-          {canLink && (
+          {canLink && "link" in choice && (
             <Text size="sm" c="dimmed">
               {t("Databases.FIDE.ChoosePlayer", { name })}
             </Text>
@@ -278,10 +328,22 @@ function CandidateList({
                         .join(" · ")}
                     </Text>
                   </Stack>
-                  {candidate.id !== linkedId && canPick(candidate) && (
-                    <Button size="xs" variant="light" onClick={() => onPick(candidate)}>
-                      {t("Databases.FIDE.ThisIsThePlayer")}
-                    </Button>
+                  {"game" in choice ? (
+                    <UseForGameButton
+                      action={choice.game}
+                      player={{ id: candidate.id, name: candidate.name }}
+                    />
+                  ) : (
+                    candidate.id !== choice.link.linkedId &&
+                    choice.link.canPick(candidate) && (
+                      <Button
+                        size="xs"
+                        variant="light"
+                        onClick={() => choice.link.onPick(candidate)}
+                      >
+                        {t("Databases.FIDE.ThisIsThePlayer")}
+                      </Button>
+                    )
                   )}
                 </Group>
               </Card>
@@ -300,26 +362,199 @@ function CandidateList({
   );
 }
 
+type PendingChoice = ChosenPlayer & { failure?: unknown };
+
+/**
+ * The dialog's body in game mode, mounted only while the dialog is open, so closing it by any
+ * route drops a choice whose rating is still loading. The user can search under a corrected name;
+ * choosing a player loads their rating history, links the player's own spelling to their ID,
+ * hands the name and the rating at the game's date to the game, and closes. A failed history is
+ * shown with Retry and "Use without rating"; nothing is written until the user picks one.
+ */
+function GamePicker({
+  system,
+  name,
+  game,
+  onClose,
+}: {
+  system: RatingSystem;
+  name: string;
+  game: FideGameTarget;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const store = useStore();
+  const loadHistory = useLoadRatingHistory();
+  const linkedId = useLinkedRatingId(system, name);
+  const initialQuery = name.trim() === "?" ? "" : name.trim();
+  const [draft, setDraft] = useState(initialQuery);
+  const [query, setQuery] = useState(initialQuery);
+  const [choosing, setChoosing] = useState(false);
+  const [pending, setPending] = useState<PendingChoice | null>(null);
+  // Each choice gets a number; a history that arrives for an older one, or after the body
+  // unmounted, is ignored.
+  const attempt = useRef(0);
+  // The game's latest facts and hand-over, never the ones captured when the choice started.
+  const latestGame = useRef(game);
+  useLayoutEffect(() => {
+    latestGame.current = game;
+  });
+  // At commit, not in a later passive flush: a history arriving in between must already be stale.
+  useLayoutEffect(
+    () => () => {
+      attempt.current += 1;
+    },
+    [],
+  );
+
+  function dropPending() {
+    attempt.current += 1;
+    setPending(null);
+  }
+
+  function finish(player: ChosenPlayer, rating: number | null) {
+    // A refused link (a name or ID the store would not keep, or a full entry) still fills the game.
+    const change = withRatingId(
+      store.get(playerRatingLinksAtom),
+      player.name,
+      system.id,
+      player.id,
+    );
+    if (change.ok) store.set(playerRatingLinksAtom, change.links);
+    latestGame.current.onUse({ name: player.name, rating });
+    onClose();
+  }
+
+  async function choose(player: ChosenPlayer) {
+    attempt.current += 1;
+    const current = attempt.current;
+    // A retry starts clean: the earlier failure no longer shows while the request runs.
+    setPending({ id: player.id, name: player.name });
+    try {
+      const history = await loadHistory(system, player.id);
+      if (attempt.current !== current) return;
+      const rating = history
+        ? (ratingForGame(system, history, latestGame.current.facts)?.rating ?? null)
+        : null;
+      finish(player, rating);
+    } catch (failure) {
+      if (attempt.current !== current) return;
+      setPending({ ...player, failure: failure ?? new Error("history failed") });
+    }
+  }
+
+  function search() {
+    dropPending();
+    setChoosing(true);
+    setQuery(draft.trim());
+  }
+
+  const failed = pending?.failure !== undefined ? pending : null;
+  const action: GameAction = {
+    pendingId: pending && !failed ? pending.id : undefined,
+    onUse: (player) => void choose(player),
+  };
+
+  return (
+    <Stack gap="md" data-fide-game-picker>
+      {linkedId !== undefined && !choosing ? (
+        <LinkedPlayer
+          system={system}
+          id={linkedId}
+          name={name}
+          onChange={() => {
+            dropPending();
+            setChoosing(true);
+          }}
+          onUnlink={() => {
+            dropPending();
+            store.set(
+              playerRatingLinksAtom,
+              withoutRatingId(store.get(playerRatingLinksAtom), name, system.id),
+            );
+          }}
+          gameAction={action}
+        />
+      ) : (
+        <>
+          <Group gap="xs" wrap="nowrap" align="flex-end">
+            <TextInput
+              style={{ flex: 1 }}
+              label={t("Databases.FIDE.SearchName")}
+              value={draft}
+              onChange={(event) => setDraft(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                event.stopPropagation();
+                search();
+              }}
+              data-autofocus
+            />
+            <Button
+              type="button"
+              variant="default"
+              leftSection={<Search size="1rem" />}
+              onClick={search}
+            >
+              {t("Common.Search")}
+            </Button>
+          </Group>
+          <CandidateList
+            system={system}
+            name={query}
+            choice={{ game: action }}
+            onCancel={
+              linkedId !== undefined
+                ? () => {
+                    dropPending();
+                    setChoosing(false);
+                  }
+                : undefined
+            }
+          />
+        </>
+      )}
+      {failed && (
+        <Group gap="xs" data-fide-game-history-error>
+          <Text size="sm">
+            {inlineFailureMessage(failed.failure, undefined, t("Databases.FIDE.HistoryError"))}
+          </Text>
+          <Button size="compact-sm" variant="subtle" onClick={() => void choose(failed)}>
+            {t("Common.Retry")}
+          </Button>
+          <Button size="compact-sm" variant="subtle" onClick={() => finish(failed, null)}>
+            {t("Databases.FIDE.UseWithoutRating")}
+          </Button>
+        </Group>
+      )}
+    </Stack>
+  );
+}
+
 /**
  * The official ratings of a player name. A player the user linked shows that record by its ID,
  * with the rating history; an unlinked player shows the candidates for the name, and choosing
- * one stores the link. Nothing is linked without the user's choice.
+ * one stores the link. Nothing is linked without the user's choice. With `game`, the dialog picks
+ * the player for that game instead (`GamePicker`).
  */
 function FideInfo({
   opened,
   setOpened,
   name,
+  game,
 }: {
   opened: boolean;
   setOpened: (opened: boolean) => void;
   name: string;
+  game?: FideGameTarget;
 }) {
   const { t } = useTranslation();
   const system = fideRatingSystem;
   const [links, setLinks] = useAtom(playerRatingLinksAtom);
   const linkedId = useLinkedRatingId(system, name);
   const [choosing, setChoosing] = useState(false);
-  const shownId = opened && !choosing ? linkedId : undefined;
+  const shownId = opened && !choosing && !game ? linkedId : undefined;
 
   function pick(candidate: RatedPlayer) {
     const change = withRatingId(links, name, system.id, candidate.id);
@@ -352,7 +587,9 @@ function FideInfo({
         setOpened(false);
       }}
     >
-      {!opened ? null : shownId ? (
+      {!opened ? null : game ? (
+        <GamePicker system={system} name={name} game={game} onClose={() => setOpened(false)} />
+      ) : shownId ? (
         <LinkedPlayer
           system={system}
           id={shownId}
@@ -364,9 +601,13 @@ function FideInfo({
         <CandidateList
           system={system}
           name={name}
-          linkedId={linkedId}
-          canPick={(candidate) => withRatingId(links, name, system.id, candidate.id).ok}
-          onPick={pick}
+          choice={{
+            link: {
+              linkedId,
+              canPick: (candidate) => withRatingId(links, name, system.id, candidate.id).ok,
+              onPick: pick,
+            },
+          }}
           onCancel={linkedId ? () => setChoosing(false) : undefined}
         />
       )}

@@ -95,6 +95,17 @@ vi.mock("@/components/common/GameInfo", () => ({
   ),
 }));
 
+// The FIDE dialog is tested in FideInfo.test.tsx; here it records what the panel hands it.
+const fideDialogs = vi.hoisted(() => ({ last: undefined as any }));
+vi.mock("@/components/common/FidePlayerDialogs", () => ({
+  FidePlayerDialogs: (props: any) => {
+    fideDialogs.last = props;
+    return props.openColor ? (
+      <div data-fide-dialog={props.openColor} data-name={props.names[props.openColor]} />
+    ) : null;
+  },
+}));
+
 vi.mock("@mantine/core", () => ({
   Button: ({ children, leftSection, ...props }: any) => (
     <button type="button" {...props}>
@@ -1045,4 +1056,117 @@ test("without an active review the panel shows no time control", async () => {
   const store = createTreeStore("tab-2", { ...defaultTree(), dirty: false });
   await renderPanel(store, "tab-2");
   expect(host.querySelector("[data-scoresheet-time-control]")).toBeNull();
+});
+
+function playersStore(tabId: string, headers: Record<string, unknown>) {
+  const store = buildReviewStore(tabId);
+  store.getState().setHeaders({ ...store.getState().headers, ...headers });
+  return store;
+}
+
+function findButton(color: "White" | "Black") {
+  return host.querySelector<HTMLButtonElement>(
+    `[aria-label="Scoresheet.Players.Find${color}InFide"]`,
+  )!;
+}
+
+test("while a sheet is reviewed the panel lists both players and opens the FIDE choice per side", async () => {
+  const store = playersStore("tab-1", {
+    white: "Carlsn",
+    black: "  ",
+    black_elo: 0,
+    date: "2026.04.12",
+    time_control: "5400+30",
+    black_time_control: "180+2",
+  });
+  await renderPanel(store, "tab-1");
+
+  const row = (color: string) =>
+    host.querySelector(`[data-scoresheet-player="${color}"] [data-scoresheet-player-name]`)
+      ?.textContent;
+  expect(row("white")).toBe("Carlsn");
+  // An empty name shows the placeholder; an Elo of 0 reads as unrated.
+  expect(row("black")).toBe("? GameInfo.Unrated");
+  expect(host.querySelector("[data-fide-dialog]")).toBeNull();
+
+  await act(async () => findButton("Black").click());
+  expect(host.querySelector("[data-fide-dialog]")?.getAttribute("data-fide-dialog")).toBe("black");
+  // Each side's rating is picked by the game's date and that side's own time control.
+  expect(fideDialogs.last.games.white.facts).toEqual({
+    date: "2026.04.12",
+    timeControl: "5400+30",
+  });
+  expect(fideDialogs.last.games.black.facts).toEqual({
+    date: "2026.04.12",
+    timeControl: "180+2",
+  });
+});
+
+test("a FIDE choice writes the name and fills only an empty Elo, from the current headers", async () => {
+  const store = playersStore("tab-1", {
+    white: "Carlsn",
+    black: "Nakamura",
+    white_elo: undefined,
+    black_elo: 0,
+  });
+  await renderPanel(store, "tab-1");
+  const games = fideDialogs.last.games;
+  // An edit after this render must survive a hand-over that arrives later.
+  act(() => store.getState().setHeaders({ ...store.getState().headers, event: "Club Open" }));
+
+  act(() => games.white.onUse({ name: "Carlsen, Magnus", rating: 2840 }));
+  act(() => games.black.onUse({ name: "Nakamura, Hikaru", rating: 2790 }));
+  const headers = store.getState().headers;
+  expect(headers.white).toBe("Carlsen, Magnus");
+  expect(headers.white_elo).toBe(2840);
+  expect(headers.black).toBe("Nakamura, Hikaru");
+  // 0 is "Unrated", a rating the user has; it is kept.
+  expect(headers.black_elo).toBe(0);
+  expect(headers.event).toBe("Club Open");
+
+  // A present rating is kept too.
+  act(() => games.white.onUse({ name: "Carlsen, M.", rating: 2851 }));
+  expect(store.getState().headers.white_elo).toBe(2840);
+  expect(store.getState().headers.white).toBe("Carlsen, M.");
+});
+
+test("a cleared Elo (null) counts as empty", async () => {
+  const store = playersStore("tab-1", { white: "Carlsn", white_elo: null });
+  await renderPanel(store, "tab-1");
+  act(() => fideDialogs.last.games.white.onUse({ name: "Carlsen, Magnus", rating: 2840 }));
+  expect(store.getState().headers.white_elo).toBe(2840);
+});
+
+test("a FIDE choice without a rating leaves the Elo untouched", async () => {
+  const store = playersStore("tab-1", { white: "Carlsn" });
+  const before = store.getState().headers;
+  await renderPanel(store, "tab-1");
+
+  act(() => fideDialogs.last.games.white.onUse({ name: "Carlsen, Magnus", rating: null }));
+  const after = store.getState().headers;
+  expect(after.white).toBe("Carlsen, Magnus");
+  expect(Object.hasOwn(after, "white_elo")).toBe(Object.hasOwn(before, "white_elo"));
+  expect(after.white_elo).toBe(before.white_elo);
+});
+
+test("switching tabs closes an open FIDE choice", async () => {
+  const storeA = playersStore("tab-fide-a", { white: "Carlsn" });
+  await renderPanel(storeA, "tab-fide-a");
+  await act(async () => findButton("White").click());
+  expect(host.querySelector("[data-fide-dialog]")).not.toBeNull();
+
+  await renderPanel(playersStore("tab-fide-b", { white: "Anand" }), "tab-fide-b");
+  expect(host.querySelector("[data-fide-dialog]")).toBeNull();
+  expect(fideDialogs.last.openColor).toBeNull();
+
+  // Coming back does not reopen it.
+  await renderPanel(storeA, "tab-fide-a");
+  expect(host.querySelector("[data-fide-dialog]")).toBeNull();
+});
+
+test("without an active review the panel shows no players", async () => {
+  createdTabs.push("tab-3");
+  const store = createTreeStore("tab-3", { ...defaultTree(), dirty: false });
+  await renderPanel(store, "tab-3");
+  expect(host.querySelector("[data-scoresheet-players]")).toBeNull();
 });

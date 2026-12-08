@@ -541,6 +541,18 @@ describe("help topics", () => {
         );
     });
 
+    test("the Guide says how to complete a photo game's players from the FIDE list", () => {
+        const importGame = englishTopicSources["./topics/import-game.md"];
+        for (const label of [
+            "Scoresheet.Players",
+            "Scoresheet.Players.FindInFide",
+            "Databases.FIDE.UseForGame",
+        ]) {
+            expect(importGame).toContain(`{{label:${label}}}`);
+        }
+        expect(importGame).toContain("An Elo already in the game is kept.");
+    });
+
     test("the Guide says how file repertoires and a combined tree relate and where its limits are", () => {
         // Felix asked whether both structures exist in parallel and whether they are synchronised.
         const topic = englishTopicSources["./topics/repertoires.md"];

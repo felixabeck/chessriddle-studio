@@ -1,4 +1,6 @@
 import { useAtomValue } from "jotai";
+import { useCallback } from "react";
+import { unstable_serialize, useSWRConfig } from "swr";
 import useSWR from "swr/immutable";
 import { linkedRatingId, playerRatingLinksAtom } from "@/state/playerRatingLinks";
 import { normalizePlayerName } from "@/state/playerNameLinks";
@@ -23,13 +25,38 @@ export function useRatedPlayer(system: RatingSystem, id: string | undefined) {
     );
 }
 
+function ratingHistoryKey(system: RatingSystem, id: string) {
+    return ["rating-history", system.id, id] as const;
+}
+
 /** Absent data and no request when the system publishes no history. */
 export function useRatingHistory(system: RatingSystem, id: string | undefined) {
     const history = system.history;
     return useSWR<RatingHistory>(
-        id === undefined || !history ? null : ["rating-history", system.id, id],
+        id === undefined || !history ? null : ratingHistoryKey(system, id),
         () => history!(id!),
         LOOKUP_OPTIONS,
+    );
+}
+
+/**
+ * Loads a player's rating history for an explicit user action: a history already loaded this
+ * session is reused, while a missing entry or an earlier failure is requested again. The result is
+ * stored where `useRatingHistory` reads it; a failure rejects. `undefined` when the system
+ * publishes no history.
+ */
+export function useLoadRatingHistory() {
+    const { cache, mutate } = useSWRConfig();
+    return useCallback(
+        async (system: RatingSystem, id: string): Promise<RatingHistory | undefined> => {
+            const history = system.history;
+            if (!history) return undefined;
+            const key = ratingHistoryKey(system, id);
+            const cached = cache.get(unstable_serialize(key))?.data as RatingHistory | undefined;
+            if (cached) return cached;
+            return mutate<RatingHistory>(key, history(id), { revalidate: false });
+        },
+        [cache, mutate],
     );
 }
 

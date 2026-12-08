@@ -1,5 +1,14 @@
 import { Button, Group, Text } from "@mantine/core";
-import { Check, ChevronLeft, ChevronRight, ImagePlus, Maximize2, Minimize2 } from "lucide-react";
+import { COLORS, type Color } from "chessops";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ImagePlus,
+  Maximize2,
+  Minimize2,
+  Search,
+} from "lucide-react";
 import {
   type CSSProperties,
   useCallback,
@@ -13,6 +22,8 @@ import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useSetAtom } from "jotai";
 import { useStore } from "zustand";
+import type { FideGameTarget } from "@/components/common/FideInfo";
+import { FidePlayerDialogs } from "@/components/common/FidePlayerDialogs";
 import { TimeControlField } from "@/components/common/GameInfo";
 import IconAction from "@/components/common/IconAction";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
@@ -29,6 +40,7 @@ import {
   useResolvedScoresheetPhotos,
 } from "@/state/scoresheetPhotos";
 import { useOwnerTabId } from "@/state/tabScope";
+import { resolveTimeControlTag } from "@/utils/clock";
 import { formatNumberedMove, numberMoves } from "@/utils/format";
 import {
   findScoresheetCell,
@@ -143,6 +155,21 @@ function ScoresheetPhotoPanel() {
     },
     [setHeaders, setTimeControlPick],
   );
+  // Choosing a side's FIDE player writes the FIDE spelling of the name, and the FIDE rating at the
+  // game's date only into an empty Elo: a rating already there (0, "Unrated", included) is kept.
+  // The write starts from the store's current headers, not this render's.
+  const fideGame = (color: Color): FideGameTarget => ({
+    facts: { date: headers.date, timeControl: resolveTimeControlTag(headers, color) },
+    onUse: ({ name, rating }) => {
+      const current = store.getState().headers;
+      const eloKey = color === "white" ? "white_elo" : "black_elo";
+      const elo = current[eloKey];
+      const fillElo = rating !== null && (elo === undefined || elo === null);
+      setHeaders(
+        fillElo ? { ...current, [color]: name, [eloKey]: rating } : { ...current, [color]: name },
+      );
+    },
+  });
 
   const photoIds = useMemo(() => getScoresheetPhotoIds(headers), [headers]);
   const resolved = useResolvedScoresheetPhotos(tabId, photoIds);
@@ -164,6 +191,12 @@ function ScoresheetPhotoPanel() {
   // The photo the <img> has finished loading; until it matches the shown photo, the element may
   // still carry the previous page's size.
   const [loadedPhotoUrl, setLoadedPhotoUrl] = useState<string | null>(null);
+  // The side whose FIDE player is being chosen, and the tab it was opened in: switching tabs
+  // closes the dialog in that same render, so its choice can never reach another tab's game.
+  const [fideChoice, setFideChoice] = useState<{ tabId: string; color: Color } | null>(null);
+  const fideColor = fideChoice?.tabId === tabId ? fideChoice.color : null;
+  const setFideColor = (color: Color | null) =>
+    setFideChoice(color === null ? null : { tabId, color });
 
   const measureScrollbarInsets = useCallback(() => {
     const el = viewportRef.current;
@@ -188,6 +221,7 @@ function ScoresheetPhotoPanel() {
     setIntakeStatus(null);
     setPage(0);
     setLoadingPhotos(false);
+    setFideChoice(null);
   }, [tabId]);
 
   const handleLoadPhotoAgain = useCallback(async () => {
@@ -556,6 +590,50 @@ function ScoresheetPhotoPanel() {
               setHeaders={setReviewedTimeControl}
               headers={headers}
               readOnly={false}
+            />
+          </div>
+
+          <div className={classes.players} data-scoresheet-players>
+            <Text size="xs" fw={600}>
+              {t("Scoresheet.Players")}
+            </Text>
+            {COLORS.map((color) => {
+              const name = headers[color].trim();
+              const elo = color === "white" ? headers.white_elo : headers.black_elo;
+              return (
+                <div key={color} className={classes.playerRow} data-scoresheet-player={color}>
+                  <Text size="xs" c="dimmed" className={classes.playerColor}>
+                    {color === "white" ? t("Fen.White") : t("Fen.Black")}
+                  </Text>
+                  <Text size="xs" className={classes.playerName} data-scoresheet-player-name>
+                    {name === "" ? "?" : name}
+                    {elo !== undefined && elo !== null && (
+                      <Text span size="xs" c="dimmed">
+                        {` ${elo === 0 ? t("GameInfo.Unrated") : elo}`}
+                      </Text>
+                    )}
+                  </Text>
+                  <Button
+                    size="compact-xs"
+                    variant="default"
+                    leftSection={<Search size="0.875rem" />}
+                    aria-label={
+                      color === "white"
+                        ? t("Scoresheet.Players.FindWhiteInFide")
+                        : t("Scoresheet.Players.FindBlackInFide")
+                    }
+                    onClick={() => setFideColor(color)}
+                  >
+                    {t("Scoresheet.Players.FindInFide")}
+                  </Button>
+                </div>
+              );
+            })}
+            <FidePlayerDialogs
+              openColor={fideColor}
+              setOpenColor={setFideColor}
+              names={{ white: headers.white, black: headers.black }}
+              games={{ white: fideGame("white"), black: fideGame("black") }}
             />
           </div>
 

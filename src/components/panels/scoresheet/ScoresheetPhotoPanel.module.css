@@ -148,3 +148,25 @@
   border: 1px solid var(--cf-border-strong);
   border-radius: var(--cf-radius-sm);
 }
+
+.players {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.playerRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--mantine-spacing-xs);
+}
+
+.playerColor {
+  min-width: 3rem;
+}
+
+.playerName {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

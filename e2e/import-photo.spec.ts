@@ -679,3 +679,92 @@ test("selecting a move turns to its photo page and marks its cell in fit and ful
     await expect(pageLabel).toHaveText("Page 2 of 2");
     await expect.poll(async () => (await markerGeometry()).inView).toBe(true);
 });
+
+test("the Photo panel completes a misread player from the FIDE list", async ({
+    page,
+    mockScenario,
+}) => {
+    // The sheet's White name is misread and long, and no White Elo was written.
+    const misread = "Carlsn, Magnus Oeyvind (Toensberg Sjakklubb)";
+    const tokens = stubScoresheetPgnTokens
+        .filter((token) => !(token.type === "Header" && token.value.tag === "WhiteElo"))
+        .map((token) =>
+            token.type === "Header" && token.value.tag === "White"
+                ? { type: "Header" as const, value: { tag: "White", value: misread } }
+                : token,
+        );
+    const { whiteElo: _whiteElo, ...readHeaders } = stubScoresheetGame.headers;
+    const candidate = {
+        id: 1503014,
+        name: "Carlsen, Magnus",
+        federation: "NOR",
+        year: 1990,
+        title: "GM",
+        standard: 2840,
+        rapid: 2820,
+        blitz: 2880,
+    };
+    await mockScenario({
+        commands: {
+            ...scoresheetPhotoCommands(),
+            scoresheet_read: {
+                result: { ...stubScoresheetGame, headers: { ...readHeaders, white: misread } },
+            },
+            lex_pgn: { result: tokens },
+            // In request order: the search for the misread name, the corrected search, the chosen
+            // player's rating history (Lichess packs YYYYMM followed by the 4-digit rating).
+            get_public_lichess_json: {
+                results: [
+                    JSON.stringify([]),
+                    JSON.stringify([candidate]),
+                    JSON.stringify({
+                        standard: [2026052833, 2026092847, 2026122851],
+                        rapid: [],
+                        blitz: [],
+                    }),
+                ],
+            },
+        },
+    });
+    await page.goto("/");
+    await importFromPhoto(page);
+
+    const players = page.locator("[data-scoresheet-players]");
+    const whiteRow = players.locator('[data-scoresheet-player="white"]');
+    await expect(whiteRow).toContainText(misread);
+    // The long name wraps inside the panel instead of widening it.
+    const fits = await players.evaluate((block) => {
+        const panel = block.parentElement!;
+        return [block, panel, ...block.querySelectorAll("[data-scoresheet-player]")].every(
+            (el) => el.scrollWidth <= el.clientWidth,
+        );
+    });
+    expect(fits).toBe(true);
+    await page.mouse.move(0, 0);
+    await waitForTransitionsSettled(page);
+    await expect(players).toHaveScreenshot("import-photo-players.png");
+
+    await page.getByRole("button", { name: "Find in FIDE list: White", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Player not found");
+    const search = dialog.getByRole("textbox", { name: "Name to search", exact: true });
+    await expect(search).toHaveValue(misread);
+    await search.fill("Carlsen");
+    await search.press("Enter");
+    await expect(dialog.locator("[data-rating-candidate]")).toHaveCount(1);
+    await waitForTransitionsSettled(page);
+    await expect(dialog).toHaveScreenshot("import-photo-fide-choice.png");
+
+    await dialog.getByRole("button", { name: "Use for this game", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    // The FIDE spelling and the rating of the game's month (November 2026: the September list).
+    await expect(whiteRow).toContainText("Carlsen, Magnus 2847");
+    // Black's rating read from the sheet stays.
+    await expect(players.locator('[data-scoresheet-player="black"]')).toContainText("Bob 1790");
+    await page.getByRole("tab", { name: "Info", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "White", exact: true })).toHaveValue(
+        "Carlsen, Magnus",
+    );
+    await expect(page.getByRole("textbox", { name: "White Elo", exact: true })).toHaveValue("2847");
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});

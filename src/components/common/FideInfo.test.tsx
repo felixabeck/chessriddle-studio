@@ -17,6 +17,7 @@ type FideInfoProps = {
   opened: boolean;
   setOpened: (opened: boolean) => void;
   name: string;
+  game?: import("./FideInfo").FideGameTarget;
 };
 
 type FideInfoComponent = (props: FideInfoProps) => ReactNode;
@@ -584,4 +585,466 @@ test("the card line and the dialog share one record request", async () => {
   await renderBoth(true);
   await vi.waitFor(() => expect(modalText()).toContain("1700"));
   expect(mocks.getFidePlayerById).toHaveBeenCalledOnce();
+});
+
+// Game mode: the dialog chooses the FIDE player for one side of a game (scoresheet photo import).
+
+const CARLSEN = player("Carlsen, Magnus", 1503014);
+const MARCH_HISTORY = {
+  standard: [
+    { month: "2026-01", rating: 2833 },
+    { month: "2026-03", rating: 2840 },
+    { month: "2026-05", rating: 2851 },
+  ],
+  rapid: [],
+  blitz: [],
+};
+
+function gameTarget(date = "2026.04.12") {
+  return { facts: { date, timeControl: undefined }, onUse: vi.fn() };
+}
+
+function searchField() {
+  return container.querySelector<HTMLInputElement>("[data-fide-game-picker] input")!;
+}
+
+async function typeAndSearch(text: string, submit: "enter" | "button" = "enter") {
+  const input = searchField();
+  await act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setValue.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  if (submit === "button") {
+    await click(button("Common.Search"));
+    return;
+  }
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+}
+
+function useButton(id: number | string) {
+  return container.querySelector<HTMLButtonElement>(`[data-use-for-game="${id}"]`) ?? undefined;
+}
+
+test("link mode keeps its pick action and has no search field", async () => {
+  const { FideInfo, SWRConfig } = await importFideInfo();
+  mocks.searchFidePlayers.mockResolvedValue([CARLSEN]);
+
+  await renderFideInfo(FideInfo, SWRConfig, { opened: true, setOpened: vi.fn(), name: "Carlsen" });
+
+  await vi.waitFor(() => expect(button("Databases.FIDE.ThisIsThePlayer")).toBeDefined());
+  expect(container.querySelector("[data-fide-game-picker]")).toBeNull();
+  expect(container.querySelector("input[type=text], input:not([type])")).toBeNull();
+  expect(useButton(1503014)).toBeUndefined();
+});
+
+test("game mode searches the corrected name and hands over the FIDE name and the game's rating", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  mocks.searchFidePlayers.mockImplementation(async (query: string) =>
+    query === "Carlsen" ? [CARLSEN] : [],
+  );
+  mocks.getFideRatingHistory.mockResolvedValue(MARCH_HISTORY);
+  const setOpened = vi.fn();
+  const game = gameTarget();
+
+  await renderFideInfo(FideInfo, SWRConfig, { opened: true, setOpened, name: "Carlsn", game });
+
+  await vi.waitFor(() => expect(modalText()).toContain("Databases.FIDE.PlayerNotFound"));
+  expect(mocks.searchFidePlayers).toHaveBeenCalledWith("Carlsn");
+  expect(searchField().value).toBe("Carlsn");
+
+  await typeAndSearch("Carlsen");
+  await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+  expect(mocks.searchFidePlayers).toHaveBeenLastCalledWith("Carlsen");
+  expect(button("Databases.FIDE.ThisIsThePlayer")).toBeUndefined();
+
+  await click(useButton(1503014));
+  await vi.waitFor(() => expect(game.onUse).toHaveBeenCalledOnce());
+  // The list of March is the latest one at or before the game's month (April).
+  expect(game.onUse).toHaveBeenCalledWith({ name: "Carlsen, Magnus", rating: 2840 });
+  expect(setOpened).toHaveBeenCalledWith(false);
+  // The FIDE spelling is linked, not the misread name.
+  const stored = store.get(links.playerRatingLinksAtom);
+  expect(links.linkedRatingId(stored, "Carlsen, Magnus", "fide")).toBe("1503014");
+  expect(links.linkedRatingId(stored, "Carlsn", "fide")).toBeUndefined();
+});
+
+test("the placeholder name starts with an empty search field and no request", async () => {
+  const { FideInfo, SWRConfig } = await importFideInfo();
+
+  await renderFideInfo(FideInfo, SWRConfig, {
+    opened: true,
+    setOpened: vi.fn(),
+    name: "?",
+    game: gameTarget(),
+  });
+
+  await vi.waitFor(() => expect(modalText()).toContain("Databases.FIDE.PlayerNotFound"));
+  expect(searchField().value).toBe("");
+  expect(mocks.searchFidePlayers).not.toHaveBeenCalled();
+});
+
+test("a failed search in game mode offers Retry for the submitted query", async () => {
+  const { FideInfo, SWRConfig } = await importFideInfo();
+  mocks.searchFidePlayers.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("offline"));
+  mocks.searchFidePlayers.mockResolvedValue([CARLSEN]);
+
+  await renderFideInfo(FideInfo, SWRConfig, {
+    opened: true,
+    setOpened: vi.fn(),
+    name: "Carlsn",
+    game: gameTarget(),
+  });
+  await vi.waitFor(() => expect(modalText()).toContain("Databases.FIDE.PlayerNotFound"));
+
+  await typeAndSearch("Carlsen", "button");
+  await vi.waitFor(() =>
+    expect(container.querySelector("[data-rating-search-error]")).not.toBeNull(),
+  );
+  await click(button("Common.Retry"));
+  await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+  expect(mocks.searchFidePlayers).toHaveBeenLastCalledWith("Carlsen");
+});
+
+test("a refused link still hands the player over to the game", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  // The FIDE name already carries the most IDs one player may have, so no FIDE ID fits.
+  const full = Array.from({ length: links.MAX_IDS_PER_PLAYER }, (_, i) => ({
+    system: `other-${i}`,
+    id: String(i),
+  }));
+  store.set(links.playerRatingLinksAtom, [{ playerName: "Carlsen, Magnus", ids: full }]);
+  mocks.searchFidePlayers.mockResolvedValue([CARLSEN]);
+  mocks.getFideRatingHistory.mockResolvedValue(MARCH_HISTORY);
+  const game = gameTarget();
+
+  await renderFideInfo(FideInfo, SWRConfig, {
+    opened: true,
+    setOpened: vi.fn(),
+    name: "Carlsen",
+    game,
+  });
+  await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+  await click(useButton(1503014));
+
+  await vi.waitFor(() =>
+    expect(game.onUse).toHaveBeenCalledWith({ name: "Carlsen, Magnus", rating: 2840 }),
+  );
+  expect(store.get(links.playerRatingLinksAtom)).toEqual([
+    { playerName: "Carlsen, Magnus", ids: full },
+  ]);
+});
+
+test("a game before the first published list hands over no rating", async () => {
+  const { FideInfo, SWRConfig } = await importFideInfo();
+  mocks.searchFidePlayers.mockResolvedValue([CARLSEN]);
+  mocks.getFideRatingHistory.mockResolvedValue(MARCH_HISTORY);
+  const game = gameTarget("2025.11.02");
+
+  await renderFideInfo(FideInfo, SWRConfig, {
+    opened: true,
+    setOpened: vi.fn(),
+    name: "Carlsen",
+    game,
+  });
+  await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+  await click(useButton(1503014));
+
+  await vi.waitFor(() =>
+    expect(game.onUse).toHaveBeenCalledWith({ name: "Carlsen, Magnus", rating: null }),
+  );
+});
+
+test("a failed history waits for Retry, which then hands over the rating", async () => {
+  const { FideInfo, SWRConfig } = await importFideInfo();
+  mocks.searchFidePlayers.mockResolvedValue([CARLSEN]);
+  mocks.getFideRatingHistory
+    .mockRejectedValueOnce(new Error("C:\\secret diag"))
+    .mockResolvedValueOnce(MARCH_HISTORY);
+  const setOpened = vi.fn();
+  const game = gameTarget();
+
+  await renderFideInfo(FideInfo, SWRConfig, { opened: true, setOpened, name: "Carlsen", game });
+  await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+  await click(useButton(1503014));
+
+  await vi.waitFor(() =>
+    expect(container.querySelector("[data-fide-game-history-error]")).not.toBeNull(),
+  );
+  expect(modalText()).toContain("Databases.FIDE.HistoryError");
+  expect(modalText()).not.toContain("secret");
+  expect(game.onUse).not.toHaveBeenCalled();
+  expect(setOpened).not.toHaveBeenCalled();
+  // The chosen row is no longer loading, so its action can be used again.
+  expect(useButton(1503014)?.disabled).toBe(false);
+
+  await click(button("Common.Retry", container.querySelector("[data-fide-game-history-error]")!));
+  await vi.waitFor(() =>
+    expect(game.onUse).toHaveBeenCalledWith({ name: "Carlsen, Magnus", rating: 2840 }),
+  );
+  expect(mocks.getFideRatingHistory).toHaveBeenCalledTimes(2);
+  expect(setOpened).toHaveBeenCalledWith(false);
+});
+
+test("a retried history hides the earlier failure and shows the choice as loading", async () => {
+  const { FideInfo, SWRConfig } = await importFideInfo();
+  mocks.searchFidePlayers.mockResolvedValue([CARLSEN, player("Carlsen, Henrik", 1500000)]);
+  let resolveRetry!: (value: typeof MARCH_HISTORY) => void;
+  mocks.getFideRatingHistory
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockReturnValueOnce(new Promise((resolve) => (resolveRetry = resolve)));
+  const game = gameTarget();
+
+  await renderFideInfo(FideInfo, SWRConfig, {
+    opened: true,
+    setOpened: vi.fn(),
+    name: "Carlsen",
+    game,
+  });
+  await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+  await click(useButton(1503014));
+  await vi.waitFor(() => expect(button("Databases.FIDE.UseWithoutRating")).toBeDefined());
+
+  await click(button("Common.Retry", container.querySelector("[data-fide-game-history-error]")!));
+  expect(container.querySelector("[data-fide-game-history-error]")).toBeNull();
+  expect(useButton(1503014)?.hasAttribute("data-loading")).toBe(true);
+  expect(useButton(1500000)?.disabled).toBe(true);
+
+  await act(async () => resolveRetry(MARCH_HISTORY));
+  await vi.waitFor(() =>
+    expect(game.onUse).toHaveBeenCalledWith({ name: "Carlsen, Magnus", rating: 2840 }),
+  );
+});
+
+test("Use without rating links the player, hands over no rating and closes", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  mocks.searchFidePlayers.mockResolvedValue([CARLSEN]);
+  mocks.getFideRatingHistory.mockRejectedValue(new Error("offline"));
+  const setOpened = vi.fn();
+  const game = gameTarget();
+
+  await renderFideInfo(FideInfo, SWRConfig, { opened: true, setOpened, name: "Carlsen", game });
+  await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+  await click(useButton(1503014));
+  await vi.waitFor(() => expect(button("Databases.FIDE.UseWithoutRating")).toBeDefined());
+
+  await click(button("Databases.FIDE.UseWithoutRating"));
+  expect(game.onUse).toHaveBeenCalledExactlyOnceWith({ name: "Carlsen, Magnus", rating: null });
+  expect(setOpened).toHaveBeenCalledWith(false);
+  expect(
+    links.linkedRatingId(store.get(links.playerRatingLinksAtom), "Carlsen, Magnus", "fide"),
+  ).toBe("1503014");
+});
+
+test("a history that failed earlier in the session is requested again when chosen", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  linkPlayer(links, "Carlsen, Magnus", "1503014");
+  mocks.getFidePlayerById.mockResolvedValue(CARLSEN);
+  mocks.getFideRatingHistory
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue(MARCH_HISTORY);
+  const swrValue = { provider: () => new Map() };
+  const props = { opened: true, setOpened: vi.fn(), name: "Carlsen, Magnus" };
+
+  // The link-mode card fails its history, which stays cached as an error.
+  await renderFideInfo(FideInfo, SWRConfig, props, swrValue);
+  await vi.waitFor(() =>
+    expect(container.querySelector("[data-rating-history]")?.textContent).toContain(
+      "Databases.FIDE.HistoryError",
+    ),
+  );
+
+  const game = gameTarget();
+  await renderFideInfo(FideInfo, SWRConfig, { ...props, game }, swrValue);
+  await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+  await click(useButton(1503014));
+  await vi.waitFor(() =>
+    expect(game.onUse).toHaveBeenCalledWith({ name: "Carlsen, Magnus", rating: 2840 }),
+  );
+  expect(mocks.getFideRatingHistory).toHaveBeenCalledTimes(2);
+});
+
+test("closing the dialog or searching again while the history loads hands nothing over", async () => {
+  const { FideInfo, SWRConfig } = await importFideInfo();
+  mocks.searchFidePlayers.mockResolvedValue([CARLSEN, player("Carlsen, Henrik", 1500000)]);
+  const pending: ((value: typeof MARCH_HISTORY) => void)[] = [];
+  mocks.getFideRatingHistory.mockImplementation(
+    () => new Promise((resolve) => pending.push(resolve)),
+  );
+  const game = gameTarget();
+  const props = { opened: true, setOpened: vi.fn(), name: "Carlsen", game };
+
+  // A new search drops the pending choice.
+  await renderFideInfo(FideInfo, SWRConfig, props);
+  await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+  await click(useButton(1503014));
+  expect(pending).toHaveLength(1);
+  // While it loads, the chosen row shows it and the other rows wait.
+  expect(useButton(1503014)?.hasAttribute("data-loading")).toBe(true);
+  expect(useButton(1500000)?.disabled).toBe(true);
+  await typeAndSearch("Carlsen, Magnus");
+  await act(async () => pending[0](MARCH_HISTORY));
+  expect(game.onUse).not.toHaveBeenCalled();
+
+  // The parent closing the dialog drops it too. (Another player: the first one's history is now
+  // cached and would be handed over at once.)
+  await vi.waitFor(() => expect(useButton(1500000)).toBeDefined());
+  await click(useButton(1500000));
+  expect(pending).toHaveLength(2);
+  await renderFideInfo(FideInfo, SWRConfig, { ...props, opened: false });
+  await act(async () => pending[1](MARCH_HISTORY));
+  expect(game.onUse).not.toHaveBeenCalled();
+});
+
+test("a linked name offers its record for the game only once the record has loaded", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  linkPlayer(links, "Carlsen", "1503014");
+  let resolvePlayer!: (value: typeof CARLSEN) => void;
+  mocks.getFidePlayerById.mockReturnValue(new Promise((resolve) => (resolvePlayer = resolve)));
+  mocks.getFideRatingHistory.mockResolvedValue(MARCH_HISTORY);
+  const setOpened = vi.fn();
+  const game = gameTarget();
+
+  await renderFideInfo(FideInfo, SWRConfig, { opened: true, setOpened, name: "Carlsen", game });
+  expect(modalText()).toContain("Common.Loading");
+  expect(useButton(1503014)).toBeUndefined();
+
+  await act(async () => resolvePlayer(CARLSEN));
+  await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+  await click(useButton(1503014));
+  // The record's own spelling, not the name written in the game.
+  await vi.waitFor(() =>
+    expect(game.onUse).toHaveBeenCalledWith({ name: "Carlsen, Magnus", rating: 2840 }),
+  );
+  expect(setOpened).toHaveBeenCalledWith(false);
+});
+
+test("a linked record that failed to load offers nothing for the game", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  linkPlayer(links, "Carlsen", "1503014");
+  mocks.getFidePlayerById.mockRejectedValue(new Error("offline"));
+
+  await renderFideInfo(FideInfo, SWRConfig, {
+    opened: true,
+    setOpened: vi.fn(),
+    name: "Carlsen",
+    game: gameTarget(),
+  });
+
+  await vi.waitFor(() =>
+    expect(container.querySelector("[data-rating-player-error]")).not.toBeNull(),
+  );
+  expect(useButton(1503014)).toBeUndefined();
+  expect(button("Databases.FIDE.Change")).toBeDefined();
+});
+
+test("after Change, the already linked candidate can be used for the game too", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  linkPlayer(links, "Carlsen", "1503014");
+  mocks.getFidePlayerById.mockResolvedValue(CARLSEN);
+  mocks.searchFidePlayers.mockResolvedValue([CARLSEN, player("Carlsen, Henrik", 1500000)]);
+
+  await renderFideInfo(FideInfo, SWRConfig, {
+    opened: true,
+    setOpened: vi.fn(),
+    name: "Carlsen",
+    game: gameTarget(),
+  });
+  await vi.waitFor(() => expect(button("Databases.FIDE.Change")).toBeDefined());
+  await click(button("Databases.FIDE.Change"));
+
+  await vi.waitFor(() =>
+    expect(container.querySelectorAll("[data-rating-candidate]")).toHaveLength(2),
+  );
+  expect(useButton(1503014)).toBeDefined();
+  expect(useButton(1500000)).toBeDefined();
+});
+
+test("a late failure of a dropped choice shows no error", async () => {
+  const { FideInfo, SWRConfig } = await importFideInfo();
+  mocks.searchFidePlayers.mockResolvedValue([CARLSEN]);
+  let rejectHistory!: (error: Error) => void;
+  mocks.getFideRatingHistory.mockReturnValueOnce(
+    new Promise((_, reject) => (rejectHistory = reject)),
+  );
+  const game = gameTarget();
+
+  await renderFideInfo(FideInfo, SWRConfig, {
+    opened: true,
+    setOpened: vi.fn(),
+    name: "Carlsen",
+    game,
+  });
+  await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+  await click(useButton(1503014));
+  await typeAndSearch("Carlsen, Magnus");
+  await act(async () => rejectHistory(new Error("offline")));
+
+  expect(container.querySelector("[data-fide-game-history-error]")).toBeNull();
+  expect(game.onUse).not.toHaveBeenCalled();
+});
+
+test("on a linked record, Change drops a loading choice; Cancel returns and Unlink removes the link", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  linkPlayer(links, "Carlsen", "1503014");
+  mocks.getFidePlayerById.mockResolvedValue(CARLSEN);
+  mocks.searchFidePlayers.mockResolvedValue([CARLSEN, player("Carlsen, Henrik", 1500000)]);
+  const pending: ((value: typeof MARCH_HISTORY) => void)[] = [];
+  mocks.getFideRatingHistory.mockImplementation(
+    () => new Promise((resolve) => pending.push(resolve)),
+  );
+  const game = gameTarget();
+
+  await renderFideInfo(FideInfo, SWRConfig, {
+    opened: true,
+    setOpened: vi.fn(),
+    name: "Carlsen",
+    game,
+  });
+  await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+  await click(useButton(1503014));
+  await click(button("Databases.FIDE.Change"));
+  for (const resolve of pending) await act(async () => resolve(MARCH_HISTORY));
+  expect(game.onUse).not.toHaveBeenCalled();
+
+  // Cancel while a candidate's history loads drops that choice too. (Another player: the linked
+  // one's history is cached by now and would be handed over at once.)
+  await vi.waitFor(() => expect(useButton(1500000)).toBeDefined());
+  const before = pending.length;
+  await click(useButton(1500000));
+  expect(pending.length).toBe(before + 1);
+  await click(button("Common.Cancel"));
+  await act(async () => pending[before](MARCH_HISTORY));
+  expect(game.onUse).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(button("Databases.FIDE.Unlink")).toBeDefined());
+
+  await click(button("Databases.FIDE.Unlink"));
+  expect(store.get(links.playerRatingLinksAtom)).toEqual([]);
+  await vi.waitFor(() => expect(searchField()).not.toBeNull());
+  expect(game.onUse).not.toHaveBeenCalled();
+});
+
+test("a history the record already loaded is reused, not requested again", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  linkPlayer(links, "Carlsen", "1503014");
+  mocks.getFidePlayerById.mockResolvedValue(CARLSEN);
+  mocks.getFideRatingHistory.mockResolvedValue(MARCH_HISTORY);
+  const game = gameTarget();
+
+  await renderFideInfo(FideInfo, SWRConfig, {
+    opened: true,
+    setOpened: vi.fn(),
+    name: "Carlsen",
+    game,
+  });
+  // The record view shows the history, which loads it into the shared cache.
+  await vi.waitFor(() => expect(chartPoints()).toBeTruthy());
+  await click(useButton(1503014));
+
+  await vi.waitFor(() =>
+    expect(game.onUse).toHaveBeenCalledWith({ name: "Carlsen, Magnus", rating: 2840 }),
+  );
+  expect(mocks.getFideRatingHistory).toHaveBeenCalledOnce();
 });
