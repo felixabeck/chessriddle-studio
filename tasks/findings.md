@@ -32750,3 +32750,21 @@ Fixed in 287e32f9e: the board-focus return (`src/utils/boardFocus.ts` `holdsMark
 * **CI run:** 48114738583
 * **Repair owner:** book-pdf build session on tuxedo, 2026-12-08T17:40Z
 * **Fix:** write the replacement beside the book and rename it over the book (both files exist at once, so their inodes differ), as `pdf_book_promotion_refuses_a_file_replaced_after_it_was_read` does.
+
+---
+
+## 2026-12-08 — filed through the inbox spool
+
+### Backend coverage ratchet: the book module's untested branches drop auxiliary-domain-services below its baseline
+* **ID:** f-20261208-10 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Impact class:** tooling
+* **Found by:** book PDF build, CI wait after push 6379ceef6 (Claude Code)
+* **Where:** `src-tauri/src/book/{detect,helper,recognize}.rs`, counted in the `auxiliary-domain-services` area of `backend-coverage-areas.json`.
+* **Defect:** the book module (065727cca) adds 158 branch records to the area with 131 covered (82.9 %). The area falls from at least the baseline ratio 327/360 (90.83 %) to 942/1050 (89.7 %). Untested branches: page-edge neighbours in the candidate flood fill, a box smaller than a board, a box beyond the page, short or wrong-version weights files, non-finite or zero page sizes, an oversized JPEG length, and an empty book given to the helper call.
+* **Failure scenario:** `pnpm coverage:backend:check` in the rust job: `auxiliary-domain-services branches regressed: 942/1050, baseline 327/360`. Reproduced locally by running the reporter on the run's LCOV artifact.
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/48120370073
+* **Proof:** rust job of run 48120370073; per-file branch records from the artifact LCOV: detect.rs 55/66, helper.rs 34/46, mod.rs 20/20, recognize.rs 22/26 (tests.rs is excluded as test-only).
+* **CI run:** 48120370073
+* **Repair owner:** book-pdf build session on tuxedo, 2026-12-08T19:30Z
+* **Fix:** tests for those branches in `src-tauri/src/book/tests.rs`; the baseline stays unchanged.
