@@ -260,7 +260,7 @@ function RepertoireView() {
       san: move.san,
       ...statisticsOf(move.san),
       inRepertoire: true,
-      coverage: coverageMap?.get(move.path.join(",")) ?? 0,
+      coverage: coverageMap?.get(move.path.join(",")),
       path: move.path,
       node: move.node,
       transposed: move.transposed,
@@ -677,9 +677,13 @@ function MovesTable({
   const [otherOpen, setOtherOpen] = useAtom(repertoireOtherMovesOpenAtom);
   // Nothing to hide while the tree holds no move here.
   const othersShown = otherOpen || heldRows.length === 0;
-  const coverageLoading = coverageStatus === "loading" || coverageStatus === "pending";
-  const coverageKnown = coverageStatus === "success";
+  const coverageRefreshing = coverageStatus === "refreshing";
+  const coverageLoading =
+    coverageStatus === "loading" || coverageStatus === "pending" || coverageRefreshing;
   const loadingPosition = showStatistics && positionStatus === "loading";
+  // Older figures while new positions load are shown, marked busy; a row's games come from the
+  // cursor's own read, so its coverage waits for that too.
+  const coverageKnown = (coverageStatus === "success" || coverageRefreshing) && !loadingPosition;
 
   const row = (move: TableRow, dimmed: boolean) => {
     const count = move.node ? partCounts?.get(move.node) : undefined;
@@ -692,6 +696,7 @@ function MovesTable({
         dimmed={dimmed}
         showStatistics={showStatistics}
         coverageKnown={coverageKnown}
+        coverageRefreshing={coverageRefreshing}
         minGames={minGames}
         lines={count?.lines}
         due={showDue ? count?.due : undefined}
@@ -827,23 +832,30 @@ function CoverageFeedback({
     return (
       <>
         <Divider />
-        <Group justify="center" py="sm" gap="xs" data-coverage-loading>
-          <Loader size={12} />
-          <Text fz="xs" c="dimmed">
-            {progress !== null
-              ? t("Board.Practice.Build.LoadingProgress", { percent: Math.floor(progress) })
-              : t("Board.Practice.Build.Loading")}
-          </Text>
-        </Group>
+        <ProgressLine marker={{ "data-coverage-loading": true }}>
+          {progress !== null
+            ? t("Board.Practice.Build.LoadingProgress", { percent: Math.floor(progress) })
+            : t("Board.Practice.Build.Loading")}
+        </ProgressLine>
       </>
     );
   }
   if (status === "error") return <RetryAlert title={t("Common.Error")} onRetry={onRetry} />;
+  const refreshing = status === "refreshing";
+  // The figures stay; a visible line says they are being updated for the latest moves.
+  const updating = refreshing && (
+    <ProgressLine marker={{ "data-coverage-refreshing": true }}>
+      {progress !== null
+        ? t("Board.Practice.Build.UpdatingProgress", { percent: Math.floor(progress) })
+        : t("Board.Practice.Build.Updating")}
+    </ProgressLine>
+  );
   if (nextGap || biggestGap) {
     return (
       <>
         <Divider />
-        <Stack gap={0}>
+        {updating}
+        <Stack gap={0} aria-busy={refreshing || undefined}>
           {nextGap && (
             <GapButton
               label={t("Board.Practice.Build.NextGap")}
@@ -862,6 +874,14 @@ function CoverageFeedback({
       </>
     );
   }
+  if (updating) {
+    return (
+      <>
+        <Divider />
+        {updating}
+      </>
+    );
+  }
   if (!hasMoves || !complete) return null;
   return (
     <>
@@ -877,6 +897,24 @@ function CoverageFeedback({
         </Group>
       </Paper>
     </>
+  );
+}
+
+/** The coverage's loading or updating line: a small loader and its text. */
+function ProgressLine({
+  marker,
+  children,
+}: {
+  marker: { "data-coverage-loading": true } | { "data-coverage-refreshing": true };
+  children: string;
+}) {
+  return (
+    <Group justify="center" py="sm" gap="xs" {...marker}>
+      <Loader size={12} />
+      <Text fz="xs" c="dimmed">
+        {children}
+      </Text>
+    </Group>
   );
 }
 
@@ -928,6 +966,7 @@ function MoveRow({
   dimmed,
   showStatistics,
   coverageKnown,
+  coverageRefreshing,
   minGames,
   lines,
   due,
@@ -939,6 +978,8 @@ function MoveRow({
   /** The reference database's columns: share, games, results, coverage. */
   showStatistics: boolean;
   coverageKnown: boolean;
+  /** The coverage shown is older and being updated. */
+  coverageRefreshing: boolean;
   minGames: number;
   /** Lines below a move in the repertoire. */
   lines?: number;
@@ -948,7 +989,7 @@ function MoveRow({
   const { t } = useTranslation();
   const formatSan = useFormatSan();
   const notation = numberedMoveText(halfMoves, move.san, formatSan);
-  const coverageColor = getCoverageColor(move.coverage);
+  const coverageColor = getCoverageColor(move.coverage ?? 0);
   const pct = move.frequency > 0 ? `${(move.frequency * 100).toFixed(0)}%` : "—";
   const [wPct, dPct, bPct] = roundKeepSum([move.white * 100, move.draw * 100, move.black * 100]);
   const segmentLabel = (share: number) =>
@@ -1044,8 +1085,8 @@ function MoveRow({
             {lines !== undefined ? lines.toLocaleString() : "—"}
           </Text>
           {showStatistics && (
-            <Box w={COVERAGE_COLUMN_WIDTH}>
-              {!coverageKnown || !move.inStart ? (
+            <Box w={COVERAGE_COLUMN_WIDTH} aria-busy={coverageRefreshing || undefined}>
+              {!coverageKnown || !move.inStart || move.coverage === undefined ? (
                 <Text fz="xs" c="dimmed" ta="center">
                   —
                 </Text>

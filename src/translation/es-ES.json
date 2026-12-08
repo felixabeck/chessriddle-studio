@@ -443,6 +443,8 @@
     "Board.Practice.Build.Results": "Resultados",
     "Board.Practice.Build.SetAsStart": "Establecer como inicio",
     "Board.Practice.Build.TrainPart": "Practicar esta parte",
+    "Board.Practice.Build.Updating": "Actualizando la cobertura de tus nuevas jugadas...",
+    "Board.Practice.Build.UpdatingProgress": "Actualizando la cobertura de tus nuevas jugadas... {{percent}} %",
     "Board.Practice.Build.YourCoverage": "Tu cobertura",
     "Board.Practice.ConflictRetryExhausted": "No se pudo guardar la valoración tras varios conflictos.",
     "Board.Practice.Continue": "Continuar",

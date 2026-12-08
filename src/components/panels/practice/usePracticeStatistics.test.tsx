@@ -18,7 +18,13 @@ import {
   coverageFromStatistics,
   treeStatisticsFromCounts,
 } from "@/utils/repertoire";
-import { getBoardState, getMemoizedBoardStateMap, type TreeState } from "@/utils/treeReducer";
+import {
+  defaultTree,
+  getBoardState,
+  getMemoizedBoardStateMap,
+  type TreeState,
+} from "@/utils/treeReducer";
+import { mergeIntoRepertoire } from "@/utils/repertoireImport";
 import { usePracticeStatistics, type PracticeStatistics } from "./usePracticeStatistics";
 
 installMatchMediaStub();
@@ -372,6 +378,158 @@ test("a hook mounted while its positions' batch has failed shows the failure, no
   await resolveLookups();
   expect(latest(second).statisticsStatus).toBe("error");
   expect(calls).toHaveLength(1);
+});
+
+test("after an added move the older figures stay (refreshing), the new position has none, then the answer completes them", async () => {
+  const jotai = jotaiStore();
+  let tree!: TreeStore;
+  const probe = newProbe();
+  await render(jotai, repertoireTree(), [probe], (store) => (tree = store));
+  await resolveLookups();
+  const before = latest(probe).statisticsResult!;
+  expect(latest(probe).statisticsStatus).toBe("success");
+  holdCalls = true;
+  await act(async () => {
+    tree.getState().goToMove([1, 0]);
+    tree.getState().makeMove({ payload: "c4" });
+  });
+  await settle();
+  expect(latest(probe).statisticsStatus).toBe("refreshing");
+  const shown = latest(probe).statisticsResult!;
+  for (const [path, coverage] of before.coverageMap) {
+    expect(shown.coverageMap.get(path)).toBe(coverage);
+  }
+  expect(shown.coverageMap.has("1,0,0")).toBe(false);
+  await sendWaiting();
+  // Still the older figures while the request runs.
+  expect(latest(probe).statisticsStatus).toBe("refreshing");
+  await act(async () => calls.at(-1)!.resolve());
+  await settle();
+  expect(latest(probe).statisticsStatus).toBe("success");
+  expect(latest(probe).statisticsResult!.coverageMap.has("1,0,0")).toBe(true);
+});
+
+test.each(["orientation", "threshold", "Start"])(
+  "a changed %s while older figures show switches to loading",
+  async (change) => {
+    const jotai = jotaiStore();
+    let tree!: TreeStore;
+    const probe = newProbe();
+    await render(jotai, repertoireTree(), [probe], (store) => (tree = store));
+    await resolveLookups();
+    holdCalls = true;
+    await act(async () => {
+      tree.getState().goToMove([1, 0]);
+      tree.getState().makeMove({ payload: "c4" });
+    });
+    await settle();
+    expect(latest(probe).statisticsStatus).toBe("refreshing");
+    await act(async () => {
+      if (change === "orientation") {
+        tree.getState().setHeaders({ ...tree.getState().headers, orientation: "black" });
+      } else if (change === "threshold") {
+        jotai.set(coverageMinGamesAtom, 15);
+      } else {
+        tree.getState().setStart([1]);
+      }
+    });
+    await settle();
+    // The older figures were computed for another side, threshold or Start.
+    expect(latest(probe).statisticsStatus).toBe("loading");
+    expect(latest(probe).statisticsResult).toBeNull();
+  },
+);
+
+test.each(["reference", "document"])(
+  "another %s while older figures show switches to loading",
+  async (change) => {
+    const jotai = jotaiStore();
+    let tree!: TreeStore;
+    const probe = newProbe();
+    await render(jotai, repertoireTree(), [probe], (store) => (tree = store));
+    await resolveLookups();
+    holdCalls = true;
+    await act(async () => {
+      tree.getState().goToMove([1, 0]);
+      tree.getState().makeMove({ payload: "c4" });
+    });
+    await settle();
+    expect(latest(probe).statisticsStatus).toBe("refreshing");
+    // Another chapter with the same start position: a new document, the root unchanged.
+    const other = createTreeStore();
+    expect(other.getState().makeMoves({ payload: ["d4", "Nf6", "c4"] }).success).toBe(true);
+    other.getState().goToStart();
+    if (change === "reference") {
+      await act(async () =>
+        jotai.set(referenceDbAtom, { id: { id: "another-reference" }, kind: "database" }),
+      );
+      await resolveLookups();
+    } else {
+      await act(async () => tree.getState().setState(other.getState()));
+      await settle();
+    }
+    // The older figures belong to another database or document.
+    expect(latest(probe).statisticsStatus).toBe("loading");
+    expect(latest(probe).statisticsResult).toBeNull();
+  },
+);
+
+test("an import that replaces the root (same document id) loads at once and shows loading, not older figures", async () => {
+  const jotai = jotaiStore();
+  let tree!: TreeStore;
+  const probe = newProbe();
+  await render(jotai, defaultTree(), [probe], (store) => (tree = store));
+  await resolveLookups();
+  expect(latest(probe).statisticsStatus).toBe("success");
+  expect(calls).toHaveLength(1);
+  const documentId = tree.getState().documentId;
+  // A game that starts after 1.Nf3: importing it into the empty tree replaces the root.
+  const game = defaultTree("rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1");
+  const builder = createTreeStore(undefined, game);
+  expect(builder.getState().makeMoves({ payload: ["Nf6", "Ng1"] }).success).toBe(true);
+  const snapshot = tree.getState();
+  const merged = mergeIntoRepertoire(snapshot, [builder.getState()]);
+  expect(merged.ok).toBe(true);
+  if (!merged.ok) throw new Error("Expected the import to merge");
+  holdCalls = true;
+  await act(async () => {
+    tree
+      .getState()
+      .applyRepertoireImport(snapshot.documentId, snapshot.root, snapshot.headers, merged);
+  });
+  await settle();
+  expect(tree.getState().documentId).toBe(documentId);
+  expect(getBoardState(tree.getState().root.fen)).not.toBe(getBoardState(snapshot.root.fen));
+  // A first load: requested without waiting for quiet demands, and no older figures.
+  expect(calls).toHaveLength(2);
+  expect(latest(probe).statisticsStatus).toBe("loading");
+  expect(latest(probe).statisticsResult).toBeNull();
+});
+
+test("a failure while refreshing shows the error; Retry shows the older figures again until the answer", async () => {
+  const jotai = jotaiStore();
+  let tree!: TreeStore;
+  const probe = newProbe();
+  await render(jotai, repertoireTree(), [probe], (store) => (tree = store));
+  await resolveLookups();
+  holdCalls = true;
+  await act(async () => {
+    tree.getState().goToMove([1, 0]);
+    tree.getState().makeMove({ payload: "c4" });
+  });
+  await sendWaiting();
+  expect(latest(probe).statisticsStatus).toBe("refreshing");
+  await act(async () => calls.at(-1)!.reject(new Error("index unavailable")));
+  await settle();
+  expect(latest(probe).statisticsStatus).toBe("error");
+  expect(latest(probe).statisticsResult).toBeNull();
+  await act(async () => latest(probe).retryStatistics());
+  await settle();
+  expect(latest(probe).statisticsStatus).toBe("refreshing");
+  expect(latest(probe).statisticsResult).not.toBeNull();
+  await act(async () => calls.at(-1)!.resolve());
+  await settle();
+  expect(latest(probe).statisticsStatus).toBe("success");
 });
 
 test("a cancellation this hook did not cause ends in the retry state without a notice", async () => {

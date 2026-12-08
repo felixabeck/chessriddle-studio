@@ -447,6 +447,8 @@
     "Board.Practice.Build.Results": "Результати",
     "Board.Practice.Build.SetAsStart": "Позначити як початкову",
     "Board.Practice.Build.TrainPart": "Тренувати цю частину",
+    "Board.Practice.Build.Updating": "Оновлення охоплення для ваших нових ходів...",
+    "Board.Practice.Build.UpdatingProgress": "Оновлення охоплення для ваших нових ходів... {{percent}}%",
     "Board.Practice.Build.YourCoverage": "Ваше охоплення",
     "Board.Practice.ConflictRetryExhausted": "Не вдалося зберегти оцінку після повторних конфліктів.",
     "Board.Practice.Continue": "Продовжити",

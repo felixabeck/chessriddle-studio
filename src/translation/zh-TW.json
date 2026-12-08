@@ -435,6 +435,8 @@
     "Board.Practice.Build.Results": "结果",
     "Board.Practice.Build.SetAsStart": "设为起始",
     "Board.Practice.Build.TrainPart": "練習這一部分",
+    "Board.Practice.Build.Updating": "正在為你的新著法更新覆蓋範圍...",
+    "Board.Practice.Build.UpdatingProgress": "正在為你的新著法更新覆蓋範圍... {{percent}}%",
     "Board.Practice.Build.YourCoverage": "覆盖范围",
     "Board.Practice.ConflictRetryExhausted": "多次衝突後無法儲存練習評分。",
     "Board.Practice.Continue": "繼續",

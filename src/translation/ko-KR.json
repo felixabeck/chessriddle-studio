@@ -435,6 +435,8 @@
     "Board.Practice.Build.Results": "결과",
     "Board.Practice.Build.SetAsStart": "시작으로 설정",
     "Board.Practice.Build.TrainPart": "이 부분 연습",
+    "Board.Practice.Build.Updating": "새 수에 대한 커버리지 업데이트 중...",
+    "Board.Practice.Build.UpdatingProgress": "새 수에 대한 커버리지 업데이트 중... {{percent}}%",
     "Board.Practice.Build.YourCoverage": "커버리지",
     "Board.Practice.ConflictRetryExhausted": "반복된 충돌로 연습 평가를 저장할 수 없습니다.",
     "Board.Practice.Continue": "계속",

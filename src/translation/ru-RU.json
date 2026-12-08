@@ -447,6 +447,8 @@
     "Board.Practice.Build.Results": "Результаты",
     "Board.Practice.Build.SetAsStart": "Сделать стартовой",
     "Board.Practice.Build.TrainPart": "Тренировать эту часть",
+    "Board.Practice.Build.Updating": "Обновление покрытия для ваших новых ходов...",
+    "Board.Practice.Build.UpdatingProgress": "Обновление покрытия для ваших новых ходов... {{percent}}%",
     "Board.Practice.Build.YourCoverage": "Ваше покрытие",
     "Board.Practice.ConflictRetryExhausted": "Не удалось сохранить оценку после повторяющихся конфликтов.",
     "Board.Practice.Continue": "Продолжить",

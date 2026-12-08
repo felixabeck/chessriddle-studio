@@ -439,6 +439,8 @@
     "Board.Practice.Build.Results": "Sonuçlar",
     "Board.Practice.Build.SetAsStart": "Başlangıç olarak ayarla",
     "Board.Practice.Build.TrainPart": "Bu bölümü çalış",
+    "Board.Practice.Build.Updating": "Yeni hamleleriniz için kapsam güncelleniyor...",
+    "Board.Practice.Build.UpdatingProgress": "Yeni hamleleriniz için kapsam güncelleniyor... %{{percent}}",
     "Board.Practice.Build.YourCoverage": "Kapsamınız",
     "Board.Practice.ConflictRetryExhausted": "Tekrarlanan çakışmalardan sonra çalışma değerlendirmesi kaydedilemedi.",
     "Board.Practice.Continue": "Devam et",

@@ -48,7 +48,10 @@ const mocks = vi.hoisted(() => ({
     async () => null,
   ),
   placePracticeCards: { spy: null as null | ReturnType<typeof vi.fn> },
+  /** `coverageOverTree`: the figures shown. */
   coverage: { spy: null as null | ReturnType<typeof vi.fn> },
+  /** `coverageByPosition`: what they were computed from (side, threshold, the tree's moves). */
+  byPosition: { spy: null as null | ReturnType<typeof vi.fn> },
   findNextGap: vi.fn(),
   progress: {
     item: null as null | { progress: number; finished: boolean },
@@ -115,12 +118,15 @@ vi.mock("@/utils/repertoireCounts", async () => {
 });
 vi.mock("@/utils/repertoire", async () => {
   const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
-  // A spy whose own implementation is the real function, so resetting mocks keeps it working.
-  const coverage = vi.fn(actual.coverageFromStatistics);
+  // Spies whose own implementation is the real function, so resetting mocks keeps them working.
+  const coverage = vi.fn(actual.coverageOverTree);
   mocks.coverage.spy = coverage;
+  const byPosition = vi.fn(actual.coverageByPosition);
+  mocks.byPosition.spy = byPosition;
   return {
     ...actual,
-    coverageFromStatistics: coverage,
+    coverageOverTree: coverage,
+    coverageByPosition: byPosition,
     findNextGap: mocks.findNextGap.mockImplementation(actual.findNextGap),
   };
 });
@@ -588,14 +594,14 @@ test.each([
   });
   await flush();
   expect(fixture.calls).toHaveLength(calls);
-  const args = mocks.coverage.spy!.mock.calls.at(-1)!;
+  const args = mocks.byPosition.spy!.mock.calls.at(-1)!;
   const result = lastCoverage();
   expect({
-    orientation: args[1],
-    minGames: args[3],
-    startPath: args[4],
+    orientation: args[0],
+    minGames: args[2],
+    startPath: mocks.coverage.spy!.mock.calls.at(-1)![1],
     paths: [...result.coverageMap.keys()],
-    rootIncluded: (args[5] as Map<string, unknown>).has(getBoardState(fixture.initial.root.fen)),
+    rootIncluded: (args[3] as Map<string, unknown>).has(getBoardState(fixture.initial.root.fen)),
     d4Coverage: result.coverageMap.get("1"),
   }).toEqual(expected);
   expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
@@ -627,6 +633,115 @@ test("an edit that adds a position sends only it once the demands are quiet", as
   await act(async () => fixture.calls.at(-1)!.release());
   await flush();
   expect(host.querySelector("[data-coverage-loading]")).toBeNull();
+});
+
+test("while an edit's new position loads the older coverage stays, marked as updating, and the gaps stay usable", async () => {
+  const fixture = await realCoverageFixture();
+  // 1.c4 is played in the reference database: once known, it has a coverage bar.
+  fixture.replies.get(getBoardState(fixture.initial.root.fen))!.push("c4");
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "coverage-refreshing", (value) => {
+    tree = value;
+  });
+  await flush();
+  // Without 1.e4 the root is not covered: 1.d4 is a gap. A deletion adds no position.
+  await act(async () => tree.getState().deleteMove([0]));
+  await flush();
+  expect(renderedCoverage("d4")).toBe("3");
+  expect(host.textContent).toContain("Board.Practice.Build.BiggestGap");
+  fixture.hold();
+  await act(async () => tree.getState().makeMove({ payload: "c4", changePosition: false }));
+  await flush();
+  // The older figures with a visible marker instead of the loading line.
+  expect(host.querySelector("[data-coverage-refreshing]")).not.toBeNull();
+  expect(host.textContent).toContain("Board.Practice.Build.Updating");
+  expect(host.querySelector("[data-coverage-loading]")).toBeNull();
+  expect(renderedCoverage("d4")).toBe("3");
+  expect(moveRow("d4").querySelector('[aria-busy="true"]')).not.toBeNull();
+  // The new move has games but no coverage yet: a dash, not an empty bar.
+  expect(moveRow("c4").textContent).toContain("100");
+  expect(renderedCoverage("c4")).toBeUndefined();
+  expect(moveRow("c4").textContent).toContain("—");
+  // The gaps are figures too: shown, and marked busy with them.
+  const gap = [...host.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Board.Practice.Build.BiggestGap"),
+  )!;
+  expect(gap.closest('[aria-busy="true"]')).not.toBeNull();
+  // The percentage of the running request once it reports one.
+  await sendWaiting();
+  mocks.progress.item = { progress: 42, finished: false };
+  await act(async () => mocks.progress.set({ progress: 42, finished: false }));
+  expect(host.textContent).toContain("Board.Practice.Build.UpdatingProgress");
+  // The gap still leads into the current tree.
+  await act(async () => gap.click());
+  await flush();
+  expect(tree.getState().position).toEqual([0]);
+  expect(tree.getState().currentNode().san).toBe("d4");
+  // The answer completes the figures and the marker goes.
+  await act(async () => tree.getState().goToStart());
+  await act(async () => fixture.calls.at(-1)!.release());
+  await flush();
+  expect(host.querySelector("[data-coverage-refreshing]")).toBeNull();
+  // Now known: 1.c4 is answered by nothing the database holds, so it is covered.
+  expect(renderedCoverage("c4")).toBe("100");
+  expect(moveRow("d4").querySelector('[aria-busy="true"]')).toBeNull();
+});
+
+test("while the cursor's own figures load, a row's coverage is a dash, also for a move into a known position", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "coverage-cursor-loading", (value) => {
+    tree = value;
+  });
+  await flush();
+  fixture.hold();
+  // 1.Nf3 e5 2.e4 transposes into 1.e4 e5 2.Nf3, whose coverage the older figures hold.
+  await act(async () => {
+    tree.getState().makeMoves({ payload: ["Nf3", "e5", "e4"] });
+  });
+  await act(async () => tree.getState().goToMove([2, 0]));
+  await flush();
+  const row = [...host.querySelectorAll("button")].find((button) =>
+    [...button.querySelectorAll("p")].some((label) => label.textContent === "2. e4"),
+  )!;
+  expect(row).toBeDefined();
+  expect(row.querySelectorAll('[role="progressbar"]').item(3)).toBeNull();
+  expect(row.textContent).toContain("—");
+  expect(row.textContent).not.toContain("Common.NotAvailable");
+});
+
+test("without gaps the updating line still shows while an edit's new position loads", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "coverage-refreshing-no-gaps", (value) => {
+    tree = value;
+  });
+  await flush();
+  expect(host.textContent).toContain("Board.Practice.Build.NoGapsFound");
+  fixture.hold();
+  await act(async () => tree.getState().makeMove({ payload: "c4", changePosition: false }));
+  await flush();
+  expect(host.querySelector("[data-coverage-refreshing]")).not.toBeNull();
+  expect(host.textContent).toContain("Board.Practice.Build.Updating");
+  expect(renderedCoverage("e4")).toBe("100");
+});
+
+test("a failure while the coverage is being updated shows Retry instead of the older figures", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "coverage-refreshing-failure", (value) => {
+    tree = value;
+  });
+  await flush();
+  fixture.hold();
+  await act(async () => tree.getState().makeMove({ payload: "c4", changePosition: false }));
+  await sendWaiting();
+  expect(host.querySelector("[data-coverage-refreshing]")).not.toBeNull();
+  await act(async () => fixture.calls.at(-1)!.fail(new Error("Edited search failed")));
+  await flush();
+  expect(host.querySelector("[data-coverage-refreshing]")).toBeNull();
+  expect(host.textContent).toContain("Common.Retry");
+  expect(renderedCoverage("e4")).toBeUndefined();
 });
 
 test("edits while a request runs keep it, and what they added is sent together after it", async () => {
@@ -913,9 +1028,12 @@ test("receives the complete memoized board-state map for transposed nodes", asyn
   initial.root.children = [first, second];
 
   await renderRepertoireInfo(initial, "repertoire-info-transpositions");
-  await vi.waitFor(() => expect(mocks.coverage.spy).toHaveBeenCalled());
+  await vi.waitFor(() => expect(mocks.byPosition.spy).toHaveBeenCalled());
 
-  const stateMoves = mocks.coverage.spy!.mock.calls.at(-1)![5] as Map<string, Map<string, string>>;
+  const stateMoves = mocks.byPosition.spy!.mock.calls.at(-1)![3] as Map<
+    string,
+    Map<string, string>
+  >;
   expect(stateMoves.get(getBoardState(first.fen))).toEqual(
     new Map([
       ["e5", getBoardState(first.children[0].fen)],
@@ -944,7 +1062,7 @@ test.each(["KQkq e3", "HAha -"])(
       },
     );
     await flush();
-    const stateMoves = mocks.coverage.spy!.mock.calls.at(-1)![5] as Map<
+    const stateMoves = mocks.byPosition.spy!.mock.calls.at(-1)![3] as Map<
       string,
       Map<string, string>
     >;

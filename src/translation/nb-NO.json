@@ -439,6 +439,8 @@
     "Board.Practice.Build.Results": "Resultater",
     "Board.Practice.Build.SetAsStart": "Angi som start",
     "Board.Practice.Build.TrainPart": "Tren denne delen",
+    "Board.Practice.Build.Updating": "Oppdaterer dekningen for de nye trekkene dine …",
+    "Board.Practice.Build.UpdatingProgress": "Oppdaterer dekningen for de nye trekkene dine … {{percent}} %",
     "Board.Practice.Build.YourCoverage": "Din dekning",
     "Board.Practice.ConflictRetryExhausted": "Kunne ikke lagre øvingsvurderingen etter gjentatte konflikter.",
     "Board.Practice.Continue": "Fortsett",

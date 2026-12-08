@@ -447,6 +447,8 @@
     "Board.Practice.Build.Results": "Wyniki",
     "Board.Practice.Build.SetAsStart": "Ustaw jako początek",
     "Board.Practice.Build.TrainPart": "Trenuj tę część",
+    "Board.Practice.Build.Updating": "Aktualizowanie pokrycia dla Twoich nowych ruchów…",
+    "Board.Practice.Build.UpdatingProgress": "Aktualizowanie pokrycia dla Twoich nowych ruchów… {{percent}}%",
     "Board.Practice.Build.YourCoverage": "Twoje pokrycie",
     "Board.Practice.ConflictRetryExhausted": "Nie udało się zapisać oceny po powtarzających się konfliktach.",
     "Board.Practice.Continue": "Dalej",

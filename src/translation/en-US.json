@@ -439,6 +439,8 @@
     "Board.Practice.Build.Results": "Results",
     "Board.Practice.Build.SetAsStart": "Set as Start",
     "Board.Practice.Build.TrainPart": "Train this part",
+    "Board.Practice.Build.Updating": "Updating coverage for your new moves...",
+    "Board.Practice.Build.UpdatingProgress": "Updating coverage for your new moves... {{percent}}%",
     "Board.Practice.Build.YourCoverage": "Your coverage",
     "Board.Practice.ConflictRetryExhausted": "Practice rating could not be saved after repeated conflicts.",
     "Board.Practice.Continue": "Continue",

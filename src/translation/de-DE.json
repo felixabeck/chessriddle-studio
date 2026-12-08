@@ -439,6 +439,8 @@
     "Board.Practice.Build.Results": "Ergebnisse",
     "Board.Practice.Build.SetAsStart": "Als Start festlegen",
     "Board.Practice.Build.TrainPart": "Diesen Teil trainieren",
+    "Board.Practice.Build.Updating": "Aktualisiere die Abdeckung für deine neuen Züge …",
+    "Board.Practice.Build.UpdatingProgress": "Aktualisiere die Abdeckung für deine neuen Züge … {{percent}} %",
     "Board.Practice.Build.YourCoverage": "Deine Abdeckung",
     "Board.Practice.ConflictRetryExhausted": "Die Trainingswertung konnte nach wiederholten Konflikten nicht gespeichert werden.",
     "Board.Practice.Continue": "Weiter",

@@ -23,7 +23,8 @@ export type PositionMove = {
     draw: number;
     black: number;
     inRepertoire: boolean;
-    coverage: number;
+    /** Absent while the coverage shown does not know the move yet (added during an update). */
+    coverage: number | undefined;
     path: number[];
 };
 
@@ -417,7 +418,7 @@ function computeCoverageForFen(
 function buildPathMaps(
     root: TreeNode,
     startPath: number[],
-    fenCoverageCache: Map<string, { coverage: number; missing: number }>,
+    fenCoverageCache: PositionCoverage,
     dbCache: TreeStatistics,
 ): {
     coverageMap: Map<string, number>;
@@ -463,6 +464,45 @@ export type TreeCoverage = {
     dbMovesMap: TreeStatistics;
 };
 
+/** Coverage and missing games per board state (`getBoardState`), independent of tree paths. */
+export type PositionCoverage = ReadonlyMap<string, { coverage: number; missing: number }>;
+
+/**
+ * The coverage of every position the statistics hold, given the tree's moves per position
+ * (`stateMoves`). Keyed by board state, so it can be laid over a later version of the tree
+ * (`coverageOverTree`): positions it holds keep their figures, new ones have none.
+ */
+export function coverageByPosition(
+    userColor: "white" | "black",
+    dbCache: TreeStatistics,
+    minGames: number,
+    stateMoves: Map<string, Map<string, string>>,
+): PositionCoverage {
+    const memo = new Map<string, { coverage: number; missing: number }>();
+    for (const fen of dbCache.keys()) {
+        computeCoverageForFen(fen, dbCache, stateMoves, userColor, minGames, memo);
+    }
+    return memo;
+}
+
+/**
+ * The path-keyed coverage, games and gap figures of `root` from per-position coverage and the
+ * statistics it was computed from. A node whose position neither holds has no entry.
+ */
+export function coverageOverTree(
+    root: TreeNode,
+    startPath: number[],
+    byPosition: PositionCoverage,
+    dbCache: TreeStatistics,
+): TreeCoverage {
+    const pathMaps = buildPathMaps(root, startPath, byPosition, dbCache);
+    // Path-to-Start frequencies live in the cache for reach weights. Coverage maps stay Start-only.
+    for (const [fen, data] of dbCache) {
+        if (!pathMaps.dbMovesMap.has(fen)) pathMaps.dbMovesMap.set(fen, data);
+    }
+    return pathMaps;
+}
+
 /**
  * Coverage, games and gap figures of a tree from the reference statistics of its positions
  * (`collectStatisticsFens`). A position without an entry counts as having no games.
@@ -475,18 +515,12 @@ export function coverageFromStatistics(
     startPath: number[],
     stateMoves: Map<string, Map<string, string>>,
 ): TreeCoverage {
-    const memo = new Map<string, { coverage: number; missing: number }>();
-    for (const fen of dbCache.keys()) {
-        computeCoverageForFen(fen, dbCache, stateMoves, userColor, minGames, memo);
-    }
-
-    const pathMaps = buildPathMaps(root, startPath, memo, dbCache);
-    // Path-to-Start frequencies live in the cache for reach weights. Coverage maps stay Start-only.
-    for (const [fen, data] of dbCache) {
-        if (!pathMaps.dbMovesMap.has(fen)) pathMaps.dbMovesMap.set(fen, data);
-    }
-
-    return pathMaps;
+    return coverageOverTree(
+        root,
+        startPath,
+        coverageByPosition(userColor, dbCache, minGames, stateMoves),
+        dbCache,
+    );
 }
 
 export function findNextGap(

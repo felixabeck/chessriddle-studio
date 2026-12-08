@@ -179,6 +179,25 @@ test("nothing is written when the statistics read failed", async () => {
   expect(setDeck).not.toHaveBeenCalled();
 });
 
+test("nothing is written from the older figures shown while new positions load", async () => {
+  const store = italianTree();
+  const positions = buildFromTree(store.getState().root, "white", []);
+  const setDeck = vi.fn();
+  // The same statistics that write a weight when current (the first test), shown as older ones.
+  const statistics = successStatistics(opponentE5Stats(store.getState().root));
+  statistics.statisticsStatus = "refreshing";
+  expect(statistics.statisticsResult).not.toBeNull();
+  await renderWeights({
+    root: store.getState().root,
+    headers: store.getState().headers,
+    treeNotReady: false,
+    deck: readyDeck(positions),
+    setDeck,
+    statistics,
+  });
+  expect(setDeck).not.toHaveBeenCalled();
+});
+
 test("out-of-scope cards keep their stored weight", async () => {
   const store = italianTree();
   const [inScope] = buildFromTree(store.getState().root, "white", []);

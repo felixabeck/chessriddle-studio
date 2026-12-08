@@ -443,6 +443,8 @@
     "Board.Practice.Build.Results": "Résultats",
     "Board.Practice.Build.SetAsStart": "Définir comme point de départ",
     "Board.Practice.Build.TrainPart": "Entraîner cette partie",
+    "Board.Practice.Build.Updating": "Mise à jour de la couverture pour vos nouveaux coups...",
+    "Board.Practice.Build.UpdatingProgress": "Mise à jour de la couverture pour vos nouveaux coups... {{percent}} %",
     "Board.Practice.Build.YourCoverage": "Votre couverture",
     "Board.Practice.ConflictRetryExhausted": "La note d’entraînement n’a pas pu être enregistrée après plusieurs conflits.",
     "Board.Practice.Continue": "Continuer",

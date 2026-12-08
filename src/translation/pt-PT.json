@@ -443,6 +443,8 @@
     "Board.Practice.Build.Results": "Resultados",
     "Board.Practice.Build.SetAsStart": "Definir como início",
     "Board.Practice.Build.TrainPart": "Treinar esta parte",
+    "Board.Practice.Build.Updating": "A atualizar a cobertura para os seus novos lances…",
+    "Board.Practice.Build.UpdatingProgress": "A atualizar a cobertura para os seus novos lances… {{percent}}%",
     "Board.Practice.Build.YourCoverage": "A sua cobertura",
     "Board.Practice.ConflictRetryExhausted": "Não foi possível guardar a avaliação após conflitos repetidos.",
     "Board.Practice.Continue": "Continuar",

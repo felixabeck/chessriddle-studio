@@ -1559,3 +1559,11 @@ finding ids and date.
 - **Proposed by the implementing session and accepted by Felix:** the three speeds and their times; no pop-up; an abandoned started position counts as not solved, as with New position.
 - **Decided by the implementing session (not Felix's words):** a position stopped after a thrown move counts as over, so a changed choice replaces it at once; with no position on the board (before the first New position) a changed choice starts nothing; Keep playing hides the question until the choice changes again; the pause counts from the user's move, so a slow check is not added on top; a thrown move is shown without a pause; Colour and Reply speed share one row so the panel keeps its height.
 - **Date:** 2026-12-08.
+
+## 2026-12-08 — Repertoire coverage while editing (feedback sheet row 60)
+
+- **Question:** A friend reported that many changes to an open repertoire slow the app until it stops responding, and suggested a toggle to switch the coverage off or recomputing it only after 5 minutes without a change. What should happen to the coverage while a repertoire is edited?
+- **Choice (Felix, 2026-12-08, accepting the recommendation):** No toggle and no 5-minute wait. The new positions are fetched together after a short pause in editing, one database scan at a time, and the coverage figures stay on screen meanwhile — the older figures, clearly marked ("Updating coverage for your new moves…") — until the new ones arrive; a new move shows "—" until then.
+- **Felix's words (verbatim, 2026-12-08):** "I am also fine with your recommendation to show slightly older clearly marked figures."
+- **Decided by the implementing session (not Felix's words):** the pause (1 s without a change, at most 5 s), the marker's wording, that a changed side, threshold, Start or reference shows the loading line instead of older figures, and that a failure shows Retry instead of older figures. Technical record: d-20261208-04.
+- **Date:** 2026-12-08.

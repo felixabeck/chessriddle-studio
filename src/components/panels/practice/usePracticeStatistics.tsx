@@ -21,7 +21,9 @@ import { useReferenceResolution } from "./useReferenceResolution";
 import { isPrefix } from "@/utils/misc";
 import {
   collectStatisticsFens,
-  coverageFromStatistics,
+  coverageByPosition,
+  coverageOverTree,
+  type PositionCoverage,
   type TreeCoverage,
   type TreeStatistics,
   type TreeStatisticsEntry,
@@ -31,9 +33,11 @@ import { useTranslation } from "react-i18next";
 
 /**
  * Lifecycle of the reference statistics (coverage and Train weights). "pending" while the selected
- * reference is still being resolved, "absent" without a usable reference database.
+ * reference is still being resolved, "absent" without a usable reference database. "refreshing"
+ * while positions an edit added load: the figures are the last complete ones, laid over the
+ * current tree (its new positions have none), and are shown marked as being updated.
  */
-export type CoverageStatus = "absent" | "pending" | "loading" | "error" | "success";
+export type CoverageStatus = "absent" | "pending" | "loading" | "refreshing" | "error" | "success";
 
 /** Reference statistics for coverage and Train weights, including the path to Start. */
 export type PracticeStatistics = {
@@ -41,13 +45,16 @@ export type PracticeStatistics = {
   statisticsStatus: CoverageStatus;
   coverageMap: Map<string, number> | undefined;
   retryStatistics: () => void;
-  /** Percent of the running statistics batch while loading, null without a progress report. */
+  /** Percent of the running statistics batch while loading or refreshing, null without a report. */
   loadingProgress: number | null;
   referenceDb: DatabaseHandle | null;
   selectedReference: DatabaseHandle | null;
   /** The reference's content identity in the statistics store, null while there is none. */
   statisticsIdentity: string | null;
 };
+
+/** Per-position coverage with the statistics it was computed from and what it was computed for. */
+type ComputedCoverage = { key: string; statistics: TreeStatistics; byPosition: PositionCoverage };
 
 /** Same entries for every position: the earlier map, so the figures are not computed again. */
 function sameStatistics(left: TreeStatistics, right: TreeStatistics) {
@@ -133,19 +140,35 @@ export function usePracticeStatistics(): PracticeStatistics {
   const query = useReferenceStatisticsQuery(identity, referenceDb, neededFens, "tree", document);
   const statistics = query.statistics;
 
-  const statisticsResult = useMemo(
+  // What the figures were computed for: older figures are shown only for the same reference,
+  // document, side, threshold and Start (d-20261208-04).
+  const figuresKey = useMemo(
+    () => JSON.stringify([identity, document, orientation, minGames, startPath]),
+    [identity, document, orientation, minGames, startPath],
+  );
+  const complete = useMemo<ComputedCoverage | null>(
     () =>
       statistics
-        ? coverageFromStatistics(
-            root,
-            orientation,
+        ? {
+            key: figuresKey,
             statistics,
-            minGames,
-            startPath,
-            startStateMoves,
-          )
+            byPosition: coverageByPosition(orientation, statistics, minGames, startStateMoves),
+          }
         : null,
-    [statistics, root, orientation, minGames, startPath, startStateMoves],
+    [statistics, figuresKey, orientation, minGames, startStateMoves],
+  );
+  // The last complete figures, kept while new positions load (and across a Retry).
+  const lastComplete = useRef<ComputedCoverage | null>(null);
+  if (complete) lastComplete.current = complete;
+  // Not while a file install defers the tree: no figures are derived from a retained tree.
+  const older =
+    !complete && !query.failed && neededFens !== null && lastComplete.current?.key === figuresKey
+      ? lastComplete.current
+      : null;
+  const shown = complete ?? older;
+  const statisticsResult = useMemo(
+    () => (shown ? coverageOverTree(root, startPath, shown.byPosition, shown.statistics) : null),
+    [shown, root, startPath],
   );
   const statisticsStatus: CoverageStatus = !selectedReference
     ? "absent"
@@ -153,13 +176,15 @@ export function usePracticeStatistics(): PracticeStatistics {
       ? "pending"
       : !referenceDb
         ? "absent"
-        : statisticsResult
+        : complete
           ? "success"
           : query.failed
             ? "error"
-            : "loading";
+            : older
+              ? "refreshing"
+              : "loading";
 
-  const loading = statisticsStatus === "loading";
+  const loading = statisticsStatus === "loading" || statisticsStatus === "refreshing";
   const { item: progressItem } = useProgress(loading ? query.progressId : null);
 
   return {

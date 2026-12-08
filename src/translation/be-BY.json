@@ -447,6 +447,8 @@
     "Board.Practice.Build.Results": "Вынікі",
     "Board.Practice.Build.SetAsStart": "Задаць як пачатковую",
     "Board.Practice.Build.TrainPart": "Трэніраваць гэтую частку",
+    "Board.Practice.Build.Updating": "Абнаўленне пакрыцця для вашых новых хадоў...",
+    "Board.Practice.Build.UpdatingProgress": "Абнаўленне пакрыцця для вашых новых хадоў... {{percent}}%",
     "Board.Practice.Build.YourCoverage": "Ваша пакрыццё",
     "Board.Practice.ConflictRetryExhausted": "Не ўдалося захаваць ацэнку трэніроўкі пасля паўторных канфліктаў.",
     "Board.Practice.Continue": "Працягнуць",

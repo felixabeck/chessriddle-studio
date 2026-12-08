@@ -37,7 +37,9 @@ import {
     RECENT_GAMES_LIMIT,
     reachWeightsChange,
     collectStatisticsFens,
+    coverageByPosition,
     coverageFromStatistics,
+    coverageOverTree,
     fetchBatchCounts,
     fetchBatchStatistics,
     fetchTreesStatistics,
@@ -772,6 +774,64 @@ function nodeAt(root: TreeNode, sans: string[]): TreeNode {
     }
     return node;
 }
+
+/** The tree's moves per board state, as the coverage reads them. */
+function treeStateMoves(root: TreeNode): Map<string, Map<string, string>> {
+    const moves = new Map<string, Map<string, string>>();
+    const visit = (node: TreeNode) => {
+        for (const child of node.children) {
+            const key = getBoardState(node.fen);
+            if (!moves.has(key)) moves.set(key, new Map());
+            moves.get(key)!.set(child.san!, getBoardState(child.fen));
+            visit(child);
+        }
+    };
+    visit(root);
+    return moves;
+}
+
+describe("coverage laid over a later tree", () => {
+    const line = () => openingLine(["e4", "e5", "Nf3"]);
+    const stats = () =>
+        statsFor(line(), [
+            [[], [{ move: "e4", games: 100 }]],
+            [
+                ["e4"],
+                [
+                    { move: "e5", games: 80 },
+                    { move: "c5", games: 20 },
+                ],
+            ],
+            [["e4", "e5"], [{ move: "Nf3", games: 80 }]],
+        ]);
+
+    test("per-position coverage over its own tree gives the figures of coverageFromStatistics", () => {
+        const root = line();
+        const statistics = stats();
+        const byPosition = coverageByPosition("white", statistics, 10, treeStateMoves(root));
+        expect(coverageOverTree(root, [], byPosition, statistics)).toEqual(
+            coverageFromStatistics(root, "white", statistics, 10, [], treeStateMoves(root)),
+        );
+    });
+
+    test("an older result over a tree with an added move keeps every older figure and has none for the new position", () => {
+        const root = line();
+        const statistics = stats();
+        const byPosition = coverageByPosition("white", statistics, 10, treeStateMoves(root));
+        const before = coverageOverTree(root, [], byPosition, statistics);
+        // 1...c5 is added to the tree; its position has no statistics and no coverage yet.
+        const edited = line();
+        addLine(nodeAt(edited, ["e4"]), ["c5"]);
+        const after = coverageOverTree(edited, [], byPosition, statistics);
+        for (const [path, coverage] of before.coverageMap) {
+            expect(after.coverageMap.get(path)).toBe(coverage);
+            expect(after.gamesMap.get(path)).toBe(before.gamesMap.get(path));
+        }
+        expect(before.coverageMap.get("0")).toBe(0.8);
+        expect(after.coverageMap.has("0,1")).toBe(false);
+        expect(after.gamesMap.has("0,1")).toBe(false);
+    });
+});
 
 describe("computeReachWeights", () => {
     test("White repertoire multiplies opponent frequencies and leaves own moves unchanged", () => {
