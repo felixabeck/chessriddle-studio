@@ -32576,7 +32576,7 @@ Rejected: a screenshot tolerance or retry — it would hide the race rather than
 
 ### NoteImportDialog's "a failed save keeps the review" test hit the 5 s Vitest timeout in CI on a tree that passed it in the run before
 
-* **ID:** f-20261208-01 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261208-01 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-08, CI wait after the endgame trainer push (`9b2acb9f0..81d04b2a9`)
 * **CI run:** 47943207139
@@ -32585,6 +32585,8 @@ Rejected: a screenshot tolerance or retry — it would hide the race rather than
 * **Failure scenario:** CI log: "Error: Test timed out in 5000ms." at `NoteImportDialog.test.tsx:1809:3`; 1 failed, 15,482 passed, 1 skipped, Duration 1047 s (import 542 s, tests 937 s) on the shared runner, so the test's multi-step read under load exceeds the default bound.
 * **Defect:** A test whose own work is several sequential reads to the 600-item bound runs under the 5 s default timeout, so runner load decides pass or fail. It turns a push's `Test` run red without a product defect and blocks the install.
 * **Proof:** The test (and its siblings that call `readUntilTheBound()`) passes under `--repeat-each`-style repetition with the CPU throttled, or its steps are shortened; the next CI `frontend` runs stay green.
+* **Closed 2026-12-08 (drain, inline):** `72ba0dc4a` gives the four tests that call `readUntilTheBound()` a 15 s timeout (`BOUND_TEST_TIMEOUT_MS`). Each renders a review of 600 proposals in jsdom, which is the scenario under test, so the steps cannot shrink without dropping the bound being proved. Measured alone locally at 0.7–2.1 s. A probe that added a 6 s wait to the failing test passed with the timeout, which shows the bound applies, and the probe was reverted. All 66 tests in the file pass. review-correctness and review-root-cause both PASS: the helpers wait on explicitly resolved mocks with no timers or polling, so this is runner load, not a hang. Same route as GameNoteDialog f-20261129-04. **Rejected:** a describe-level `{ timeout }` option, because oxlint's jest rules (`valid-describe-callback`, `valid-title`) warn on it. **Rejected:** shrinking the bound in the test, because the 600 bound is what the block proves. The next CI `frontend` runs are the remaining proof.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ba46fac403c6db512152323bb0ce3b2b3d32a89c9b6e266ca3e876ce1e8a4aef","header_sha256":"a4902f4b96bac323195f1e92b66704284d7aa0205b524c0d43a31fb822ba2a39","header_status":"handled","input_sha256":"09b2ec621b814392bf066c94839bbee67c4373f9224aac3e6765ad4f0dea9f03","kind":"mutation-receipt","operation":"a6a94a200d4ad42d2371aed36ed7ad74c89897a6f6f531194a002d8c0950963b","options":{"section":null},"request_id_sha256":null,"results":["f-20261208-01"],"target":"f-20261208-01","v":1} -->
 
 ---
 
