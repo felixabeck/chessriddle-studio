@@ -32774,3 +32774,20 @@ Fixed in 592eb5cd9: the test writes the replacement beside the book and renames 
 
 Fixed in cf864e22f: tests in `src-tauri/src/book/tests.rs` take the untested branches (page-edge neighbours of the candidate flood fill, a box a pixel narrower than the smallest board, the ink of an empty box, short and wrong-version weights, non-finite and zero page sizes, a complete page frame one byte over the JPEG cap, an empty book refused before a helper child starts); `Integral` in detect.rs is `pub(super)` for its test. The baseline is unchanged. Local `pnpm test:coverage:backend` then `pnpm coverage:backend:check`: "Coverage ratchet and area floors passed", book files 144/158 branches. A mutation probe that removes the cap clause, the span guard and the empty-box guard fails exactly the three tests that guard them. review-tests and review-root-cause on agy approved in round 2.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"05eddce5833f9f7c39af390b57c2dcdbbc10864c1da07783f3eaabfb9511c44c","header_sha256":"eed964a63e491b975ecd293f1cbedb3a1954606d92eb04a6cb72e08eab2b89a6","header_status":"handled","input_sha256":"36ad3eb3fcea8d2988cc149e3e8f5a21c613dcce1fcf68c26000068a70969e17","kind":"mutation-receipt","operation":"50d40a8b7be263b9b54a001eabf200a7e2d7942c139a8247c357bd186cc02740","options":{"section":null},"request_id_sha256":null,"results":["f-20261208-10"],"target":"f-20261208-10","v":1} -->
+
+---
+
+## 2026-12-09 — filed through the inbox spool
+
+### macOS CI: an opened book's page render intermittently answers UnreadableBook
+* **ID:** f-20261209-01 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Impact class:** tooling
+* **Found by:** endgames row 61 push 279a11282, CI wait (Claude Code)
+* **Where:** `src-tauri/src/book/tests.rs` `an_opened_book_reads_again_from_its_handle_pages_and_boxes`, the `render_page(...).unwrap()` at line 714.
+* **Defect:** on the macOS runner the page render of a just-opened book answered `Err(UnreadableBook)` once; the rerun of the same commit passed. The commit changed no Rust (renderer-only Endgames change) and the base commit ceb4a5503 passed the same job, so the failure is intermittent. Not yet known whether the cause is the PDF helper timing out under the runner's load (the job ran 1491 s) or a real intermittent render failure on macOS, which would reach users opening books there.
+* **Failure scenario:** `cargo test --bins` on macos: `src/book/tests.rs:714:6` panicked: called `Result::unwrap()` on an `Err` value: UnreadableBook; 5154 passed, 1 failed.
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/48163812714
+* **Proof:** job 147823146605 log (attempt 1); attempt 2 of the same run green.
+* **CI run:** 48163812714
+* **Fix:** find what `render_page` mapped to UnreadableBook on macOS (helper exit, timeout or decode error) and either fix the cause or give the test the helper deadline the product uses; the book-pdf build session owns the area.
