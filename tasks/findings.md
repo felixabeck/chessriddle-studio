@@ -32738,7 +32738,7 @@ Fixed in 287e32f9e: the board-focus return (`src/utils/boardFocus.ts` `holdsMark
 ## 2026-12-08 — filed through the inbox spool
 
 ### Linux CI: a replaced book is read as the same file when the runner reuses its inode
-* **ID:** f-20261208-09 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261208-09 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 
 * **Impact class:** tooling
 * **Found by:** book PDF build, CI wait after push 065727cca (Claude Code)
@@ -32750,6 +32750,9 @@ Fixed in 287e32f9e: the board-focus return (`src/utils/boardFocus.ts` `holdsMark
 * **CI run:** 48114738583
 * **Repair owner:** book-pdf build session on tuxedo, 2026-12-08T17:40Z
 * **Fix:** write the replacement beside the book and rename it over the book (both files exist at once, so their inodes differ), as `pdf_book_promotion_refuses_a_file_replaced_after_it_was_read` does.
+
+Fixed in 592eb5cd9: the test writes the replacement beside the book and renames it over the book, so both files exist at once and the replacement is a different file object (device and inode) on every filesystem; deleting and rewriting could get the freed inode back on the Linux runner. The test passes locally (cargo test under agent-gate); review-tests and review-root-cause on agy approved.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ab02843a1b5469d840b6185f24a93aa478088f1f5693d739bec903631691b4d8","header_sha256":"19bb0c48adf8e5ae0558aff1f158e40ee7d6a332939bbc830906be1eb2d0dab9","header_status":"handled","input_sha256":"f62695c00ce6fc7194d9090acd15220612b2bdf8533c5433375d4232b37fe9ab","kind":"mutation-receipt","operation":"47eee54a8cc37949addce85712fa5e871937b64f3ef3dd056f93be8fc21b6deb","options":{"section":null},"request_id_sha256":null,"results":["f-20261208-09"],"target":"f-20261208-09","v":1} -->
 
 ---
 
