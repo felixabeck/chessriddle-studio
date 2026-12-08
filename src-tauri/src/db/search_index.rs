@@ -642,18 +642,22 @@ impl SegmentBuilder {
         chunk: &[SearchGameEntry],
         cancellation: &CancellationToken,
     ) -> Result<(), Error> {
+        // A child token per worker keeps the workers off the shared token's lock.
         let keys = chunk
             .par_iter()
-            .map(|entry| {
-                if cancellation.is_cancelled() {
-                    return Err(Error::Cancellation);
-                }
-                Ok(entry_signature_keys(
-                    entry.fen.as_deref(),
-                    &entry.moves,
-                    SIGNATURE_DEPTH_BOUND,
-                ))
-            })
+            .map_init(
+                || cancellation.child_token(),
+                |token, entry| {
+                    if token.is_cancelled() {
+                        return Err(Error::Cancellation);
+                    }
+                    Ok(entry_signature_keys(
+                        entry.fen.as_deref(),
+                        &entry.moves,
+                        SIGNATURE_DEPTH_BOUND,
+                    ))
+                },
+            )
             .collect::<Result<Vec<_>, Error>>()?;
         for keys in keys {
             let offset = self.entry_count;
@@ -1141,18 +1145,18 @@ impl MmapSearchIndex {
         while cursor < mmap.len() {
             check(cancellation)?;
             if cursor % ARCHIVE_ALIGNMENT != 0 {
-                return Err(invalid_data("misaligned chunk header"));
+                return Err(invalid_data("misaligned record header"));
             }
             let payload_len = checked_usize(
-                read_u64(&mmap, cursor, "chunk payload length")?,
-                "chunk payload length",
+                read_u64(&mmap, cursor, "record payload length")?,
+                "record payload length",
             )?;
             let entry_count_offset = cursor
                 .checked_add(8)
-                .ok_or_else(|| invalid_data("chunk entry-count offset overflow"))?;
-            let word = read_u64(&mmap, entry_count_offset, "chunk entry count")?;
+                .ok_or_else(|| invalid_data("record entry-count offset overflow"))?;
+            let word = read_u64(&mmap, entry_count_offset, "record entry count")?;
             let is_segment = word & SEGMENT_RECORD_TAG != 0;
-            let entry_count = checked_usize(word & !SEGMENT_RECORD_TAG, "chunk entry count")?;
+            let entry_count = checked_usize(word & !SEGMENT_RECORD_TAG, "record entry count")?;
             if is_segment {
                 if payload_len == 0 || entry_count == 0 {
                     return Err(invalid_data(
@@ -1166,18 +1170,18 @@ impl MmapSearchIndex {
             }
             let payload_offset = cursor
                 .checked_add(CHUNK_HEADER_SIZE)
-                .ok_or_else(|| invalid_data("chunk payload offset overflow"))?;
+                .ok_or_else(|| invalid_data("record payload offset overflow"))?;
             if payload_offset % ARCHIVE_ALIGNMENT != 0 {
-                return Err(invalid_data("misaligned chunk payload"));
+                return Err(invalid_data("misaligned record payload"));
             }
             let payload_end = payload_offset
                 .checked_add(payload_len)
-                .ok_or_else(|| invalid_data("chunk payload bounds overflow"))?;
+                .ok_or_else(|| invalid_data("record payload bounds overflow"))?;
             let payload = mmap
                 .get(payload_offset..payload_end)
-                .ok_or_else(|| invalid_data("truncated search index chunk"))?;
+                .ok_or_else(|| invalid_data("truncated search index record"))?;
             if !(payload.as_ptr() as usize).is_multiple_of(ARCHIVE_ALIGNMENT) {
-                return Err(invalid_data("misaligned search index chunk"));
+                return Err(invalid_data("misaligned search index record"));
             }
             if is_segment {
                 let archived =
@@ -3128,10 +3132,11 @@ mod tests {
             ),
             (
                 "ends descending",
+                // The first list (0, 2) decodes, so only the descending second end fails.
                 Box::new(|| {
                     let segment = valid_segment();
                     vec![SignatureSegment {
-                        ends: vec![segment.ends[1], segment.ends[0]],
+                        ends: vec![segment.ends[0], segment.ends[0] - 1],
                         ..segment
                     }]
                 }),

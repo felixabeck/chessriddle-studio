@@ -8867,7 +8867,7 @@ mod signature_scan_tests {
     fn positions_sharing_a_signature_are_answered_by_one_replay_per_game() {
         let dir = tempfile::tempdir().unwrap();
         let (index, _) = fixture(dir.path(), Vec::new());
-        let (_, line) = random_game(3, 14, None, 0);
+        let (_, line) = random_game(2, 14, None, 0);
         let deep = &line[14];
         let sibling = deep
             .legal_moves()
@@ -8892,6 +8892,7 @@ mod signature_scan_tests {
             .unwrap();
         assert_eq!(visited, candidates.len());
         assert!(visited < index.len() / 4);
+        assert!(!listed.is_empty());
         assert_eq!(
             listed,
             figures(scan(&index, &queries, true, &token).unwrap())
@@ -8914,7 +8915,7 @@ mod signature_scan_tests {
         };
         let _instrument = super::tests::SearchInstrument::start();
 
-        let (_, line) = random_game(3, 14, None, 0);
+        let (_, line) = random_game(2, 14, None, 0);
         let mut keys = HashSet::new();
         let mut union = HashSet::new();
         let mut pairs = 0;
@@ -8922,11 +8923,9 @@ mod signature_scan_tests {
         for chess in &line[8..] {
             let key = super::super::position_signature::signature(chess.board()).key;
             let candidates = candidates_of(chess).unwrap();
+            pairs += candidates.len();
             if keys.insert(key) {
-                pairs += candidates.len();
                 union.extend(candidates);
-            } else {
-                pairs += candidates.len();
             }
             batch.push(exact_query(chess));
         }
@@ -8937,6 +8936,10 @@ mod signature_scan_tests {
         );
         let listed = figures(scan(&index, &batch, false, &token).unwrap());
         assert_eq!(PROCESS_ENTRY_CALLS.swap(0, Ordering::SeqCst), union.len());
+        assert!(
+            listed.len() >= 3,
+            "the line's games are counted: {listed:?}"
+        );
         assert_eq!(listed, figures(scan(&index, &batch, true, &token).unwrap()));
 
         // Lists of at most half the games each, more than half together.
@@ -8962,12 +8965,35 @@ mod signature_scan_tests {
         assert_eq!(passed, figures(scan(&index, &over, true, &token).unwrap()));
     }
 
+    /// One position beyond the depth bound sends a small batch with a listed position to one pass
+    /// over every game, which answers both.
+    #[test]
+    fn a_position_beyond_the_bound_sends_its_batch_to_one_full_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let (index, _) = fixture(dir.path(), Vec::new());
+        let depth = index.signature_depth();
+        let (_, line) = random_game(2, 14, None, 0);
+        // Fixture game 49: seed 1, 59 plies, a Black win.
+        let (_, long) = random_game(1, 59, None, 49);
+        let deep = long
+            .iter()
+            .find(|chess| super::super::position_signature::signature(chess.board()).depth > depth)
+            .unwrap();
+        let batch = [exact_query(&line[14]), exact_query(deep)];
+        let token = CancellationToken::new();
+        let _instrument = super::tests::SearchInstrument::start();
+        let mixed = figures(scan(&index, &batch, false, &token).unwrap());
+        assert_eq!(PROCESS_ENTRY_CALLS.swap(0, Ordering::SeqCst), index.len());
+        assert_eq!(mixed.len(), 2, "both positions are reached");
+        assert_eq!(mixed, figures(scan(&index, &batch, true, &token).unwrap()));
+    }
+
     /// A covered position deep in one line replays a few games, not all of them.
     #[test]
     fn a_covered_position_replays_only_the_games_listed_under_its_signature() {
         let dir = tempfile::tempdir().unwrap();
         let (index, _) = fixture(dir.path(), Vec::new());
-        let (_, line) = random_game(3, 14, None, 0);
+        let (_, line) = random_game(2, 14, None, 0);
         let query = exact_query(&line[14]);
         let _instrument = super::tests::SearchInstrument::start();
         scan(
@@ -9018,9 +9044,24 @@ mod signature_scan_tests {
         let query = queries_of(&positions[2..3]).remove(0);
         let token = CancellationToken::new();
         let full = scan(&index, std::slice::from_ref(&query), true, &token);
+        let _instrument = super::tests::SearchInstrument::start();
         let covered = scan(&index, std::slice::from_ref(&query), false, &token);
         assert!(matches!(full, Err(Error::InvalidInput(_))), "{full:?}");
         assert_eq!(format!("{covered:?}"), format!("{full:?}"));
+        // The listed path failed: one query within the bound whose list names fewer than half of
+        // the games takes it, and it visited no game outside that list.
+        let PositionQuery::Exact(data) = &query else {
+            unreachable!("an exact position")
+        };
+        let signature = super::super::position_signature::signature(data.position.board());
+        let listed = index.signature_candidates(signature.key, &token).unwrap();
+        assert!(signature.depth <= index.signature_depth());
+        assert!(listed.len() <= index.len() / 2, "{} listed", listed.len());
+        assert!(
+            listed.contains(&(index.len() - 1)),
+            "the broken game is a candidate"
+        );
+        assert!(PROCESS_ENTRY_CALLS.load(Ordering::SeqCst) <= listed.len());
     }
 
     /// Cancelled before it starts and during the replay of the listed games, a scan through the
@@ -9029,7 +9070,7 @@ mod signature_scan_tests {
     fn a_cancelled_signature_scan_returns_cancellation() {
         let dir = tempfile::tempdir().unwrap();
         let (index, _) = fixture(dir.path(), Vec::new());
-        let (_, line) = random_game(3, 14, None, 0);
+        let (_, line) = random_game(2, 14, None, 0);
         let listed = exact_query(&line[14]);
         // A covered position no game reaches: a4 and h4, no other move.
         let unreached = PositionQuery::exact_from_fen(
