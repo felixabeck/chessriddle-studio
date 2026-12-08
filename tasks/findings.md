@@ -32553,3 +32553,19 @@ Fixed in 266425b57. The guard `getResolvedPathLength(root, position) !== positio
 * **Failure scenario:** One full `pnpm test:e2e:container` run failed that snapshot: the diff marks only the focus border of the Title and Place inputs of the "Add date" dialog, nothing else. The same test passed in the earlier full run of the same session and on an immediate rerun of the test alone. A red e2e shard blocks the push gate until rerun.
 * **Defect:** The screenshot is taken while an input's focus ring may still be settling (focus moves between the dialog's fields before the capture), so the capture depends on timing.
 * **Proof:** The test passes in 20 consecutive container runs of `--grep "Coach Training Calendar: add, tick and comment"` without a snapshot update.
+
+---
+
+## 2026-12-08 — filed through the inbox spool
+
+### NoteImportDialog's "a failed save keeps the review" test hit the 5 s Vitest timeout in CI on a tree that passed it in the run before
+
+* **ID:** f-20261208-01 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-08, CI wait after the endgame trainer push (`9b2acb9f0..81d04b2a9`)
+* **CI run:** 47943207139
+* **First red:** Test run 47943207139 on `81d04b2a9` (job 147061803596, `frontend`). `81d04b2a9` changes only `tasks/build-ledger.md` against `2ddde11fe`, whose run 47943143245 had `frontend` green with the same 15,484 tests; the pushed range does not touch `src/components/coach/**`.
+* **Where:** `src/components/coach/NoteImportDialog.test.tsx:1809`, test "a failed save keeps the review with its error and offers nothing" in "reading the rest of a long text after the 600 bound (step 8, R1.3)", which awaits `readUntilTheBound()` under the default 5,000 ms `testTimeout`.
+* **Failure scenario:** CI log: "Error: Test timed out in 5000ms." at `NoteImportDialog.test.tsx:1809:3`; 1 failed, 15,482 passed, 1 skipped, Duration 1047 s (import 542 s, tests 937 s) on the shared runner, so the test's multi-step read under load exceeds the default bound.
+* **Defect:** A test whose own work is several sequential reads to the 600-item bound runs under the 5 s default timeout, so runner load decides pass or fail. It turns a push's `Test` run red without a product defect and blocks the install.
+* **Proof:** The test (and its siblings that call `readUntilTheBound()`) passes under `--repeat-each`-style repetition with the CPU throttled, or its steps are shortened; the next CI `frontend` runs stay green.
