@@ -2,7 +2,7 @@
 id: endgames
 title: Тренировка эндшпиля
 summary: Играйте теоретические эндшпили против Studio, который проверяет каждый ход по таблицам эндшпиля.
-source: 4d8979e02c8f5257
+source: 48dec6944f9c0aa3
 ---
 
 Чтобы тренировать эндшпили, откройте [[page:new-tab]] и нажмите {{label:Home.Card.Endgames.Title}}. Studio содержит эндшпильные таблицы для всех окончаний, кроме одного, поэтому вкладка работает без интернета; таблицы для окончания «{{label:Endgames.Family.RookPawnRook}}» загружаются один раз.
@@ -12,6 +12,9 @@ source: 4d8979e02c8f5257
 - {{label:Endgames.RoleLabel}}: как {{label:Endgames.Attacker}} вы получаете выигранную позицию и должны её выиграть; как {{label:Endgames.Defender}} вы получаете ничейную позицию без пешки или фигуры и должны удержать ничью. В окончаниях «{{label:Endgames.Family.BishopKnightMate}}» и «{{label:Endgames.Family.QueenRook}}» роли защищающегося нет.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} или {{label:Endgames.Level.Any}}. В более сложных позициях нужно больше ходов, и чаще результат сохраняет только один ход.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} или {{label:Endgames.Random}}. Это определяет только, за какую сторону вы играете.
+- {{label:Endgames.ReplyLabel}}: {{label:Endgames.Reply.Instant}}, {{label:Endgames.Reply.Normal}} или {{label:Endgames.Reply.Slow}}. Определяет, сколько Studio ждёт после вашего хода, прежде чем ответить.
+
+Если изменить выбор до первого хода или после окончания позиции, сразу начинается подходящая позиция. Если вы уже сделали ход в позиции, Studio сначала спрашивает: {{label:Endgames.NewPosition}} начинает подходящую позицию, а {{label:Endgames.KeepPlaying}} оставляет позицию на доске. Новый выбор тогда действует со следующей позиции.
 
 Когда вы впервые выбираете «{{label:Endgames.Family.RookPawnRook}}», на месте кнопки «{{label:Endgames.NewPosition}}» появляется карточка с эндшпильными таблицами (33 МБ). Нажмите «{{label:Common.Install}}»: после загрузки начнётся первая позиция, а следующие сеансы работают без интернета. В поле «{{label:Endgames.TechniqueLabel}}» атакующий выбирает «{{label:Endgames.Technique.Lucena}}», защищающийся — «{{label:Endgames.Technique.Philidor}}», «{{label:Endgames.Technique.Vancura}}» или «{{label:Endgames.Technique.ShortSide}}».
 

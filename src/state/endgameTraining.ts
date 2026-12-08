@@ -1,3 +1,4 @@
+import { getDefaultStore } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { z } from "zod";
 import type {
@@ -39,7 +40,7 @@ const DEFAULT_SELECTION: StoredEndgameSelection = {
     colour: "white",
 };
 
-/** The last selection in the Endgames tab: the only endgame state that reaches storage. */
+/** The last selection in the Endgames tab; with the reply speed, the only endgame state that reaches storage. */
 export const endgameSelectionAtom = atomWithStorage<StoredEndgameSelection>(
     "endgame-selection",
     DEFAULT_SELECTION,
@@ -85,6 +86,34 @@ export function levelCounts(techniques: readonly { levels: readonly number[] }[]
     return counts;
 }
 
+/** How long Studio waits before its reply, so the trainee can follow it (Felix, 2026-12-08). */
+export const REPLY_PACES = ["instant", "normal", "slow"] as const;
+export type ReplyPace = (typeof REPLY_PACES)[number];
+const REPLY_DELAY_MS: Record<ReplyPace, number> = { instant: 0, normal: 700, slow: 1500 };
+
+/** Stored apart from the selection: the selection is what a position is asked for with. */
+export const endgameReplyPaceAtom = atomWithStorage<ReplyPace>(
+    "endgame-reply-pace",
+    "normal",
+    createZodStorage(z.enum(REPLY_PACES), localStorage),
+);
+
+/** The pause the stored reply speed asks for, read when a reply arrives. */
+export function currentReplyDelay(): number {
+    return REPLY_DELAY_MS[getDefaultStore().get(endgameReplyPaceAtom)];
+}
+
+/** Whether two selections ask for the same positions. */
+export function sameSelection(a: EndgameSelection, b: EndgameSelection): boolean {
+    return (
+        a.family === b.family &&
+        a.role === b.role &&
+        a.technique === b.technique &&
+        a.level === b.level &&
+        a.colour === b.colour
+    );
+}
+
 export type EndgameExercise = {
     fen: string;
     trainee: "white" | "black";
@@ -99,6 +128,8 @@ export type EndgamePhase =
     | "loading"
     | "playing"
     | "judging"
+    /** The move is judged and Studio's reply waits out the chosen pause. */
+    | "replying"
     | "thrown"
     | "secured"
     | "failed";
@@ -117,6 +148,14 @@ export type EndgameSession = {
     /** A failed catalogue request, kept apart from the exercise so neither clears the other. */
     catalogFailure: AppErrorCategory | null;
     phase: EndgamePhase;
+    /** The selection the exercise on the board, or the one being set up, was asked for with. */
+    requested: EndgameSelection | null;
+    /**
+     * A selection changed after the trainee started the exercise: the panel asks whether to
+     * start a position with it. Only a change in this tab raises it; New position and Keep
+     * playing clear it.
+     */
+    offer: EndgameSelection | null;
     exercise: EndgameExercise | null;
     /** Every move since the start in UCI, the opponent's replies included. */
     moves: readonly string[];
@@ -139,8 +178,6 @@ type Entry = {
     /** The request whose answer is still wanted; a newer request or a take-back replaces it. */
     request: symbol | null;
     catalogRequest: symbol | null;
-    /** The selection of the last next-exercise request, for Retry. */
-    lastSelection: EndgameSelection | null;
     listeners: Set<() => void>;
 };
 
@@ -150,6 +187,8 @@ export function initialSession(): EndgameSession {
         catalogPending: false,
         catalogFailure: null,
         phase: "idle",
+        requested: null,
+        offer: null,
         exercise: null,
         moves: [],
         thrown: null,
@@ -163,13 +202,56 @@ export function initialSession(): EndgameSession {
     };
 }
 
+/**
+ * Whether the trainee has started the exercise: a move on the board, or one taken back or
+ * replaced by a shown move (which already costs the solve).
+ */
+function started(state: EndgameSession): boolean {
+    return state.moves.length > 0 || state.tookBack || state.shownMove;
+}
+
 /** Whose turn it is after `moves`: the trainee moves on even counts. */
 export function traineeToMove(moves: readonly string[]): boolean {
     return moves.length % 2 === 0;
 }
 
+/**
+ * Whether a changed selection replaces the exercise at once (Felix, 2026-12-08): while one is
+ * being set up or failed to load, when nothing of it was played yet, or when it is over. A
+ * position the trainee has started playing is only replaced when they confirm it.
+ */
+export function replacesAtOnce(state: EndgameSession): boolean {
+    if (state.phase === "loading") return true;
+    if (state.phase === "failed" && state.failure?.operation === "next") return true;
+    if (!state.exercise) return false;
+    return !started(state) || state.phase === "secured" || state.phase === "thrown";
+}
+
+/**
+ * Whether the panel asks to switch: a change in this tab raised the question, the selection is
+ * still the changed one (another tab may change the shared stored selection), and the exercise
+ * is started and still running; a solved, thrown or vanished one asks nothing.
+ */
+export function asksToSwitch(state: EndgameSession, selection: EndgameSelection | null): boolean {
+    if (!state.offer || !selection || !sameSelection(state.offer, selection)) return false;
+    return state.exercise !== null && !replacesAtOnce(state);
+}
+
+export type ReplyTiming = {
+    /** The pause before Studio's reply, read when the reply arrives. */
+    delay: () => number;
+    wait: (milliseconds: number) => Promise<void>;
+    now: () => number;
+};
+
+const INSTANT_REPLIES: ReplyTiming = {
+    delay: () => 0,
+    wait: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+    now: () => performance.now(),
+};
+
 /** Sessions live in memory per tab, like ChessRiddle training: nothing of an exercise is stored. */
-export function createEndgameSessions(api: EndgameApi) {
+export function createEndgameSessions(api: EndgameApi, timing: ReplyTiming = INSTANT_REPLIES) {
     const entries = new Map<string, Entry>();
     const ensure = (tabId: string) => {
         let entry = entries.get(tabId);
@@ -178,7 +260,6 @@ export function createEndgameSessions(api: EndgameApi) {
                 state: initialSession(),
                 request: null,
                 catalogRequest: null,
-                lastSelection: null,
                 listeners: new Set(),
             };
             entries.set(tabId, entry);
@@ -204,10 +285,10 @@ export function createEndgameSessions(api: EndgameApi) {
         operation,
         category: category(cause),
     });
-    /** An exercise left before it was solved counts as not solved once the trainee had moved. */
+    /** An exercise left before it was solved counts as not solved once the trainee had started it. */
     const abandon = (entry: Entry) => {
-        const { exercise, moves, phase, results } = entry.state;
-        if (!exercise || phase === "secured" || moves.length === 0) return results;
+        const { exercise, phase, results } = entry.state;
+        if (!exercise || phase === "secured" || !started(entry.state)) return results;
         return { ...results, notSolved: results.notSolved + 1 };
     };
     const solved = (state: EndgameSession): EndgameResults => {
@@ -246,6 +327,7 @@ export function createEndgameSessions(api: EndgameApi) {
         if (!exercise) return;
         const identity = Symbol("endgame judgement");
         entry.request = identity;
+        const playedAt = timing.now();
         publish(entry, {
             phase: "judging",
             moves,
@@ -271,6 +353,14 @@ export function createEndgameSessions(api: EndgameApi) {
                 return;
             }
             const next = judgement.reply ? [...moves, judgement.reply] : moves;
+            // The pause counts from the trainee's move, so a slow judgement is not added on top.
+            // A newer request or a closed tab during the pause drops the reply.
+            const pause = judgement.reply ? timing.delay() - (timing.now() - playedAt) : 0;
+            if (pause > 0) {
+                publish(entry, { phase: "replying" });
+                await timing.wait(pause);
+                if (!live(tabId, entry, identity)) return;
+            }
             if (judgement.kind === "continue") {
                 publish(entry, {
                     phase: "playing",
@@ -309,9 +399,10 @@ export function createEndgameSessions(api: EndgameApi) {
             const entry = ensure(tabId);
             const identity = Symbol("endgame exercise");
             entry.request = identity;
-            entry.lastSelection = selection;
             publish(entry, {
                 phase: "loading",
+                requested: selection,
+                offer: null,
                 results: abandon(entry),
                 exercise: null,
                 moves: [],
@@ -347,6 +438,30 @@ export function createEndgameSessions(api: EndgameApi) {
                 if (live(tabId, entry, identity))
                     publish(entry, { phase: "failed", failure: failure("next", cause) });
             }
+        },
+        /**
+         * A selection changed in this tab (Felix, 2026-12-08): a new position at once when the
+         * exercise may be replaced, otherwise the question in the panel. `ready` says whether its
+         * family's tables are on this machine; without them the panel shows their download.
+         */
+        async select(tabId: string, selection: EndgameSelection, ready: boolean) {
+            const entry = entries.get(tabId);
+            if (!entry) return;
+            const { requested } = entry.state;
+            if (!ready || (requested && sameSelection(requested, selection))) {
+                publish(entry, { offer: null });
+                return;
+            }
+            if (replacesAtOnce(entry.state)) {
+                await this.next(tabId, selection);
+                return;
+            }
+            publish(entry, { offer: entry.state.exercise ? selection : null });
+        },
+        /** Keep playing: the question is dropped and the changed selection waits for New position. */
+        keepPlaying(tabId: string) {
+            const entry = entries.get(tabId);
+            if (entry) publish(entry, { offer: null });
         },
         /** The trainee's move; accepted only on the trainee's turn while the exercise runs. */
         play(tabId: string, uci: string) {
@@ -399,9 +514,10 @@ export function createEndgameSessions(api: EndgameApi) {
         },
         /**
          * After a family's table set was installed: reloads the catalogue (the service finds the
-         * set on that call) and, when the tab is still open, idle on that family and the family is
-         * now ready, asks for a position with the selection current at that moment, unless an
-         * unsolved exercise is on the board. A tab closed during the download is not brought back.
+         * set on that call) and, when the tab is still open, its selection is on that family and the
+         * family is now ready, asks for a position with the selection current at that moment, unless
+         * the trainee has started the exercise on the board and it is still running. A tab closed
+         * during the download is not brought back.
          */
         async afterInstall(
             tabId: string,
@@ -413,8 +529,8 @@ export function createEndgameSessions(api: EndgameApi) {
             const entry = entries.get(tabId);
             const catalog = entry?.state.catalog;
             if (!entry || !catalog || entry.state.catalogFailure) return;
-            // A running exercise of another family is never replaced; a solved one may be.
-            if (entry.state.exercise && entry.state.phase !== "secured") return;
+            // A started exercise of another family is never replaced; one not started or over may be.
+            if (entry.state.exercise && !replacesAtOnce(entry.state)) return;
             const ready = catalog.families.find((candidate) => candidate.family === family);
             const selection = currentSelection(catalog);
             if (ready?.tables !== "ready" || selection?.family !== family) return;
@@ -425,8 +541,8 @@ export function createEndgameSessions(api: EndgameApi) {
             const entry = entries.get(tabId);
             const failed = entry?.state.failure;
             if (!entry || !failed) return;
-            if (failed.operation === "next" && entry.lastSelection)
-                await this.next(tabId, entry.lastSelection);
+            const requested = entry.state.requested;
+            if (failed.operation === "next" && requested) await this.next(tabId, requested);
             else if (failed.operation === "judge") await judge(tabId, entry, entry.state.moves);
         },
     };
@@ -434,10 +550,13 @@ export function createEndgameSessions(api: EndgameApi) {
 
 export type EndgameSessions = ReturnType<typeof createEndgameSessions>;
 
-export const endgameSessions = createEndgameSessions({
-    endgameCatalog: () => tauri.endgameCatalog(),
-    endgameNextExercise: (selection) => tauri.endgameNextExercise(selection),
-    endgameJudgeMove: (request) => tauri.endgameJudgeMove(request),
-});
+export const endgameSessions = createEndgameSessions(
+    {
+        endgameCatalog: () => tauri.endgameCatalog(),
+        endgameNextExercise: (selection) => tauri.endgameNextExercise(selection),
+        endgameJudgeMove: (request) => tauri.endgameJudgeMove(request),
+    },
+    { ...INSTANT_REPLIES, delay: currentReplyDelay },
+);
 
 registerTabDisposer((tabId) => endgameSessions.remove(tabId));

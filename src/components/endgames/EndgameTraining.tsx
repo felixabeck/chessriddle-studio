@@ -24,23 +24,28 @@ import PuzzleBoardSurface from "@/components/puzzles/PuzzleBoardSurface";
 import { tabsAtom } from "@/state/atoms";
 import {
   effectiveSelection,
+  endgameReplyPaceAtom,
   endgameSelectionAtom,
   endgameSessions as sessions,
   initialSession,
   levelCounts,
+  REPLY_PACES,
+  asksToSwitch,
   traineeToMove,
+  type ReplyPace,
   type StoredEndgameSelection,
 } from "@/state/endgameTraining";
 import { positionFromFen } from "@/utils/chessops";
 import { createTab, runTabCreation } from "@/utils/tabs";
 import { uciLineTree } from "@/utils/uciLine";
-import type { EndgameCatalog, EndgameTechnique } from "@/bindings";
+import type { EndgameCatalog, EndgameSelection, EndgameTechnique } from "@/bindings";
 import classes from "./EndgameTraining.module.css";
 import TableSetCard from "./TableSetCard";
 import {
   failureMessage,
   familyLabel,
   levelNames,
+  replyPaceLabel,
   securedMessage,
   techniqueLabel,
   thrownMessage,
@@ -59,6 +64,7 @@ export default function EndgameTraining({ id }: { id: string }) {
   const { t } = useTranslation();
   const session = useEndgameSession(id);
   const [stored, setStored] = useAtom(endgameSelectionAtom);
+  const [pace, setPace] = useAtom(endgameReplyPaceAtom);
   const setTabs = useSetAtom(tabsAtom);
   const { catalog, phase, exercise, moves, thrown, secured, failure, results, treeStore } = session;
   const selection = catalog ? effectiveSelection(stored, catalog) : null;
@@ -103,11 +109,20 @@ export default function EndgameTraining({ id }: { id: string }) {
   const missingSet = missing?.tableSet ?? null;
   /** Whether a new position can be asked for in the current selection. */
   const canStart = Boolean(selection) && !unavailable && !missingSet;
-  const update = (patch: Partial<StoredEndgameSelection>) =>
-    setStored((previous) => ({ ...previous, ...patch }));
+  /**
+   * A changed selection loads a matching position at once unless the trainee has started playing
+   * the one on the board; then the panel asks first (Felix, 2026-12-08).
+   */
+  const update = (patch: Partial<StoredEndgameSelection>) => {
+    const changed = { ...stored, ...patch };
+    setStored(changed);
+    const next = catalog ? effectiveSelection(changed, catalog) : null;
+    if (next) void sessions.select(id, next, familyReady(catalog, next));
+  };
   const start = () => {
     if (selection && canStart) void sessions.next(id, selection);
   };
+  const offerSwitch = canStart && asksToSwitch(session, selection);
   const attacker = exercise?.role === "attacker";
   const busy = phase === "loading" || phase === "judging";
 
@@ -218,7 +233,7 @@ export default function EndgameTraining({ id }: { id: string }) {
                 className={classes.verdict}
                 data-verdict="thrown"
                 role="alert"
-                ref={revealVerdict}
+                ref={revealInPanel}
               >
                 <Text fw={600}>{thrownMessage(thrown.reason, t)}</Text>
                 <div className={classes.verdictActions}>
@@ -246,7 +261,7 @@ export default function EndgameTraining({ id }: { id: string }) {
                 className={classes.verdict}
                 data-verdict="secured"
                 role="status"
-                ref={revealVerdict}
+                ref={revealInPanel}
               >
                 <Text fw={600}>{t("Endgames.Solved")}</Text>
                 <Text size="sm">{securedMessage(secured, attacker, t)}</Text>
@@ -355,21 +370,52 @@ export default function EndgameTraining({ id }: { id: string }) {
                     />
                   </ChoiceRow>
                 )}
-                <ChoiceRow label={t("Endgames.ColourLabel")}>
-                  <SegmentedControl
-                    fullWidth
-                    value={selection.colour}
-                    onChange={(value) =>
-                      update({ colour: value as StoredEndgameSelection["colour"] })
-                    }
-                    data={[
-                      { value: "white", label: t("Endgames.White") },
-                      { value: "black", label: t("Endgames.Black") },
-                      { value: "random", label: t("Endgames.Random") },
-                    ]}
-                  />
-                </ChoiceRow>
-                {missing ? (
+                <div className={classes.pairedChoices}>
+                  <ChoiceRow label={t("Endgames.ColourLabel")}>
+                    <SegmentedControl
+                      fullWidth
+                      value={selection.colour}
+                      onChange={(value) =>
+                        update({ colour: value as StoredEndgameSelection["colour"] })
+                      }
+                      data={[
+                        { value: "white", label: t("Endgames.White") },
+                        { value: "black", label: t("Endgames.Black") },
+                        { value: "random", label: t("Endgames.Random") },
+                      ]}
+                    />
+                  </ChoiceRow>
+                  <ChoiceRow label={t("Endgames.ReplyLabel")}>
+                    <SegmentedControl
+                      fullWidth
+                      value={pace}
+                      onChange={(value) => setPace(value as ReplyPace)}
+                      data={REPLY_PACES.map((value) => ({
+                        value,
+                        label: replyPaceLabel(value, t),
+                      }))}
+                      data-endgame-reply-pace
+                    />
+                  </ChoiceRow>
+                </div>
+                {offerSwitch ? (
+                  <div
+                    className={classes.switchOffer}
+                    role="status"
+                    data-endgame-switch
+                    ref={revealInPanel}
+                  >
+                    <Text size="sm">{t("Endgames.SwitchQuestion")}</Text>
+                    <div className={classes.verdictActions}>
+                      <Button onClick={start} data-endgame-switch-new>
+                        {t("Endgames.NewPosition")}
+                      </Button>
+                      <Button variant="default" onClick={() => sessions.keepPlaying(id)}>
+                        {t("Endgames.KeepPlaying")}
+                      </Button>
+                    </div>
+                  </div>
+                ) : missing ? (
                   <TableSetCard
                     tableSet={missing.tableSet}
                     onInstalled={() =>
@@ -425,8 +471,17 @@ export default function EndgameTraining({ id }: { id: string }) {
   );
 }
 
-/** A verdict that appears is scrolled into the panel's view: on a short window it is the one thing to see. */
-function revealVerdict(node: HTMLDivElement | null) {
+/** Whether the selection's family can set up a position now: its tables are on this machine. */
+function familyReady(catalog: EndgameCatalog | null, selection: EndgameSelection): boolean {
+  const family = catalog?.families.find((entry) => entry.family === selection.family);
+  return family?.tables === "ready";
+}
+
+/**
+ * A verdict or a switch question that appears is scrolled into the panel's view: on a short
+ * window it is the one thing to see.
+ */
+function revealInPanel(node: HTMLDivElement | null) {
   node?.scrollIntoView?.({ block: "nearest" });
 }
 

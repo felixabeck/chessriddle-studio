@@ -139,6 +139,134 @@ test("the Endgames tab picks a position, stops a thrown move, takes it back and 
     await expect(page.locator("#bottomRight")).toContainText("d3");
 });
 
+async function requestedSelections(page: Page) {
+    return page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter((call) => call.command === "endgame_next_exercise")
+            .map((call) => (call.args as { selection: { level: number | null } }).selection),
+    );
+}
+
+test("a changed selection loads a position at once, and asks first once a position is started", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({
+        commands: {
+            ...scenario().commands,
+            endgame_judge_move: { result: { kind: "continue", reply: "e8d7" } },
+        },
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: text["Home.Card.Endgames.Title"], exact: true }).click();
+    const panel = page.locator("[data-endgame-panel]");
+    const selection = panel.locator("[data-endgame-selection]");
+    const offer = panel.locator("[data-endgame-switch]");
+    await panel.getByRole("button", { name: text["Endgames.NewPosition"], exact: true }).click();
+    await expect(panel).toHaveAttribute("data-endgame-phase", "playing");
+
+    // Before the first move a new level loads a matching position straight away.
+    await selection.getByText(text["Endgames.Level.Hard"], { exact: true }).click();
+    await expect
+        .poll(async () => (await requestedSelections(page)).map((s) => s.level))
+        .toEqual([null, 2]);
+    await expect(panel).toHaveAttribute("data-endgame-phase", "playing");
+
+    // Once the trainee has moved, the panel asks instead of replacing the position.
+    await playBoardMove(page, page.locator("#left cg-board"), "e1", "d2");
+    await expect(panel).toHaveAttribute("data-endgame-moves", "e1d2 e8d7");
+    await selection.getByText(text["Endgames.Level.Easy"], { exact: true }).click();
+    await expect(offer).toContainText(text["Endgames.SwitchQuestion"]);
+    expect(await requestedSelections(page)).toHaveLength(2);
+    await waitForTransitionsSettled(page);
+    await expect(page).toHaveScreenshot("switch-offer.png");
+
+    await offer.getByRole("button", { name: text["Endgames.KeepPlaying"], exact: true }).click();
+    await expect(offer).toHaveCount(0);
+    await expect(panel).toHaveAttribute("data-endgame-moves", "e1d2 e8d7");
+
+    // The reply speed is a choice of its own: it never replaces the position.
+    await selection.getByText(text["Endgames.Reply.Slow"], { exact: true }).click();
+    await expect(
+        selection.getByRole("radio", { name: text["Endgames.Reply.Slow"], exact: true }),
+    ).toBeChecked();
+    await expect(offer).toHaveCount(0);
+
+    await selection.getByText(text["Endgames.Level.Medium"], { exact: true }).click();
+    await offer.getByRole("button", { name: text["Endgames.NewPosition"], exact: true }).click();
+    await expect
+        .poll(async () => (await requestedSelections(page)).map((s) => s.level))
+        .toEqual([null, 2, 1]);
+    await expect(panel).toHaveAttribute("data-endgame-moves", "");
+    await expect(offer).toHaveCount(0);
+
+    // Slow holds Studio's reply back, and the choice is stored.
+    await playBoardMove(page, page.locator("#left cg-board"), "e1", "d2");
+    await expect(panel).toHaveAttribute("data-endgame-phase", "replying");
+    await expect(panel).toHaveAttribute("data-endgame-moves", "e1d2");
+    await expect(panel).toHaveAttribute("data-endgame-moves", "e1d2 e8d7");
+    expect(await page.evaluate(() => localStorage.getItem("endgame-reply-pace"))).toBe('"slow"');
+
+    // The level declined in the last position is asked for again in this one.
+    await selection.getByText(text["Endgames.Level.Easy"], { exact: true }).click();
+    await expect(offer).toContainText(text["Endgames.SwitchQuestion"]);
+});
+
+test("switching to an endgame whose tables are missing shows their download and replaces the unplayed position after it", async ({
+    page,
+    mockScenario,
+}) => {
+    const rook = {
+        family: "rookPawnRook",
+        tableSet: "krpkr",
+        techniques: [{ technique: "lucena", role: "attacker", levels: [11, 5, 3] }],
+    } as const;
+    const lucena: EndgameExerciseAnswer = {
+        kind: "exercise",
+        fen: "3K4/3P2k1/8/8/8/8/r7/5R2 w - - 0 1",
+        trainee: "white",
+        technique: "lucena",
+        level: 2,
+    };
+    await mockScenario({
+        commands: {
+            ...scenario().commands,
+            endgame_catalog: {
+                outcomes: [
+                    { result: { families: [...catalog.families, { ...rook, tables: "missing" }] } },
+                    { result: { families: [...catalog.families, { ...rook, tables: "ready" }] } },
+                ],
+            },
+            endgame_next_exercise: { outcomes: [{ result: exercise }, { result: lucena }] },
+            verify_signed_bytes: { result: null },
+            get_progress: { result: null },
+            issue_endgame_table_download_destination: { result: { id: "endgame-tables" } },
+            prepare_download: { result: "endgame-table-ticket" },
+            download_file: { result: null },
+        },
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: text["Home.Card.Endgames.Title"], exact: true }).click();
+    const panel = page.locator("[data-endgame-panel]");
+    const selection = panel.locator("[data-endgame-selection]");
+    await panel.getByRole("button", { name: text["Endgames.NewPosition"], exact: true }).click();
+    await expect(panel).toHaveAttribute("data-endgame-phase", "playing");
+
+    await selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true }).click();
+    await page.getByRole("option", { name: text["Endgames.Family.RookPawnRook"] }).click();
+    const card = panel.locator('[data-endgame-table-set="krpkr"]');
+    await expect(card).toBeVisible();
+    // Without the tables nothing is asked for: the pawn position stays.
+    expect(await requestedSelections(page)).toHaveLength(1);
+    await expect(panel).toHaveAttribute("data-endgame-fen", exercise.fen);
+    await expect(panel.locator("[data-endgame-switch]")).toHaveCount(0);
+
+    await card.getByRole("button", { name: en.translation["Common.Install"], exact: true }).click();
+    await expect(panel).toHaveAttribute("data-endgame-fen", lucena.fen);
+    expect(await requestedSelections(page)).toHaveLength(2);
+});
+
 test("show a correct move draws it and the position counts as not solved", async ({
     page,
     mockScenario,

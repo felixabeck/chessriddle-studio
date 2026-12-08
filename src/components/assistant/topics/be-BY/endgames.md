@@ -2,7 +2,7 @@
 id: endgames
 title: Трэніроўка эндшпілю
 summary: Гуляйце тэарэтычныя эндшпілі супраць Studio, які правярае кожны ход па табліцах эндшпілю.
-source: 4d8979e02c8f5257
+source: 48dec6944f9c0aa3
 ---
 
 Каб трэніраваць эндшпілі, адкрыйце [[page:new-tab]] і націсніце {{label:Home.Card.Endgames.Title}}. Studio змяшчае эндшпільныя табліцы для ўсіх эндшпіляў, акрамя аднаго, таму ўкладка працуе без інтэрнэту; табліцы для эндшпіля «{{label:Endgames.Family.RookPawnRook}}» спампоўваюцца адзін раз.
@@ -12,6 +12,9 @@ source: 4d8979e02c8f5257
 - {{label:Endgames.RoleLabel}}: як {{label:Endgames.Attacker}} вы атрымліваеце выйграную пазіцыю і павінны яе выйграць; як {{label:Endgames.Defender}} вы атрымліваеце нічыйную пазіцыю без пешкі або фігуры і павінны ўтрымаць нічыю. У эндшпілях «{{label:Endgames.Family.BishopKnightMate}}» і «{{label:Endgames.Family.QueenRook}}» ролі абаронцы няма.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} або {{label:Endgames.Level.Any}}. Складаныя пазіцыі патрабуюць больш хадоў, і часцей вынік захоўвае толькі адзін ход.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} або {{label:Endgames.Random}}. Гэта вызначае толькі, за які бок вы гуляеце.
+- {{label:Endgames.ReplyLabel}}: {{label:Endgames.Reply.Instant}}, {{label:Endgames.Reply.Normal}} або {{label:Endgames.Reply.Slow}}. Вызначае, колькі Studio чакае пасля вашага ходу, перш чым адказаць.
+
+Калі змяніць выбар да першага ходу або пасля заканчэння пазіцыі, адразу пачынаецца адпаведная пазіцыя. Калі вы ўжо зрабілі ход у пазіцыі, Studio спачатку пытаецца: {{label:Endgames.NewPosition}} пачынае адпаведную пазіцыю, а {{label:Endgames.KeepPlaying}} пакідае пазіцыю на дошцы. Новы выбар тады дзейнічае з наступнай пазіцыі.
 
 Калі вы ўпершыню выбіраеце «{{label:Endgames.Family.RookPawnRook}}», на месцы кнопкі «{{label:Endgames.NewPosition}}» з’яўляецца картка з эндшпільнымі табліцамі (33 МБ). Націсніце «{{label:Common.Install}}»: пасля спампоўкі пачнецца першая пазіцыя, а наступныя сеансы працуюць без інтэрнэту. У полі «{{label:Endgames.TechniqueLabel}}» атакуючы выбірае «{{label:Endgames.Technique.Lucena}}», абаронца — «{{label:Endgames.Technique.Philidor}}», «{{label:Endgames.Technique.Vancura}}» або «{{label:Endgames.Technique.ShortSide}}».
 

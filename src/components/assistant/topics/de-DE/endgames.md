@@ -2,7 +2,7 @@
 id: endgames
 title: Endspieltraining
 summary: Spiele theoretische Endspiele gegen Studio, das jeden Zug mit Endspieltabellen prüft.
-source: 4d8979e02c8f5257
+source: 48dec6944f9c0aa3
 ---
 
 Um Endspiele zu trainieren, öffne [[page:new-tab]] und klicke auf {{label:Home.Card.Endgames.Title}}. Studio bringt die Endspieltabellen für alle Endspiele bis auf eines mit, deshalb funktioniert der Tab offline; die Tabellen für {{label:Endgames.Family.RookPawnRook}} lädst du einmal herunter.
@@ -12,6 +12,9 @@ Wähle im Panel rechts, was du üben willst:
 - {{label:Endgames.RoleLabel}}: Als {{label:Endgames.Attacker}} bekommst du eine gewonnene Stellung und musst sie gewinnen; als {{label:Endgames.Defender}} bekommst du eine Remisstellung mit einem Bauern oder einer Figur weniger und musst das Remis halten. {{label:Endgames.Family.BishopKnightMate}} und {{label:Endgames.Family.QueenRook}} haben keine Verteidigerrolle.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} oder {{label:Endgames.Level.Any}}. Schwerere Stellungen brauchen mehr Züge und mehr Momente, in denen nur ein Zug das Ergebnis hält.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} oder {{label:Endgames.Random}}. Das bestimmt nur, welche Seite du spielst.
+- {{label:Endgames.ReplyLabel}}: {{label:Endgames.Reply.Instant}}, {{label:Endgames.Reply.Normal}} oder {{label:Endgames.Reply.Slow}}. Damit legst du fest, wie lange Studio nach deinem Zug wartet, bevor es antwortet.
+
+Änderst du eine Auswahl vor deinem ersten Zug oder nach dem Ende einer Stellung, startet sofort eine passende Stellung. Hast du in der Stellung schon gezogen, fragt Studio zuerst: {{label:Endgames.NewPosition}} startet eine passende Stellung, {{label:Endgames.KeepPlaying}} behält die Stellung auf dem Brett. Deine neue Auswahl gilt dann für die nächste Stellung.
 
 Wenn du zum ersten Mal {{label:Endgames.Family.RookPawnRook}} wählst, steht an der Stelle von {{label:Endgames.NewPosition}} eine Karte für die Endspieltabellen (33 MB). Klicke auf {{label:Common.Install}}: Nach dem Download startet die erste Stellung, und spätere Sitzungen funktionieren offline. Als {{label:Endgames.TechniqueLabel}} wählst du als Angreifer {{label:Endgames.Technique.Lucena}} und als Verteidiger {{label:Endgames.Technique.Philidor}}, {{label:Endgames.Technique.Vancura}} oder {{label:Endgames.Technique.ShortSide}}.
 

@@ -6,6 +6,7 @@ import type {
     EndgameThrownReason,
 } from "@/bindings";
 import type { AppErrorCategory } from "@/platform/errors";
+import type { ReplyPace } from "@/state/endgameTraining";
 
 export function familyLabel(family: EndgameFamily, t: TFunction): string {
     const labels: Record<EndgameFamily, string> = {
@@ -17,6 +18,15 @@ export function familyLabel(family: EndgameFamily, t: TFunction): string {
         rookPawnRook: t("Endgames.Family.RookPawnRook"),
     };
     return labels[family];
+}
+
+export function replyPaceLabel(pace: ReplyPace, t: TFunction): string {
+    const labels: Record<ReplyPace, string> = {
+        instant: t("Endgames.Reply.Instant"),
+        normal: t("Endgames.Reply.Normal"),
+        slow: t("Endgames.Reply.Slow"),
+    };
+    return labels[pace];
 }
 
 export function techniqueLabel(technique: EndgameTechnique, t: TFunction): string {

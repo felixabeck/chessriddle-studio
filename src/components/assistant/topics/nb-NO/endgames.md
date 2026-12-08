@@ -2,7 +2,7 @@
 id: endgames
 title: Sluttspilltrening
 summary: Spill teoretiske sluttspill mot Studio, som kontrollerer hvert trekk mot sluttspilldatabaser.
-source: 4d8979e02c8f5257
+source: 48dec6944f9c0aa3
 ---
 
 For å trene sluttspill åpner du [[page:new-tab]] og klikker {{label:Home.Card.Endgames.Title}}. Studio har med sluttspilltabellene for alle sluttspill unntatt ett, så fanen virker uten nett; tabellene for {{label:Endgames.Family.RookPawnRook}} lastes ned én gang.
@@ -12,6 +12,9 @@ Velg hva du vil øve på i panelet til høyre:
 - {{label:Endgames.RoleLabel}}: Som {{label:Endgames.Attacker}} får du en vunnet stilling og må vinne den; som {{label:Endgames.Defender}} får du en remisstilling med en bonde eller en offiser mindre og må holde remis. {{label:Endgames.Family.BishopKnightMate}} og {{label:Endgames.Family.QueenRook}} har ingen forsvarerrolle.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} eller {{label:Endgames.Level.Any}}. Vanskeligere stillinger krever flere trekk og flere øyeblikk der bare ett trekk holder resultatet.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} eller {{label:Endgames.Random}}. Dette bestemmer bare hvilken side du spiller.
+- {{label:Endgames.ReplyLabel}}: {{label:Endgames.Reply.Instant}}, {{label:Endgames.Reply.Normal}} eller {{label:Endgames.Reply.Slow}}. Dette bestemmer hvor lenge Studio venter etter trekket ditt før det svarer.
+
+Endrer du et valg før ditt første trekk, eller etter at en stilling er ferdig, starter en passende stilling med en gang. Har du allerede trukket i stillingen, spør Studio først: {{label:Endgames.NewPosition}} starter en passende stilling, og {{label:Endgames.KeepPlaying}} beholder stillingen på brettet. De nye valgene gjelder da for neste stilling.
 
 Første gang du velger {{label:Endgames.Family.RookPawnRook}}, står et kort for sluttspilltabellene (33 MB) der {{label:Endgames.NewPosition}} ellers står. Klikk {{label:Common.Install}}: når nedlastingen er ferdig, starter den første stillingen, og senere økter virker uten nett. Under {{label:Endgames.TechniqueLabel}} velger du {{label:Endgames.Technique.Lucena}} som angriper og {{label:Endgames.Technique.Philidor}}, {{label:Endgames.Technique.Vancura}} eller {{label:Endgames.Technique.ShortSide}} som forsvarer.
 

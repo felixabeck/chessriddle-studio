@@ -2,7 +2,7 @@
 id: endgames
 title: Oyunsonu antrenmanı
 summary: Studio'ya karşı teorik oyunsonları oynayın; Studio her hamleyi oyunsonu tablolarıyla kontrol eder.
-source: 4d8979e02c8f5257
+source: 48dec6944f9c0aa3
 ---
 
 Oyunsonu çalışmak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.Endgames.Title}} öğesine tıklayın. Studio, biri dışında tüm oyunsonlarının tablolarını içerir; bu yüzden sekme çevrimdışı çalışır. {{label:Endgames.Family.RookPawnRook}} tabloları bir kez indirilir.
@@ -12,6 +12,9 @@ Sağdaki panelde ne çalışacağınızı seçin:
 - {{label:Endgames.RoleLabel}}: {{label:Endgames.Attacker}} olarak kazanılmış bir konum alırsınız ve onu kazanmalısınız; {{label:Endgames.Defender}} olarak bir piyon veya bir taş eksikle berabere bir konum alırsınız ve beraberliği korumalısınız. {{label:Endgames.Family.BishopKnightMate}} ve {{label:Endgames.Family.QueenRook}} için savunan rolü yoktur.
 - {{label:Endgames.LevelLabel}}: {{label:Endgames.Level.Easy}}, {{label:Endgames.Level.Medium}}, {{label:Endgames.Level.Hard}} veya {{label:Endgames.Level.Any}}. Zor konumlar daha fazla hamle ve sonucu yalnızca tek bir hamlenin koruduğu daha fazla an içerir.
 - {{label:Endgames.ColourLabel}}: {{label:Endgames.White}}, {{label:Endgames.Black}} veya {{label:Endgames.Random}}. Bu yalnızca hangi tarafı oynayacağınızı belirler.
+- {{label:Endgames.ReplyLabel}}: {{label:Endgames.Reply.Instant}}, {{label:Endgames.Reply.Normal}} veya {{label:Endgames.Reply.Slow}}. Studio'nun hamlenizden sonra yanıt vermeden önce ne kadar bekleyeceğini belirler.
+
+Bir seçimi ilk hamlenizden önce ya da bir konum bittikten sonra değiştirirseniz, uygun bir konum hemen başlar. Konumda zaten hamle yaptıysanız Studio önce sorar: {{label:Endgames.NewPosition}} uygun bir konum başlatır, {{label:Endgames.KeepPlaying}} tahtadaki konumu tutar. Yeni seçimleriniz o zaman bir sonraki konumda geçerli olur.
 
 {{label:Endgames.Family.RookPawnRook}} oyunsonunu ilk kez seçtiğinizde, {{label:Endgames.NewPosition}} düğmesinin yerinde tabloları için bir kart (33 MB) görünür. {{label:Common.Install}} düğmesine tıklayın: indirme bitince ilk pozisyon başlar ve sonraki oturumlar çevrimdışı çalışır. {{label:Endgames.TechniqueLabel}} seçeneğinde saldıran olarak {{label:Endgames.Technique.Lucena}}, savunan olarak {{label:Endgames.Technique.Philidor}}, {{label:Endgames.Technique.Vancura}} veya {{label:Endgames.Technique.ShortSide}} seçilir.
 

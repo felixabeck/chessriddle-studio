@@ -54,6 +54,13 @@
   border-top: 1px solid var(--mantine-color-default-border);
 }
 
+/* Colour and reply speed share a row while the panel is wide enough, so the panel keeps its height. */
+.pairedChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: var(--mantine-spacing-xs);
+}
+
 .choice {
   display: flex;
   flex-direction: column;
@@ -91,6 +98,16 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--mantine-spacing-xs);
+}
+
+/* A changed selection during a started position: a quiet question in place of New position. */
+.switchOffer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-sm);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
 }
 
 .notation {

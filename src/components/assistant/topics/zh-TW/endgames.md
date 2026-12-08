@@ -2,7 +2,7 @@
 id: endgames
 title: 殘局訓練
 summary: 與 Studio 對弈理論殘局，Studio 用殘局庫檢查每一步著法。
-source: 4d8979e02c8f5257
+source: 48dec6944f9c0aa3
 ---
 
 若要訓練殘局，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.Endgames.Title}}。Studio 內建除一種之外所有殘局的殘局表，因此此分頁可離線使用；{{label:Endgames.Family.RookPawnRook}} 的殘局表只需下載一次。
@@ -12,6 +12,9 @@ source: 4d8979e02c8f5257
 - {{label:Endgames.RoleLabel}}：作為 {{label:Endgames.Attacker}}，您會得到一個勝勢局面，必須贏下它；作為 {{label:Endgames.Defender}}，您會得到一個少一兵或少一子的和棋局面，必須守住和棋。{{label:Endgames.Family.BishopKnightMate}} 和 {{label:Endgames.Family.QueenRook}} 沒有防守方角色。
 - {{label:Endgames.LevelLabel}}：{{label:Endgames.Level.Easy}}、{{label:Endgames.Level.Medium}}、{{label:Endgames.Level.Hard}} 或 {{label:Endgames.Level.Any}}。越難的局面需要越多步數，也有越多只有一步棋能保住結果的時刻。
 - {{label:Endgames.ColourLabel}}：{{label:Endgames.White}}、{{label:Endgames.Black}} 或 {{label:Endgames.Random}}。這只決定您執哪一方。
+- {{label:Endgames.ReplyLabel}}：{{label:Endgames.Reply.Instant}}、{{label:Endgames.Reply.Normal}}或{{label:Endgames.Reply.Slow}}。決定你走棋後 Studio 等多久再應著。
+
+如果你在第一步之前或局面結束之後變更選項，會立即開始一個相符的局面。如果你已經在這個局面裡走過棋，Studio 會先詢問：{{label:Endgames.NewPosition}}開始一個相符的局面，{{label:Endgames.KeepPlaying}}保留棋盤上的局面。新的選項隨後用於下一個局面。
 
 第一次選擇 {{label:Endgames.Family.RookPawnRook}} 時，{{label:Endgames.NewPosition}} 的位置會顯示其殘局表（33 MB）的卡片。點擊 {{label:Common.Install}}：下載完成後第一個局面開始，之後的練習可離線進行。在 {{label:Endgames.TechniqueLabel}} 中，進攻方選擇 {{label:Endgames.Technique.Lucena}}，防守方選擇 {{label:Endgames.Technique.Philidor}}、{{label:Endgames.Technique.Vancura}} 或 {{label:Endgames.Technique.ShortSide}}。
 

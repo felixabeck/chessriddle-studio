@@ -1,5 +1,6 @@
 // The atoms load first, as in the app: tab families register while they initialise.
 import "./atoms";
+import { getDefaultStore } from "jotai";
 import { describe, expect, test, vi } from "vitest";
 import type {
     EndgameCatalog,
@@ -9,10 +10,18 @@ import type {
 } from "@/bindings";
 import {
     createEndgameSessions,
+    currentReplyDelay,
     effectiveSelection,
+    endgameReplyPaceAtom,
     endgameSelectionSchema,
+    initialSession,
     levelCounts,
+    asksToSwitch,
+    replacesAtOnce,
+    sameSelection,
     traineeToMove,
+    type EndgameSession,
+    type ReplyTiming,
     type StoredEndgameSelection,
 } from "./endgameTraining";
 
@@ -330,12 +339,19 @@ describe("endgame sessions", () => {
         await sessions.afterInstall("tab", "rookPawnRook", () => changed);
         expect(fake.endgameNextExercise).toHaveBeenLastCalledWith(changed);
 
-        // A running exercise is never replaced, and another family's selection starts nothing.
-        fake.endgameNextExercise.mockClear();
+        // An exercise not yet started is replaced; a started one never is.
         await sessions.next("tab", selection);
         fake.endgameNextExercise.mockClear();
         await sessions.afterInstall("tab", "rookPawnRook", () => rookSelection);
+        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith(rookSelection);
+        await sessions.next("tab", selection);
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("playing"));
+        fake.endgameNextExercise.mockClear();
+        await sessions.afterInstall("tab", "rookPawnRook", () => rookSelection);
         expect(fake.endgameNextExercise).not.toHaveBeenCalled();
+
+        // Another family's selection starts nothing.
         const idle = createEndgameSessions(fake);
         await idle.loadCatalog("tab");
         await idle.afterInstall("tab", "rookPawnRook", () => selection);
@@ -416,5 +432,281 @@ describe("selection", () => {
 
     test("level counts add up over techniques", () => {
         expect(levelCounts([{ levels: [1, 2, 3] }, { levels: [4, 5] }])).toEqual([5, 7, 3]);
+    });
+});
+
+/** A clock the test moves by hand, and pauses it releases one at a time. */
+function manualTiming(delay: number) {
+    let clock = 0;
+    const pauses: { milliseconds: number; release: () => void }[] = [];
+    const timing: ReplyTiming = {
+        delay: () => delay,
+        now: () => clock,
+        wait: (milliseconds) =>
+            new Promise<void>((release) => {
+                pauses.push({ milliseconds, release });
+            }),
+    };
+    return {
+        timing,
+        pauses,
+        advance: (milliseconds: number) => {
+            clock += milliseconds;
+        },
+    };
+}
+
+describe("reply pause", () => {
+    test("Studio's reply waits out the pause, which counts from the trainee's move", async () => {
+        const fake = api();
+        const pending = deferred<EndgameJudgement>();
+        fake.endgameJudgeMove.mockReturnValueOnce(pending.promise);
+        const { timing, pauses, advance } = manualTiming(700);
+        const sessions = createEndgameSessions(fake, timing);
+        await sessions.next("tab", selection);
+        sessions.play("tab", "e1d2");
+        advance(200);
+        pending.resolve({ kind: "continue", reply: "e8d7" });
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("replying"));
+        expect(pauses.map((pause) => pause.milliseconds)).toEqual([500]);
+        // The trainee's move is on the board; the reply is not yet.
+        expect(sessions.get("tab")?.moves).toEqual(["e1d2"]);
+        sessions.play("tab", "d2d3");
+        expect(fake.endgameJudgeMove).toHaveBeenCalledTimes(1);
+        pauses[0]!.release();
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("playing"));
+        expect(sessions.get("tab")?.moves).toEqual(["e1d2", "e8d7"]);
+    });
+
+    test("a judgement slower than the pause shows the reply at once", async () => {
+        const fake = api();
+        const pending = deferred<EndgameJudgement>();
+        fake.endgameJudgeMove.mockReturnValueOnce(pending.promise);
+        const { timing, pauses, advance } = manualTiming(700);
+        const sessions = createEndgameSessions(fake, timing);
+        await sessions.next("tab", selection);
+        sessions.play("tab", "e1d2");
+        advance(900);
+        pending.resolve({ kind: "continue", reply: "e8d7" });
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("playing"));
+        expect(pauses).toEqual([]);
+        expect(sessions.get("tab")?.moves).toEqual(["e1d2", "e8d7"]);
+    });
+
+    test("a solving reply also waits, and a thrown move is shown without a pause", async () => {
+        const fake = api();
+        fake.endgameJudgeMove
+            .mockResolvedValueOnce({ kind: "thrown", reason: "winLost", correctMove: "e1d2" })
+            .mockResolvedValueOnce({ kind: "secured", reason: "checkmate", reply: "e8e7" });
+        const { timing, pauses } = manualTiming(700);
+        const sessions = createEndgameSessions(fake, timing);
+        await sessions.next("tab", selection);
+        sessions.play("tab", "e2e4");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("thrown"));
+        expect(pauses).toEqual([]);
+        sessions.takeBack("tab");
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("replying"));
+        pauses[0]!.release();
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("secured"));
+        expect(sessions.get("tab")?.moves).toEqual(["e1d2", "e8e7"]);
+    });
+
+    test("a move that solves without a reply is shown without a pause", async () => {
+        const fake = api();
+        fake.endgameJudgeMove.mockResolvedValueOnce({
+            kind: "secured",
+            reason: "materialChanged",
+            reply: null,
+        });
+        const { timing, pauses } = manualTiming(700);
+        const sessions = createEndgameSessions(fake, timing);
+        await sessions.next("tab", selection);
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("secured"));
+        expect(pauses).toEqual([]);
+    });
+
+    test("the stored reply speed sets the pause and reaches storage", () => {
+        const store = getDefaultStore();
+        expect(currentReplyDelay()).toBe(700);
+        store.set(endgameReplyPaceAtom, "slow");
+        expect(currentReplyDelay()).toBe(1500);
+        expect(localStorage.getItem("endgame-reply-pace")).toBe(JSON.stringify("slow"));
+        store.set(endgameReplyPaceAtom, "instant");
+        expect(currentReplyDelay()).toBe(0);
+        store.set(endgameReplyPaceAtom, "normal");
+    });
+
+    test("a new position or a closed tab during the pause drops the reply", async () => {
+        const { timing, pauses } = manualTiming(700);
+        const sessions = createEndgameSessions(api(), timing);
+        await sessions.next("tab", selection);
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("replying"));
+        await sessions.next("tab", { ...selection, level: 2 });
+        pauses[0]!.release();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(sessions.get("tab")).toMatchObject({ phase: "playing", moves: [] });
+
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("replying"));
+        sessions.remove("tab");
+        pauses[1]!.release();
+        await Promise.resolve();
+        expect(sessions.get("tab")).toBeUndefined();
+    });
+});
+
+describe("selection changes", () => {
+    /** A session with a freshly set-up exercise, changed by `patch`. */
+    function session(patch: Partial<EndgameSession>): EndgameSession {
+        return {
+            ...initialSession(),
+            catalog,
+            phase: "playing",
+            requested: selection,
+            exercise: {
+                fen: PAWN_WIN,
+                trainee: "white",
+                family: "kingPawnKing",
+                role: "attacker",
+                technique: "pawnWin",
+                level: 1,
+            },
+            ...patch,
+        };
+    }
+
+    test("a changed selection replaces an exercise not yet started at once", async () => {
+        const { sessions, fake } = await started();
+        const hard = { ...selection, level: 2 };
+        await sessions.select("tab", hard, true);
+        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith(hard);
+        expect(sessions.get("tab")).toMatchObject({ requested: hard, offer: null });
+        // The selection the exercise was asked with changes nothing.
+        await sessions.select("tab", hard, true);
+        expect(fake.endgameNextExercise).toHaveBeenCalledTimes(2);
+    });
+
+    test("after the trainee moved, a change asks first, every time it is made", async () => {
+        const { sessions, fake } = await started();
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("playing"));
+        const easy = { ...selection, level: 0 };
+        const hard = { ...selection, level: 2 };
+        await sessions.select("tab", easy, true);
+        expect(sessions.get("tab")?.offer).toEqual(easy);
+        sessions.keepPlaying("tab");
+        expect(sessions.get("tab")?.offer).toBeNull();
+        await sessions.select("tab", hard, true);
+        await sessions.select("tab", easy, true);
+        // The declined selection is asked for again once it is chosen again.
+        expect(sessions.get("tab")?.offer).toEqual(easy);
+        // Back to the exercise's own selection, the question goes.
+        await sessions.select("tab", selection, true);
+        expect(sessions.get("tab")?.offer).toBeNull();
+        expect(fake.endgameNextExercise).toHaveBeenCalledTimes(1);
+        // New position clears the question and counts the started position as not solved.
+        await sessions.select("tab", hard, true);
+        await sessions.next("tab", hard);
+        expect(sessions.get("tab")).toMatchObject({ offer: null, requested: hard });
+        expect(sessions.get("tab")?.results.notSolved).toBe(1);
+    });
+
+    test("a family whose tables are not here starts nothing and asks nothing", async () => {
+        const { sessions, fake } = await started();
+        await sessions.select("tab", { ...selection, family: "rookPawnRook" }, false);
+        expect(fake.endgameNextExercise).toHaveBeenCalledTimes(1);
+        expect(sessions.get("tab")).toMatchObject({ offer: null, requested: selection });
+        // Without a position on the board a change starts nothing either.
+        const idle = createEndgameSessions(fake);
+        await idle.loadCatalog("tab");
+        await idle.select("tab", { ...selection, level: 2 }, true);
+        expect(fake.endgameNextExercise).toHaveBeenCalledTimes(1);
+        expect(idle.get("tab")?.offer).toBeNull();
+    });
+
+    test("a shown move on the first move counts as started", async () => {
+        const fake = api();
+        fake.endgameJudgeMove.mockResolvedValueOnce({
+            kind: "thrown",
+            reason: "winLost",
+            correctMove: "e1d2",
+        });
+        const { sessions } = await started(fake);
+        sessions.play("tab", "e2e4");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("thrown"));
+        sessions.showMove("tab");
+        expect(sessions.get("tab")?.moves).toEqual([]);
+        await sessions.select("tab", { ...selection, level: 2 }, true);
+        expect(sessions.get("tab")?.offer).toEqual({ ...selection, level: 2 });
+        await sessions.next("tab", { ...selection, level: 2 });
+        expect(sessions.get("tab")?.results.notSolved).toBe(1);
+    });
+
+    test("the question shows only for a running, started exercise and the changed selection", () => {
+        const hard = { ...selection, level: 2 };
+        const asked = session({ moves: ["e1d2", "e8d7"], offer: hard });
+        expect(asksToSwitch(asked, hard)).toBe(true);
+        // Another tab changed the shared stored selection: not this tab's question.
+        expect(asksToSwitch(asked, { ...hard, colour: "black" })).toBe(false);
+        expect(asksToSwitch(asked, null)).toBe(false);
+        // Solved, thrown or gone after the question was raised: nothing left to switch from.
+        expect(asksToSwitch({ ...asked, phase: "secured" }, hard)).toBe(false);
+        expect(asksToSwitch({ ...asked, phase: "thrown" }, hard)).toBe(false);
+        expect(asksToSwitch({ ...asked, exercise: null, phase: "idle" }, hard)).toBe(false);
+        expect(asksToSwitch({ ...asked, offer: null }, hard)).toBe(false);
+    });
+
+    test("an unplayed, finished or loading exercise is replaced at once", () => {
+        expect(replacesAtOnce(session({}))).toBe(true);
+        expect(replacesAtOnce(session({ moves: ["e1d2", "e8d7"], phase: "secured" }))).toBe(true);
+        expect(replacesAtOnce(session({ moves: ["e2e4"], phase: "thrown" }))).toBe(true);
+        expect(replacesAtOnce(session({ exercise: null, phase: "loading" }))).toBe(true);
+        expect(
+            replacesAtOnce(
+                session({
+                    exercise: null,
+                    phase: "failed",
+                    failure: { operation: "next", category: "unexpected" },
+                }),
+            ),
+        ).toBe(true);
+    });
+
+    test("a position the trainee has started, or no position at all, is not replaced", () => {
+        for (const phase of ["playing", "judging", "replying"] as const)
+            expect(replacesAtOnce(session({ moves: ["e1d2"], phase }))).toBe(false);
+        expect(replacesAtOnce(session({ shownMove: true }))).toBe(false);
+        expect(replacesAtOnce(session({ tookBack: true }))).toBe(false);
+        expect(
+            replacesAtOnce(
+                session({
+                    moves: ["e1d2"],
+                    phase: "failed",
+                    failure: { operation: "judge", category: "unexpected" },
+                }),
+            ),
+        ).toBe(false);
+        expect(replacesAtOnce(session({ exercise: null, phase: "idle", requested: null }))).toBe(
+            false,
+        );
+    });
+
+    test("the requested selection is kept for the exercise and its retry", async () => {
+        const fake = api();
+        fake.endgameNextExercise.mockRejectedValueOnce(new Error("boom"));
+        const sessions = createEndgameSessions(fake);
+        const hard = { ...selection, level: 2 };
+        await sessions.next("tab", hard);
+        expect(sessions.get("tab")).toMatchObject({ phase: "failed", requested: hard });
+        await sessions.retry("tab");
+        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith(hard);
+        expect(sessions.get("tab")?.phase).toBe("playing");
+        expect(sameSelection(hard, { ...hard })).toBe(true);
+        expect(sameSelection(hard, selection)).toBe(false);
+        expect(sameSelection(selection, { ...selection, colour: "random" })).toBe(false);
     });
 });
