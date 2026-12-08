@@ -4067,6 +4067,14 @@ mod tests {
     // `elapsed < HANG_GUARD`; a guard at or above that backoff would make it vacuous.
     const _: () = assert!(HANG_GUARD.as_secs() < 300);
 
+    /// Whether `path` currently holds `expected`, for a poll predicate. A failed read counts as
+    /// "not yet": on Windows a read that lands while the worker replaces the file fails with
+    /// ERROR_SHARING_VIOLATION (os error 32), which an `unwrap` turned into a red
+    /// `rust-windows-test` (f-20261208-03).
+    fn file_reads_as(path: &std::path::Path, expected: &[u8]) -> bool {
+        std::fs::read(path).is_ok_and(|bytes| bytes == expected)
+    }
+
     async fn wait_for_state(
         owner: &LibrarySyncOwner,
         workspace: &FileWorkspaceHandle,
@@ -7566,7 +7574,7 @@ mod tests {
         // A edits; B's folder stays the same and still follows within the remote check.
         std::fs::write(a.workspace_dir.join("Alpha.pgn"), BETA_PGN).unwrap();
         wait_for_state(&b.owner, &b.workspace, |_| {
-            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap() == BETA_PGN
+            file_reads_as(&b.workspace_dir.join("Alpha.pgn"), BETA_PGN)
         })
         .await;
         let settled = wait_for_state(&b.owner, &b.workspace, |s| {
@@ -7755,7 +7763,7 @@ mod tests {
         server.corrupt_content.store(false, Ordering::SeqCst);
         b.owner.sync_now(b.workspace.clone()).await.unwrap();
         wait_for_state(&b.owner, &b.workspace, |_| {
-            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap() == BETA_PGN
+            file_reads_as(&b.workspace_dir.join("Alpha.pgn"), BETA_PGN)
         })
         .await;
         b.owner.shutdown().await;
@@ -8009,14 +8017,16 @@ mod tests {
             Some(LibrarySource::Database),
             BETA_PGN,
         );
-        let plies = || -> i64 {
+        // `None` while the worker holds the database (SQLITE_BUSY, or a Windows sharing
+        // violation): the poll tries again instead of failing (f-20261208-03).
+        let plies = || -> Option<i64> {
             rusqlite::Connection::open(&path)
-                .unwrap()
+                .ok()?
                 .query_row("SELECT max(PlyCount) FROM Games", [], |row| row.get(0))
-                .unwrap()
+                .ok()
         };
         wait_for_state(&b.owner, &b.workspace, |s| {
-            plies() == 2 && s.state == LibrarySyncState::Synced
+            plies() == Some(2) && s.state == LibrarySyncState::Synced
         })
         .await;
         let connection = rusqlite::Connection::open(&path).unwrap();
@@ -8131,7 +8141,7 @@ mod tests {
         mock_remote_write(&server, &id, "Alpha", LibraryFileKind::Games, None, newer);
         wait_for_state(&b.owner, &b.workspace, |s| {
             s.state == LibrarySyncState::Synced
-                && std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap() == newer
+                && file_reads_as(&b.workspace_dir.join("Alpha.pgn"), newer)
         })
         .await;
         b.owner.shutdown().await;
@@ -8389,7 +8399,7 @@ mod tests {
         server.corrupt_content.store(false, Ordering::SeqCst);
         resolve(&b, LibrarySyncResolution::UseWebsite).await;
         let done = wait_for_state(&b.owner, &b.workspace, |s| {
-            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap() == BETA_PGN
+            file_reads_as(&b.workspace_dir.join("Alpha.pgn"), BETA_PGN)
                 && s.state == LibrarySyncState::Synced
         })
         .await;
@@ -8742,7 +8752,7 @@ mod tests {
         );
         server.content_version_skew.store(0, Ordering::SeqCst);
         wait_for_state(&b.owner, &b.workspace, |_| {
-            std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap() == BETA_PGN
+            file_reads_as(&b.workspace_dir.join("Alpha.pgn"), BETA_PGN)
         })
         .await;
         b.owner.shutdown().await;
