@@ -778,8 +778,10 @@ async fn a_moved_or_replaced_book_is_missing_or_a_conflict() {
     let path = library.write("book.pdf", &page_with_a_board_pdf());
     let opened = library.open(path.clone()).await.unwrap();
 
-    std::fs::remove_file(&path).unwrap();
-    std::fs::write(&path, page_with_a_board_pdf()).unwrap();
+    // Replaced: a new file renamed over the book. Both exist at once, so the new one is another
+    // file object (deleting and writing again may get the freed inode back, f-20261208-09).
+    let replacement = library.write("replacement.pdf", &page_with_a_board_pdf());
+    std::fs::rename(&replacement, &path).unwrap();
     let replaced = read_book_info(
         &library.helpers,
         library.authority.clone(),
