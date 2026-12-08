@@ -12,6 +12,8 @@ export const defaultTrainingSettings: TrainingSettings = {
     ratedDefault: true,
     // The website's default: the board stays still while solving.
     showMoves: false,
+    // The website's default positional share of mixed puzzles.
+    positionalPercentage: 50,
 };
 type Api = Pick<
     typeof tauri,

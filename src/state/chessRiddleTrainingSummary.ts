@@ -1,25 +1,28 @@
-import type { AccountError, AccountStatus, TrainingVerdict } from "@/bindings";
+import type { AccountError, AccountStatus, TrainingPuzzleType, TrainingVerdict } from "@/bindings";
 import { ChessRiddleCommandError } from "@/platform/chessriddle";
 import { tauri } from "@/platform/tauri";
 
+/** One rating of the account: the website keeps a tactic and a positional rating apart. */
+export type RatingSummary = {
+    ratedAttempts: number;
+    change: number;
+    rating: number | null;
+};
 type Summary = {
     handle: string | null;
     attempts: number;
-    ratedAttempts: number;
     correct: number;
-    change: number;
-    rating: number | null;
+    ratings: Record<TrainingPuzzleType, RatingSummary>;
     error: AccountError | null;
     loading: boolean;
 };
+const emptyRating = (): RatingSummary => ({ ratedAttempts: 0, change: 0, rating: null });
 export function createTrainingSummaryStore(account: typeof tauri.chessriddleAccount) {
     const empty = (): Summary => ({
         handle: null,
         attempts: 0,
-        ratedAttempts: 0,
         correct: 0,
-        change: 0,
-        rating: null,
+        ratings: { tactic: emptyRating(), positional: emptyRating() },
         error: null,
         loading: false,
     });
@@ -27,16 +30,24 @@ export function createTrainingSummaryStore(account: typeof tauri.chessriddleAcco
     let generation = Symbol();
     let loaded = false;
     let pending: Promise<void> | null = null;
-    let verdictRating: number | null = null;
-    let profileRating: number | null = null;
+    // The newest verdict's rating wins over the profile read, per rating.
+    let verdictRatings: Record<TrainingPuzzleType, number | null> = {
+        tactic: null,
+        positional: null,
+    };
+    let profileRatings: Record<TrainingPuzzleType, number | null> = {
+        tactic: null,
+        positional: null,
+    };
+    const shown = (kind: TrainingPuzzleType) => verdictRatings[kind] ?? profileRatings[kind];
     const listeners = new Set<() => void>();
     const publish = () => listeners.forEach((listener) => listener());
     const reset = () => {
         generation = Symbol();
         loaded = false;
         pending = null;
-        verdictRating = null;
-        profileRating = null;
+        verdictRatings = { tactic: null, positional: null };
+        profileRatings = { tactic: null, positional: null };
         state = empty();
         publish();
     };
@@ -46,11 +57,17 @@ export function createTrainingSummaryStore(account: typeof tauri.chessriddleAcco
                 reset();
             }
             loaded = true;
-            profileRating = status.account.tactic_rating ?? null;
+            profileRatings = {
+                tactic: status.account.tactic_rating ?? null,
+                positional: status.account.positional_rating ?? null,
+            };
             state = {
                 ...state,
                 handle: status.account.handle,
-                rating: verdictRating ?? profileRating,
+                ratings: {
+                    tactic: { ...state.ratings.tactic, rating: shown("tactic") },
+                    positional: { ...state.ratings.positional, rating: shown("positional") },
+                },
                 error: null,
             };
             publish();
@@ -96,16 +113,23 @@ export function createTrainingSummaryStore(account: typeof tauri.chessriddleAcco
             pending = promise;
             return promise;
         },
-        record(verdict: TrainingVerdict, identity = generation) {
+        /** Counts a finished attempt; its rating change belongs to the puzzle's type. */
+        record(verdict: TrainingVerdict, kind: TrainingPuzzleType, identity = generation) {
             if (verdict.tooShort || identity !== generation) return;
-            verdictRating = verdict.playerRating;
+            verdictRatings = { ...verdictRatings, [kind]: verdict.playerRating };
+            const current = state.ratings[kind];
             state = {
                 ...state,
                 attempts: state.attempts + 1,
-                ratedAttempts: state.ratedAttempts + Number(verdict.rated),
                 correct: state.correct + Number(verdict.isCorrect),
-                change: state.change + (verdict.rated ? verdict.ratingChange : 0),
-                rating: verdict.playerRating ?? profileRating,
+                ratings: {
+                    ...state.ratings,
+                    [kind]: {
+                        ratedAttempts: current.ratedAttempts + Number(verdict.rated),
+                        change: current.change + (verdict.rated ? verdict.ratingChange : 0),
+                        rating: shown(kind),
+                    },
+                },
             };
             publish();
         },

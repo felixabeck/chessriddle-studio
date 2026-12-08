@@ -1859,6 +1859,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             chessriddle::chessriddle_mistake_count,
             chessriddle::chessriddle_training_submit,
             chessriddle::chessriddle_training_hint,
+            chessriddle::chessriddle_training_classify,
             chessriddle::chessriddle_open_upgrade,
             endgame::endgame_catalog,
             endgame::endgame_next_exercise,
@@ -6937,6 +6938,10 @@ mod blocking_offload_scans {
             (
                 "chessriddle_training_hint",
                 "requests an online puzzle hint from ChessRiddle HTTPS API only",
+            ),
+            (
+                "chessriddle_training_classify",
+                "commits a mixed puzzle type guess to ChessRiddle HTTPS API only",
             ),
             (
                 "chessriddle_training_settings",

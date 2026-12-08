@@ -50,8 +50,13 @@ export default function TrainingTopBar({
       : t("Training.MistakesCount", { mistakes: state.mistakeCount });
   const switchDisabled = phase === "submitting" || !state.available;
   const ratedLocked = !sessions.canChangeRated(id, state);
+  // The website shows the rating of the puzzle's type: positional for a positional or revealed
+  // positional puzzle, the tactic rating otherwise (also before a mixed puzzle is classified).
+  const typeRating = summary.ratings[puzzle?.kind ?? "tactic"];
   const ratingChange =
-    summary.ratedAttempts > 0 ? ` (${summary.change >= 0 ? "+" : ""}${summary.change})` : "";
+    typeRating.ratedAttempts > 0
+      ? ` (${typeRating.change >= 0 ? "+" : ""}${typeRating.change})`
+      : "";
   const ratingDetails =
     summary.attempts > 0
       ? `${t("Training.Session.Solved")} ${summary.correct} / ${summary.attempts} · ${t("Training.Session.Success")} ${Math.round((summary.correct / summary.attempts) * 100)}%`
@@ -168,9 +173,9 @@ export default function TrainingTopBar({
           <span
             className={classes.chip}
             data-training-rating
-            aria-label={`${t("Training.Session.Rating")} ${summary.rating ?? "—"}${ratingChange}`}
+            aria-label={`${t("Training.Session.Rating")} ${typeRating.rating ?? "—"}${ratingChange}`}
           >
-            <span className={classes.you}>{t("Training.You")}</span> {summary.rating ?? "—"}
+            <span className={classes.you}>{t("Training.You")}</span> {typeRating.rating ?? "—"}
             {ratingChange}
           </span>
         </Tooltip>

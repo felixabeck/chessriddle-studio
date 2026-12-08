@@ -16,10 +16,19 @@ const verdict: TrainingVerdict = {
     correctMove: null,
     incorrectMovePath: null,
 };
+const rated = (rating: number | null, change = 0, ratedAttempts = 0) => ({
+    ratedAttempts,
+    change,
+    rating,
+});
+const ratings = (tactic: ReturnType<typeof rated>, positional = rated(null)) => ({
+    tactic,
+    positional,
+});
 test("summary counts finished attempts and rated deltas across consumers and resets with account identity", async () => {
     const api = vi.fn().mockResolvedValue({
         status: "connected",
-        account: { handle: "one", tactic_rating: 1500 },
+        account: { handle: "one", tactic_rating: 1500, positional_rating: null },
         durability_uncertain: false,
     });
     const store = createTrainingSummaryStore(api);
@@ -29,45 +38,56 @@ test("summary counts finished attempts and rated deltas across consumers and res
     const stopTwo = store.subscribe(two);
     await Promise.all([store.load(), store.load()]);
     expect(api).toHaveBeenCalledOnce();
-    expect(store.get().rating).toBe(1500);
-    store.record({ ...verdict, tooShort: true });
+    expect(store.get().ratings.tactic.rating).toBe(1500);
+    store.record({ ...verdict, tooShort: true }, "tactic");
     expect(store.get().attempts).toBe(0);
-    store.record(verdict);
-    store.record({
-        ...verdict,
-        isCorrect: false,
-        rated: false,
-        ratingChange: -20,
-        playerRating: null,
-    });
+    store.record(verdict, "tactic");
+    store.record(
+        {
+            ...verdict,
+            isCorrect: false,
+            rated: false,
+            ratingChange: -20,
+            playerRating: null,
+        },
+        "tactic",
+    );
     expect(store.get()).toEqual({
         handle: "one",
         attempts: 2,
-        ratedAttempts: 1,
         correct: 1,
-        change: 8,
-        rating: 1500,
+        ratings: ratings(rated(1500, 8, 1)),
         error: null,
         loading: false,
     });
     store.accept({
         status: "connected",
-        account: { handle: "one", username: "Renamed", plan: "gold", tactic_rating: 1400 },
+        account: {
+            handle: "one",
+            username: "Renamed",
+            plan: "gold",
+            tactic_rating: 1400,
+            positional_rating: null,
+        },
         durability_uncertain: false,
     });
-    expect(store.get().rating).toBe(1400);
+    expect(store.get().ratings.tactic.rating).toBe(1400);
     store.accept({
         status: "connected",
-        account: { handle: "two", username: "Other", plan: "free", tactic_rating: 1700 },
+        account: {
+            handle: "two",
+            username: "Other",
+            plan: "free",
+            tactic_rating: 1700,
+            positional_rating: null,
+        },
         durability_uncertain: false,
     });
     expect(store.get()).toEqual({
         handle: "two",
         attempts: 0,
-        ratedAttempts: 0,
         correct: 0,
-        change: 0,
-        rating: 1700,
+        ratings: ratings(rated(1700)),
         error: null,
         loading: false,
     });
@@ -75,10 +95,8 @@ test("summary counts finished attempts and rated deltas across consumers and res
     expect(store.get()).toEqual({
         handle: null,
         attempts: 0,
-        ratedAttempts: 0,
         correct: 0,
-        change: 0,
-        rating: null,
+        ratings: ratings(rated(null)),
         error: null,
         loading: false,
     });
@@ -89,13 +107,31 @@ test("summary counts finished attempts and rated deltas across consumers and res
 
 test("a zero rating change appears only after a finished rated attempt", () => {
     const store = createTrainingSummaryStore(vi.fn());
-    store.record({ ...verdict, rated: false, ratingChange: 0 });
-    expect(store.get().ratedAttempts).toBe(0);
-    store.record({ ...verdict, tooShort: true, ratingChange: 0 });
-    expect(store.get().ratedAttempts).toBe(0);
-    store.record({ ...verdict, ratingChange: 0 });
-    expect(store.get().ratedAttempts).toBe(1);
-    expect(store.get().change).toBe(0);
+    store.record({ ...verdict, rated: false, ratingChange: 0 }, "tactic");
+    expect(store.get().ratings.tactic.ratedAttempts).toBe(0);
+    store.record({ ...verdict, tooShort: true, ratingChange: 0 }, "tactic");
+    expect(store.get().ratings.tactic.ratedAttempts).toBe(0);
+    store.record({ ...verdict, ratingChange: 0 }, "tactic");
+    expect(store.get().ratings.tactic.ratedAttempts).toBe(1);
+    expect(store.get().ratings.tactic.change).toBe(0);
+});
+
+test("a positional verdict changes only the positional rating, which the profile seeds", async () => {
+    const store = createTrainingSummaryStore(
+        vi.fn().mockResolvedValue({
+            status: "connected",
+            account: { handle: "one", tactic_rating: 1500, positional_rating: 1320 },
+            durability_uncertain: false,
+        }),
+    );
+    await store.load();
+    expect(store.get().ratings).toEqual(ratings(rated(1500), rated(1320)));
+    store.record({ ...verdict, ratingChange: 12, playerRating: 1332 }, "positional");
+    expect(store.get()).toMatchObject({
+        attempts: 1,
+        correct: 1,
+        ratings: ratings(rated(1500), rated(1332, 12, 1)),
+    });
 });
 
 test.each(["rejected", "unreadable", "raw"] as const)(
@@ -108,18 +144,28 @@ test.each(["rejected", "unreadable", "raw"] as const)(
         const store = createTrainingSummaryStore(account);
         await store.load();
         expect(store.get()).toMatchObject({
-            rating: null,
+            ratings: ratings(rated(null)),
             loading: false,
             error: failure === "unreadable" ? "storage" : failure === "raw" ? "server" : "network",
         });
         account.mockResolvedValueOnce({
             status: "connected",
-            account: { handle: "account", username: "Player", plan: "gold", tactic_rating: 1550 },
+            account: {
+                handle: "account",
+                username: "Player",
+                plan: "gold",
+                tactic_rating: 1550,
+                positional_rating: null,
+            },
             durability_uncertain: false,
         });
         await store.load();
         expect(account).toHaveBeenCalledTimes(2);
-        expect(store.get()).toMatchObject({ rating: 1550, error: null, loading: false });
+        expect(store.get()).toMatchObject({
+            ratings: { tactic: { rating: 1550 } },
+            error: null,
+            loading: false,
+        });
         await store.load();
         expect(account).toHaveBeenCalledTimes(2);
     },
@@ -130,35 +176,43 @@ test("the first known handle after a failed profile read keeps finished attempts
     const store = createTrainingSummaryStore(account);
     await store.load();
     expect(store.get()).toMatchObject({ handle: null, error: "network" });
-    store.record(verdict);
+    store.record(verdict, "tactic");
     account.mockResolvedValueOnce({
         status: "connected",
-        account: { handle: "one", username: "Player", plan: "gold", tactic_rating: 1400 },
+        account: {
+            handle: "one",
+            username: "Player",
+            plan: "gold",
+            tactic_rating: 1400,
+            positional_rating: null,
+        },
         durability_uncertain: false,
     });
     await store.load();
     expect(store.get()).toEqual({
         handle: "one",
         attempts: 1,
-        ratedAttempts: 1,
         correct: 1,
-        change: 8,
-        rating: 1508,
+        ratings: ratings(rated(1508, 8, 1)),
         error: null,
         loading: false,
     });
     store.accept({
         status: "connected",
-        account: { handle: "two", username: "Other", plan: "free", tactic_rating: 1700 },
+        account: {
+            handle: "two",
+            username: "Other",
+            plan: "free",
+            tactic_rating: 1700,
+            positional_rating: null,
+        },
         durability_uncertain: false,
     });
     expect(store.get()).toEqual({
         handle: "two",
         attempts: 0,
-        ratedAttempts: 0,
         correct: 0,
-        change: 0,
-        rating: 1700,
+        ratings: ratings(rated(1700)),
         error: null,
         loading: false,
     });
@@ -182,10 +236,11 @@ test.each(["disconnect", "replacement"])(
                     username: "Other",
                     plan: "free",
                     tactic_rating: 1700,
+                    positional_rating: null,
                 },
                 durability_uncertain: false,
             });
-            store.record(verdict);
+            store.record(verdict, "tactic");
         }
         const replacement = store.get();
         const listener = vi.fn();

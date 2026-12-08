@@ -36,6 +36,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["chessriddleMistakeCount", ChessRiddleCommandError],
     ["chessriddleTrainingSubmit", ChessRiddleCommandError],
     ["chessriddleTrainingHint", ChessRiddleCommandError],
+    ["chessriddleTrainingClassify", ChessRiddleCommandError],
     ["chessriddleOpenUpgrade", ChessRiddleCommandError],
     ["chessriddleOpenWebsite", ChessRiddleCommandError],
     ["chessriddleTrainingSettings", ChessRiddleCommandError],

@@ -21,7 +21,13 @@ installMatchMediaStub();
 
 const connected: AccountStatus = {
   status: "connected",
-  account: { handle: "native-account", username: "Alex", plan: "gold", tactic_rating: 1500 },
+  account: {
+    handle: "native-account",
+    username: "Alex",
+    plan: "gold",
+    tactic_rating: 1500,
+    positional_rating: null,
+  },
   durability_uncertain: false,
 };
 let host: HTMLDivElement;

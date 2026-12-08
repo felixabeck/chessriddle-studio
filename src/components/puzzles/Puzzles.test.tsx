@@ -283,6 +283,7 @@ const trainingPuzzle: TrainingPuzzle = {
   sideToMove: "black",
   puzzleRating: 1500,
   solutionPlyCount: 3,
+  kind: "tactic",
 };
 const connectedAccount = {
   status: "connected",

@@ -3,6 +3,8 @@ import { makeUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
 import { expect, test, vi } from "vitest";
 import type {
+    TrainingClassification,
+    TrainingClassifyRequest,
     TrainingHintRequest,
     TrainingPuzzle,
     TrainingSettingsChange,
@@ -28,6 +30,7 @@ const puzzle: TrainingPuzzle = {
     sideToMove: "black",
     puzzleRating: 1500,
     solutionPlyCount: 3,
+    kind: "tactic",
 };
 const verdict: TrainingVerdict = {
     isCorrect: true,
@@ -70,6 +73,8 @@ function fixture(
         chessriddleTrainingHint: vi.fn<(request: TrainingHintRequest) => Promise<string | null>>(
             async () => "g1",
         ),
+        chessriddleTrainingClassify:
+            vi.fn<(request: TrainingClassifyRequest) => Promise<TrainingClassification>>(),
         chessriddleOpenUpgrade: vi.fn().mockResolvedValue(undefined),
     };
     let clock = 0;
@@ -78,7 +83,7 @@ function fixture(
     const summary = createTrainingSummaryStore(
         vi.fn().mockResolvedValue({
             status: "connected",
-            account: { handle: "account", tactic_rating: 1500 },
+            account: { handle: "account", tactic_rating: 1500, positional_rating: null },
             durability_uncertain: false,
         }),
     );
@@ -122,9 +127,11 @@ test.each([false, true])(
         await first;
         expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
             "tactics",
+            "tactic",
             [],
             250,
             fails ? null : "fork",
+            null,
         );
         expect(settings.get().values.motif).toBe("fork");
     },
@@ -155,7 +162,14 @@ test("next waits for a pending save and uses the saved filters", async () => {
     const { save, saved, next, api } = await nextDuringSettingsSave();
     save.resolve(saved);
     await next;
-    expect(api.chessriddleTrainingNext).toHaveBeenCalledExactlyOnceWith("tactics", [], 500, "pin");
+    expect(api.chessriddleTrainingNext).toHaveBeenCalledExactlyOnceWith(
+        "tactics",
+        "tactic",
+        [],
+        500,
+        "pin",
+        null,
+    );
 });
 
 test("next waits for a failed save's reconciliation and uses the confirmed old filters", async () => {
@@ -165,7 +179,14 @@ test("next waits for a failed save's reconciliation and uses the confirmed old f
     expect(api.chessriddleTrainingNext).not.toHaveBeenCalled();
     reconciliation.resolve(old);
     await next;
-    expect(api.chessriddleTrainingNext).toHaveBeenCalledExactlyOnceWith("tactics", [], 250, "fork");
+    expect(api.chessriddleTrainingNext).toHaveBeenCalledExactlyOnceWith(
+        "tactics",
+        "tactic",
+        [],
+        250,
+        "fork",
+        null,
+    );
 });
 
 test("closing a tab while next waits for a save retires the waiting request", async () => {
@@ -202,7 +223,14 @@ test("two tabs share settings and summary while each submission keeps its reques
     settings.change({ motif: "pin", difficulty: 500 });
     await vi.waitFor(() => expect(settings.get().saving).toBe(false));
     await sessions.next("other");
-    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith("tactics", [], 500, "pin");
+    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+        "tactics",
+        "tactic",
+        [],
+        500,
+        "pin",
+        null,
+    );
     fill(sessions);
     await sessions.submit("tab");
     expect(api.chessriddleTrainingSubmit).toHaveBeenLastCalledWith(
@@ -210,7 +238,14 @@ test("two tabs share settings and summary while each submission keeps its reques
     );
     expect(summary.get().attempts).toBe(1);
     await sessions.next("other", "mistakes");
-    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith("mistakes", [], null, null);
+    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+        "mistakes",
+        "tactic",
+        [],
+        null,
+        null,
+        null,
+    );
 });
 
 test.each(["notConnected", "authentication", "invalidGrant"])(
@@ -250,11 +285,25 @@ test("turning solution length off immediately relaxes the current puzzle's thres
     expect(sessions.get("tab")?.inputNotice).toBe("inputLimit");
     expect(sessions.get("tab")?.puzzle).toBe(state.puzzle);
     expect(sessions.get("tab")?.elapsedStart).toBe(state.elapsedStart);
-    expect(api.chessriddleTrainingNext).toHaveBeenCalledExactlyOnceWith("tactics", [], 0, null);
+    expect(api.chessriddleTrainingNext).toHaveBeenCalledExactlyOnceWith(
+        "tactics",
+        "tactic",
+        [],
+        0,
+        null,
+        null,
+    );
     await sessions.submit("tab");
     expect(api.chessriddleTrainingSubmit.mock.calls[0][0].motif).toBeNull();
     await sessions.next("tab");
-    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith("tactics", [], 500, "pin");
+    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+        "tactics",
+        "tactic",
+        [],
+        500,
+        "pin",
+        null,
+    );
 });
 
 test("turning solution length on immediately raises the threshold and preserves deeper nodes", async () => {
@@ -414,8 +463,8 @@ test("a closed tab ignores late fetch and submit results without recreating its 
     pending.resolve(verdict);
     await submitting;
     expect(summary.get().attempts).toBe(1);
-    expect(summary.get().change).toBe(8);
-    expect(summary.get().rating).toBe(verdict.playerRating);
+    expect(summary.get().ratings.tactic.change).toBe(8);
+    expect(summary.get().ratings.tactic.rating).toBe(verdict.playerRating);
     expect(sessions.get("tab")?.phase).toBe("idle");
     sessions.remove("tab");
     expect(sessions.get("tab")).toBeUndefined();
@@ -430,12 +479,22 @@ test("a late submit verdict leaves the new account's summary unchanged", async (
     const submitting = sessions.submit("tab");
     summary.accept({
         status: "connected",
-        account: { handle: "other", username: "Other", plan: "free", tactic_rating: 1700 },
+        account: {
+            handle: "other",
+            username: "Other",
+            plan: "free",
+            tactic_rating: 1700,
+            positional_rating: null,
+        },
         durability_uncertain: false,
     });
     pending.resolve(verdict);
     await submitting;
-    expect(summary.get()).toMatchObject({ attempts: 0, change: 0, rating: 1700, handle: "other" });
+    expect(summary.get()).toMatchObject({
+        attempts: 0,
+        ratings: { tactic: { change: 0, rating: 1700 } },
+        handle: "other",
+    });
 });
 
 test.each(["network", "submissionInProgress", "engineBusy", "engineUnavailable"])(
@@ -548,8 +607,10 @@ test.each(["tactics", "mistakes"] as const)(
         await sessions.next("tab");
         expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
             source,
+            "tactic",
             source === "mistakes" ? [1] : [],
             source === "tactics" ? 0 : null,
+            null,
             null,
         );
         expect(sessions.get("tab")?.puzzle?.id).toBe(2);
@@ -568,7 +629,7 @@ test("timed-out mistake exclusions drop the oldest id at fifty", async () => {
         Array.from({ length: 50 }, (_, i) => i + 2),
     );
     await sessions.next("tab");
-    expect(api.chessriddleTrainingNext.mock.calls.at(-1)?.[1]).toEqual(
+    expect(api.chessriddleTrainingNext.mock.calls.at(-1)?.[2]).toEqual(
         Array.from({ length: 50 }, (_, i) => i + 2),
     );
 });
@@ -1052,3 +1113,245 @@ test("an unrated tactic is submitted unrated", async () => {
         expect.objectContaining({ rated: false }),
     );
 });
+
+const positionalPuzzle: TrainingPuzzle = {
+    ...puzzle,
+    id: 7,
+    puzzleRating: 1610,
+    solutionPlyCount: 1,
+    kind: "positional",
+};
+const maskedPuzzle: TrainingPuzzle = {
+    ...positionalPuzzle,
+    puzzleRating: null,
+    solutionPlyCount: 0,
+    kind: null,
+};
+const classification = (
+    classifiedAs: "tactic" | "positional",
+    resolvedType: "tactic" | "positional" = "positional",
+): TrainingClassification => ({
+    classifiedAs,
+    resolvedType,
+    correct: classifiedAs === resolvedType,
+    puzzle: { ...positionalPuzzle, kind: resolvedType },
+});
+
+test("each mode fetches with its own filters and mistakes never send a remembered mode", async () => {
+    const { sessions, settings, api } = fixture({
+        chessriddleTrainingSettings: vi.fn().mockResolvedValue({
+            ...defaultTrainingSettings,
+            difficulty: 250,
+            motif: "fork",
+            positionalPercentage: 30,
+        }),
+        chessriddleSaveTrainingSettings: vi.fn(),
+        chessriddleTrainingMotifs: vi.fn().mockResolvedValue(["fork"]),
+    });
+    await settings.load();
+    await sessions.next("tab", "tactics", "tactic");
+    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+        "tactics",
+        "tactic",
+        [],
+        250,
+        "fork",
+        null,
+    );
+    api.chessriddleTrainingNext.mockResolvedValueOnce(positionalPuzzle);
+    await sessions.next("tab", "tactics", "positional");
+    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+        "tactics",
+        "positional",
+        [],
+        250,
+        null,
+        null,
+    );
+    api.chessriddleTrainingNext.mockResolvedValueOnce(maskedPuzzle);
+    await sessions.next("tab", "tactics", "mixed");
+    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+        "tactics",
+        "mixed",
+        [],
+        250,
+        null,
+        30,
+    );
+    expect(sessions.get("tab")).toMatchObject({ mode: "mixed", puzzle: maskedPuzzle });
+    const mistakes = ["mistakes", "tactic", [], null, null, null];
+    await sessions.next("tab", "mistakes");
+    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(...mistakes);
+    // "Next" and a retry keep the source and still send no mode for mistakes.
+    await sessions.next("tab");
+    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(...mistakes);
+    api.chessriddleTrainingNext.mockRejectedValueOnce("network");
+    await sessions.next("tab");
+    await sessions.retry("tab");
+    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(...mistakes);
+    // Back to the ChessRiddle source, the tab's mode returns.
+    api.chessriddleTrainingNext.mockResolvedValueOnce(maskedPuzzle);
+    await sessions.next("tab", "tactics");
+    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+        "tactics",
+        "mixed",
+        [],
+        250,
+        null,
+        30,
+    );
+});
+
+test("a positional puzzle takes exactly one move, whatever the move counter shows", async () => {
+    const { sessions, api } = fixture();
+    api.chessriddleTrainingNext.mockResolvedValueOnce(positionalPuzzle);
+    await sessions.next("tab", "tactics", "positional");
+    const tree = () => sessions.get("tab")!.treeStore!.getState();
+    expect(sessions.canSubmit("tab")).toBe(false);
+    sessions.append("tab", "e7e5");
+    expect(sessions.canSubmit("tab")).toBe(true);
+    sessions.append("tab", "g1f3");
+    expect(tree().position).toEqual([0]);
+    expect(sessions.get("tab")?.inputNotice).toBe("oneDecision");
+    tree().goToStart();
+    sessions.append("tab", "d7d5");
+    expect(tree().root.children).toHaveLength(1);
+    expect(sessions.get("tab")?.inputNotice).toBe("oneDecision");
+    await sessions.submit("tab");
+    expect(api.chessriddleTrainingSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+            kind: "positional",
+            classifiedAs: null,
+            tree: { move: "e7e5", children: [] },
+        }),
+    );
+});
+
+test("an unclassified mixed puzzle refuses moves, hint, submit, Show solution and the rated change", async () => {
+    const { sessions, api } = fixture();
+    api.chessriddleTrainingNext.mockResolvedValueOnce(maskedPuzzle);
+    await sessions.next("tab", "tactics", "mixed");
+    sessions.append("tab", "e7e5");
+    expect(sessions.get("tab")!.treeStore!.getState().root.children).toHaveLength(0);
+    expect(sessions.get("tab")?.inputNotice).toBe("classifyFirst");
+    expect(sessions.canSubmit("tab")).toBe(false);
+    expect(sessions.canChangeRated("tab")).toBe(false);
+    await sessions.hint("tab");
+    await sessions.submit("tab");
+    await sessions.submit("tab", true);
+    expect(api.chessriddleTrainingHint).not.toHaveBeenCalled();
+    expect(api.chessriddleTrainingSubmit).not.toHaveBeenCalled();
+    expect(sessions.get("tab")?.phase).toBe("solving");
+});
+
+test("a classification unmasks the puzzle in place and the submit carries the guess", async () => {
+    const { sessions, api, summary } = fixture();
+    api.chessriddleTrainingNext.mockResolvedValueOnce(maskedPuzzle);
+    await sessions.next("tab", "tactics", "mixed");
+    const treeStore = sessions.get("tab")!.treeStore;
+    api.chessriddleTrainingClassify.mockResolvedValueOnce(classification("positional"));
+    await sessions.classify("tab", "positional");
+    expect(api.chessriddleTrainingClassify).toHaveBeenCalledExactlyOnceWith({
+        puzzleId: 7,
+        decisionFen: maskedPuzzle.decisionFen,
+        guess: "positional",
+    });
+    expect(sessions.get("tab")).toMatchObject({
+        puzzle: { kind: "positional", puzzleRating: 1610, solutionPlyCount: 1 },
+        classification: { classifiedAs: "positional", resolvedType: "positional", correct: true },
+        classifyPending: false,
+        treeStore,
+    });
+    // Classified once, it is not asked again.
+    await sessions.classify("tab", "tactic");
+    expect(api.chessriddleTrainingClassify).toHaveBeenCalledOnce();
+    sessions.append("tab", "e7e5");
+    await sessions.submit("tab");
+    expect(api.chessriddleTrainingSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({ kind: "positional", classifiedAs: "positional" }),
+    );
+    expect(summary.get().ratings.positional.ratedAttempts).toBe(1);
+    expect(summary.get().ratings.tactic.ratedAttempts).toBe(0);
+});
+
+test("the server's earlier guess is the result, even when it differs from the click", async () => {
+    const { sessions, api } = fixture();
+    api.chessriddleTrainingNext.mockResolvedValueOnce(maskedPuzzle);
+    await sessions.next("tab", "tactics", "mixed");
+    api.chessriddleTrainingClassify.mockResolvedValueOnce(classification("tactic"));
+    await sessions.classify("tab", "positional");
+    expect(sessions.get("tab")?.classification).toEqual({
+        classifiedAs: "tactic",
+        resolvedType: "positional",
+        correct: false,
+    });
+    // The submit carries the committed guess, not the click.
+    sessions.append("tab", "e7e5");
+    await sessions.submit("tab");
+    expect(api.chessriddleTrainingSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({ kind: "positional", classifiedAs: "tactic" }),
+    );
+});
+
+test.each([
+    ["updateRequired", false],
+    ["notConnected", true],
+] as const)(
+    "a failed classification shows %s and keeps the puzzle masked",
+    async (error, resets) => {
+        const { sessions, api, settings } = fixture();
+        api.chessriddleTrainingNext.mockResolvedValueOnce(maskedPuzzle);
+        await sessions.next("tab", "tactics", "mixed");
+        const settingsReset = vi.spyOn(settings, "reset");
+        api.chessriddleTrainingClassify.mockRejectedValueOnce(error);
+        await sessions.classify("tab", "tactic");
+        expect(sessions.get("tab")).toMatchObject({
+            phase: "solving",
+            puzzle: maskedPuzzle,
+            classification: null,
+            classifyPending: false,
+            classifyError: error,
+        });
+        expect(settingsReset).toHaveBeenCalledTimes(resets ? 1 : 0);
+        api.chessriddleTrainingClassify.mockResolvedValueOnce(classification("tactic", "tactic"));
+        await sessions.classify("tab", "tactic");
+        expect(sessions.get("tab")).toMatchObject({
+            classifyError: null,
+            puzzle: { kind: "tactic" },
+        });
+    },
+);
+
+// An unclassified puzzle cannot be submitted, so only a new puzzle or a closed tab can overtake
+// a pending classification.
+test.each(["next", "remove"] as const)(
+    "a classification arriving after %s is dropped",
+    async (action) => {
+        const { sessions, api } = fixture();
+        api.chessriddleTrainingNext.mockResolvedValueOnce(maskedPuzzle);
+        await sessions.next("tab", "tactics", "mixed");
+        const pending = deferred<TrainingClassification>();
+        api.chessriddleTrainingClassify.mockReturnValueOnce(pending.promise);
+        const classifying = sessions.classify("tab", "positional");
+        expect(sessions.get("tab")?.classifyPending).toBe(true);
+        // A second guess while one is pending is not sent.
+        await sessions.classify("tab", "tactic");
+        expect(api.chessriddleTrainingClassify).toHaveBeenCalledTimes(1);
+        if (action === "next") await sessions.next("tab");
+        else sessions.remove("tab");
+        pending.resolve(classification("positional"));
+        await classifying;
+        const state = sessions.get("tab");
+        expect(
+            state && {
+                classification: state.classification,
+                classifyPending: state.classifyPending,
+                id: state.puzzle?.id,
+            },
+        ).toEqual(
+            action === "remove"
+                ? undefined
+                : { classification: null, classifyPending: false, id: puzzle.id },
+        );
+    },
+);

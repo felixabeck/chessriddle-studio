@@ -37,9 +37,9 @@ async chessriddleTrainingAvailable() : Promise<Result<boolean, AccountError>> {
     else return { status: "error", error: e  as any };
 }
 },
-async chessriddleTrainingNext(source: TrainingSource, excludeIds: number[], difficulty: number | null, motif: string | null) : Promise<Result<TrainingPuzzle | null, AccountError>> {
+async chessriddleTrainingNext(source: TrainingSource, mode: TrainingMode, excludeIds: number[], difficulty: number | null, motif: string | null, positionalPercentage: number | null) : Promise<Result<TrainingPuzzle | null, AccountError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("chessriddle_training_next", { source, excludeIds, difficulty, motif }) };
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_training_next", { source, mode, excludeIds, difficulty, motif, positionalPercentage }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -64,6 +64,14 @@ async chessriddleTrainingSubmit(request: TrainingSubmission) : Promise<Result<Tr
 async chessriddleTrainingHint(request: TrainingHintRequest) : Promise<Result<string | null, AccountError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("chessriddle_training_hint", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async chessriddleTrainingClassify(request: TrainingClassifyRequest) : Promise<Result<TrainingClassification, AccountError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_training_classify", { request }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2986,7 +2994,7 @@ export type AccountIdentity = { provider: string; account: string }
 export type AccountImportRequest = { provider: string; account: string; accountHandle: LichessAccountHandle | null; destination: PathRef; pendingBatch: FileWorkspaceHandle | null; sinceMs: bigint | null; target: AccountImportTarget }
 export type AccountImportResult = { collectionNotice: boolean }
 export type AccountImportTarget = { kind: "linked"; collection: string } | { kind: "unlinked"; database: DatabaseHandle; title: string }
-export type AccountProfile = { handle: ChessRiddleAccountHandle; username: string | null; plan: Plan; tactic_rating: number | null }
+export type AccountProfile = { handle: ChessRiddleAccountHandle; username: string | null; plan: Plan; tactic_rating: number | null; positional_rating: number | null }
 export type AccountStatus = { status: "disconnected" } | { status: "reconnectNeeded" } | { status: "statusUnreadable"; error: AccountError } | { status: "connected"; account: AccountProfile; durability_uncertain: boolean }
 /**
  * One task the player kept from a Coach proposal (step 20, D).
@@ -5085,6 +5093,15 @@ export type TournamentSort = "name" | "date" | "players" | "games" | "avgElo"
 export type TrackedGame = { id: number; stamp?: string | null }
 export type TrainingArea = { id: string; name: string; weeklyTargetMinutes: number | null; sortOrder: number }
 export type TrainingAreaMinutes = { areaId: string; minutes: number }
+/**
+ * The server's answer to a guess: its first committed guess (which wins over a later one), the
+ * real type, and the now unmasked puzzle.
+ */
+export type TrainingClassification = { classifiedAs: TrainingPuzzleType; resolvedType: TrainingPuzzleType; correct: boolean; puzzle: TrainingPuzzle }
+/**
+ * A type guess for a mixed puzzle, bound to the masked puzzle it was made for.
+ */
+export type TrainingClassifyRequest = { puzzleId: number; decisionFen: string; guess: TrainingPuzzleType }
 export type TrainingDrawDetail = { kind: TrainingDrawKind; san: string }
 export type TrainingDrawKind = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoves"
 /**
@@ -5113,9 +5130,29 @@ files: MaterialFileInfo[];
 filesUnavailable: boolean }
 export type TrainingMinutesSummary = { byArea: TrainingAreaMinutes[]; withoutAreaMinutes: number; totalMinutes: number; sessionCount: number }
 export type TrainingMinutesSummaryQuery = { startDate: string; endDate: string }
+/**
+ * The website's puzzle modes for the ChessRiddle source. Mistakes always use `Tactic`.
+ */
+export type TrainingMode = "tactic" | "positional" | "mixed"
 export type TrainingPlan = { goal: string; note: string; firstWeekday: number; areas: TrainingArea[]; weeklyQuestions: TrainingReviewQuestion[]; monthlyQuestions: TrainingReviewQuestion[]; createdAt: number; updatedAt: number }
 export type TrainingPlanState = { plan: TrainingPlan | null; setupDismissed: boolean }
-export type TrainingPuzzle = { id: number; source: TrainingSource; preEntranceFen: string; entranceMove: string; decisionFen: string; sideToMove: TrainingSide; puzzleRating: number; solutionPlyCount: number }
+export type TrainingPuzzle = { id: number; source: TrainingSource; preEntranceFen: string; entranceMove: string; decisionFen: string; sideToMove: TrainingSide; 
+/**
+ * Missing for a masked mixed puzzle: the server withholds its rating until it is classified.
+ */
+puzzleRating: number | null; 
+/**
+ * `0` for a masked mixed puzzle, whose solution length is withheld too.
+ */
+solutionPlyCount: number; 
+/**
+ * Missing until a mixed puzzle is classified.
+ */
+kind: TrainingPuzzleType | null }
+/**
+ * A puzzle's type, and a type guess. A mixed puzzle has none until it is classified.
+ */
+export type TrainingPuzzleType = "tactic" | "positional"
 export type TrainingReview = { id: string; periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null; createdAt: number; updatedAt: number }
 export type TrainingReviewAnswer = { question: string; answer: string }
 export type TrainingReviewListQuery = { limit: number; offset: number }
@@ -5132,15 +5169,23 @@ export type TrainingSessionNoteListResult = { notes: TrainingSessionNote[]; tota
  * One account setting. A save names the settings it changes, so it never writes back a value
  * the website changed since Studio read it.
  */
-export type TrainingSettingField = "difficulty" | "motif" | "showTimer" | "showMoveCounter" | "timerMode" | "timerDuration" | "ratedDefault" | "showMoves"
-export type TrainingSettings = { difficulty: number; motif: string | null; showTimer: boolean; showMoveCounter: boolean; timerMode: string; timerDuration: number; ratedDefault: boolean; showMoves: boolean }
+export type TrainingSettingField = "difficulty" | "motif" | "showTimer" | "showMoveCounter" | "timerMode" | "timerDuration" | "ratedDefault" | "showMoves" | "positionalPercentage"
+export type TrainingSettings = { difficulty: number; motif: string | null; showTimer: boolean; showMoveCounter: boolean; timerMode: string; timerDuration: number; ratedDefault: boolean; showMoves: boolean; positionalPercentage: number }
 /**
  * A save: the settings as the renderer holds them and the fields the user changed.
  */
 export type TrainingSettingsChange = { settings: TrainingSettings; fields: TrainingSettingField[] }
 export type TrainingSide = "white" | "black"
 export type TrainingSource = "tactics" | "mistakes"
-export type TrainingSubmission = { puzzleId: number; source: TrainingSource; decisionFen: string; tree: TrainingTreeNode; elapsedMs: number; solutionShown: boolean; rated: boolean; idempotencyKey: string; motif: string | null }
+export type TrainingSubmission = { puzzleId: number; source: TrainingSource; decisionFen: string; tree: TrainingTreeNode; elapsedMs: number; solutionShown: boolean; rated: boolean; idempotencyKey: string; motif: string | null; 
+/**
+ * The puzzle's type; a mixed puzzle is submitted only once it is classified.
+ */
+kind: TrainingPuzzleType; 
+/**
+ * The committed type guess of a mixed puzzle.
+ */
+classifiedAs: TrainingPuzzleType | null }
 /**
  * One task on one day.
  */

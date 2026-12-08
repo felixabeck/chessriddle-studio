@@ -1,6 +1,8 @@
 import type {
     AccountError,
+    TrainingMode,
     TrainingPuzzle,
+    TrainingPuzzleType,
     TrainingSource,
     TrainingSubmission,
     TrainingVerdict,
@@ -33,18 +35,27 @@ type TrainingApi = Pick<
     | "chessriddleMistakeCount"
     | "chessriddleTrainingSubmit"
     | "chessriddleTrainingHint"
+    | "chessriddleTrainingClassify"
     | "chessriddleOpenUpgrade"
 >;
 type Operation = "availability" | "next" | "submit";
+/** The server's answer to a mixed puzzle's type guess; its first guess wins. */
+export type TrainingClassificationResult = {
+    classifiedAs: TrainingPuzzleType;
+    resolvedType: TrainingPuzzleType;
+    correct: boolean;
+};
 export type TrainingSession = {
     source: TrainingSource;
+    /** The website's mode of the ChessRiddle source; mistakes ignore it. */
+    mode: TrainingMode;
     available: boolean | null;
     mistakeCount: number | null;
     mistakeCountError: AccountError | null;
     upgradeError: AccountError | null;
     puzzle: TrainingPuzzle | null;
     treeStore: TreeStore | null;
-    inputNotice: "oneSolverMove" | "inputLimit" | null;
+    inputNotice: "oneSolverMove" | "inputLimit" | "oneDecision" | "classifyFirst" | null;
     rejectedTree: string | null;
     phase: "idle" | "loading" | "solving" | "submitting" | "verdict" | "error" | "empty";
     elapsedStart: number | null;
@@ -68,6 +79,10 @@ export type TrainingSession = {
     rated: boolean;
     /** The engine card started the tab's engines once; later the card's own toggle decides. */
     engineAutoStarted: boolean;
+    /** The committed type guess of a mixed puzzle; null before it and for other puzzles. */
+    classification: TrainingClassificationResult | null;
+    classifyPending: boolean;
+    classifyError: AccountError | null;
 };
 
 type Entry = {
@@ -78,6 +93,7 @@ type Entry = {
     countRequest: symbol | null;
     upgradeRequest: symbol | null;
     hintRequest: symbol | null;
+    classifyRequest: symbol | null;
     listeners: Set<() => void>;
     unsubscribeTree?: () => void;
 };
@@ -130,6 +146,10 @@ export function createChessRiddleTrainingSessions(
                     hintUsed: false,
                     rated: false,
                     engineAutoStarted: false,
+                    mode: "tactic",
+                    classification: null,
+                    classifyPending: false,
+                    classifyError: null,
                 },
                 request: null,
                 availabilityRequest: null,
@@ -137,6 +157,7 @@ export function createChessRiddleTrainingSessions(
                 countRequest: null,
                 upgradeRequest: null,
                 hintRequest: null,
+                classifyRequest: null,
                 listeners: new Set(),
             });
         return entries.get(tabId)!;
@@ -146,6 +167,9 @@ export function createChessRiddleTrainingSessions(
         for (const listener of entry.listeners) listener();
     };
     const inputRules = (state: TrainingSession) => {
+        // A one-decision puzzle takes exactly one move, whatever the move counter shows
+        // (ChessRiddle product decision p-20260817-01).
+        if (state.puzzle?.kind === "positional") return { cap: 1, threshold: 1 };
         const showLength = settings.effective().showMoveCounter && state.rejectedTree === null;
         const length = state.puzzle?.solutionPlyCount ?? 0;
         return {
@@ -221,15 +245,19 @@ export function createChessRiddleTrainingSessions(
         entry.availabilityPromise = promise;
         return promise;
     };
-    const next = async (tabId: string, source?: TrainingSource) => {
+    /** Loads a puzzle. Without a source or mode the tab's current ones stay, as for a retry. */
+    const next = async (tabId: string, source?: TrainingSource, mode?: TrainingMode) => {
         const entry = entries.get(tabId);
         if (!entry || entry.state.phase === "submitting") return;
         const identity = begin(entry);
         const selectedSource = source ?? entry.state.source;
+        const selectedMode = mode ?? entry.state.mode;
         disposeTree(entry);
         entry.hintRequest = null;
+        entry.classifyRequest = null;
         publish(entry, {
             source: selectedSource,
+            mode: selectedMode,
             phase: "loading",
             puzzle: null,
             treeStore: null,
@@ -246,18 +274,26 @@ export function createChessRiddleTrainingSessions(
             hintPending: false,
             hintError: null,
             hintUsed: false,
+            classification: null,
+            classifyPending: false,
+            classifyError: null,
         });
         try {
             await Promise.all([settings.load(), summary.load()]);
             await settings.settled();
             if (!current(tabId, entry, identity)) return;
             const effective = settings.effective();
-            const motif = selectedSource === "tactics" ? effective.motif : null;
+            // The source decides first: mistakes always ask in tactic mode and without filters.
+            const fetchMode: TrainingMode = selectedSource === "tactics" ? selectedMode : "tactic";
+            const motif =
+                selectedSource === "tactics" && fetchMode === "tactic" ? effective.motif : null;
             const puzzle = await api.chessriddleTrainingNext(
                 selectedSource,
+                fetchMode,
                 selectedSource === "mistakes" ? [...entry.state.timedOutMistakeIds] : [],
                 selectedSource === "tactics" ? effective.difficulty : null,
                 motif,
+                fetchMode === "mixed" ? effective.positionalPercentage : null,
             );
             if (!current(tabId, entry, identity)) return;
             if (puzzle) trainingDecision(puzzle);
@@ -294,6 +330,7 @@ export function createChessRiddleTrainingSessions(
     const send = async (tabId: string, entry: Entry, request: TrainingSubmission) => {
         const identity = begin(entry);
         const accountIdentity = summary.identity();
+        // No classify request can be pending: an unclassified puzzle is never submitted.
         entry.hintRequest = null;
         publish(entry, {
             phase: "submitting",
@@ -308,7 +345,7 @@ export function createChessRiddleTrainingSessions(
         try {
             const verdict = await api.chessriddleTrainingSubmit(request);
             // The server already recorded the attempt, and the summary is global across tabs.
-            summary.record(verdict, accountIdentity);
+            summary.record(verdict, request.kind, accountIdentity);
             if (!current(tabId, entry, identity)) return;
             let solutionMarks: SolutionMarks | null = null;
             if (!verdict.tooShort && entry.state.puzzle && entry.state.treeStore) {
@@ -338,7 +375,8 @@ export function createChessRiddleTrainingSessions(
         const entry = entries.get(tabId);
         if (!entry || entry.state.phase !== "solving" || !entry.state.puzzle) return;
         const { puzzle, treeStore, elapsedStart } = entry.state;
-        if (!treeStore || (!solutionShown && !canSubmit(tabId))) return;
+        // A mixed puzzle is solved, and its solution shown, only after the type guess.
+        if (!treeStore || !puzzle.kind || (!solutionShown && !canSubmit(tabId))) return;
         const tree = trainingSubmissionTree(treeStore.getState().root);
         const request: TrainingSubmission = Object.freeze({
             puzzleId: puzzle.id,
@@ -353,6 +391,8 @@ export function createChessRiddleTrainingSessions(
             rated: entry.state.rated,
             idempotencyKey: uuid(),
             motif: entry.state.motif,
+            kind: puzzle.kind,
+            classifiedAs: entry.state.classification?.classifiedAs ?? null,
         });
         await send(tabId, entry, request);
     };
@@ -362,6 +402,7 @@ export function createChessRiddleTrainingSessions(
         return (
             !!state &&
             state.phase === "solving" &&
+            !!state.puzzle?.kind &&
             !!tree &&
             canSubmitTraining(tree, inputRules(state).threshold) &&
             JSON.stringify(trainingSubmissionTree(tree.root)) !== state.rejectedTree
@@ -374,6 +415,7 @@ export function createChessRiddleTrainingSessions(
             !!state &&
             state.phase === "solving" &&
             state.source === "tactics" &&
+            !!state.puzzle?.kind &&
             !state.hintUsed &&
             !state.treeStore?.getState().root.children.length
         );
@@ -453,9 +495,17 @@ export function createChessRiddleTrainingSessions(
                 return;
             const tree = entry.state.treeStore?.getState();
             if (!tree) return;
+            if (!entry.state.puzzle.kind) {
+                publish(entry, { inputNotice: "classifyFirst" });
+                return;
+            }
             const gate = trainingMoveNotice(tree, token, inputRules(entry.state).cap);
             if (gate.notice) {
-                publish(entry, { inputNotice: gate.notice });
+                publish(entry, {
+                    // Every refused move of a one-decision puzzle gets the website's one notice.
+                    inputNotice:
+                        entry.state.puzzle.kind === "positional" ? "oneDecision" : gate.notice,
+                });
                 return;
             }
             if (gate.existing !== undefined) tree.goToMove([...tree.position, gate.existing]);
@@ -546,7 +596,8 @@ export function createChessRiddleTrainingSessions(
             const entry = entries.get(tabId);
             const { puzzle, treeStore, phase, atStart, hintPending } = entry?.state ?? {};
             const tree = treeStore?.getState();
-            if (!entry || !puzzle || !tree || phase !== "solving" || atStart || hintPending) return;
+            if (!entry || !puzzle?.kind || !tree || phase !== "solving" || atStart || hintPending)
+                return;
             const fen = tree.currentNode().fen;
             const identity = Symbol("training hint");
             entry.hintRequest = identity;
@@ -575,6 +626,50 @@ export function createChessRiddleTrainingSessions(
                     publish(entry, { hintPending: false, hintError: handleAccountError(cause) });
             } finally {
                 if (entry.hintRequest === identity) entry.hintRequest = null;
+            }
+        },
+        /**
+         * Commits the type guess of a mixed puzzle. The answer carries the server's first guess,
+         * which wins over this one, and the puzzle itself, which replaces the masked one.
+         */
+        async classify(tabId: string, guess: TrainingPuzzleType) {
+            const entry = entries.get(tabId);
+            const { puzzle, phase, classifyPending } = entry?.state ?? {};
+            if (!entry || !puzzle || puzzle.kind || phase !== "solving" || classifyPending) return;
+            const identity = Symbol("training classify");
+            entry.classifyRequest = identity;
+            // A new puzzle or a closed tab drops the request.
+            const live = () =>
+                entries.get(tabId) === entry &&
+                entry.classifyRequest === identity &&
+                entry.state.puzzle === puzzle &&
+                entry.state.phase === "solving";
+            publish(entry, { classifyPending: true, classifyError: null, inputNotice: null });
+            try {
+                const result = await api.chessriddleTrainingClassify({
+                    puzzleId: puzzle.id,
+                    decisionFen: puzzle.decisionFen,
+                    guess,
+                });
+                if (!live()) return;
+                // The decision position is the same, so the tree, still empty, stays.
+                publish(entry, {
+                    puzzle: result.puzzle,
+                    classification: {
+                        classifiedAs: result.classifiedAs,
+                        resolvedType: result.resolvedType,
+                        correct: result.correct,
+                    },
+                    classifyPending: false,
+                });
+            } catch (cause) {
+                if (live())
+                    publish(entry, {
+                        classifyPending: false,
+                        classifyError: handleAccountError(cause),
+                    });
+            } finally {
+                if (entry.classifyRequest === identity) entry.classifyRequest = null;
             }
         },
         async refreshMistakeCount(tabId: string) {
@@ -614,10 +709,18 @@ export function createChessRiddleTrainingSessions(
 
 export const chessRiddleTrainingSessions = createChessRiddleTrainingSessions({
     chessriddleTrainingAvailable: () => tauri.chessriddleTrainingAvailable(),
-    chessriddleTrainingNext: (source, excludeIds, difficulty, motif) =>
-        tauri.chessriddleTrainingNext(source, excludeIds, difficulty, motif),
+    chessriddleTrainingNext: (source, mode, excludeIds, difficulty, motif, positionalPercentage) =>
+        tauri.chessriddleTrainingNext(
+            source,
+            mode,
+            excludeIds,
+            difficulty,
+            motif,
+            positionalPercentage,
+        ),
     chessriddleMistakeCount: () => tauri.chessriddleMistakeCount(),
     chessriddleTrainingSubmit: (request) => tauri.chessriddleTrainingSubmit(request),
     chessriddleTrainingHint: (request) => tauri.chessriddleTrainingHint(request),
+    chessriddleTrainingClassify: (request) => tauri.chessriddleTrainingClassify(request),
     chessriddleOpenUpgrade: () => tauri.chessriddleOpenUpgrade(),
 });

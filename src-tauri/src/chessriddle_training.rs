@@ -31,12 +31,63 @@ const MAX_TIMER_DURATION: u32 = 3600;
 const DEFAULT_TIMER_DURATION: u32 = 300;
 // The closed difficulty set accepted by the tactics next-puzzle route.
 const TRAINING_DIFFICULTIES: [i32; 5] = [-500, -250, 0, 250, 500];
+// Mirrors the server's mixed positional share: 10..90 in steps of 10, default 50.
+const MIN_POSITIONAL_PERCENTAGE: u8 = 10;
+const MAX_POSITIONAL_PERCENTAGE: u8 = 90;
+const POSITIONAL_PERCENTAGE_STEP: u8 = 10;
+const DEFAULT_POSITIONAL_PERCENTAGE: u8 = 50;
+// One-decision puzzles (positional) are the entrance move plus exactly one solver move.
+const ONE_DECISION_PV_TOKENS: usize = 2;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum TrainingSource {
     Tactics,
     Mistakes,
+}
+
+/// The website's puzzle modes for the ChessRiddle source. Mistakes always use `Tactic`.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum TrainingMode {
+    Tactic,
+    Positional,
+    Mixed,
+}
+
+impl TrainingMode {
+    pub(crate) fn wire(self) -> &'static str {
+        match self {
+            Self::Tactic => "tactic",
+            Self::Positional => "positional",
+            Self::Mixed => "mixed",
+        }
+    }
+}
+
+/// A puzzle's type, and a type guess. A mixed puzzle has none until it is classified.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum TrainingPuzzleType {
+    Tactic,
+    Positional,
+}
+
+impl TrainingPuzzleType {
+    fn wire(self) -> &'static str {
+        match self {
+            Self::Tactic => "TACTIC",
+            Self::Positional => "POSITIONAL",
+        }
+    }
+
+    fn from_wire(value: &str) -> Option<Self> {
+        match value {
+            "TACTIC" => Some(Self::Tactic),
+            "POSITIONAL" => Some(Self::Positional),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Type)]
@@ -53,6 +104,8 @@ pub(crate) struct TrainingSettings {
     // The website's `show_moves_on_board`: whether the board plays the entered moves while
     // solving, or keeps the puzzle position still until the verdict.
     pub show_moves: bool,
+    // The website's `positional_percentage`: the positional share of mixed puzzles.
+    pub positional_percentage: u8,
 }
 
 /// One account setting. A save names the settings it changes, so it never writes back a value
@@ -68,6 +121,7 @@ pub(crate) enum TrainingSettingField {
     TimerDuration,
     RatedDefault,
     ShowMoves,
+    PositionalPercentage,
 }
 
 impl TrainingSettingField {
@@ -81,6 +135,7 @@ impl TrainingSettingField {
             Self::TimerDuration => "timer_duration",
             Self::RatedDefault => "is_rated_default",
             Self::ShowMoves => "show_moves_on_board",
+            Self::PositionalPercentage => "positional_percentage",
         }
     }
 }
@@ -128,6 +183,32 @@ pub(crate) fn validate_filters(
     Ok(())
 }
 
+fn valid_positional_percentage(value: u8) -> bool {
+    (MIN_POSITIONAL_PERCENTAGE..=MAX_POSITIONAL_PERCENTAGE).contains(&value)
+        && value.is_multiple_of(POSITIONAL_PERCENTAGE_STEP)
+}
+
+/// A next-puzzle request's filters: mistakes take none, a motif belongs to tactic mode, and the
+/// positional share to mixed mode, where it is required.
+pub(crate) fn validate_next(
+    source: TrainingSource,
+    mode: TrainingMode,
+    difficulty: Option<i32>,
+    motif: Option<&str>,
+    positional_percentage: Option<u8>,
+) -> Result<(), AccountError> {
+    validate_filters(source, difficulty, motif)?;
+    let mixed = mode == TrainingMode::Mixed;
+    if (source == TrainingSource::Mistakes && mode != TrainingMode::Tactic)
+        || (motif.is_some() && mode != TrainingMode::Tactic)
+        || positional_percentage.is_some() != mixed
+        || positional_percentage.is_some_and(|value| !valid_positional_percentage(value))
+    {
+        return Err(AccountError::InvalidRequest);
+    }
+    Ok(())
+}
+
 impl TrainingSettings {
     fn body(&self) -> Result<serde_json::Value, AccountError> {
         validate_filters(
@@ -137,6 +218,7 @@ impl TrainingSettings {
         )?;
         if !matches!(self.timer_mode.as_str(), "up" | "down")
             || !(MIN_TIMER_DURATION..=MAX_TIMER_DURATION).contains(&self.timer_duration)
+            || !valid_positional_percentage(self.positional_percentage)
         {
             return Err(AccountError::InvalidRequest);
         }
@@ -149,6 +231,7 @@ impl TrainingSettings {
             "timer_duration": self.timer_duration,
             "is_rated_default": self.rated_default,
             "show_moves_on_board": self.show_moves,
+            "positional_percentage": self.positional_percentage,
         }))
     }
 }
@@ -167,6 +250,8 @@ pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
         is_rated_default: serde_json::Value,
         #[serde(default)]
         show_moves_on_board: serde_json::Value,
+        #[serde(default)]
+        positional_percentage: serde_json::Value,
     }
     let wire: Wire = serde_json::from_slice(body).map_err(|_| AccountError::Server)?;
     Ok(TrainingSettings {
@@ -201,6 +286,18 @@ pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
         rated_default: wire.is_rated_default.as_bool().unwrap_or(true),
         // The website's default: the board stays still while solving.
         show_moves: wire.show_moves_on_board.as_bool().unwrap_or(false),
+        // The server snaps a stored share to the step and clamps it to the mixed range.
+        positional_percentage: wire.positional_percentage.as_i64().map_or(
+            DEFAULT_POSITIONAL_PERCENTAGE,
+            |value| {
+                let step = i64::from(POSITIONAL_PERCENTAGE_STEP);
+                let snapped = (value.saturating_add(step / 2)).div_euclid(step) * step;
+                snapped.clamp(
+                    i64::from(MIN_POSITIONAL_PERCENTAGE),
+                    i64::from(MAX_POSITIONAL_PERCENTAGE),
+                ) as u8
+            },
+        ),
     })
 }
 
@@ -237,8 +334,12 @@ pub(crate) struct TrainingPuzzle {
     pub entrance_move: String,
     pub decision_fen: String,
     pub side_to_move: TrainingSide,
-    pub puzzle_rating: f64,
+    /// Missing for a masked mixed puzzle: the server withholds its rating until it is classified.
+    pub puzzle_rating: Option<f64>,
+    /// `0` for a masked mixed puzzle, whose solution length is withheld too.
     pub solution_ply_count: u8,
+    /// Missing until a mixed puzzle is classified.
+    pub kind: Option<TrainingPuzzleType>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Type)]
@@ -253,6 +354,8 @@ struct PuzzleWire {
     id: i64,
     puzzle_type: String,
     tactic_puzzle: Option<TacticWire>,
+    positional_puzzle: Option<PositionalWire>,
+    mixed_puzzle: Option<MixedWire>,
 }
 
 #[derive(Deserialize)]
@@ -260,6 +363,20 @@ struct TacticWire {
     tactic_rating: f64,
     fen_position: String,
     principal_variation: String,
+}
+
+#[derive(Deserialize)]
+struct PositionalWire {
+    positional_rating: f64,
+    fen_position: String,
+    principal_variation: String,
+}
+
+/// The website's masked mixed serve: the position and the entrance move, nothing about the type.
+#[derive(Deserialize)]
+struct MixedWire {
+    fen_position: String,
+    entrance_move: Option<String>,
 }
 
 fn position(fen: &str) -> Result<Chess, AccountError> {
@@ -291,9 +408,99 @@ fn play(pos: &mut Chess, token: &str) -> Result<String, AccountError> {
     Ok(canonical)
 }
 
+/// Builds the DTO from the position before the entrance move. The solution line beyond the
+/// entrance move is used only for its length and is never kept.
+fn training_puzzle(
+    id: i32,
+    source: TrainingSource,
+    fen: String,
+    line: &[&str],
+    rating: Option<f64>,
+    kind: Option<TrainingPuzzleType>,
+) -> Result<TrainingPuzzle, AccountError> {
+    let (entrance, solution) = line.split_first().ok_or(AccountError::Server)?;
+    for token in line {
+        uci(token)?;
+    }
+    if rating.is_some_and(|value| !value.is_finite()) {
+        return Err(AccountError::Server);
+    }
+    let mut pos = position(&fen)?;
+    play(&mut pos, entrance)?;
+    Ok(TrainingPuzzle {
+        id,
+        source,
+        pre_entrance_fen: fen,
+        entrance_move: entrance.to_string(),
+        decision_fen: Fen::from_position(pos.clone(), EnPassantMode::Legal).to_string(),
+        side_to_move: match pos.turn() {
+            Color::White => TrainingSide::White,
+            Color::Black => TrainingSide::Black,
+        },
+        puzzle_rating: rating,
+        solution_ply_count: solution.len().min(MAX_TRAINING_SUBMISSION_PLIES) as u8,
+        kind,
+    })
+}
+
+/// One served puzzle object: an unmasked tactic or positional puzzle, or, when `masked` allows it,
+/// a mixed puzzle whose type is still hidden.
+fn puzzle_object(
+    wire: PuzzleWire,
+    source: TrainingSource,
+    masked: bool,
+) -> Result<TrainingPuzzle, AccountError> {
+    let id = i32::try_from(wire.id)
+        .ok()
+        .filter(|id| *id > 0)
+        .ok_or(AccountError::Server)?;
+    match wire.puzzle_type.as_str() {
+        "TACTIC" => {
+            let tactic = wire.tactic_puzzle.ok_or(AccountError::Server)?;
+            let line: Vec<&str> = tactic.principal_variation.split_whitespace().collect();
+            if line.len() < 2 {
+                return Err(AccountError::Server);
+            }
+            training_puzzle(
+                id,
+                source,
+                tactic.fen_position,
+                &line,
+                Some(tactic.tactic_rating),
+                Some(TrainingPuzzleType::Tactic),
+            )
+        }
+        "POSITIONAL" => {
+            let positional = wire.positional_puzzle.ok_or(AccountError::Server)?;
+            let line: Vec<&str> = positional.principal_variation.split_whitespace().collect();
+            if line.len() != ONE_DECISION_PV_TOKENS {
+                return Err(AccountError::Server);
+            }
+            training_puzzle(
+                id,
+                source,
+                positional.fen_position,
+                &line,
+                Some(positional.positional_rating),
+                Some(TrainingPuzzleType::Positional),
+            )
+        }
+        "MIXED" if masked => {
+            let mixed = wire.mixed_puzzle.ok_or(AccountError::Server)?;
+            let entrance = mixed.entrance_move.ok_or(AccountError::Server)?;
+            // Only the entrance move: the solution length stays hidden too.
+            training_puzzle(id, source, mixed.fen_position, &[&entrance], None, None)
+        }
+        _ => Err(AccountError::Server),
+    }
+}
+
+/// A next-puzzle answer. Each mode accepts only what it asked for: a mixed request may also get
+/// a puzzle the server already revealed; mistakes contain tactic and positional puzzles.
 pub(crate) fn puzzle(
     body: &[u8],
     source: TrainingSource,
+    mode: TrainingMode,
 ) -> Result<Option<TrainingPuzzle>, AccountError> {
     let wire: Option<PuzzleWire> =
         serde_json::from_slice(body).map_err(|_| AccountError::Server)?;
@@ -304,36 +511,83 @@ pub(crate) fn puzzle(
             Err(AccountError::Server)
         };
     };
-    let id = i32::try_from(wire.id)
-        .ok()
-        .filter(|id| *id > 0)
-        .ok_or(AccountError::Server)?;
-    if wire.puzzle_type != "TACTIC" {
+    let masked = source == TrainingSource::Tactics && mode == TrainingMode::Mixed;
+    let puzzle = puzzle_object(wire, source, masked)?;
+    let accepted = matches!(
+        (source, mode, puzzle.kind),
+        (TrainingSource::Mistakes, _, Some(_))
+            | (_, TrainingMode::Mixed, _)
+            | (_, TrainingMode::Tactic, Some(TrainingPuzzleType::Tactic))
+            | (
+                _,
+                TrainingMode::Positional,
+                Some(TrainingPuzzleType::Positional)
+            )
+    );
+    if !accepted {
         return Err(AccountError::Server);
     }
-    let tactic = wire.tactic_puzzle.ok_or(AccountError::Server)?;
-    let tokens: Vec<&str> = tactic.principal_variation.split_whitespace().collect();
-    if tokens.len() < 2 || !tactic.tactic_rating.is_finite() {
+    Ok(Some(puzzle))
+}
+
+/// A type guess for a mixed puzzle, bound to the masked puzzle it was made for.
+#[derive(Clone, Debug, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct TrainingClassifyRequest {
+    pub puzzle_id: i32,
+    pub decision_fen: String,
+    pub guess: TrainingPuzzleType,
+}
+
+/// The server's answer to a guess: its first committed guess (which wins over a later one), the
+/// real type, and the now unmasked puzzle.
+#[derive(Clone, Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingClassification {
+    pub classified_as: TrainingPuzzleType,
+    pub resolved_type: TrainingPuzzleType,
+    pub correct: bool,
+    pub puzzle: TrainingPuzzle,
+}
+
+pub(crate) fn classify_body(
+    request: &TrainingClassifyRequest,
+) -> Result<serde_json::Value, AccountError> {
+    if request.puzzle_id <= 0 {
+        return Err(AccountError::InvalidRequest);
+    }
+    position(&request.decision_fen).map_err(|_| AccountError::InvalidRequest)?;
+    Ok(serde_json::json!({ "classified_as": request.guess.wire() }))
+}
+
+pub(crate) fn classification(
+    body: &[u8],
+    request: &TrainingClassifyRequest,
+) -> Result<TrainingClassification, AccountError> {
+    #[derive(Deserialize)]
+    struct Wire {
+        classified_as: String,
+        resolved_type: String,
+        puzzle: PuzzleWire,
+    }
+    let wire: Wire = serde_json::from_slice(body).map_err(|_| AccountError::Server)?;
+    let classified_as =
+        TrainingPuzzleType::from_wire(&wire.classified_as).ok_or(AccountError::Server)?;
+    let resolved_type =
+        TrainingPuzzleType::from_wire(&wire.resolved_type).ok_or(AccountError::Server)?;
+    let puzzle = puzzle_object(wire.puzzle, TrainingSource::Tactics, false)?;
+    if puzzle.id != request.puzzle_id
+        || puzzle.decision_fen != request.decision_fen
+        || puzzle.kind != Some(resolved_type)
+    {
         return Err(AccountError::Server);
     }
-    for token in &tokens {
-        uci(token)?;
-    }
-    let mut pos = position(&tactic.fen_position)?;
-    play(&mut pos, tokens[0])?;
-    Ok(Some(TrainingPuzzle {
-        id,
-        source,
-        pre_entrance_fen: tactic.fen_position,
-        entrance_move: tokens[0].to_string(),
-        decision_fen: Fen::from_position(pos.clone(), EnPassantMode::Legal).to_string(),
-        side_to_move: match pos.turn() {
-            Color::White => TrainingSide::White,
-            Color::Black => TrainingSide::Black,
-        },
-        puzzle_rating: tactic.tactic_rating,
-        solution_ply_count: (tokens.len() - 1).min(MAX_TRAINING_SUBMISSION_PLIES) as u8,
-    }))
+    Ok(TrainingClassification {
+        classified_as,
+        resolved_type,
+        correct: classified_as == resolved_type,
+        puzzle,
+    })
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, Type)]
@@ -349,6 +603,10 @@ pub(crate) struct TrainingSubmission {
     pub rated: bool,
     pub idempotency_key: String,
     pub motif: Option<String>,
+    /// The puzzle's type; a mixed puzzle is submitted only once it is classified.
+    pub kind: TrainingPuzzleType,
+    /// The committed type guess of a mixed puzzle.
+    pub classified_as: Option<TrainingPuzzleType>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, Type)]
@@ -365,6 +623,8 @@ pub(crate) struct SubmitBody {
     is_rated: bool,
     solution_shown: bool,
     motif: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    classified_as: Option<&'static str>,
 }
 
 pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, AccountError> {
@@ -374,6 +634,9 @@ pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, Ac
         || request.elapsed_ms > MAX_TRAINING_DURATION_MS
         || request.idempotency_key.len() > 36
         || uuid::Uuid::parse_str(&request.idempotency_key).is_err()
+        || (request.source == TrainingSource::Mistakes && request.classified_as.is_some())
+        // A one-decision puzzle takes exactly one move (product decision p-20260817-01).
+        || (request.kind == TrainingPuzzleType::Positional && !request.tree.children.is_empty())
     {
         return Err(AccountError::InvalidRequest);
     }
@@ -425,6 +688,7 @@ pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, Ac
             && !request.solution_shown,
         solution_shown: request.solution_shown,
         motif: request.motif.clone(),
+        classified_as: request.classified_as.map(TrainingPuzzleType::wire),
     })
 }
 
@@ -810,6 +1074,7 @@ mod tests {
             TrainingSettingField::TimerDuration,
             TrainingSettingField::RatedDefault,
             TrainingSettingField::ShowMoves,
+            TrainingSettingField::PositionalPercentage,
         ];
         assert_eq!(
             change(every.to_vec()).body().unwrap(),
@@ -835,7 +1100,7 @@ mod tests {
         let valid = json!({"puzzle_difficulty_offset":250,"selected_motif":"mateIn2","show_timer":true,"timer_mode":"down","timer_duration":180,"secret":"hidden"});
         let dto = settings(&serde_json::to_vec(&valid).unwrap()).unwrap();
         assert_eq!(dto.difficulty, 250);
-        assert_eq!(dto.body().unwrap().as_object().unwrap().len(), 8);
+        assert_eq!(dto.body().unwrap().as_object().unwrap().len(), 9);
         assert!(dto.rated_default);
         assert!(!dto.show_moves);
         assert_eq!(dto.body().unwrap()["show_moves_on_board"], false);
@@ -861,7 +1126,7 @@ mod tests {
                 .as_object()
                 .unwrap()
                 .len(),
-            8
+            9
         );
         for (field, bad) in [
             ("puzzle_difficulty_offset", json!(42)),
@@ -982,16 +1247,22 @@ mod tests {
         TrainingSubmission {
             puzzle_id: 1,
             source: TrainingSource::Tactics,
-            decision_fen: puzzle(PUZZLE.as_bytes(), TrainingSource::Tactics)
-                .unwrap()
-                .unwrap()
-                .decision_fen,
+            decision_fen: puzzle(
+                PUZZLE.as_bytes(),
+                TrainingSource::Tactics,
+                TrainingMode::Tactic,
+            )
+            .unwrap()
+            .unwrap()
+            .decision_fen,
             tree: chain(&["e7e5", "g1f3"]),
             elapsed_ms: 30000,
             solution_shown: false,
             rated: true,
             idempotency_key: "bfe2ba6e-b195-4e7d-8b1e-5919ac36a37c".into(),
             motif: None,
+            kind: TrainingPuzzleType::Tactic,
+            classified_as: None,
         }
     }
 
@@ -1196,9 +1467,13 @@ mod tests {
 
     #[test]
     fn puzzle_dto_has_only_allowlisted_keys_and_no_solution() {
-        let puzzle = puzzle(PUZZLE.as_bytes(), TrainingSource::Tactics)
-            .unwrap()
-            .unwrap();
+        let puzzle = puzzle(
+            PUZZLE.as_bytes(),
+            TrainingSource::Tactics,
+            TrainingMode::Tactic,
+        )
+        .unwrap()
+        .unwrap();
         let dto = serde_json::to_value(&puzzle).unwrap();
         let mut keys: Vec<_> = dto
             .as_object()
@@ -1213,6 +1488,7 @@ mod tests {
                 "decisionFen",
                 "entranceMove",
                 "id",
+                "kind",
                 "preEntranceFen",
                 "puzzleRating",
                 "sideToMove",
@@ -1233,6 +1509,326 @@ mod tests {
         }
         assert_eq!(puzzle.solution_ply_count, 3);
         assert_eq!(dto["sideToMove"], "black");
+        assert_eq!(dto["kind"], "tactic");
+    }
+
+    fn positional_wire() -> Value {
+        json!({
+            "id": 7,
+            "puzzle_type": "POSITIONAL",
+            "explanation": "Improve the worst piece.",
+            "positional_puzzle": {
+                "positional_rating": 1610,
+                "fen_position": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                "principal_variation": "e2e4 c7c5",
+                "evaluation": 0.2,
+                "rating_deviation": 80,
+                "popularity": 3
+            }
+        })
+    }
+
+    fn mixed_wire() -> Value {
+        json!({
+            "id": 7,
+            "puzzle_type": "MIXED",
+            "mixed_puzzle": {
+                "fen_position": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                "entrance_move": "e2e4"
+            }
+        })
+    }
+
+    fn parse(
+        wire: &Value,
+        source: TrainingSource,
+        mode: TrainingMode,
+    ) -> Result<TrainingPuzzle, AccountError> {
+        puzzle(&serde_json::to_vec(wire).unwrap(), source, mode).map(Option::unwrap)
+    }
+
+    #[test]
+    fn positional_puzzles_take_one_move_and_carry_their_rating() {
+        let dto = parse(
+            &positional_wire(),
+            TrainingSource::Tactics,
+            TrainingMode::Positional,
+        )
+        .unwrap();
+        assert_eq!(dto.kind, Some(TrainingPuzzleType::Positional));
+        assert_eq!(dto.puzzle_rating, Some(1610.0));
+        assert_eq!(dto.solution_ply_count, 1);
+        assert_eq!(dto.entrance_move, "e2e4");
+        assert!(!serde_json::to_string(&dto).unwrap().contains("c7c5"));
+        // A one-decision puzzle is the entrance move plus exactly one move.
+        let mut long = positional_wire();
+        long["positional_puzzle"]["principal_variation"] = json!("e2e4 c7c5 g1f3");
+        assert_eq!(
+            parse(&long, TrainingSource::Tactics, TrainingMode::Positional).unwrap_err(),
+            AccountError::Server
+        );
+        // Mistakes may hold positional puzzles once the server serves them to this build.
+        assert_eq!(
+            parse(
+                &positional_wire(),
+                TrainingSource::Mistakes,
+                TrainingMode::Tactic
+            )
+            .unwrap()
+            .kind,
+            Some(TrainingPuzzleType::Positional)
+        );
+    }
+
+    #[test]
+    fn masked_mixed_puzzles_have_no_type_rating_or_length() {
+        let dto = parse(&mixed_wire(), TrainingSource::Tactics, TrainingMode::Mixed).unwrap();
+        assert_eq!(dto.kind, None);
+        assert_eq!(dto.puzzle_rating, None);
+        assert_eq!(dto.solution_ply_count, 0);
+        assert_eq!(
+            dto.decision_fen,
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+        );
+        // A mixed request may also get a puzzle the server already revealed, of either type.
+        let tactic: Value = serde_json::from_str(PUZZLE).unwrap();
+        assert_eq!(
+            parse(&tactic, TrainingSource::Tactics, TrainingMode::Mixed)
+                .unwrap()
+                .kind,
+            Some(TrainingPuzzleType::Tactic)
+        );
+        assert_eq!(
+            parse(
+                &positional_wire(),
+                TrainingSource::Tactics,
+                TrainingMode::Mixed
+            )
+            .unwrap()
+            .kind,
+            Some(TrainingPuzzleType::Positional)
+        );
+        let mut entrance = mixed_wire();
+        entrance["mixed_puzzle"]["entrance_move"] = Value::Null;
+        assert!(parse(&entrance, TrainingSource::Tactics, TrainingMode::Mixed).is_err());
+        entrance["mixed_puzzle"]["entrance_move"] = json!("e2e5");
+        assert!(parse(&entrance, TrainingSource::Tactics, TrainingMode::Mixed).is_err());
+    }
+
+    #[test]
+    fn each_mode_accepts_only_the_puzzles_it_asked_for() {
+        let tactic: Value = serde_json::from_str(PUZZLE).unwrap();
+        for (wire, source, mode) in [
+            (
+                &positional_wire(),
+                TrainingSource::Tactics,
+                TrainingMode::Tactic,
+            ),
+            (&mixed_wire(), TrainingSource::Tactics, TrainingMode::Tactic),
+            (&tactic, TrainingSource::Tactics, TrainingMode::Positional),
+            (
+                &mixed_wire(),
+                TrainingSource::Tactics,
+                TrainingMode::Positional,
+            ),
+            (
+                &mixed_wire(),
+                TrainingSource::Mistakes,
+                TrainingMode::Tactic,
+            ),
+        ] {
+            assert_eq!(
+                parse(wire, source, mode).unwrap_err(),
+                AccountError::Server,
+                "{source:?} {mode:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn next_filters_belong_to_their_mode() {
+        use TrainingMode::{Mixed, Positional, Tactic};
+        use TrainingSource::{Mistakes, Tactics};
+        for (source, mode, difficulty, motif, percentage) in [
+            (Tactics, Tactic, Some(0), Some("fork"), None),
+            (Tactics, Positional, Some(250), None, None),
+            (Tactics, Mixed, Some(0), None, Some(10)),
+            (Tactics, Mixed, None, None, Some(90)),
+            (Mistakes, Tactic, None, None, None),
+        ] {
+            assert_eq!(
+                validate_next(source, mode, difficulty, motif, percentage),
+                Ok(()),
+                "{source:?} {mode:?}"
+            );
+        }
+        for (source, mode, motif, percentage) in [
+            (Tactics, Positional, Some("fork"), None),
+            (Tactics, Mixed, Some("fork"), Some(50)),
+            (Tactics, Mixed, None, None),
+            (Tactics, Tactic, None, Some(50)),
+            (Tactics, Positional, None, Some(50)),
+            (Tactics, Mixed, None, Some(0)),
+            (Tactics, Mixed, None, Some(55)),
+            (Tactics, Mixed, None, Some(100)),
+            (Mistakes, Positional, None, None),
+            (Mistakes, Mixed, None, Some(50)),
+        ] {
+            assert_eq!(
+                validate_next(source, mode, None, motif, percentage),
+                Err(AccountError::InvalidRequest),
+                "{source:?} {mode:?} {motif:?} {percentage:?}"
+            );
+        }
+    }
+
+    fn classify_request(guess: TrainingPuzzleType) -> TrainingClassifyRequest {
+        TrainingClassifyRequest {
+            puzzle_id: 7,
+            decision_fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1".into(),
+            guess,
+        }
+    }
+
+    fn classify_answer(classified_as: &str) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "classified_as": classified_as,
+            "resolved_type": "POSITIONAL",
+            "classification_correct": classified_as == "POSITIONAL",
+            "puzzle": positional_wire(),
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_classification_unmasks_the_same_puzzle_and_keeps_the_first_guess() {
+        assert_eq!(
+            classify_body(&classify_request(TrainingPuzzleType::Tactic)).unwrap(),
+            json!({"classified_as": "TACTIC"})
+        );
+        let request = classify_request(TrainingPuzzleType::Positional);
+        let result = classification(&classify_answer("POSITIONAL"), &request).unwrap();
+        assert_eq!(result.classified_as, TrainingPuzzleType::Positional);
+        assert_eq!(result.resolved_type, TrainingPuzzleType::Positional);
+        assert!(result.correct);
+        assert_eq!(result.puzzle.kind, Some(TrainingPuzzleType::Positional));
+        assert_eq!(result.puzzle.solution_ply_count, 1);
+        // An earlier committed guess wins over the one just sent, and decides the result.
+        let earlier = classification(&classify_answer("TACTIC"), &request).unwrap();
+        assert_eq!(earlier.classified_as, TrainingPuzzleType::Tactic);
+        assert!(!earlier.correct);
+    }
+
+    #[test]
+    fn a_classification_for_another_puzzle_or_position_is_refused() {
+        let other_id = TrainingClassifyRequest {
+            puzzle_id: 8,
+            ..classify_request(TrainingPuzzleType::Tactic)
+        };
+        let other_fen = TrainingClassifyRequest {
+            decision_fen: "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1".into(),
+            ..classify_request(TrainingPuzzleType::Tactic)
+        };
+        for request in [other_id, other_fen] {
+            assert_eq!(
+                classification(&classify_answer("TACTIC"), &request).unwrap_err(),
+                AccountError::Server
+            );
+        }
+        let mut masked = json!({
+            "classified_as": "TACTIC",
+            "resolved_type": "POSITIONAL",
+            "puzzle": mixed_wire(),
+        });
+        let request = classify_request(TrainingPuzzleType::Tactic);
+        assert!(classification(&serde_json::to_vec(&masked).unwrap(), &request).is_err());
+        masked["puzzle"] = positional_wire();
+        masked["resolved_type"] = json!("TACTIC");
+        assert!(classification(&serde_json::to_vec(&masked).unwrap(), &request).is_err());
+        assert_eq!(
+            classify_body(&TrainingClassifyRequest {
+                puzzle_id: 0,
+                ..classify_request(TrainingPuzzleType::Tactic)
+            })
+            .unwrap_err(),
+            AccountError::InvalidRequest
+        );
+    }
+
+    #[test]
+    fn a_positional_submission_carries_one_move_and_the_guess() {
+        let positional = TrainingSubmission {
+            kind: TrainingPuzzleType::Positional,
+            classified_as: Some(TrainingPuzzleType::Tactic),
+            tree: chain(&["e7e5"]),
+            ..request()
+        };
+        let body = serde_json::to_value(submit_body(&positional).unwrap()).unwrap();
+        assert_eq!(body["classified_as"], "TACTIC");
+        assert_eq!(
+            body["variation_tree"],
+            json!({"move": "e7e5", "children": []})
+        );
+        // A one-decision puzzle refuses a second ply before HTTP.
+        let deeper = TrainingSubmission {
+            tree: chain(&["e7e5", "g1f3"]),
+            ..positional.clone()
+        };
+        assert_eq!(
+            submit_body(&deeper).unwrap_err(),
+            AccountError::InvalidRequest
+        );
+        // Mistakes carry no type guess; a tactic omits it on the wire.
+        let mistake = TrainingSubmission {
+            source: TrainingSource::Mistakes,
+            ..positional
+        };
+        assert_eq!(
+            submit_body(&mistake).unwrap_err(),
+            AccountError::InvalidRequest
+        );
+        let tactic = serde_json::to_value(submit_body(&request()).unwrap()).unwrap();
+        assert!(tactic.get("classified_as").is_none());
+    }
+
+    #[test]
+    fn the_positional_share_is_snapped_like_the_server_and_validated_on_save() {
+        let base = json!({"puzzle_difficulty_offset":0,"selected_motif":null,"show_timer":true,"timer_mode":"up","timer_duration":300});
+        for (stored, expected) in [
+            (None, 50),
+            (Some(json!(70)), 70),
+            (Some(json!(74)), 70),
+            (Some(json!(75)), 80),
+            (Some(json!(0)), 10),
+            (Some(json!(100)), 90),
+            (Some(json!("80")), 50),
+        ] {
+            let mut wire = base.clone();
+            if let Some(value) = stored {
+                wire["positional_percentage"] = value;
+            }
+            let read = settings(&serde_json::to_vec(&wire).unwrap()).unwrap();
+            assert_eq!(read.positional_percentage, expected);
+        }
+        let read = settings(&serde_json::to_vec(&base).unwrap()).unwrap();
+        let change = TrainingSettingsChange {
+            settings: TrainingSettings {
+                positional_percentage: 30,
+                ..read.clone()
+            },
+            fields: vec![TrainingSettingField::PositionalPercentage],
+        };
+        assert_eq!(change.body().unwrap(), json!({"positional_percentage": 30}));
+        for invalid in [0, 5, 35, 95, 100] {
+            let change = TrainingSettingsChange {
+                settings: TrainingSettings {
+                    positional_percentage: invalid,
+                    ..read.clone()
+                },
+                fields: vec![TrainingSettingField::ShowMoves],
+            };
+            assert_eq!(change.body().unwrap_err(), AccountError::InvalidRequest);
+        }
     }
 
     #[test]
@@ -1248,7 +1844,11 @@ mod tests {
             let mut wire: Value = serde_json::from_str(PUZZLE).unwrap();
             *wire.pointer_mut(path).unwrap() = value;
             assert!(matches!(
-                puzzle(&serde_json::to_vec(&wire).unwrap(), TrainingSource::Tactics),
+                puzzle(
+                    &serde_json::to_vec(&wire).unwrap(),
+                    TrainingSource::Tactics,
+                    TrainingMode::Tactic
+                ),
                 Err(AccountError::Server)
             ));
         }
@@ -1256,10 +1856,14 @@ mod tests {
 
     #[test]
     fn golden_verdict_is_allowlisted_and_legally_replayed() {
-        let decision = puzzle(PUZZLE.as_bytes(), TrainingSource::Tactics)
-            .unwrap()
-            .unwrap()
-            .decision_fen;
+        let decision = puzzle(
+            PUZZLE.as_bytes(),
+            TrainingSource::Tactics,
+            TrainingMode::Tactic,
+        )
+        .unwrap()
+        .unwrap()
+        .decision_fen;
         let dto =
             serde_json::to_value(verdict(VERDICT.as_bytes(), &decision, false).unwrap()).unwrap();
         assert_eq!(dto["correctVariation"], json!(["e7e5", "g1f3", "b8c6"]));
@@ -1327,10 +1931,14 @@ mod tests {
 
     #[test]
     fn feedback_descriptor_keeps_every_worded_code_and_its_moves() {
-        let decision = puzzle(PUZZLE.as_bytes(), TrainingSource::Tactics)
-            .unwrap()
-            .unwrap()
-            .decision_fen;
+        let decision = puzzle(
+            PUZZLE.as_bytes(),
+            TrainingSource::Tactics,
+            TrainingMode::Tactic,
+        )
+        .unwrap()
+        .unwrap()
+        .decision_fen;
         let read = |is_correct: bool, descriptor: Value| {
             let mut wire: Value = serde_json::from_str(VERDICT).unwrap();
             wire["is_correct"] = json!(is_correct);
@@ -1457,10 +2065,14 @@ mod tests {
 
     #[test]
     fn hint_body_replays_legal_moves_and_computes_the_position_natively() {
-        let decision = puzzle(PUZZLE.as_bytes(), TrainingSource::Tactics)
-            .unwrap()
-            .unwrap()
-            .decision_fen;
+        let decision = puzzle(
+            PUZZLE.as_bytes(),
+            TrainingSource::Tactics,
+            TrainingMode::Tactic,
+        )
+        .unwrap()
+        .unwrap()
+        .decision_fen;
         let request = |moves: &[&str]| TrainingHintRequest {
             puzzle_id: 7,
             decision_fen: decision.clone(),
@@ -1663,7 +2275,8 @@ mod tests {
     fn golden_null_and_count() {
         assert!(puzzle(
             include_str!("chessriddle_training_samples/mistake_null.json").as_bytes(),
-            TrainingSource::Mistakes
+            TrainingSource::Mistakes,
+            TrainingMode::Tactic
         )
         .unwrap()
         .is_none());

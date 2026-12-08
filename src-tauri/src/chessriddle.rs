@@ -2,8 +2,9 @@
 
 use crate::{
     chessriddle_training::{
-        self as training, TrainingHintRequest, TrainingPuzzle, TrainingSettings,
-        TrainingSettingsChange, TrainingSource, TrainingSubmission, TrainingVerdict,
+        self as training, TrainingClassification, TrainingClassifyRequest, TrainingHintRequest,
+        TrainingMode, TrainingPuzzle, TrainingSettings, TrainingSettingsChange, TrainingSource,
+        TrainingSubmission, TrainingVerdict,
     },
     credentials::{ChessRiddleAccountHandle, ChessRiddleAccountMetadata, ChessRiddleCredentials},
     error::Error,
@@ -136,6 +137,8 @@ fn platform() -> Result<&'static str, AccountError> {
     crate::feedback::client_platform_label(std::env::consts::OS).ok_or(AccountError::Unavailable)
 }
 
+const DESKTOP_TRAINING_PROTOCOL: &str = "2";
+
 fn http_client() -> Result<reqwest::Client, AccountError> {
     attributed_client(false)
 }
@@ -149,6 +152,12 @@ fn attributed_client(submit: bool) -> Result<reqwest::Client, AccountError> {
     headers.insert(
         "x-client-platform",
         reqwest::header::HeaderValue::from_static(platform()?),
+    );
+    // Declares the puzzle types this build solves: tactics and positional puzzles. Without it the
+    // server keeps a desktop client on tactics, as released builds before it expect.
+    headers.insert(
+        "x-desktop-training-protocol",
+        reqwest::header::HeaderValue::from_static(DESKTOP_TRAINING_PROTOCOL),
     );
     let builder = reqwest::Client::builder().default_headers(headers);
     if submit {
@@ -197,6 +206,7 @@ pub(crate) struct AccountProfile {
     pub username: Option<String>,
     pub plan: Plan,
     pub tactic_rating: Option<f64>,
+    pub positional_rating: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
@@ -332,15 +342,14 @@ struct UserResponse {
     username: Option<String>,
     permissions: Permissions,
     tactic_rating: Option<serde_json::Value>,
+    #[serde(default)]
+    positional_rating: Option<serde_json::Value>,
 }
 
-impl UserResponse {
-    fn rating(&self) -> Option<f64> {
-        self.tactic_rating
-            .as_ref()
-            .and_then(serde_json::Value::as_f64)
-            .filter(|value| value.is_finite())
-    }
+fn finite_rating(value: Option<&serde_json::Value>) -> Option<f64> {
+    value
+        .and_then(serde_json::Value::as_f64)
+        .filter(|value| value.is_finite())
 }
 #[derive(Deserialize)]
 struct Permissions {
@@ -400,14 +409,23 @@ fn token_response(status: u16, body: &[u8]) -> Result<Tokens, AccountError> {
 }
 
 type BrowserOpener = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+struct NextRequest {
+    source: TrainingSource,
+    mode: TrainingMode,
+    exclusions: Vec<i32>,
+    difficulty: Option<i32>,
+    motif: Option<String>,
+    positional_percentage: Option<u8>,
+}
 enum Action {
-    Next(TrainingSource, Vec<i32>, Option<i32>, Option<String>),
+    Next(NextRequest),
     Settings(Option<TrainingSettingsChange>),
     Motifs,
     OpenWebsite(BrowserOpener),
     MistakeCount,
     Submit(TrainingSubmission),
     Hint(TrainingHintRequest),
+    Classify(TrainingClassifyRequest),
     OpenUpgrade(BrowserOpener),
     Status,
     IsConnected,
@@ -439,6 +457,7 @@ enum Reply {
     MistakeCount(u32),
     Verdict(TrainingVerdict),
     HintSquare(Option<String>),
+    Classification(TrainingClassification),
     Opened,
     Status(AccountStatus),
     Connected(bool),
@@ -925,26 +944,36 @@ impl Worker {
             serde_json::from_slice(&body).map_err(|_| AccountError::Server)?;
         let session = self.session.as_ref().ok_or(AccountError::Storage)?;
         let account = session.account.as_ref().ok_or(AccountError::Storage)?;
-        let tactic_rating = profile.rating();
+        let tactic_rating = finite_rating(profile.tactic_rating.as_ref());
+        let positional_rating = finite_rating(profile.positional_rating.as_ref());
         Ok(AccountStatus::Connected {
             account: AccountProfile {
                 handle: account.handle.clone(),
                 username: profile.username,
                 plan: profile.permissions.tier,
                 tactic_rating,
+                positional_rating,
             },
             durability_uncertain: session.durability_uncertain,
         })
     }
 
-    async fn next(
-        &mut self,
-        source: TrainingSource,
-        exclusions: Vec<i32>,
-        difficulty: Option<i32>,
-        motif: Option<String>,
-    ) -> Result<Reply, AccountError> {
-        training::validate_filters(source, difficulty, motif.as_deref())?;
+    async fn next(&mut self, request: NextRequest) -> Result<Reply, AccountError> {
+        let NextRequest {
+            source,
+            mode,
+            exclusions,
+            difficulty,
+            motif,
+            positional_percentage,
+        } = request;
+        training::validate_next(
+            source,
+            mode,
+            difficulty,
+            motif.as_deref(),
+            positional_percentage,
+        )?;
         if exclusions.len() > training::MAX_TRAINING_EXCLUSIONS
             || exclusions.iter().any(|id| *id <= 0)
         {
@@ -959,15 +988,21 @@ impl Worker {
                 let request = http.get(&url).header("X-Puzzle-Payload-Protocol-Max", "2");
                 match source {
                     TrainingSource::Tactics => {
-                        let request = request.query(&[
-                            ("mode", "tactic"),
+                        let mut request = request.query(&[
+                            ("mode", mode.wire()),
                             ("difficulty", &difficulty.unwrap_or(0).to_string()),
                         ]);
                         if let Some(motif) = &motif {
-                            request.query(&[("motif", motif)])
-                        } else {
-                            request
+                            request = request.query(&[("motif", motif)]);
                         }
+                        // A mixed puzzle is served masked: its type stays hidden until the guess.
+                        if let Some(percentage) = positional_percentage {
+                            request = request.query(&[
+                                ("positional_percentage", percentage.to_string()),
+                                ("masked", "true".to_owned()),
+                            ]);
+                        }
+                        request
                     }
                     TrainingSource::Mistakes => request.query(
                         &exclusions
@@ -984,7 +1019,7 @@ impl Worker {
         if status != 200 {
             return Err(training::server_error(status, &body));
         }
-        let puzzle = training::puzzle(&body, source)?;
+        let puzzle = training::puzzle(&body, source, mode)?;
         Ok(Reply::Puzzle(puzzle))
     }
 
@@ -1076,6 +1111,25 @@ impl Worker {
             return Err(training::server_error(status, &response));
         }
         training::hint_square(&response).map(Reply::HintSquare)
+    }
+
+    /// Commits a type guess for a mixed puzzle. The server keeps the first guess for the puzzle.
+    async fn classify(&mut self, request: TrainingClassifyRequest) -> Result<Reply, AccountError> {
+        let body = training::classify_body(&request)?;
+        let url = self
+            .endpoints
+            .api(&format!("/puzzles/{}/classify", request.puzzle_id));
+        let (status, response) = self
+            .authenticated(self.http.clone(), |http| {
+                http.post(&url)
+                    .header("X-Puzzle-Payload-Protocol-Max", "2")
+                    .json(&body)
+            })
+            .await?;
+        if status != 200 {
+            return Err(training::server_error(status, &response));
+        }
+        training::classification(&response, &request).map(Reply::Classification)
     }
 
     async fn connect(&mut self, opener: BrowserOpener) -> Result<AccountStatus, AccountError> {
@@ -1227,9 +1281,7 @@ impl Worker {
         }
         self.load().await?;
         match action {
-            Action::Next(source, exclusions, difficulty, motif) => {
-                self.next(source, exclusions, difficulty, motif).await
-            }
+            Action::Next(request) => self.next(request).await,
             Action::Settings(settings) => self.settings(settings).await,
             Action::Motifs => self.motifs().await,
             Action::OpenWebsite(opener) => {
@@ -1240,6 +1292,7 @@ impl Worker {
             Action::MistakeCount => self.mistake_count().await,
             Action::Submit(request) => self.submit(request).await,
             Action::Hint(request) => self.hint(request).await,
+            Action::Classify(request) => self.classify(request).await,
             Action::OpenUpgrade(opener) => {
                 self.endpoints.open_link(
                     &format!("{}/subscription", self.endpoints.web_origin),
@@ -1327,17 +1380,26 @@ pub(crate) async fn chessriddle_training_available(
 
 #[tauri::command]
 #[specta::specta]
+// The renderer's flat invoke arguments are the command contract; Specta exports them one by one.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn chessriddle_training_next(
     state: tauri::State<'_, crate::AppState>,
     source: TrainingSource,
+    mode: TrainingMode,
     exclude_ids: Vec<i32>,
     difficulty: Option<i32>,
     motif: Option<String>,
+    positional_percentage: Option<u8>,
 ) -> Result<Option<TrainingPuzzle>, AccountError> {
-    match owner(&state)?
-        .request(Action::Next(source, exclude_ids, difficulty, motif))
-        .await?
-    {
+    let request = NextRequest {
+        source,
+        mode,
+        exclusions: exclude_ids,
+        difficulty,
+        motif,
+        positional_percentage,
+    };
+    match owner(&state)?.request(Action::Next(request)).await? {
         Reply::Puzzle(value) => Ok(value),
         _ => Err(AccountError::Server),
     }
@@ -1374,6 +1436,18 @@ pub(crate) async fn chessriddle_training_hint(
 ) -> Result<Option<String>, AccountError> {
     match owner(&state)?.request(Action::Hint(request)).await? {
         Reply::HintSquare(value) => Ok(value),
+        _ => Err(AccountError::Server),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn chessriddle_training_classify(
+    state: tauri::State<'_, crate::AppState>,
+    request: TrainingClassifyRequest,
+) -> Result<TrainingClassification, AccountError> {
+    match owner(&state)?.request(Action::Classify(request)).await? {
+        Reply::Classification(value) => Ok(value),
         _ => Err(AccountError::Server),
     }
 }
@@ -1508,7 +1582,7 @@ pub(crate) async fn disconnect_chessriddle(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chessriddle_training::TrainingSettingField;
+    use crate::chessriddle_training::{TrainingPuzzleType, TrainingSettingField};
     use crate::credentials::{CredentialStore, MemoryCredentialStore};
 
     #[test]
@@ -1616,6 +1690,7 @@ mod tests {
         too_short_submit: AtomicBool,
         hint_status: AtomicU16,
         hint_bodies: Mutex<Vec<serde_json::Value>>,
+        classify_bodies: Mutex<Vec<serde_json::Value>>,
         credentials: Arc<ChessRiddleCredentials>,
     }
 
@@ -1630,12 +1705,31 @@ mod tests {
     fn training_headers(headers: &HeaderMap) {
         attribution(headers);
         assert_eq!(headers.get("X-Puzzle-Payload-Protocol-Max").unwrap(), "2");
+        // Without it the server keeps this build on tactics.
+        assert_eq!(headers.get("X-Desktop-Training-Protocol").unwrap(), "2");
         assert!(headers
             .get("Authorization")
             .unwrap()
             .to_str()
             .unwrap()
             .starts_with("Bearer access-"));
+    }
+
+    /// A next-puzzle action in tactic mode, as every request before positional puzzles was.
+    fn next_action(
+        source: TrainingSource,
+        exclusions: Vec<i32>,
+        difficulty: Option<i32>,
+        motif: Option<String>,
+    ) -> Action {
+        Action::Next(NextRequest {
+            source,
+            mode: TrainingMode::Tactic,
+            exclusions,
+            difficulty,
+            motif,
+            positional_percentage: None,
+        })
     }
 
     fn training_submission() -> TrainingSubmission {
@@ -1645,6 +1739,7 @@ mod tests {
             decision_fen: training::puzzle(
                 include_str!("chessriddle_training_samples/puzzle_response.json").as_bytes(),
                 TrainingSource::Tactics,
+                TrainingMode::Tactic,
             )
             .unwrap()
             .unwrap()
@@ -1661,6 +1756,8 @@ mod tests {
             rated: true,
             idempotency_key: uuid::Uuid::new_v4().to_string(),
             motif: None,
+            kind: TrainingPuzzleType::Tactic,
+            classified_as: None,
         }
     }
 
@@ -1680,9 +1777,35 @@ mod tests {
         if state.training_not_found.load(Ordering::SeqCst) {
             return (StatusCode::NOT_FOUND, r#"{"code":"NOT_FOUND"}"#);
         }
+        let query = uri.query().unwrap_or_default();
+        if query.contains("mode=positional") {
+            return (StatusCode::OK, POSITIONAL_RESPONSE);
+        }
+        if query.contains("mode=mixed") {
+            return (StatusCode::OK, MIXED_RESPONSE);
+        }
         (
             StatusCode::OK,
             include_str!("chessriddle_training_samples/puzzle_response.json"),
+        )
+    }
+
+    const POSITIONAL_RESPONSE: &str = r#"{"id":1,"puzzle_type":"POSITIONAL","positional_puzzle":{"positional_rating":1610,"fen_position":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","principal_variation":"e2e4 c7c5","evaluation":0.2}}"#;
+    const MIXED_RESPONSE: &str = r#"{"id":1,"puzzle_type":"MIXED","mixed_puzzle":{"fen_position":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","entrance_move":"e2e4"}}"#;
+
+    async fn training_classify(
+        State(state): State<Arc<ServerState>>,
+        headers: HeaderMap,
+        Json(body): Json<serde_json::Value>,
+    ) -> impl IntoResponse {
+        training_headers(&headers);
+        state.classify_bodies.lock().unwrap().push(body);
+        // The first guess on the server was TACTIC; the puzzle is positional.
+        (
+            StatusCode::OK,
+            format!(
+                r#"{{"classified_as":"TACTIC","resolved_type":"POSITIONAL","classification_correct":false,"puzzle":{POSITIONAL_RESPONSE}}}"#
+            ),
         )
     }
 
@@ -1826,6 +1949,7 @@ mod tests {
         let mut body = serde_json::json!({"username":"Player", "permissions":{"tier":"gold"}});
         if let Some(rating) = *state.profile_rating.lock().unwrap() {
             body["tactic_rating"] = serde_json::json!(rating);
+            body["positional_rating"] = serde_json::json!(rating - 100.0);
         }
         (
             if state
@@ -1899,6 +2023,7 @@ mod tests {
                 too_short_submit: AtomicBool::new(false),
                 hint_status: AtomicU16::new(HINT_SQUARE),
                 hint_bodies: Mutex::new(Vec::new()),
+                classify_bodies: Mutex::new(Vec::new()),
                 credentials,
             });
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1918,6 +2043,7 @@ mod tests {
                 .route("/api/v1/puzzles/mistakes/count", get(training_count))
                 .route("/api/v1/puzzles/1/submit", post(training_submit))
                 .route("/api/v1/puzzles/1/hint", post(training_hint))
+                .route("/api/v1/puzzles/1/classify", post(training_classify))
                 .with_state(state.clone());
             let (shutdown, stopped) = oneshot::channel();
             let task = tokio::spawn(async move {
@@ -1977,7 +2103,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_rating_is_optional_and_invalid_ratings_leave_the_profile_valid() {
+    fn profile_ratings_are_optional_and_invalid_ratings_leave_the_profile_valid() {
         for (rating, expected) in [
             (None, None),
             (Some(serde_json::json!(1550)), Some(1550.0)),
@@ -1985,13 +2111,20 @@ mod tests {
             (Some(serde_json::json!("NaN")), None),
             (Some(serde_json::json!("Infinity")), None),
         ] {
-            let mut wire = serde_json::json!({"username":"Player","permissions":{"tier":"gold"},"secret":"hidden"});
-            if let Some(rating) = rating {
-                wire["tactic_rating"] = rating;
+            for field in ["tactic_rating", "positional_rating"] {
+                let mut wire = serde_json::json!({"username":"Player","permissions":{"tier":"gold"},"secret":"hidden"});
+                if let Some(rating) = rating.clone() {
+                    wire[field] = rating;
+                }
+                let profile: UserResponse = serde_json::from_value(wire).unwrap();
+                let read = if field == "tactic_rating" {
+                    &profile.tactic_rating
+                } else {
+                    &profile.positional_rating
+                };
+                assert_eq!(finite_rating(read.as_ref()), expected, "{field}");
+                assert_eq!(profile.username.as_deref(), Some("Player"));
             }
-            let profile: UserResponse = serde_json::from_value(wire).unwrap();
-            assert_eq!(profile.rating(), expected);
-            assert_eq!(profile.username.as_deref(), Some("Player"));
         }
     }
 
@@ -2006,9 +2139,11 @@ mod tests {
         let owner = fixture.owner();
         let account = connected(owner.request(Action::Status).await.unwrap());
         assert_eq!(account.tactic_rating, Some(1550.0));
+        assert_eq!(account.positional_rating, Some(1450.0));
         *fixture.state.profile_rating.lock().unwrap() = None;
         let account = connected(owner.request(Action::Status).await.unwrap());
         assert_eq!(account.tactic_rating, None);
+        assert_eq!(account.positional_rating, None);
         assert_eq!(fixture.state.profiles.load(Ordering::SeqCst), 2);
         fixture.stop().await;
     }
@@ -2031,8 +2166,15 @@ mod tests {
             timer_duration: 180,
             rated_default: false,
             show_moves: true,
+            positional_percentage: 50,
         };
         let mut invalid_settings = Vec::new();
+        for positional_percentage in [0, 5, 55, 95, 100] {
+            invalid_settings.push(TrainingSettings {
+                positional_percentage,
+                ..valid.clone()
+            });
+        }
         for difficulty in [-501, -1, 1, 501] {
             invalid_settings.push(TrainingSettings {
                 difficulty,
@@ -2040,7 +2182,7 @@ mod tests {
             });
             assert!(matches!(
                 owner
-                    .request(Action::Next(
+                    .request(next_action(
                         TrainingSource::Tactics,
                         vec![],
                         Some(difficulty),
@@ -2057,7 +2199,7 @@ mod tests {
             });
             assert!(matches!(
                 owner
-                    .request(Action::Next(
+                    .request(next_action(
                         TrainingSource::Tactics,
                         vec![],
                         None,
@@ -2105,7 +2247,7 @@ mod tests {
         for (difficulty, motif) in [(Some(0), None), (None, Some("fork".into()))] {
             assert!(matches!(
                 owner
-                    .request(Action::Next(
+                    .request(next_action(
                         TrainingSource::Mistakes,
                         vec![],
                         difficulty,
@@ -2175,7 +2317,7 @@ mod tests {
         assert!(!saved.show_moves);
         assert_eq!(saved.timer_duration, 180);
         owner
-            .request(Action::Next(
+            .request(next_action(
                 TrainingSource::Tactics,
                 vec![],
                 Some(-250),
@@ -2193,6 +2335,92 @@ mod tests {
                 .unwrap(),
             "/api/v1/puzzles/next?mode=tactic&difficulty=-250&motif=fork"
         );
+        for (mode, percentage, query, kind) in [
+            (
+                TrainingMode::Positional,
+                None,
+                "/api/v1/puzzles/next?mode=positional&difficulty=250",
+                Some(training::TrainingPuzzleType::Positional),
+            ),
+            (
+                TrainingMode::Mixed,
+                Some(30),
+                "/api/v1/puzzles/next?mode=mixed&difficulty=250&positional_percentage=30&masked=true",
+                None,
+            ),
+        ] {
+            let reply = owner
+                .request(Action::Next(NextRequest {
+                    source: TrainingSource::Tactics,
+                    mode,
+                    exclusions: vec![],
+                    difficulty: Some(250),
+                    motif: None,
+                    positional_percentage: percentage,
+                }))
+                .await
+                .unwrap();
+            let Reply::Puzzle(Some(puzzle)) = reply else {
+                panic!("expected a puzzle");
+            };
+            assert_eq!(puzzle.kind, kind);
+            assert_eq!(
+                fixture
+                    .state
+                    .training_queries
+                    .lock()
+                    .unwrap()
+                    .last()
+                    .unwrap(),
+                query
+            );
+        }
+        let classified = owner
+            .request(Action::Classify(training::TrainingClassifyRequest {
+                puzzle_id: 1,
+                decision_fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1".into(),
+                guess: training::TrainingPuzzleType::Positional,
+            }))
+            .await
+            .unwrap();
+        let Reply::Classification(classified) = classified else {
+            panic!("expected a classification");
+        };
+        assert_eq!(
+            fixture.state.classify_bodies.lock().unwrap().as_slice(),
+            [serde_json::json!({"classified_as": "POSITIONAL"})]
+        );
+        // The server's first guess wins over the one just sent.
+        assert_eq!(
+            classified.classified_as,
+            training::TrainingPuzzleType::Tactic
+        );
+        assert!(!classified.correct);
+        assert_eq!(
+            classified.puzzle.kind,
+            Some(training::TrainingPuzzleType::Positional)
+        );
+        let sent = fixture.state.training_queries.lock().unwrap().len();
+        for (mode, motif, percentage) in [
+            (TrainingMode::Positional, Some("fork".into()), None),
+            (TrainingMode::Mixed, None, None),
+            (TrainingMode::Tactic, None, Some(50)),
+        ] {
+            assert!(matches!(
+                owner
+                    .request(Action::Next(NextRequest {
+                        source: TrainingSource::Tactics,
+                        mode,
+                        exclusions: vec![],
+                        difficulty: Some(0),
+                        motif,
+                        positional_percentage: percentage,
+                    }))
+                    .await,
+                Err(AccountError::InvalidRequest)
+            ));
+        }
+        assert_eq!(fixture.state.training_queries.lock().unwrap().len(), sent);
         for (source, difficulty, motif) in [
             (TrainingSource::Tactics, Some(1), None),
             (TrainingSource::Tactics, None, Some("bad/value".into())),
@@ -2201,12 +2429,12 @@ mod tests {
         ] {
             assert!(matches!(
                 owner
-                    .request(Action::Next(source, vec![], difficulty, motif))
+                    .request(next_action(source, vec![], difficulty, motif))
                     .await,
                 Err(AccountError::InvalidRequest)
             ));
         }
-        assert_eq!(fixture.state.training_queries.lock().unwrap().len(), 1);
+        assert_eq!(fixture.state.training_queries.lock().unwrap().len(), sent);
         let expected = format!("{}/", fixture.endpoints.web_origin);
         owner
             .request(Action::OpenWebsite(Arc::new(move |url| {
@@ -2233,7 +2461,7 @@ mod tests {
         let owner = fixture.owner();
         assert!(matches!(
             owner
-                .request(Action::Next(
+                .request(next_action(
                     TrainingSource::Tactics,
                     vec![],
                     Some(-250),
@@ -2260,7 +2488,7 @@ mod tests {
         let owner = fixture.owner();
         assert!(matches!(
             owner
-                .request(Action::Next(TrainingSource::Mistakes, vec![], None, None))
+                .request(next_action(TrainingSource::Mistakes, vec![], None, None))
                 .await,
             Err(AccountError::Server)
         ));
@@ -2282,7 +2510,7 @@ mod tests {
             .store(true, Ordering::SeqCst);
         assert!(matches!(
             owner
-                .request(Action::Next(
+                .request(next_action(
                     TrainingSource::Mistakes,
                     vec![9, 10],
                     None,
@@ -2315,7 +2543,7 @@ mod tests {
         ));
         assert!(matches!(
             owner
-                .request(Action::Next(TrainingSource::Tactics, vec![], None, None))
+                .request(next_action(TrainingSource::Tactics, vec![], None, None))
                 .await
                 .unwrap(),
             Reply::Puzzle(Some(_))
@@ -2332,7 +2560,7 @@ mod tests {
         );
         assert!(matches!(
             owner
-                .request(Action::Next(
+                .request(next_action(
                     TrainingSource::Mistakes,
                     vec![1; 51],
                     None,
@@ -2458,7 +2686,7 @@ mod tests {
         let fixture = Fixture::new(credentials);
         let owner = fixture.owner();
         owner
-            .request(Action::Next(TrainingSource::Tactics, vec![], None, None))
+            .request(next_action(TrainingSource::Tactics, vec![], None, None))
             .await
             .unwrap();
         fixture.state.delayed_submit.store(true, Ordering::SeqCst);
@@ -2528,7 +2756,7 @@ mod tests {
         let owner = AccountOwner::start(credentials, endpoints, http_client().unwrap());
         assert!(!owner.available);
         for action in [
-            Action::Next(TrainingSource::Tactics, vec![], None, None),
+            next_action(TrainingSource::Tactics, vec![], None, None),
             Action::MistakeCount,
             Action::Submit(TrainingSubmission {
                 tree: training::TrainingTreeNode {
@@ -2552,6 +2780,7 @@ mod tests {
                     timer_duration: 300,
                     rated_default: true,
                     show_moves: false,
+                    positional_percentage: 50,
                 },
                 fields: vec![TrainingSettingField::ShowMoves],
             })),
@@ -2574,7 +2803,7 @@ mod tests {
         assert!(owner.available);
         assert!(matches!(
             owner
-                .request(Action::Next(TrainingSource::Tactics, vec![], None, None))
+                .request(next_action(TrainingSource::Tactics, vec![], None, None))
                 .await,
             Err(AccountError::NotConnected)
         ));

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     chessriddleMistakeCount: vi.fn(),
     chessriddleTrainingSubmit: vi.fn(),
     chessriddleTrainingHint: vi.fn(),
+    chessriddleTrainingClassify: vi.fn(),
     chessriddleOpenUpgrade: vi.fn(),
     chessriddleTrainingSettings: vi.fn(),
     chessriddleSaveTrainingSettings: vi.fn(),
@@ -239,6 +240,7 @@ test.each([
     "chessriddleMistakeCount",
     "chessriddleTrainingSubmit",
     "chessriddleTrainingHint",
+    "chessriddleTrainingClassify",
     "chessriddleOpenUpgrade",
     "chessriddleTrainingSettings",
     "chessriddleSaveTrainingSettings",
@@ -252,7 +254,7 @@ test.each([
             case "chessriddleTrainingAvailable":
                 return tauri.chessriddleTrainingAvailable();
             case "chessriddleTrainingNext":
-                return tauri.chessriddleTrainingNext("tactics", [], 0, null);
+                return tauri.chessriddleTrainingNext("tactics", "tactic", [], 0, null, null);
             case "chessriddleMistakeCount":
                 return tauri.chessriddleMistakeCount();
             case "chessriddleTrainingSubmit":
@@ -266,12 +268,20 @@ test.each([
                     rated: false,
                     idempotencyKey: "00000000-0000-4000-8000-000000000001",
                     motif: null,
+                    kind: "tactic",
+                    classifiedAs: null,
                 });
             case "chessriddleTrainingHint":
                 return tauri.chessriddleTrainingHint({
                     puzzleId: 1,
                     decisionFen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
                     moves: [],
+                });
+            case "chessriddleTrainingClassify":
+                return tauri.chessriddleTrainingClassify({
+                    puzzleId: 1,
+                    decisionFen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                    guess: "positional",
                 });
             case "chessriddleOpenUpgrade":
                 return tauri.chessriddleOpenUpgrade();
@@ -288,6 +298,7 @@ test.each([
                         timerDuration: 300,
                         ratedDefault: true,
                         showMoves: false,
+                        positionalPercentage: 50,
                     },
                     fields: ["showMoves"],
                 });
@@ -1074,6 +1085,7 @@ vi.mock("@/bindings/generated", () => ({
         chessriddleMistakeCount: mocks.chessriddleMistakeCount,
         chessriddleTrainingSubmit: mocks.chessriddleTrainingSubmit,
         chessriddleTrainingHint: mocks.chessriddleTrainingHint,
+        chessriddleTrainingClassify: mocks.chessriddleTrainingClassify,
         chessriddleOpenUpgrade: mocks.chessriddleOpenUpgrade,
         chessriddleTrainingSettings: mocks.chessriddleTrainingSettings,
         chessriddleSaveTrainingSettings: mocks.chessriddleSaveTrainingSettings,
