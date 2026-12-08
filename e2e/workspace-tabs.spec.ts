@@ -1454,12 +1454,11 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
     await expect(complete).toHaveCount(0);
     await expect(build.getByRole("button", { name: /Next gap|Biggest gap/i })).toHaveCount(0);
     await expect(build.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
-    // The cursor's position first, then only the tree's positions the session does not hold.
-    expect(await queries()).toHaveLength(3);
+    // The cursor's read carries the tree's positions the session does not hold, cursor first.
+    expect(await queries()).toHaveLength(2);
     expect((await queries()).map(({ args }) => (args as { fens: string[] }).fens)).toEqual([
         [rootFen],
-        [startFen],
-        markedStartPathFens.filter((fen) => fen !== rootFen && fen !== startFen),
+        [startFen, ...markedStartPathFens.filter((fen) => fen !== rootFen && fen !== startFen)],
     ]);
     expect(await queries("search_position")).toHaveLength(0);
     await assertNoHorizontalOverflow();
@@ -1491,7 +1490,7 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
     await expect(response).toBeVisible();
     await expect(build.getByText("Loading position data...", { exact: true })).toHaveCount(0);
     // The session keeps what it read: the edit asks for the one new position only.
-    expect(await queries()).toHaveLength(4);
+    expect(await queries()).toHaveLength(3);
     expect((await queries()).at(-1)!.args).toMatchObject({
         file: database,
         fens: [afterBc5Fen],
@@ -1524,7 +1523,7 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
         "aria-valuenow",
         "100",
     );
-    expect(await queries()).toHaveLength(5);
+    expect(await queries()).toHaveLength(4);
     expect((await queries()).at(-1)!.args).toMatchObject({
         file: database,
         fens: [afterD3Fen],
