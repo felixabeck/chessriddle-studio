@@ -16170,7 +16170,7 @@ async function verifyEndgameTraining(screenshotDirectory) {
     );
 
     const started = await assertion(
-      "EG1 New Tab → Endgames opens the tab and a pawn endgame starts with the built-in tables",
+      "EG1 New Tab → Endgames opens the tab with a pawn endgame from the built-in tables, without a click",
       async () => {
         if (!startupOk) throw new Error("EG0 renderer startup failed");
         await clickButton(session, "Endgames");
@@ -16178,9 +16178,9 @@ async function verifyEndgameTraining(screenshotDirectory) {
           const state = await readEndgamePanel(session);
           return state?.family === "King and pawn against king" ? state : false;
         });
-        await screenshot("endgame-selection");
-        await clickButton(session, "New position");
+        // The board is never left empty: the opened tab sets up its first position itself.
         const state = await waitForPhase("an exercise to play", ["playing"]);
+        await screenshot("endgame-selection");
         if (!state.fen || !/ w - - 0 1$/.test(state.fen)) {
           throw new Error(`expected a White-to-move start, got ${state.fen}`);
         }

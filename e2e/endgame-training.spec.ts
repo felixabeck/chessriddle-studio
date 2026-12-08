@@ -3,6 +3,7 @@ import type {
     EndgameCatalog,
     EndgameExerciseAnswer,
     EndgameJudgement,
+    EndgameSelection,
 } from "../src/bindings/generated";
 import en from "../src/translation/en-US.json" with { type: "json" };
 import {
@@ -81,6 +82,12 @@ test("the Endgames tab picks a position, stops a thrown move, takes it back and 
     await expect(selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true })).toHaveValue(
         text["Endgames.Family.KingPawnKing"],
     );
+    // The tab opens with a position for the stored selection: the board is never left empty.
+    await expect(panel).toHaveAttribute("data-endgame-phase", "playing");
+    await expect(page.locator("#left cg-board piece")).toHaveCount(3);
+    expect(await requestedSelections(page)).toEqual([
+        { family: "kingPawnKing", role: "attacker", technique: null, level: null, colour: "white" },
+    ]);
     // The bishop and knight mate has no defender role.
     await selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true }).click();
     await page.getByRole("option", { name: text["Endgames.Family.BishopKnightMate"] }).click();
@@ -89,26 +96,23 @@ test("the Endgames tab picks a position, stops a thrown move, takes it back and 
     ).toBeDisabled();
     await selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true }).click();
     await page.getByRole("option", { name: text["Endgames.Family.KingPawnKing"] }).click();
+    // An unplayed position is replaced at once by one of the chosen level.
     await selection.getByText(text["Endgames.Level.Hard"], { exact: true }).click();
-    await waitForTransitionsSettled(page);
-    await expect(page).toHaveScreenshot("selection.png");
-
-    await panel.getByRole("button", { name: text["Endgames.NewPosition"], exact: true }).click();
-    await expect(panel.locator("[data-endgame-exercise]")).toContainText(
-        `${text["Endgames.YouPlayWhite"]} ${text["Endgames.Goal.Win"]}`,
-    );
-    const nextExercise = await page.evaluate(() =>
-        window.__E2E_TAURI__.invocations().find((call) => call.command === "endgame_next_exercise"),
-    );
-    expect(nextExercise?.args).toEqual({
-        selection: {
+    await expect
+        .poll(async () => (await requestedSelections(page)).at(-1))
+        .toEqual({
             family: "kingPawnKing",
             role: "attacker",
             technique: null,
             level: 2,
             colour: "white",
-        },
-    });
+        });
+    await expect(panel).toHaveAttribute("data-endgame-phase", "playing");
+    await expect(panel.locator("[data-endgame-exercise]")).toContainText(
+        `${text["Endgames.YouPlayWhite"]} ${text["Endgames.Goal.Win"]}`,
+    );
+    await waitForTransitionsSettled(page);
+    await expect(page).toHaveScreenshot("selection.png");
 
     const board = page.locator("#left cg-board");
     await playBoardMove(page, board, "e2", "e4");
@@ -144,7 +148,7 @@ async function requestedSelections(page: Page) {
         window.__E2E_TAURI__
             .invocations()
             .filter((call) => call.command === "endgame_next_exercise")
-            .map((call) => (call.args as { selection: { level: number | null } }).selection),
+            .map((call) => (call.args as { selection: EndgameSelection }).selection),
     );
 }
 
@@ -163,7 +167,6 @@ test("a changed selection loads a position at once, and asks first once a positi
     const panel = page.locator("[data-endgame-panel]");
     const selection = panel.locator("[data-endgame-selection]");
     const offer = panel.locator("[data-endgame-switch]");
-    await panel.getByRole("button", { name: text["Endgames.NewPosition"], exact: true }).click();
     await expect(panel).toHaveAttribute("data-endgame-phase", "playing");
 
     // Before the first move a new level loads a matching position straight away.
@@ -250,7 +253,6 @@ test("switching to an endgame whose tables are missing shows their download and 
     await page.getByRole("button", { name: text["Home.Card.Endgames.Title"], exact: true }).click();
     const panel = page.locator("[data-endgame-panel]");
     const selection = panel.locator("[data-endgame-selection]");
-    await panel.getByRole("button", { name: text["Endgames.NewPosition"], exact: true }).click();
     await expect(panel).toHaveAttribute("data-endgame-phase", "playing");
 
     await selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true }).click();
@@ -285,7 +287,11 @@ test("show a correct move draws it and the position counts as not solved", async
     await page.goto("/");
     await page.getByRole("button", { name: text["Home.Card.Endgames.Title"], exact: true }).click();
     const panel = page.locator("[data-endgame-panel]");
-    await panel.getByRole("button", { name: text["Endgames.NewPosition"], exact: true }).click();
+    await expect(panel).toHaveAttribute("data-endgame-phase", "playing");
+    // New position replaces the position the tab opened with.
+    await panel.locator("[data-endgame-new]").click();
+    await expect.poll(async () => (await requestedSelections(page)).length).toBe(2);
+    await expect(panel).toHaveAttribute("data-endgame-phase", "playing");
     const board = page.locator("#left cg-board");
     await playBoardMove(page, board, "e2", "e4");
     await panel.getByRole("button", { name: text["Endgames.ShowMove"], exact: true }).click();
@@ -339,6 +345,19 @@ test("failed and unavailable catalogues offer a retry, and a failed judgement of
             },
         },
     });
+    // Black was chosen last time.
+    await page.addInitScript(() =>
+        localStorage.setItem(
+            "endgame-selection",
+            JSON.stringify({
+                family: "kingPawnKing",
+                role: "attacker",
+                technique: null,
+                level: null,
+                colour: "black",
+            }),
+        ),
+    );
     await page.goto("/");
     await page.getByRole("button", { name: text["Home.Card.Endgames.Title"], exact: true }).click();
     const panel = page.locator("[data-endgame-panel]");
@@ -348,16 +367,23 @@ test("failed and unavailable catalogues offer a retry, and a failed judgement of
     });
     const catalogFailure = panel.locator('[data-endgame-failure="catalog"]');
     await expect(catalogFailure).toContainText(text["Endgames.Error.Unexpected"]);
+    // Without a catalogue there is no position: the board stands empty, from the chosen side.
+    await expect(page.locator("#left cg-board")).toBeVisible();
+    await expect(page.locator("#left cg-board piece")).toHaveCount(0);
+    await expect(page.locator("#left .cg-wrap")).toHaveClass(/orientation-black/);
     await catalogFailure.getByRole("button", { name: text["Endgames.Retry"], exact: true }).click();
     await expect(catalogFailure).toHaveCount(0);
     const unavailableAlert = panel.locator("[data-endgame-unavailable]");
     await expect(unavailableAlert).toContainText(text["Endgames.Error.Tables"]);
     await expect(newPosition).toBeDisabled();
+    expect(await requestedSelections(page)).toHaveLength(0);
     await unavailableAlert
         .getByRole("button", { name: text["Endgames.Retry"], exact: true })
         .click();
     await expect(unavailableAlert).toHaveCount(0);
-    await newPosition.click();
+    // Once the tables are there the first position is set up without a click.
+    await expect(panel).toHaveAttribute("data-endgame-phase", "playing");
+    expect(await requestedSelections(page)).toHaveLength(1);
 
     const board = page.locator("#left cg-board");
     await playBoardMove(page, board, "e2", "e4");
@@ -417,15 +443,28 @@ test("a rook family whose tables are missing shows their download and starts aft
             download_file: { result: null },
         },
     });
+    // The tab opens on the rook family chosen last time.
+    await page.addInitScript(() =>
+        localStorage.setItem(
+            "endgame-selection",
+            JSON.stringify({
+                family: "rookPawnRook",
+                role: "attacker",
+                technique: null,
+                level: null,
+                colour: "white",
+            }),
+        ),
+    );
     await page.goto("/");
     await page.getByRole("button", { name: text["Home.Card.Endgames.Title"], exact: true }).click();
     const panel = page.locator("[data-endgame-panel]");
-    const selection = panel.locator("[data-endgame-selection]");
-    await selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true }).click();
-    await page.getByRole("option", { name: text["Endgames.Family.RookPawnRook"] }).click();
 
     const card = panel.locator('[data-endgame-table-set="krpkr"]');
     await expect(card).toContainText(text["Endgames.TableSet.Title"]);
+    // Without the tables nothing is set up: the board stands empty beside the download.
+    await expect(page.locator("#left cg-board")).toBeVisible();
+    await expect(page.locator("#left cg-board piece")).toHaveCount(0);
     await expect(card).toContainText(text["Endgames.TableSet.Credit"]);
     await expect(
         panel.getByRole("button", { name: text["Endgames.NewPosition"], exact: true }),

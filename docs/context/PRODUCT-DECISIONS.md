@@ -1575,3 +1575,11 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-08):** "Alright, then only do 63 and 64 together and the next one I will do in a later session separate. Do everything as you recommend."
 - **Decided by the implementing session (not Felix's words):** the exact score order and weights, the trap count as the pressure measure, the order of Studio's tie-breaks (fresh positions, then pawn progress), that a move cap ends with "You held the draw long enough. The draw is safe.", and that defender pools keep their grading. Row 61 (empty board before the first position) is a separate later task.
 - **Date:** 2026-12-08.
+
+## 2026-12-08 — Endgames: the board on opening (feedback sheet row 61)
+
+- **Question:** A friend found that the opened Endgames tab shows the selection on the right while the board side stays empty until an exercise starts, and suggested an empty board or the starting position. What should the opened tab show?
+- **Choice (Felix, 2026-12-08, accepting the recommendation):** The opened tab sets up a matching position at once when the chosen endgame's tables are on the computer, so it can be played without a click; New position replaces it. Only when no position can be set up (tables still to be downloaded, the catalogue loading or failed) the board stands empty, never in the starting position.
+- **Felix's words (verbatim, 2026-12-08):** "Do everything as you recommend."
+- **Decided by the implementing session (not Felix's words):** the empty board faces the chosen colour (White for Random); a tab that has not yet set up a position does so when a later choice or the download makes one possible. This replaces the earlier implementing-session detail "with no position on the board (before the first New position) a changed choice starts nothing".
+- **Date:** 2026-12-08.

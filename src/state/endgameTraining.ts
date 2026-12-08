@@ -281,7 +281,11 @@ export function createEndgameSessions(api: EndgameApi, timing: ReplyTiming = INS
         return { ...results, firstTry: results.firstTry + 1 };
     };
 
-    /** A family's set is not installed: back to the selection, whose catalogue shows its download. */
+    /**
+     * A family's set is not installed: back to the selection, whose catalogue shows its download.
+     * The request stays, so a catalogue that still calls the set ready cannot open the tab again
+     * and loop; a changed choice loads at once (`select`).
+     */
     const tablesMissing = (tabId: string, entry: Entry) => {
         publish(entry, { phase: "idle", exercise: null, moves: [], treeStore: null });
         void loadCatalog(tabId);
@@ -423,6 +427,18 @@ export function createEndgameSessions(api: EndgameApi, timing: ReplyTiming = INS
             }
         },
         /**
+         * The tab shows its catalogue for the first time: a tab that has never asked for a
+         * position sets one up with the current selection, so the board is never left empty when
+         * a position can be had (sheet row 61). Without the family's tables nothing is asked for
+         * and the panel shows their download; the first ready selection after that loads.
+         */
+        async open(tabId: string, selection: EndgameSelection, ready: boolean) {
+            const state = entries.get(tabId)?.state;
+            if (!ready || !state || state.requested || state.exercise || state.phase !== "idle")
+                return;
+            await this.next(tabId, selection);
+        },
+        /**
          * A selection changed in this tab (Felix, 2026-12-08): a new position at once when the
          * exercise may be replaced, otherwise the question in the panel. `ready` says whether its
          * family's tables are on this machine; without them the panel shows their download.
@@ -435,7 +451,9 @@ export function createEndgameSessions(api: EndgameApi, timing: ReplyTiming = INS
                 publish(entry, { offer: null });
                 return;
             }
-            if (replacesAtOnce(entry.state)) {
+            // With no position on the board (tables went missing) a changed choice loads at once too.
+            const empty = entry.state.phase === "idle" && !entry.state.exercise;
+            if (empty || replacesAtOnce(entry.state)) {
                 await this.next(tabId, selection);
                 return;
             }
@@ -517,6 +535,9 @@ export function createEndgameSessions(api: EndgameApi, timing: ReplyTiming = INS
             const ready = catalog.families.find((candidate) => candidate.family === family);
             const selection = currentSelection(catalog);
             if (ready?.tables !== "ready" || selection?.family !== family) return;
+            // The new catalogue may already have opened the tab on this selection.
+            const { phase, requested } = entry.state;
+            if (phase === "loading" && requested && sameSelection(requested, selection)) return;
             await this.next(tabId, selection);
         },
         /** Repeats the failed exercise request: the same selection or the same move list. */

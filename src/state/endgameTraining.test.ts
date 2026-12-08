@@ -309,6 +309,15 @@ describe("endgame sessions", () => {
         await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("idle"));
         expect(sessions.get("tab")?.exercise).toBeNull();
         await vi.waitFor(() => expect(fake.endgameCatalog).toHaveBeenCalledTimes(3));
+
+        // The request stays, so opening cannot loop on a catalogue that still calls the set ready;
+        // a changed choice to a ready endgame loads a position at once.
+        const calls = fake.endgameNextExercise.mock.calls.length;
+        await sessions.open("tab", selection, true);
+        expect(fake.endgameNextExercise).toHaveBeenCalledTimes(calls);
+        await sessions.select("tab", { ...selection, family: "bishopKnightMate" }, true);
+        expect(fake.endgameNextExercise).toHaveBeenCalledTimes(calls + 1);
+        expect(sessions.get("tab")?.phase).toBe("playing");
     });
 
     test("after an install a position starts only for the open, idle tab on that family", async () => {
@@ -360,6 +369,19 @@ describe("endgame sessions", () => {
         await stillMissing.loadCatalog("tab");
         await stillMissing.afterInstall("tab", "rookPawnRook", () => rookSelection);
         expect(fake.endgameNextExercise).not.toHaveBeenCalled();
+
+        // When the new catalogue already opened the tab on the selection, it is not asked twice.
+        fake.endgameCatalog.mockResolvedValue(withRook("ready"));
+        const pending = deferred<EndgameExerciseAnswer>();
+        fake.endgameNextExercise.mockReturnValueOnce(pending.promise);
+        const opened = createEndgameSessions(fake);
+        await opened.loadCatalog("tab");
+        const opening = opened.open("tab", rookSelection, true);
+        await opened.afterInstall("tab", "rookPawnRook", () => rookSelection);
+        expect(fake.endgameNextExercise).toHaveBeenCalledTimes(1);
+        pending.resolve(exercise);
+        await opening;
+        expect(opened.get("tab")?.phase).toBe("playing");
     });
 
     test("failed catalogue and next-exercise requests are retried as they were", async () => {
@@ -606,12 +628,46 @@ describe("selection changes", () => {
         await sessions.select("tab", { ...selection, family: "rookPawnRook" }, false);
         expect(fake.endgameNextExercise).toHaveBeenCalledTimes(1);
         expect(sessions.get("tab")).toMatchObject({ offer: null, requested: selection });
-        // Without a position on the board a change starts nothing either.
+        // Without a position on the board a ready change loads one at once (sheet row 61).
         const idle = createEndgameSessions(fake);
         await idle.loadCatalog("tab");
         await idle.select("tab", { ...selection, level: 2 }, true);
+        expect(fake.endgameNextExercise).toHaveBeenCalledTimes(2);
+        expect(idle.get("tab")).toMatchObject({ offer: null, phase: "playing" });
+    });
+
+    test("an opened tab sets up its first position once, and only when the tables are here", async () => {
+        const fake = api();
+        const sessions = createEndgameSessions(fake);
+        // A tab whose session does not exist yet, or was closed, asks for nothing.
+        await sessions.open("tab", selection, true);
+        expect(fake.endgameNextExercise).not.toHaveBeenCalled();
+        await sessions.loadCatalog("tab");
+        // Without the family's tables the board stays empty and the download is offered.
+        await sessions.open("tab", { ...selection, family: "rookPawnRook" }, false);
+        expect(fake.endgameNextExercise).not.toHaveBeenCalled();
+        expect(sessions.get("tab")).toMatchObject({ phase: "idle", requested: null });
+        // The first ready selection sets up a position.
+        const opening = sessions.open("tab", selection, true);
+        // A second call while it loads, as a re-render makes it, asks nothing more.
+        await sessions.open("tab", selection, true);
+        await opening;
         expect(fake.endgameNextExercise).toHaveBeenCalledTimes(1);
-        expect(idle.get("tab")?.offer).toBeNull();
+        expect(sessions.get("tab")).toMatchObject({ phase: "playing", requested: selection });
+        // Once a position was asked for, opening again never replaces it.
+        await sessions.open("tab", { ...selection, level: 2 }, true);
+        expect(fake.endgameNextExercise).toHaveBeenCalledTimes(1);
+    });
+
+    test("an opened tab whose first request failed waits for the retry", async () => {
+        const fake = api();
+        fake.endgameNextExercise.mockRejectedValueOnce(new Error("tables broke"));
+        const sessions = createEndgameSessions(fake);
+        await sessions.loadCatalog("tab");
+        await sessions.open("tab", selection, true);
+        expect(sessions.get("tab")?.phase).toBe("failed");
+        await sessions.open("tab", selection, true);
+        expect(fake.endgameNextExercise).toHaveBeenCalledTimes(1);
     });
 
     test("a shown move on the first move counts as started", async () => {

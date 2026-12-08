@@ -14,6 +14,7 @@ import {
 } from "@mantine/core";
 import type { Key } from "@lichess-org/chessground/types";
 import { makeSquare, makeUci, parseUci } from "chessops";
+import { EMPTY_BOARD_FEN } from "chessops/fen";
 import { getDefaultStore, useAtom, useSetAtom } from "jotai";
 import { type ReactNode, useCallback, useEffect, useId, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -70,6 +71,12 @@ export default function EndgameTraining({ id }: { id: string }) {
     if (!state.catalog && !state.catalogPending && !state.catalogFailure)
       void sessions.loadCatalog(id);
   }, [id]);
+
+  // A tab that has never asked for a position sets one up as soon as its tables allow it.
+  const ready = catalog && selection ? familyReady(catalog, selection) : false;
+  useEffect(() => {
+    if (selection) void sessions.open(id, selection, ready);
+  }, [id, ready, selection]);
 
   const tree = useSyncExternalStore(
     useCallback((listener) => treeStore?.subscribe(listener) ?? (() => {}), [treeStore]),
@@ -138,16 +145,16 @@ export default function EndgameTraining({ id }: { id: string }) {
   return (
     <>
       <Portal target="#left" style={{ height: "100%" }}>
-        {position && exercise && (
-          <PuzzleBoardSurface
-            position={position}
-            orientation={exercise.trainee}
-            lastMove={lastMove}
-            canPlay={canPlay}
-            onMove={(move) => sessions.play(id, makeUci(move))}
-            drawable={{ autoShapes: arrowShapes }}
-          />
-        )}
+        {/* Until a position is set up the board stands empty, never the start position. */}
+        <PuzzleBoardSurface
+          position={position}
+          fen={position ? undefined : EMPTY_BOARD_FEN}
+          orientation={exercise?.trainee ?? (stored.colour === "black" ? "black" : "white")}
+          lastMove={lastMove}
+          canPlay={canPlay}
+          onMove={(move) => sessions.play(id, makeUci(move))}
+          drawable={{ autoShapes: arrowShapes }}
+        />
       </Portal>
       <Portal target="#topRight" className={classes.panelContainer}>
         <Paper
