@@ -32712,3 +32712,16 @@ Already fixed by a6b2862ce under f-20261208-03, which was filed in parallel for 
 
 Fixed in 5d00b12a1: the fixture builds its pool with min_idle 0 and takes the held connection with a 30 s get_timeout, so only the provoked second get() runs under the 50 ms bound. The test passes locally (cargo test under agent-gate); review-tests lens checked r2d2 0.8.10's build/wait_for_initialization and get_timeout and approved.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ba46c02430a6ec4379c27db11010e4a0bf953e5ba8fdfe1c4dc492cd132fb9e4","header_sha256":"b2e771e3ca15eb91693800c4962c97524477e4f31a5f3aacb68b3a07f1f2969b","header_status":"handled","input_sha256":"272772a8c5874cf0d8773605f3e4d01df7964aa20424d56ee3b6b08efb1c3f46","kind":"mutation-receipt","operation":"275f14b5d6bdf90eac20cd0db442bd691ea2d6af14cf4e16309eb4fd4e4a7d5e","options":{"section":null},"request_id_sha256":null,"results":["f-20261208-07"],"target":"f-20261208-07","v":1} -->
+
+---
+
+## 2026-12-08 — filed through the inbox spool
+
+### Board tab: marking Coach text is undone on mouse release
+* **ID:** f-20261208-08 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Impact class:** behaviour
+* **Found by:** Felix, 2026-12-08 screenshot (Coach panel of a board tab, question "What is my first move in the game?")
+* **Where:** `src/utils/boardFocus.ts` `returnFocusToBoard()` / `shouldReturnFocusToBoard()`.
+* **Defect:** after every pointerup the focus-return check sees `document.activeElement` on the body (selected text is not focusable) and calls `board.focus()`. Focusing the board collapses the user's text selection, so a question or answer marked by dragging in the board tab's Coach panel is unmarked the moment the mouse is released and cannot be copied. The 2026-12-07 selectable-answer change (647cc0f48) only asserted `user-select: text`; it never dragged a selection in a board tab.
+* **Fix:** leave focus where it is while the document holds a non-collapsed selection, and prove it with a real drag selection in a board tab.
