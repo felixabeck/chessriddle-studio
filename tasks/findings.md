@@ -32692,3 +32692,20 @@ Already fixed by a6b2862ce under f-20261208-03, which was filed in parallel for 
 * **Repair owner:** 5ae789f6-2081-4b36-b850-334990eb4490 on tuxedo-atlas, 2026-12-08T05:53:47Z
 * **Closed (2026-12-08):** the red was a stale e2e expectation, not a code defect. 0b1fe5673 (d-20261208-05) made a cursor read carry the tree's missing positions, so `workspace-tabs.spec.ts` "successful Italian marked-start coverage…" now sees one merged `search_positions_counts` call (`[startFen, …path]`) instead of two; the spec's counts were updated 3→2, 4→3, 5→4 and the merged payload asserted cursor-first. Proof: the test passes in the e2e container (`pnpm test:e2e:container -- --project=workspace-tabs -g "Italian marked-start"`); review-root-cause and review-correctness approved. Other `search_positions_counts` count assertions (workspace-tabs 825-925, retry first-load path) are unaffected. Commit: see `git log -1 -- e2e/workspace-tabs.spec.ts`.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e5e69984039b0d3fa17cd904dc3c5a3f710afd307782b73708c8bcd3c5160f75","header_sha256":"e551ea5a4d138524bd47cb7c1127240b71a92d1aeb263c057d143fa680a146ed","header_status":"handled","input_sha256":"b751bb0b5d363b16ec34a170070a2f58e904a8800673f0b292f12fd18fa06ea7","kind":"mutation-receipt","operation":"2c2cd08dcd3b1c0267bd19e89e57c838bb01175d74df95ed517aa5d2c92f59a1","options":{"section":null},"request_id_sha256":null,"results":["f-20261208-06"],"target":"f-20261208-06","v":1} -->
+
+---
+
+## 2026-12-08 — filed through the inbox spool
+
+### macOS CI: r2d2 timeout fixture fails while building its pool
+* **ID:** f-20261208-07 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Impact class:** tooling
+* **Found by:** release 1.8.0 CI wait (Claude Code)
+* **Where:** `src-tauri/src/error.rs` `r2d2_timeout_error()` (test helper of `error::tests::opaque_foreign_variants_omit_the_cause_from_the_payload_and_keep_it_on_source`).
+* **Defect:** the helper builds a one-connection pool with `connection_timeout(50 ms)` and r2d2's default `min_idle`, so `Pool::build` itself must open the SQLite connection within 50 ms. On a loaded macOS runner it did not, and `.expect("r2d2 pool")` panicked with `r2d2 pool: Error(None)` before the test reached the timeout it wants to provoke. The 50 ms bound is only meant for the second `get()`.
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/48052636969
+* **Proof:** job 147429995119 log, `src/error.rs:2643:14` panicked with `r2d2 pool: Error(None)`; every other job of the run green.
+* **CI run:** 48052636969
+* **Repair owner:** release-1.8.0 session on tuxedo, 2026-12-08T12:40Z
+* **Fix:** build with `min_idle(Some(0))` and take the held connection with `get_timeout` of several seconds, so only the provoked second `get()` runs under the 50 ms bound.
