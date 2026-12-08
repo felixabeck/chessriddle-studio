@@ -32625,3 +32625,20 @@ Commit id after the rebase onto `14e62016a`: the fix named above as `fdecf8fe8` 
 
 Fixed in a6b2862ce. The five `wait_for_state` predicates of `src-tauri/src/library_sync/worker.rs` that unwrapped `std::fs::read(b.workspace_dir.join("Alpha.pgn"))` now call the test helper `file_reads_as`, which counts a failed read as "not yet"; the database test `a_database_follows_the_website_and_keeps_its_title` polls `plies()` as `Option<i64>`, so SQLITE_BUSY or a sharing violation on `club.db3` retries too (found by the root-cause and platform-semantics lenses). A second red run, 47978473903 on `cf8aa0777` (`second_device_gets_the_file_linked_and_follows_the_other_device_while_idle`, worker.rs:7569, same os error 32), had the same cause. Proof: `cargo test --bins -- library_sync::worker::` 67 passed on Linux; the Windows proof is `rust-windows-test` on the pushed head. Review: agy lenses correctness, root-cause, tests, platform-semantics (normal tier), one finding adopted and closed in round 2.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"659684dc90bfccc2b630a129b52627cf02da15f7c55aa17bbf9956345abbfcbb","header_sha256":"071777748f95f9eb22e3d764ab1ec49a5009dd557bb710239e0aa54f7e6bdb8f","header_status":"handled","input_sha256":"77013eb54c2887240c2bf46ce6792b42046ae9cf9eff9ab772f637abcfcd828b","kind":"mutation-receipt","operation":"281dc76b481573ff89fff615e86fbdd1fd38be57ea4204c0a35f893e07c9af7c","options":{"section":null},"request_id_sha256":null,"results":["f-20261208-03"],"target":"f-20261208-03","v":1} -->
+
+---
+
+## 2026-12-08 — filed through the inbox spool
+
+### rust-windows-test red: library_sync worker tests read the synced file while the worker replaces it and unwrap the Windows sharing violation (os error 32)
+
+* **ID:** f-20261208-04 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** b5a9a37b-73dd-4d6f-96e2-54c8e83dcd65
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-08, CI wait after the f-20261207-09 push (`cf8aa0777`)
+* **CI run:** 47978473903
+* **First red:** Test run 47976462661 on `ee625fb1e` (docs(findings): close f-20261207-08); run 47971079656 on `94b27d141` was green. Both reds are the same class in different tests, so the race, not either commit, is the cause.
+* **Where:** `src-tauri/src/library_sync/worker.rs` test module — the `wait_for_state` predicates that call `std::fs::read(<workspace_dir>.join(..)).unwrap()` (19 such reads), e.g. line 7569 in `second_device_gets_the_file_linked_and_follows_the_other_device_while_idle` and line 8745 in `a_pull_whose_download_moved_on_writes_nothing_until_it_matches`.
+* **Failure scenario:** `rust-windows-test` → `Run Rust tests`: run 47976462661 failed `a_pull_whose_download_moved_on_writes_nothing_until_it_matches` (panic at worker.rs:8745:62), run 47978473903 failed `second_device_gets_the_file_linked_and_follows_the_other_device_while_idle` (panic at worker.rs:7569:62), each with `Os { code: 32, ... "The process cannot access the file because it is being used by another process." }`. Every other Test job of both runs was green. A red `Test` job refuses every later push under push-review-policy §8.
+* **Defect:** The polling predicate reads the file the worker is writing or renaming into place at that moment. On Windows that read fails with ERROR_SHARING_VIOLATION instead of returning old or new bytes, and the `unwrap()` turns a "not yet" into a panic. Linux never shows it because reads there do not conflict with a concurrent writer. Fix in the tests: a shared helper that treats a sharing violation (raw os error 32) as "not settled yet" inside the polling predicates, used by all such reads; the final, post-settle reads may keep `unwrap()`.
+* **Proof:** `cargo test --bins -- library_sync::worker::` green locally, and the next `rust-windows-test` runs green; optionally prove the helper on Windows with an icacls/opened-handle probe as for f-20261207-03.
