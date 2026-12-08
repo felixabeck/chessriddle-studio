@@ -32555,13 +32555,20 @@ Fixed in 266425b57. The guard `getResolvedPathLength(root, position) !== positio
 
 ### e2e coach-page: the Training Calendar event-dialog snapshot flakes on the input focus border
 
-* **ID:** f-20261207-09 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261207-09 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-07, full container e2e run of the endgame trainer (worktree endgame-trainer, on `c3ffa635d` plus staged Phase 2)
 * **Where:** `e2e/coach-page.spec.ts:6411` ("Coach Training Calendar: add, tick and comment a task, add a tournament, and see the month"), snapshot `coach-training-event-dialog-coach-page.png` at line 6484.
 * **Failure scenario:** One full `pnpm test:e2e:container` run failed that snapshot: the diff marks only the focus border of the Title and Place inputs of the "Add date" dialog, nothing else. The same test passed in the earlier full run of the same session and on an immediate rerun of the test alone. A red e2e shard blocks the push gate until rerun.
 * **Defect:** The screenshot is taken while an input's focus ring may still be settling (focus moves between the dialog's fields before the capture), so the capture depends on timing.
 * **Proof:** The test passes in 20 consecutive container runs of `--grep "Coach Training Calendar: add, tick and comment"` without a snapshot update.
+
+Commit ecd2cab7d. Fixed in the test (commit above, `e2e/coach-page.spec.ts`). Cause, corrected from the filed Defect text: not a settling focus ring, but the test acting before Mantine's focus trap (`@mantine/hooks` `useFocusTrap`) moved focus to the `data-autofocus` Title input in a `setTimeout` after the dialog mounted. When both fills ran before that timer, focus jumped back to Title, so the ring sat on Title instead of Place — exactly the two-border diff observed. The test now waits for `toBeFocused()` on Title before filling and asserts Place holds focus before the screenshot; a late focus steal would now fail loudly instead of as a pixel diff. The diagnosis rests on code reading and the diff pattern; the flake was not reproduced before the change.
+
+Proof: `pnpm test:e2e:container --project coach-page --grep "Coach Training Calendar: add, tick and comment" --repeat-each 20` → 20 passed, no snapshot update. Lenses review-correctness and review-root-cause: APPROVED.
+
+Rejected: a screenshot tolerance or retry — it would hide the race rather than remove it.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"3525dd3ce55dba0ed34cf00f862eb0a8ca75cae69c94abed88954c910726a655","header_sha256":"b9b1ae2dc9b633c9f468343835e6b65aadbbcc1e883a03bb8418d9f1a3422e6e","header_status":"handled","input_sha256":"4fb2b9ebd74ba075e4e207618d4331688342cf0aa22c21dc70136b4ca5243543","kind":"mutation-receipt","operation":"3c8ba2fe02414f72b7c896bdd373d01a685e7c0d84d21ab2990b5833b4891ac7","options":{"section":null},"request_id_sha256":null,"results":["f-20261207-09"],"target":"f-20261207-09","v":1} -->
 
 ---
 
