@@ -188,6 +188,17 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
         },
         {
+            // Felix's desktop app renders in WebKitGTK, where focusing the board unmarked text.
+            name: "coach-board-webkit",
+            testMatch: /coach-board\.spec\.ts/,
+            grep: /stays marked after the release/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1440, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "coach-board-320",
             testMatch: /coach-board\.spec\.ts/,
             use: { ...chromium, viewport: { width: 320, height: 720 }, colorScheme: "light" },

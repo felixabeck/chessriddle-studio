@@ -12,6 +12,7 @@ import {
     test,
     waitForTransitionsSettled,
 } from "./fixtures";
+import type { Locator, Page } from "@playwright/test";
 
 /**
  * The one Coach at the board (Coach platform step 4): for a player who has turned the personal
@@ -100,13 +101,8 @@ function commands() {
     };
 }
 
-test("the board's Coach panel is the one Coach: the conversation begun on the Coach page, a turn with the board and its line inserted", async ({
-    page,
-    mockScenario,
-    assertAccessible,
-    assertNoHorizontalOverflow,
-}, testInfo) => {
-    await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
+/** Accepts the Coach notice for the mocked connection, selects its model and seeds one engine. */
+async function prepareCoach(page: Page) {
     await page.addInitScript(() => {
         localStorage.setItem("personal-coach-notice-accepted-v12", JSON.stringify(["conn-1"]));
         localStorage.setItem(
@@ -117,6 +113,38 @@ test("the board's Coach panel is the one Coach: the conversation begun on the Co
     await seedAnalysisEngines(page, [
         { id: "coach-engine", name: "Coach Stockfish", handleId: "coach-engine-handle" },
     ]);
+}
+
+/** Opens a new analysis board, plays `moves` and shows its Coach panel. */
+async function openBoardCoach(page: Page, moves: readonly (readonly [string, string])[]) {
+    await page.getByRole("button", { name: "New Tab", exact: true }).click();
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    const board = page.locator("cg-board").first();
+    await expect(board).toBeVisible();
+    for (const [from, to] of moves) await playBoardMove(page, board, from, to);
+    await page.getByRole("tab", { name: "Coach", exact: true }).click();
+    const body = page.getByTestId("personal-coach-body");
+    await expect(body).toBeVisible();
+    return body;
+}
+
+const composerOf = (body: Locator) =>
+    body.getByRole("textbox", { name: "Ask your Coach about your training, games or plan" });
+
+/** Sends `question` from the Coach composer inside `body`. */
+async function askCoach(body: Locator, question: string) {
+    await composerOf(body).fill(question);
+    await composerOf(body).press("Enter");
+}
+
+test("the board's Coach panel is the one Coach: the conversation begun on the Coach page, a turn with the board and its line inserted", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
+    await prepareCoach(page);
     await mockScenario({ commands: commands() });
 
     await page.goto("/coach");
@@ -146,14 +174,7 @@ test("the board's Coach panel is the one Coach: the conversation begun on the Co
     }
 
     // An analysis board: the dock does not show the Coach there; the board's Coach panel does.
-    await page.getByRole("button", { name: "New Tab", exact: true }).click();
-    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
-    const board = page.locator("cg-board").first();
-    await expect(board).toBeVisible();
-    await playBoardMove(page, board, "e2", "e4");
-    await page.getByRole("tab", { name: "Coach", exact: true }).click();
-    const body = page.getByTestId("personal-coach-body");
-    await expect(body).toBeVisible();
+    const body = await openBoardCoach(page, [["e2", "e4"]]);
     await expect(body.getByTestId("personal-coach-question")).toHaveText(
         "Where do I lose most points?",
     );
@@ -161,11 +182,7 @@ test("the board's Coach panel is the one Coach: the conversation begun on the Co
         "you lose most points in rook endgames",
     );
 
-    const composer = body.getByRole("textbox", {
-        name: "Ask your Coach about your training, games or plan",
-    });
-    await composer.fill("What should Black play here?");
-    await composer.press("Enter");
+    await askCoach(body, "What should Black play here?");
 
     // The question carries the board part under the tab's analysis reservation.
     let sent: { ticket: string; turn: PersonalTurnInput } | undefined;
@@ -214,6 +231,7 @@ test("the board's Coach panel is the one Coach: the conversation begun on the Co
     });
     if (testInfo.project.name === "coach-board-scaled") {
         // The composer stays in reach: one scroll away from the answer.
+        const composer = composerOf(body);
         await composer.scrollIntoViewIfNeeded();
         await expect(composer).toBeInViewport();
     }
@@ -233,16 +251,7 @@ test("a game link in a board panel's answer opens the game in another tab and le
     assertNoHorizontalOverflow,
 }) => {
     await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
-    await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v12", JSON.stringify(["conn-1"]));
-        localStorage.setItem(
-            "coach-selection",
-            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
-        );
-    });
-    await seedAnalysisEngines(page, [
-        { id: "coach-engine", name: "Coach Stockfish", handleId: "coach-engine-handle" },
-    ]);
+    await prepareCoach(page);
     const dbHandle = { id: { id: "db-own-1" }, kind: "database" };
     const ownGame = {
         id: 3,
@@ -332,19 +341,8 @@ test("a game link in a board panel's answer opens the game in another tab and le
     });
 
     await page.goto("/");
-    await page.getByRole("button", { name: "New Tab", exact: true }).click();
-    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
-    const board = page.locator("cg-board").first();
-    await expect(board).toBeVisible();
-    await playBoardMove(page, board, "e2", "e4");
-    await page.getByRole("tab", { name: "Coach", exact: true }).click();
-    const body = page.getByTestId("personal-coach-body");
-    await expect(body).toBeVisible();
-    const composer = body.getByRole("textbox", {
-        name: "Ask your Coach about your training, games or plan",
-    });
-    await composer.fill("What should Black play here?");
-    await composer.press("Enter");
+    const body = await openBoardCoach(page, [["e2", "e4"]]);
+    await askCoach(body, "What should Black play here?");
 
     const answer = body.getByTestId("personal-coach-answer");
     const link = answer.getByRole("button", {
@@ -386,16 +384,7 @@ test("a move of the board's game in an answer puts the board on that move, and t
     assertAccessible,
     assertNoHorizontalOverflow,
 }) => {
-    await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v12", JSON.stringify(["conn-1"]));
-        localStorage.setItem(
-            "coach-selection",
-            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
-        );
-    });
-    await seedAnalysisEngines(page, [
-        { id: "coach-engine", name: "Coach Stockfish", handleId: "coach-engine-handle" },
-    ]);
+    await prepareCoach(page);
     const movesAnswer: PersonalTurnUpdate = {
         type: "completed",
         text: "Black's [[move:1...e5]] keeps the centre balanced; after [[move:2.Nf3]] the knight hits it.",
@@ -427,21 +416,12 @@ test("a move of the board's game in an answer puts the board on that move, and t
     });
 
     await page.goto("/");
-    await page.getByRole("button", { name: "New Tab", exact: true }).click();
-    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
-    const board = page.locator("cg-board").first();
-    await expect(board).toBeVisible();
-    await playBoardMove(page, board, "e2", "e4");
-    await playBoardMove(page, board, "e7", "e5");
-    await playBoardMove(page, board, "g1", "f3");
-    await page.getByRole("tab", { name: "Coach", exact: true }).click();
-    const body = page.getByTestId("personal-coach-body");
-    await expect(body).toBeVisible();
-    const composer = body.getByRole("textbox", {
-        name: "Ask your Coach about your training, games or plan",
-    });
-    await composer.fill("What was the idea of my first moves?");
-    await composer.press("Enter");
+    const body = await openBoardCoach(page, [
+        ["e2", "e4"],
+        ["e7", "e5"],
+        ["g1", "f3"],
+    ]);
+    await askCoach(body, "What was the idea of my first moves?");
 
     const answer = body.getByTestId("personal-coach-answer");
     const goToE5 = answer.getByRole("button", { name: "Go to move 1...e5", exact: true });
@@ -473,4 +453,64 @@ test("a move of the board's game in an answer puts the board on that move, and t
     await expect(notationMove("e5")).toHaveAttribute("aria-current", "true");
     // Only the cursor moved: the game keeps its three moves.
     await expect(notationMove("♘f3")).toBeVisible();
+});
+
+/**
+ * How long a check waits for the app's deferred focus move: it runs one macrotask after a pointer
+ * release, so this is ample.
+ */
+const FOCUS_SETTLE_MS = 150;
+
+test("a question marked by a drag in the board's Coach panel stays marked after the release, and the move keys still step", async ({
+    page,
+    mockScenario,
+}) => {
+    const firstMoveAnswer: PersonalTurnUpdate = {
+        type: "completed",
+        text: "You opened with 1. e4.",
+        segments: [{ type: "text", text: "You opened with 1. e4." }],
+        board: { failedLines: 0 },
+    };
+    await prepareCoach(page);
+    await mockScenario({
+        commands: {
+            ...commands(),
+            personal_turn: { results: [firstMoveAnswer], delay: 300 },
+            notebook_list_coach_changes: { result: [] },
+        },
+    });
+
+    await page.goto("/");
+    const body = await openBoardCoach(page, [["e2", "e4"]]);
+    await askCoach(body, "What was my first move in this game?");
+    const answer = body.getByTestId("personal-coach-answer");
+    await expect(answer).toContainText("You opened with 1. e4.");
+    const chessboard = page.getByRole("group", { name: /^Chessboard, / });
+    const markedText = () => page.evaluate(() => document.getSelection()?.toString() ?? "");
+
+    // Drag across the question, as a user marks it to copy it.
+    const question = body.getByTestId("personal-coach-question");
+    await question.scrollIntoViewIfNeeded();
+    const box = (await question.boundingBox())!;
+    // From the start of its first line to the end of its last: it wraps in narrow windows.
+    await page.mouse.move(box.x + 4, box.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 4, box.y + box.height - 12, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(FOCUS_SETTLE_MS);
+    expect(await markedText()).toContain("What was my first move");
+    await expect(chessboard).not.toBeFocused();
+
+    // Focus stays on the page, where the move keys still step the game.
+    const notation = page.locator("#bottomRight");
+    const e4 = notation.getByRole("button", { name: "e4", exact: true });
+    await expect(e4).toHaveAttribute("aria-current", "true");
+    await page.keyboard.press("ArrowLeft");
+    await expect(e4).not.toHaveAttribute("aria-current", "true");
+
+    // A plain click in the answer unmarks the text and hands the move keys back to the board.
+    await answer.click();
+    await page.waitForTimeout(FOCUS_SETTLE_MS);
+    expect(await markedText()).toBe("");
+    await expect(chessboard).toBeFocused();
 });

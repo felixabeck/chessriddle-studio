@@ -8,7 +8,7 @@ import { isTextField } from "@/utils/textField";
  * A pointer click focuses the clicked control, and a focused Mantine tab, slider or workspace tab
  * then swallows the arrow keys. After every pointer gesture, every focus change and every board
  * mount, focus that sits on such a control moves to the board, whose keys reach the document's
- * move hotkeys. Text fields, dialogs and open popups keep their focus.
+ * move hotkeys. Text fields, dialogs, open popups and marked text keep their focus.
  */
 
 /** Focus inside these keeps its keyboard: menus, lists, dialogs and Mantine dropdowns. */
@@ -45,8 +45,23 @@ function isPageRoot(element: Element): boolean {
     return element === document.body || element === document.documentElement;
 }
 
+/**
+ * Whether the user has marked text that focus on `active` belongs to: focus on the page root, on
+ * an element containing the marked range, or on one the range covers (a drag that began on an
+ * inline button in the marked text). Focusing the board would collapse the range, so the marked
+ * text could not be copied.
+ */
+function holdsMarkedText(active: Element | null): boolean {
+    const selection = document.getSelection();
+    if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return false;
+    if (active === null || isPageRoot(active)) return true;
+    const range = selection.getRangeAt(0);
+    return active.contains(range.commonAncestorContainer) || range.intersectsNode(active);
+}
+
 /** Whether focus on `active` should move to `board`. */
 export function shouldReturnFocusToBoard(active: Element | null, board: Element): boolean {
+    if (holdsMarkedText(active)) return false;
     if (active === null || isPageRoot(active)) {
         // Focus on the page root while a modal dialog is shown fell out of it (a click on its
         // non-focusable content); the dialog keeps the keyboard. A dialog that is closing and

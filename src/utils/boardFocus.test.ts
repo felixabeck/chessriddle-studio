@@ -23,6 +23,7 @@ beforeEach(() => {
             <button id="menu-trigger" aria-haspopup="menu" aria-expanded="true">Menu</button>
             <input id="move-input" />
             <div contenteditable="true" id="comment"></div>
+            <p id="answer">Your first move was <button id="answer-move">e4</button> here.</p>
         </div>
         <div role="menu"><button id="menu-item" role="menuitem">Item</button></div>
     `;
@@ -30,6 +31,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    document.getSelection()?.removeAllRanges();
     uninstall?.();
     uninstall = null;
     document.body.replaceChildren();
@@ -91,6 +93,48 @@ test("a shown modal dialog keeps focus inside it and where a click dropped it to
     expect(document.activeElement).toBe(document.body);
 
     dialog.remove();
+    expect(shouldReturnFocusToBoard(document.body, board())).toBe(true);
+});
+
+/** Marks the text of `element`, as a drag over it does. */
+function markText(element: Element) {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+}
+
+test("text marked by a drag keeps the focus on the body after the release", () => {
+    byId("toolbar").focus();
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(board());
+    board().blur();
+
+    byId("answer").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    markText(byId("answer"));
+    byId("answer").dispatchEvent(new Event("pointerup", { bubbles: true }));
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(document.body);
+    expect(document.getSelection()!.toString()).toBe("Your first move was e4 here.");
+
+    // A click that unmarks the text hands focus to the board again.
+    byId("answer").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    document.getSelection()!.collapseToStart();
+    byId("answer").dispatchEvent(new Event("pointerup", { bubbles: true }));
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(board());
+});
+
+test("marked text holds focus on the page root, on an element containing it and on one it covers", () => {
+    markText(byId("answer"));
+    expect(shouldReturnFocusToBoard(document.body, board())).toBe(false);
+    expect(shouldReturnFocusToBoard(null, board())).toBe(false);
+    expect(shouldReturnFocusToBoard(byId("board-tab-panel-tab-a"), board())).toBe(false);
+    // A drag that began on an inline button in the marked text left focus on that button.
+    expect(shouldReturnFocusToBoard(byId("answer-move"), board())).toBe(false);
+    // Focus on a control elsewhere still moves; the board's focus then unmarks the text.
+    expect(shouldReturnFocusToBoard(byId("toolbar"), board())).toBe(true);
+    document.getSelection()!.collapseToEnd();
     expect(shouldReturnFocusToBoard(document.body, board())).toBe(true);
 });
 
