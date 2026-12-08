@@ -533,6 +533,17 @@ async coachReadPosition(read: PositionReadInput, ticket: string | null) : Promis
 }
 },
 /**
+ * Reads the moves a chess book gives after one of its diagrams with the chosen connection.
+ */
+async coachReadBookMoves(input: BookMovesInput, ticket: string | null) : Promise<Result<BookMoves, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_read_book_moves", { input, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * One document for a notes import (Coach 5a): a picker for `.docx`, `.txt` and `.md`, and the
  * chosen file read once through a single-use grant. A dismissed picker is `cancelled`.
  */
@@ -3126,6 +3137,60 @@ title: string;
  */
 pageRatios: number[] }
 /**
+ * One move of the book as read and replayed.
+ */
+export type BookMoveNode = { 
+/**
+ * The move in the library's SAN.
+ */
+san: string; 
+/**
+ * Book moves after this one that could not be played: its line ends here.
+ */
+unclear: string[]; 
+/**
+ * Other moves in place of this one, each a line from the position before it.
+ */
+variations: BookMoveNode[][] }
+/**
+ * The book's moves after a diagram, every one legal where it stands.
+ */
+export type BookMoves = { 
+/**
+ * The canonical FEN of the diagram's position, where the moves start.
+ */
+fen: string; 
+/**
+ * Book moves that could not be played from the diagram's position itself.
+ */
+unclearAtStart: string[]; 
+/**
+ * The main line, at least one move.
+ */
+line: BookMoveNode[] }
+/**
+ * What the reading is asked with. Unknown fields are refused.
+ */
+export type BookMovesInput = { connection: CoachConnectionHandle; model: string; 
+/**
+ * Absent sends no effort level: the provider's default applies.
+ */
+effort?: string | null; 
+/**
+ * The page with the diagram and, when the text may go on there, the next page: JPEG data
+ * URLs as the book's page reader rendered them.
+ */
+pages: string[]; 
+/**
+ * Where the diagram is on the first page, in page units.
+ */
+diagram: PageBox; 
+/**
+ * The position the player confirmed for the diagram: side to move, castling and move number
+ * included.
+ */
+fen: string }
+/**
  * One rendered page.
  */
 export type BookPage = { 
@@ -3344,6 +3409,11 @@ export type CoachError =
  * The model's reading of a board picture was refused in every round.
  */
 "positionUnreadable" | 
+/**
+ * The book's moves after a diagram: none given, or no reply with a playable first move in
+ * any round.
+ */
+"bookMovesUnreadable" | 
 /**
  * A notes import or a material's file was given a file of a kind it does not read, or a Word
  * document without its main part.

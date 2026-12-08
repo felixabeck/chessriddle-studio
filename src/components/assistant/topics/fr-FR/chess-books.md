@@ -2,7 +2,7 @@
 id: chess-books
 title: Livres d'échecs (PDF)
 summary: Ouvrez un livre d'échecs en PDF à côté de l'échiquier, cliquez sur un diagramme pour placer sa position sur l'échiquier et analysez-la.
-source: bff591781dac6e36
+source: 622f521b79d6a351
 ---
 
 Pour ouvrir un livre d'échecs, choisissez {{label:Menu.File}} -> {{label:Menu.File.OpenBook}} ou cliquez sur {{label:Home.Card.OpenBook.Button}} dans [[page:new-tab]], puis choisissez un fichier PDF. Le livre s'ouvre dans un onglet d'analyse : l'échiquier à gauche, les pages dans le panneau {{label:Board.Tabs.Book}} à droite. Studio retient la page où vous étiez, même après un redémarrage.
@@ -12,4 +12,5 @@ Pour ouvrir un livre d'échecs, choisissez {{label:Menu.File}} -> {{label:Menu.F
 - Une boîte de dialogue montre la position reconnue. Comparez-la avec le livre, corrigez des cases si besoin, choisissez le camp au trait et cliquez sur {{label:Book.Dialog.Analyse}}. Si le livre montre l'échiquier du côté des Noirs, cliquez d'abord sur {{label:Book.Dialog.TurnBoard}}.
 - La position remplace la partie sur l'échiquier de cet onglet. Si cette partie a des modifications non enregistrées, Studio demande d'abord.
 - La reconnaissance se fait sur cet ordinateur et ne demande aucune connexion IA. Avec une connexion IA dans [[settings-category:coach]], la boîte de dialogue peut aussi lire le diagramme avec l'IA. Avant la première lecture, Studio indique ce qu'il envoie.
+- Avec une connexion IA, {{label:Book.Dialog.AnalyseWithMoves}} lit aussi les coups que le livre donne après le diagramme, sur sa page et, si le texte continue, sur la page suivante. Studio vérifie chaque coup : un coup impossible à jouer termine sa ligne et reste en commentaire « Peu clair dans le livre ». Avant la première lecture, Studio indique ce qu'il envoie.
 - Si le fichier du livre a été déplacé ou renommé, le panneau propose {{label:Book.OpenAgain}}.

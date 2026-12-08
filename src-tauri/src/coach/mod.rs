@@ -9,6 +9,7 @@ pub(crate) mod answer;
 pub(crate) mod assistant;
 pub(crate) mod attempts;
 pub(crate) mod backend;
+pub(crate) mod book_moves;
 pub(crate) mod brackets;
 pub(crate) mod chat_completions;
 pub(crate) mod chatgpt;
@@ -1134,6 +1135,18 @@ pub(crate) async fn coach_read_position(
     window: tauri::WebviewWindow,
 ) -> Result<PositionReading, CoachError> {
     picture_position::read_position(read, ticket, &state, window.label()).await
+}
+
+/// Reads the moves a chess book gives after one of its diagrams with the chosen connection.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_read_book_moves(
+    input: book_moves::BookMovesInput,
+    ticket: Option<String>,
+    state: tauri::State<'_, crate::AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<book_moves::BookMoves, CoachError> {
+    book_moves::read_book_moves(input, ticket, &state, window.label()).await
 }
 
 fn map_photo_store_error(error: PhotoStoreError) -> CoachError {
@@ -4697,32 +4710,20 @@ mod tests {
         assert_eq!(running(&state), 0);
     }
 
-    /// The reading of a board picture through a provider double, end to end through the command.
-    #[tokio::test]
-    async fn a_board_picture_is_read_through_the_provider_and_refusals_keep_their_codes() {
+    /// A provider double that records every request body and answers each with `reply` as one
+    /// streamed chat completion.
+    fn serve_streamed_reply(
+        reply: String,
+    ) -> (test_server::TestServer, Arc<Mutex<Vec<serde_json::Value>>>) {
         use axum::{
             body::StreamBody, http::header::CONTENT_TYPE, response::IntoResponse, routing::post,
             Json,
         };
         use serde_json::{json, Value};
 
-        let picture = picture_position::tests::picture();
-        let input = |connection: &CoachConnectionHandle, picture: &str| PositionReadInput {
-            connection: connection.clone(),
-            model: "vision".into(),
-            effort: None,
-            picture: picture.to_owned(),
-            side_to_move: None,
-        };
-        let reply = json!({
-            "status": "position",
-            "fen": "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
-            "bottom": "white"
-        })
-        .to_string();
         let seen = Arc::new(Mutex::new(Vec::<Value>::new()));
         let record = seen.clone();
-        let answering = test_server::serve(Router::new().route(
+        let server = test_server::serve(Router::new().route(
             "/v1/chat/completions",
             post(move |Json(body): Json<Value>| {
                 record.lock().unwrap().push(body);
@@ -4749,6 +4750,151 @@ mod tests {
                 }
             }),
         ));
+        (server, seen)
+    }
+
+    /// The reading of a book's moves through a provider double, end to end through the command:
+    /// the pages reach the provider, the reply is replayed, and the command's refusals come
+    /// before any request.
+    #[tokio::test]
+    async fn a_books_moves_are_read_through_the_provider_and_refusals_come_first() {
+        use serde_json::json;
+
+        let picture = picture_position::tests::picture();
+        let input =
+            |connection: &CoachConnectionHandle, pages: Vec<String>| book_moves::BookMovesInput {
+                connection: connection.clone(),
+                model: "vision".into(),
+                effort: None,
+                pages,
+                diagram: crate::book::PageBox {
+                    x0: 100,
+                    y0: 100,
+                    x1: 600,
+                    y1: 600,
+                },
+                fen: "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1".into(),
+            };
+        let reply = json!({
+            "status": "moves",
+            "moves": [{ "san": "e4" }, { "san": "Kd7" }, { "san": "e5x" }]
+        })
+        .to_string();
+        let (answering, seen) = serve_streamed_reply(reply);
+
+        // The Coach off or not set up answers before anything else.
+        for coach in [None, Some(test_coach(false))] {
+            let state = crate::AppState::default();
+            let _dir = coach.map(|(coach, dir)| {
+                assert!(state.coach.set(coach).is_ok());
+                dir
+            });
+            let handle = CoachConnectionHandle(uuid::Uuid::new_v4().to_string());
+            assert_eq!(
+                book_moves::read_book_moves(
+                    input(&handle, vec![picture.clone()]),
+                    Some("ticket".into()),
+                    &state,
+                    "main"
+                )
+                .await,
+                Err(CoachError::Unavailable)
+            );
+        }
+
+        let (coach, _directory) = test_coach(true);
+        let answers = local_connection(&coach, &answering.url("/v1"), None).await;
+        let state = crate::AppState::default();
+        assert!(state.coach.set(coach).is_ok());
+        let ticket = || Some(state.operations.prepare_read("main").unwrap());
+
+        let read = book_moves::read_book_moves(
+            input(&answers, vec![picture.clone(), picture.clone()]),
+            ticket(),
+            &state,
+            "main",
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            read.line
+                .iter()
+                .map(|node| node.san.as_str())
+                .collect::<Vec<_>>(),
+            ["e4", "Kd7"]
+        );
+        assert_eq!(read.line[1].unclear, ["e5x"]);
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 1);
+            let content = &seen[0]["messages"][1]["content"];
+            assert_eq!(content[1]["image_url"]["url"], json!(picture));
+            assert_eq!(content[2]["image_url"]["url"], json!(picture));
+        }
+
+        // Refused before any request: a missing ticket, three pages, a window already reading.
+        assert_eq!(
+            book_moves::read_book_moves(
+                input(&answers, vec![picture.clone()]),
+                None,
+                &state,
+                "main"
+            )
+            .await,
+            Err(CoachError::InvalidInput)
+        );
+        assert_eq!(
+            book_moves::read_book_moves(
+                input(
+                    &answers,
+                    vec![picture.clone(), picture.clone(), picture.clone()]
+                ),
+                ticket(),
+                &state,
+                "main"
+            )
+            .await,
+            Err(CoachError::InvalidInput)
+        );
+        let held = the_coach(&state)
+            .position_reads
+            .take_key("main".into())
+            .unwrap();
+        assert_eq!(
+            book_moves::read_book_moves(
+                input(&answers, vec![picture.clone()]),
+                ticket(),
+                &state,
+                "main"
+            )
+            .await,
+            Err(CoachError::Busy)
+        );
+        drop(held);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// The reading of a board picture through a provider double, end to end through the command.
+    #[tokio::test]
+    async fn a_board_picture_is_read_through_the_provider_and_refusals_keep_their_codes() {
+        use axum::{routing::post, Json};
+        use serde_json::json;
+
+        let picture = picture_position::tests::picture();
+        let input = |connection: &CoachConnectionHandle, picture: &str| PositionReadInput {
+            connection: connection.clone(),
+            model: "vision".into(),
+            effort: None,
+            picture: picture.to_owned(),
+            side_to_move: None,
+        };
+        let reply = json!({
+            "status": "position",
+            "fen": "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+            "bottom": "white"
+        })
+        .to_string();
+        let (answering, seen) = serve_streamed_reply(reply);
         let refusing = test_server::serve(Router::new().route(
             "/v1/chat/completions",
             post(|| async {

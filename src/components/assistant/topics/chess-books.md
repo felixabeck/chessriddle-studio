@@ -11,4 +11,5 @@ To open a chess book, choose {{label:Menu.File}} -> {{label:Menu.File.OpenBook}}
 - A dialog shows the position Studio recognized. Compare it with the book, correct squares if needed, choose who is to move and click {{label:Book.Dialog.Analyse}}. If the book prints the board from Black's side, click {{label:Book.Dialog.TurnBoard}} first.
 - The position replaces the game on the board of this tab. If that game has unsaved changes, Studio asks first.
 - Recognition runs on this computer and needs no AI connection. With an AI connection in [[settings-category:coach]], the dialog can also read the diagram with AI. Before the first reading, Studio says what it sends.
+- With an AI connection, {{label:Book.Dialog.AnalyseWithMoves}} also reads the moves the book gives after the diagram, from its page and, when the text goes on there, the next page. Studio checks every move: a move that cannot be played ends its line and stays as a comment "Unclear in the book". Before the first reading, Studio says what it sends.
 - If the book's file was moved or renamed, the panel offers {{label:Book.OpenAgain}}.

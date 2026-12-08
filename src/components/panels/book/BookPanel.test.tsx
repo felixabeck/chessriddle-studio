@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   bookOpen: vi.fn(),
   bookRenderPage: vi.fn(),
   bookRecognizeRegion: vi.fn(),
+  coachReadBookMoves: vi.fn(),
+  parsePGN: vi.fn(),
+  dialog: { current: null as null | Record<string, (...args: never[]) => unknown> },
   tab: { current: null as Tab | null },
   setTab: vi.fn(),
   replaceTabGame: vi.fn(),
@@ -32,7 +35,13 @@ vi.mock("@/platform/tauri", () => ({
     bookOpen: mocks.bookOpen,
     bookRenderPage: mocks.bookRenderPage,
     bookRecognizeRegion: mocks.bookRecognizeRegion,
+    coachReadBookMoves: mocks.coachReadBookMoves,
   },
+}));
+
+vi.mock("@/utils/chess", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/chess")>()),
+  parsePGN: mocks.parsePGN,
 }));
 
 vi.mock("@/state/tabScope", () => ({
@@ -58,26 +67,30 @@ vi.mock("@/utils/tabs", async (importOriginal) => ({
 
 vi.mock("./cropPicture", () => ({ cropDiagramPicture: async () => "data:image/jpeg;base64,CROP" }));
 
-vi.mock("./BookDiagramDialog", () => ({
-  BookDiagramDialog: ({
-    onAnalyse,
-    onClose,
-  }: {
+vi.mock("./BookDiagramDialog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./BookDiagramDialog")>()),
+  BookDiagramDialog: (props: {
     onAnalyse: (fen: string) => void;
     onClose: () => void;
-  }) => (
-    <div data-testid="mock-dialog">
-      <button
-        type="button"
-        data-testid="mock-analyse"
-        onClick={() => onAnalyse("4k3/8/8/8/8/8/8/4K3 b - - 0 1")}
-      />
-      <button type="button" data-testid="mock-close" onClick={onClose} />
-    </div>
-  ),
+    readMoves: (...args: never[]) => unknown;
+    onAnalyseMoves: (...args: never[]) => unknown;
+  }) => {
+    mocks.dialog.current = { readMoves: props.readMoves, onAnalyseMoves: props.onAnalyseMoves };
+    return (
+      <div data-testid="mock-dialog">
+        <button
+          type="button"
+          data-testid="mock-analyse"
+          onClick={() => props.onAnalyse("4k3/8/8/8/8/8/8/4K3 b - - 0 1")}
+        />
+        <button type="button" data-testid="mock-close" onClick={props.onClose} />
+      </div>
+    );
+  },
 }));
 
 const { default: BookPanel } = await import("./BookPanel");
+const { BookReadError } = await import("./BookDiagramDialog");
 const { clearBookPagesForTests } = await import("@/state/bookPages");
 const { TreeStateContext } = await import("@/components/common/TreeStateContext");
 const { tabsAtom } = await import("@/state/atoms");
@@ -156,11 +169,14 @@ beforeEach(() => {
   mocks.setTab.mockReset().mockReturnValue(true);
   mocks.replaceTabGame.mockReset().mockReturnValue({ kind: "committed", treeKey: "k" });
   mocks.confirm.current = null;
+  mocks.dialog.current = null;
+  mocks.coachReadBookMoves.mockReset().mockResolvedValue("moves");
+  mocks.parsePGN.mockReset();
   dirty = false;
 });
 
-async function openDialog() {
-  mocks.bookInfo.mockResolvedValue(info(1));
+async function openDialog(pages = 1) {
+  mocks.bookInfo.mockResolvedValue(info(pages));
   await show();
   await act(async () => (query("book-diagram") as HTMLButtonElement).click());
   await act(async () => {});
@@ -394,5 +410,151 @@ describe("the Book panel", () => {
     await act(async () => (query("mock-analyse") as HTMLButtonElement).click());
     await act(async () => mocks.confirm.current!.onDiscard!());
     expect(mocks.replaceTabGame).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the book's moves", () => {
+    const target = { connection: "conn-1", model: "vision-1" };
+    const lowPage = (n: number): BookPage => ({
+      picture: `data:image/jpeg;base64,${n}`,
+      diagrams: [
+        {
+          area: { x0: 100, y0: 500, x1: 600, y1: 900 },
+          placement: "8/8/8/8/8/8/8/8",
+          confidence: 1,
+        },
+      ],
+    });
+    const readMoves = (signal = new AbortController().signal) =>
+      (mocks.dialog.current!.readMoves as (...args: unknown[]) => Promise<unknown>)(
+        target,
+        "4k3/8/8/8/8/8/8/4K3 w - - 0 1",
+        signal,
+      );
+
+    test("a diagram high on its page is read with that page alone", async () => {
+      await openDialog(2);
+      await expect(readMoves()).resolves.toBe("moves");
+      expect(mocks.coachReadBookMoves).toHaveBeenCalledWith(
+        {
+          ...target,
+          pages: ["data:image/jpeg;base64,1"],
+          diagram: { x0: 100, y0: 100, x1: 600, y1: 400 },
+          fen: "4k3/8/8/8/8/8/8/4K3 w - - 0 1",
+        },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+
+    test("a diagram low on its page also sends the next page, from the pages already loaded", async () => {
+      mocks.bookRenderPage.mockImplementation(async (_handle: unknown, n: number) => lowPage(n));
+      await openDialog(3);
+      mocks.bookRenderPage.mockClear();
+      await readMoves();
+      expect(mocks.coachReadBookMoves.mock.calls[0]![0].pages).toEqual([
+        "data:image/jpeg;base64,1",
+        "data:image/jpeg;base64,2",
+      ]);
+      expect(mocks.bookRenderPage).not.toHaveBeenCalled();
+    });
+
+    test("a next page that fails leaves one page; a book gone meanwhile leads to Open again", async () => {
+      mocks.bookRenderPage.mockImplementation(async (_handle: unknown, n: number) => {
+        if (n === 2) throw new Error("damaged");
+        return lowPage(n);
+      });
+      await openDialog(2);
+      await readMoves();
+      expect(mocks.coachReadBookMoves.mock.calls[0]![0].pages).toHaveLength(1);
+      mocks.bookRenderPage.mockImplementation(async (_handle: unknown, n: number) => {
+        if (n === 2) throw missing;
+        return lowPage(n);
+      });
+      let rejected: unknown;
+      await act(async () => {
+        rejected = await readMoves().catch((error: unknown) => error);
+      });
+      expect(rejected).toBeInstanceOf(BookReadError);
+      expect((rejected as Error).message).toBe("Book.Unavailable");
+      expect(mocks.coachReadBookMoves).toHaveBeenCalledTimes(1);
+      expect(query("book-unavailable")).not.toBeNull();
+    });
+
+    test("a next page not loaded yet is rendered for the reading", async () => {
+      mocks.bookRenderPage.mockImplementation(async (_handle: unknown, n: number) => lowPage(n));
+      await openDialog(3);
+      clearBookPagesForTests();
+      const signal = new AbortController().signal;
+      await readMoves(signal);
+      expect(mocks.bookRenderPage).toHaveBeenLastCalledWith(handle, 2, { signal });
+      expect(mocks.coachReadBookMoves.mock.calls[0]![0].pages).toEqual([
+        "data:image/jpeg;base64,1",
+        "data:image/jpeg;base64,2",
+      ]);
+    });
+
+    test("Stop while the next page renders sends nothing and ends without a message", async () => {
+      mocks.bookRenderPage.mockImplementation(async (_handle: unknown, n: number) => lowPage(n));
+      await openDialog(2);
+      clearBookPagesForTests();
+      const controller = new AbortController();
+      mocks.bookRenderPage.mockImplementation(
+        (_handle: unknown, _n: number, options: { signal: AbortSignal }) =>
+          new Promise((_resolve, reject) =>
+            options.signal.addEventListener("abort", () =>
+              reject({ tag: "backend-error", category: "cancelled", message: "cancelled" }),
+            ),
+          ),
+      );
+      const reading = readMoves(controller.signal).catch((error: unknown) => error);
+      controller.abort();
+      const rejected = await reading;
+      expect(rejected).toBeInstanceOf(BookReadError);
+      expect((rejected as Error).message).toBe("");
+      expect(mocks.coachReadBookMoves).not.toHaveBeenCalled();
+    });
+
+    test("the moves read become the tab's new game, with unclear moves as comments", async () => {
+      await openDialog();
+      const tree = { root: { fen: "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1" } };
+      mocks.parsePGN.mockResolvedValue(tree);
+      await act(async () =>
+        (mocks.dialog.current!.onAnalyseMoves as (moves: unknown) => void)({
+          fen: "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+          unclearAtStart: [],
+          line: [{ san: "e4", unclear: ["Qh9"], variations: [] }],
+        }),
+      );
+      await act(async () => {});
+      expect(mocks.parsePGN.mock.calls[0]![0]).toContain(
+        '1. e4 {Book.UnclearMoves:"moves":"Qh9"} *',
+      );
+      expect(mocks.replaceTabGame).toHaveBeenCalledTimes(1);
+      expect(mocks.replaceTabGame.mock.calls[0]![0].tree).toBe(tree);
+    });
+
+    test("closing the panel while the moves are parsed stops the parse and replaces nothing", async () => {
+      await openDialog();
+      let signal!: AbortSignal;
+      let finish!: (tree: unknown) => void;
+      mocks.parsePGN.mockImplementation(
+        (_pgn: string, _fen: unknown, options: { signal: AbortSignal }) =>
+          new Promise((resolve) => {
+            signal = options.signal;
+            finish = resolve;
+          }),
+      );
+      await act(async () =>
+        (mocks.dialog.current!.onAnalyseMoves as (moves: unknown) => void)({
+          fen: "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+          unclearAtStart: [],
+          line: [{ san: "e4", unclear: [], variations: [] }],
+        }),
+      );
+      act(() => root.unmount());
+      root = createRoot(host);
+      expect(signal.aborted).toBe(true);
+      await act(async () => finish({ root: { fen: "x" } }));
+      expect(mocks.replaceTabGame).not.toHaveBeenCalled();
+    });
   });
 });

@@ -75,6 +75,9 @@ pub(crate) enum CoachError {
     ScoresheetUnreadable,
     /// The model's reading of a board picture was refused in every round.
     PositionUnreadable,
+    /// The book's moves after a diagram: none given, or no reply with a playable first move in
+    /// any round.
+    BookMovesUnreadable,
     /// A notes import or a material's file was given a file of a kind it does not read, or a Word
     /// document without its main part.
     DocumentUnsupported,

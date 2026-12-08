@@ -75,6 +75,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["coachPastePicture", CoachCommandError],
     ["coachChoosePicture", CoachCommandError],
     ["coachReadPosition", CoachCommandError],
+    ["coachReadBookMoves", CoachCommandError],
     ["coachPickDocument", CoachCommandError],
     ["coachImportPart", CoachCommandError],
     ["coachImportCompare", CoachCommandError],
@@ -283,6 +284,7 @@ type NativeReadCommandName =
     | "scoresheetRead"
     | "scoresheetReadPhotos"
     | "coachReadPosition"
+    | "coachReadBookMoves"
     | "coachPickDocument"
     | "coachImportPart"
     | "coachImportCompare"
@@ -347,6 +349,7 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     scoresheetRead: 1,
     scoresheetReadPhotos: 1,
     coachReadPosition: 1,
+    coachReadBookMoves: 1,
     coachPickDocument: 0,
     coachImportPart: 1,
     coachImportCompare: 1,

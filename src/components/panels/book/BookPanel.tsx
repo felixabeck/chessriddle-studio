@@ -13,7 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { BookDiagram, BookInfo, BookPage, PageBox } from "@/bindings";
+import type { BookDiagram, BookInfo, BookMoves, BookPage, PageBox } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { IconAction } from "@/components/common/IconAction";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
@@ -35,11 +35,17 @@ import {
 } from "@/state/bookPages";
 import { useOwnerTab } from "@/state/tabScope";
 import type { TabBook } from "@/state/workspaceTypes";
-import { dragArea, effectivePage, type PageArea } from "@/utils/book";
+import { bookMovesPgn, dragArea, effectivePage, needsNextPage, type PageArea } from "@/utils/book";
+import { parsePGN } from "@/utils/chess";
 import { pickBook } from "@/utils/openBook";
 import { replaceTabGame, type Tab } from "@/utils/tabs";
-import { defaultTree } from "@/utils/treeReducer";
-import { BookDiagramDialog, type PickedDiagram } from "./BookDiagramDialog";
+import { defaultTree, type TreeState } from "@/utils/treeReducer";
+import {
+  BookDiagramDialog,
+  BookReadError,
+  type PickedDiagram,
+  type ReadBookMoves,
+} from "./BookDiagramDialog";
 import { cropDiagramPicture } from "./cropPicture";
 import classes from "./BookPanel.module.css";
 
@@ -47,6 +53,9 @@ import classes from "./BookPanel.module.css";
 const PAGE_GAP = 8;
 /** Pages rendered beyond the ones in view, above and below. */
 const OVERSCAN = 2;
+
+/** Where a picked diagram is: its page, its box and the rendered page it was cut from. */
+type DiagramSource = { page: number; area: PageArea; picture: string };
 
 type InfoState =
   | { status: "loading" }
@@ -234,7 +243,9 @@ function BookPages({
   const [scrollTop, setScrollTop] = useState(0);
   const [viewHeight, setViewHeight] = useState(0);
   const [selecting, setSelecting] = useState(false);
-  const [picked, setPicked] = useState<PickedDiagram | null>(null);
+  const [picked, setPicked] = useState<{ diagram: PickedDiagram; source: DiagramSource } | null>(
+    null,
+  );
   const [regionNotice, setRegionNotice] = useState<string | null>(null);
   const regionControllerRef = useRef<AbortController | null>(null);
   const pageWidth = Math.max(0, width - 2);
@@ -307,12 +318,16 @@ function BookPages({
   const pickDiagram = useCallback(
     async (
       rendered: BookPage,
+      page: number,
       diagram: Pick<BookDiagram, "placement" | "confidence">,
       area: PageArea,
     ) => {
       try {
         const picture = await cropDiagramPicture(rendered.picture, area);
-        setPicked({ placement: diagram.placement, confidence: diagram.confidence, picture });
+        setPicked({
+          diagram: { placement: diagram.placement, confidence: diagram.confidence, picture },
+          source: { page, area, picture: rendered.picture },
+        });
       } catch (error) {
         notifyUnlessCancelled(t("Common.Error"), error);
       }
@@ -336,7 +351,7 @@ function BookPages({
           return;
         }
         setSelecting(false);
-        await pickDiagram(rendered, reading.diagram, reading.diagram.area);
+        await pickDiagram(rendered, page, reading.diagram, reading.diagram.area);
       } catch (error) {
         if (controller.signal.aborted || errorUnlessCancelled(error) === null) return;
         if (isMissingOrReplacedFile(error)) onUnavailable();
@@ -346,6 +361,40 @@ function BookPages({
       }
     },
     [book.handle, onUnavailable, pickDiagram, t],
+  );
+
+  // The pages for a reading of the book's moves: the diagram's page and, when the diagram ends low
+  // on it, the next one. A book gone meanwhile leads to "Open again…"; any other failure of the
+  // next page reads with the diagram's page alone.
+  const readMoves = useCallback(
+    async (
+      source: DiagramSource,
+      target: Parameters<ReadBookMoves>[0],
+      fen: string,
+      signal: AbortSignal,
+    ): Promise<BookMoves> => {
+      const pages = [source.picture];
+      if (needsNextPage(source.area, source.page, pageCount)) {
+        try {
+          const cached = bookPageEntry(tabId, book.handle, source.page + 1);
+          const next =
+            cached?.status === "ready"
+              ? cached.page
+              : await tauri.bookRenderPage(book.handle, source.page + 1, { signal });
+          pages.push(next.picture);
+        } catch (error) {
+          if (signal.aborted || errorUnlessCancelled(error) === null) {
+            throw new BookReadError("");
+          }
+          if (isMissingOrReplacedFile(error)) {
+            onUnavailable();
+            throw new BookReadError(t("Book.Unavailable"));
+          }
+        }
+      }
+      return tauri.coachReadBookMoves({ ...target, pages, diagram: source.area, fen }, { signal });
+    },
+    [book.handle, onUnavailable, pageCount, t, tabId],
   );
 
   // Leaving the selection mode, or the panel, ends a running box reading.
@@ -444,7 +493,14 @@ function BookPages({
         )}
         <div style={{ height: bottomSpace }} />
       </div>
-      {picked && <BookAnalyse tab={tab} diagram={picked} onDone={() => setPicked(null)} />}
+      {picked && (
+        <BookAnalyse
+          tab={tab}
+          diagram={picked.diagram}
+          readMoves={(target, fen, signal) => readMoves(picked.source, target, fen, signal)}
+          onDone={() => setPicked(null)}
+        />
+      )}
     </Stack>
   );
 }
@@ -484,7 +540,7 @@ function BookPageView({
   width: number;
   ratio: number;
   selecting: boolean;
-  onPickDiagram: (rendered: BookPage, diagram: BookDiagram, area: PageArea) => void;
+  onPickDiagram: (rendered: BookPage, page: number, diagram: BookDiagram, area: PageArea) => void;
   onRegion: (rendered: BookPage, page: number, area: PageBox) => void;
 }) {
   const { t } = useTranslation();
@@ -522,7 +578,7 @@ function BookPageView({
                 className={classes.diagram}
                 style={areaStyle(diagram.area)}
                 aria-label={t("Book.OpenDiagram")}
-                onClick={() => onPickDiagram(entry.page, diagram, diagram.area)}
+                onClick={() => onPickDiagram(entry.page, page, diagram, diagram.area)}
                 data-testid="book-diagram"
               />
             ))}
@@ -601,26 +657,32 @@ function areaStyle(area: PageArea) {
 function BookAnalyse({
   tab,
   diagram,
+  readMoves,
   onDone,
 }: {
   tab: Tab;
   diagram: PickedDiagram;
+  readMoves: ReadBookMoves;
   onDone: () => void;
 }) {
+  const { t } = useTranslation();
   const jotaiStore = useJotaiStore();
   const treeStore = useContext(TreeStateContext)!;
-  const [confirm, setConfirm] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<TreeState | null>(null);
   const [analysing, setAnalysing] = useState(false);
   const mountedRef = useRef(true);
+  // Parsing the book's moves stops when the dialog goes away.
+  const parseRef = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
       mountedRef.current = false;
+      parseRef.current?.abort();
     },
     [],
   );
 
   const replace = useCallback(
-    (fen: string) => {
+    (tree: TreeState) => {
       const owner = jotaiStore.get(tabsAtom).find((candidate) => candidate.value === tab.value);
       if (!owner) return;
       const snapshot = treeStore.getState();
@@ -629,7 +691,7 @@ function BookAnalyse({
         owner,
         treeStore,
         snapshot: { root: snapshot.root, headers: snapshot.headers },
-        tree: defaultTree(fen),
+        tree,
         successor: (current) => ({ name: current.name, gameOrigin: { kind: "none" } }),
         isCurrent: () => mountedRef.current,
       });
@@ -639,17 +701,44 @@ function BookAnalyse({
     [jotaiStore, onDone, tab.value, treeStore],
   );
 
+  // The new game goes on the board, after the question about unsaved changes when there are any.
+  const analyse = useCallback(
+    (tree: TreeState) => {
+      setAnalysing(true);
+      if (treeStore.getState().dirty) setConfirm(tree);
+      else replace(tree);
+    },
+    [replace, treeStore],
+  );
+
+  const analyseMoves = useCallback(
+    async (moves: BookMoves) => {
+      parseRef.current?.abort();
+      const controller = new AbortController();
+      parseRef.current = controller;
+      setAnalysing(true);
+      try {
+        const pgn = bookMovesPgn(moves, (list) => t("Book.UnclearMoves", { moves: list }));
+        const tree = await parsePGN(pgn, undefined, { signal: controller.signal });
+        if (!controller.signal.aborted) analyse(tree);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setAnalysing(false);
+        notifyUnlessCancelled(t("Common.Error"), error);
+      }
+    },
+    [analyse, t],
+  );
+
   return (
     <>
       <BookDiagramDialog
         diagram={diagram}
         onClose={onDone}
         analysing={analysing}
-        onAnalyse={(fen) => {
-          setAnalysing(true);
-          if (treeStore.getState().dirty) setConfirm(fen);
-          else replace(fen);
-        }}
+        onAnalyse={(fen) => analyse(defaultTree(fen))}
+        readMoves={readMoves}
+        onAnalyseMoves={(moves) => void analyseMoves(moves)}
       />
       <ConfirmChangesModal
         pendingClose={confirm !== null ? { tabId: tab.value, store: treeStore } : null}
@@ -659,14 +748,14 @@ function BookAnalyse({
           setAnalysing(false);
         }}
         onDiscard={() => {
-          const fen = confirm;
+          const tree = confirm;
           setConfirm(null);
-          if (fen !== null) replace(fen);
+          if (tree !== null) replace(tree);
         }}
         onSaved={() => {
-          const fen = confirm;
+          const tree = confirm;
           setConfirm(null);
-          if (fen !== null) replace(fen);
+          if (tree !== null) replace(tree);
         }}
       />
     </>

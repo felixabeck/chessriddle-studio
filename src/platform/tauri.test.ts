@@ -45,6 +45,7 @@ const mocks = vi.hoisted(() => ({
     coachPastePicture: vi.fn(),
     coachChoosePicture: vi.fn(),
     coachReadPosition: vi.fn(),
+    coachReadBookMoves: vi.fn(),
     bookOpen: vi.fn(),
     bookInfo: vi.fn(),
     bookRenderPage: vi.fn(),
@@ -340,6 +341,7 @@ test.each([
     "coachPastePicture",
     "coachChoosePicture",
     "coachReadPosition",
+    "coachReadBookMoves",
     "coachPickDocument",
     "coachImportPart",
     "coachImportCompare",
@@ -401,6 +403,8 @@ test.each([
                 return tauri.coachChoosePicture();
             case "coachReadPosition":
                 return tauri.coachReadPosition({} as never);
+            case "coachReadBookMoves":
+                return tauri.coachReadBookMoves({} as never);
             case "coachPickDocument":
                 return tauri.coachPickDocument();
             case "coachImportPart":
@@ -993,7 +997,7 @@ test.each([
     expect((rejected as Error).message).not.toContain("private diagnostic");
 });
 
-test("the book commands forward their own arguments, then the window's read ticket", async () => {
+test("the book commands and the moves reading forward their own arguments, then the window's read ticket", async () => {
     const { tauri } = await import("./tauri");
     const handle = { id: { id: "book" }, kind: "pdfBook" } as const;
     const area = { x0: 1, y0: 2, x1: 3, y1: 4 };
@@ -1015,6 +1019,10 @@ test("the book commands forward their own arguments, then the window's read tick
     expect(mocks.bookRenderPage).toHaveBeenLastCalledWith(handle, 7, "book-ticket");
     await tauri.bookRecognizeRegion(handle, 7, area, { signal });
     expect(mocks.bookRecognizeRegion).toHaveBeenLastCalledWith(handle, 7, area, "book-ticket");
+    const input = { connection: "c", model: "m", pages: [], diagram: area, fen: "f" };
+    mocks.coachReadBookMoves.mockResolvedValue({ status: "ok", data: null });
+    await tauri.coachReadBookMoves(input, { signal });
+    expect(mocks.coachReadBookMoves).toHaveBeenLastCalledWith(input, "book-ticket");
 });
 
 test("getDbGame forwards identity as the third argument and owns its abort ticket", async () => {
@@ -1102,6 +1110,7 @@ vi.mock("@/bindings/generated", () => ({
         coachPastePicture: mocks.coachPastePicture,
         coachChoosePicture: mocks.coachChoosePicture,
         coachReadPosition: mocks.coachReadPosition,
+        coachReadBookMoves: mocks.coachReadBookMoves,
         bookOpen: mocks.bookOpen,
         bookInfo: mocks.bookInfo,
         bookRenderPage: mocks.bookRenderPage,

@@ -1,7 +1,9 @@
 import type { Color, Setup } from "chessops";
 import { Chess, IllegalSetup } from "chessops/chess";
 import { makeFen, parseFen } from "chessops/fen";
+import type { BookMoves } from "@/bindings";
 import { getCastlingSquare } from "@/utils/chessops";
+import { rootHalfMoves } from "@/utils/treeReducer";
 
 /**
  * A chess book's diagram on its way to the board: the placement as printed, then the position the
@@ -170,4 +172,51 @@ export function dragArea(
     const minimum = 40;
     if (x1 - x0 < minimum || y1 - y0 < minimum) return null;
     return { x0, y0, x1, y1 };
+}
+
+/** How far down the page a diagram may end before the book's text may go on on the next page. */
+export const NEXT_PAGE_FROM = (BOOK_PAGE_UNITS * 2) / 3;
+
+/** Whether reading a diagram's moves also needs the page after it. */
+export function needsNextPage(area: PageArea, page: number, pageCount: number): boolean {
+    return area.y1 > NEXT_PAGE_FROM && page < pageCount;
+}
+
+/**
+ * The book's moves as PGN text from the diagram's position: move numbers from the FEN's move number
+ * and side to move, each variation after the move it replaces, and each move the book had but that
+ * could not be played as a comment (`unclear` writes it) on the move where its line ends.
+ */
+export function bookMovesPgn(moves: BookMoves, unclear: (moves: string) => string): string {
+    const out: string[] = [`[SetUp "1"]`, `[FEN "${moves.fen}"]`, ""];
+    const words: string[] = [];
+    // The marks come from the native reader without braces; the sentence around them is ours.
+    const comment = (marks: readonly string[]) =>
+        `{${unclear(marks.join(", ")).replace(/[{}]/g, "")}}`;
+    if (moves.unclearAtStart.length > 0) words.push(comment(moves.unclearAtStart));
+    const writeLine = (line: readonly BookMoves["line"][number][], firstPly: number) => {
+        let numberNeeded = true;
+        line.forEach((node, index) => {
+            const ply = firstPly + index;
+            const number = Math.floor(ply / 2) + 1;
+            if (ply % 2 === 0) words.push(`${number}.`);
+            else if (numberNeeded) words.push(`${number}...`);
+            words.push(node.san);
+            numberNeeded = false;
+            if (node.unclear.length > 0) {
+                words.push(comment(node.unclear));
+                numberNeeded = true;
+            }
+            for (const variation of node.variations) {
+                words.push("(");
+                writeLine(variation, ply);
+                words.push(")");
+                numberNeeded = true;
+            }
+        });
+    };
+    writeLine(moves.line, rootHalfMoves(moves.fen));
+    words.push("*");
+    out.push(words.join(" "));
+    return out.join("\n");
 }

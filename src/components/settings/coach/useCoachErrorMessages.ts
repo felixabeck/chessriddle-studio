@@ -44,6 +44,7 @@ export function useCoachErrorMessages(): Record<CoachError, string> {
             imagesUnsupported: t("Coach.Error.ImagesUnsupported"),
             scoresheetUnreadable: t("Coach.Error.ScoresheetUnreadable"),
             positionUnreadable: t("Coach.Error.PositionUnreadable"),
+            bookMovesUnreadable: t("Book.Error.MovesUnreadable"),
             documentUnsupported: t("Coach.Error.DocumentUnsupported"),
             documentTooLarge: t("Coach.Error.DocumentTooLarge"),
             documentUnreadable: t("Coach.Error.DocumentUnreadable"),
@@ -117,6 +118,19 @@ export function usePictureErrorMessages(): Record<CoachError, string> {
             unavailable: t("Picture.Error.Unavailable"),
         }),
         [coach, t],
+    );
+}
+
+/**
+ * One sentence per native error code for an AI reading in a chess book's diagram dialog: the
+ * picture texts, except where they ask to paste or choose the picture again.
+ */
+export function useBookPictureErrorMessages(): Record<CoachError, string> {
+    const { t } = useTranslation();
+    const picture = usePictureErrorMessages();
+    return useMemo(
+        () => ({ ...picture, invalidInput: t("Book.Error.InvalidInput") }),
+        [picture, t],
     );
 }
 

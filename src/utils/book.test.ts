@@ -1,10 +1,13 @@
 import { describe, expect, test } from "vitest";
+import type { BookMoveNode } from "@/bindings";
 import {
+    bookMovesPgn,
     castlingOf,
     dialogFen,
     dragArea,
     effectivePage,
     hasCastlingRight,
+    needsNextPage,
     placementOf,
     positionProblem,
     presetCastling,
@@ -94,5 +97,51 @@ describe("pages and boxes", () => {
             y1: 500,
         });
         expect(dragArea({ x: 0, y: 0 }, { x: 10, y: 10 }, 0, 100)).toBeNull();
+    });
+});
+
+describe("the book's moves", () => {
+    const unclear = (moves: string) => `Unclear in the book: ${moves}`;
+    const node = (san: string, more: Partial<BookMoveNode> = {}): BookMoveNode => ({
+        san,
+        unclear: [],
+        variations: [],
+        ...more,
+    });
+
+    test("numbers moves from the FEN's move number and side, variations after their move", () => {
+        const pgn = bookMovesPgn(
+            {
+                fen: "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R b KQkq - 0 12",
+                unclearAtStart: [],
+                line: [
+                    node("O-O", { variations: [[node("d6"), node("h3")]] }),
+                    node("O-O"),
+                    node("d6", { unclear: ["Bxf7+?", "Qh5"] }),
+                ],
+            },
+            unclear,
+        );
+        expect(pgn.split("\n")).toEqual([
+            '[SetUp "1"]',
+            '[FEN "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R b KQkq - 0 12"]',
+            "",
+            "12... O-O ( 12... d6 13. h3 ) 13. O-O d6 {Unclear in the book: Bxf7+?, Qh5} *",
+        ]);
+    });
+
+    test("marks at the start stand before the first move and never carry braces", () => {
+        const pgn = bookMovesPgn(
+            { fen: START + " w KQkq - 0 1", unclearAtStart: ["Qh}5"], line: [node("e4")] },
+            (moves) => `{${moves}}`,
+        );
+        expect(pgn.split("\n")[3]).toBe("{Qh5} 1. e4 *");
+    });
+
+    test("the next page is needed for a diagram in the lower third, unless it is the last page", () => {
+        const low = { x0: 100, y0: 500, x1: 500, y1: 900 };
+        expect(needsNextPage(low, 3, 10)).toBe(true);
+        expect(needsNextPage(low, 10, 10)).toBe(false);
+        expect(needsNextPage({ ...low, y0: 100, y1: 500 }, 3, 10)).toBe(false);
     });
 });

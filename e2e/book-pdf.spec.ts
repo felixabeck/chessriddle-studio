@@ -1,5 +1,11 @@
 import { readFileSync } from "node:fs";
-import type { BookInfo, BookPage, RegionReading } from "../src/bindings/generated";
+import type {
+    BookInfo,
+    BookMoves,
+    BookPage,
+    RegionReading,
+    Token,
+} from "../src/bindings/generated";
 import en from "../src/translation/en-US.json" with { type: "json" };
 import {
     activeWorkspaceTab,
@@ -9,6 +15,7 @@ import {
     whitePawnSquares,
     type MockScenario,
 } from "./fixtures";
+import { scoresheetPhotoCommands } from "./scoresheetPhotoImport";
 
 const text = en.translation;
 
@@ -131,4 +138,81 @@ test("Select diagram reads a drawn box, and says so when the box holds no diagra
     expect(calls[1]!.page).toBe(1);
     expect(calls[1]!.area.x0).toBeGreaterThan(200);
     expect(calls[1]!.area.y0).toBeGreaterThan(200);
+});
+
+test("with an AI connection the book's moves are read and become the game, unclear ones as comments", async ({
+    page,
+    mockScenario,
+}) => {
+    const fen = `${PLACEMENT} w KQ - 0 1`;
+    const moves: BookMoves = {
+        fen,
+        unclearAtStart: [],
+        line: [
+            {
+                san: "c5",
+                unclear: [],
+                variations: [[{ san: "cxd5", unclear: [], variations: [] }]],
+            },
+            { san: "b6", unclear: ["Bxf7"], variations: [] },
+        ],
+    };
+    const tokens: Token[] = [
+        { type: "Header", value: { tag: "SetUp", value: "1" } },
+        { type: "Header", value: { tag: "FEN", value: fen } },
+        { type: "San", value: "c5" },
+        { type: "ParenOpen" },
+        { type: "San", value: "cxd5" },
+        { type: "ParenClose" },
+        { type: "San", value: "b6" },
+        { type: "Comment", value: "Unclear in the book: Bxf7" },
+        { type: "Outcome", value: "*" },
+    ];
+    await mockScenario({
+        commands: {
+            ...scoresheetPhotoCommands(),
+            ...scenario().commands,
+            coach_read_book_moves: { result: moves },
+            lex_pgn: { result: tokens },
+        },
+    });
+    await openBook(page);
+    await page
+        .getByTestId("book-panel")
+        .getByRole("button", { name: text["Book.OpenDiagram"] })
+        .first()
+        .click();
+    const dialog = page.getByRole("dialog", { name: text["Book.Dialog.Title"] });
+    await dialog
+        .getByTestId("book-diagram-side")
+        .getByText(text["Fen.White"], { exact: true })
+        .click();
+    await dialog.getByRole("button", { name: /^AI model: / }).click();
+    await page.getByRole("textbox", { name: "Model" }).click();
+    await page.getByRole("option", { name: "Vision Model" }).click();
+    await dialog.getByText(text["Book.Dialog.Title"], { exact: true }).click();
+
+    await dialog.getByTestId("book-diagram-analyse-moves").click();
+    const notice = page.getByRole("dialog", { name: text["Book.Notice.Title"] });
+    await expect(notice).toContainText("Local vision");
+    await notice.getByRole("button", { name: text["Book.Notice.Accept"], exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+
+    const calls = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter((call) => ["coach_read_book_moves", "lex_pgn"].includes(call.command)),
+    );
+    const read = calls.find((call) => call.command === "coach_read_book_moves")!.args as {
+        input: { pages: string[]; diagram: unknown; fen: string };
+    };
+    expect(read.input.fen).toBe(fen);
+    expect(read.input.pages).toHaveLength(1);
+    expect(read.input.diagram).toEqual(DIAGRAM_AREA);
+    const pgn = (calls.find((call) => call.command === "lex_pgn")!.args as { pgn: string }).pgn;
+    expect(pgn).toContain("1. c5 ( 1. cxd5 ) 1... b6 {Unclear in the book: Bxf7} *");
+    await expect(page.locator("#bottomRight")).toContainText("b6");
+    await expect(page.locator("#bottomRight")).toContainText("Unclear in the book: Bxf7");
+    await waitForTransitionsSettled(page);
+    await expect(page).toHaveScreenshot("book-moves-game.png");
 });

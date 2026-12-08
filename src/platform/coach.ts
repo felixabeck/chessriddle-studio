@@ -76,6 +76,7 @@ const coachErrors: Record<CoachError, true> = {
     imagesUnsupported: true,
     scoresheetUnreadable: true,
     positionUnreadable: true,
+    bookMovesUnreadable: true,
     documentUnsupported: true,
     documentTooLarge: true,
     documentUnreadable: true,

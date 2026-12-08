@@ -72,7 +72,7 @@ vi.mock("@/components/boards/FreeBoardEditor", () => ({
   ),
 }));
 
-const { BookDiagramDialog } = await import("./BookDiagramDialog");
+const { BookDiagramDialog, BookReadError } = await import("./BookDiagramDialog");
 const { bookPictureNoticeAcceptedAtom, pictureNoticeAcceptedAtom } = await import("@/state/coach");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -90,8 +90,10 @@ let root: Root;
 let store: ReturnType<typeof createStore>;
 let reads: { resolve: (reading: PositionReading) => void; reject: (cause: unknown) => void }[];
 const onAnalyse = vi.fn();
+const onAnalyseMoves = vi.fn();
+const readMoves = vi.fn();
 
-async function show(placement: string, confidence = 0.99) {
+async function show(placement: string, confidence = 0.99, analysing = false) {
   await act(async () =>
     root.render(
       <Provider store={store}>
@@ -100,7 +102,9 @@ async function show(placement: string, confidence = 0.99) {
             diagram={{ placement, confidence, picture: PICTURE }}
             onClose={() => {}}
             onAnalyse={onAnalyse}
-            analysing={false}
+            readMoves={readMoves}
+            onAnalyseMoves={onAnalyseMoves}
+            analysing={analysing}
           />
         </MantineProvider>
       </Provider>,
@@ -132,6 +136,8 @@ beforeEach(() => {
   root = createRoot(host);
   reads = [];
   onAnalyse.mockReset();
+  onAnalyseMoves.mockReset();
+  readMoves.mockReset();
   mocks.coachAvailable.mockReset().mockResolvedValue(false);
   mocks.coachConnectionHandles.mockReset().mockResolvedValue([]);
   mocks.coachReadPosition.mockReset().mockImplementation(
@@ -227,5 +233,168 @@ describe("the book's diagram dialog", () => {
     expect(analyse().disabled).toBe(false);
     await click(analyse());
     expect(onAnalyse.mock.calls[0]![0]).toContain(" b ");
+  });
+
+  test("the AI reading of the diagram stops when Analyze takes the position, and speaks of the book on a refused input", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    mocks.coachConnectionHandles.mockResolvedValue([CONNECTION.handle]);
+    mocks.chosenConnection.current = CONNECTION;
+    store.set(bookPictureNoticeAcceptedAtom, [CONNECTION.handle]);
+    await show("4k3/8/8/8/8/8/4P3/4K3");
+    await click(query("book-diagram-read-ai"));
+    const [, options] = mocks.coachReadPosition.mock.calls[0]! as [
+      unknown,
+      { signal: AbortSignal },
+    ];
+    expect(options.signal.aborted).toBe(false);
+    await show("4k3/8/8/8/8/8/4P3/4K3", 0.99, true);
+    expect(options.signal.aborted).toBe(true);
+    reads[0]!.reject(new CoachCommandError("cancelled"));
+    await act(async () => {});
+    act(() => root.unmount());
+    root = createRoot(host);
+
+    await show("4k3/8/8/8/8/8/4P3/4K3");
+    await click(query("book-diagram-read-ai"));
+    await act(async () => reads[1]!.reject(new CoachCommandError("invalidInput")));
+    await act(async () => {});
+    expect(query("book-diagram-read-error")?.textContent).toBe("Book.Error.InvalidInput");
+  });
+
+  describe("the book's moves", () => {
+    const BOOK_MOVES = {
+      fen: "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+      unclearAtStart: [],
+      line: [{ san: "e4", unclear: [], variations: [] }],
+    };
+
+    async function withConnection() {
+      mocks.coachAvailable.mockResolvedValue(true);
+      mocks.coachConnectionHandles.mockResolvedValue([CONNECTION.handle]);
+      mocks.chosenConnection.current = CONNECTION;
+      await show("4k3/8/8/8/8/8/4P3/4K3");
+    }
+    const analyseMoves = () => query("book-diagram-analyse-moves") as HTMLButtonElement;
+
+    test("are offered only with the Coach", async () => {
+      await show("4k3/8/8/8/8/8/4P3/4K3");
+      expect(query("book-diagram-moves")).toBeNull();
+    });
+
+    test("stay off for a position Analyze would not take, with a side chosen", async () => {
+      // Black is in check with White to move.
+      mocks.coachAvailable.mockResolvedValue(true);
+      mocks.coachConnectionHandles.mockResolvedValue([CONNECTION.handle]);
+      mocks.chosenConnection.current = CONNECTION;
+      await show("4k3/4Q3/4K3/8/8/8/8/8");
+      await chooseSide("white");
+      expect(analyse().disabled).toBe(true);
+      expect(analyseMoves().disabled).toBe(true);
+      await chooseSide("black");
+      expect(analyseMoves().disabled).toBe(false);
+    });
+
+    test("wait for Analyze's conditions, ask the book's notice once, and hand the moves over", async () => {
+      await withConnection();
+      expect(analyseMoves().disabled).toBe(true);
+      await chooseSide("white");
+      expect(analyseMoves().disabled).toBe(false);
+      let resolve!: (moves: typeof BOOK_MOVES) => void;
+      readMoves.mockImplementation(() => new Promise((done) => (resolve = done)));
+      await click(analyseMoves());
+      expect(readMoves).not.toHaveBeenCalled();
+      const accept = [...document.querySelectorAll("button")].find(
+        (button) => button.textContent === "Book.Notice.Accept",
+      );
+      await click(accept ?? null);
+      expect(store.get(bookPictureNoticeAcceptedAtom)).toContain(CONNECTION.handle);
+      expect(readMoves).toHaveBeenCalledTimes(1);
+      const [target, fen, signal] = readMoves.mock.calls[0]!;
+      expect(target).toMatchObject({ connection: CONNECTION.handle, model: "vision-1" });
+      expect(fen).toBe("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1");
+      expect(signal).toBeInstanceOf(AbortSignal);
+      expect(query("book-diagram-moves-stop")).not.toBeNull();
+      await act(async () => resolve(BOOK_MOVES));
+      await act(async () => {});
+      expect(onAnalyseMoves).toHaveBeenCalledWith(BOOK_MOVES);
+      expect(onAnalyse).not.toHaveBeenCalled();
+    });
+
+    test("a failure stays in the dialog with its message and keeps the position; Stop is silent", async () => {
+      store.set(bookPictureNoticeAcceptedAtom, [CONNECTION.handle]);
+      await withConnection();
+      await chooseSide("black");
+      const fenBefore = editorFen();
+      readMoves.mockRejectedValueOnce(new CoachCommandError("bookMovesUnreadable"));
+      await click(analyseMoves());
+      await act(async () => {});
+      expect(query("book-diagram-moves-error")?.textContent).toBe("Book.Error.MovesUnreadable");
+      expect(editorFen()).toBe(fenBefore);
+      expect(onAnalyseMoves).not.toHaveBeenCalled();
+
+      readMoves.mockRejectedValueOnce(new BookReadError("Book.Unavailable"));
+      await click(analyseMoves());
+      await act(async () => {});
+      expect(query("book-diagram-moves-error")?.textContent).toBe("Book.Unavailable");
+
+      // A book reading that ends without a message (the page's load was stopped) stays silent.
+      readMoves.mockRejectedValueOnce(new BookReadError(""));
+      await click(analyseMoves());
+      await act(async () => {});
+      expect(query("book-diagram-moves-error")).toBeNull();
+
+      // An input the native side refuses speaks of the book, not of pasting a picture.
+      readMoves.mockRejectedValueOnce(new CoachCommandError("invalidInput"));
+      await click(analyseMoves());
+      await act(async () => {});
+      expect(query("book-diagram-moves-error")?.textContent).toBe("Book.Error.InvalidInput");
+
+      let signal!: AbortSignal;
+      readMoves.mockImplementationOnce(
+        (_target: unknown, _fen: string, given: AbortSignal) =>
+          new Promise((_resolve, reject) => {
+            signal = given;
+            given.addEventListener("abort", () => reject(new CoachCommandError("cancelled")));
+          }),
+      );
+      await click(analyseMoves());
+      await click(query("book-diagram-moves-stop"));
+      expect(signal.aborted).toBe(true);
+      await act(async () => {});
+      expect(query("book-diagram-moves-error")).toBeNull();
+      expect(onAnalyseMoves).not.toHaveBeenCalled();
+    });
+
+    test("Analyze taking the position ends a running reading of the moves", async () => {
+      store.set(bookPictureNoticeAcceptedAtom, [CONNECTION.handle]);
+      await withConnection();
+      await chooseSide("white");
+      let signal!: AbortSignal;
+      readMoves.mockImplementationOnce((_target: unknown, _fen: string, given: AbortSignal) => {
+        signal = given;
+        return new Promise((_resolve, reject) =>
+          given.addEventListener("abort", () => reject(new CoachCommandError("cancelled"))),
+        );
+      });
+      await click(analyseMoves());
+      await show("4k3/8/8/8/8/8/4P3/4K3", 0.99, true);
+      expect(signal.aborted).toBe(true);
+    });
+
+    test("changing the position ends a running reading", async () => {
+      store.set(bookPictureNoticeAcceptedAtom, [CONNECTION.handle]);
+      await withConnection();
+      await chooseSide("white");
+      let signal!: AbortSignal;
+      readMoves.mockImplementationOnce((_target: unknown, _fen: string, given: AbortSignal) => {
+        signal = given;
+        return new Promise((_resolve, reject) =>
+          given.addEventListener("abort", () => reject(new CoachCommandError("cancelled"))),
+        );
+      });
+      await click(analyseMoves());
+      await chooseSide("black");
+      expect(signal.aborted).toBe(true);
+    });
   });
 });

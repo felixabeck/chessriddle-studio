@@ -2,7 +2,7 @@
 id: chess-books
 title: Książki szachowe (PDF)
 summary: Otwórz książkę szachową w PDF obok szachownicy, kliknij diagram, aby przenieść jego pozycję na szachownicę, i ją analizuj.
-source: bff591781dac6e36
+source: 622f521b79d6a351
 ---
 
 Aby otworzyć książkę szachową, wybierz {{label:Menu.File}} -> {{label:Menu.File.OpenBook}} lub kliknij {{label:Home.Card.OpenBook.Button}} w [[page:new-tab]] i wybierz plik PDF. Książka otwiera się w karcie analizy: szachownica po lewej, strony w panelu {{label:Board.Tabs.Book}} po prawej. Studio zapamiętuje stronę, na której byłeś, także po ponownym uruchomieniu.
@@ -12,4 +12,5 @@ Aby otworzyć książkę szachową, wybierz {{label:Menu.File}} -> {{label:Menu.
 - Okno pokazuje rozpoznaną pozycję. Porównaj ją z książką, w razie potrzeby popraw pola, wybierz, kto jest na posunięciu, i kliknij {{label:Book.Dialog.Analyse}}. Jeśli książka pokazuje szachownicę od strony czarnych, najpierw kliknij {{label:Book.Dialog.TurnBoard}}.
 - Pozycja zastępuje partię na szachownicy tej karty. Jeśli ta partia ma niezapisane zmiany, Studio najpierw pyta.
 - Rozpoznawanie działa na tym komputerze i nie wymaga połączenia z AI. Z połączeniem AI w [[settings-category:coach]] okno może też odczytać diagram przez AI. Przed pierwszym odczytem Studio mówi, co wysyła.
+- Z połączeniem AI {{label:Book.Dialog.AnalyseWithMoves}} odczytuje też ruchy, które książka podaje po diagramie, z jego strony i, jeśli tekst tam trwa dalej, z następnej strony. Studio sprawdza każdy ruch: ruch, którego nie da się zagrać, kończy swój wariant i zostaje jako komentarz „Niejasne w książce”. Przed pierwszym odczytem Studio pokazuje, co wysyła.
 - Jeśli plik książki został przeniesiony lub zmieniono jego nazwę, panel oferuje {{label:Book.OpenAgain}}.

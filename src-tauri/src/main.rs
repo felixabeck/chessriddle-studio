@@ -1907,6 +1907,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_paste_picture,
             coach::coach_choose_picture,
             coach::coach_read_position,
+            coach::coach_read_book_moves,
             coach::coach_pick_document,
             coach::material_file::coach_attach_material_file,
             coach::material_file::coach_remove_material_file,
@@ -7069,6 +7070,10 @@ mod blocking_offload_scans {
             (
                 "coach_read_position",
                 "sends an already-read picture to the Coach provider over HTTPS; touches no file root",
+            ),
+            (
+                "coach_read_book_moves",
+                "sends already-rendered book pages and a position to the Coach provider over HTTPS; touches no file root",
             ),
             (
                 "coach_import_part",
