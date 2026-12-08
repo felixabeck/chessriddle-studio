@@ -32585,3 +32585,18 @@ Rejected: a screenshot tolerance or retry — it would hide the race rather than
 * **Failure scenario:** CI log: "Error: Test timed out in 5000ms." at `NoteImportDialog.test.tsx:1809:3`; 1 failed, 15,482 passed, 1 skipped, Duration 1047 s (import 542 s, tests 937 s) on the shared runner, so the test's multi-step read under load exceeds the default bound.
 * **Defect:** A test whose own work is several sequential reads to the 600-item bound runs under the 5 s default timeout, so runner load decides pass or fail. It turns a push's `Test` run red without a product defect and blocks the install.
 * **Proof:** The test (and its siblings that call `readUntilTheBound()`) passes under `--repeat-each`-style repetition with the CPU throttled, or its steps are shortened; the next CI `frontend` runs stay green.
+
+---
+
+## 2026-12-08 — filed through the inbox spool
+
+### Creating a repertoire on Windows shows a bare "I/O failure": the Win32-refused name characters reach the filesystem, and the create dialogs show the backend label
+
+* **ID:** f-20261208-02 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** user feedback (ChessRiddle Studio 1.7.0 on Windows 11, 2026-12-08: "When i try and create a repertoirei get I O failure message"), investigated by Claude Code 2026-12-08
+* **Where:** `src-tauri/src/infra/path_authority/mod.rs` `windows_component_refusal`; `src/components/tabs/CreateRepertoireModal.tsx`, `src/components/tabs/createRepertoireFromPgn.ts`, `src/components/tabs/ImportModal.tsx` (error presentation through `workspaceErrorMessage` with the raw backend message as fallback).
+* **Failure scenario:** (1) On 1.7.0 every non-elevated Windows user fails `get_default_file_workspace` (f-20261207-03, fixed after 1.7.0 in `15dff767f`); the New Repertoire dialog catches the rejection and shows its message, the backend label "I/O failure". (2) Independently, a repertoire, import or Library name containing `< > " | ? *` or a control character passes `validate_name` and `windows_component_refusal` (which refuse only `: / \ NUL`, trailing dot/space and device names), reaches `NtCreateFile`, fails with ERROR_INVALID_NAME, maps to `Error::Io` and is shown as "I/O failure" as well. The report names neither the file name nor a log, so either cause fits.
+* **Defect:** The Windows name policy omits most of the Win32 reserved characters, and the three create dialogs (empty repertoire, repertoire from PGN, Import with or without "save to collection") present the backend's label instead of telling the user what failed and what to do.
+* **Proof:** On Windows, creating a file or folder named `Najdorf?`, `1.e4*`, `"Main"`, `<White>`, `a|b` or one with a tab is an `InvalidInput` refusal before anything is written (a cfg(windows) test in `file_workspace.rs`), and the cfg-free predicate test lists the new characters. The three dialogs show "PGN collection folder could not be opened … Settings → Files & folders → PGN Collection" when the collection cannot be acquired, a name message for `invalid-input`, and the shared Files guidance otherwise; unit tests fail against the old dialogs and an e2e test pins the two new messages at 320px / 200% in English and German.
+* **Related:** f-20261207-03 (the home-directory acquisition failure that is the likely trigger of this report); d-20261022-21 (kept these dialogs on raw messages, superseded by this run's decision).
