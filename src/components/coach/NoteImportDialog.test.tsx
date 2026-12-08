@@ -1692,6 +1692,10 @@ describe("reading, confirming and saving the positions of the pictures (plan 5c,
 });
 
 describe("reading the rest of a long text after the 600 bound (step 8, R1.3)", () => {
+  // The tests that call readUntilTheBound() render a review of 600 proposals (the bound): measured
+  // 0.7–2.1 s alone locally, and one exceeded the 5 s default under the full CI frontend job
+  // (f-20261208-01), the same cause as GameNoteDialog's f-20261129-04.
+  const BOUND_TEST_TIMEOUT_MS = 15_000;
   let calls: PartCall[];
 
   beforeEach(() => {
@@ -1756,80 +1760,96 @@ describe("reading the rest of a long text after the 600 bound (step 8, R1.3)", (
     );
   }
 
-  test("after a save the dialog offers the parts left, and the continuation reads them numbered on", async () => {
-    await readUntilTheBound();
-    await click("note-import-save");
-    expect(store.get(noteImportOpenAtom)).toBe(true);
-    expect(query("note-import-end-saved")?.textContent).toBe(
-      'Coach.Import.End.Saved:{"count":590}',
-    );
-    expect(query("note-import-end-remaining")?.textContent).toBe(
-      'Coach.Import.End.Remaining:{"count":2}',
-    );
-    expect(query("note-import-continue")?.textContent).toBe(
-      'Coach.Import.End.ReadRest:{"count":2}',
-    );
-    await click("note-import-continue");
-    expect(calls).toHaveLength(5);
-    expect(calls[3].input).toMatchObject({
-      connection: "conn-1",
-      model: "gpt-test",
-      part: "b".repeat(8_000),
-      number: 2,
-      total: 3,
-    });
-    expect(calls[4].input).toMatchObject({ part: "c".repeat(8_000), number: 3, total: 3 });
-    expect(query("note-import-progress")?.textContent).toBe(
-      'Coach.Import.ProgressParts:{"first":2,"last":3,"total":3}',
-    );
-    await answer(3, reply(notes(1, 0)));
-    await answer(4, reply(notes(1, 1)));
-    // The continuation's own review: its proposals only, everything read.
-    expect(document.querySelectorAll('[data-testid="note-import-proposal"]')).toHaveLength(2);
-    expect(query("note-import-not-read-limit")).toBeNull();
-    // Saving it closes the dialog: nothing is left.
-    await click("note-import-save");
-    expect(store.get(noteImportOpenAtom)).toBe(false);
-  });
+  test(
+    "after a save the dialog offers the parts left, and the continuation reads them numbered on",
+    async () => {
+      await readUntilTheBound();
+      await click("note-import-save");
+      expect(store.get(noteImportOpenAtom)).toBe(true);
+      expect(query("note-import-end-saved")?.textContent).toBe(
+        'Coach.Import.End.Saved:{"count":590}',
+      );
+      expect(query("note-import-end-remaining")?.textContent).toBe(
+        'Coach.Import.End.Remaining:{"count":2}',
+      );
+      expect(query("note-import-continue")?.textContent).toBe(
+        'Coach.Import.End.ReadRest:{"count":2}',
+      );
+      await click("note-import-continue");
+      expect(calls).toHaveLength(5);
+      expect(calls[3].input).toMatchObject({
+        connection: "conn-1",
+        model: "gpt-test",
+        part: "b".repeat(8_000),
+        number: 2,
+        total: 3,
+      });
+      expect(calls[4].input).toMatchObject({ part: "c".repeat(8_000), number: 3, total: 3 });
+      expect(query("note-import-progress")?.textContent).toBe(
+        'Coach.Import.ProgressParts:{"first":2,"last":3,"total":3}',
+      );
+      await answer(3, reply(notes(1, 0)));
+      await answer(4, reply(notes(1, 1)));
+      // The continuation's own review: its proposals only, everything read.
+      expect(document.querySelectorAll('[data-testid="note-import-proposal"]')).toHaveLength(2);
+      expect(query("note-import-not-read-limit")).toBeNull();
+      // Saving it closes the dialog: nothing is left.
+      await click("note-import-save");
+      expect(store.get(noteImportOpenAtom)).toBe(false);
+    },
+    BOUND_TEST_TIMEOUT_MS,
+  );
 
-  test("after a discard the same offer is shown, without a saved line; Close ends the import", async () => {
-    await readUntilTheBound();
-    const close = document.querySelector<HTMLButtonElement>(".mantine-Modal-close");
-    await act(async () => close!.click());
-    await click("note-import-discard-confirm");
-    expect(store.get(noteImportOpenAtom)).toBe(true);
-    expect(query("note-import-end")).not.toBeNull();
-    expect(query("note-import-end-saved")).toBeNull();
-    expect(query("note-import-continue")).not.toBeNull();
-    await click("note-import-end-close");
-    expect(store.get(noteImportOpenAtom)).toBe(false);
-    expect(mocks.notebookImportSave).not.toHaveBeenCalled();
-  });
+  test(
+    "after a discard the same offer is shown, without a saved line; Close ends the import",
+    async () => {
+      await readUntilTheBound();
+      const close = document.querySelector<HTMLButtonElement>(".mantine-Modal-close");
+      await act(async () => close!.click());
+      await click("note-import-discard-confirm");
+      expect(store.get(noteImportOpenAtom)).toBe(true);
+      expect(query("note-import-end")).not.toBeNull();
+      expect(query("note-import-end-saved")).toBeNull();
+      expect(query("note-import-continue")).not.toBeNull();
+      await click("note-import-end-close");
+      expect(store.get(noteImportOpenAtom)).toBe(false);
+      expect(mocks.notebookImportSave).not.toHaveBeenCalled();
+    },
+    BOUND_TEST_TIMEOUT_MS,
+  );
 
-  test("a failed save keeps the review with its error and offers nothing", async () => {
-    mocks.notebookImportSave.mockRejectedValue(new NotebookCommandError("full"));
-    await readUntilTheBound();
-    await click("note-import-save");
-    expect(query("note-import-save-error")?.textContent).toBe("Coach.Notebook.Error.Full");
-    expect(query("note-import-review")).not.toBeNull();
-    expect(query("note-import-end")).toBeNull();
-    expect(query("note-import-continue")).toBeNull();
-  });
+  test(
+    "a failed save keeps the review with its error and offers nothing",
+    async () => {
+      mocks.notebookImportSave.mockRejectedValue(new NotebookCommandError("full"));
+      await readUntilTheBound();
+      await click("note-import-save");
+      expect(query("note-import-save-error")?.textContent).toBe("Coach.Notebook.Error.Full");
+      expect(query("note-import-review")).not.toBeNull();
+      expect(query("note-import-end")).toBeNull();
+      expect(query("note-import-continue")).toBeNull();
+    },
+    BOUND_TEST_TIMEOUT_MS,
+  );
 
-  test("when the personal Coach is no longer on for the connection, the end view shows the gate's text instead", async () => {
-    await readUntilTheBound();
-    await click("note-import-save");
-    expect(query("note-import-continue")).not.toBeNull();
-    await act(async () => store.set(personalCoachNoticeAcceptedAtom, []));
-    expect(query("note-import-continue")).toBeNull();
-    expect(query("note-import-end-gate")?.textContent).toBe(
-      'Coach.Import.CoachOff:{"provider":"OpenAI"}',
-    );
-    // A removed connection shows the text for no connection.
-    await act(async () => store.set(coachConnectionHandlesAtom, []));
-    expect(query("note-import-end-gate")?.textContent).toBe("Coach.Import.NoConnection");
-    expect(calls).toHaveLength(3);
-  });
+  test(
+    "when the personal Coach is no longer on for the connection, the end view shows the gate's text instead",
+    async () => {
+      await readUntilTheBound();
+      await click("note-import-save");
+      expect(query("note-import-continue")).not.toBeNull();
+      await act(async () => store.set(personalCoachNoticeAcceptedAtom, []));
+      expect(query("note-import-continue")).toBeNull();
+      expect(query("note-import-end-gate")?.textContent).toBe(
+        'Coach.Import.CoachOff:{"provider":"OpenAI"}',
+      );
+      // A removed connection shows the text for no connection.
+      await act(async () => store.set(coachConnectionHandlesAtom, []));
+      expect(query("note-import-end-gate")?.textContent).toBe("Coach.Import.NoConnection");
+      expect(calls).toHaveLength(3);
+    },
+    BOUND_TEST_TIMEOUT_MS,
+  );
 
   test("parts skipped after a failure are listed as not read but never offered", async () => {
     mocks.coachPickDocument.mockResolvedValue({
