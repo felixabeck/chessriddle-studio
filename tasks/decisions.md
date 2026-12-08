@@ -19892,3 +19892,40 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Measured 2026-12-08 on a copy of the 12.4M-game reference converted through the production writer: 210 positions sampled at plies 6–24 gave figures identical to the full scan (0 mismatches); with bound 32, 207 are covered, a covered position costs at most 3.8 CPU-s (median 0.04–0.8 by ply) and the mean is 0.90 CPU-s instead of 17.5. Cost: the index grows from 2.07 to 3.09 GB (about 82 bytes per game), writing it takes 37 s / 149 CPU-s on 24 cores, opening and validating it 0.5 s, and every database regenerates its index once after the update. Plan `tasks/plans/2026-12-08-signature-prefilter.md`, reviewed by agy in two rounds. Reversal path: lower `SIGNATURE_DEPTH_BOUND` (any value is read back from the file), or revert the v9 commits and bump the version again so v9 files are regenerated without segments.
 * **Decided by:** Claude Code (Opus 5.5), drain session 1944edc8-d427-4ecc-9a5d-ff43adce9cd8, full auto · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"8ace89438584549d6eb865d74728aa51f395e4274e72bc9078515080fa1741f8","input_sha256":"b4670c0bf14db8968a3951982a2dbaf22ffd03f95bc827e4915d85395d350060","kind":"mutation-receipt","operation":"cfb886d5ef30438ec3004ccb50811efd438cc7e30c24a9794eb2247f25861250","options":{"section":null},"request_id_sha256":null,"results":["d-20261208-07"],"target":"decisions-ledger","v":1} -->
+
+### d-20261208-08 — Where does a diagram from a book open (feedback row 2)?
+
+* **Question:** The wish asks "per Klick auf ein Diagramm die Stellung links öffnen und voll analysieren". Does a clicked diagram open in a new tab or on the tab that shows the book?
+* **Governs:** src/components/panels/book/BookPanel.tsx, src/utils/tabs.ts
+* **Chosen:** On the same tab, left of the book: "Analyze" replaces the tab's game with a new unsaved game from the position (`replaceTabGame`, the unsaved-changes question first) and keeps the book and its page on the tab.
+* **Rejected:** A new tab per diagram: the book would leave the board's side, which is what "links öffnen" keeps together.
+* **Reason:** The book reads on the right while the position is analysed on the left, as asked. Reversal path: let "Analyze" call `createTab` with the book copied, in `BookAnalyse`.
+* **Decided by:** Claude Code (Opus 5.5), book PDF plan 2026-12-08-book-pdf · **Superseded-by:** -
+
+### d-20261208-09 — How does Studio read a book diagram's position?
+
+* **Question:** Should Studio read a printed diagram with the AI connection only, or on the device?
+* **Governs:** src-tauri/src/book/detect.rs, src-tauri/src/book/recognize.rs, src-tauri/assets/diagram-model.bin, scripts/diagram-model/train.py
+* **Chosen:** On the device: the detector finds 8×8 grids on the rendered page (2048 px long edge) and a small convolutional network (32×32 grey tile per square, 1→16→32→64 channels, 13 classes) reads every square in plain Rust from weights embedded in the binary. The AI connection is an optional second reading in the dialog ("Read with … instead"). The network is trained offline by `scripts/diagram-model/train.py` on diagrams drawn from 18 of the shipped piece sets; libra and pirouetti (white pieces without outline), spatial (abstract shapes), dubrovny and riohacha (silhouettes) are left out because their tiles teach wrong labels. Accuracy is pinned by `unseen_printed_diagrams_are_found_and_read` (≥ 99 % squares, ≥ 90 % whole diagrams on unseen boards) and an exact read of the e2e book page as a PDF.
+* **Rejected:** AI only (works only with a connection, sends every diagram away, costs a request per click); an ONNX runtime or a Python model (a new native dependency for a network of 360 KB).
+* **Reason:** Clicking a diagram must work offline and without an account. Reversal path: retrain with `train.py` and replace `diagram-model.bin`; the layout is versioned (`CRDM`, version 1).
+* **Decided by:** Claude Code (Opus 5.5), book PDF plan 2026-12-08-book-pdf · **Superseded-by:** -
+
+### d-20261208-10 — What does the book's helper process do per call?
+
+* **Question:** Rendering a PDF page runs untrusted input. How much work does one isolated helper call do?
+* **Governs:** src-tauri/src/book/helper.rs, src-tauri/src/book/mod.rs
+* **Chosen:** One page per call in the `--internal-book-pdf` child (the scoresheet PDF child's limits: memory cap, 30 s deadline, cancellation kills it): `info` answers the page sizes, `page n` answers the page as JPEG plus its detected diagrams, `region n box` answers the diagram in a drawn box or none. At most two book helpers run at once.
+* **Rejected:** A long-lived child per book (state outside the path authority, a cleanup path per tab); rendering in the main process (a malformed PDF could take the app down).
+* **Reason:** Each call is bounded and owns nothing after it returns. Reversal path: a persistent child would add a registry with tab-close cleanup in `book/mod.rs`.
+* **Decided by:** Claude Code (Opus 5.5), book PDF plan 2026-12-08-book-pdf · **Superseded-by:** -
+
+### d-20261208-11 — Who decides who is to move in a book diagram?
+
+* **Question:** A printed diagram does not show the side to move, and a 180° turned print (from Black's side) cannot be told apart reliably.
+* **Governs:** src/components/panels/book/BookDiagramDialog.tsx, src/utils/book.ts
+* **Chosen:** The user: "Analyze" stays off until a side is chosen; "Turn board around" turns the placement and presets castling again from the home squares; problems that hold for either side show at once, side-dependent ones after the choice. The diagram's picture stays beside the editor for comparison.
+* **Rejected:** Guessing White, or inferring the turn from check or pawn parity (wrong on many book diagrams, and a wrong side silently corrupts the analysis).
+* **Reason:** The book's caption says who moves; a wrong guess is worse than one click. Reversal path: preset `turn` in `BookDiagramDialog` instead of `null`.
+* **Decided by:** Claude Code (Opus 5.5), book PDF plan 2026-12-08-book-pdf · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":35,"effect_sha256":"71099757ba7481a2395e9ace5bf445d892808104390e071ca4a9c56f96adac42","input_sha256":"19aece3b1b4ef56342b3d0b8c6ebbba7d1828707dc2b295b78e64e4e9f805c86","kind":"mutation-receipt","operation":"7b0a18c8ff5d8b5e1d332c536903b5085a979cc91a4286967059aacdeb7346dc","options":{"section":null},"request_id_sha256":null,"results":["d-20261208-08","d-20261208-09","d-20261208-10","d-20261208-11"],"target":"decisions-ledger","v":1} -->
