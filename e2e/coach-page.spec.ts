@@ -6476,8 +6476,13 @@ test("Coach Training Calendar: add, tick and comment a task, add a tournament, a
     // Add a tournament through the date dialog.
     await page.getByTestId("training-day-add-event").click();
     await expect(page.getByTestId("training-event-dialog")).toBeVisible();
+    // Mantine's focus trap moves focus to the data-autofocus Title in a timer after the dialog
+    // mounts; filling Place before it fires lets focus jump back to Title, so the snapshot's
+    // focus ring depended on timing (f-20261207-09).
+    await expect(page.getByTestId("training-event-title-input")).toBeFocused();
     await page.getByTestId("training-event-title-input").fill("Club championship, round 1");
     await page.getByTestId("training-event-location-input").fill("Schachclub");
+    await expect(page.getByTestId("training-event-location-input")).toBeFocused();
     await waitForTransitionsSettled(page);
     await assertNoHorizontalOverflow();
     await assertAccessible();
