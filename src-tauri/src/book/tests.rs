@@ -388,7 +388,10 @@ fn a_box_narrower_than_the_smallest_board_finds_nothing() {
     draw_board(&mut page, 300, 400, 12, false, false);
     let found = find_board_in(&view(&page), 298.0, 398.0, 398.0, 498.0).expect("board in box");
     assert!(close_to(&found, 300.0, 400.0, 96.0), "{found:?}");
-    assert_eq!(find_board_in(&view(&page), 300.0, 400.0, 395.0, 495.0), None);
+    assert_eq!(
+        find_board_in(&view(&page), 300.0, 400.0, 395.0, 495.0),
+        None
+    );
 }
 
 #[test]
