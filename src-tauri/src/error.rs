@@ -2636,12 +2636,18 @@ mod tests {
         let manager = diesel::r2d2::ConnectionManager::<diesel::SqliteConnection>::new(
             path.to_string_lossy().into_owned(),
         );
+        // Only the second `get()` may run under the 50 ms bound: with the default `min_idle`,
+        // `build` opens the connection within it too, and a loaded runner misses that
+        // (f-20261208-07).
         let pool = diesel::r2d2::Pool::builder()
             .max_size(1)
+            .min_idle(Some(0))
             .connection_timeout(std::time::Duration::from_millis(50))
             .build(manager)
             .expect("r2d2 pool");
-        let _held = pool.get().expect("hold the only connection");
+        let _held = pool
+            .get_timeout(std::time::Duration::from_secs(30))
+            .expect("hold the only connection");
         match pool.get() {
             Err(error) => error,
             Ok(_) => panic!("exhausted pool times out"),
