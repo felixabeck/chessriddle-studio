@@ -7,8 +7,13 @@
 //!   trainee the least demanding result-keeping moves. Attacker: until the result is secured,
 //!   the trainee's choices limited to result-keeping moves that make progress. Defender: within
 //!   [`LOOKAHEAD_PLIES`].
+//! * **Trap moves** (attacker only): the trainee's legal moves that throw the win, summed over the
+//!   decisions of the same search.
 //! * **Distance** (attacker only): trainee moves until the result is secured under the same
 //!   search, the trainee minimising and the opponent maximising.
+//!
+//! The attacker's score orders only-move moments, then trap moves, then distance; a pawn that
+//! wins by running is placed in the easiest level (`build::AttackerSearch::pawn_runs`).
 //!
 //! The searches probe every position as if its clock were zero (WDL tables only): they start
 //! from pool positions with a zero clock and run a bounded number of plies, so the fifty-move
@@ -261,8 +266,8 @@ impl<'t> Search<'t> {
     }
 }
 
-/// Build-time grading: the attacker's distance and only-move moments, the defender's trivial
-/// cut, and the pool score. Only the developer pool builder and the tests use it.
+/// Build-time grading: the attacker's only-move moments, trap moves and distance and its
+/// running-pawn test, the defender's trivial cut, and the pool score. Only the developer pool builder and the tests use it.
 #[cfg(test)]
 pub mod build {
     use std::collections::HashMap;
@@ -275,8 +280,12 @@ pub mod build {
 
     /// An attacker position needs at least this many trainee moves to be worth an exercise.
     pub const MIN_ATTACKER_DISTANCE: u8 = 3;
-    /// Weight of one only-move moment against one move of distance in the attacker's score.
-    pub const NARROW_WEIGHT: u32 = 2;
+    /// The attacker's score orders only-move moments first, then trap moves, then distance: one
+    /// only-move moment outweighs any trap count, one trap move any distance (a `u8`).
+    pub const NARROW_WEIGHT: u32 = 1 << 20;
+    pub const TRAP_WEIGHT: u32 = 1 << 8;
+    /// Trap counts above this share the score of this count, so the weights cannot overlap.
+    pub const MAX_SCORED_TRAPS: u16 = 4095;
     /// New positions one start position's attacker search may visit before it is dropped.
     pub const NODE_BUDGET: u64 = 2_000_000;
     /// Plies an attacker search may run before it is dropped (no position needs more than 100
@@ -287,8 +296,14 @@ pub mod build {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct Grade {
         pub narrow: u8,
+        /// Attacker only: the trainee's legal moves that throw the win, summed over the decisions
+        /// of the graded line.
+        pub traps: u16,
         pub distance: u8,
     }
+
+    /// (only-move moments, trap moves, distance) of a line under the search.
+    type Line = (u8, u16, u8);
 
     enum Progress {
         Secured,
@@ -299,8 +314,9 @@ pub mod build {
     pub struct AttackerSearch<'s, 't> {
         pub search: &'s mut Search<'t>,
         distances: HashMap<u64, u32>,
-        winning: HashMap<u64, (u8, u8)>,
-        losing: HashMap<u64, (u8, u8)>,
+        winning: HashMap<u64, Line>,
+        losing: HashMap<u64, Line>,
+        running: HashMap<u64, bool>,
         nodes: u64,
         budget: u64,
     }
@@ -312,6 +328,7 @@ pub mod build {
                 distances: HashMap::new(),
                 winning: HashMap::new(),
                 losing: HashMap::new(),
+                running: HashMap::new(),
                 nodes: 0,
                 budget: u64::MAX,
             }
@@ -356,13 +373,18 @@ pub mod build {
             self.budget = NODE_BUDGET;
             let result = self
                 .winning_node(position, 0)
-                .map(|(narrow, distance)| Grade { narrow, distance });
+                .map(|(narrow, traps, distance)| Grade {
+                    narrow,
+                    traps,
+                    distance,
+                });
             self.budget = u64::MAX;
             result
         }
 
-        /// Trainee to move in a won position: (only-move moments, distance) under the search.
-        fn winning_node(&mut self, position: &Chess, plies: u32) -> Result<(u8, u8), GradeError> {
+        /// Trainee to move in a won position: (only-move moments, trap moves, distance) under the
+        /// search, each minimised by the trainee.
+        fn winning_node(&mut self, position: &Chess, plies: u32) -> Result<Line, GradeError> {
             let key = self.key(position);
             if let Some(&result) = self.winning.get(&key) {
                 return Ok(result);
@@ -372,10 +394,12 @@ pub mod build {
                 return Err(GradeError::Budget);
             }
             let parent = self.distance(position)?;
+            let mut legal = 0usize;
             let mut keeping = 0usize;
             let mut progress = Vec::new();
             let mut fallback: Vec<(u32, Chess)> = Vec::new();
             for chess_move in position.legal_moves() {
+                legal += 1;
                 let child = after(position, &chess_move);
                 if self.value(&child)? != Value::Loss {
                     continue;
@@ -412,32 +436,73 @@ pub mod build {
                 );
             }
             progress.sort_by_key(|step| matches!(step, Progress::Continue(_)));
-            let mut best = (u8::MAX, u8::MAX);
+            let mut best = (u8::MAX, u16::MAX, u8::MAX);
             for step in progress {
-                let (narrow, distance) = match step {
-                    Progress::Secured => (0, 0),
+                let (narrow, traps, distance) = match step {
+                    Progress::Secured => (0, 0, 0),
                     Progress::Continue(child) => self.losing_node(&child, plies + 1)?,
                 };
-                best = (best.0.min(narrow), best.1.min(distance));
-                if best == (0, 0) {
+                best = (best.0.min(narrow), best.1.min(traps), best.2.min(distance));
+                if best == (0, 0, 0) {
                     break;
                 }
             }
+            let thrown = u16::try_from(legal - keeping).unwrap_or(u16::MAX);
             let result = (
                 u8::from(keeping == 1).saturating_add(best.0),
-                best.1.saturating_add(1),
+                thrown.saturating_add(best.1),
+                best.2.saturating_add(1),
             );
             self.winning.insert(key, result);
             Ok(result)
         }
 
+        /// Whether the pawn wins by running: from `position` (trainee to move) a pawn move keeps
+        /// the win at every turn until the pawn promotes, whatever the opponent replies. Such a
+        /// position asks only for counting (the rule of the square), so it is placed in the
+        /// easiest level.
+        pub fn pawn_runs(&mut self, position: &Chess) -> Result<bool, SyzygyError> {
+            let key = self.key(position);
+            if let Some(&runs) = self.running.get(&key) {
+                return Ok(runs);
+            }
+            let mut runs = false;
+            for chess_move in position.legal_moves() {
+                if chess_move.role() != Role::Pawn {
+                    continue;
+                }
+                let child = after(position, &chess_move);
+                if self.value(&child)? != Value::Loss {
+                    continue;
+                }
+                if chess_move.is_promotion() {
+                    runs = true;
+                    break;
+                }
+                // Every pawn move advances the pawn, so this recursion ends within six moves.
+                let mut every_reply = true;
+                for reply in child.legal_moves() {
+                    if !self.pawn_runs(&after(&child, &reply))? {
+                        every_reply = false;
+                        break;
+                    }
+                }
+                if every_reply {
+                    runs = true;
+                    break;
+                }
+            }
+            self.running.insert(key, runs);
+            Ok(runs)
+        }
+
         /// Opponent to move in a lost position: the reply that demands most, per number.
-        fn losing_node(&mut self, position: &Chess, plies: u32) -> Result<(u8, u8), GradeError> {
+        fn losing_node(&mut self, position: &Chess, plies: u32) -> Result<Line, GradeError> {
             let key = self.key(position);
             if let Some(&result) = self.losing.get(&key) {
                 return Ok(result);
             }
-            let mut worst = (0u8, 0u8);
+            let mut worst = (0u8, 0u16, 0u8);
             for reply in position.legal_moves() {
                 if changes_material(&reply) {
                     continue;
@@ -446,8 +511,12 @@ pub mod build {
                 if child.is_game_over() {
                     continue;
                 }
-                let (narrow, distance) = self.winning_node(&child, plies + 1)?;
-                worst = (worst.0.max(narrow), worst.1.max(distance));
+                let (narrow, traps, distance) = self.winning_node(&child, plies + 1)?;
+                worst = (
+                    worst.0.max(narrow),
+                    worst.1.max(traps),
+                    worst.2.max(distance),
+                );
             }
             self.losing.insert(key, worst);
             Ok(worst)
@@ -460,6 +529,7 @@ pub mod build {
             self.holding_node(position, LOOKAHEAD_PLIES)
                 .map(|narrow| Grade {
                     narrow,
+                    traps: 0,
                     distance: 0,
                 })
         }
@@ -496,10 +566,13 @@ pub mod build {
         }
     }
 
-    /// The pool score: `distance + 2 × narrow` for the attacker, `narrow` for the defender.
+    /// The pool score: only-move moments, then trap moves, then distance for the attacker;
+    /// `narrow` for the defender.
     pub fn score(grade: Grade, attacker: bool) -> u32 {
         if attacker {
-            u32::from(grade.distance) + NARROW_WEIGHT * u32::from(grade.narrow)
+            NARROW_WEIGHT * u32::from(grade.narrow)
+                + TRAP_WEIGHT * u32::from(grade.traps.min(MAX_SCORED_TRAPS))
+                + u32::from(grade.distance)
         } else {
             u32::from(grade.narrow)
         }
@@ -526,13 +599,38 @@ mod tests {
     }
 
     #[test]
-    fn scores_weigh_only_move_moments_for_the_attacker_only() {
+    fn attacker_scores_order_only_move_moments_then_traps_then_distance() {
         let grade = Grade {
             narrow: 2,
+            traps: 7,
             distance: 5,
         };
-        assert_eq!(score(grade, true), 9);
+        assert_eq!(score(grade, true), 2 * (1 << 20) + 7 * 256 + 5);
         assert_eq!(score(grade, false), 2);
+        // One more only-move moment outranks any trap count and distance; one more trap move
+        // outranks any distance.
+        let long = Grade {
+            narrow: 0,
+            traps: u16::MAX,
+            distance: u8::MAX,
+        };
+        let narrow = Grade {
+            narrow: 1,
+            traps: 0,
+            distance: 3,
+        };
+        assert!(score(narrow, true) > score(long, true));
+        let quiet = Grade {
+            narrow: 0,
+            traps: 1,
+            distance: 0,
+        };
+        let longer = Grade {
+            narrow: 0,
+            traps: 0,
+            distance: u8::MAX,
+        };
+        assert!(score(quiet, true) > score(longer, true));
     }
 
     /// Grades from the built-in tables, as the pool builder computes them.
@@ -541,9 +639,13 @@ mod tests {
         use super::super::Search;
         use crate::endgame::service::built_in_tables;
         use crate::endgame::tables::tests::position;
+        use crate::endgame::tables::Value;
+        use shakmaty::Position;
 
         #[test]
         fn the_pawn_reference_is_long_and_narrow_and_a_forced_promotion_is_trivial() {
+            // The reference's trap moves along its graded line, measured on 2026-12-08.
+            const TRAPS_PINNED: u16 = 64;
             let tables = built_in_tables().unwrap();
             let reference = position("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1");
             let mut shared = Search::new(&tables, &reference);
@@ -551,6 +653,7 @@ mod tests {
                 .grade_attacker(&reference)
                 .unwrap();
             assert_eq!((grade.narrow, grade.distance), (4, 15));
+            assert_eq!(grade.traps, TRAPS_PINNED, "{grade:?}");
 
             // 1.Qc3 leaves Black only promotions, after which White still wins: one move.
             let boxed = position("7Q/8/8/8/8/1K6/4p3/3k4 w - - 0 1");
@@ -559,6 +662,45 @@ mod tests {
                 .grade_attacker(&boxed)
                 .unwrap();
             assert!(grade.distance < MIN_ATTACKER_DISTANCE, "{grade:?}");
+            // One decision: the trap moves are exactly the root's moves that throw the win.
+            let thrown = boxed
+                .legal_moves()
+                .iter()
+                .filter(|chess_move| {
+                    let child = super::super::after(&boxed, chess_move);
+                    shared.value(&child).unwrap() != Value::Loss
+                })
+                .count();
+            assert!(thrown > 0);
+            assert_eq!(usize::from(grade.traps), thrown, "{grade:?}");
+        }
+
+        #[test]
+        fn a_pawn_outside_the_kings_square_runs_and_an_escorted_pawn_does_not() {
+            let tables = built_in_tables().unwrap();
+            // The king on e2 is one move short of a8's square after 1.a4.
+            let race = position("8/8/8/8/8/8/P3k3/K7 w - - 0 1");
+            let mut shared = Search::new(&tables, &race);
+            let mut search = AttackerSearch::new(&mut shared);
+            assert!(search.pawn_runs(&race).unwrap());
+            // The reference needs the king's escort: 1.e4 Kd7 2.e5 Ke6 is not a won race.
+            let reference = position("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1");
+            assert!(!search.pawn_runs(&reference).unwrap());
+            // 1.b4 keeps the win, but a reply stops the lone pawn: the king must help.
+            let escorted = position("8/6k1/8/8/8/8/KP6/8 w - - 0 1");
+            let push = escorted
+                .legal_moves()
+                .into_iter()
+                .find(|chess_move| chess_move.to() == shakmaty::Square::B4)
+                .expect("b2b4");
+            assert_eq!(
+                search
+                    .search
+                    .value(&super::super::after(&escorted, &push))
+                    .unwrap(),
+                Value::Loss
+            );
+            assert!(!search.pawn_runs(&escorted).unwrap());
         }
 
         #[test]

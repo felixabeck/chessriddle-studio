@@ -21,7 +21,9 @@ use super::catalogue::{
     canonical_trainee, position_from_squares, squares_of, stored_form, tests::REFERENCES,
     EndgameRole, EndgameTechnique, TECHNIQUES,
 };
-use super::grade::build::{score, AttackerSearch, MIN_ATTACKER_DISTANCE};
+use super::grade::build::{
+    score, AttackerSearch, MIN_ATTACKER_DISTANCE, NARROW_WEIGHT, TRAP_WEIGHT,
+};
 use super::grade::Search;
 use super::pool::{self, level_cuts, level_of, POOL_CAP};
 use super::service::{built_in_tables, tests::tables_with_rook_set};
@@ -120,6 +122,7 @@ struct Report {
     illegal_or_check: usize,
     wrong_result: usize,
     trivial: usize,
+    running_pawn: usize,
     dropped_budget: usize,
     dropped_other: usize,
     graded: usize,
@@ -181,7 +184,8 @@ fn build(technique: EndgameTechnique, tables: &Tables) -> (Vec<u8>, String) {
         })
         .collect();
 
-    let mut graded: Vec<(Vec<Square>, u32)> = Vec::new();
+    // (squares, score, whether the pawn wins by running)
+    let mut graded: Vec<(Vec<Square>, u32, bool)> = Vec::new();
     let mut reference_notes = String::new();
     for (_, squares, position) in starts {
         let grade = if attacker {
@@ -222,12 +226,14 @@ fn build(technique: EndgameTechnique, tables: &Tables) -> (Vec<u8>, String) {
                     }
                 }
         };
+        let running = attacker && search.pawn_runs(&position).expect("probe");
         if references.contains(&squares) {
             let _ = writeln!(
                 reference_notes,
-                "  reference {}: narrow {} distance {} score {} trivial {trivial}",
+                "  reference {}: narrow {} traps {} distance {} score {} trivial {trivial} running pawn {running}",
                 fen(technique, &squares),
                 grade.narrow,
+                grade.traps,
                 grade.distance,
                 score(grade, attacker)
             );
@@ -237,15 +243,25 @@ fn build(technique: EndgameTechnique, tables: &Tables) -> (Vec<u8>, String) {
             continue;
         }
         report.graded += 1;
-        graded.push((squares, score(grade, attacker)));
+        report.running_pawn += usize::from(running);
+        graded.push((squares, score(grade, attacker), running));
     }
 
-    let scores: Vec<u32> = graded.iter().map(|(_, score)| *score).collect();
+    // A pawn that wins by running belongs to the easiest level (Felix, 2026-12-08); the level cuts
+    // split the other positions.
+    let scores: Vec<u32> = graded
+        .iter()
+        .filter(|(_, _, running)| !running)
+        .map(|(_, score, _)| *score)
+        .collect();
     let cuts = level_cuts(&scores);
     let levels = cuts.len() + 1;
     let leveled: Vec<(Vec<Square>, u8)> = graded
         .iter()
-        .map(|(squares, score)| (squares.clone(), level_of(*score, &cuts)))
+        .map(|(squares, score, running)| {
+            let level = if *running { 0 } else { level_of(*score, &cuts) };
+            (squares.clone(), level)
+        })
         .collect();
     let before: Vec<usize> = (0..levels)
         .map(|level| {
@@ -274,11 +290,12 @@ fn build(technique: EndgameTechnique, tables: &Tables) -> (Vec<u8>, String) {
     );
     let _ = writeln!(
         text,
-        "  enumerated {} | illegal, in check or over {} | other result {} | trivial {} | dropped (budget) {} | dropped (other) {} | graded {}",
+        "  enumerated {} | illegal, in check or over {} | other result {} | trivial {} | running pawn (easiest level) {} | dropped (budget) {} | dropped (other) {} | graded {}",
         report.enumerated,
         report.illegal_or_check,
         report.wrong_result,
         report.trivial,
+        report.running_pawn,
         report.dropped_budget,
         report.dropped_other,
         report.graded
@@ -287,6 +304,20 @@ fn build(technique: EndgameTechnique, tables: &Tables) -> (Vec<u8>, String) {
         text,
         "  score cuts {cuts:?}; per level before sampling {before:?}; in pool {counts:?}"
     );
+    if attacker {
+        let decoded: Vec<String> = cuts
+            .iter()
+            .map(|cut| {
+                format!(
+                    "(narrow {}, traps {}, distance {})",
+                    cut / NARROW_WEIGHT,
+                    cut % NARROW_WEIGHT / TRAP_WEIGHT,
+                    cut % TRAP_WEIGHT
+                )
+            })
+            .collect();
+        let _ = writeln!(text, "  cuts decoded: {}", decoded.join(" | "));
+    }
     let _ = writeln!(
         text,
         "  memo entries {}; build time {:.1} s",
@@ -300,8 +331,8 @@ fn build(technique: EndgameTechnique, tables: &Tables) -> (Vec<u8>, String) {
         for squares in entries.iter().step_by(step).take(SAMPLES_PER_LEVEL) {
             let score = graded
                 .iter()
-                .find(|(entry, _)| entry == squares)
-                .map(|(_, score)| *score);
+                .find(|(entry, _, _)| entry == squares)
+                .map(|(_, score, _)| *score);
             let _ = writeln!(text, "    {} score {score:?}", fen(technique, squares));
         }
     }

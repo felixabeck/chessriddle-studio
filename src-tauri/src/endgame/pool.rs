@@ -298,6 +298,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::endgame::catalogue::TableSource;
     use crate::endgame::catalogue::{squares_of, stored_form, tests::REFERENCES, TECHNIQUES};
+    use crate::endgame::grade::{build::AttackerSearch, Search};
     use crate::endgame::service::built_in_tables;
     use crate::endgame::tables::{tests::position, Value};
     use shakmaty::Position;
@@ -452,6 +453,32 @@ pub(crate) mod tests {
         {
             check_pool(technique, Some(&tables), 1);
         }
+    }
+
+    /// A pawn that wins by running asks only for the rule of the square, so it is an exercise for
+    /// the easiest level only (Felix, 2026-12-08, feedback row 63).
+    #[test]
+    fn no_pawn_that_wins_by_running_is_above_the_easiest_level() {
+        let tables = built_in_tables().expect("built-in tables");
+        let technique = EndgameTechnique::PawnWin;
+        let pool = Pool::decode(technique, embedded(technique)).unwrap();
+        let mut shared = Search::with_symmetry(&tables, false);
+        let mut search = AttackerSearch::new(&mut shared);
+        let mut easiest_running = 0usize;
+        for index in 0..pool.len() {
+            let (position, level) = pool.position(index).unwrap();
+            let runs = search.pawn_runs(&position).unwrap();
+            if level > 0 {
+                assert!(
+                    !runs,
+                    "level {level} holds a running pawn: {}",
+                    shakmaty::fen::Fen::from_position(position, shakmaty::EnPassantMode::Legal)
+                );
+            } else if runs {
+                easiest_running += 1;
+            }
+        }
+        assert!(easiest_running > 0, "the races stay in the easiest level");
     }
 
     #[test]
