@@ -7,7 +7,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TreeStateContext, TreeStateProvider } from "@/components/common/TreeStateContext";
 import { closeTreeStore, createTreeStore, type TreeStore } from "@/state/store/tree";
 import { activeTabAtom, coverageMinGamesAtom, referenceDbAtom, tabsAtom } from "@/state/atoms";
-import { resetReferenceStatisticsForTests } from "@/state/referenceStatistics";
+import {
+  resetReferenceStatisticsForTests,
+  sendWaitingStatisticsForTests,
+} from "@/state/referenceStatistics";
 import { cancellationError } from "@/platform/tauri";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import {
@@ -139,6 +142,12 @@ async function settle() {
   });
 }
 
+/** Sends the positions an edit left waiting for quiet demands (the store's tests cover the wait). */
+async function sendWaiting() {
+  await act(async () => sendWaitingStatisticsForTests());
+  await settle();
+}
+
 async function resolveLookups() {
   await act(async () => {
     await Promise.resolve();
@@ -253,6 +262,9 @@ test("an edit that adds one position requests exactly that position", async () =
     tree.getState().makeMove({ payload: "c4" });
   });
   await settle();
+  // The edit's position waits for quiet demands, then goes alone.
+  expect(calls).toHaveLength(1);
+  await sendWaiting();
   expect(calls).toHaveLength(2);
   expect(calls[1].fens).toEqual(boardStates(tree.getState(), [1, 0, 0]));
   expect(latest(probe).statisticsStatus).toBe("success");
@@ -270,7 +282,7 @@ test("a cleared or moved Start requests exactly the newly needed positions and n
   // Moving Start to the 1.d4 branch needs its two positions only.
   holdCalls = true;
   await act(async () => tree.getState().setStart([1]));
-  await settle();
+  await sendWaiting();
   expect(calls).toHaveLength(2);
   expect(new Set(calls[1].fens)).toEqual(new Set(boardStates(initial, [1], [1, 0])));
   expect(latest(probe).statisticsStatus).toBe("loading");
@@ -296,7 +308,7 @@ test("clearing a Start requests the branches outside it", async () => {
   await render(jotai, initial, [probe], (store) => (tree = store));
   await resolveLookups();
   await act(async () => tree.getState().setStart([]));
-  await settle();
+  await sendWaiting();
   expect(calls).toHaveLength(2);
   expect(new Set(calls[1].fens)).toEqual(new Set(boardStates(initial, [1], [1, 0])));
 });
@@ -324,6 +336,42 @@ test("a failure shows the retry state, Retry requests again, and two hooks on on
   // The other hook follows the store without a Retry of its own.
   expect(latest(right).statisticsStatus).toBe("success");
   expect(calls).toHaveLength(2);
+});
+
+test("a replaced tree (another document) is a first load: its positions are requested at once", async () => {
+  const jotai = jotaiStore();
+  let tree!: TreeStore;
+  const probe = newProbe();
+  await render(jotai, repertoireTree(), [probe], (store) => (tree = store));
+  await resolveLookups();
+  expect(calls).toHaveLength(1);
+  const other = createTreeStore();
+  expect(other.getState().makeMoves({ payload: ["c4", "e5", "Nc3"] }).success).toBe(true);
+  other.getState().goToStart();
+  await act(async () => tree.getState().setState(other.getState()));
+  await settle();
+  // No quiet period for another document: the request is out without sendWaiting.
+  expect(calls).toHaveLength(2);
+  expect(calls[1].fens).toEqual(
+    expect.arrayContaining(boardStates(tree.getState(), [0], [0, 0], [0, 0, 0])),
+  );
+});
+
+test("a hook mounted while its positions' batch has failed shows the failure, not loading", async () => {
+  const jotai = jotaiStore();
+  holdCalls = true;
+  const first = newProbe();
+  await render(jotai, repertoireTree(), [first]);
+  await resolveLookups();
+  await act(async () => calls[0].reject(new Error("index unavailable")));
+  await settle();
+  expect(latest(first).statisticsStatus).toBe("error");
+  // Another panel mounts beside it: it wants the same failed positions.
+  const second = newProbe();
+  await render(jotai, repertoireTree(), [first, second]);
+  await resolveLookups();
+  expect(latest(second).statisticsStatus).toBe("error");
+  expect(calls).toHaveLength(1);
 });
 
 test("a cancellation this hook did not cause ends in the retry state without a notice", async () => {

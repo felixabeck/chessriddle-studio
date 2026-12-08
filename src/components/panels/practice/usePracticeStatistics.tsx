@@ -11,7 +11,10 @@ import { coverageMinGamesAtom } from "@/state/atoms";
 import {
   heldReferenceStatistics,
   referenceStatisticsIdentity,
-  requestReferenceStatistics,
+  retryStatistics,
+  setStatisticsDemand,
+  statisticsDemandState,
+  type StatisticsDemandKind,
   useReferenceStatisticsVersion,
 } from "@/state/referenceStatistics";
 import { useReferenceResolution } from "./useReferenceResolution";
@@ -75,7 +78,7 @@ function useStatisticsReference() {
 export function usePracticeStatistics(): PracticeStatistics {
   const reportFailure = useStatisticsFailureReport();
   const store = useContext(TreeStateContext)!;
-  const { root, headers } = useSettledTree(store);
+  const { root, headers, documentId } = useSettledTree(store);
 
   const {
     selectedReference,
@@ -124,7 +127,10 @@ export function usePracticeStatistics(): PracticeStatistics {
     [root, startPath, store],
   );
 
-  const query = useReferenceStatisticsQuery(identity, referenceDb, neededFens, false);
+  // The tree document for a first load: an import can replace the root keeping `documentId`.
+  const rootState = getBoardState(root.fen);
+  const document = useMemo(() => JSON.stringify([documentId, rootState]), [documentId, rootState]);
+  const query = useReferenceStatisticsQuery(identity, referenceDb, neededFens, "tree", document);
   const statistics = query.statistics;
 
   const statisticsResult = useMemo(
@@ -170,18 +176,21 @@ export function usePracticeStatistics(): PracticeStatistics {
 }
 
 /**
- * Reads `fens` from the statistics store and, while it does not hold them all, requests them: the
- * held figures, or this hook's own last answer for a reply the store's bound did not keep. A
- * request that ends without an answer (a failure, or a cancellation this hook did not cause) is a
- * terminal failure until Retry; a new identity or position set starts over.
+ * Reads `fens` from the statistics store and declares them as this hook's demand: the store fetches
+ * what it does not hold (one scan at a time, edits coalesced, d-20261208-04). The demand is replaced
+ * when the positions change and removed on unmount, so an edit or a cursor move never cancels a
+ * running scan whose positions are still wanted. A failed batch is a failure until Retry; a new
+ * identity starts over.
  */
 function useReferenceStatisticsQuery(
   identity: string | null,
   referenceDb: DatabaseHandle | null,
   fens: readonly string[] | null,
-  priority: boolean,
+  kind: StatisticsDemandKind,
+  document: string | null,
 ) {
   const reportFailure = useStatisticsFailureReport();
+  const [consumer] = useState(() => ({}));
   // Every requested position the store holds, re-read whenever its content changes.
   const storeVersion = useReferenceStatisticsVersion();
   const previousHeld = useRef<TreeStatistics | null>(null);
@@ -193,54 +202,27 @@ function useReferenceStatisticsQuery(
   }, [identity, fens, storeVersion]);
   previousHeld.current = held;
 
-  const [retry, setRetry] = useState(0);
-  type Outcome = { identity: string; fens: readonly string[]; retry: number } & (
-    | { statistics: TreeStatistics }
-    | { failed: true }
-    | { progressId: string }
-  );
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const current =
-    outcome !== null &&
-    outcome.identity === identity &&
-    outcome.fens === fens &&
-    outcome.retry === retry
-      ? outcome
-      : null;
-  const statistics = held ?? (current && "statistics" in current ? current.statistics : null);
-  const hasStatistics = statistics !== null;
-
   useEffect(() => {
-    if (!identity || !referenceDb || !fens || hasStatistics) return;
-    const controller = new AbortController();
-    const key = { identity, fens, retry };
-    requestReferenceStatistics({
-      identity,
-      database: referenceDb,
-      fens,
-      signal: controller.signal,
-      priority,
-      onFailure: reportFailure,
-      onProgressId: (progressId) => {
-        if (!controller.signal.aborted) setOutcome({ ...key, progressId });
-      },
-    })
-      .then((result) => {
-        if (!controller.signal.aborted) setOutcome({ ...key, statistics: result });
-      })
-      .catch(() => {
-        // A failure was reported by the store; a cancellation this hook did not cause (native,
-        // or another identity) also ends here, without a notice, so the panel offers Retry.
-        if (!controller.signal.aborted) setOutcome({ ...key, failed: true });
-      });
-    return () => controller.abort();
-  }, [identity, referenceDb, fens, hasStatistics, retry, priority, reportFailure]);
+    setStatisticsDemand(
+      consumer,
+      identity && referenceDb && fens
+        ? { identity, database: referenceDb, fens, kind, document, onFailure: reportFailure }
+        : null,
+    );
+  }, [consumer, identity, referenceDb, fens, kind, document, reportFailure]);
+  // Only an unmount removes the demand: a change replaces it above without a gap in between.
+  useEffect(() => () => setStatisticsDemand(consumer, null), [consumer]);
+
+  const state = useMemo(() => {
+    void storeVersion;
+    return statisticsDemandState(consumer);
+  }, [consumer, storeVersion]);
 
   return {
-    statistics,
-    failed: !hasStatistics && current !== null && "failed" in current,
-    progressId: current && "progressId" in current ? current.progressId : null,
-    retry: useCallback(() => setRetry((attempt) => attempt + 1), []),
+    statistics: held,
+    failed: held === null && state.failed,
+    progressId: held === null ? state.progressId : null,
+    retry: retryStatistics,
   };
 }
 
@@ -257,7 +239,7 @@ export function usePositionStatistics(
 ): { entry: TreeStatisticsEntry | undefined; status: PositionStatisticsStatus; retry: () => void } {
   const boardFen = getBoardState(fen);
   const fens = useMemo(() => [boardFen], [boardFen]);
-  const query = useReferenceStatisticsQuery(identity, referenceDb, fens, true);
+  const query = useReferenceStatisticsQuery(identity, referenceDb, fens, "cursor", null);
   const entry = query.statistics?.get(boardFen);
   const status: PositionStatisticsStatus = !identity
     ? "absent"

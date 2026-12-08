@@ -210,7 +210,7 @@ test("Practice writes weights from one batch that includes the path to Start", a
   expect(mocks.native.searchPositionsCounts).toHaveBeenCalledOnce();
 });
 
-test("a change of Start cancels the in-flight request and drops a late result", async () => {
+test("a narrowed Start keeps the in-flight request, whose positions it still wants, and writes weights from its reply", async () => {
   const pending: { signal: AbortSignal; resolve: (e5Games: number) => void }[] = [];
   mocks.native.searchPositionsCounts.mockImplementation(
     async (_db, fens: string[], _operation: string, { signal }: { signal: AbortSignal }) => {
@@ -227,22 +227,17 @@ test("a change of Start cancels the in-flight request and drops a late result", 
     tree.getState().setStart([0, 0]);
     tree.getState().save("b".repeat(64));
   });
-  expect(first.signal.aborted).toBe(true);
-  await vi.waitFor(() => expect(pending).toHaveLength(2));
-  await act(async () => first.resolve(30));
-  expect(
-    atoms
-      .get(deckAtomFamily(deckIdentity()))
-      .positions.every((position) => position.weight !== 0.3),
-  ).toBe(true);
+  // Statistics belong to positions, not to a Start: the scan of the whole tree goes on.
+  expect(first.signal.aborted).toBe(false);
   expect(
     atoms.get(deckAtomFamily(deckIdentity())).positions.every((position) => !position.weight),
   ).toBe(true);
-  await act(async () => pending[1].resolve(80));
+  await act(async () => first.resolve(30));
   await vi.waitFor(() => {
     const deck = atoms.get(deckAtomFamily(deckIdentity()));
-    expect(deck.positions.some((position) => position.weight === 0.8)).toBe(true);
+    expect(deck.positions.some((position) => position.weight === 0.3)).toBe(true);
   });
+  expect(pending).toHaveLength(1);
 });
 
 test("a notation focus leaves the coverage request and the reach weights unchanged", async () => {

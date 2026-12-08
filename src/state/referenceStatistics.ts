@@ -9,38 +9,91 @@ import {
 } from "@/utils/repertoire";
 
 /**
- * Reference statistics kept for the session (d-20261206-03): per board state
- * (`getBoardState`) the compact entry the repertoire views use, for one reference identity at a
- * time. The store lives as long as the renderer; the native counts it asks for survive a restart
+ * Reference statistics kept for the session (d-20261206-03, scheduling d-20261208-04): per board
+ * state (`getBoardState`) the compact entry the repertoire views use, for one reference identity at
+ * a time. The store lives as long as the renderer; the native counts it asks for survive a restart
  * (`searchPositionsCounts`).
  *
+ * Consumers declare what they want (a demand per consumer, replaced on every change and removed on
+ * unmount); the store decides what to fetch. A position the native counts store has not seen costs
+ * a scan of the whole reference database, so:
+ * - one batch scans at a time; a cursor read may run beside a tree batch that is a first load;
+ * - a running batch is cancelled only when its identity is left or nobody wants its positions any
+ *   more, never because a tree was edited or a cursor moved;
+ * - tree positions an edit adds are sent together once the demands were quiet for `QUIET_MS`, at
+ *   the latest `MAX_DEFER_MS` after the first unsent change; a first load is sent at once;
+ * - a failed batch stops what failed until Retry (no automatic resend, one notice per batch).
+ *
  * Bound: at most `REFERENCE_STATISTICS_BOUND` positions, twice the repertoire tree bound of 100,000
- * nodes. An insert that would pass it first drops every position the waiting requests did not ask
- * for; when the requested positions alone pass it, the reply is returned and not kept.
+ * nodes. An insert that would pass it first drops every position no demand wants; when the wanted
+ * positions alone pass it, the reply is not kept.
  */
 export const REFERENCE_STATISTICS_BOUND = 200_000;
+/** How long the tree demands stay unchanged before the positions an edit added are sent. */
+export const QUIET_MS = 1_000;
+/** The longest an added position waits for quiet demands: continuous editing still refreshes. */
+export const MAX_DEFER_MS = 5_000;
 
 /** A position the reference database has no games for: nothing ends or continues there. */
 const EMPTY_ENTRY: TreeStatisticsEntry = Object.freeze({ moves: [], total: 0 });
 
+export type StatisticsDemandKind = "tree" | "cursor";
+
+export type StatisticsDemand = {
+    identity: string;
+    database: DatabaseHandle;
+    /** Board states (`getBoardState`). */
+    fens: readonly string[];
+    /** A whole tree's positions, or the cursor's position (read first, never deferred). */
+    kind: StatisticsDemandKind;
+    /**
+     * The tree document the positions belong to: its `documentId` and root board state (an import
+     * can replace the root without a new `documentId`). A tree demand whose consumer has not yet
+     * had every position of this document held is a first load and is sent at once.
+     */
+    document?: string | null;
+    /** Called when a batch carrying one of this demand's positions fails (one consumer per batch). */
+    onFailure: (error: unknown) => void;
+};
+
+type Consumer = object;
+
+type DemandRecord = {
+    demand: StatisticsDemand;
+    /** `firstLoadKey` of the last identity and document whose positions were all held. */
+    completeFor: string | null;
+};
+
 type Batch = {
     identity: string;
-    /** How many positions the batch fetches. */
-    size: number;
+    fens: ReadonlySet<string>;
+    kinds: ReadonlySet<StatisticsDemandKind>;
+    /** A tree batch carrying a consumer's first load: a cursor read may run beside it. */
+    firstLoad: boolean;
     controller: AbortController;
     progressId: string;
-    waiters: number;
-    /** The positions every waiting request asked for; the bound never drops them. */
-    keep: Set<string>;
-    done: Promise<TreeStatistics>;
 };
 
 let identity: string | null = null;
 let entries: TreeStatistics = new Map();
-/** Running tree batches by position. */
-const running = new Map<string, Batch>();
-/** Running cursor batches by position. */
-const runningPriority = new Map<string, Batch>();
+const demands = new Map<Consumer, DemandRecord>();
+/** The one scanning batch. */
+let active: Batch | null = null;
+/** A cursor read beside a first-load tree batch. */
+let beside: Batch | null = null;
+/** Positions whose last tree batch failed, under the current identity, until Retry. */
+let failedTree = new Set<string>();
+/** Positions whose last cursor read failed, under the current identity, until Retry. */
+let failedCursor = new Set<string>();
+/** When the tree demands last changed. */
+let lastTreeChange = 0;
+/** When a missing tree position was first left unsent, or null with none waiting. */
+let firstUnsentAt: number | null = null;
+/** Retry makes the waiting tree positions due at once. */
+let treeDueNow = false;
+let timer: ReturnType<typeof setTimeout> | null = null;
+let schedulePending = false;
+let timerAt: number | null = null;
 let version = 0;
 const listeners = new Set<() => void>();
 
@@ -61,211 +114,345 @@ export function referenceStatisticsIdentity(
     return JSON.stringify([referenceKey, generation ?? null, writes]);
 }
 
-/** A new identity discards every held position and cancels the old identity's batches. */
+function firstLoadKey(record: DemandRecord): string {
+    return JSON.stringify([record.demand.identity, record.demand.document ?? null]);
+}
+
+function clearTimer() {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    timerAt = null;
+}
+
+/** A new identity discards every held position, failure and wait, and cancels the old batches. */
 function enterIdentity(next: string) {
     if (identity === next) return;
     identity = next;
     entries = new Map();
-    const batches = new Set([...running.values(), ...runningPriority.values()]);
-    running.clear();
-    runningPriority.clear();
-    for (const batch of batches) batch.controller.abort();
+    // Nothing is held any more: every consumer's next load is a first load.
+    for (const record of demands.values()) record.completeFor = null;
+    failedTree = new Set();
+    failedCursor = new Set();
+    firstUnsentAt = null;
+    treeDueNow = false;
+    clearTimer();
+    const running = [active, beside];
+    active = null;
+    beside = null;
+    for (const batch of running) batch?.controller.abort();
     emit();
 }
 
-function throwIfCancelled(signal: AbortSignal, requested: string) {
-    if (signal.aborted || identity !== requested) throw cancellationError();
+/** The current identity's demands. */
+function currentDemands(): DemandRecord[] {
+    return [...demands.values()].filter((record) => record.demand.identity === identity);
 }
 
-/** Resolves when the promise settles or rejects with a cancellation when the signal aborts first. */
-function untilSettledOrAborted(promise: Promise<unknown>, signal: AbortSignal): Promise<void> {
-    return new Promise((resolve, reject) => {
-        const onAbort = () => reject(cancellationError());
-        if (signal.aborted) return onAbort();
-        signal.addEventListener("abort", onAbort, { once: true });
-        promise.then(
-            () => {
-                signal.removeEventListener("abort", onAbort);
-                resolve();
-            },
-            () => {
-                signal.removeEventListener("abort", onAbort);
-                resolve();
-            },
-        );
-    });
+/** Every position a demand of the current identity wants. */
+function wantedPositions(): Set<string> {
+    const wanted = new Set<string>();
+    for (const record of currentDemands()) {
+        for (const fen of record.demand.fens) wanted.add(fen);
+    }
+    return wanted;
 }
 
-function keepAnswer(answered: TreeStatistics, keep: ReadonlySet<string>) {
+/**
+ * Whether one of the demand's positions waits for Retry: not held, and its last read of the
+ * demand's kind failed. The scheduler and the consumer's state both ask this.
+ */
+function demandFailed(demand: StatisticsDemand): boolean {
+    const failed = demand.kind === "tree" ? failedTree : failedCursor;
+    return demand.fens.some((fen) => !entries.has(fen) && failed.has(fen));
+}
+
+/** A tree position carried by any running batch. */
+function inFlight(fen: string): boolean {
+    return active?.fens.has(fen) === true || beside?.fens.has(fen) === true;
+}
+
+/** A cursor position carried by a running batch that reads cursor positions. */
+function cursorInFlight(fen: string): boolean {
+    return [active, beside].some((batch) => batch?.kinds.has("cursor") && batch.fens.has(fen));
+}
+
+/**
+ * Keeps a reply. Past the bound, positions no demand wants go first; wanted positions are always
+ * kept (dropping one would send it again), so above the bound the store holds only what the open
+ * views' trees want, each within the tree bound.
+ */
+function keepAnswer(answered: TreeStatistics) {
     let added = 0;
     for (const fen of answered.keys()) if (!entries.has(fen)) added += 1;
     if (entries.size + added > REFERENCE_STATISTICS_BOUND) {
+        const keep = wantedPositions();
         for (const fen of entries.keys()) if (!keep.has(fen)) entries.delete(fen);
-        added = 0;
-        for (const fen of answered.keys()) if (!entries.has(fen)) added += 1;
-        if (entries.size + added > REFERENCE_STATISTICS_BOUND) return;
+        for (const fen of answered.keys()) {
+            if (!keep.has(fen)) answered.delete(fen);
+        }
     }
     for (const [fen, entry] of answered) entries.set(fen, entry);
-    emit();
+}
+
+/**
+ * Reports a failed batch once, through one consumer of the batch's kind (tree first) that still
+ * wants one of its positions; with none, nobody waits for it and there is no notice.
+ */
+function reportFailure(batch: Batch, error: unknown) {
+    for (const kind of ["tree", "cursor"] as const) {
+        if (!batch.kinds.has(kind)) continue;
+        for (const record of currentDemands()) {
+            if (record.demand.kind !== kind) continue;
+            if (record.demand.fens.some((fen) => batch.fens.has(fen))) {
+                record.demand.onFailure(error);
+                return;
+            }
+        }
+    }
 }
 
 function startBatch(
-    request: ReferenceStatisticsRequest,
-    fens: readonly string[],
-    priority: boolean,
+    database: DatabaseHandle,
+    fens: ReadonlySet<string>,
+    kinds: ReadonlySet<StatisticsDemandKind>,
+    firstLoad: boolean,
 ): Batch {
-    const controller = new AbortController();
-    const byPosition = priority ? runningPriority : running;
     const batch: Batch = {
-        identity: request.identity,
-        size: fens.length,
-        controller,
+        identity: identity!,
+        fens,
+        kinds,
+        firstLoad,
+        controller: new AbortController(),
         progressId: `coverage-calc:${crypto.randomUUID()}`,
-        waiters: 0,
-        keep: new Set(),
-        done: Promise.resolve(new Map()),
     };
-    for (const fen of fens) byPosition.set(fen, batch);
-    // A cancelled batch takes no new waiters: a request that follows at once sends its positions.
+    const { signal } = batch.controller;
     const release = () => {
-        for (const fen of fens) if (byPosition.get(fen) === batch) byPosition.delete(fen);
+        if (active === batch) active = null;
+        if (beside === batch) beside = null;
     };
-    controller.signal.addEventListener("abort", release, { once: true });
-    batch.done = fetchBatchCounts(fens, request.database, controller.signal, batch.progressId)
+    fetchBatchCounts([...fens], database, signal, batch.progressId)
         .then((converted) => {
             // A late reply for a cancelled batch or an old identity stores nothing.
-            if (controller.signal.aborted || identity !== batch.identity) {
-                throw cancellationError();
-            }
+            if (signal.aborted || identity !== batch.identity) throw cancellationError();
             // Only what was asked is kept; a position without a reply has no games.
             const answered: TreeStatistics = new Map();
-            for (const fen of fens) answered.set(fen, converted.get(fen) ?? EMPTY_ENTRY);
-            keepAnswer(answered, batch.keep);
-            return answered;
+            for (const fen of fens) {
+                answered.set(fen, converted.get(fen) ?? EMPTY_ENTRY);
+                failedTree.delete(fen);
+                failedCursor.delete(fen);
+            }
+            keepAnswer(answered);
         })
         .catch((error: unknown) => {
-            // One report per failed batch, however many requests wait for it.
-            if (errorUnlessCancelled(error) && !controller.signal.aborted) {
-                request.onFailure(error);
+            // A batch this store cancelled ends without a mark or a notice.
+            if (signal.aborted || identity !== batch.identity) return;
+            // A position another batch answered meanwhile is held, not failed.
+            for (const fen of fens) {
+                if (entries.has(fen)) continue;
+                if (kinds.has("tree")) failedTree.add(fen);
+                if (kinds.has("cursor")) failedCursor.add(fen);
             }
-            throw error;
+            // A cancellation the store did not cause (native) is a failure without a notice.
+            if (errorUnlessCancelled(error)) reportFailure(batch, error);
         })
-        .finally(release);
-    // Waiters observe the outcome; a batch nobody waits for any more must not reject unhandled.
-    batch.done.catch(() => undefined);
+        .finally(() => {
+            release();
+            emit();
+            schedule();
+        });
     return batch;
 }
 
-export type ReferenceStatisticsRequest = {
-    identity: string;
-    database: DatabaseHandle;
-    /** Board states (`getBoardState`). */
-    fens: readonly string[];
-    signal: AbortSignal;
-    /**
-     * A cursor's one-position read. It shares only other cursor reads, and a tree request that
-     * would send more than one position starts after every running cursor read has ended.
-     */
-    priority?: boolean;
-    /** Called once when a batch this request started fails (not when it is cancelled). */
-    onFailure: (error: unknown) => void;
-    /** The progress id of the largest batch this request waits for, once it is known. */
-    onProgressId?: (progressId: string) => void;
-};
+/** Cancels a running batch none of whose positions any demand of its identity still wants. */
+function cancelUnwanted() {
+    const wanted = wantedPositions();
+    for (const batch of [active, beside]) {
+        if (!batch) continue;
+        let still = false;
+        for (const fen of batch.fens) {
+            if (wanted.has(fen)) {
+                still = true;
+                break;
+            }
+        }
+        if (!still) {
+            batch.controller.abort();
+            if (active === batch) active = null;
+            if (beside === batch) beside = null;
+        }
+    }
+}
 
-/**
- * The statistics of every requested position. Held positions are answered from the store, those
- * another request is fetching are awaited, and only the rest are sent, in one batch. A batch is
- * cancelled when its last waiter aborts. Rejects with the batch's error, or with a cancellation
- * when the signal aborts or the identity changes.
- */
-export async function requestReferenceStatistics(
-    request: ReferenceStatisticsRequest,
-): Promise<TreeStatistics> {
-    const { signal, fens } = request;
-    const priority = request.priority === true;
-    enterIdentity(request.identity);
-    throwIfCancelled(signal, request.identity);
+function armTimer(at: number) {
+    if (timer !== null && timerAt === at) return;
+    clearTimer();
+    timerAt = at;
+    timer = setTimeout(
+        () => {
+            timer = null;
+            timerAt = null;
+            schedule();
+        },
+        Math.max(0, at - Date.now()),
+    );
+}
 
-    // Positions a tree request would send itself or take from a cursor read.
-    const unknownCount = () => {
-        let count = 0;
-        for (const fen of fens) if (!entries.has(fen) && !running.has(fen)) count += 1;
-        return count;
-    };
-    if (!priority) {
-        // A cursor read started in the same commit registers first; then wait until no cursor read
-        // runs (one that starts meanwhile is waited for too) before a whole-tree batch takes the
-        // database.
-        await Promise.resolve();
-        throwIfCancelled(signal, request.identity);
-        while (runningPriority.size > 0 && unknownCount() > 1) {
-            const cursorReads = new Set(runningPriority.values());
-            await untilSettledOrAborted(
-                Promise.allSettled([...cursorReads].map((batch) => batch.done)),
-                signal,
-            );
-            throwIfCancelled(signal, request.identity);
+/** Starts what is due, given the demands, the held positions, failures and the running batches. */
+function schedule() {
+    if (identity === null) return;
+    cancelUnwanted();
+    const records = currentDemands();
+    if (records.length === 0) {
+        clearTimer();
+        firstUnsentAt = null;
+        emit();
+        return;
+    }
+    // Consumers whose positions are all held have completed this document.
+    for (const record of records) {
+        if (record.demand.kind !== "tree") continue;
+        if (record.demand.fens.every((fen) => entries.has(fen))) {
+            record.completeFor = firstLoadKey(record);
         }
     }
 
-    const result: TreeStatistics = new Map();
-    const toSend: string[] = [];
-    const waitOn = new Set<Batch>();
-    for (const fen of fens) {
-        const held = entries.get(fen);
-        if (held) {
-            result.set(fen, held);
+    const database = records[0].demand.database;
+    const cursorMissing = new Set<string>();
+    const treeMissing = new Set<string>();
+    let firstLoad = false;
+    for (const record of records) {
+        const { kind, fens } = record.demand;
+        if (kind === "cursor") {
+            for (const fen of fens) {
+                if (entries.has(fen) || failedCursor.has(fen) || cursorInFlight(fen)) continue;
+                cursorMissing.add(fen);
+            }
             continue;
         }
-        const fetching = runningPriority.get(fen) ?? (priority ? undefined : running.get(fen));
-        if (fetching) waitOn.add(fetching);
-        else toSend.push(fen);
+        // Fail-closed per consumer: one whose positions include a failed one sends nothing more
+        // until Retry (it shows the failure); the others go on.
+        if (demandFailed(record.demand)) continue;
+        let recordMissing = false;
+        for (const fen of fens) {
+            if (entries.has(fen) || inFlight(fen)) continue;
+            treeMissing.add(fen);
+            recordMissing = true;
+        }
+        if (recordMissing && record.completeFor !== firstLoadKey(record)) firstLoad = true;
     }
-    if (toSend.length > 0) waitOn.add(startBatch(request, toSend, priority));
-    if (waitOn.size === 0) return result;
+    for (const fen of cursorMissing) treeMissing.delete(fen);
 
-    const batches = [...waitOn];
-    for (const batch of batches) {
-        batch.waiters += 1;
-        for (const fen of fens) batch.keep.add(fen);
-    }
-    // Leaving a batch cancels it when it was its last waiter: on abort, on another batch's failure,
-    // and harmlessly after it answered.
-    let detached = false;
-    const detach = () => {
-        if (detached) return;
-        detached = true;
-        for (const batch of batches) {
-            batch.waiters -= 1;
-            if (batch.waiters === 0) batch.controller.abort();
+    const now = Date.now();
+    if (treeMissing.size === 0) firstUnsentAt = null;
+    else firstUnsentAt ??= now;
+    const dueAt =
+        firstUnsentAt === null
+            ? null
+            : Math.min(lastTreeChange + QUIET_MS, firstUnsentAt + MAX_DEFER_MS);
+    const treeDue =
+        treeMissing.size > 0 && (firstLoad || treeDueNow || (dueAt !== null && now >= dueAt));
+
+    if (treeMissing.size === 0) treeDueNow = false;
+
+    if (active === null) {
+        const fens = new Set(cursorMissing);
+        const kinds = new Set<StatisticsDemandKind>();
+        if (cursorMissing.size > 0) kinds.add("cursor");
+        // A first load can scan for a minute: the cursor's position is read alone first, as a
+        // one-position scan is quick, and the tree's batch follows when it ends.
+        const cursorFirst = treeDue && firstLoad && cursorMissing.size > 0;
+        if (treeDue && !cursorFirst) {
+            for (const fen of treeMissing) fens.add(fen);
+            kinds.add("tree");
         }
-    };
-    const largest = batches.reduce((a, b) => (b.size > a.size ? b : a));
-    request.onProgressId?.(largest.progressId);
-    signal.addEventListener("abort", detach, { once: true });
-    try {
-        const replies = await new Promise<TreeStatistics[]>((resolve, reject) => {
-            const cancel = () => reject(cancellationError());
-            if (signal.aborted) return cancel();
-            signal.addEventListener("abort", cancel, { once: true });
-            // A batch is cancelled by a new identity: its waiters end at once, not at its reply.
-            for (const batch of batches) {
-                batch.controller.signal.addEventListener("abort", cancel, { once: true });
-            }
-            Promise.all(batches.map((batch) => batch.done)).then(resolve, reject);
-        });
-        for (const reply of replies) {
-            for (const fen of fens) {
-                const entry = reply.get(fen);
-                if (entry && !result.has(fen)) result.set(fen, entry);
+        if (fens.size > 0) {
+            active = startBatch(database, fens, kinds, kinds.has("tree") && firstLoad);
+            if (kinds.has("tree")) {
+                firstUnsentAt = null;
+                treeDueNow = false;
             }
         }
-        return result;
-    } finally {
-        signal.removeEventListener("abort", detach);
-        detach();
+    } else if (beside === null && active.firstLoad && cursorMissing.size > 0) {
+        beside = startBatch(database, cursorMissing, new Set(["cursor"]), false);
     }
+
+    // The batch ending re-schedules; a timer is needed only for positions waiting to become due.
+    if (firstUnsentAt !== null && !treeDue && dueAt !== null) armTimer(dueAt);
+    else clearTimer();
+    // A consumer's state (failed, the batch carrying its positions) may have changed with its
+    // demand even when nothing started: every pass lets the hooks re-read it.
+    emit();
+}
+
+/**
+ * Declares what `consumer` wants now, replacing its previous demand; `null` removes it. A demand of
+ * a new identity enters that identity (discarding the old one's positions and batches). Call it
+ * from effects, never during render.
+ */
+export function setStatisticsDemand(consumer: Consumer, demand: StatisticsDemand | null): void {
+    const previous = demands.get(consumer);
+    if (demand === null) {
+        if (!previous) return;
+        demands.delete(consumer);
+        if (previous.demand.kind === "tree") lastTreeChange = Date.now();
+        scheduleSoon();
+        return;
+    }
+    enterIdentity(demand.identity);
+    const completeFor =
+        previous && previous.demand.identity === demand.identity ? previous.completeFor : null;
+    demands.set(consumer, { demand, completeFor });
+    if (demand.kind === "tree") lastTreeChange = Date.now();
+    scheduleSoon();
+}
+
+/**
+ * Schedules once the task's other demand changes are in: one commit sets the tree's and the
+ * cursor's demands one effect after the other (the cursor is read first on a first load), and a
+ * panel switch unmounts one consumer and mounts the next, so a running scan stays for that one.
+ */
+function scheduleSoon() {
+    if (schedulePending) return;
+    schedulePending = true;
+    queueMicrotask(() => {
+        schedulePending = false;
+        schedule();
+    });
+}
+
+/** Clears every failure of the current identity and sends what waits at once. */
+export function retryStatistics(): void {
+    if (failedTree.size === 0 && failedCursor.size === 0) return;
+    failedTree = new Set();
+    failedCursor = new Set();
+    treeDueNow = true;
+    emit();
+    schedule();
+}
+
+export type StatisticsDemandState = {
+    /** One of the demand's positions failed and waits for Retry. */
+    failed: boolean;
+    /** The progress id of the running batch carrying the demand's missing positions. */
+    progressId: string | null;
+};
+
+const IDLE_STATE: StatisticsDemandState = Object.freeze({ failed: false, progressId: null });
+
+/** The failure and progress of `consumer`'s demand, re-read on every store change. */
+export function statisticsDemandState(consumer: Consumer): StatisticsDemandState {
+    const record = demands.get(consumer);
+    if (!record || record.demand.identity !== identity) return IDLE_STATE;
+    const failed = demandFailed(record.demand);
+    let carrier: Batch | null = null;
+    for (const fen of record.demand.fens) {
+        if (entries.has(fen)) continue;
+        if (active?.fens.has(fen)) carrier = active;
+        else if (beside?.fens.has(fen)) carrier = beside;
+        if (carrier) break;
+    }
+    if (!failed && !carrier) return IDLE_STATE;
+    return { failed, progressId: carrier?.progressId ?? null };
 }
 
 /** Every requested position from the store, or null while one of them is not held. */
@@ -299,12 +486,29 @@ export function useReferenceStatisticsVersion(): number {
     return useSyncExternalStore(subscribe, getVersion, getVersion);
 }
 
+/**
+ * Makes the tree positions waiting for quiet demands due now. For tests above the store, whose
+ * timing the store's own tests cover with fake timers.
+ */
+export function sendWaitingStatisticsForTests(): void {
+    treeDueNow = true;
+    schedule();
+}
+
 export function resetReferenceStatisticsForTests(): void {
-    const batches = new Set([...running.values(), ...runningPriority.values()]);
-    running.clear();
-    runningPriority.clear();
-    for (const batch of batches) batch.controller.abort();
+    schedulePending = false;
+    const running = [active, beside];
+    active = null;
+    beside = null;
+    for (const batch of running) batch?.controller.abort();
+    clearTimer();
+    demands.clear();
     identity = null;
     entries = new Map();
+    failedTree = new Set();
+    failedCursor = new Set();
+    lastTreeChange = 0;
+    firstUnsentAt = null;
+    treeDueNow = false;
     version = 0;
 }

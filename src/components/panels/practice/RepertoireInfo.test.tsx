@@ -32,6 +32,7 @@ import {
   heldReferenceStatistics,
   referenceStatisticsIdentity,
   resetReferenceStatisticsForTests,
+  sendWaitingStatisticsForTests,
 } from "@/state/referenceStatistics";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { treeFromLines } from "@/tests/treeFixtures";
@@ -335,6 +336,12 @@ async function flush() {
   });
 }
 
+/** Sends the positions an edit left waiting for quiet demands (the store's tests cover the wait). */
+async function sendWaiting() {
+  await act(async () => sendWaitingStatisticsForTests());
+  await flush();
+}
+
 function moveRow(san: string) {
   const row = [...host.querySelectorAll("button")].find((button) =>
     [...button.querySelectorAll("p")].some((label) => label.textContent === `1. ${san}`),
@@ -594,7 +601,7 @@ test.each([
   expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
 });
 
-test("an edit that adds a position requests only it and never shows the old coverage as the edited tree's", async () => {
+test("an edit that adds a position sends only it once the demands are quiet", async () => {
   const fixture = await realCoverageFixture();
   let tree!: TreeStore;
   await renderRepertoireInfo(fixture.initial, "coverage-edit", (value) => {
@@ -612,46 +619,75 @@ test("an edit that adds a position requests only it and never shows the old cove
     tree.getState().makeMove({ payload: "d5", changePosition: false });
   });
   await flush();
+  expect(fixture.calls).toHaveLength(before);
+  await sendWaiting();
   const d5 = tree.getState().root.children[1].children[0];
   expect(fixture.calls).toHaveLength(before + 1);
   expect(fixture.calls.at(-1)!.fens).toEqual([getBoardState(d5.fen)]);
-  expect(host.textContent).toContain("Board.Practice.Build.Loading");
-  expectUnknownCoverage();
   await act(async () => fixture.calls.at(-1)!.release());
   await flush();
-  expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
+  expect(host.querySelector("[data-coverage-loading]")).toBeNull();
 });
 
-test("a superseded edit's request is cancelled and its late reply keeps nothing", async () => {
+test("edits while a request runs keep it, and what they added is sent together after it", async () => {
   const fixture = await realCoverageFixture();
   let tree!: TreeStore;
-  await renderRepertoireInfo(fixture.initial, "coverage-superseded", (value) => {
+  await renderRepertoireInfo(fixture.initial, "coverage-coalesced", (value) => {
     tree = value;
   });
   await flush();
   fixture.hold();
   const before = fixture.calls.length;
   await act(async () => tree.getState().makeMove({ payload: "c4", changePosition: false }));
-  await flush();
-  const obsolete = fixture.calls.at(-1)!;
+  await sendWaiting();
+  const running = fixture.calls.at(-1)!;
   expect(fixture.calls).toHaveLength(before + 1);
   await act(async () => tree.getState().makeMove({ payload: "Nf3", changePosition: false }));
+  await act(async () => tree.getState().makeMove({ payload: "g3", changePosition: false }));
+  await sendWaiting();
+  // The running request goes on; nothing else is sent while it runs.
+  expect(running.signal?.aborted).toBe(false);
+  expect(fixture.calls).toHaveLength(before + 1);
+  await act(async () => running.release());
   await flush();
-  expect(obsolete.signal?.aborted).toBe(true);
-  const current = fixture.calls.at(-1)!;
-  expect(current).not.toBe(obsolete);
-  expect(current.fens).toHaveLength(2);
-  await act(async () => obsolete.release());
-  await flush();
-  expect(host.textContent).toContain("Board.Practice.Build.Loading");
-  // The late reply kept nothing: the store does not hold 1.c4's position.
   const c4 = tree.getState().root.children.find((node) => node.san === "c4")!;
   const identity = referenceStatisticsIdentity(capabilityKey(database), undefined, 0);
-  expect(heldReferenceStatistics(identity, [getBoardState(c4.fen)])).toBeNull();
-  await act(async () => current.release());
+  expect(heldReferenceStatistics(identity, [getBoardState(c4.fen)])).not.toBeNull();
+  await sendWaiting();
+  expect(fixture.calls).toHaveLength(before + 2);
+  expect(fixture.calls.at(-1)!.fens).toHaveLength(2);
+  await act(async () => fixture.calls.at(-1)!.release());
   await flush();
-  expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
+  expect(host.querySelector("[data-coverage-loading]")).toBeNull();
   expect(mocks.notificationShow).not.toHaveBeenCalled();
+});
+
+test("a cursor move keeps the running read of a position the tree still wants; closing the panel cancels it", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "cursor-keeps-read", (value) => {
+    tree = value;
+  });
+  await flush();
+  fixture.hold();
+  const before = fixture.calls.length;
+  // The new move becomes the cursor: its position is read at once.
+  await act(async () => tree.getState().makeMove({ payload: "c4" }));
+  await flush();
+  expect(fixture.calls).toHaveLength(before + 1);
+  const reading = fixture.calls.at(-1)!;
+  // Back to the root, whose figures are held: the read of 1.c4 goes on for the tree.
+  await act(async () => tree.getState().goToStart());
+  await flush();
+  expect(reading.signal?.aborted).toBe(false);
+  expect(fixture.calls).toHaveLength(before + 1);
+  // Nobody wants it once the panel is gone.
+  await act(async () => root.unmount());
+  await act(async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  });
+  expect(reading.signal?.aborted).toBe(true);
+  root = createRoot(host);
 });
 
 test("reference loss cancels the request and choosing it again requests only what is missing", async () => {
@@ -663,7 +699,7 @@ test("reference loss cancels the request and choosing it again requests only wha
   await flush();
   fixture.hold();
   await act(async () => tree.getState().makeMove({ payload: "c4", changePosition: false }));
-  await flush();
+  await sendWaiting();
   const pending = fixture.calls.at(-1)!;
   await act(async () => atoms.set(referenceDbAtom, null));
   await flush();
@@ -740,7 +776,7 @@ test("a failed request shows Retry without claiming completeness; Save does not 
   expect(host.textContent).toContain("Board.Practice.Build.NoGapsFound");
   fixture.hold();
   await act(async () => tree.getState().makeMove({ payload: "c4", changePosition: false }));
-  await flush();
+  await sendWaiting();
   await act(async () => fixture.calls.at(-1)!.fail(new Error("Edited search failed")));
   await flush();
   expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith({
@@ -1170,6 +1206,7 @@ test.each([100, 9])(
       (button) => button.textContent === "Italian Game",
     )!;
     await act(async () => preset.click());
+    await sendWaiting();
     const state = tree.getState();
     const start = state.headers.start!;
     expect(state.currentNode().san).toBe("Bc4");

@@ -75,14 +75,20 @@ export function useTreeView(store: TreeStore) {
  * newer Start path with an older tree. `pending` is true while the returned pair is older than
  * the one passed in.
  */
-export function useSettledPair(root: TreeNode, headers: GameHeaders) {
-    const live = useMemo(() => ({ root, headers }), [root, headers]);
+export function useSettledPair(root: TreeNode, headers: GameHeaders, documentId?: number) {
+    const live = useMemo(() => ({ root, headers, documentId }), [root, headers, documentId]);
     const settled = useDeferredValue(live);
-    return { root: settled.root, headers: settled.headers, pending: settled !== live };
+    return {
+        root: settled.root,
+        headers: settled.headers,
+        /** The settled tree's document (`documentId`): a replaced tree is another document. */
+        documentId: settled.documentId ?? null,
+        pending: settled !== live,
+    };
 }
 
 /** `useSettledPair` over the tab's tree view (the retained tree while a file install defers it). */
 export function useSettledTree(store: TreeStore) {
-    const { root, headers } = useTreeView(store);
-    return useSettledPair(root, headers);
+    const { root, headers, documentId } = useTreeView(store);
+    return useSettledPair(root, headers, documentId);
 }

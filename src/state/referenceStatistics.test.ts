@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DatabaseHandle } from "@/bindings";
-import { errorUnlessCancelled } from "@/platform/errors";
+import { cancellationError } from "@/platform/tauri";
 
 const mocks = vi.hoisted(() => ({ searchPositionsCounts: vi.fn() }));
 vi.mock("@/platform/tauri", async (original) => {
@@ -10,18 +10,19 @@ vi.mock("@/platform/tauri", async (original) => {
 
 import {
     heldReferenceStatistics,
+    MAX_DEFER_MS,
+    QUIET_MS,
     REFERENCE_STATISTICS_BOUND,
     referenceStatisticsIdentity,
-    requestReferenceStatistics,
     resetReferenceStatisticsForTests,
+    retryStatistics,
+    setStatisticsDemand,
+    statisticsDemandState,
+    type StatisticsDemandKind,
 } from "./referenceStatistics";
 
 const database: DatabaseHandle = { id: { id: "reference" }, kind: "database" };
 const identity = referenceStatisticsIdentity("reference", "g1", 0);
-
-function heldReferenceEntry(requested: string, fen: string) {
-    return heldReferenceStatistics(requested, [fen])?.get(fen);
-}
 
 type Call = {
     fens: string[];
@@ -31,6 +32,7 @@ type Call = {
     reject: (error: unknown) => void;
 };
 let calls: Call[];
+/** While true, calls stay open until a test answers them. */
 let held: boolean;
 
 function reply(fens: string[]) {
@@ -41,9 +43,10 @@ function reply(fens: string[]) {
 }
 
 beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     resetReferenceStatisticsForTests();
     calls = [];
-    held = false;
+    held = true;
     mocks.searchPositionsCounts.mockReset();
     mocks.searchPositionsCounts.mockImplementation(
         (
@@ -68,115 +71,153 @@ beforeEach(() => {
     );
 });
 
-afterEach(() => resetReferenceStatisticsForTests());
+afterEach(() => {
+    resetReferenceStatisticsForTests();
+    vi.useRealTimers();
+});
 
-function request(
-    fens: string[],
-    options: {
-        signal?: AbortSignal;
-        priority?: boolean;
-        onFailure?: (error: unknown) => void;
-        identity?: string;
-    } = {},
-) {
-    return requestReferenceStatistics({
+async function flush() {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
+type Options = {
+    kind?: StatisticsDemandKind;
+    document?: string | null;
+    identity?: string;
+    onFailure?: (error: unknown) => void;
+};
+
+function demand(consumer: object, fens: string[], options: Options = {}) {
+    setStatisticsDemand(consumer, {
         identity: options.identity ?? identity,
         database,
         fens,
-        signal: options.signal ?? new AbortController().signal,
-        priority: options.priority,
+        kind: options.kind ?? "tree",
+        document: options.document ?? "doc-1",
         onFailure: options.onFailure ?? (() => undefined),
     });
 }
 
-async function flush() {
-    for (let i = 0; i < 5; i++) await Promise.resolve();
+/** Loads `fens` completely for `consumer`, so its later changes are edits, not a first load. */
+async function loaded(consumer: object, fens: string[], options: Options = {}) {
+    demand(consumer, fens, options);
+    await flush();
+    calls.at(-1)!.resolve();
+    await flush();
+    expect(heldReferenceStatistics(options.identity ?? identity, fens)).not.toBeNull();
 }
 
-test("a second request for the same positions makes no call", async () => {
-    const first = await request(["a", "b"]);
-    expect(first.get("a")?.total).toBe(1);
+async function answer(call: Call) {
+    call.resolve();
+    await flush();
+}
+
+const fensOf = () => calls.map((call) => call.fens);
+
+test("a first load is sent at once; the same positions again make no call", async () => {
+    const tree = {};
+    demand(tree, ["a", "b"]);
+    await flush();
+    expect(fensOf()).toEqual([["a", "b"]]);
+    await answer(calls[0]);
+    expect(heldReferenceStatistics(identity, ["a", "b"])?.get("a")?.total).toBe(1);
+    demand(tree, ["b", "a"]);
+    await vi.advanceTimersByTimeAsync(MAX_DEFER_MS);
     expect(calls).toHaveLength(1);
-    const second = await request(["a", "b"]);
-    expect(calls).toHaveLength(1);
-    expect(second.get("b")).toBe(first.get("b"));
-    expect(heldReferenceStatistics(identity, ["a", "b"])?.size).toBe(2);
 });
 
-test("after an edit only the positions not held are requested", async () => {
-    await request(["a", "b"]);
-    await request(["a", "b", "cc"]);
-    expect(calls.map((call) => call.fens)).toEqual([["a", "b"], ["cc"]]);
-});
-
-test("positions a reply carries beyond the request are not held", async () => {
-    // The reply also answers "b", which this call did not ask for.
-    mocks.searchPositionsCounts.mockImplementationOnce(async () => reply(["a", "b"]));
-    const result = await request(["a"]);
-    expect([...result.keys()]).toEqual(["a"]);
-    expect(heldReferenceStatistics(identity, ["b"])).toBeNull();
-    // "b" is asked for in its own call when it is needed.
-    await request(["b"]);
-    expect(mocks.searchPositionsCounts).toHaveBeenCalledTimes(2);
-});
-
-test("a position without a reply is held as one without games", async () => {
-    mocks.searchPositionsCounts.mockImplementationOnce(async () => []);
-    const result = await request(["a"]);
-    expect(result.get("a")).toEqual({ moves: [], total: 0 });
-    await request(["a"]);
-    expect(mocks.searchPositionsCounts).toHaveBeenCalledTimes(1);
-});
-
-test("two concurrent requests for the same positions share one call", async () => {
-    held = true;
-    const first = request(["a", "b"]);
-    const second = request(["b", "a"]);
+test("an edit's new position waits for quiet demands, then only it is sent", async () => {
+    const tree = {};
+    await loaded(tree, ["a", "b"]);
+    demand(tree, ["a", "b", "cc"]);
     await flush();
     expect(calls).toHaveLength(1);
-    calls[0].resolve();
-    const [left, right] = await Promise.all([first, second]);
-    expect(left.get("a")).toBe(right.get("a"));
+    await vi.advanceTimersByTimeAsync(QUIET_MS - 1);
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fensOf()).toEqual([["a", "b"], ["cc"]]);
 });
 
-test("the call is cancelled only when its last waiter aborts", async () => {
-    held = true;
-    const firstController = new AbortController();
-    const secondController = new AbortController();
-    const first = request(["a"], { signal: firstController.signal });
-    const second = request(["a"], { signal: secondController.signal });
-    await flush();
-    expect(calls).toHaveLength(1);
-    firstController.abort();
-    await expect(first).rejects.toMatchObject({ message: "Cancellation" });
-    expect(calls[0].signal.aborted).toBe(false);
-    secondController.abort();
-    await expect(second).rejects.toMatchObject({ message: "Cancellation" });
-    expect(calls[0].signal.aborted).toBe(true);
-    // A late reply for the cancelled call stores nothing.
-    calls[0].resolve();
-    await flush();
-    expect(heldReferenceEntry(identity, "a")).toBeUndefined();
-});
-
-test("a failed call stores nothing, rejects every waiter, is reported once, and a retry requests again", async () => {
-    held = true;
-    const onFailure = vi.fn();
-    const failure = new Error("index gone");
-    const first = request(["a", "b"], { onFailure });
-    const second = request(["a", "b"], { onFailure });
-    await flush();
-    expect(calls).toHaveLength(1);
-    calls[0].reject(failure);
-    await expect(first).rejects.toBe(failure);
-    await expect(second).rejects.toBe(failure);
-    expect(onFailure).toHaveBeenCalledTimes(1);
-    expect(onFailure).toHaveBeenCalledWith(failure);
-    expect(heldReferenceEntry(identity, "a")).toBeUndefined();
-
-    held = false;
-    await expect(request(["a", "b"], { onFailure })).resolves.toHaveProperty("size", 2);
+test("edits during a running batch do not cancel it; what they added goes in one later batch", async () => {
+    const tree = {};
+    await loaded(tree, ["a"]);
+    demand(tree, ["a", "b"]);
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    expect(fensOf()).toEqual([["a"], ["b"]]);
+    const running = calls[1];
+    // Three more edits while "b" is scanned.
+    demand(tree, ["a", "b", "c"]);
+    demand(tree, ["a", "b", "c", "d"]);
+    demand(tree, ["a", "b", "c", "d", "e"]);
+    await vi.advanceTimersByTimeAsync(MAX_DEFER_MS);
+    expect(running.signal.aborted).toBe(false);
     expect(calls).toHaveLength(2);
+    await answer(running);
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    expect(fensOf()).toEqual([["a"], ["b"], ["c", "d", "e"]]);
+    expect(heldReferenceStatistics(identity, ["b"])).not.toBeNull();
+});
+
+test("continuous edits still send by the cap", async () => {
+    const tree = {};
+    await loaded(tree, ["a"]);
+    const fens = ["a"];
+    // An edit every 600 ms never leaves the demands quiet for QUIET_MS.
+    for (let step = 0; step * 600 < MAX_DEFER_MS; step++) {
+        fens.push(`p${step}`);
+        demand(tree, [...fens]);
+        await vi.advanceTimersByTimeAsync(600);
+    }
+    expect(calls).toHaveLength(2);
+    expect(calls[1].fens.length).toBeGreaterThan(1);
+});
+
+test("a second document under the same identity is a first load, sent at once", async () => {
+    const tree = {};
+    await loaded(tree, ["a"], { document: "chapter-1" });
+    demand(tree, ["x", "y"], { document: "chapter-2" });
+    await flush();
+    expect(fensOf()).toEqual([["a"], ["x", "y"]]);
+});
+
+test("a batch nobody wants any more is cancelled and its late reply keeps nothing", async () => {
+    const tree = {};
+    demand(tree, ["a"]);
+    await flush();
+    setStatisticsDemand(tree, null);
+    await flush();
+    expect(calls[0].signal.aborted).toBe(true);
+    await answer(calls[0]);
+    expect(heldReferenceStatistics(identity, ["a"])).toBeNull();
+});
+
+test("a demand removed and another added in the same task keep the running batch", async () => {
+    const repertoire = {};
+    const practice = {};
+    demand(repertoire, ["a", "b"]);
+    await flush();
+    // A panel switch: one consumer unmounts, the other mounts in the same commit.
+    setStatisticsDemand(repertoire, null);
+    demand(practice, ["a", "b"]);
+    await flush();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].signal.aborted).toBe(false);
+    await answer(calls[0]);
+    expect(heldReferenceStatistics(identity, ["a", "b"])).not.toBeNull();
+});
+
+test("removing the last demand clears a waiting edit's timer", async () => {
+    const tree = {};
+    await loaded(tree, ["a"]);
+    demand(tree, ["a", "b"]);
+    await flush();
+    // The edit's position waits on a timer.
+    expect(vi.getTimerCount()).toBe(1);
+    setStatisticsDemand(tree, null);
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(MAX_DEFER_MS * 2);
+    expect(calls).toHaveLength(1);
 });
 
 test.each([
@@ -184,177 +225,297 @@ test.each([
     ["a new generation", referenceStatisticsIdentity("reference", "g2", 0)],
     ["a write revision", referenceStatisticsIdentity("reference", "g1", 1)],
 ])(
-    "%s discards the content, cancels the running call without a report and keeps no late reply",
+    "%s discards the content, cancels the running call and its timer without a report",
     async (_name, next) => {
-        await request(["a"]);
-        held = true;
+        const tree = {};
         const onFailure = vi.fn();
-        const running = request(["b"], { onFailure });
+        await loaded(tree, ["a"], { onFailure });
+        demand(tree, ["a", "b"], { onFailure });
+        await vi.advanceTimersByTimeAsync(QUIET_MS);
+        const running = calls[1];
+        demand(tree, ["a", "b", "c"], { onFailure });
         await flush();
-        expect(calls).toHaveLength(2);
-
-        held = false;
-        const fresh = request(["a"], { identity: next, onFailure });
-        const rejection = await running.catch((error: unknown) => error);
-        expect(errorUnlessCancelled(rejection)).toBeNull();
-        expect(calls[1].signal.aborted).toBe(true);
-        await fresh;
-        // The old identity's content is gone: the new one requested "a" again.
-        expect(calls.map((call) => call.fens)).toEqual([["a"], ["b"], ["a"]]);
-        calls[1].resolve();
+        // "c" waits on a timer behind the running batch.
+        expect(vi.getTimerCount()).toBe(1);
+        demand(tree, ["a"], { identity: next, onFailure });
+        expect(vi.getTimerCount()).toBe(0);
         await flush();
-        expect(heldReferenceEntry(next, "b")).toBeUndefined();
-        expect(heldReferenceEntry(identity, "a")).toBeUndefined();
+        expect(running.signal.aborted).toBe(true);
+        // The new identity's first load asks for "a" again; the old wait is gone.
+        expect(fensOf()).toEqual([["a"], ["b"], ["a"]]);
+        await answer(running);
+        await vi.advanceTimersByTimeAsync(MAX_DEFER_MS);
+        expect(calls).toHaveLength(3);
+        expect(heldReferenceStatistics(next, ["b"])).toBeNull();
+        expect(heldReferenceStatistics(identity, ["a"])).toBeNull();
         expect(onFailure).not.toHaveBeenCalled();
     },
 );
 
-test("a tree request waits for a running cursor read and does not send its answered position", async () => {
-    held = true;
-    const cursor = request(["c"], { priority: true });
-    const tree = request(["a", "b", "c"]);
-    await flush();
-    expect(calls.map((call) => call.fens)).toEqual([["c"]]);
-    calls[0].resolve();
-    await cursor;
-    await flush();
-    expect(calls.map((call) => call.fens)).toEqual([["c"], ["a", "b"]]);
-    calls[1].resolve();
-    expect((await tree).get("c")).toEqual(heldReferenceEntry(identity, "c"));
-});
-
-test("a tree request sends a position whose cursor read failed (CR-1)", async () => {
-    held = true;
-    const cursor = request(["c"], { priority: true });
-    const tree = request(["a", "c"]);
-    await flush();
-    calls[0].reject(new Error("busy"));
-    await expect(cursor).rejects.toThrow("busy");
-    await flush();
-    expect(calls.map((call) => call.fens)).toEqual([["c"], ["a", "c"]]);
-    calls[1].resolve();
-    expect((await tree).has("c")).toBe(true);
-});
-
-test("a cursor read does not wait for a running tree batch that holds its position", async () => {
-    held = true;
-    const tree = request(["a", "b"]);
-    await flush();
-    const cursor = request(["b"], { priority: true });
-    await flush();
-    expect(calls.map((call) => call.fens)).toEqual([["a", "b"], ["b"]]);
-    calls[1].resolve();
-    await expect(cursor).resolves.toHaveProperty("size", 1);
-    calls[0].resolve();
-    await tree;
-});
-
-test("the bound holds: an insert that would pass it drops the positions nobody asked for", async () => {
-    const first = Array.from({ length: REFERENCE_STATISTICS_BOUND - 1 }, (_, i) => `p${i}`);
-    await request(first);
-    await request(["x", "y"]);
-    expect(heldReferenceEntry(identity, "x")).toBeDefined();
-    expect(heldReferenceEntry(identity, "p0")).toBeUndefined();
-    expect(heldReferenceStatistics(identity, ["x", "y"])?.size).toBe(2);
-});
-
-test("a request right after the last waiter aborted sends its positions instead of joining the cancelled batch", async () => {
-    held = true;
-    const controller = new AbortController();
-    const first = request(["a", "b"], { signal: controller.signal });
-    await flush();
-    controller.abort();
-    const second = request(["a", "b"]);
-    await expect(first).rejects.toMatchObject({ message: "Cancellation" });
+test("one batch scans at a time: a cursor read waits behind an edit's batch, then rides with the due tree positions", async () => {
+    const tree = {};
+    const cursor = {};
+    await loaded(tree, ["a"]);
+    demand(tree, ["a", "b"]);
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    const running = calls[1];
+    // The cursor reaches a new position and the tree gains another while "b" is scanned.
+    demand(tree, ["a", "b", "c", "d"]);
+    demand(cursor, ["c"], { kind: "cursor" });
     await flush();
     expect(calls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    expect(calls).toHaveLength(2);
+    await answer(running);
+    expect(fensOf()).toEqual([["a"], ["b"], ["c", "d"]]);
+});
+
+test("a cursor read alone is sent at once when the tree's positions are not due yet", async () => {
+    const tree = {};
+    const cursor = {};
+    await loaded(tree, ["a"]);
+    demand(tree, ["a", "b", "c"]);
+    demand(cursor, ["b"], { kind: "cursor" });
+    await flush();
+    expect(fensOf()).toEqual([["a"], ["b"]]);
+    await answer(calls[1]);
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    expect(fensOf()).toEqual([["a"], ["b"], ["c"]]);
+});
+
+test("on a first load the cursor's position is read alone first, and a later cursor read runs beside the tree's batch", async () => {
+    const tree = {};
+    const cursor = {};
+    demand(cursor, ["a"], { kind: "cursor" });
+    demand(tree, ["a", "b", "c"]);
+    await flush();
+    expect(fensOf()).toEqual([["a"]]);
+    await answer(calls[0]);
+    expect(fensOf()).toEqual([["a"], ["b", "c"]]);
+    // The cursor moves to a position inside the running first load: read beside it.
+    demand(cursor, ["c"], { kind: "cursor" });
+    await flush();
+    expect(fensOf()).toEqual([["a"], ["b", "c"], ["c"]]);
     expect(calls[1].signal.aborted).toBe(false);
-    calls[1].resolve();
-    await expect(second).resolves.toHaveProperty("size", 2);
 });
 
-test("the bound keeps the positions the waiting request asked for", async () => {
-    const first = Array.from({ length: REFERENCE_STATISTICS_BOUND - 1 }, (_, i) => `p${i}`);
-    await request(first);
-    await request(["p0", "x", "y"]);
-    expect(heldReferenceStatistics(identity, ["p0", "x", "y"])?.size).toBe(3);
-    expect(heldReferenceEntry(identity, "p1")).toBeUndefined();
+test("a cursor move keeps the running cursor read of a position the tree still wants", async () => {
+    const tree = {};
+    const cursor = {};
+    await loaded(tree, ["a"]);
+    demand(tree, ["a", "b", "c"]);
+    demand(cursor, ["b"], { kind: "cursor" });
+    await flush();
+    const reading = calls[1];
+    demand(cursor, ["c"], { kind: "cursor" });
+    await flush();
+    expect(reading.signal.aborted).toBe(false);
+    expect(calls).toHaveLength(2);
+    await answer(reading);
+    expect(heldReferenceStatistics(identity, ["b"])).not.toBeNull();
+    // The newest cursor position is read next, now as an edit's batch with "c" due for the tree.
+    expect(fensOf()).toEqual([["a"], ["b"], ["c"]]);
 });
 
-test("a reply larger than the bound is returned and not kept", async () => {
-    const fens = Array.from({ length: REFERENCE_STATISTICS_BOUND + 1 }, (_, i) => `q${i}`);
-    const result = await request(fens);
-    expect(result.size).toBe(REFERENCE_STATISTICS_BOUND + 1);
-    expect(heldReferenceEntry(identity, "q0")).toBeUndefined();
+test("a cursor read of a position nobody wants any more is cancelled", async () => {
+    const cursor = {};
+    demand(cursor, ["outside"], { kind: "cursor" });
+    await flush();
+    demand(cursor, ["elsewhere"], { kind: "cursor" });
+    await flush();
+    expect(calls[0].signal.aborted).toBe(true);
+    expect(fensOf()).toEqual([["outside"], ["elsewhere"]]);
 });
 
-test("a tree request aborted while it waits for a cursor read ends at once and sends nothing", async () => {
-    held = true;
-    const cursor = request(["c"], { priority: true });
-    const controller = new AbortController();
-    const tree = request(["a", "b"], { signal: controller.signal });
-    await flush();
-    controller.abort();
-    await expect(tree).rejects.toMatchObject({ message: "Cancellation" });
-    calls[0].resolve();
-    await cursor;
-    await flush();
-    expect(calls.map((call) => call.fens)).toEqual([["c"]]);
-});
-
-test("a cursor read that starts while a tree request waits is waited for too", async () => {
-    held = true;
-    const first = request(["c"], { priority: true });
-    const tree = request(["a", "b"]);
-    await flush();
-    const second = request(["d"], { priority: true });
-    await flush();
-    calls[0].resolve();
-    await first;
-    await flush();
-    expect(calls.map((call) => call.fens)).toEqual([["c"], ["d"]]);
-    calls[1].resolve();
-    await second;
-    await flush();
-    expect(calls.map((call) => call.fens)).toEqual([["c"], ["d"], ["a", "b"]]);
-    calls[2].resolve();
-    await tree;
-});
-
-test("when one awaited batch fails, the request's other batch nobody waits for is cancelled", async () => {
-    held = true;
+test("a failed tree batch notifies once, sends nothing more until Retry, and Retry from another consumer sends at once", async () => {
+    const repertoire = {};
+    const practice = {};
     const onFailure = vi.fn();
-    const first = request(["a"], { onFailure });
+    await loaded(repertoire, ["a"], { onFailure });
+    await loaded(practice, ["a"], { onFailure });
+    demand(repertoire, ["a", "b"], { onFailure });
+    demand(practice, ["a", "b"], { onFailure });
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    const failure = new Error("index gone");
+    calls[1].reject(failure);
     await flush();
-    const second = request(["a", "b"], { onFailure });
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    expect(onFailure).toHaveBeenCalledWith(failure);
+    expect(statisticsDemandState(repertoire).failed).toBe(true);
+    expect(statisticsDemandState(practice).failed).toBe(true);
+    // Edits keep coming: nothing is sent while the database fails.
+    demand(repertoire, ["a", "b", "c"], { onFailure });
+    await vi.advanceTimersByTimeAsync(MAX_DEFER_MS * 2);
+    expect(calls).toHaveLength(2);
+    // Retry, whichever panel offers it, clears both and sends at once.
+    retryStatistics();
     await flush();
-    expect(calls.map((call) => call.fens)).toEqual([["a"], ["b"]]);
-    calls[0].reject(new Error("broken"));
-    await expect(first).rejects.toThrow("broken");
-    await expect(second).rejects.toThrow("broken");
-    expect(calls[1].signal.aborted).toBe(true);
-    calls[1].reject(new Error("broken too"));
-    await flush();
+    expect(statisticsDemandState(practice).failed).toBe(false);
+    expect(fensOf()).toEqual([["a"], ["b"], ["b", "c"]]);
+    await answer(calls[2]);
+    expect(heldReferenceStatistics(identity, ["a", "b", "c"])).not.toBeNull();
     expect(onFailure).toHaveBeenCalledTimes(1);
 });
 
-test("the progress id reported is the one of the largest batch the request waits for", async () => {
-    held = true;
-    const first = request(["a"]);
+test("a cursor read failing after the cursor moved on gives no notice; the newer position is read and the tree still sends the failed one (CR-1)", async () => {
+    const tree = {};
+    const cursor = {};
+    const onTree = vi.fn();
+    const onCursor = vi.fn();
+    await loaded(tree, ["a"], { onFailure: onTree });
+    demand(tree, ["a", "b", "c"], { onFailure: onTree });
+    demand(cursor, ["b"], { kind: "cursor", onFailure: onCursor });
     await flush();
-    const onProgressId = vi.fn();
-    const second = requestReferenceStatistics({
-        identity,
-        database,
-        fens: ["a", "b", "c", "d"],
-        signal: new AbortController().signal,
-        onFailure: () => undefined,
-        onProgressId,
-    });
+    // The cursor moves on while "b" is read; then the read fails.
+    demand(cursor, ["c"], { kind: "cursor", onFailure: onCursor });
     await flush();
-    expect(calls.map((call) => call.fens)).toEqual([["a"], ["b", "c", "d"]]);
-    expect(onProgressId).toHaveBeenCalledExactlyOnceWith(calls[1].progress);
-    calls[0].resolve();
-    calls[1].resolve();
-    await Promise.all([first, second]);
+    calls[1].reject(new Error("read failed"));
+    await flush();
+    // Nobody reads "b" at the cursor any more: no notice for a superseded read.
+    expect(onCursor).not.toHaveBeenCalled();
+    expect(onTree).not.toHaveBeenCalled();
+    // The newest cursor position is read at once.
+    expect(fensOf()).toEqual([["a"], ["b"], ["c"]]);
+    await answer(calls[2]);
+    // Back at "b": the cursor shows its failure until Retry, without another cursor read...
+    demand(cursor, ["b"], { kind: "cursor", onFailure: onCursor });
+    await flush();
+    expect(statisticsDemandState(cursor).failed).toBe(true);
+    expect(calls).toHaveLength(3);
+    // ...while the tree still sends it once its positions are due.
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    expect(fensOf()).toEqual([["a"], ["b"], ["c"], ["b"]]);
+});
+
+test("a failed combined batch marks both kinds and notifies once, through the tree's consumer", async () => {
+    const tree = {};
+    const cursor = {};
+    const onTree = vi.fn();
+    const onCursor = vi.fn();
+    await loaded(tree, ["a"], { onFailure: onTree });
+    demand(tree, ["a", "b"], { onFailure: onTree });
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    const running = calls[1];
+    demand(tree, ["a", "b", "c", "d"], { onFailure: onTree });
+    demand(cursor, ["c"], { kind: "cursor", onFailure: onCursor });
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    await answer(running);
+    expect(fensOf()).toEqual([["a"], ["b"], ["c", "d"]]);
+    calls[2].reject(new Error("index gone"));
+    await flush();
+    expect(onTree).toHaveBeenCalledTimes(1);
+    expect(onCursor).not.toHaveBeenCalled();
+    expect(statisticsDemandState(tree).failed).toBe(true);
+    expect(statisticsDemandState(cursor).failed).toBe(true);
+    await vi.advanceTimersByTimeAsync(MAX_DEFER_MS);
+    expect(calls).toHaveLength(3);
+});
+
+test("a failure stops only the consumers that want a failed position", async () => {
+    const left = {};
+    const right = {};
+    await loaded(left, ["a"]);
+    await loaded(right, ["x"]);
+    demand(left, ["a", "b"]);
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    calls.at(-1)!.reject(new Error("index gone"));
+    await flush();
+    expect(statisticsDemandState(left).failed).toBe(true);
+    // The other consumer's new position is still sent.
+    demand(right, ["x", "y"]);
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    expect(calls.at(-1)!.fens).toEqual(["y"]);
+    expect(statisticsDemandState(right).failed).toBe(false);
+});
+
+test("a position answered beside a batch that then fails is held, not failed, and the consumer goes on", async () => {
+    const tree = {};
+    const cursor = {};
+    // A first load: the tree's batch runs; the cursor's read of "b" runs beside it.
+    demand(tree, ["a", "b"]);
+    await flush();
+    demand(cursor, ["b"], { kind: "cursor" });
+    await flush();
+    expect(fensOf()).toEqual([["a", "b"], ["b"]]);
+    await answer(calls[1]);
+    calls[0].reject(new Error("index gone"));
+    await flush();
+    expect(statisticsDemandState(tree).failed).toBe(true);
+    // Without "a" the tree wants the held "b" and a new "c": not failed, and "c" is sent.
+    demand(tree, ["b", "c"]);
+    await flush();
+    expect(statisticsDemandState(tree).failed).toBe(false);
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    expect(fensOf()).toEqual([["a", "b"], ["b"], ["c"]]);
+});
+
+test("leaving an identity and coming back is a first load again", async () => {
+    const tree = {};
+    await loaded(tree, ["a"]);
+    const other = referenceStatisticsIdentity("other", "g1", 0);
+    demand(tree, ["a"], { identity: other });
+    await flush();
+    demand(tree, ["a"]);
+    await flush();
+    // Sent at once, not after QUIET_MS: the store holds nothing for it any more.
+    expect(fensOf()).toEqual([["a"], ["a"], ["a"]]);
+});
+
+test("a native cancellation the store did not cause is a failure without a notice", async () => {
+    const tree = {};
+    const onFailure = vi.fn();
+    demand(tree, ["a"], { onFailure });
+    await flush();
+    calls[0].reject(cancellationError());
+    await flush();
+    expect(statisticsDemandState(tree).failed).toBe(true);
+    expect(onFailure).not.toHaveBeenCalled();
+    retryStatistics();
+    await flush();
+    expect(calls).toHaveLength(2);
+});
+
+test("a demand's state names the running batch that carries its positions", async () => {
+    const tree = {};
+    demand(tree, ["a", "b"]);
+    await flush();
+    expect(statisticsDemandState(tree).progressId).toBe(calls[0].progress);
+    await answer(calls[0]);
+    expect(statisticsDemandState(tree)).toEqual({ failed: false, progressId: null });
+});
+
+test("a position without a reply is held as one without games; a reply's extra positions are not", async () => {
+    mocks.searchPositionsCounts.mockImplementationOnce(async () => reply(["b"]));
+    const tree = {};
+    demand(tree, ["a"]);
+    await flush();
+    expect(heldReferenceStatistics(identity, ["a"])?.get("a")).toEqual({ moves: [], total: 0 });
+    expect(heldReferenceStatistics(identity, ["b"])).toBeNull();
+});
+
+test("the bound drops unwanted positions first and keeps wanted ones above it, with no re-send", async () => {
+    held = false;
+    const old = {};
+    const fresh = {};
+    const oldFens = Array.from({ length: REFERENCE_STATISTICS_BOUND }, (_, i) => `o${i}`);
+    demand(old, oldFens);
+    await flush();
+    setStatisticsDemand(old, null);
+    await flush();
+    const freshFens = ["n1", "n2"];
+    demand(fresh, freshFens);
+    await flush();
+    expect(heldReferenceStatistics(identity, freshFens)).not.toBeNull();
+    expect(heldReferenceStatistics(identity, ["o0"])).toBeNull();
+
+    // Wanted positions alone above the bound are all kept: nothing is sent again.
+    const big = {};
+    const bigFens = Array.from({ length: REFERENCE_STATISTICS_BOUND + 5 }, (_, i) => `b${i}`);
+    demand(big, bigFens);
+    await flush();
+    const sent = calls.length;
+    expect(heldReferenceStatistics(identity, bigFens)).not.toBeNull();
+    demand(big, [...bigFens]);
+    await vi.advanceTimersByTimeAsync(MAX_DEFER_MS);
+    expect(calls).toHaveLength(sent);
 });
