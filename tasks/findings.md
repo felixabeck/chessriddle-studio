@@ -32540,6 +32540,9 @@ Fixed in 266425b57. The guard `getResolvedPathLength(root, position) !== positio
 * **Correction (2026-12-07):** the repair owner's host is tuxedo-atlas, not tuxedo-felix. The filing session (AI model recommendations) does not repair this: it is a CI workflow defect outside that task's area (universal rule 4b), so the reservation above is released and the finding is open for the next drain.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"bca56942d099d98fa7e81699ec1a2aecf974da37078ad320dc5ea27e1152dec7","input_sha256":"9061be6d6f01671b96d3a098f6ac605980a9c402bcf55a38f7caf1c497ecbd63","kind":"mutation-receipt","operation":"1de22dfe5d255b80e9de45bbe4fcc7d5de8851b50971c0760a9a476059c1f4cc","options":{"section":null},"request_id_sha256":null,"results":["f-20261207-08"],"target":"f-20261207-08","v":1} -->
 
+* **Seen again 2026-12-08:** Test run 47950090544 on `7a942c53a` (a records-only commit; the identical code tree had `rust-windows-test` green in runs 47943143245 and 47943207139). "Run Rust tests" compiled again ("Finished `test` profile ... in 8m 12s") and timed out after 24 minutes at test 3655/3719.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"25adbecf4a34c5951d13aa8e5472d69a16833c5511b5f217dd44af85275e2de1","input_sha256":"9259b34bca16957ae9a64ffc7eb2b0d139532f47b6865d07b6dd802dddbc5be5","kind":"mutation-receipt","operation":"a411fc5b96e5969df784193d820023a9b17526ed298c645e0b310e6b6cc9afbb","options":{"section":null},"request_id_sha256":null,"results":["f-20261207-08"],"target":"f-20261207-08","v":1} -->
+
 ---
 
 ## 2026-12-07 — filed through the inbox spool
