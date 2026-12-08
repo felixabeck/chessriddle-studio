@@ -6,21 +6,29 @@ import {
   ScrollArea,
   Select,
   SimpleGrid,
+  Slider,
   Stack,
   Switch,
   Text,
   Tooltip,
 } from "@mantine/core";
 import { ChevronDown } from "lucide-react";
-import { useId, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import AppModal from "@/components/common/AppModal";
 import AppPopover from "@/components/common/AppPopover";
-import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTraining";
-import { trainingSettings as settings } from "@/state/chessRiddleTrainingSettings";
+import {
+  chessRiddleTrainingSessions as sessions,
+  trainingFetchMode,
+} from "@/state/chessRiddleTraining";
+import {
+  POSITIONAL_PERCENTAGE,
+  trainingSettings as settings,
+} from "@/state/chessRiddleTrainingSettings";
 import { difficultyOptions, motifCategoryLabels, motifLabel } from "./trainingLabels";
 import { ALL_MOTIFS_ICON, CATEGORY_ORDER, CATEGORY_PATHS, motifMeta } from "./motifCatalog";
 import TrainingError from "./TrainingError";
+import { useTrainingSession } from "./useTrainingSession";
 import classes from "./TrainingSettings.module.css";
 
 export default function TrainingSettings({
@@ -32,10 +40,18 @@ export default function TrainingSettings({
   opened: boolean;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const state = useSyncExternalStore(settings.subscribe, settings.get);
+  const training = useTrainingSession(id);
+  // The controls follow the fetch's mode: the motif for Tactics, the share for Mixed. Mistakes
+  // keep the controls they had before the modes existed (the tactics filters, no share).
+  const mode = trainingFetchMode(training.source, training.mode);
   const { values } = state;
-  // A new difficulty or motif loads a fitting puzzle at once, as on the website.
+  // The slider moves freely; the account is written once it is released.
+  const [shareDraft, setShareDraft] = useState(values.positionalPercentage);
+  useEffect(() => setShareDraft(values.positionalPercentage), [values.positionalPercentage]);
+  const percent = new Intl.NumberFormat(i18n.language, { style: "percent" });
+  // A new difficulty, motif or positional share loads a fitting puzzle at once, as on the website.
   const reload = () => {
     const session = sessions.get(id);
     if (session?.source === "tactics" && session.phase !== "submitting") void sessions.next(id);
@@ -74,13 +90,48 @@ export default function TrainingSettings({
         <MotifPicker
           motifs={state.motifs}
           value={values.motif && state.motifs.includes(values.motif) ? values.motif : null}
-          disabled={disabled || !!state.motifError}
+          disabled={disabled || !!state.motifError || mode !== "tactic"}
           onChange={(motif) => {
             if (motif === values.motif) return;
             settings.change({ motif });
             reload();
           }}
         />
+        {/* The website filters only tactics by motif. */}
+        {mode !== "tactic" && (
+          <Text size="xs" c="dimmed" data-training-motif-tactics-only>
+            {t("Training.Settings.MotifTacticsOnly")}
+          </Text>
+        )}
+        {mode === "mixed" && (
+          <Input.Wrapper label={t("Training.Settings.PositionalPercentage")}>
+            <Slider
+              thumbLabel={t("Training.Settings.PositionalPercentage")}
+              min={POSITIONAL_PERCENTAGE.min}
+              max={POSITIONAL_PERCENTAGE.max}
+              step={POSITIONAL_PERCENTAGE.step}
+              value={shareDraft}
+              disabled={disabled}
+              label={(value) => percent.format(value / 100)}
+              marks={[
+                POSITIONAL_PERCENTAGE.min,
+                (POSITIONAL_PERCENTAGE.min + POSITIONAL_PERCENTAGE.max) / 2,
+                POSITIONAL_PERCENTAGE.max,
+              ].map((value) => ({
+                value,
+                label: percent.format(value / 100),
+              }))}
+              onChange={setShareDraft}
+              onChangeEnd={(value) => {
+                if (value === values.positionalPercentage) return;
+                settings.change({ positionalPercentage: value });
+                reload();
+              }}
+              mb="lg"
+              data-training-positional-share
+            />
+          </Input.Wrapper>
+        )}
         {state.motifError && (
           <>
             <TrainingError id={id} error={state.motifError} />

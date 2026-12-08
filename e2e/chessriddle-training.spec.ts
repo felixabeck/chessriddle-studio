@@ -31,6 +31,7 @@ const puzzle: TrainingPuzzle = {
     sideToMove: "black",
     puzzleRating: 1500,
     solutionPlyCount: 3,
+    kind: "tactic",
 };
 const verdict: TrainingVerdict = {
     isCorrect: true,
@@ -56,6 +57,7 @@ const settings: TrainingSettings = {
     ratedDefault: true,
     // The board follows the entered moves in these scenarios; the still board has its own test.
     showMoves: true,
+    positionalPercentage: 50,
 };
 const commands: NonNullable<MockScenario["commands"]> = {
     chessriddle_training_available: { result: true },
@@ -1079,7 +1081,7 @@ async function captureTraining(
     }
 }
 
-/** Picks Tactics or Mistakes in the top bar's mode menu, as on the website. */
+/** Picks Tactics, Positional, Mixed or Mistakes in the top bar's mode menu, as on the website. */
 async function chooseTrainingMode(page: Page, name: string | RegExp) {
     await page.locator("[data-training-mode]").click();
     await page.getByRole("menuitem", { name, exact: typeof name === "string" }).click();
@@ -1998,4 +2000,132 @@ test("a hint marks the piece to move, and Show solution reveals the stored line"
     );
     await expect(panel.locator("[data-training-hint-used]")).toHaveCount(0);
     await expect(circle).toHaveCount(0);
+});
+
+const positionalPuzzle: TrainingPuzzle = {
+    ...puzzle,
+    id: 2,
+    puzzleRating: 1610,
+    solutionPlyCount: 1,
+    kind: "positional",
+};
+const maskedPuzzle: TrainingPuzzle = {
+    ...positionalPuzzle,
+    puzzleRating: null,
+    solutionPlyCount: 0,
+    kind: null,
+};
+
+async function openTraining(page: Page) {
+    await page.goto("/");
+    await page
+        .locator("[data-home-actions]")
+        .getByRole("button", { name: en.translation["Home.Card.Puzzle.Title"], exact: true })
+        .click();
+    await expect(
+        page.locator("[data-training-panel]").getByText(en.translation["Training.BlackToMove"]),
+    ).toBeVisible();
+}
+
+test("Positional takes one move and is submitted as a positional puzzle", async ({
+    page,
+    mockScenario,
+}) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockScenario({
+        commands: {
+            ...connectedCommands,
+            chessriddle_training_next: {
+                outcomes: [{ result: puzzle }, { result: positionalPuzzle }],
+            },
+            chessriddle_training_submit: {
+                result: { ...verdict, puzzleRating: 1610, correctVariation: ["e7e5"] },
+            },
+        },
+    });
+    await openTraining(page);
+    await chooseTrainingMode(page, en.translation["Training.Positional"]);
+    const panel = page.locator("[data-training-panel]");
+    const board = page.locator("#left cg-board");
+    await expect(page.locator("[data-training-mode]")).toContainText(
+        en.translation["Training.Positional"],
+    );
+    await playTrainingMove(page, board, "e7", "e5");
+    await playTrainingMove(page, board, "g1", "f3");
+    await expect(panel.getByText(en.translation["Training.OneDecisionMove"])).toBeVisible();
+    await panel
+        .getByRole("button", { name: en.translation["Training.SubmitSolution"], exact: true })
+        .click();
+    await expect(panel.locator("[data-training-verdict]")).toBeVisible();
+    const calls = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter((call) =>
+                ["chessriddle_training_next", "chessriddle_training_submit"].includes(call.command),
+            ),
+    );
+    expect(calls.map((call) => call.args)).toEqual([
+        expect.objectContaining({ mode: "tactic" }),
+        expect.objectContaining({ mode: "positional", motif: null, positionalPercentage: null }),
+        {
+            request: expect.objectContaining({
+                kind: "positional",
+                classifiedAs: null,
+                tree: { move: "e7e5", children: [] },
+            }),
+        },
+    ]);
+});
+
+test("Mixed asks for the puzzle type before the first move", async ({ page, mockScenario }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockScenario({
+        commands: {
+            ...connectedCommands,
+            chessriddle_training_next: { outcomes: [{ result: puzzle }, { result: maskedPuzzle }] },
+            chessriddle_training_classify: {
+                result: {
+                    classifiedAs: "tactic",
+                    resolvedType: "positional",
+                    correct: false,
+                    puzzle: positionalPuzzle,
+                },
+            },
+        },
+    });
+    await openTraining(page);
+    await chooseTrainingMode(page, en.translation["Training.Mixed"]);
+    const panel = page.locator("[data-training-panel]");
+    const tree = page.locator("[data-training-tree]");
+    await expect(tree.locator("[data-training-classify]")).toContainText(
+        en.translation["Training.Classify.Question"],
+    );
+    await expect(
+        panel.getByRole("button", { name: en.translation["Training.Hint"], exact: true }),
+    ).toHaveCount(0);
+    await captureTraining(page, page, "en-US-desktop-mixed-classify.png");
+    await playTrainingMove(page, page.locator("#left cg-board"), "e7", "e5");
+    await expect(panel.getByText(en.translation["Training.ClassifyFirst"])).toBeVisible();
+    await page.locator('[data-training-actions] [data-training-classify-choice="tactic"]').click();
+    await expect(tree.locator('[data-training-classification="wrong"]')).toContainText(
+        en.translation["Training.Classify.WrongPositional"],
+    );
+    await expect(
+        panel.getByRole("button", { name: en.translation["Training.Hint"], exact: true }),
+    ).toBeVisible();
+    await captureTraining(page, page, "en-US-desktop-mixed-wrong-guess.png");
+    const calls = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter((call) =>
+                ["chessriddle_training_next", "chessriddle_training_classify"].includes(
+                    call.command,
+                ),
+            ),
+    );
+    expect(calls.map((call) => call.args)).toEqual([
+        expect.objectContaining({ mode: "tactic" }),
+        expect.objectContaining({ mode: "mixed", motif: null, positionalPercentage: 50 }),
+        { request: { puzzleId: 2, decisionFen: puzzle.decisionFen, guess: "tactic" } },
+    ]);
 });

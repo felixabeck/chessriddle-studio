@@ -2,7 +2,7 @@
 id: puzzles
 title: Sjakknøtter og taktikktrening
 summary: Løs taktikkoppgaver med nettbasert ChessRiddle-trening eller frakoblede oppgavedatabaser.
-source: dd73f8cbb623d71a
+source: 25b687a377ecd247
 ---
 
 For å begynne å løse oppgaver åpner du [[page:new-tab]] og klikker {{label:Home.Card.Puzzle.Title}}.
@@ -10,7 +10,8 @@ For å begynne å løse oppgaver åpner du [[page:new-tab]] og klikker {{label:H
 Når ChessRiddle-trening er tilgjengelig, kan du bytte mellom {{label:Puzzle.Source.ChessRiddle}} og {{label:Puzzle.Source.Offline}} med kildevelgeren øverst i oppgavepanelet (eller klikke {{label:Puzzle.Source.UseOffline}} for å gå rett til frakoblede oppgaver).
 
 **{{label:Puzzle.Source.ChessRiddle}}** krever en tilkoblet ChessRiddle-konto (du kan koble til direkte fra oppgavepanelet eller på [[page:accounts]]):
-- Bytt mellom {{label:Training.Tactics}} og {{label:Training.Mistakes}} for å trene generell taktikk eller gå gjennom oppgaver du bommet på.
+- Velg {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} eller {{label:Training.Mistakes}} i modusmenyen. En posisjonell oppgave løses med nøyaktig ett trekk.
+- I {{label:Training.Mixed}} bestemmer du først om oppgaven er taktisk eller posisjonell. En feil gjetning gjør forsøket feil. {{label:Training.Settings.PositionalPercentage}} i innstillingene bestemmer hvor mange blandede oppgaver som er posisjonelle.
 - Utfør trekkene for begge sider på brettet og send inn løsningen din.
 - Klikk {{label:Training.Settings.Title}} for å velge {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} og {{label:Training.Settings.TimerMode}}.
 - Klikk {{label:Training.Shortcuts.Title}} (eller trykk `?`) for å se hurtigtastene for trening.

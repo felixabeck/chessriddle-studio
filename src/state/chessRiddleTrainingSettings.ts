@@ -2,6 +2,9 @@ import type { AccountError, TrainingSettingField, TrainingSettings } from "@/bin
 import { ChessRiddleCommandError, requiresChessRiddleConnection } from "@/platform/chessriddle";
 import { tauri } from "@/platform/tauri";
 
+/** Mirrors the server's mixed positional share: 10 to 90 percent in steps of 10, default 50. */
+export const POSITIONAL_PERCENTAGE = { min: 10, max: 90, step: 10, default: 50 } as const;
+
 export const defaultTrainingSettings: TrainingSettings = {
     difficulty: 0,
     motif: null,
@@ -13,7 +16,7 @@ export const defaultTrainingSettings: TrainingSettings = {
     // The website's default: the board stays still while solving.
     showMoves: false,
     // The website's default positional share of mixed puzzles.
-    positionalPercentage: 50,
+    positionalPercentage: POSITIONAL_PERCENTAGE.default,
 };
 type Api = Pick<
     typeof tauri,

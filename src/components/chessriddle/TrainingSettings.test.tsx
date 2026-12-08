@@ -12,7 +12,11 @@ import TrainingSettings from "./TrainingSettings";
 const mocks = vi.hoisted(() => ({
   next: vi.fn(),
   change: vi.fn(),
-  session: { source: "tactics", phase: "solving" } as { source: string; phase: string },
+  session: { source: "tactics", phase: "solving", mode: "tactic" } as {
+    source: string;
+    phase: string;
+    mode: string;
+  },
   state: {
     status: "ready",
     values: {} as typeof defaultTrainingSettings,
@@ -24,9 +28,19 @@ const mocks = vi.hoisted(() => ({
     reconciling: false,
   },
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock("@/state/chessRiddleTraining", () => ({
-  chessRiddleTrainingSessions: { get: () => mocks.session, next: mocks.next },
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en-US" } }),
+}));
+vi.mock("@/state/chessRiddleTraining", async (importOriginal) => ({
+  trainingFetchMode: (await importOriginal<typeof import("@/state/chessRiddleTraining")>())
+    .trainingFetchMode,
+  chessRiddleTrainingSessions: {
+    get: () => mocks.session,
+    ensure: () => mocks.session,
+    subscribe: () => () => {},
+    available: vi.fn(),
+    next: mocks.next,
+  },
 }));
 vi.mock("@/state/chessRiddleTrainingSettings", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/state/chessRiddleTrainingSettings")>();
@@ -52,7 +66,7 @@ beforeEach(async () => {
   installResizeObserverStub();
   mocks.next.mockReset();
   mocks.change.mockReset();
-  mocks.session = { source: "tactics", phase: "solving" };
+  mocks.session = { source: "tactics", phase: "solving", mode: "tactic" };
   mocks.state.values = { ...defaultTrainingSettings, motif: "fork" };
   host = document.createElement("div");
   document.body.append(host);
@@ -103,9 +117,9 @@ test("another motif reloads; mistakes and a pending submit keep their puzzle", a
   await pickMotif("Training.Motif.pin");
   expect(mocks.change).toHaveBeenLastCalledWith({ motif: "pin" });
   expect(mocks.next).toHaveBeenCalledOnce();
-  mocks.session = { source: "mistakes", phase: "solving" };
+  mocks.session = { source: "mistakes", phase: "solving", mode: "tactic" };
   await chooseSelectOption(difficulty(), "250");
-  mocks.session = { source: "tactics", phase: "submitting" };
+  mocks.session = { source: "tactics", phase: "submitting", mode: "tactic" };
   await chooseSelectOption(difficulty(), "500");
   expect(mocks.change).toHaveBeenCalledTimes(3);
   expect(mocks.next).toHaveBeenCalledOnce();

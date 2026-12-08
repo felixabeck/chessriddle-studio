@@ -53,6 +53,7 @@ import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
 import i18n from "@/i18n";
 import type { SupportedLocale } from "@/i18n";
 import deDECatalogue from "@/translation/de-DE.json";
+import enUSCatalogue from "@/translation/en-US.json";
 import Puzzles from "./Puzzles";
 import ChessRiddleTraining from "@/components/chessriddle/ChessRiddleTraining";
 import { defaultTrainingSettings } from "@/state/chessRiddleTrainingSettings";
@@ -75,6 +76,7 @@ const mocks = vi.hoisted(() => ({
   chessriddleSaveTrainingSettings: vi.fn(),
   chessriddleTrainingMotifs: vi.fn(),
   chessriddleTrainingNext: vi.fn(),
+  chessriddleTrainingClassify: vi.fn(),
   chessriddleTrainingSubmit: vi.fn(),
   chessriddleMistakeCount: vi.fn(),
   chessriddleOpenWebsite: vi.fn(),
@@ -136,6 +138,7 @@ vi.mock("@/platform/tauri", async () => {
       chessriddleSaveTrainingSettings: mocks.chessriddleSaveTrainingSettings,
       chessriddleTrainingMotifs: mocks.chessriddleTrainingMotifs,
       chessriddleTrainingNext: mocks.chessriddleTrainingNext,
+      chessriddleTrainingClassify: mocks.chessriddleTrainingClassify,
       chessriddleTrainingSubmit: mocks.chessriddleTrainingSubmit,
       chessriddleMistakeCount: mocks.chessriddleMistakeCount,
       chessriddleOpenWebsite: mocks.chessriddleOpenWebsite,
@@ -330,7 +333,7 @@ async function clickTraining(key: string) {
   expect(button).toBeDefined();
   await act(async () => button!.click());
 }
-/** Opens the top bar's mode menu and picks one of its items (Tactics, Mistakes, the website). */
+/** Opens the top bar's mode menu and picks one of its items (a mode, Mistakes, the website). */
 async function clickModeMenu(key: string) {
   const target = document.querySelector<HTMLButtonElement>("[data-training-mode]");
   expect(target).not.toBeNull();
@@ -687,6 +690,301 @@ test("noMatch explains the filters and opens the settings dialog", async () => {
       "Training.Settings.Difficulty",
     ),
   );
+});
+
+const positionalTrainingPuzzle: TrainingPuzzle = {
+  ...trainingPuzzle,
+  id: 124,
+  puzzleRating: 1610,
+  solutionPlyCount: 1,
+  kind: "positional",
+};
+const maskedTrainingPuzzle: TrainingPuzzle = {
+  ...positionalTrainingPuzzle,
+  puzzleRating: null,
+  solutionPlyCount: 0,
+  kind: null,
+};
+
+test("the mode menu offers Positional and Mixed and loads each item's own source and mode", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue({
+    ...defaultTrainingSettings,
+    motif: "fork",
+    positionalPercentage: 70,
+  });
+  mocks.chessriddleTrainingMotifs.mockResolvedValue(["fork"]);
+  await renderSource("chessriddle");
+  const last = () => mocks.chessriddleTrainingNext.mock.calls.at(-1)?.slice(0, 2);
+  expect(last()).toEqual(["tactics", "tactic"]);
+  mocks.chessriddleTrainingNext.mockResolvedValueOnce(positionalTrainingPuzzle);
+  await clickModeMenu("Training.Positional");
+  expect(mocks.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+    "tactics",
+    "positional",
+    [],
+    0,
+    null,
+    null,
+  );
+  expect(document.querySelector("[data-training-mode]")?.textContent).toContain(
+    "Training.Positional",
+  );
+  mocks.chessriddleTrainingNext.mockResolvedValueOnce(maskedTrainingPuzzle);
+  await clickModeMenu("Training.Mixed");
+  expect(mocks.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+    "tactics",
+    "mixed",
+    [],
+    0,
+    null,
+    70,
+  );
+  await clickModeMenu("Training.Mistakes");
+  expect(last()).toEqual(["mistakes", "tactic"]);
+  await clickModeMenu("Training.Tactics");
+  expect(mocks.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+    "tactics",
+    "tactic",
+    [],
+    0,
+    "fork",
+    null,
+  );
+});
+
+test("the rating chip shows the positional rating for a positional puzzle", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleAccount.mockResolvedValue({
+    ...connectedAccount,
+    account: { ...connectedAccount.account, tactic_rating: 1500, positional_rating: 1320 },
+  });
+  await renderSource("chessriddle");
+  const chip = () => document.querySelector("[data-training-rating]")?.textContent;
+  await vi.waitFor(() => expect(chip()).toBe("Training.You 1500"));
+  mocks.chessriddleTrainingNext.mockResolvedValueOnce(positionalTrainingPuzzle);
+  await act(async () => sessions.next("puzzles-test", "tactics", "positional"));
+  expect(chip()).toBe("Training.You 1320");
+});
+
+test("a mixed puzzle asks for its type first and hides hint, solution and move counter", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue({
+    ...defaultTrainingSettings,
+    showMoveCounter: true,
+  });
+  mocks.chessriddleTrainingNext.mockResolvedValue(maskedTrainingPuzzle);
+  await renderSource("chessriddle");
+  await act(async () => sessions.next("puzzles-test", "tactics", "mixed"));
+  const card = () => document.querySelector("[data-training-tree]")!;
+  expect(card().querySelector("[data-training-classify]")?.textContent).toContain(
+    "Training.Classify.Question",
+  );
+  expect(document.querySelector('[aria-label="Training.Hint"]')).toBeNull();
+  expect(document.querySelector('[aria-label="Training.ShowSolution"]')).toBeNull();
+  expect(document.querySelector("[data-training-move-count]")).toBeNull();
+  await act(async () => sessions.append("puzzles-test", "e7e5"));
+  expect(document.body.textContent).toContain("Training.ClassifyFirst");
+  const classified = deferred<unknown>();
+  mocks.chessriddleTrainingClassify.mockReturnValueOnce(classified.promise);
+  // The answers are the action dock's buttons while the type is unknown.
+  expect(document.querySelector("[data-training-actions]")?.textContent).not.toContain(
+    "Training.SubmitSolution",
+  );
+  const choice = (type: string) =>
+    document.querySelector<HTMLButtonElement>(
+      `[data-training-actions] [data-training-classify-choice="${type}"]`,
+    )!;
+  await act(async () => choice("tactic").click());
+  expect(mocks.chessriddleTrainingClassify).toHaveBeenCalledExactlyOnceWith({
+    puzzleId: 124,
+    decisionFen: maskedTrainingPuzzle.decisionFen,
+    guess: "tactic",
+  });
+  expect(choice("positional").disabled).toBe(true);
+  await act(async () => {
+    classified.resolve({
+      classifiedAs: "tactic",
+      resolvedType: "positional",
+      correct: false,
+      puzzle: positionalTrainingPuzzle,
+    });
+    await classified.promise;
+  });
+  const result = card().querySelector("[data-training-classification]");
+  expect(result?.getAttribute("data-training-classification")).toBe("wrong");
+  expect(result?.textContent).toContain("Training.Classify.WrongPositional");
+  expect(result?.textContent).toContain("Training.Classify.SolveAnyway");
+  expect(document.querySelector('[aria-label="Training.Hint"]')).not.toBeNull();
+  expect(document.querySelector("[data-training-classify-choice]")).toBeNull();
+  expect(document.querySelector("[data-training-actions]")?.textContent).toContain(
+    "Training.SubmitSolution",
+  );
+  expect(document.querySelector("[data-training-move-count]")?.textContent).toBe("0 / 1");
+});
+
+test.each([
+  ["tactic", "Training.Classify.Tactical", "Training.Classify.FindSequence"],
+  ["positional", "Training.Classify.Positional", "Training.Classify.FindMove"],
+] as const)("a correct %s guess names the type and what to find", async (type, label, hint) => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingNext.mockResolvedValue(maskedTrainingPuzzle);
+  mocks.chessriddleTrainingClassify.mockResolvedValueOnce({
+    classifiedAs: type,
+    resolvedType: type,
+    correct: true,
+    puzzle: { ...positionalTrainingPuzzle, kind: type },
+  });
+  await renderSource("chessriddle");
+  await act(async () => sessions.next("puzzles-test", "tactics", "mixed"));
+  await act(async () => sessions.classify("puzzles-test", type));
+  const result = document.querySelector('[data-training-classification="correct"]');
+  expect(result?.textContent).toContain(label);
+  expect(result?.textContent).toContain(hint);
+});
+
+test("a second move in a positional puzzle shows the one-move notice", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingNext.mockResolvedValue(positionalTrainingPuzzle);
+  await renderSource("chessriddle");
+  await act(async () => sessions.next("puzzles-test", "tactics", "positional"));
+  await act(async () => sessions.append("puzzles-test", "e7e5"));
+  await act(async () => sessions.append("puzzles-test", "g1f3"));
+  expect(document.body.textContent).toContain("Training.OneDecisionMove");
+});
+
+test("the settings show the positional share only for Mixed and the motif only for Tactics", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
+  mocks.chessriddleSaveTrainingSettings.mockImplementation(async ({ settings }) => settings);
+  await renderSource("chessriddle");
+  await clickTraining("Training.Settings.Title");
+  const dialog = () => document.querySelector('[role="dialog"]')!;
+  await vi.waitFor(() => expect(dialog()).not.toBeNull());
+  expect(dialog().querySelector("[data-training-positional-share]")).toBeNull();
+  expect(dialog().querySelector("[data-training-motif-tactics-only]")).toBeNull();
+  mocks.chessriddleTrainingNext.mockResolvedValueOnce(maskedTrainingPuzzle);
+  await act(async () => sessions.next("puzzles-test", "tactics", "mixed"));
+  expect(dialog().querySelector("[data-training-motif-tactics-only]")?.textContent).toBe(
+    "Training.Settings.MotifTacticsOnly",
+  );
+  const slider = dialog().querySelector<HTMLElement>(
+    '[data-training-positional-share] [role="slider"]',
+  )!;
+  expect(slider.getAttribute("aria-valuenow")).toBe("50");
+  await act(async () => {
+    slider.focus();
+    slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  });
+  await vi.waitFor(() =>
+    expect(mocks.chessriddleSaveTrainingSettings).toHaveBeenLastCalledWith({
+      settings: expect.objectContaining({ positionalPercentage: 60 }),
+      fields: ["positionalPercentage"],
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(mocks.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+      "tactics",
+      "mixed",
+      [],
+      0,
+      null,
+      60,
+    ),
+  );
+});
+
+test("the English training texts are the website's wording", () => {
+  // chessriddle.com frontend/web/src/messages/en/common.json, puzzle.* keys.
+  const website = {
+    "Training.ClassifyFirst": "Please classify the puzzle type first",
+    "Training.OneDecisionMove":
+      "Solving this puzzle takes only one move. Delete the existing move to try a different one.",
+    "Training.Classify.Question": "What type of puzzle is this?",
+    "Training.Classify.Prompt": "Evaluate the position and decide",
+    "Training.Classify.Tactical": "Tactical",
+    "Training.Classify.Positional": "Positional",
+    "Training.Classify.WrongTactic": "Wrong — this was a tactical puzzle",
+    "Training.Classify.WrongPositional": "Wrong — this was a positional puzzle",
+    "Training.Classify.SolveAnyway": "Try to solve it anyway!",
+    "Training.Classify.FindSequence": "Now find the forcing sequence",
+    "Training.Classify.FindMove": "Now find the best move",
+  };
+  const catalogue = enUSCatalogue.translation as Record<string, string>;
+  for (const [key, text] of Object.entries(website))
+    expect({ key, text: catalogue[key] }).toEqual({ key, text });
+});
+
+test("a wrong positional guess for a tactic names the tactic", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingNext.mockResolvedValue(maskedTrainingPuzzle);
+  mocks.chessriddleTrainingClassify.mockResolvedValueOnce({
+    classifiedAs: "positional",
+    resolvedType: "tactic",
+    correct: false,
+    puzzle: { ...positionalTrainingPuzzle, kind: "tactic" },
+  });
+  await renderSource("chessriddle");
+  await act(async () => sessions.next("puzzles-test", "tactics", "mixed"));
+  await act(async () => sessions.classify("puzzles-test", "positional"));
+  const result = document.querySelector('[data-training-classification="wrong"]');
+  expect(result?.textContent).toContain("Training.Classify.WrongTactic");
+  expect(result?.textContent).not.toContain("Training.Classify.WrongPositional");
+});
+
+test("a failed type guess shows its error and keeps the answers", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingNext.mockResolvedValue(maskedTrainingPuzzle);
+  mocks.chessriddleTrainingClassify.mockRejectedValueOnce("updateRequired");
+  await renderSource("chessriddle");
+  await act(async () => sessions.next("puzzles-test", "tactics", "mixed"));
+  await act(async () => sessions.classify("puzzles-test", "tactic"));
+  expect(document.querySelector("[data-training-panel]")?.textContent).toContain(
+    "Training.Error.UpdateRequired",
+  );
+  expect(document.querySelectorAll("[data-training-classify-choice]")).toHaveLength(2);
+});
+
+test("the filter summary names only the filters of the fetched mode", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
+  await renderSource("chessriddle");
+  const filters = () => document.querySelector("[data-training-filters]")?.textContent;
+  await vi.waitFor(() => expect(filters()).toContain("Training.Settings.AllMotifs"));
+  mocks.chessriddleTrainingNext.mockResolvedValueOnce(positionalTrainingPuzzle);
+  await act(async () => sessions.next("puzzles-test", "tactics", "positional"));
+  expect(filters()).not.toContain("Training.Settings.AllMotifs");
+  expect(filters()).not.toContain("Training.Settings.PositionalShare");
+  mocks.chessriddleTrainingNext.mockResolvedValueOnce(maskedTrainingPuzzle);
+  await act(async () => sessions.next("puzzles-test", "tactics", "mixed"));
+  expect(filters()).toContain("Training.Settings.PositionalShare");
+  // Mistakes after Mixed: the fetch takes tactic mode, so the summary does too.
+  await act(async () => sessions.next("puzzles-test", "mistakes"));
+  expect(filters()).toContain("Training.Settings.AllMotifs");
+  expect(filters()).not.toContain("Training.Settings.PositionalShare");
+});
+
+test("Positional settings disable the motif and show no share; Mistakes after Mixed show the motif", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
+  await renderSource("chessriddle");
+  await clickTraining("Training.Settings.Title");
+  const dialog = () => document.querySelector('[role="dialog"]')!;
+  const motif = () => dialog().querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!;
+  await vi.waitFor(() => expect(motif()).not.toBeNull());
+  expect(motif().disabled).toBe(false);
+  mocks.chessriddleTrainingNext.mockResolvedValueOnce(positionalTrainingPuzzle);
+  await act(async () => sessions.next("puzzles-test", "tactics", "positional"));
+  expect(motif().disabled).toBe(true);
+  expect(dialog().querySelector("[data-training-motif-tactics-only]")).not.toBeNull();
+  expect(dialog().querySelector("[data-training-positional-share]")).toBeNull();
+  mocks.chessriddleTrainingNext.mockResolvedValueOnce(maskedTrainingPuzzle);
+  await act(async () => sessions.next("puzzles-test", "tactics", "mixed"));
+  expect(dialog().querySelector("[data-training-positional-share]")).not.toBeNull();
+  await act(async () => sessions.next("puzzles-test", "mistakes"));
+  expect(motif().disabled).toBe(false);
+  expect(dialog().querySelector("[data-training-motif-tactics-only]")).toBeNull();
+  expect(dialog().querySelector("[data-training-positional-share]")).toBeNull();
 });
 
 test("training shortcuts respect bindings, disabled submit, fields, dialogs, modifiers and repeat", async () => {

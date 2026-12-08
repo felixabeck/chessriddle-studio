@@ -9,7 +9,8 @@ To start solving puzzles, open [[page:new-tab]] and click {{label:Home.Card.Puzz
 When ChessRiddle training is available, you can switch between {{label:Puzzle.Source.ChessRiddle}} and {{label:Puzzle.Source.Offline}} using the source selector at the top of the puzzle panel (or click {{label:Puzzle.Source.UseOffline}} to go straight to offline puzzles).
 
 **{{label:Puzzle.Source.ChessRiddle}}** requires a connected ChessRiddle account (you can connect directly from the puzzle panel or on [[page:accounts]]):
-- Switch between {{label:Training.Tactics}} and {{label:Training.Mistakes}} to drill general tactics or revisit missed puzzles.
+- Choose {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} or {{label:Training.Mistakes}} in the mode menu. A positional puzzle takes exactly one move.
+- In {{label:Training.Mixed}}, first decide whether the puzzle is tactical or positional. A wrong guess makes the attempt incorrect. {{label:Training.Settings.PositionalPercentage}} in the settings sets how many mixed puzzles are positional.
 - Enter moves for both sides on the board, then submit your line.
 - Click {{label:Training.Settings.Title}} to choose {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}}, and {{label:Training.Settings.TimerMode}}.
 - Click {{label:Training.Shortcuts.Title}} (or press `?`) to view training keyboard shortcuts.

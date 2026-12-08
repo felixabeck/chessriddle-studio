@@ -40,10 +40,17 @@ export default function TrainingTopBar({
   onOpenWebsite: () => void;
 }) {
   const { t } = useTranslation();
-  const { puzzle, phase, treeStore, source } = state;
+  const { puzzle, phase, treeStore, source, mode } = state;
   const tree = useTrainingTree(treeStore);
   const solving = phase === "solving";
-  const modeLabel = source === "tactics" ? t("Training.Tactics") : t("Training.Mistakes");
+  // The ChessRiddle source's modes, as the website offers them, then the user's mistakes.
+  const modes = [
+    { mode: "tactic", label: t("Training.Tactics"), glyph: emojiOf("tactics") },
+    { mode: "positional", label: t("Training.Positional"), glyph: emojiOf("positional") },
+    { mode: "mixed", label: t("Training.Mixed"), glyph: emojiOf("mixed") },
+  ] as const;
+  const current = source === "tactics" ? modes.find((item) => item.mode === mode) : undefined;
+  const modeLabel = current?.label ?? t("Training.Mistakes");
   const mistakesLabel =
     state.mistakeCount === null
       ? t("Training.Mistakes")
@@ -75,20 +82,24 @@ export default function TrainingTopBar({
             aria-label={`${t("Training.Mode")}: ${modeLabel}`}
             data-training-mode
           >
-            <Emoji glyph={source === "tactics" ? emojiOf("tactics") : emojiOf("due")} />
+            <Emoji glyph={current?.glyph ?? emojiOf("due")} />
             <span className={classes.modeLabel}>{modeLabel}</span>
             <ChevronDown size={14} aria-hidden />
           </UnstyledButton>
         </Menu.Target>
         <Menu.Dropdown>
-          <Menu.Item
-            leftSection={<Emoji glyph={emojiOf("tactics")} />}
-            disabled={switchDisabled}
-            aria-current={source === "tactics" ? "true" : undefined}
-            onClick={() => void sessions.next(id, "tactics")}
-          >
-            {t("Training.Tactics")}
-          </Menu.Item>
+          {modes.map((item) => (
+            <Menu.Item
+              key={item.mode}
+              leftSection={<Emoji glyph={item.glyph} />}
+              disabled={switchDisabled}
+              aria-current={current === item ? "true" : undefined}
+              onClick={() => void sessions.next(id, "tactics", item.mode)}
+              data-training-mode-item={item.mode}
+            >
+              {item.label}
+            </Menu.Item>
+          ))}
           <Menu.Item
             leftSection={<Emoji glyph={emojiOf("due")} />}
             disabled={switchDisabled}
@@ -107,7 +118,8 @@ export default function TrainingTopBar({
           </Menu.Item>
         </Menu.Dropdown>
       </Menu>
-      {effective.showMoveCounter && puzzle && tree && (
+      {/* A mixed puzzle's length is part of its type, so it shows only after the guess. */}
+      {effective.showMoveCounter && puzzle?.kind && tree && (
         <span
           className={classes.chip}
           aria-label={t("Training.MoveCount", {

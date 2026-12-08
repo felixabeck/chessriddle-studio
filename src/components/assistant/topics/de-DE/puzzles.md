@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles und Taktiktraining
 summary: Löse Taktikaufgaben mit dem Online-Training von ChessRiddle oder mit lokalen Puzzledatenbanken.
-source: dd73f8cbb623d71a
+source: 25b687a377ecd247
 ---
 
 Um Puzzles zu lösen, öffne [[page:new-tab]] und klicke auf {{label:Home.Card.Puzzle.Title}}.
@@ -10,7 +10,8 @@ Um Puzzles zu lösen, öffne [[page:new-tab]] und klicke auf {{label:Home.Card.P
 Wenn das ChessRiddle-Training verfügbar ist, kannst du oben im Puzzle-Panel mit der Quellenauswahl zwischen {{label:Puzzle.Source.ChessRiddle}} und {{label:Puzzle.Source.Offline}} wechseln (oder auf {{label:Puzzle.Source.UseOffline}} klicken, um direkt zu den Offline-Aufgaben zu gehen).
 
 **{{label:Puzzle.Source.ChessRiddle}}** erfordert ein verbundenes ChessRiddle-Konto (du kannst es direkt im Puzzle-Panel oder auf [[page:accounts]] verbinden):
-- Wechsle zwischen {{label:Training.Tactics}} und {{label:Training.Mistakes}}, um allgemeine Taktik zu üben oder verfehlte Aufgaben erneut zu lösen.
+- Wähle im Modusmenü {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} oder {{label:Training.Mistakes}}. Eine positionelle Aufgabe löst du mit genau einem Zug.
+- In {{label:Training.Mixed}} entscheidest du zuerst, ob die Aufgabe taktisch oder positionell ist. Ein falscher Tipp macht den Versuch falsch. {{label:Training.Settings.PositionalPercentage}} in den Einstellungen legt fest, wie viele gemischte Aufgaben positionell sind.
 - Spiele die Züge für beide Seiten auf dem Brett und sende deine Variante ab.
 - Klicke auf {{label:Training.Settings.Title}}, um {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} und {{label:Training.Settings.TimerMode}} einzustellen.
 - Klicke auf {{label:Training.Shortcuts.Title}} (oder drücke `?`), um die Tastenkürzel für das Training anzusehen.

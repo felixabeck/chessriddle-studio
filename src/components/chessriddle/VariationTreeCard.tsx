@@ -26,7 +26,7 @@ import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTrai
 import { walkUciLine } from "@/utils/uciLine";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import TrainingCardHeader from "./TrainingCardHeader";
-import { trainingFeedbackMessage } from "./trainingLabels";
+import { trainingFeedbackMessage, TYPE_GLYPHS } from "./trainingLabels";
 import { useTrainingTree } from "./useTrainingSession";
 import classes from "./VariationTreeCard.module.css";
 
@@ -114,9 +114,13 @@ export default function VariationTreeCard({
               );
             })()}
             <Text size="sm" c="dimmed" data-training-result-details>
-              {solved.rated
-                ? t("Training.PuzzleRating", { rating: puzzle.puzzleRating })
-                : `${t("Training.Unrated")} · ${t("Training.PuzzleRating", { rating: puzzle.puzzleRating })}`}
+              {[
+                !solved.rated && t("Training.Unrated"),
+                puzzle.puzzleRating !== null &&
+                  t("Training.PuzzleRating", { rating: puzzle.puzzleRating }),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </Text>
             {solved.ratingPending && (
               <Text size="sm" c="dimmed">
@@ -143,7 +147,11 @@ export default function VariationTreeCard({
                 {formatSan(entrance.san)}
               </EntranceCell>
             </div>
-            {empty ? (
+            {empty && !puzzle.kind ? (
+              <ClassifyPrompt />
+            ) : empty && state.classification ? (
+              <ClassificationResult {...state.classification} />
+            ) : empty ? (
               <div className={classes.empty} data-training-empty>
                 <span className={classes.emptyIcon}>
                   <Emoji glyph={emojiOf("board")} size="1.1rem" />
@@ -221,6 +229,73 @@ export default function VariationTreeCard({
         </Group>
       )}
     </Paper>
+  );
+}
+
+/**
+ * The website's type question for a mixed puzzle, answered before the first move. The answers
+ * are the action dock's buttons; question and answer are one compact row, so they stay readable
+ * in the training column's fixed height.
+ */
+function ClassifyPrompt() {
+  const { t } = useTranslation();
+  return (
+    <div className={classes.typeRow} data-training-classify>
+      <span className={classes.emptyIcon}>
+        <Emoji glyph={emojiOf("thinking")} size="1.1rem" />
+      </span>
+      <div>
+        <Text size="sm" fw={600}>
+          {t("Training.Classify.Question")}
+        </Text>
+        <Text size="xs" c="dimmed">
+          {t("Training.Classify.Prompt")}
+        </Text>
+      </div>
+    </div>
+  );
+}
+
+/** The answer to the type question, until the first move, as on the website. */
+function ClassificationResult({
+  classifiedAs,
+  resolvedType,
+  correct,
+}: NonNullable<TrainingSession["classification"]>) {
+  const { t } = useTranslation();
+  const tactic = resolvedType === "tactic";
+  return (
+    <div
+      className={classes.typeRow}
+      role="status"
+      data-training-classification={correct ? "correct" : "wrong"}
+      data-training-classified-as={classifiedAs}
+    >
+      <span className={classes.classifyIcon} data-correct={correct ? "true" : "false"} aria-hidden>
+        {correct ? <CircleCheckBig size={20} /> : <CircleX size={20} />}
+      </span>
+      <div>
+        <Text size="sm" fw={600}>
+          {correct ? (
+            <>
+              <Emoji glyph={TYPE_GLYPHS[resolvedType]} />{" "}
+              {tactic ? t("Training.Classify.Tactical") : t("Training.Classify.Positional")}
+            </>
+          ) : tactic ? (
+            t("Training.Classify.WrongTactic")
+          ) : (
+            t("Training.Classify.WrongPositional")
+          )}
+        </Text>
+        <Text size="xs" fs="italic" c="dimmed">
+          {!correct
+            ? t("Training.Classify.SolveAnyway")
+            : tactic
+              ? t("Training.Classify.FindSequence")
+              : t("Training.Classify.FindMove")}
+        </Text>
+      </div>
+    </div>
   );
 }
 

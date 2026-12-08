@@ -102,6 +102,36 @@
   background: var(--cf-surface-inset);
 }
 
+/* A mixed puzzle's type question and answer: one row, readable in the card's fixed height. */
+.typeRow {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  padding-block: var(--mantine-spacing-xs);
+}
+
+.typeRow > span {
+  flex-shrink: 0;
+}
+
+/* The type answer of a mixed puzzle, tinted like the verdict banner. */
+.classifyIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  color: var(--mantine-color-success-light-color);
+  background: var(--mantine-color-success-light);
+}
+
+.classifyIcon[data-correct="false"] {
+  color: var(--mantine-color-danger-light-color);
+  background: var(--mantine-color-danger-light);
+}
+
 .navigation {
   flex-shrink: 0;
   padding: 4px var(--mantine-spacing-sm);

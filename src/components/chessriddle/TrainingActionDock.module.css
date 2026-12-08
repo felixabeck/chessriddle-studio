@@ -15,7 +15,8 @@
   margin-inline: 2px;
 }
 
-/* The one primary action fills the rest of the row; a long label wraps instead of clipping. */
+/* The primary action (or the two type answers) fills the rest of the row; a long label wraps
+   instead of clipping. */
 /* No min-width override: the button keeps its longest word and wraps to its own line instead. */
 .primary {
   flex: 1 1 8rem;

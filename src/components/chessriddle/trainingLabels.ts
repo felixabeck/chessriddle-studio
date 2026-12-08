@@ -1,7 +1,14 @@
 import type { TFunction } from "i18next";
 import type { TrainingFeedback } from "@/bindings";
 import { formatThemeLabel } from "@/utils/format";
+import { emojiOf } from "@/components/common/iconCatalog";
 import { DIFFICULTY_GLYPHS } from "./motifCatalog";
+
+/** The website's glyph for each puzzle type, on the type answers and the revealed type. */
+export const TYPE_GLYPHS = {
+    tactic: emojiOf("tactics"),
+    positional: emojiOf("positional"),
+} as const;
 
 export function motifLabel(name: string, t: TFunction): string {
     const labels: Record<string, string> = {

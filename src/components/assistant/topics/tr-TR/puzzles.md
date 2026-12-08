@@ -2,7 +2,7 @@
 id: puzzles
 title: Bulmacalar ve taktik antrenmanı
 summary: ChessRiddle çevrimiçi antrenmanı veya çevrimdışı bulmaca veritabanları ile taktik çözün.
-source: dd73f8cbb623d71a
+source: 25b687a377ecd247
 ---
 
 Bulmaca çözmeye başlamak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.Puzzle.Title}} öğesine tıklayın.
@@ -10,7 +10,8 @@ Bulmaca çözmeye başlamak için [[page:new-tab]] sayfasını açın ve {{label
 ChessRiddle antrenmanı kullanılabilir olduğunda, bulmaca panelinin üst kısmındaki kaynak seçiciyi kullanarak {{label:Puzzle.Source.ChessRiddle}} ve {{label:Puzzle.Source.Offline}} arasında geçiş yapabilirsiniz (veya doğrudan çevrimdışı bulmacalara gitmek için {{label:Puzzle.Source.UseOffline}} düğmesine tıklayabilirsiniz).
 
 **{{label:Puzzle.Source.ChessRiddle}}** için bağlı bir ChessRiddle hesabı gerekir (doğrudan bulmaca panelinden veya [[page:accounts]] sayfasından bağlayabilirsiniz):
-- Genel taktik çalışmak veya kaçırdığınız bulmacaları tekrar etmek için {{label:Training.Tactics}} ve {{label:Training.Mistakes}} arasında geçiş yapın.
+- Mod menüsünden {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} veya {{label:Training.Mistakes}} seçin. Pozisyonel bir bulmaca tam olarak tek hamleyle çözülür.
+- {{label:Training.Mixed}} modunda önce bulmacanın taktiksel mi yoksa pozisyonel mi olduğuna karar verin. Yanlış tahmin denemeyi yanlış yapar. Ayarlardaki {{label:Training.Settings.PositionalPercentage}}, karışık bulmacaların ne kadarının pozisyonel olacağını belirler.
 - Tahtada her iki taraf için hamleleri girin ve ardından çözümünüzü gönderin.
 - {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} ve {{label:Training.Settings.TimerMode}} seçeneklerini belirlemek için {{label:Training.Settings.Title}} düğmesine tıklayın.
 - Antrenman klavye kısayollarını görüntülemek için {{label:Training.Shortcuts.Title}} düğmesine tıklayın (veya `?` tuşuna basın).

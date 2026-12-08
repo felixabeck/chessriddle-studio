@@ -39,6 +39,11 @@ type TrainingApi = Pick<
     | "chessriddleOpenUpgrade"
 >;
 type Operation = "availability" | "next" | "submit";
+/** The mode a fetch uses: mistakes always ask in tactic mode, whatever mode the tab remembers. */
+export function trainingFetchMode(source: TrainingSource, mode: TrainingMode): TrainingMode {
+    return source === "tactics" ? mode : "tactic";
+}
+
 /** The server's answer to a mixed puzzle's type guess; its first guess wins. */
 export type TrainingClassificationResult = {
     classifiedAs: TrainingPuzzleType;
@@ -284,7 +289,7 @@ export function createChessRiddleTrainingSessions(
             if (!current(tabId, entry, identity)) return;
             const effective = settings.effective();
             // The source decides first: mistakes always ask in tactic mode and without filters.
-            const fetchMode: TrainingMode = selectedSource === "tactics" ? selectedMode : "tactic";
+            const fetchMode = trainingFetchMode(selectedSource, selectedMode);
             const motif =
                 selectedSource === "tactics" && fetchMode === "tactic" ? effective.motif : null;
             const puzzle = await api.chessriddleTrainingNext(

@@ -10,7 +10,10 @@ import AppModal from "@/components/common/AppModal";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import PuzzleBoardSurface from "@/components/puzzles/PuzzleBoardSurface";
 import { ChessRiddleAccountCard } from "@/components/home/ChessRiddleAccountCard";
-import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTraining";
+import {
+  chessRiddleTrainingSessions as sessions,
+  trainingFetchMode,
+} from "@/state/chessRiddleTraining";
 import { trainingSettings } from "@/state/chessRiddleTrainingSettings";
 import { trainingSummary } from "@/state/chessRiddleTrainingSummary";
 import { tabsAtom } from "@/state/atoms";
@@ -46,12 +49,30 @@ export default function ChessRiddleTraining({
   sourceControl: ReactNode;
   onOffline: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const state = useTrainingSession(id);
   const settings = useSyncExternalStore(trainingSettings.subscribe, trainingSettings.get);
   const summary = useSyncExternalStore(trainingSummary.subscribe, trainingSummary.get);
   const effective = trainingSettings.effective(settings);
-  const activeFilters = `${difficultyOptions(t).find((option) => option.value === String(effective.difficulty))?.label ?? ""} · ${effective.motif ? motifLabel(effective.motif, t) : t("Training.Settings.AllMotifs")}`;
+  const difficultyLabel =
+    difficultyOptions(t).find((option) => option.value === String(effective.difficulty))?.label ??
+    "";
+  // The filters of the fetch's mode: a motif for Tactics, the positional share for Mixed.
+  // Mistakes keep the summary they had before the modes existed.
+  const filterMode = trainingFetchMode(state.source, state.mode);
+  const modeFilter =
+    filterMode === "tactic"
+      ? effective.motif
+        ? motifLabel(effective.motif, t)
+        : t("Training.Settings.AllMotifs")
+      : filterMode === "mixed"
+        ? t("Training.Settings.PositionalShare", {
+            percentage: new Intl.NumberFormat(i18n.language, { style: "percent" }).format(
+              effective.positionalPercentage / 100,
+            ),
+          })
+        : null;
+  const activeFilters = modeFilter ? `${difficultyLabel} · ${modeFilter}` : difficultyLabel;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
@@ -241,9 +262,14 @@ export default function ChessRiddleTraining({
       )}
       {solving && state.inputNotice && (
         <Text role="status" c="warning">
-          {state.inputNotice === "oneSolverMove"
-            ? t("Training.OnlyOneMoveAllowed")
-            : t("Training.InputLimit")}
+          {
+            {
+              oneSolverMove: t("Training.OnlyOneMoveAllowed"),
+              inputLimit: t("Training.InputLimit"),
+              oneDecision: t("Training.OneDecisionMove"),
+              classifyFirst: t("Training.ClassifyFirst"),
+            }[state.inputNotice]
+          }
         </Text>
       )}
       {solving && state.hintUsed && (
@@ -257,6 +283,7 @@ export default function ChessRiddleTraining({
         </Text>
       )}
       {solving && state.hintError && <TrainingError id={id} error={state.hintError} />}
+      {solving && state.classifyError && <TrainingError id={id} error={state.classifyError} />}
     </>
   );
   return (
@@ -327,6 +354,14 @@ export default function ChessRiddleTraining({
                 onSubmit={submit}
                 onNext={() => void sessions.next(id)}
                 onRetry={() => void sessions.retry(id)}
+                classify={
+                  puzzle && !puzzle.kind
+                    ? {
+                        pending: state.classifyPending,
+                        onGuess: (type) => void sessions.classify(id, type),
+                      }
+                    : undefined
+                }
               />
             </>
           )}

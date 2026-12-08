@@ -2,7 +2,7 @@
 id: puzzles
 title: Головоломки и тактическая тренировка
 summary: Решение тактических задач с помощью онлайн-тренировки ChessRiddle или локальных баз головоломок.
-source: dd73f8cbb623d71a
+source: 25b687a377ecd247
 ---
 
 Чтобы начать решать задачи, откройте [[page:new-tab]] и нажмите {{label:Home.Card.Puzzle.Title}}.
@@ -10,7 +10,8 @@ source: dd73f8cbb623d71a
 Когда доступна тренировка ChessRiddle, вы можете переключаться между {{label:Puzzle.Source.ChessRiddle}} и {{label:Puzzle.Source.Offline}} с помощью переключателя источника в верхней части панели задач (или нажать {{label:Puzzle.Source.UseOffline}}, чтобы сразу перейти к локальным задачам).
 
 **{{label:Puzzle.Source.ChessRiddle}}** требует подключённого аккаунта ChessRiddle (подключить его можно прямо из панели задач или на странице [[page:accounts]]):
-- Переключайтесь между {{label:Training.Tactics}} и {{label:Training.Mistakes}}, чтобы решать общие тактические задачи или отрабатывать ранее допущенные ошибки.
+- Выберите в меню режима {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} или {{label:Training.Mistakes}}. Позиционная задача решается ровно одним ходом.
+- В режиме {{label:Training.Mixed}} сначала определите, тактическая задача или позиционная. Неверный ответ делает попытку неверной. {{label:Training.Settings.PositionalPercentage}} в настройках задаёт, сколько смешанных задач будут позиционными.
 - Введите ходы за обе стороны на доске, а затем отправьте своё решение.
 - Нажмите {{label:Training.Settings.Title}}, чтобы выбрать {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} и {{label:Training.Settings.TimerMode}}.
 - Нажмите {{label:Training.Shortcuts.Title}} (или клавишу `?`), чтобы посмотреть горячие клавиши тренировки.
