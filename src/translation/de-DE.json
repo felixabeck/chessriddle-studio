@@ -3530,6 +3530,8 @@
     "Training.Settings.Motif": "Motiv",
     "Training.Settings.ReloadNotice": "Eine neue Schwierigkeit oder ein neues Motiv lädt eine neue Aufgabe.",
     "Training.Settings.Seconds": "{{seconds}} Sekunden",
+    "Training.Settings.ShowMoves": "Züge zeigen",
+    "Training.Settings.ShowMovesDescription": "Alle Züge einschließlich deiner Lösung auf dem Brett anzeigen",
     "Training.Settings.ShowSolutionLength": "Lösungslänge anzeigen",
     "Training.Settings.ShowTimer": "Timer anzeigen",
     "Training.Settings.TimerMode": "Timermodus",

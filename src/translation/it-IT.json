@@ -3647,6 +3647,8 @@
     "Training.Settings.Motif": "Motivo",
     "Training.Settings.ReloadNotice": "Cambiare difficoltà o motivo carica un nuovo problema.",
     "Training.Settings.Seconds": "{{seconds}} secondi",
+    "Training.Settings.ShowMoves": "Mostra mosse",
+    "Training.Settings.ShowMovesDescription": "Mostra tutte le mosse sulla scacchiera, inclusa la tua soluzione",
     "Training.Settings.ShowSolutionLength": "Mostra lunghezza della soluzione",
     "Training.Settings.ShowTimer": "Mostra timer",
     "Training.Settings.TimerMode": "Modalità timer",

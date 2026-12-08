@@ -1,5 +1,5 @@
-import type { AccountError, TrainingSettings } from "@/bindings";
-import { ChessRiddleCommandError } from "@/platform/chessriddle";
+import type { AccountError, TrainingSettingField, TrainingSettings } from "@/bindings";
+import { ChessRiddleCommandError, requiresChessRiddleConnection } from "@/platform/chessriddle";
 import { tauri } from "@/platform/tauri";
 
 export const defaultTrainingSettings: TrainingSettings = {
@@ -10,6 +10,8 @@ export const defaultTrainingSettings: TrainingSettings = {
     timerMode: "up",
     timerDuration: 300,
     ratedDefault: true,
+    // The website's default: the board stays still while solving.
+    showMoves: false,
 };
 type Api = Pick<
     typeof tauri,
@@ -26,7 +28,11 @@ type State = {
     reconciling: boolean;
 };
 
-/** One account-scoped, memory-only settings owner. Reset retires every pending response. */
+/**
+ * One account-scoped, memory-only settings owner. Reset retires every pending response.
+ * The account holds the settings: a save sends only the fields the user changed, and `refresh`
+ * picks up a change made on the website.
+ */
 export function createTrainingSettingsStore(api: Api) {
     const initial = (): State => ({
         status: "idle",
@@ -43,11 +49,23 @@ export function createTrainingSettingsStore(api: Api) {
     let generation = Symbol();
     let loading: Promise<void> | null = null;
     let motifRequest: symbol | null = null;
-    let desired: TrainingSettings | null = null;
+    let desired: TrainingSettings = { ...defaultTrainingSettings };
+    // The fields changed here and not yet sent; the server's value wins for every other field.
+    const pending = new Set<TrainingSettingField>();
+    let refreshRequest: symbol | null = null;
     const listeners = new Set<() => void>();
     const publish = (patch: Partial<State>) => {
         state = { ...state, ...patch };
         listeners.forEach((listener) => listener());
+    };
+    // Unread settings run at the defaults and show the error with Retry.
+    const unavailable = (code: AccountError) => {
+        confirmed = { ...defaultTrainingSettings };
+        publish({
+            status: "unavailable",
+            values: { ...defaultTrainingSettings },
+            error: code === "updateRequired" ? null : code,
+        });
     };
     const readSettings = async (identity: symbol) => {
         try {
@@ -57,14 +75,7 @@ export function createTrainingSettingsStore(api: Api) {
                 publish({ values, status: "ready", error: null });
             }
         } catch (cause) {
-            if (generation !== identity) return;
-            const code = new ChessRiddleCommandError(cause).code;
-            confirmed = { ...defaultTrainingSettings };
-            publish({
-                status: "unavailable",
-                values: { ...defaultTrainingSettings },
-                error: code === "updateRequired" ? null : code,
-            });
+            if (generation === identity) unavailable(new ChessRiddleCommandError(cause).code);
         }
     };
     const readMotifs = async () => {
@@ -85,6 +96,8 @@ export function createTrainingSettingsStore(api: Api) {
     const load = (force = false): Promise<void> => {
         if (loading) return loading;
         if (!force && state.status !== "idle") return Promise.resolve();
+        // A fresh read supersedes a refresh still running.
+        refreshRequest = null;
         const identity = generation;
         publish({ status: "loading", error: null });
         const promise = Promise.all([readSettings(identity), readMotifs()])
@@ -95,23 +108,29 @@ export function createTrainingSettingsStore(api: Api) {
         loading = promise;
         return promise;
     };
+    // The saved values with the changes still waiting to be sent laid over them.
+    const withPending = (saved: TrainingSettings): TrainingSettings => ({
+        ...saved,
+        ...Object.fromEntries([...pending].map((field) => [field, desired[field]])),
+    });
     const drain = async () => {
-        if (state.saving || state.reconciling || !desired) return;
+        if (state.saving || state.reconciling || pending.size === 0) return;
         const identity = generation;
         publish({ saving: true, saveError: null });
         try {
-            while (desired && generation === identity) {
-                const values = desired;
-                desired = null;
-                const saved = await api.chessriddleSaveTrainingSettings(values);
+            while (pending.size > 0 && generation === identity) {
+                const settings = desired;
+                const fields = [...pending];
+                pending.clear();
+                const saved = await api.chessriddleSaveTrainingSettings({ settings, fields });
                 if (generation === identity) {
                     confirmed = saved;
-                    publish({ values: desired ?? saved });
+                    publish({ values: withPending(saved) });
                 }
             }
         } catch (cause) {
             if (generation !== identity) return;
-            desired = null;
+            pending.clear();
             publish({ saveError: new ChessRiddleCommandError(cause).code, reconciling: true });
             await readSettings(identity);
         } finally {
@@ -140,6 +159,40 @@ export function createTrainingSettingsStore(api: Api) {
             }
         },
         retryMotifs: readMotifs,
+        /** Reads the account again, for a change made on the website. Local changes win. */
+        async refresh() {
+            if (state.status !== "ready" || state.saving || state.reconciling || pending.size > 0)
+                return;
+            const identity = generation;
+            const request = Symbol();
+            refreshRequest = request;
+            try {
+                const values = await api.chessriddleTrainingSettings();
+                if (
+                    generation === identity &&
+                    refreshRequest === request &&
+                    !state.saving &&
+                    !state.reconciling &&
+                    pending.size === 0
+                ) {
+                    confirmed = values;
+                    publish({ values });
+                }
+            } catch (cause) {
+                // A lost connection forgets the account's settings and shows why, as a failed read
+                // does. On any other failure the settings shown stay, and the next refresh tries
+                // again.
+                const code = new ChessRiddleCommandError(cause).code;
+                if (
+                    generation === identity &&
+                    refreshRequest === request &&
+                    requiresChessRiddleConnection(code)
+                )
+                    unavailable(code);
+            } finally {
+                if (refreshRequest === request) refreshRequest = null;
+            }
+        },
         effective: (snapshot = state) => ({
             ...confirmed,
             motif:
@@ -149,7 +202,9 @@ export function createTrainingSettingsStore(api: Api) {
         }),
         change(patch: Partial<TrainingSettings>) {
             if (state.status !== "ready" || state.reconciling) return;
+            refreshRequest = null;
             desired = { ...state.values, ...patch };
+            for (const field of Object.keys(patch) as TrainingSettingField[]) pending.add(field);
             publish({ values: desired });
             void drain();
         },
@@ -157,7 +212,9 @@ export function createTrainingSettingsStore(api: Api) {
             generation = Symbol();
             loading = null;
             motifRequest = null;
-            desired = null;
+            refreshRequest = null;
+            desired = { ...defaultTrainingSettings };
+            pending.clear();
             confirmed = { ...defaultTrainingSettings };
             state = initial();
             listeners.forEach((listener) => listener());
@@ -167,6 +224,6 @@ export function createTrainingSettingsStore(api: Api) {
 
 export const trainingSettings = createTrainingSettingsStore({
     chessriddleTrainingSettings: () => tauri.chessriddleTrainingSettings(),
-    chessriddleSaveTrainingSettings: (settings) => tauri.chessriddleSaveTrainingSettings(settings),
+    chessriddleSaveTrainingSettings: (change) => tauri.chessriddleSaveTrainingSettings(change),
     chessriddleTrainingMotifs: () => tauri.chessriddleTrainingMotifs(),
 });

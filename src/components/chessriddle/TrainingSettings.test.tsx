@@ -112,9 +112,17 @@ test("another motif reloads; mistakes and a pending submit keep their puzzle", a
 });
 
 test("timer switches save without a new puzzle", async () => {
-  const timer = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
-  expect(timer).toHaveLength(2);
-  await act(async () => timer[1].click());
+  const switches = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  expect(switches).toHaveLength(3);
+  await act(async () => switches[2].click());
   expect(mocks.change).toHaveBeenCalledExactlyOnceWith({ showTimer: true });
+  expect(mocks.next).not.toHaveBeenCalled();
+});
+
+test("Show moves saves the account setting without a new puzzle", async () => {
+  const showMoves = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')][1];
+  expect(showMoves.checked).toBe(false);
+  await act(async () => showMoves.click());
+  expect(mocks.change).toHaveBeenCalledExactlyOnceWith({ showMoves: true });
   expect(mocks.next).not.toHaveBeenCalled();
 });

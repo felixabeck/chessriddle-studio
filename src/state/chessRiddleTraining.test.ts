@@ -2,7 +2,12 @@ import { trainingSubmissionTree } from "@/utils/chessRiddleTraining";
 import { makeUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
 import { expect, test, vi } from "vitest";
-import type { TrainingHintRequest, TrainingPuzzle, TrainingVerdict } from "@/bindings";
+import type {
+    TrainingHintRequest,
+    TrainingPuzzle,
+    TrainingSettingsChange,
+    TrainingVerdict,
+} from "@/bindings";
 import {
     createChessRiddleTrainingSessions,
     chessRiddleTrainingSessions,
@@ -51,7 +56,9 @@ function deferred<T>() {
 function fixture(
     settingsApi = {
         chessriddleTrainingSettings: vi.fn().mockResolvedValue(defaultTrainingSettings),
-        chessriddleSaveTrainingSettings: vi.fn().mockImplementation(async (settings) => settings),
+        chessriddleSaveTrainingSettings: vi
+            .fn()
+            .mockImplementation(async ({ settings }: TrainingSettingsChange) => settings),
         chessriddleTrainingMotifs: vi.fn().mockResolvedValue(["fork", "pin"]),
     },
 ) {
@@ -185,7 +192,9 @@ test("two tabs share settings and summary while each submission keeps its reques
         chessriddleTrainingSettings: vi
             .fn()
             .mockResolvedValue({ ...defaultTrainingSettings, motif: "fork" }),
-        chessriddleSaveTrainingSettings: vi.fn().mockImplementation(async (values) => values),
+        chessriddleSaveTrainingSettings: vi
+            .fn()
+            .mockImplementation(async ({ settings }: TrainingSettingsChange) => settings),
         chessriddleTrainingMotifs: vi.fn().mockResolvedValue(["fork", "pin"]),
     });
     sessions.ensure("other");
@@ -957,7 +966,9 @@ test("each tactic starts with the saved rated choice; mistake retries are never 
         chessriddleTrainingSettings: vi
             .fn()
             .mockResolvedValue({ ...defaultTrainingSettings, ratedDefault: false }),
-        chessriddleSaveTrainingSettings: vi.fn().mockImplementation(async (values) => values),
+        chessriddleSaveTrainingSettings: vi
+            .fn()
+            .mockImplementation(async ({ settings }: TrainingSettingsChange) => settings),
         chessriddleTrainingMotifs: vi.fn().mockResolvedValue([]),
     });
     await sessions.next("tab");

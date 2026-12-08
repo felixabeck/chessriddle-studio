@@ -3647,6 +3647,8 @@
     "Training.Settings.Motif": "Motif",
     "Training.Settings.ReloadNotice": "Changer la difficulté ou le motif charge un nouveau problème.",
     "Training.Settings.Seconds": "{{seconds}} secondes",
+    "Training.Settings.ShowMoves": "Afficher les coups",
+    "Training.Settings.ShowMovesDescription": "Afficher tous les coups sur l'échiquier, y compris votre solution",
     "Training.Settings.ShowSolutionLength": "Afficher la longueur de la solution",
     "Training.Settings.ShowTimer": "Afficher le chronomètre",
     "Training.Settings.TimerMode": "Mode du chronomètre",

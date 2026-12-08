@@ -1,0 +1,16 @@
+/* The still board: the visible board keeps the puzzle position, and this board on top takes the
+   moves in the entered line. Only the piece being dragged, the selection and the move targets
+   show; the board and its pieces stay invisible, as on the website. */
+.inputLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.inputLayer :global(cg-board) {
+  background: none;
+}
+
+.inputLayer :global(cg-board piece:not(.dragging)) {
+  opacity: 0;
+}

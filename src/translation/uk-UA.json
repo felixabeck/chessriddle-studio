@@ -3764,6 +3764,8 @@
     "Training.Settings.Motif": "Мотив",
     "Training.Settings.ReloadNotice": "Зміна складності або мотиву завантажує нову задачу.",
     "Training.Settings.Seconds": "{{seconds}} секунд",
+    "Training.Settings.ShowMoves": "Показувати ходи",
+    "Training.Settings.ShowMovesDescription": "Показувати на дошці всі ходи, включно з вашим розв’язанням",
     "Training.Settings.ShowSolutionLength": "Показувати довжину розв’язання",
     "Training.Settings.ShowTimer": "Показувати таймер",
     "Training.Settings.TimerMode": "Режим таймера",

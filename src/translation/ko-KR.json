@@ -3413,6 +3413,8 @@
     "Training.Settings.Motif": "전술 주제",
     "Training.Settings.ReloadNotice": "난이도나 모티프를 바꾸면 새 퍼즐을 불러옵니다.",
     "Training.Settings.Seconds": "{{seconds}}초",
+    "Training.Settings.ShowMoves": "수 표시",
+    "Training.Settings.ShowMovesDescription": "해답을 포함한 모든 수를 보드에 표시합니다",
     "Training.Settings.ShowSolutionLength": "해답 길이 표시",
     "Training.Settings.ShowTimer": "타이머 표시",
     "Training.Settings.TimerMode": "타이머 모드",

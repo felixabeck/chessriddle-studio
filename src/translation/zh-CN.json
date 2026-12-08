@@ -3413,6 +3413,8 @@
     "Training.Settings.Motif": "主题",
     "Training.Settings.ReloadNotice": "更改难度或主题会加载新谜题。",
     "Training.Settings.Seconds": "{{seconds}} 秒",
+    "Training.Settings.ShowMoves": "显示着法",
+    "Training.Settings.ShowMovesDescription": "在棋盘上显示所有着法，包括你的答案",
     "Training.Settings.ShowSolutionLength": "显示解题长度",
     "Training.Settings.ShowTimer": "显示计时器",
     "Training.Settings.TimerMode": "计时模式",

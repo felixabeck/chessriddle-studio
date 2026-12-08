@@ -122,9 +122,9 @@ async chessriddleTrainingSettings() : Promise<Result<TrainingSettings, AccountEr
     else return { status: "error", error: e  as any };
 }
 },
-async chessriddleSaveTrainingSettings(settings: TrainingSettings) : Promise<Result<TrainingSettings, AccountError>> {
+async chessriddleSaveTrainingSettings(change: TrainingSettingsChange) : Promise<Result<TrainingSettings, AccountError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("chessriddle_save_training_settings", { settings }) };
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_save_training_settings", { change }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -4964,7 +4964,16 @@ export type TrainingReviewRatingLine = { label: string; value: number }
 export type TrainingSessionNote = { id: string; date: string; minutes: number; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; text: string; createdAt: number; updatedAt: number }
 export type TrainingSessionNoteListQuery = { startDate: string | null; endDate: string | null; limit: number; offset: number }
 export type TrainingSessionNoteListResult = { notes: TrainingSessionNote[]; total: number }
-export type TrainingSettings = { difficulty: number; motif: string | null; showTimer: boolean; showMoveCounter: boolean; timerMode: string; timerDuration: number; ratedDefault: boolean }
+/**
+ * One account setting. A save names the settings it changes, so it never writes back a value
+ * the website changed since Studio read it.
+ */
+export type TrainingSettingField = "difficulty" | "motif" | "showTimer" | "showMoveCounter" | "timerMode" | "timerDuration" | "ratedDefault" | "showMoves"
+export type TrainingSettings = { difficulty: number; motif: string | null; showTimer: boolean; showMoveCounter: boolean; timerMode: string; timerDuration: number; ratedDefault: boolean; showMoves: boolean }
+/**
+ * A save: the settings as the renderer holds them and the fields the user changed.
+ */
+export type TrainingSettingsChange = { settings: TrainingSettings; fields: TrainingSettingField[] }
 export type TrainingSide = "white" | "black"
 export type TrainingSource = "tactics" | "mistakes"
 export type TrainingSubmission = { puzzleId: number; source: TrainingSource; decisionFen: string; tree: TrainingTreeNode; elapsedMs: number; solutionShown: boolean; rated: boolean; idempotencyKey: string; motif: string | null }

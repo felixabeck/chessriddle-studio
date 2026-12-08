@@ -50,6 +50,63 @@ pub(crate) struct TrainingSettings {
     pub timer_duration: u32,
     // The website's `is_rated_default`: whether a new tactic starts rated.
     pub rated_default: bool,
+    // The website's `show_moves_on_board`: whether the board plays the entered moves while
+    // solving, or keeps the puzzle position still until the verdict.
+    pub show_moves: bool,
+}
+
+/// One account setting. A save names the settings it changes, so it never writes back a value
+/// the website changed since Studio read it.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum TrainingSettingField {
+    Difficulty,
+    Motif,
+    ShowTimer,
+    ShowMoveCounter,
+    TimerMode,
+    TimerDuration,
+    RatedDefault,
+    ShowMoves,
+}
+
+impl TrainingSettingField {
+    fn wire(self) -> &'static str {
+        match self {
+            Self::Difficulty => "puzzle_difficulty_offset",
+            Self::Motif => "selected_motif",
+            Self::ShowTimer => "show_timer",
+            Self::ShowMoveCounter => "show_move_counter",
+            Self::TimerMode => "timer_mode",
+            Self::TimerDuration => "timer_duration",
+            Self::RatedDefault => "is_rated_default",
+            Self::ShowMoves => "show_moves_on_board",
+        }
+    }
+}
+
+/// A save: the settings as the renderer holds them and the fields the user changed.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct TrainingSettingsChange {
+    pub settings: TrainingSettings,
+    pub fields: Vec<TrainingSettingField>,
+}
+
+impl TrainingSettingsChange {
+    /// The PATCH body: only the changed fields, each validated.
+    pub(crate) fn body(&self) -> Result<serde_json::Value, AccountError> {
+        let full = self.settings.body()?;
+        let mut body = serde_json::Map::new();
+        for field in &self.fields {
+            let name = field.wire();
+            body.insert(name.to_owned(), full[name].clone());
+        }
+        if body.is_empty() {
+            return Err(AccountError::InvalidRequest);
+        }
+        Ok(serde_json::Value::Object(body))
+    }
 }
 
 pub(crate) fn valid_motif(value: &str) -> bool {
@@ -72,7 +129,7 @@ pub(crate) fn validate_filters(
 }
 
 impl TrainingSettings {
-    pub(crate) fn body(&self) -> Result<serde_json::Value, AccountError> {
+    fn body(&self) -> Result<serde_json::Value, AccountError> {
         validate_filters(
             TrainingSource::Tactics,
             Some(self.difficulty),
@@ -91,6 +148,7 @@ impl TrainingSettings {
             "timer_mode": self.timer_mode,
             "timer_duration": self.timer_duration,
             "is_rated_default": self.rated_default,
+            "show_moves_on_board": self.show_moves,
         }))
     }
 }
@@ -107,6 +165,8 @@ pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
         timer_duration: serde_json::Value,
         #[serde(default)]
         is_rated_default: serde_json::Value,
+        #[serde(default)]
+        show_moves_on_board: serde_json::Value,
     }
     let wire: Wire = serde_json::from_slice(body).map_err(|_| AccountError::Server)?;
     Ok(TrainingSettings {
@@ -139,6 +199,8 @@ pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
             .map_or(DEFAULT_TIMER_DURATION, |value| value as u32),
         // The server's default: puzzles are rated unless the user turned it off.
         rated_default: wire.is_rated_default.as_bool().unwrap_or(true),
+        // The website's default: the board stays still while solving.
+        show_moves: wire.show_moves_on_board.as_bool().unwrap_or(false),
     })
 }
 
@@ -686,7 +748,9 @@ pub(crate) fn server_error(status: u16, body: &[u8]) -> AccountError {
     let reason = envelope.reason();
     // Specific reasons refine generic envelope codes such as CONFLICT and FORBIDDEN.
     let specific_reason = match (status, reason) {
-        (403, Some("desktop_route_forbidden")) => Some(AccountError::UpdateRequired),
+        (403, Some("desktop_route_forbidden" | "desktop_settings_field_forbidden")) => {
+            Some(AccountError::UpdateRequired)
+        }
         (409, Some("submission_in_progress")) => Some(AccountError::SubmissionInProgress),
         _ => None,
     };
@@ -716,12 +780,72 @@ mod tests {
     use serde_json::{json, Value};
 
     #[test]
+    fn a_settings_change_sends_only_its_fields() {
+        let settings = settings(&serde_json::to_vec(&json!({"puzzle_difficulty_offset":250,"selected_motif":null,"show_timer":true,"timer_mode":"down","timer_duration":180})).unwrap()).unwrap();
+        let change = |fields: Vec<TrainingSettingField>| TrainingSettingsChange {
+            settings: settings.clone(),
+            fields,
+        };
+        assert_eq!(
+            change(vec![TrainingSettingField::ShowMoves])
+                .body()
+                .unwrap(),
+            json!({"show_moves_on_board": false})
+        );
+        assert_eq!(
+            change(vec![
+                TrainingSettingField::Motif,
+                TrainingSettingField::RatedDefault
+            ])
+            .body()
+            .unwrap(),
+            json!({"selected_motif": null, "is_rated_default": true})
+        );
+        let every = [
+            TrainingSettingField::Difficulty,
+            TrainingSettingField::Motif,
+            TrainingSettingField::ShowTimer,
+            TrainingSettingField::ShowMoveCounter,
+            TrainingSettingField::TimerMode,
+            TrainingSettingField::TimerDuration,
+            TrainingSettingField::RatedDefault,
+            TrainingSettingField::ShowMoves,
+        ];
+        assert_eq!(
+            change(every.to_vec()).body().unwrap(),
+            settings.body().unwrap()
+        );
+        assert_eq!(change(vec![]).body(), Err(AccountError::InvalidRequest));
+        // Every value is validated, also one the change does not send.
+        assert_eq!(
+            TrainingSettingsChange {
+                settings: TrainingSettings {
+                    timer_mode: "sideways".into(),
+                    ..settings.clone()
+                },
+                fields: vec![TrainingSettingField::ShowMoves],
+            }
+            .body(),
+            Err(AccountError::InvalidRequest)
+        );
+    }
+
+    #[test]
     fn settings_normalise_reads_and_validate_every_renderer_field() {
         let valid = json!({"puzzle_difficulty_offset":250,"selected_motif":"mateIn2","show_timer":true,"timer_mode":"down","timer_duration":180,"secret":"hidden"});
         let dto = settings(&serde_json::to_vec(&valid).unwrap()).unwrap();
         assert_eq!(dto.difficulty, 250);
-        assert_eq!(dto.body().unwrap().as_object().unwrap().len(), 7);
+        assert_eq!(dto.body().unwrap().as_object().unwrap().len(), 8);
         assert!(dto.rated_default);
+        assert!(!dto.show_moves);
+        assert_eq!(dto.body().unwrap()["show_moves_on_board"], false);
+        let mut moves = valid.clone();
+        moves["show_moves_on_board"] = json!(true);
+        assert!(
+            settings(&serde_json::to_vec(&moves).unwrap())
+                .unwrap()
+                .show_moves
+        );
         assert_eq!(dto.body().unwrap()["is_rated_default"], true);
         let mut unrated = valid.clone();
         unrated["is_rated_default"] = json!(false);
@@ -737,7 +861,7 @@ mod tests {
                 .as_object()
                 .unwrap()
                 .len(),
-            7
+            8
         );
         for (field, bad) in [
             ("puzzle_difficulty_offset", json!(42)),
@@ -1563,6 +1687,12 @@ mod tests {
             (
                 403,
                 json!({"error":{"code":"FORBIDDEN","message":"Desktop route forbidden","details":{"reason":"desktop_route_forbidden"}}}),
+                AccountError::UpdateRequired,
+            ),
+            // A server that does not yet accept a setting Studio saves.
+            (
+                403,
+                json!({"error":{"code":"FORBIDDEN","message":"Forbidden","details":{"reason":"desktop_settings_field_forbidden"}}}),
                 AccountError::UpdateRequired,
             ),
             (

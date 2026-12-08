@@ -554,7 +554,7 @@ test("two mounted training tabs share settings and finished-attempt summaries", 
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
   mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
   mocks.chessriddleTrainingMotifs.mockResolvedValue(["fork"]);
-  mocks.chessriddleSaveTrainingSettings.mockImplementation(async (values) => values);
+  mocks.chessriddleSaveTrainingSettings.mockImplementation(async ({ settings }) => settings);
   mocks.chessriddleAccount.mockResolvedValue({
     ...connectedAccount,
     account: { ...connectedAccount.account, tactic_rating: 1500 },
@@ -760,7 +760,7 @@ test("training shortcuts respect bindings, disabled submit, fields, dialogs, mod
 test("the Rated choice saves the account default, locks after the first move and is hidden for mistakes", async () => {
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
   mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
-  mocks.chessriddleSaveTrainingSettings.mockImplementation(async (values) => values);
+  mocks.chessriddleSaveTrainingSettings.mockImplementation(async ({ settings }) => settings);
   await renderSource("chessriddle");
   const option = (value: string) =>
     document.querySelector<HTMLInputElement>(`[data-training-rated] input[value="${value}"]`);
@@ -768,9 +768,10 @@ test("the Rated choice saves the account default, locks after the first move and
   await act(async () => option("unrated")!.click());
   expect(sessions.get("puzzles-test")?.rated).toBe(false);
   await vi.waitFor(() =>
-    expect(mocks.chessriddleSaveTrainingSettings).toHaveBeenLastCalledWith(
-      expect.objectContaining({ ratedDefault: false }),
-    ),
+    expect(mocks.chessriddleSaveTrainingSettings).toHaveBeenLastCalledWith({
+      settings: expect.objectContaining({ ratedDefault: false }),
+      fields: ["ratedDefault"],
+    }),
   );
   await act(async () => sessions.append("puzzles-test", "e7e5"));
   expect(option("rated")?.disabled).toBe(true);
@@ -819,6 +820,105 @@ test("after the verdict a board move joins the tree as a variation", async () =>
   expect(mocks.board?.movable?.color).not.toBeUndefined();
   await humanMove("d7", "d5");
   expect(tree().root.children.map((child) => child.san)).toEqual(["e5", "d5"]);
+});
+
+test("the board keeps the puzzle position while solving unless Show moves is on", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
+  mocks.chessriddleSaveTrainingSettings.mockImplementation(async ({ settings }) => settings);
+  await renderSource("chessriddle");
+  const boards = () =>
+    [...document.querySelectorAll('[data-testid="actual-puzzle-board"]')].map((board) =>
+      board.getAttribute("data-fen"),
+    );
+  const depth = () => sessions.get("puzzles-test")?.treeStore?.getState().position.length;
+  await act(async () => sessions.append("puzzles-test", "e7e5"));
+  // The visible board keeps the puzzle position, the invisible one on top follows the line.
+  expect(boards()).toHaveLength(2);
+  expect(boards()[0]).toBe(trainingPuzzle.decisionFen);
+  expect(boards()[1]).toContain("4p3");
+  expect(document.querySelector("[data-puzzle-input-layer]")).not.toBeNull();
+  await humanMove("g1", "f3");
+  expect(depth()).toBe(2);
+  expect(boards()[0]).toBe(trainingPuzzle.decisionFen);
+  // Before the entrance move the board shows that position alone, as with Show moves on.
+  await act(async () => sessions.step("puzzles-test", "first"));
+  expect(boards()).toEqual([INITIAL_FEN]);
+  await act(async () => sessions.step("puzzles-test", "last"));
+  expect(boards()).toHaveLength(2);
+  // The board stays still while the answer is being checked.
+  const pending = deferred<TrainingVerdict>();
+  mocks.chessriddleTrainingSubmit.mockReturnValueOnce(pending.promise);
+  const submitting = act(async () => {
+    void sessions.submit("puzzles-test", true);
+  });
+  await submitting;
+  expect(sessions.get("puzzles-test")?.phase).toBe("submitting");
+  expect(boards()[0]).toBe(trainingPuzzle.decisionFen);
+  await act(async () =>
+    pending.resolve({
+      isCorrect: false,
+      tooShort: false,
+      ratingChange: 0,
+      playerRating: null,
+      puzzleRating: 1500,
+      rated: false,
+      ratingPending: false,
+      feedback: { code: "incorrect" },
+      correctVariation: [],
+      incorrectMove: null,
+      correctMove: null,
+      incorrectMovePath: null,
+    }),
+  );
+  // After the verdict the board follows the line again.
+  expect(boards()).toHaveLength(1);
+  await act(async () => sessions.next("puzzles-test"));
+  await act(async () => sessions.append("puzzles-test", "e7e5"));
+  expect(boards()).toHaveLength(2);
+  await act(async () => trainingSettings.change({ showMoves: true }));
+  await act(async () => trainingSettings.settled());
+  expect(mocks.chessriddleSaveTrainingSettings).toHaveBeenLastCalledWith({
+    settings: expect.objectContaining({ showMoves: true }),
+    fields: ["showMoves"],
+  });
+  expect(boards()).toHaveLength(1);
+  expect(boards()[0]).toContain("4p3");
+  expect(document.querySelector("[data-puzzle-input-layer]")).toBeNull();
+});
+
+test("opening the training tab rereads settings that were already loaded", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
+  await trainingSettings.load();
+  expect(trainingSettings.get().status).toBe("ready");
+  const reads = mocks.chessriddleTrainingSettings.mock.calls.length;
+  mocks.chessriddleTrainingSettings.mockResolvedValue({
+    ...defaultTrainingSettings,
+    showMoves: true,
+  });
+  await renderSource("chessriddle");
+  await vi.waitFor(() => expect(trainingSettings.get().values.showMoves).toBe(true));
+  expect(mocks.chessriddleTrainingSettings.mock.calls.length).toBe(reads + 1);
+});
+
+test("coming back to the window picks up a Show moves change made on the website", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
+  await renderSource("chessriddle");
+  await act(async () => sessions.append("puzzles-test", "e7e5"));
+  const boards = () => document.querySelectorAll('[data-testid="actual-puzzle-board"]').length;
+  expect(boards()).toBe(2);
+  const reads = mocks.chessriddleTrainingSettings.mock.calls.length;
+  mocks.chessriddleTrainingSettings.mockResolvedValue({
+    ...defaultTrainingSettings,
+    showMoves: true,
+  });
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await vi.waitFor(() => expect(boards()).toBe(1));
+  expect(mocks.chessriddleTrainingSettings.mock.calls.length).toBe(reads + 1);
 });
 
 test("training arrow keys leave a focused slider and an open engine-line preview alone", async () => {

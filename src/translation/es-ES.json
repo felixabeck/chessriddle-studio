@@ -3647,6 +3647,8 @@
     "Training.Settings.Motif": "Motivo",
     "Training.Settings.ReloadNotice": "Cambiar la dificultad o el motivo carga un nuevo problema.",
     "Training.Settings.Seconds": "{{seconds}} segundos",
+    "Training.Settings.ShowMoves": "Mostrar jugadas",
+    "Training.Settings.ShowMovesDescription": "Mostrar todas las jugadas en el tablero, incluida tu solución",
     "Training.Settings.ShowSolutionLength": "Mostrar longitud de la solución",
     "Training.Settings.ShowTimer": "Mostrar temporizador",
     "Training.Settings.TimerMode": "Modo del temporizador",

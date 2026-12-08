@@ -3764,6 +3764,8 @@
     "Training.Settings.Motif": "Матыў",
     "Training.Settings.ReloadNotice": "Змена складанасці або матыву загружае новую задачу.",
     "Training.Settings.Seconds": "{{seconds}} секунд",
+    "Training.Settings.ShowMoves": "Паказваць хады",
+    "Training.Settings.ShowMovesDescription": "Паказваць на дошцы ўсе хады, уключаючы ваша рашэнне",
     "Training.Settings.ShowSolutionLength": "Паказваць даўжыню рашэння",
     "Training.Settings.ShowTimer": "Паказваць таймер",
     "Training.Settings.TimerMode": "Рэжым таймера",

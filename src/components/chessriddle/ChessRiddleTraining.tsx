@@ -71,13 +71,29 @@ export default function ChessRiddleTraining({
   useEffect(() => {
     if (phase === "verdict") void sessions.refreshMistakeCount(id);
   }, [id, phase]);
+  // The settings belong to the account: a change made on the website shows up when the user
+  // comes back to Studio.
+  useEffect(() => {
+    const refresh = () => void trainingSettings.refresh();
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
   const solving = phase === "solving";
   const position = atStart
     ? puzzle && positionFromFen(puzzle.preEntranceFen)[0]
     : node && positionFromFen(node.fen)[0];
+  // With the website's Show moves off, the board keeps the puzzle position until the verdict,
+  // while the moves are entered in the Variation Tree.
+  const stillPosition =
+    (solving || phase === "submitting") && !atStart && puzzle && !settings.values.showMoves
+      ? positionFromFen(puzzle.decisionFen)[0]
+      : null;
   const lastMove = atStart
     ? undefined
-    : (node?.move ?? (puzzle ? parseUci(puzzle.entranceMove) : undefined));
+    : stillPosition && puzzle
+      ? parseUci(puzzle.entranceMove)
+      : (node?.move ?? (puzzle ? parseUci(puzzle.entranceMove) : undefined));
   // After the verdict the board is free for analysis, as on the website.
   const canPlay = (solving || phase === "verdict") && !atStart;
   // The hint belongs to the position it was asked for and is gone once the position changes.
@@ -251,6 +267,7 @@ export default function ChessRiddleTraining({
             position={position}
             orientation={puzzle.sideToMove}
             lastMove={lastMove}
+            stillPosition={stillPosition}
             canPlay={canPlay}
             onMove={(move) =>
               solving ? sessions.append(id, makeUci(move)) : sessions.explore(id, makeUci(move))

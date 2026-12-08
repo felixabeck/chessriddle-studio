@@ -274,13 +274,17 @@ test.each([
                 return tauri.chessriddleTrainingSettings();
             case "chessriddleSaveTrainingSettings":
                 return tauri.chessriddleSaveTrainingSettings({
-                    difficulty: 0,
-                    motif: null,
-                    showTimer: false,
-                    showMoveCounter: false,
-                    timerMode: "up",
-                    timerDuration: 300,
-                    ratedDefault: true,
+                    settings: {
+                        difficulty: 0,
+                        motif: null,
+                        showTimer: false,
+                        showMoveCounter: false,
+                        timerMode: "up",
+                        timerDuration: 300,
+                        ratedDefault: true,
+                        showMoves: false,
+                    },
+                    fields: ["showMoves"],
                 });
             case "chessriddleTrainingMotifs":
                 return tauri.chessriddleTrainingMotifs();

@@ -96,6 +96,13 @@ export default function TrainingSettings({
           onChange={(event) => settings.change({ showMoveCounter: event.currentTarget.checked })}
         />
         <Switch
+          label={t("Training.Settings.ShowMoves")}
+          description={t("Training.Settings.ShowMovesDescription")}
+          checked={values.showMoves}
+          disabled={disabled}
+          onChange={(event) => settings.change({ showMoves: event.currentTarget.checked })}
+        />
+        <Switch
           label={t("Training.Settings.ShowTimer")}
           checked={values.showTimer}
           disabled={disabled}

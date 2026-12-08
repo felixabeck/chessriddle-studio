@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import type { TrainingSettings } from "@/bindings";
+import type { TrainingSettings, TrainingSettingsChange } from "@/bindings";
 import {
     createTrainingSettingsStore,
     defaultTrainingSettings,
@@ -19,7 +19,9 @@ function fixture() {
         chessriddleTrainingSettings: vi
             .fn()
             .mockResolvedValue({ ...defaultTrainingSettings, difficulty: 250, motif: "fork" }),
-        chessriddleSaveTrainingSettings: vi.fn(async (settings: TrainingSettings) => settings),
+        chessriddleSaveTrainingSettings: vi.fn(
+            async (change: TrainingSettingsChange): Promise<TrainingSettings> => change.settings,
+        ),
         chessriddleTrainingMotifs: vi.fn().mockResolvedValue(["fork", "pin"]),
     };
     return { api, store: createTrainingSettingsStore(api) };
@@ -87,11 +89,18 @@ test("saves serialize and send the newest change after the in-flight save", asyn
     save.resolve({ ...store.get().values, motif: "fork", showTimer: false });
     await vi.waitFor(() => expect(store.get().saving).toBe(false));
     expect(api.chessriddleSaveTrainingSettings).toHaveBeenCalledTimes(2);
+    expect(api.chessriddleSaveTrainingSettings).toHaveBeenNthCalledWith(1, {
+        settings: { ...defaultTrainingSettings, difficulty: -250, motif: "fork" },
+        fields: ["difficulty"],
+    });
     expect(api.chessriddleSaveTrainingSettings).toHaveBeenLastCalledWith({
-        ...defaultTrainingSettings,
-        difficulty: -250,
-        motif: "pin",
-        showTimer: true,
+        settings: {
+            ...defaultTrainingSettings,
+            difficulty: -250,
+            motif: "pin",
+            showTimer: true,
+        },
+        fields: ["motif", "showTimer"],
     });
     expect(store.effective().motif).toBe("pin");
 });
@@ -153,10 +162,66 @@ test("solution length is off by default and survives saves in the existing setti
     store.change({ difficulty: 500 });
     await store.settled();
     expect(api.chessriddleSaveTrainingSettings).toHaveBeenCalledWith({
-        ...defaultTrainingSettings,
-        difficulty: 500,
-        showMoveCounter: true,
+        settings: { ...defaultTrainingSettings, difficulty: 500, showMoveCounter: true },
+        fields: ["difficulty"],
     });
+});
+
+test("Show moves is off by default and a save sends only that field", async () => {
+    expect(defaultTrainingSettings.showMoves).toBe(false);
+    const { api, store } = fixture();
+    await store.load();
+    // The website changed the timer since Studio read the settings: the save must not undo it.
+    api.chessriddleSaveTrainingSettings.mockImplementationOnce(async ({ settings }) => ({
+        ...settings,
+        timerDuration: 60,
+    }));
+    store.change({ showMoves: true });
+    await store.settled();
+    expect(api.chessriddleSaveTrainingSettings).toHaveBeenCalledWith({
+        settings: { ...defaultTrainingSettings, difficulty: 250, motif: "fork", showMoves: true },
+        fields: ["showMoves"],
+    });
+    expect(store.get().values.showMoves).toBe(true);
+    expect(store.get().values.timerDuration).toBe(60);
+});
+
+test("refresh shows a change made on the website", async () => {
+    const { api, store } = fixture();
+    await store.load();
+    api.chessriddleTrainingSettings.mockResolvedValueOnce({
+        ...defaultTrainingSettings,
+        showMoves: true,
+    });
+    await store.refresh();
+    expect(store.get().values.showMoves).toBe(true);
+    expect(store.effective().showMoves).toBe(true);
+    api.chessriddleTrainingSettings.mockRejectedValueOnce("network");
+    await store.refresh();
+    expect(store.get().values.showMoves).toBe(true);
+    expect(store.get().status).toBe("ready");
+});
+
+test("a local change wins over a refresh that is still running", async () => {
+    const { api, store } = fixture();
+    await store.load();
+    const read = deferred<TrainingSettings>();
+    api.chessriddleTrainingSettings.mockReturnValueOnce(read.promise);
+    const refresh = store.refresh();
+    store.change({ showMoves: true });
+    read.resolve({ ...defaultTrainingSettings, showMoves: false });
+    await refresh;
+    await store.settled();
+    expect(store.get().values.showMoves).toBe(true);
+    // A refresh does not start while a change is being saved.
+    const save = deferred<TrainingSettings>();
+    api.chessriddleSaveTrainingSettings.mockReturnValueOnce(save.promise);
+    store.change({ showTimer: true });
+    const calls = api.chessriddleTrainingSettings.mock.calls.length;
+    await store.refresh();
+    expect(api.chessriddleTrainingSettings.mock.calls.length).toBe(calls);
+    save.resolve({ ...store.get().values });
+    await store.settled();
 });
 
 test("subscribers observe the effective solution length after confirmation and reconciliation", async () => {
@@ -186,4 +251,98 @@ test("subscribers observe the effective solution length after confirmation and r
     const count = observed.length;
     store.reset();
     expect(observed).toHaveLength(count);
+});
+
+test("refresh waits for loaded settings and a reset retires a running refresh", async () => {
+    const { api, store } = fixture();
+    await store.refresh();
+    expect(api.chessriddleTrainingSettings).not.toHaveBeenCalled();
+    api.chessriddleTrainingSettings.mockRejectedValueOnce("network");
+    await store.load();
+    expect(store.get().status).toBe("unavailable");
+    await store.refresh();
+    expect(api.chessriddleTrainingSettings).toHaveBeenCalledOnce();
+    await store.load(true);
+    const read = deferred<TrainingSettings>();
+    api.chessriddleTrainingSettings.mockReturnValueOnce(read.promise);
+    const refresh = store.refresh();
+    store.reset();
+    read.resolve({ ...defaultTrainingSettings, showMoves: true });
+    await refresh;
+    expect(store.get().status).toBe("idle");
+    expect(store.get().values).toEqual(defaultTrainingSettings);
+});
+
+test("a forced load supersedes a running refresh", async () => {
+    const { api, store } = fixture();
+    await store.load();
+    const read = deferred<TrainingSettings>();
+    api.chessriddleTrainingSettings.mockReturnValueOnce(read.promise);
+    const refresh = store.refresh();
+    api.chessriddleTrainingSettings.mockResolvedValueOnce({
+        ...defaultTrainingSettings,
+        showTimer: true,
+    });
+    await store.load(true);
+    read.resolve({ ...defaultTrainingSettings, showTimer: false });
+    await refresh;
+    expect(store.get().values.showTimer).toBe(true);
+});
+
+test.each(["notConnected", "authentication", "invalidGrant"])(
+    "a refresh that finds the account gone (%s) forgets its settings and shows why",
+    async (code) => {
+        const { api, store } = fixture();
+        await store.load();
+        api.chessriddleTrainingSettings.mockRejectedValueOnce(code);
+        await store.refresh();
+        expect(store.get().status).toBe("unavailable");
+        expect(store.get().error).toBe(code);
+        expect(store.get().values).toEqual(defaultTrainingSettings);
+        // A change made while the refresh ran wins; the save reports its own failure.
+        await store.load(true);
+        const read = deferred<TrainingSettings>();
+        api.chessriddleTrainingSettings.mockReturnValueOnce(read.promise);
+        const refresh = store.refresh();
+        store.change({ showMoves: true });
+        read.reject(code);
+        await refresh;
+        await store.settled();
+        expect(store.get().status).toBe("ready");
+        expect(store.get().values.showMoves).toBe(true);
+    },
+);
+
+test("while a later change waits, a confirmed save shows the server's other values under it", async () => {
+    const { api, store } = fixture();
+    await store.load();
+    const first = deferred<TrainingSettings>();
+    const second = deferred<TrainingSettings>();
+    api.chessriddleSaveTrainingSettings
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+    store.change({ difficulty: -250 });
+    store.change({ motif: "pin" });
+    // The website changed the timer meanwhile; the server answers with it.
+    first.resolve({
+        ...defaultTrainingSettings,
+        difficulty: -250,
+        motif: "fork",
+        timerDuration: 60,
+    });
+    await vi.waitFor(() => expect(api.chessriddleSaveTrainingSettings).toHaveBeenCalledTimes(2));
+    expect(store.get().values).toEqual({
+        ...defaultTrainingSettings,
+        difficulty: -250,
+        motif: "pin",
+        timerDuration: 60,
+    });
+    second.resolve({
+        ...defaultTrainingSettings,
+        difficulty: -250,
+        motif: "pin",
+        timerDuration: 60,
+    });
+    await store.settled();
+    expect(store.effective().motif).toBe("pin");
 });

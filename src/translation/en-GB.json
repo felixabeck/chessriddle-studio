@@ -3530,6 +3530,8 @@
     "Training.Settings.Motif": "Motif",
     "Training.Settings.ReloadNotice": "Changing the difficulty or motif loads a new puzzle.",
     "Training.Settings.Seconds": "{{seconds}} seconds",
+    "Training.Settings.ShowMoves": "Show moves",
+    "Training.Settings.ShowMovesDescription": "Display all moves on the board, including your solution",
     "Training.Settings.ShowSolutionLength": "Show solution length",
     "Training.Settings.ShowTimer": "Show timer",
     "Training.Settings.TimerMode": "Timer mode",

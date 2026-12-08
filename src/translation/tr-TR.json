@@ -3530,6 +3530,8 @@
     "Training.Settings.Motif": "Motif",
     "Training.Settings.ReloadNotice": "Zorluğu veya motifi değiştirmek yeni bir bulmaca yükler.",
     "Training.Settings.Seconds": "{{seconds}} saniye",
+    "Training.Settings.ShowMoves": "Hamleleri Göster",
+    "Training.Settings.ShowMovesDescription": "Çözümün dahil tüm hamleleri tahtada göster",
     "Training.Settings.ShowSolutionLength": "Çözüm Uzunluğunu Göster",
     "Training.Settings.ShowTimer": "Zamanlayıcıyı göster",
     "Training.Settings.TimerMode": "Zamanlayıcı modu",

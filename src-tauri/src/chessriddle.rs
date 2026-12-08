@@ -2,8 +2,8 @@
 
 use crate::{
     chessriddle_training::{
-        self as training, TrainingHintRequest, TrainingPuzzle, TrainingSettings, TrainingSource,
-        TrainingSubmission, TrainingVerdict,
+        self as training, TrainingHintRequest, TrainingPuzzle, TrainingSettings,
+        TrainingSettingsChange, TrainingSource, TrainingSubmission, TrainingVerdict,
     },
     credentials::{ChessRiddleAccountHandle, ChessRiddleAccountMetadata, ChessRiddleCredentials},
     error::Error,
@@ -402,7 +402,7 @@ fn token_response(status: u16, body: &[u8]) -> Result<Tokens, AccountError> {
 type BrowserOpener = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 enum Action {
     Next(TrainingSource, Vec<i32>, Option<i32>, Option<String>),
-    Settings(Option<TrainingSettings>),
+    Settings(Option<TrainingSettingsChange>),
     Motifs,
     OpenWebsite(BrowserOpener),
     MistakeCount,
@@ -1003,9 +1003,12 @@ impl Worker {
 
     async fn settings(
         &mut self,
-        settings: Option<TrainingSettings>,
+        change: Option<TrainingSettingsChange>,
     ) -> Result<Reply, AccountError> {
-        let body = settings.as_ref().map(TrainingSettings::body).transpose()?;
+        let body = change
+            .as_ref()
+            .map(TrainingSettingsChange::body)
+            .transpose()?;
         let url = self.endpoints.api("/users/me/settings");
         let (status, response) = self
             .authenticated(self.http.clone(), |http| {
@@ -1398,10 +1401,10 @@ pub(crate) async fn chessriddle_training_settings(
 #[specta::specta]
 pub(crate) async fn chessriddle_save_training_settings(
     state: tauri::State<'_, crate::AppState>,
-    settings: TrainingSettings,
+    change: TrainingSettingsChange,
 ) -> Result<TrainingSettings, AccountError> {
     match owner(&state)?
-        .request(Action::Settings(Some(settings)))
+        .request(Action::Settings(Some(change)))
         .await?
     {
         Reply::Settings(value) => Ok(value),
@@ -1505,6 +1508,7 @@ pub(crate) async fn disconnect_chessriddle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chessriddle_training::TrainingSettingField;
     use crate::credentials::{CredentialStore, MemoryCredentialStore};
 
     #[test]
@@ -1688,7 +1692,7 @@ mod tests {
     }
 
     fn settings_response() -> serde_json::Value {
-        serde_json::json!({"puzzle_difficulty_offset":250,"selected_motif":"fork","show_timer":true,"show_move_counter":true,"timer_mode":"down","timer_duration":180,"is_rated_default":false})
+        serde_json::json!({"puzzle_difficulty_offset":250,"selected_motif":"fork","show_timer":true,"show_move_counter":true,"timer_mode":"down","timer_duration":180,"is_rated_default":false,"show_moves_on_board":true})
     }
 
     async fn training_settings(headers: HeaderMap) -> Json<serde_json::Value> {
@@ -1705,8 +1709,12 @@ mod tests {
         attribution(&headers);
         assert!(headers.contains_key("authorization"));
         state.settings_patches.lock().unwrap().push(body.clone());
-        assert_eq!(body, settings_response());
-        Json(body)
+        let mut saved = settings_response();
+        for (field, value) in body.as_object().unwrap() {
+            assert!(saved.get(field).is_some(), "unknown settings field {field}");
+            saved[field] = value.clone();
+        }
+        Json(saved)
     }
 
     async fn training_motifs(headers: HeaderMap) -> Json<serde_json::Value> {
@@ -2022,6 +2030,7 @@ mod tests {
             timer_mode: "down".into(),
             timer_duration: 180,
             rated_default: false,
+            show_moves: true,
         };
         let mut invalid_settings = Vec::new();
         for difficulty in [-501, -1, 1, 501] {
@@ -2076,9 +2085,19 @@ mod tests {
                 ..valid.clone()
             });
         }
-        for settings in invalid_settings {
+        let changes = invalid_settings
+            .into_iter()
+            .map(|settings| TrainingSettingsChange {
+                settings,
+                fields: vec![TrainingSettingField::ShowMoves],
+            })
+            .chain([TrainingSettingsChange {
+                settings: valid.clone(),
+                fields: vec![],
+            }]);
+        for change in changes {
             assert!(matches!(
-                owner.request(Action::Settings(Some(settings))).await,
+                owner.request(Action::Settings(Some(change))).await,
                 Err(AccountError::InvalidRequest)
             ));
             assert!(fixture.state.settings_patches.lock().unwrap().is_empty());
@@ -2126,13 +2145,35 @@ mod tests {
         };
         assert_eq!(settings.difficulty, 250);
         assert!(!settings.rated_default);
-        assert!(matches!(
-            owner
-                .request(Action::Settings(Some(settings)))
-                .await
+        assert!(settings.show_moves);
+        // A save sends only the fields it names, so a value changed on the website survives.
+        let saved = match owner
+            .request(Action::Settings(Some(TrainingSettingsChange {
+                settings: TrainingSettings {
+                    show_moves: false,
+                    timer_duration: 60,
+                    ..settings.clone()
+                },
+                fields: vec![TrainingSettingField::ShowMoves],
+            })))
+            .await
+            .unwrap()
+        {
+            Reply::Settings(value) => value,
+            _ => panic!("expected settings"),
+        };
+        assert_eq!(
+            fixture
+                .state
+                .settings_patches
+                .lock()
+                .unwrap()
+                .last()
                 .unwrap(),
-            Reply::Settings(_)
-        ));
+            &serde_json::json!({"show_moves_on_board": false})
+        );
+        assert!(!saved.show_moves);
+        assert_eq!(saved.timer_duration, 180);
         owner
             .request(Action::Next(
                 TrainingSource::Tactics,
@@ -2501,14 +2542,18 @@ mod tests {
             Action::OpenUpgrade(Arc::new(|_| panic!("release opener must not run"))),
             Action::OpenWebsite(Arc::new(|_| panic!("release opener must not run"))),
             Action::Settings(None),
-            Action::Settings(Some(TrainingSettings {
-                difficulty: 0,
-                motif: None,
-                show_timer: false,
-                show_move_counter: false,
-                timer_mode: "up".into(),
-                timer_duration: 300,
-                rated_default: true,
+            Action::Settings(Some(TrainingSettingsChange {
+                settings: TrainingSettings {
+                    difficulty: 0,
+                    motif: None,
+                    show_timer: false,
+                    show_move_counter: false,
+                    timer_mode: "up".into(),
+                    timer_duration: 300,
+                    rated_default: true,
+                    show_moves: false,
+                },
+                fields: vec![TrainingSettingField::ShowMoves],
             })),
             Action::Motifs,
         ] {

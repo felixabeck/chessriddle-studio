@@ -54,6 +54,8 @@ const settings: TrainingSettings = {
     timerMode: "up",
     timerDuration: 300,
     ratedDefault: true,
+    // The board follows the entered moves in these scenarios; the still board has its own test.
+    showMoves: true,
 };
 const commands: NonNullable<MockScenario["commands"]> = {
     chessriddle_training_available: { result: true },
@@ -298,11 +300,14 @@ for (const locale of ["en-US", "de-DE"] as const) {
                         .filter((call) => call.command === "chessriddle_save_training_settings")
                         .at(-1)?.args,
                 ).toMatchObject({
-                    settings: {
-                        ...dialogSettings,
-                        difficulty: 250,
-                        motif: "fork",
-                        showMoveCounter: true,
+                    change: {
+                        settings: {
+                            ...dialogSettings,
+                            difficulty: 250,
+                            motif: "fork",
+                            showMoveCounter: true,
+                        },
+                        fields: ["showMoveCounter"],
                     },
                 });
                 expect(
@@ -371,7 +376,8 @@ test("unknown motifs appear under Other and All motifs resets the saved selectio
                 .filter((call) => call.command === "chessriddle_save_training_settings")
                 .map((call) => call.args),
         );
-    await expect.poll(saves).toEqual([{ settings: { ...settings, motif: "futureMotif42" } }]);
+    const motifSave = { settings: { ...settings, motif: "futureMotif42" }, fields: ["motif"] };
+    await expect.poll(saves).toEqual([{ change: motifSave }]);
     await trigger.click();
     await picker.getByText("All", { exact: true }).click();
     await expect(picker.getByRole("radio", { name: "All", exact: true })).toBeChecked();
@@ -380,7 +386,7 @@ test("unknown motifs appear under Other and All motifs resets the saved selectio
     await expect(trigger).toHaveAccessibleName("Motif All motifs");
     await expect
         .poll(saves)
-        .toEqual([{ settings: { ...settings, motif: "futureMotif42" } }, { settings }]);
+        .toEqual([{ change: motifSave }, { change: { settings, fields: ["motif"] } }]);
 });
 
 test("solution length switch reverts after a refused save through the settings error path", async ({
@@ -408,7 +414,14 @@ test("solution length switch reverts after a refused save through the settings e
         calls
             .filter((call) => call.command === "chessriddle_save_training_settings")
             .map((call) => call.args),
-    ).toEqual([{ settings: { ...settings, showMoveCounter: true } }]);
+    ).toEqual([
+        {
+            change: {
+                settings: { ...settings, showMoveCounter: true },
+                fields: ["showMoveCounter"],
+            },
+        },
+    ]);
     expect(calls.filter((call) => call.command === "chessriddle_training_settings")).toHaveLength(
         2,
     );
@@ -497,15 +510,22 @@ test("each timer control saves its changed value", async ({ page, mockScenario }
                 .map((call) => call.args),
         );
     await dialog.getByRole("switch", { name: "Show timer" }).click();
-    await expect.poll(saves).toEqual([{ settings: shown }]);
+    const saved = (value: TrainingSettings, field: string) => ({
+        change: { settings: value, fields: [field] },
+    });
+    await expect.poll(saves).toEqual([saved(shown, "showTimer")]);
     await dialog.getByLabel("Timer mode", { exact: true }).click();
     await page.getByRole("option", { name: "Count down", exact: true }).click();
-    await expect.poll(saves).toEqual([{ settings: shown }, { settings: countdown }]);
+    await expect.poll(saves).toEqual([saved(shown, "showTimer"), saved(countdown, "timerMode")]);
     await dialog.getByLabel("Duration", { exact: true }).click();
     await page.getByRole("option", { name: "10 min", exact: true }).click();
     await expect
         .poll(saves)
-        .toEqual([{ settings: shown }, { settings: countdown }, { settings: duration }]);
+        .toEqual([
+            saved(shown, "showTimer"),
+            saved(countdown, "timerMode"),
+            saved(duration, "timerDuration"),
+        ]);
 });
 
 test("profile read errors show in the training panel and Retry restores it", async ({
@@ -707,6 +727,39 @@ test("account solution length setting shows deepest branch plies and gates submi
     await expect(panel.locator("[data-training-move-count]")).toHaveText("3 / 3");
 });
 
+test("with Show moves off the board keeps the puzzle position until the verdict", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({
+        commands: {
+            ...connectedCommands,
+            chessriddle_training_settings: { result: { ...settings, showMoves: false } },
+        },
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Puzzles", exact: true }).click();
+    const panel = page.locator("[data-training-panel]");
+    const input = page.locator("#left [data-puzzle-input-layer] cg-board");
+    await playTrainingMove(page, input, "e7", "e5");
+    await playTrainingMove(page, input, "g1", "f3");
+    // Both moves are in the Variation Tree (Nf3 shows with a piece icon).
+    await expect(panel).toContainText("e5");
+    await expect(panel).toContainText("f3");
+    // The board that takes the moves shows no piece of its own.
+    expect(
+        await input.evaluate((board) =>
+            [...board.querySelectorAll("piece")].every(
+                (piece) => getComputedStyle(piece).opacity === "0",
+            ),
+        ),
+    ).toBe(true);
+    await captureTraining(page, page.locator("#left"), "still-board-solving.png", false);
+    await panel.getByRole("button", { name: "Show solution", exact: true }).click();
+    await expect(page.locator("#left [data-puzzle-input-layer]")).toHaveCount(0);
+    await expect(page.locator("#left cg-board")).toHaveCount(1);
+});
+
 test("solution length changes immediately on the current puzzle and preserves deeper moves", async ({
     page,
     mockScenario,
@@ -843,12 +896,20 @@ test("solution length toggles preserve too-short recovery and require a changed 
                 .filter((call) => call.command === "chessriddle_save_training_settings")
                 .map((call) => call.args),
         );
-    await expect
-        .poll(savedSettings)
-        .toEqual([
-            { settings: { ...settings, showMoveCounter: false } },
-            { settings: { ...settings, showMoveCounter: true } },
-        ]);
+    await expect.poll(savedSettings).toEqual([
+        {
+            change: {
+                settings: { ...settings, showMoveCounter: false },
+                fields: ["showMoveCounter"],
+            },
+        },
+        {
+            change: {
+                settings: { ...settings, showMoveCounter: true },
+                fields: ["showMoveCounter"],
+            },
+        },
+    ]);
     await playTrainingMove(page, board, "f1", "c4");
     await expect(panel.locator("[data-training-move-count]")).toHaveText("4 / 3");
     await expect(submit).toBeEnabled();
