@@ -32791,3 +32791,21 @@ Fixed in cf864e22f: tests in `src-tauri/src/book/tests.rs` take the untested bra
 * **Proof:** job 147823146605 log (attempt 1); attempt 2 of the same run green.
 * **CI run:** 48163812714
 * **Fix:** find what `render_page` mapped to UnreadableBook on macOS (helper exit, timeout or decode error) and either fix the cause or give the test the helper deadline the product uses; the book-pdf build session owns the area.
+
+---
+
+## 2026-12-09 — filed through the inbox spool
+
+### Linux CI: "Use website" without downloads intermittently leaves the file in Conflict
+* **ID:** f-20261209-02 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-09, CI wait after the reference-database push 2822a0291
+* **CI run:** 48180356853
+* **Repair owner:** Claude Code session 03068287 on tuxedo-atlas, 2026-12-09T00:30Z
+* **First red:** Test run 48180356853 on `2822a0291` (job 147881351391, `rust`). `2822a0291` changes no Rust (renderer and translations only); the run before it on `1a2b849c5` had `rust` green, the failed-job rerun of 48180356853 passed `rust`, and run 48183695709 on `8d8a6fe71` (same code) passed `rust`.
+* **Where:** `src-tauri/src/library_sync/worker.rs`, test `without_downloads_on_the_website_use_website_sends_nothing_and_sync_goes_on`, the `wait_for_state(.. last_attempt_of(s).is_some())` after `resolve(&b, LibrarySyncResolution::UseWebsite)`.
+* **Failure scenario:** CI log: "panicked at src/library_sync/worker.rs:4089:13: worker never reached the awaited state; last snapshot: Attention { count: 1 }; files: [("Alpha", true, Conflict { server_version: 2, local_sha: "0217…", last_attempt: None })]" after the 120 s HANG_GUARD; 5195 passed, 1 failed.
+* **Defect:** In this run the UseWebsite resolution left Alpha in Conflict with no recorded attempt for 120 s. Either the resolution raced the worker (for example a run in flight from `conflicted_device` that re-set the conflict after the resolution was applied, or `list_without_download` being set after the worker had already listed) or the attempt never started. Not yet known which; the same race in the product would leave a user's conflict unresolved after choosing Use website. f-20261208-03 (handled) was a different failure of the same test module (Windows read during replace).
+* **Fix:** find what consumes the resolution while a run started by `conflicted_device` is still in flight, and make the resolution survive that run (or the test wait for the worker to be idle before resolving if the product already queues it correctly).
+* **Proof:** a loop of the test (`cargo test --bins -- library_sync::worker::tests::without_downloads_on_the_website` many times under load) that reproduces the Conflict snapshot before the fix and never after it.
