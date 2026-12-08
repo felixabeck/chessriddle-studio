@@ -32663,3 +32663,20 @@ Already fixed by a6b2862ce under f-20261208-03, which was filed in parallel for 
 * **Failure scenario:** 4 cores, 20 legal moves added on the board one per second to a 6,517-move repertoire with the 12.4M-game reference: every core saturated for the whole 20 s, coverage figures shown as older ones marked "Updating…" until 4.2 s after the last move.
 * **Open question:** is there an exact way to answer a new position without scanning every game — for example a persistent position→games index beside the `.ecsi` sidecar, or answering a child position from the games that reached its parent plus a bounded transposition check — and is its disk and build cost (an exact index over every ply of 12.4M games runs into many GB; a ply-limited one would give inexact counts and change the figures) worth it against the measured cost above? Rejected in the row-60 build: holding cursor reads back until the demands are quiet (saves the scans during fast editing, but every new position's table arrives at least a second later) and one scan thread fewer for the interface (no consistent frame-gap gain, figures 2–5 s later; d-20261208-04).
 * **Proof:** a real-app measurement on the same 12.4M-game copy shows the per-new-position CPU cost removed or bounded, with exact counts unchanged against `scan_position_stats` for a sample of positions.
+
+---
+
+## 2026-12-08 — filed through the inbox spool
+
+### Remote CI repair: Test
+* **ID:** f-20261208-06 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 72d2e92e-ec21-4247-8189-bc29cbf78ba9
+
+* **Impact class:** tooling
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `e2e (1/3)`.
+* **Defect:** failed jobs: `e2e (1/3)` (first red run undetermined (older run 47994407164 is not completed)).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/47994645345
+* **Proof:** `gh run view 47994645345 --log-failed`
+* **CI run:** 47994645345
+* **Repair owner:** 5ae789f6-2081-4b36-b850-334990eb4490 on tuxedo-atlas, 2026-12-08T05:53:47Z
