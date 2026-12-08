@@ -60,6 +60,7 @@ pub(crate) use repository::cancel_snapshot_copy_after_chunks;
 #[cfg(test)]
 pub(crate) use repository::test_target;
 pub(crate) mod position_counts;
+mod position_signature;
 mod schema;
 mod search;
 #[cfg(test)]

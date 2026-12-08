@@ -28,13 +28,24 @@ use std::io::Read;
 use crate::infra::fs::atomic_replace;
 
 const MAGIC: &[u8; 4] = b"ECSI";
-const VERSION: u32 = 8;
+const VERSION: u32 = 9;
 const ARCHIVE_ALIGNMENT: usize = 16;
 const HEADER_SIZE: usize = 32;
 const CHUNK_HEADER_SIZE: usize = 16;
 const MAX_SOURCE_BYTES: usize = 1024 * 1024;
 pub(crate) const CHUNK_ENTRY_LIMIT: usize = 4_096;
 pub(crate) const CHUNK_PAYLOAD_TARGET_BYTES: usize = 4 * 1024 * 1024;
+/// Bit 63 of a record header's second word marks a signature segment record; a chunk record's
+/// second word is its entry count, at most `CHUNK_ENTRY_LIMIT`.
+const SEGMENT_RECORD_TAG: u64 = 1 << 63;
+/// Every game's signatures are recorded up to its first depth above this bound
+/// (`db::position_signature`). Measured on a 12.4M-game reference (2026-12-08): 98 % or more of
+/// the positions up to ply 24 lie within it, and its segments cost about 43 bytes per game.
+const SIGNATURE_DEPTH_BOUND: u16 = 24;
+/// A signature segment covers the entries of the chunks written since the previous segment, at
+/// least this many unless it is the last one. Its writer holds one `(key, offset)` pair per recorded
+/// signature, about 200 MB for a segment of this size.
+const SIGNATURE_SEGMENT_ENTRIES: usize = 1 << 20;
 
 #[derive(Debug, Clone, Copy)]
 struct ArchiveHeader {
@@ -321,6 +332,25 @@ pub struct SearchIndexChunk {
     pub entries: Vec<SearchGameEntry>,
 }
 
+/// The games of a contiguous run of entries listed per signature (`db::position_signature`).
+/// Entry offsets are relative to `first_entry`. A game whose start position or a mainline move up
+/// to its first depth above `depth_bound` does not decode is listed in `unindexed` instead, and in
+/// no posting list, so a covered query still replays it.
+#[derive(Clone, Debug, Archive, Serialize, Deserialize)]
+struct SignatureSegment {
+    depth_bound: u16,
+    first_entry: u64,
+    entry_count: u32,
+    /// Strictly ascending signature keys.
+    keys: Vec<u64>,
+    /// `ends[i]` is the end of `keys[i]`'s list in `postings`; the list starts at `ends[i - 1]`.
+    ends: Vec<u32>,
+    /// LEB128 deltas of each list's strictly ascending entry offsets, the first from 0.
+    postings: Vec<u8>,
+    /// Strictly ascending entry offsets of the games no posting list carries.
+    unindexed: Vec<u32>,
+}
+
 /// Provenance recorded with every archive. The canonical database identity,
 /// repository revision and filesystem freshness must agree before an archive
 /// can be used for a query.
@@ -455,7 +485,7 @@ fn estimated_entry_bytes(entry: &SearchGameEntry) -> usize {
         .saturating_add(entry.moves.len())
 }
 
-fn write_chunk<W: Write + ?Sized>(
+fn write_chunk<W: Write + Seek + ?Sized>(
     file: &mut W,
     entries: &mut Vec<SearchGameEntry>,
     cancellation: &CancellationToken,
@@ -474,14 +504,280 @@ fn write_chunk<W: Write + ?Sized>(
             "search index validation before publish failed: {error}"
         ))
     })?;
-    let payload_len = u64::try_from(bytes.len())
-        .map_err(|_| Error::ResourceLimit("search index chunk is too large".into()))?;
     let entry_count = u64::try_from(index.entries.len())
         .map_err(|_| Error::ResourceLimit("search index chunk has too many entries".into()))?;
-    file.write_all(&payload_len.to_le_bytes())?;
-    file.write_all(&entry_count.to_le_bytes())?;
-    file.write_all(&bytes)?;
+    write_record(file, &bytes, entry_count)?;
     Ok(entry_count)
+}
+
+/// One record: payload length, the second header word (a chunk's entry count, or a segment's
+/// entry count tagged with `SEGMENT_RECORD_TAG`), the payload, and zero padding to the alignment.
+fn write_record<W: Write + Seek + ?Sized>(
+    file: &mut W,
+    payload: &[u8],
+    word: u64,
+) -> Result<(), Error> {
+    let payload_len = u64::try_from(payload.len())
+        .map_err(|_| Error::ResourceLimit("search index record is too large".into()))?;
+    file.write_all(&payload_len.to_le_bytes())?;
+    file.write_all(&word.to_le_bytes())?;
+    file.write_all(payload)?;
+    let position = usize::try_from(file.stream_position()?)
+        .map_err(|_| Error::ResourceLimit("search index position overflow".into()))?;
+    let _ = write_padding(file, position)?;
+    Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    static RECORD_ENTRIES_OVERRIDE: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Runs `run` with chunks and signature segments of at most `entries` games each, so a test writes
+/// several of both from a few games. The writer runs on the calling thread; the previous size is
+/// restored also when `run` panics.
+#[cfg(test)]
+pub(crate) fn with_small_records<T>(entries: usize, run: impl FnOnce() -> T) -> T {
+    struct Restore(Option<usize>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            RECORD_ENTRIES_OVERRIDE.set(self.0);
+        }
+    }
+    let _restore = Restore(RECORD_ENTRIES_OVERRIDE.replace(Some(entries)));
+    run()
+}
+
+fn segment_entries() -> usize {
+    #[cfg(test)]
+    if let Some(entries) = RECORD_ENTRIES_OVERRIDE.get() {
+        return entries;
+    }
+    SIGNATURE_SEGMENT_ENTRIES
+}
+
+fn chunk_entry_limit() -> usize {
+    #[cfg(test)]
+    if let Some(entries) = RECORD_ENTRIES_OVERRIDE.get() {
+        return entries.min(CHUNK_ENTRY_LIMIT);
+    }
+    CHUNK_ENTRY_LIMIT
+}
+
+/// A game of `plies` pseudo-random legal moves from `fen` (or the standard start), seeded by
+/// `seed`, encoded as the importer stores moves, with every position it passes.
+#[cfg(test)]
+pub(crate) fn random_encoded_game(
+    seed: u64,
+    plies: usize,
+    fen: Option<&str>,
+) -> (Vec<u8>, Vec<shakmaty::Chess>) {
+    use shakmaty::Position;
+    let mut chess = crate::db::encoding::database_start_position(0, fen).unwrap();
+    let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut bytes = Vec::new();
+    let mut positions = vec![chess.clone()];
+    for _ in 0..plies {
+        let moves = chess.legal_moves();
+        if moves.is_empty() {
+            break;
+        }
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        let chosen = moves[(state >> 33) as usize % moves.len()].clone();
+        bytes.push(crate::db::encoding::encode_move(&chosen, &chess).unwrap());
+        chess.play_unchecked(&chosen);
+        positions.push(chess.clone());
+    }
+    (bytes, positions)
+}
+
+/// The distinct signature keys a game passes with depth at most `bound`, replaying its mainline
+/// to its first depth above `bound`; `None` when its start position or one of those moves does not
+/// decode.
+fn entry_signature_keys(fen: Option<&str>, moves: &[u8], bound: u16) -> Option<Vec<u64>> {
+    use crate::db::position_signature::signature;
+    use shakmaty::Position;
+    let mut chess = crate::db::encoding::database_start_position(0, fen).ok()?;
+    let mut keys = Vec::new();
+    let start = signature(chess.board());
+    if start.depth > bound {
+        return Some(keys);
+    }
+    keys.push(start.key);
+    for byte in crate::db::encoding::try_iter_mainline_move_bytes(moves).ok()? {
+        let played = crate::db::encoding::decode_move(byte, &chess)?;
+        chess.play_unchecked(&played);
+        if crate::db::position_signature::is_irreversible(&played) {
+            let next = signature(chess.board());
+            if next.depth > bound {
+                break;
+            }
+            keys.push(next.key);
+        }
+    }
+    // Different signatures may share a key; a game is listed once per key.
+    keys.sort_unstable();
+    keys.dedup();
+    Some(keys)
+}
+
+/// The signature segment being collected while chunks are written.
+#[derive(Default)]
+struct SegmentBuilder {
+    first_entry: u64,
+    entry_count: u32,
+    pairs: Vec<(u64, u32)>,
+    unindexed: Vec<u32>,
+}
+
+impl SegmentBuilder {
+    /// Records the signatures of a chunk about to be written, computed in parallel.
+    fn add_chunk(
+        &mut self,
+        chunk: &[SearchGameEntry],
+        cancellation: &CancellationToken,
+    ) -> Result<(), Error> {
+        let keys = chunk
+            .par_iter()
+            .map(|entry| {
+                if cancellation.is_cancelled() {
+                    return Err(Error::Cancellation);
+                }
+                Ok(entry_signature_keys(
+                    entry.fen.as_deref(),
+                    &entry.moves,
+                    SIGNATURE_DEPTH_BOUND,
+                ))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        for keys in keys {
+            let offset = self.entry_count;
+            match keys {
+                Some(keys) => self.pairs.extend(keys.into_iter().map(|key| (key, offset))),
+                None => self.unindexed.push(offset),
+            }
+            self.entry_count = self.entry_count.checked_add(1).ok_or_else(|| {
+                Error::ResourceLimit("search index signature segment overflow".into())
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Writes the collected segment when it is full, or whenever it is non-empty with `last`.
+    fn write_if_due(
+        &mut self,
+        file: &mut dyn WriteSeek,
+        last: bool,
+        cancellation: &CancellationToken,
+    ) -> Result<(), Error> {
+        let full = usize::try_from(self.entry_count).is_ok_and(|count| count >= segment_entries());
+        if self.entry_count == 0 || !(full || last) {
+            return Ok(());
+        }
+        let next = SegmentBuilder {
+            first_entry: self
+                .first_entry
+                .checked_add(u64::from(self.entry_count))
+                .ok_or_else(|| Error::ResourceLimit("search index entry count overflow".into()))?,
+            ..SegmentBuilder::default()
+        };
+        let segment = std::mem::replace(self, next).finish(cancellation)?;
+        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&segment).map_err(|error| {
+            Error::InvalidInput(format!(
+                "search index segment serialization failed: {error}"
+            ))
+        })?;
+        rkyv::access::<ArchivedSignatureSegment, rkyv::rancor::Error>(&bytes).map_err(|error| {
+            Error::InvalidInput(format!(
+                "search index segment validation before publish failed: {error}"
+            ))
+        })?;
+        if cancellation.is_cancelled() {
+            return Err(Error::Cancellation);
+        }
+        write_record(
+            file,
+            &bytes,
+            SEGMENT_RECORD_TAG | u64::from(segment.entry_count),
+        )
+    }
+
+    fn finish(mut self, cancellation: &CancellationToken) -> Result<SignatureSegment, Error> {
+        self.pairs.par_sort_unstable();
+        if cancellation.is_cancelled() {
+            return Err(Error::Cancellation);
+        }
+        let mut keys = Vec::new();
+        let mut ends = Vec::new();
+        let mut postings = Vec::new();
+        let mut previous: Option<(u64, u32)> = None;
+        for (key, offset) in self.pairs {
+            let delta = match previous {
+                Some((previous_key, previous_offset)) if previous_key == key => {
+                    offset - previous_offset
+                }
+                _ => {
+                    if previous.is_some() {
+                        ends.push(postings_end(&postings)?);
+                    }
+                    keys.push(key);
+                    offset
+                }
+            };
+            write_varint(&mut postings, delta);
+            previous = Some((key, offset));
+        }
+        if previous.is_some() {
+            ends.push(postings_end(&postings)?);
+        }
+        Ok(SignatureSegment {
+            depth_bound: SIGNATURE_DEPTH_BOUND,
+            first_entry: self.first_entry,
+            entry_count: self.entry_count,
+            keys,
+            ends,
+            postings,
+            unindexed: self.unindexed,
+        })
+    }
+}
+
+fn postings_end(postings: &[u8]) -> Result<u32, Error> {
+    u32::try_from(postings.len())
+        .map_err(|_| Error::ResourceLimit("search index posting lists are too large".into()))
+}
+
+fn write_varint(bytes: &mut Vec<u8>, mut value: u32) {
+    while value >= 0x80 {
+        bytes.push((value as u8 & 0x7F) | 0x80);
+        value >>= 7;
+    }
+    bytes.push(value as u8);
+}
+
+/// Reads one LEB128 `u32` at `*position`, refusing a truncated, over-long or overflowing value.
+fn read_varint(bytes: &[u8], position: &mut usize) -> Option<u32> {
+    let mut value = 0_u32;
+    for shift in [0_u32, 7, 14, 21, 28] {
+        let byte = *bytes.get(*position)?;
+        *position += 1;
+        let low = u32::from(byte & 0x7F);
+        if shift == 28 && low > 0x0F {
+            return None;
+        }
+        value |= low << shift;
+        if byte & 0x80 == 0 {
+            // A trailing zero continuation group would encode the same value twice.
+            if shift > 0 && byte == 0 {
+                return None;
+            }
+            return Some(value);
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -531,6 +827,7 @@ fn write_chunked_archive_cancellable(
     file.write_all(&source_bytes)?;
 
     let mut chunk = Vec::with_capacity(CHUNK_ENTRY_LIMIT);
+    let mut segment = SegmentBuilder::default();
     let mut estimated_bytes = 0_usize;
     let mut total_entries = 0_u64;
     let mut chunk_count = 0_u64;
@@ -542,21 +839,20 @@ fn write_chunked_archive_cancellable(
         crate::db::encoding::try_iter_mainline_move_bytes_cancellable(&entry.moves, cancellation)?;
         let entry_bytes = estimated_entry_bytes(&entry);
         if !chunk.is_empty()
-            && (chunk.len() >= CHUNK_ENTRY_LIMIT
+            && (chunk.len() >= chunk_entry_limit()
                 || estimated_bytes.saturating_add(entry_bytes) > CHUNK_PAYLOAD_TARGET_BYTES)
         {
             if cancellation.is_cancelled() {
                 return Err(Error::Cancellation);
             }
+            segment.add_chunk(&chunk, cancellation)?;
             total_entries = total_entries
                 .checked_add(write_chunk(file, &mut chunk, cancellation)?)
                 .ok_or_else(|| Error::ResourceLimit("search index entry count overflow".into()))?;
             chunk_count = chunk_count
                 .checked_add(1)
                 .ok_or_else(|| Error::ResourceLimit("search index chunk count overflow".into()))?;
-            let position = usize::try_from(file.stream_position()?)
-                .map_err(|_| Error::ResourceLimit("search index position overflow".into()))?;
-            let _ = write_padding(file, position)?;
+            segment.write_if_due(file, false, cancellation)?;
             estimated_bytes = 0;
         }
         estimated_bytes = estimated_bytes.saturating_add(entry_bytes);
@@ -566,16 +862,15 @@ fn write_chunked_archive_cancellable(
         if cancellation.is_cancelled() {
             return Err(Error::Cancellation);
         }
+        segment.add_chunk(&chunk, cancellation)?;
         total_entries = total_entries
             .checked_add(write_chunk(file, &mut chunk, cancellation)?)
             .ok_or_else(|| Error::ResourceLimit("search index entry count overflow".into()))?;
         chunk_count = chunk_count
             .checked_add(1)
             .ok_or_else(|| Error::ResourceLimit("search index chunk count overflow".into()))?;
-        let position = usize::try_from(file.stream_position()?)
-            .map_err(|_| Error::ResourceLimit("search index position overflow".into()))?;
-        let _ = write_padding(file, position)?;
     }
+    segment.write_if_due(file, true, cancellation)?;
     file.seek(SeekFrom::Start(0))?;
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
@@ -725,15 +1020,24 @@ pub struct MmapSearchIndex {
     entry_count: usize,
     source: IndexSource,
     chunks: Arc<[ChunkMetadata]>,
+    /// Ascending, contiguous, covering every entry; empty only for an empty index.
+    segments: Arc<[SegmentMetadata]>,
+    signature_depth: u16,
 }
 
 #[derive(Clone, Debug)]
 struct ChunkMetadata {
     payload_offset: usize,
     payload_len: usize,
-    #[cfg(test)]
     first_entry: usize,
     entry_count: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SegmentMetadata {
+    payload_offset: usize,
+    payload_len: usize,
+    first_entry: usize,
 }
 
 #[cfg(test)]
@@ -825,8 +1129,11 @@ impl MmapSearchIndex {
         }
         let mut chunks = Vec::new();
         let mut archived_chunks = Vec::new();
+        let mut segments = Vec::new();
+        let mut archived_segments = Vec::new();
         let mut counted_entries = 0_usize;
-        for _ in 0..header.chunk_count {
+        let mut segmented_entries = 0_usize;
+        while cursor < mmap.len() {
             check(cancellation)?;
             if cursor % ARCHIVE_ALIGNMENT != 0 {
                 return Err(invalid_data("misaligned chunk header"));
@@ -838,11 +1145,18 @@ impl MmapSearchIndex {
             let entry_count_offset = cursor
                 .checked_add(8)
                 .ok_or_else(|| invalid_data("chunk entry-count offset overflow"))?;
-            let entry_count = checked_usize(
-                read_u64(&mmap, entry_count_offset, "chunk entry count")?,
-                "chunk entry count",
-            )?;
-            if payload_len == 0 || entry_count == 0 || entry_count > CHUNK_ENTRY_LIMIT {
+            let word = read_u64(&mmap, entry_count_offset, "chunk entry count")?;
+            let is_segment = word & SEGMENT_RECORD_TAG != 0;
+            let entry_count = checked_usize(word & !SEGMENT_RECORD_TAG, "chunk entry count")?;
+            if is_segment {
+                if payload_len == 0 || entry_count == 0 {
+                    return Err(invalid_data(
+                        "invalid signature segment length or entry count",
+                    ));
+                }
+            } else if chunks.len() == header.chunk_count {
+                return Err(invalid_data("trailing bytes after search index chunks"));
+            } else if payload_len == 0 || entry_count == 0 || entry_count > CHUNK_ENTRY_LIMIT {
                 return Err(invalid_data("invalid chunk length or entry count"));
             }
             let payload_offset = cursor
@@ -860,37 +1174,78 @@ impl MmapSearchIndex {
             if !(payload.as_ptr() as usize).is_multiple_of(ARCHIVE_ALIGNMENT) {
                 return Err(invalid_data("misaligned search index chunk"));
             }
-            let archived = rkyv::access::<ArchivedSearchIndexChunk, rkyv::rancor::Error>(payload)
-                .map_err(|error| {
-                invalid_data(format!("invalid search index chunk: {error}"))
-            })?;
-            if archived.entries.len() != entry_count {
-                return Err(invalid_data("chunk entry count does not match payload"));
+            if is_segment {
+                let archived =
+                    rkyv::access::<ArchivedSignatureSegment, rkyv::rancor::Error>(payload)
+                        .map_err(|error| {
+                            invalid_data(format!("invalid signature segment: {error}"))
+                        })?;
+                let first_entry =
+                    checked_usize(archived.first_entry.into(), "segment first entry")?;
+                if first_entry != segmented_entries
+                    || u32::from(archived.entry_count) as usize != entry_count
+                {
+                    return Err(invalid_data("signature segments are not contiguous"));
+                }
+                segmented_entries = segmented_entries
+                    .checked_add(entry_count)
+                    .ok_or_else(|| invalid_data("signature segment entry count overflow"))?;
+                archived_segments.push(archived);
+                segments.push(SegmentMetadata {
+                    payload_offset,
+                    payload_len,
+                    first_entry,
+                });
+            } else {
+                let archived =
+                    rkyv::access::<ArchivedSearchIndexChunk, rkyv::rancor::Error>(payload)
+                        .map_err(|error| {
+                            invalid_data(format!("invalid search index chunk: {error}"))
+                        })?;
+                if archived.entries.len() != entry_count {
+                    return Err(invalid_data("chunk entry count does not match payload"));
+                }
+                archived_chunks.push(archived);
+                chunks.push(ChunkMetadata {
+                    payload_offset,
+                    payload_len,
+                    first_entry: counted_entries,
+                    entry_count,
+                });
+                counted_entries = counted_entries
+                    .checked_add(entry_count)
+                    .ok_or_else(|| invalid_data("total entry count overflow"))?;
             }
-            archived_chunks.push(archived);
-            chunks.push(ChunkMetadata {
-                payload_offset,
-                payload_len,
-                #[cfg(test)]
-                first_entry: counted_entries,
-                entry_count,
-            });
-            counted_entries = counted_entries
-                .checked_add(entry_count)
-                .ok_or_else(|| invalid_data("total entry count overflow"))?;
             cursor = align_up(payload_end)?;
             let padding = mmap
                 .get(payload_end..cursor)
-                .ok_or_else(|| invalid_data("truncated chunk padding"))?;
+                .ok_or_else(|| invalid_data("truncated record padding"))?;
             if padding.iter().any(|byte| *byte != 0) {
-                return Err(invalid_data("non-zero chunk padding"));
+                return Err(invalid_data("non-zero record padding"));
             }
+        }
+        if chunks.len() != header.chunk_count {
+            return Err(invalid_data("truncated search index chunk"));
         }
         if counted_entries != header.entry_count {
             return Err(invalid_data("total entry count does not match chunks"));
         }
-        if cursor != mmap.len() {
-            return Err(invalid_data("trailing bytes after search index chunks"));
+        if segmented_entries != header.entry_count {
+            return Err(invalid_data("signature segments do not cover every entry"));
+        }
+        let signature_depth = match archived_segments.first() {
+            Some(first) => u16::from(first.depth_bound),
+            None => 0,
+        };
+        let segment_failure = archived_segments
+            .par_iter()
+            .map(|segment| -> io::Result<()> {
+                check(cancellation)?;
+                validate_segment(segment, signature_depth)
+            })
+            .find_first(Result::is_err);
+        if let Some(failure) = segment_failure {
+            failure?;
         }
         // Rayon stays in the caller's existing blocking job. Each chunk retains
         // sequential entry order, and find_first preserves the first failing
@@ -943,6 +1298,8 @@ impl MmapSearchIndex {
             entry_count: header.entry_count,
             source,
             chunks: chunks.into(),
+            segments: segments.into(),
+            signature_depth,
         })
     }
 
@@ -964,20 +1321,65 @@ impl MmapSearchIndex {
         &self.source
     }
 
-    // The mapping's borrow remains local to this test-facing accessor.
-    #[cfg(test)]
-    #[inline]
+    /// The entry at `index` in archive order, or `None` past the end.
     pub fn get_entry_ref(&self, index: usize) -> Option<SearchGameEntryRef<'_>> {
-        let chunk = self.chunks.iter().find(|chunk| {
-            chunk
-                .first_entry
-                .checked_add(chunk.entry_count)
-                .is_some_and(|end| index < end)
-        })?;
+        let chunk = self.chunks.get(
+            self.chunks
+                .partition_point(|chunk| chunk.first_entry <= index)
+                .checked_sub(1)?,
+        )?;
         self.archived_chunk(chunk)
             .entries
             .get(index - chunk.first_entry)
             .map(SearchGameEntryRef::from)
+    }
+
+    /// Every game recorded with signature depth at most this bound is listed under each signature
+    /// it passes up to that depth (`db::position_signature`); 0 for an empty index.
+    pub(crate) fn signature_depth(&self) -> u16 {
+        self.signature_depth
+    }
+
+    fn archived_segment(&self, segment: &SegmentMetadata) -> &ArchivedSignatureSegment {
+        // `open` validated this segment's archive and contents in the immutable mapping.
+        rkyv::access::<ArchivedSignatureSegment, rkyv::rancor::Error>(
+            &self.mmap[segment.payload_offset..segment.payload_offset + segment.payload_len],
+        )
+        .expect("validated immutable search archive")
+    }
+
+    /// The entries that can reach a position whose signature key is `key` and whose depth is at
+    /// most `signature_depth()`: those listed under `key` and the unindexed ones, ascending and
+    /// without repeats. Cancellation is checked per segment.
+    pub(crate) fn signature_candidates(
+        &self,
+        key: u64,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<usize>, Error> {
+        let mut candidates = Vec::new();
+        for metadata in self.segments.iter() {
+            if cancellation.is_cancelled() {
+                return Err(Error::Cancellation);
+            }
+            let segment = self.archived_segment(metadata);
+            let listed = segment_postings(segment, key).map_err(Error::from)?;
+            let unindexed = segment.unindexed.iter().map(|offset| u32::from(*offset));
+            let mut listed = listed.into_iter().peekable();
+            let mut unindexed = unindexed.peekable();
+            loop {
+                let next = match (listed.peek(), unindexed.peek()) {
+                    (Some(&a), Some(&b)) if a <= b => listed.next(),
+                    (Some(_), Some(_)) => unindexed.next(),
+                    (Some(_), None) => listed.next(),
+                    (None, Some(_)) => unindexed.next(),
+                    (None, None) => break,
+                };
+                if let Some(offset) = next {
+                    candidates.push(metadata.first_entry + offset as usize);
+                }
+            }
+        }
+        Ok(candidates)
     }
 
     // The caller's reference remains tied to the immutable mapping.
@@ -1003,6 +1405,131 @@ impl MmapSearchIndex {
     pub fn is_valid<P: AsRef<Path>>(path: P) -> bool {
         Self::open(path).is_ok()
     }
+}
+
+/// The entry offsets listed under `key` in `segment`, decoded with every check `open` applies.
+fn segment_postings(segment: &ArchivedSignatureSegment, key: u64) -> io::Result<Vec<u32>> {
+    let Ok(index) = segment
+        .keys
+        .binary_search_by(|probe| u64::from(*probe).cmp(&key))
+    else {
+        return Ok(Vec::new());
+    };
+    let start = match index.checked_sub(1) {
+        Some(previous) => u32::from(
+            *segment
+                .ends
+                .get(previous)
+                .ok_or_else(|| invalid_data("signature key without a posting list"))?,
+        ),
+        None => 0,
+    };
+    let end = u32::from(
+        *segment
+            .ends
+            .get(index)
+            .ok_or_else(|| invalid_data("signature key without a posting list"))?,
+    );
+    decode_postings(
+        &segment.postings,
+        start as usize,
+        end as usize,
+        u32::from(segment.entry_count),
+    )
+}
+
+/// Decodes one posting list `postings[start..end]`: strictly ascending offsets below `entries`.
+fn decode_postings(
+    postings: &[u8],
+    start: usize,
+    end: usize,
+    entries: u32,
+) -> io::Result<Vec<u32>> {
+    let list = postings
+        .get(start..end)
+        .ok_or_else(|| invalid_data("signature posting list out of bounds"))?;
+    let mut offsets = Vec::new();
+    let mut position = 0;
+    let mut previous: Option<u32> = None;
+    while position < list.len() {
+        let delta = read_varint(list, &mut position)
+            .ok_or_else(|| invalid_data("invalid signature posting varint"))?;
+        let offset = match previous {
+            None => delta,
+            Some(_) if delta == 0 => {
+                return Err(invalid_data(
+                    "signature posting list is not strictly ascending",
+                ))
+            }
+            Some(previous) => previous
+                .checked_add(delta)
+                .ok_or_else(|| invalid_data("signature posting offset overflow"))?,
+        };
+        if offset >= entries {
+            return Err(invalid_data("signature posting offset beyond its segment"));
+        }
+        offsets.push(offset);
+        previous = Some(offset);
+    }
+    if offsets.is_empty() {
+        return Err(invalid_data("empty signature posting list"));
+    }
+    Ok(offsets)
+}
+
+/// Every check a signature segment must pass before any query reads it.
+fn validate_segment(segment: &ArchivedSignatureSegment, depth: u16) -> io::Result<()> {
+    if u16::from(segment.depth_bound) != depth {
+        return Err(invalid_data(
+            "signature segments disagree on their depth bound",
+        ));
+    }
+    let entries = u32::from(segment.entry_count);
+    if segment.ends.len() != segment.keys.len() {
+        return Err(invalid_data(
+            "signature keys and list ends differ in length",
+        ));
+    }
+    if segment
+        .keys
+        .windows(2)
+        .any(|pair| u64::from(pair[0]) >= u64::from(pair[1]))
+    {
+        return Err(invalid_data("signature keys are not strictly ascending"));
+    }
+    let unindexed = segment
+        .unindexed
+        .iter()
+        .map(|offset| u32::from(*offset))
+        .collect::<Vec<_>>();
+    if unindexed.windows(2).any(|pair| pair[0] >= pair[1])
+        || unindexed.last().is_some_and(|last| *last >= entries)
+    {
+        return Err(invalid_data(
+            "unindexed signature entries are out of order or range",
+        ));
+    }
+    let mut start = 0_usize;
+    for end in segment.ends.iter() {
+        let end = u32::from(*end) as usize;
+        if end < start {
+            return Err(invalid_data(
+                "signature posting list ends are not ascending",
+            ));
+        }
+        for offset in decode_postings(&segment.postings, start, end, entries)? {
+            if unindexed.binary_search(&offset).is_ok() {
+                return Err(invalid_data(
+                    "an unindexed entry is listed under a signature",
+                ));
+            }
+        }
+        start = end;
+    }
+    if start != segment.postings.len() {
+        return Err(invalid_data("trailing bytes after signature posting lists"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2291,18 +2818,448 @@ mod tests {
         assert_eq!(first, second);
     }
 
+    /// Version 8 files carry no signature segments; like v7 they are regenerated, never read.
     #[test]
-    fn version_7_header_is_rejected() {
+    fn version_7_and_8_headers_are_rejected() {
+        for version in [7_u32, 8] {
+            let dir = tempdir().unwrap();
+            let path = dir.path().join("old.ecsi");
+            SearchIndexChunk::default().write_to(&path).unwrap();
+            let mut bytes = std::fs::read(&path).unwrap();
+            assert_eq!(&bytes[4..8], &9_u32.to_le_bytes());
+            bytes[4..8].copy_from_slice(&version.to_le_bytes());
+            std::fs::write(&path, bytes).unwrap();
+            let error = MmapSearchIndex::open(&path).expect_err("an old version must be rejected");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert!(error.to_string().contains("Unsupported version"));
+        }
+    }
+
+    const CHESS960_FEN: &str = "bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w HFhf - 2 9";
+
+    /// Games with random moves, start FENs and Chess960, and one whose moves do not decode.
+    fn signature_fixture() -> (Vec<SearchGameEntry>, Vec<Vec<shakmaty::Chess>>) {
+        let mut entries = Vec::new();
+        let mut positions = Vec::new();
+        for id in 0..40 {
+            let fen = match id % 8 {
+                3 => Some("rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"),
+                5 => Some(CHESS960_FEN),
+                _ => None,
+            };
+            let (moves, passed) = random_encoded_game(id as u64, 20 + (id as usize % 60), fen);
+            let mut entry = test_entry(id, moves);
+            entry.fen = fen.map(str::to_owned);
+            entries.push(entry);
+            positions.push(passed);
+        }
+        // Not a legal first move: the game is unindexed.
+        entries.push(test_entry(40, vec![200, 200]));
+        positions.push(Vec::new());
+        (entries, positions)
+    }
+
+    fn write_segmented(path: &Path, entries: &[SearchGameEntry], segment: usize) {
+        with_small_records(segment, || {
+            SearchIndexChunk {
+                entries: entries.to_vec(),
+            }
+            .write_to(path)
+        })
+        .unwrap();
+    }
+
+    /// Every game is a candidate of every signature it passes up to the depth bound, a game that
+    /// does not decode is a candidate of every key, and candidates ascend without repeats.
+    #[test]
+    fn signature_segments_list_every_game_under_every_signature_it_passes() {
+        use shakmaty::Position;
         let dir = tempdir().unwrap();
-        let path = dir.path().join("v7.ecsi");
+        let path = dir.path().join("segments.ecsi");
+        let (entries, positions) = signature_fixture();
+        write_segmented(&path, &entries, 3);
+        let index = MmapSearchIndex::open(&path).unwrap();
+        assert_eq!(index.signature_depth(), SIGNATURE_DEPTH_BOUND);
+        assert!(
+            index.segments.len() >= 3,
+            "{} segments",
+            index.segments.len()
+        );
+        let unindexed = entries.len() - 1;
+        let token = CancellationToken::new();
+        let mut covered = 0;
+        for (game, passed) in positions.iter().enumerate() {
+            for chess in passed {
+                let signature = crate::db::position_signature::signature(chess.board());
+                let candidates = index.signature_candidates(signature.key, &token).unwrap();
+                assert!(candidates.windows(2).all(|pair| pair[0] < pair[1]));
+                assert!(candidates.contains(&unindexed));
+                if signature.depth <= index.signature_depth() {
+                    covered += 1;
+                    assert!(
+                        candidates.contains(&game),
+                        "game {game} under {signature:?}"
+                    );
+                }
+            }
+        }
+        assert!(covered > 300, "{covered} covered positions");
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert!(matches!(
+            index.signature_candidates(0, &cancelled),
+            Err(Error::Cancellation)
+        ));
+    }
+
+    #[test]
+    fn an_empty_index_has_no_segments_and_depth_zero() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("empty.ecsi");
         SearchIndexChunk::default().write_to(&path).unwrap();
-        let mut bytes = std::fs::read(&path).unwrap();
-        assert_eq!(&bytes[4..8], &8_u32.to_le_bytes());
-        bytes[4..8].copy_from_slice(&7_u32.to_le_bytes());
-        std::fs::write(&path, bytes).unwrap();
-        let error = MmapSearchIndex::open(&path).expect_err("v7 must be rejected");
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        assert!(error.to_string().contains("Unsupported version"));
+        let index = MmapSearchIndex::open(&path).unwrap();
+        assert_eq!(index.signature_depth(), 0);
+        assert!(index
+            .signature_candidates(1, &CancellationToken::new())
+            .unwrap()
+            .is_empty());
+    }
+
+    /// Writes one chunk of `entries` followed by `segments` exactly as given.
+    fn write_with_segments(
+        path: &Path,
+        entries: Vec<SearchGameEntry>,
+        segments: &[SignatureSegment],
+    ) {
+        let mut file = File::create(path).unwrap();
+        let source_bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&IndexSource::default()).unwrap();
+        let entry_count = entries.len() as u64;
+        write_header(&mut file, source_bytes.len() as u64, entry_count, 1).unwrap();
+        file.write_all(&source_bytes).unwrap();
+        let mut chunk = entries;
+        write_chunk(&mut file, &mut chunk, &CancellationToken::new()).unwrap();
+        for segment in segments {
+            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(segment).unwrap();
+            write_record(
+                &mut file,
+                &bytes,
+                SEGMENT_RECORD_TAG | u64::from(segment.entry_count),
+            )
+            .unwrap();
+        }
+    }
+
+    /// Four games; keys 10 and 20; game 3 unindexed.
+    fn valid_segment() -> SignatureSegment {
+        let mut postings = Vec::new();
+        for delta in [0, 2] {
+            write_varint(&mut postings, delta);
+        }
+        let first_end = postings.len() as u32;
+        for delta in [1, 1] {
+            write_varint(&mut postings, delta);
+        }
+        SignatureSegment {
+            depth_bound: SIGNATURE_DEPTH_BOUND,
+            first_entry: 0,
+            entry_count: 4,
+            keys: vec![10, 20],
+            ends: vec![first_end, postings.len() as u32],
+            postings,
+            unindexed: vec![3],
+        }
+    }
+
+    fn four_entries() -> Vec<SearchGameEntry> {
+        (0..4).map(|id| test_entry(id, vec![12, 12])).collect()
+    }
+
+    #[test]
+    fn a_hand_written_valid_segment_opens_and_lists_its_games() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("valid.ecsi");
+        write_with_segments(&path, four_entries(), &[valid_segment()]);
+        let index = MmapSearchIndex::open(&path).unwrap();
+        let token = CancellationToken::new();
+        assert_eq!(
+            index.signature_candidates(10, &token).unwrap(),
+            vec![0, 2, 3]
+        );
+        assert_eq!(
+            index.signature_candidates(20, &token).unwrap(),
+            vec![1, 2, 3]
+        );
+        assert_eq!(index.signature_candidates(15, &token).unwrap(), vec![3]);
+    }
+
+    /// A named way to corrupt the segments of `four_entries`.
+    type CorruptSegments = (&'static str, Box<dyn Fn() -> Vec<SignatureSegment>>);
+
+    /// Each rule `open` checks rejects an otherwise valid file, before any query can read it.
+    #[test]
+    fn every_corrupt_segment_is_rejected_at_open() {
+        let corruptions: Vec<CorruptSegments> = vec![
+            ("no segment", Box::new(Vec::new)),
+            (
+                "segment does not start at 0",
+                Box::new(|| {
+                    vec![SignatureSegment {
+                        first_entry: 1,
+                        ..valid_segment()
+                    }]
+                }),
+            ),
+            (
+                "two segments with different bounds",
+                Box::new(|| {
+                    let mut first = valid_segment();
+                    first.entry_count = 2;
+                    first.keys = vec![10];
+                    first.postings = vec![0];
+                    first.ends = vec![1];
+                    first.unindexed = Vec::new();
+                    let mut second = first.clone();
+                    second.first_entry = 2;
+                    second.depth_bound = SIGNATURE_DEPTH_BOUND - 1;
+                    vec![first, second]
+                }),
+            ),
+            (
+                "keys not ascending",
+                Box::new(|| {
+                    vec![SignatureSegment {
+                        keys: vec![20, 10],
+                        ..valid_segment()
+                    }]
+                }),
+            ),
+            (
+                "ends shorter than keys",
+                Box::new(|| {
+                    let segment = valid_segment();
+                    vec![SignatureSegment {
+                        ends: vec![segment.ends[1]],
+                        ..segment
+                    }]
+                }),
+            ),
+            (
+                "ends descending",
+                Box::new(|| {
+                    let segment = valid_segment();
+                    vec![SignatureSegment {
+                        ends: vec![segment.ends[1], segment.ends[0]],
+                        ..segment
+                    }]
+                }),
+            ),
+            (
+                "trailing posting bytes",
+                Box::new(|| {
+                    let mut segment = valid_segment();
+                    segment.postings.push(1);
+                    vec![segment]
+                }),
+            ),
+            (
+                "truncated varint",
+                Box::new(|| {
+                    vec![SignatureSegment {
+                        keys: vec![10],
+                        ends: vec![1],
+                        postings: vec![0x80],
+                        ..valid_segment()
+                    }]
+                }),
+            ),
+            (
+                "over-long varint",
+                Box::new(|| {
+                    vec![SignatureSegment {
+                        keys: vec![10],
+                        ends: vec![2],
+                        postings: vec![0x81, 0x00],
+                        ..valid_segment()
+                    }]
+                }),
+            ),
+            (
+                "list not strictly ascending",
+                Box::new(|| {
+                    vec![SignatureSegment {
+                        keys: vec![10],
+                        ends: vec![2],
+                        postings: vec![1, 0],
+                        ..valid_segment()
+                    }]
+                }),
+            ),
+            (
+                "offset beyond the segment",
+                Box::new(|| {
+                    vec![SignatureSegment {
+                        keys: vec![10],
+                        ends: vec![1],
+                        postings: vec![4],
+                        ..valid_segment()
+                    }]
+                }),
+            ),
+            (
+                "an unindexed game in a list",
+                Box::new(|| {
+                    vec![SignatureSegment {
+                        unindexed: vec![2],
+                        ..valid_segment()
+                    }]
+                }),
+            ),
+            (
+                "unindexed beyond the segment",
+                Box::new(|| {
+                    vec![SignatureSegment {
+                        unindexed: vec![3, 4],
+                        ..valid_segment()
+                    }]
+                }),
+            ),
+            (
+                "a list ending past the postings",
+                Box::new(|| {
+                    let segment = valid_segment();
+                    let past = segment.postings.len() as u32 + 1;
+                    vec![SignatureSegment {
+                        ends: vec![segment.ends[0], past],
+                        ..segment
+                    }]
+                }),
+            ),
+            (
+                "an empty list",
+                Box::new(|| {
+                    let mut segment = valid_segment();
+                    segment.postings.truncate(segment.ends[0] as usize);
+                    segment.ends[1] = segment.ends[0];
+                    vec![segment]
+                }),
+            ),
+            (
+                "unindexed not ascending",
+                Box::new(|| {
+                    vec![SignatureSegment {
+                        unindexed: vec![3, 1],
+                        ..valid_segment()
+                    }]
+                }),
+            ),
+            (
+                "segment shorter than the chunks",
+                Box::new(|| {
+                    vec![SignatureSegment {
+                        entry_count: 3,
+                        unindexed: Vec::new(),
+                        ..valid_segment()
+                    }]
+                }),
+            ),
+        ];
+        let dir = tempdir().unwrap();
+        for (name, segments) in corruptions {
+            let path = dir.path().join("corrupt.ecsi");
+            write_with_segments(&path, four_entries(), &segments());
+            let error = MmapSearchIndex::open(&path).expect_err(name);
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{name}: {error}");
+        }
+    }
+
+    /// Copying a database rebinds its sidecar's source and keeps every segment byte for byte; the
+    /// source reader reads a segmented file's source.
+    #[cfg(unix)]
+    #[test]
+    fn rebinding_a_segmented_sidecar_keeps_its_candidates() {
+        use shakmaty::Position;
+        let dir = tempdir().unwrap();
+        let database = dir.path().join("games.db3");
+        std::fs::write(&database, b"database").unwrap();
+        let object =
+            crate::infra::path_authority::opened_file_identity(&File::open(&database).unwrap())
+                .unwrap();
+        let modified = database.metadata().unwrap().modified().unwrap();
+        let sidecar = get_index_path(&database);
+        let (entries, positions) = signature_fixture();
+        let source = IndexSource {
+            object,
+            revision: 4,
+            database_length: 8,
+            database_modified_nanos: modified
+                .duration_since(std::time::SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        };
+        with_small_records(4, || {
+            SearchIndexChunk {
+                entries: entries.clone(),
+            }
+            .write_to_with_source(&sidecar, source.clone())
+        })
+        .unwrap()
+        .expect_durable();
+        let before = MmapSearchIndex::open(&sidecar).unwrap();
+        assert_eq!(
+            read_index_source(&mut File::open(&sidecar).unwrap()).unwrap(),
+            source
+        );
+
+        let (parent, database_leaf) = open_verified_parent(
+            &database,
+            object,
+            false,
+            crate::infra::fs::ParentAccess::Readable,
+        )
+        .unwrap();
+        let new_object = (object.0, object.1.wrapping_add(1));
+        assert!(rebind_index_source_at(
+            &parent,
+            &preferred_sidecar_leaf(&database_leaf),
+            SidecarFileStamp {
+                object,
+                length: 8,
+                modified,
+            },
+            SidecarFileStamp {
+                object: new_object,
+                length: 8,
+                modified,
+            },
+        )
+        .unwrap());
+        let after = MmapSearchIndex::open(&sidecar).unwrap();
+        assert_eq!(after.source().object, new_object);
+        assert_eq!(after.segments.len(), before.segments.len());
+        let token = CancellationToken::new();
+        for chess in positions.iter().flatten() {
+            let key = crate::db::position_signature::signature(chess.board()).key;
+            assert_eq!(
+                after.signature_candidates(key, &token).unwrap(),
+                before.signature_candidates(key, &token).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn varints_round_trip_and_reject_overflow() {
+        for value in [0, 1, 127, 128, 16_383, 16_384, u32::MAX] {
+            let mut bytes = Vec::new();
+            write_varint(&mut bytes, value);
+            let mut position = 0;
+            assert_eq!(read_varint(&bytes, &mut position), Some(value));
+            assert_eq!(position, bytes.len());
+        }
+        let mut position = 0;
+        assert_eq!(
+            read_varint(&[0xFF, 0xFF, 0xFF, 0xFF, 0x1F], &mut position),
+            None
+        );
     }
 
     struct MappedSidecarCase {
@@ -2426,7 +3383,7 @@ mod tests {
     }
 
     #[test]
-    fn v8_archive_contains_no_pathname_bytes() {
+    fn archive_contains_no_pathname_bytes() {
         let dir = tempdir().unwrap();
         let database = dir.path().join("PATHMARK-v8-test.db3");
         std::fs::write(&database, b"database").unwrap();

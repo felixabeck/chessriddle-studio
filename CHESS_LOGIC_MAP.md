@@ -148,7 +148,9 @@ SQLite via Diesel, `src-tauri/src/db/{models,schema}.rs`.
 - `moves` is a binary blob (`Vec<u8>`), decoded on read. Encode and decode must agree on
   `CastlingMode`; `db/encoding.rs` owns that symmetry.
 - `ply_count`, `pawn_home` support the search predicates in `db/search.rs` and the memory-mapped
-  index in `db/search_index.rs`.
+  index in `db/search_index.rs`. Its signature segments list, per irreversible signature (pawns
+  and material, `db/position_signature.rs`), the games that pass it up to a depth bound, so an
+  exact position's statistics replay only those games instead of every game.
 
 ### Own-game review cache and background reviewer
 

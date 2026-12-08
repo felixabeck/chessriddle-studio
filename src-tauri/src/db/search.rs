@@ -1313,10 +1313,7 @@ fn replay_position_matches(
         })?;
         chess.play_unchecked(&m);
 
-        let is_irreversible =
-            m.is_capture() || m.role() == shakmaty::Role::Pawn || m.is_promotion();
-
-        if is_irreversible {
+        if super::position_signature::is_irreversible(&m) {
             let board = chess.board();
             let pawn_home = get_pawn_home(board);
             candidates.retain(|index| matcher.queries[*index].is_reachable_by(pawn_home));
@@ -1423,6 +1420,8 @@ pub async fn search_positions_stats(
 #[cfg(test)]
 thread_local! {
     static BATCH_CANCEL_AFTER_ENTRY: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    /// Makes the next scan on this thread replay every game, as it did before signature segments.
+    static FULL_SCAN_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// How many positions the last counts request on this thread scanned (`None`: no scan).
     static COUNTS_SCANNED: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
@@ -1461,6 +1460,7 @@ struct ScanTestHooks {
     instrument: bool,
     moves_override: Option<&'static [u8]>,
     cancel_after: Option<usize>,
+    full_scan_only: bool,
 }
 
 #[cfg(test)]
@@ -1470,13 +1470,73 @@ impl ScanTestHooks {
             instrument: SEARCH_POSITION_INSTRUMENT.get(),
             moves_override: SEARCH_ENTRY_MOVES_OVERRIDE.take(),
             cancel_after: BATCH_CANCEL_AFTER_ENTRY.take(),
+            full_scan_only: FULL_SCAN_ONLY.take(),
         }
     }
 }
 
-/// One pass over every game of the index for `queries` (exact positions), counting the move
-/// played from each matched position. The result is grouped by query index; a query without a
-/// match has no entry. Both batch commands scan through here.
+/// Entry indices to replay, ascending, each with the query indices it is a candidate for.
+type SignatureVisits = Vec<(usize, Vec<usize>)>;
+
+/// The games to replay for `queries`, each with the queries it may answer, when every query is an
+/// exact position within the index's signature depth and their lists name at most half as many
+/// game-query pairs as the index has games; `None` otherwise, when one pass over every game for all
+/// queries costs no more (an uncovered query needs that pass anyway). The bound also caps the
+/// visit list at half the index.
+fn signature_visits(
+    index: &MmapSearchIndex,
+    queries: &[PositionQuery],
+    cancellation: &CancellationToken,
+    #[cfg(test)] hooks: &ScanTestHooks,
+) -> Result<Option<SignatureVisits>, Error> {
+    #[cfg(test)]
+    if hooks.full_scan_only {
+        return Ok(None);
+    }
+    let mut by_key: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (query_index, query) in queries.iter().enumerate() {
+        let PositionQuery::Exact(data) = query else {
+            return Ok(None);
+        };
+        let signature = super::position_signature::signature(data.position.board());
+        if signature.depth > index.signature_depth() {
+            return Ok(None);
+        }
+        by_key.entry(signature.key).or_default().push(query_index);
+    }
+    let budget = index.len() / 2;
+    let mut visits = Vec::new();
+    for (key, key_queries) in by_key {
+        let candidates = index.signature_candidates(key, cancellation)?;
+        if visits
+            .len()
+            .saturating_add(candidates.len().saturating_mul(key_queries.len()))
+            > budget
+        {
+            return Ok(None);
+        }
+        for entry in candidates {
+            visits.extend(key_queries.iter().map(|query_index| (entry, *query_index)));
+        }
+    }
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
+    visits.sort_unstable();
+    let mut grouped: SignatureVisits = Vec::new();
+    for (entry, query_index) in visits {
+        match grouped.last_mut() {
+            Some((last, entry_queries)) if *last == entry => entry_queries.push(query_index),
+            _ => grouped.push((entry, vec![query_index])),
+        }
+    }
+    Ok(Some(grouped))
+}
+
+/// Counts the move played from each matched position of `queries` (exact positions), replaying
+/// only the games the index lists under their signatures when that is cheaper
+/// (`signature_visits`), every game otherwise. The result is grouped by query
+/// index; a query without a match has no entry. Both batch commands scan through here.
 fn scan_position_stats<R: tauri::Runtime>(
     index: &MmapSearchIndex,
     queries: &[PositionQuery],
@@ -1485,71 +1545,108 @@ fn scan_position_stats<R: tauri::Runtime>(
     cancellation: &CancellationToken,
     #[cfg(test)] hooks: &ScanTestHooks,
 ) -> Result<HashMap<usize, Vec<PositionStats>>, Error> {
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
     let (app, lease) = progress;
+    let listed = signature_visits(
+        index,
+        queries,
+        cancellation,
+        #[cfg(test)]
+        hooks,
+    )?;
     let matcher = ReplayQueries::new(queries);
     let openings: DashMap<(usize, String), PositionStats> = DashMap::new();
     let processed = AtomicUsize::new(0);
+    let total = listed.as_ref().map_or(index.len(), Vec::len);
     let progress_error_diagnosed = AtomicBool::new(false);
-    index
-        .par_iter()
-        .map_init(
-            || cancellation.child_token(),
-            |token, entry| {
-                #[cfg(test)]
-                let entry = SearchGameEntryRef {
-                    moves: hooks.moves_override.unwrap_or(entry.moves),
-                    ..entry
-                };
-                #[cfg(test)]
-                if hooks.instrument {
-                    PROCESS_ENTRY_CALLS.fetch_add(1, Ordering::SeqCst);
-                }
-                if token.is_cancelled() {
-                    return Err(Error::Cancellation);
-                }
-                let count = processed.fetch_add(1, Ordering::Relaxed) + 1;
-                #[cfg(test)]
-                if hooks.cancel_after == Some(count) {
-                    cancellation.cancel();
-                }
-                report_position_search_progress(
-                    count,
-                    index.len(),
-                    app,
-                    lease,
-                    "position statistics search",
-                    &progress_error_diagnosed,
-                    cancellation,
-                    #[cfg(test)]
-                    None,
-                )?;
-                if !matches_search_metadata(entry, filter_query, None, None, None) {
-                    return Ok(());
-                }
-                let candidates = queries
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, query)| query.can_reach(entry.pawn_home).then_some(i))
-                    .collect::<Vec<_>>();
-                if candidates.is_empty() {
-                    return Ok(());
-                }
-                for (i, continuation) in replay_position_matches(
-                    entry.id,
-                    entry.moves,
-                    entry.fen,
-                    &matcher,
-                    candidates,
-                    token,
-                    #[cfg(test)]
-                    hooks.instrument,
-                )? {
-                    record_opening(&openings, (i, continuation), entry);
-                }
-                Ok(())
-            },
-        )
-        .try_for_each(|result| result)?;
+    let visit = |token: &CancellationToken,
+                 entry: SearchGameEntryRef<'_>,
+                 queries_of_entry: &[usize]|
+     -> Result<(), Error> {
+        #[cfg(test)]
+        let entry = SearchGameEntryRef {
+            moves: hooks.moves_override.unwrap_or(entry.moves),
+            ..entry
+        };
+        #[cfg(test)]
+        if hooks.instrument {
+            PROCESS_ENTRY_CALLS.fetch_add(1, Ordering::SeqCst);
+        }
+        if token.is_cancelled() {
+            return Err(Error::Cancellation);
+        }
+        let count = processed.fetch_add(1, Ordering::Relaxed) + 1;
+        #[cfg(test)]
+        if hooks.cancel_after == Some(count) {
+            cancellation.cancel();
+        }
+        report_position_search_progress(
+            count,
+            total,
+            app,
+            lease,
+            "position statistics search",
+            &progress_error_diagnosed,
+            cancellation,
+            #[cfg(test)]
+            None,
+        )?;
+        if !matches_search_metadata(entry, filter_query, None, None, None) {
+            return Ok(());
+        }
+        let candidates = queries_of_entry
+            .iter()
+            .copied()
+            .filter(|query_index| queries[*query_index].can_reach(entry.pawn_home))
+            .collect::<Vec<_>>();
+        if candidates.is_empty() {
+            return Ok(());
+        }
+        for (i, continuation) in replay_position_matches(
+            entry.id,
+            entry.moves,
+            entry.fen,
+            &matcher,
+            candidates,
+            token,
+            #[cfg(test)]
+            hooks.instrument,
+        )? {
+            record_opening(&openings, (i, continuation), entry);
+        }
+        Ok(())
+    };
+    match &listed {
+        Some(visits) => visits
+            .par_iter()
+            .map_init(
+                || cancellation.child_token(),
+                |token, (entry_index, queries_of_entry)| {
+                    let entry = index.get_entry_ref(*entry_index).ok_or_else(|| {
+                        Error::InvalidInput(format!(
+                            "search index has no entry {entry_index} listed under a signature"
+                        ))
+                    })?;
+                    visit(token, entry, queries_of_entry)
+                },
+            )
+            .try_for_each(|result| result)?,
+        None => {
+            let every_query = (0..queries.len()).collect::<Vec<_>>();
+            index
+                .par_iter()
+                .map_init(
+                    || cancellation.child_token(),
+                    |token, entry| visit(token, entry, &every_query),
+                )
+                .try_for_each(|result| result)?;
+        }
+    }
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
     let mut grouped: HashMap<usize, Vec<PositionStats>> = HashMap::new();
     for ((query_index, move_), mut stats) in openings {
         stats.move_ = move_;
@@ -8553,5 +8650,391 @@ mod tests {
             cached.1.iter().map(|g| g.id).collect::<Vec<_>>(),
             dated.1.iter().map(|g| g.id).collect::<Vec<_>>()
         );
+    }
+}
+
+/// The signature path of `scan_position_stats` against the pass over every game it replaces.
+// Unix-only like `mod tests`, whose instrumentation lock it shares.
+#[cfg(all(test, unix))]
+mod signature_scan_tests {
+    use super::*;
+    use crate::db::search_index::{
+        random_encoded_game, with_small_records, SearchGameEntry, SearchIndexChunk,
+    };
+    use crate::progress::{JobProgress, ProgressState};
+
+    fn app() -> tauri::AppHandle<tauri::test::MockRuntime> {
+        let app = tauri::test::mock_app();
+        mount_progress_test_events(&app);
+        app.manage(AppState::default());
+        app.handle().clone()
+    }
+
+    /// A game of random legal moves from `fen` (or the start), stored as the importer stores it,
+    /// with every position it passes.
+    fn random_game(
+        seed: u64,
+        plies: usize,
+        fen: Option<&str>,
+        id: i32,
+    ) -> (SearchGameEntry, Vec<Chess>) {
+        let (moves, positions) = random_encoded_game(seed, plies, fen);
+        let end = positions.last().unwrap();
+        let results = [
+            GameResult::WhiteWin,
+            GameResult::BlackWin,
+            GameResult::Draw,
+            GameResult::None,
+        ];
+        let entry = SearchGameEntry {
+            id,
+            white_id: id,
+            black_id: id + 1000,
+            date: Some(format!("20{:02}.01.01", id % 30)),
+            result: results[id as usize % results.len()],
+            pawn_home: get_pawn_home(end.board()),
+            white_material: 0,
+            black_material: 0,
+            white_elo: 2000,
+            black_elo: 2000,
+            fen: fen.map(str::to_owned),
+            moves,
+        };
+        (entry, positions)
+    }
+
+    /// Games sharing openings (so lists hold several games and positions transpose), start FENs and
+    /// Chess960, written in segments of five games.
+    fn fixture(
+        dir: &std::path::Path,
+        extra: Vec<SearchGameEntry>,
+    ) -> (MmapSearchIndex, Vec<Chess>) {
+        let mut entries = Vec::new();
+        let mut positions = Vec::new();
+        for id in 0..60_i32 {
+            let fen = match id % 10 {
+                4 => Some("rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"),
+                7 => Some("bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w HFhf - 2 9"),
+                _ => None,
+            };
+            // Seeds repeat, so groups of games share their first moves before they diverge.
+            let (entry, passed) = random_game((id % 12) as u64, 10 + id as usize, fen, id);
+            entries.push(entry);
+            positions.extend(passed);
+        }
+        entries.extend(extra);
+        let path = dir.join("signature.ecsi");
+        with_small_records(5, || SearchIndexChunk { entries }.write_to(&path)).unwrap();
+        (MmapSearchIndex::open(&path).unwrap(), positions)
+    }
+
+    fn queries_of(positions: &[Chess]) -> Vec<PositionQuery> {
+        let mut seen = HashSet::new();
+        let mut queries = Vec::new();
+        for chess in positions {
+            let fen =
+                shakmaty::fen::Fen::from_position(chess.clone(), EnPassantMode::Legal).to_string();
+            if seen.insert(fen.clone()) {
+                queries.push(PositionQuery::exact_from_fen(&fen).unwrap());
+            }
+        }
+        // Never reached by any game.
+        queries.push(PositionQuery::exact_from_fen("4k3/8/8/8/8/8/8/R3K3 w Q - 0 1").unwrap());
+        queries.push(
+            PositionQuery::exact_from_fen(
+                "rnbqkbnr/pppppppp/8/8/8/2N5/PPPPPPPP/R1BQKBNR b KQkq - 1 1",
+            )
+            .unwrap(),
+        );
+        queries
+    }
+
+    type Figures = Vec<(usize, Vec<(String, i32, i32, i32, i32, Option<String>)>)>;
+
+    fn figures(result: HashMap<usize, Vec<PositionStats>>) -> Figures {
+        let mut figures = result
+            .into_iter()
+            .map(|(query, stats)| {
+                let mut rows = stats
+                    .into_iter()
+                    .map(|row| {
+                        (
+                            row.move_,
+                            row.white,
+                            row.draw,
+                            row.black,
+                            row.unknown,
+                            row.last_played,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                rows.sort();
+                (query, rows)
+            })
+            .collect::<Vec<_>>();
+        figures.sort();
+        figures
+    }
+
+    fn scan(
+        index: &MmapSearchIndex,
+        queries: &[PositionQuery],
+        full: bool,
+        cancellation: &CancellationToken,
+    ) -> Result<HashMap<usize, Vec<PositionStats>>, Error> {
+        let app = app();
+        let progress = JobProgress::new(app.clone(), "signature-scan".into()).unwrap();
+        FULL_SCAN_ONLY.set(full);
+        let hooks = ScanTestHooks::take();
+        let result = scan_position_stats(
+            index,
+            queries,
+            &GameQuery::default(),
+            (&app, &progress.lease()),
+            cancellation,
+            &hooks,
+        );
+        progress.complete(ProgressState::Succeeded);
+        result
+    }
+
+    fn exact_query(chess: &Chess) -> PositionQuery {
+        PositionQuery::exact_from_fen(
+            &shakmaty::fen::Fen::from_position(chess.clone(), EnPassantMode::Legal).to_string(),
+        )
+        .unwrap()
+    }
+
+    /// Every position the games pass, alone, gives the full scan's figures; most of them through
+    /// the signature lists. A batch of every position gives them too (by one pass over every game).
+    #[test]
+    fn the_signature_path_counts_exactly_what_the_full_scan_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (index, positions) = fixture(dir.path(), Vec::new());
+        let queries = queries_of(&positions);
+        let token = CancellationToken::new();
+        let _instrument = super::tests::SearchInstrument::start();
+        let full = figures(scan(&index, &queries, true, &token).unwrap());
+        assert!(full.len() > 100);
+        assert_eq!(
+            figures(scan(&index, &queries, false, &token).unwrap()),
+            full
+        );
+        let mut listed = 0;
+        for (query_index, query) in queries.iter().enumerate() {
+            PROCESS_ENTRY_CALLS.store(0, Ordering::SeqCst);
+            let single = figures(scan(&index, std::slice::from_ref(query), false, &token).unwrap());
+            if PROCESS_ENTRY_CALLS.load(Ordering::SeqCst) < index.len() {
+                listed += 1;
+            }
+            let expected = full
+                .iter()
+                .find(|(index, _)| *index == query_index)
+                .map(|(_, rows)| vec![(0, rows.clone())])
+                .unwrap_or_default();
+            assert_eq!(single, expected, "query {query_index}");
+        }
+        assert!(
+            listed > 300,
+            "{listed} of {} through the lists",
+            queries.len()
+        );
+    }
+
+    /// Two positions a reversible move apart share a signature: one replay of each listed game
+    /// answers both, with the full scan's figures.
+    #[test]
+    fn positions_sharing_a_signature_are_answered_by_one_replay_per_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let (index, _) = fixture(dir.path(), Vec::new());
+        let (_, line) = random_game(3, 14, None, 0);
+        let deep = &line[14];
+        let sibling = deep
+            .legal_moves()
+            .into_iter()
+            .find(|candidate| !super::super::position_signature::is_irreversible(candidate))
+            .map(|reversible| {
+                let mut next = deep.clone();
+                next.play_unchecked(&reversible);
+                next
+            })
+            .unwrap();
+        let queries = [exact_query(deep), exact_query(&sibling)];
+        let token = CancellationToken::new();
+        let _instrument = super::tests::SearchInstrument::start();
+        let listed = figures(scan(&index, &queries, false, &token).unwrap());
+        let visited = PROCESS_ENTRY_CALLS.swap(0, Ordering::SeqCst);
+        let candidates = index
+            .signature_candidates(
+                super::super::position_signature::signature(deep.board()).key,
+                &token,
+            )
+            .unwrap();
+        assert_eq!(visited, candidates.len());
+        assert!(visited < index.len() / 4);
+        assert_eq!(
+            listed,
+            figures(scan(&index, &queries, true, &token).unwrap())
+        );
+    }
+
+    /// Positions of one line (distinct signatures listing the same games) are answered by one
+    /// replay of each listed game; positions whose lists together name more than half of the games
+    /// are answered by one pass over every game. Both give the full scan's figures.
+    #[test]
+    fn several_signatures_replay_each_listed_game_once_within_the_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let (index, positions) = fixture(dir.path(), Vec::new());
+        let token = CancellationToken::new();
+        let depth = index.signature_depth();
+        let candidates_of = |chess: &Chess| {
+            let signature = super::super::position_signature::signature(chess.board());
+            (signature.depth <= depth)
+                .then(|| index.signature_candidates(signature.key, &token).unwrap())
+        };
+        let _instrument = super::tests::SearchInstrument::start();
+
+        let (_, line) = random_game(3, 14, None, 0);
+        let mut keys = HashSet::new();
+        let mut union = HashSet::new();
+        let mut pairs = 0;
+        let mut batch = Vec::new();
+        for chess in &line[8..] {
+            let key = super::super::position_signature::signature(chess.board()).key;
+            let candidates = candidates_of(chess).unwrap();
+            if keys.insert(key) {
+                pairs += candidates.len();
+                union.extend(candidates);
+            } else {
+                pairs += candidates.len();
+            }
+            batch.push(exact_query(chess));
+        }
+        assert!(keys.len() >= 3, "{} keys", keys.len());
+        assert!(
+            pairs <= index.len() / 2 && union.len() < pairs,
+            "{pairs} pairs, {union:?}"
+        );
+        let listed = figures(scan(&index, &batch, false, &token).unwrap());
+        assert_eq!(PROCESS_ENTRY_CALLS.swap(0, Ordering::SeqCst), union.len());
+        assert_eq!(listed, figures(scan(&index, &batch, true, &token).unwrap()));
+
+        // Lists of at most half the games each, more than half together.
+        let mut over = Vec::new();
+        let mut total = 0;
+        let mut seen = HashSet::new();
+        for chess in &positions {
+            let key = super::super::position_signature::signature(chess.board()).key;
+            if let Some(candidates) = candidates_of(chess) {
+                if candidates.len() <= index.len() / 2 && seen.insert(key) {
+                    total += candidates.len();
+                    over.push(exact_query(chess));
+                    if total > index.len() / 2 {
+                        break;
+                    }
+                }
+            }
+        }
+        assert!(total > index.len() / 2 && over.len() >= 2);
+        PROCESS_ENTRY_CALLS.store(0, Ordering::SeqCst);
+        let passed = figures(scan(&index, &over, false, &token).unwrap());
+        assert_eq!(PROCESS_ENTRY_CALLS.swap(0, Ordering::SeqCst), index.len());
+        assert_eq!(passed, figures(scan(&index, &over, true, &token).unwrap()));
+    }
+
+    /// A covered position deep in one line replays a few games, not all of them.
+    #[test]
+    fn a_covered_position_replays_only_the_games_listed_under_its_signature() {
+        let dir = tempfile::tempdir().unwrap();
+        let (index, _) = fixture(dir.path(), Vec::new());
+        let (_, line) = random_game(3, 14, None, 0);
+        let query = exact_query(&line[14]);
+        let _instrument = super::tests::SearchInstrument::start();
+        scan(
+            &index,
+            std::slice::from_ref(&query),
+            false,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let visited = PROCESS_ENTRY_CALLS.swap(0, Ordering::SeqCst);
+        scan(
+            &index,
+            std::slice::from_ref(&query),
+            true,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(PROCESS_ENTRY_CALLS.load(Ordering::SeqCst), index.len());
+        assert!(
+            visited > 0 && visited < index.len() / 4,
+            "{visited} of {}",
+            index.len()
+        );
+    }
+
+    /// A game whose moves stop decoding before its depth passes the bound is replayed for every
+    /// covered position, so the query fails as the full scan fails.
+    #[test]
+    fn an_undecodable_game_fails_a_covered_query_as_the_full_scan_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut broken, _) = random_game(1, 0, None, 999);
+        // 1. Nf3, which prunes nothing, then a byte that decodes to no legal move.
+        let start = Chess::default();
+        let knight = shakmaty::san::San::from_ascii(b"Nf3")
+            .unwrap()
+            .to_move(&start)
+            .unwrap();
+        broken.moves = vec![
+            crate::db::encoding::encode_move(&knight, &start).unwrap(),
+            250,
+        ];
+        // No pawn on its home square at the end: no position is pruned before the replay.
+        broken.pawn_home = 0;
+        // A decided game: the default filter leaves out unknown results.
+        broken.result = GameResult::WhiteWin;
+        let (index, positions) = fixture(dir.path(), vec![broken]);
+        // Game 0's second position: the broken game replays past its first move to look for it.
+        let query = queries_of(&positions[2..3]).remove(0);
+        let token = CancellationToken::new();
+        let full = scan(&index, std::slice::from_ref(&query), true, &token);
+        let covered = scan(&index, std::slice::from_ref(&query), false, &token);
+        assert!(matches!(full, Err(Error::InvalidInput(_))), "{full:?}");
+        assert_eq!(format!("{covered:?}"), format!("{full:?}"));
+    }
+
+    /// Cancelled before it starts and during the replay of the listed games, a scan through the
+    /// signature lists returns `Cancellation`.
+    #[test]
+    fn a_cancelled_signature_scan_returns_cancellation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (index, _) = fixture(dir.path(), Vec::new());
+        let (_, line) = random_game(3, 14, None, 0);
+        let listed = exact_query(&line[14]);
+        // A covered position no game reaches: a4 and h4, no other move.
+        let unreached = PositionQuery::exact_from_fen(
+            "rnbqkbnr/pppppppp/8/8/P6P/8/1PPPPPP1/RNBQKBNR w KQkq - 0 2",
+        )
+        .unwrap();
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        for query in [&unreached, &listed] {
+            assert!(matches!(
+                scan(&index, std::slice::from_ref(query), false, &cancelled),
+                Err(Error::Cancellation)
+            ));
+        }
+        let _instrument = super::tests::SearchInstrument::start();
+        BATCH_CANCEL_AFTER_ENTRY.set(Some(1));
+        assert!(matches!(
+            scan(
+                &index,
+                std::slice::from_ref(&listed),
+                false,
+                &CancellationToken::new()
+            ),
+            Err(Error::Cancellation)
+        ));
+        assert!(PROCESS_ENTRY_CALLS.load(Ordering::SeqCst) < index.len());
     }
 }
