@@ -108,10 +108,6 @@ pub enum WorkPhase {
     SearchIndex,
 }
 
-fn is_first_revision(revision: &u32) -> bool {
-    *revision == 0
-}
-
 impl ProgressState {
     fn is_terminal(self) -> bool {
         !matches!(self, Self::Running)
@@ -224,8 +220,8 @@ pub struct ProgressItem {
     #[specta(optional)]
     pub phase: Option<WorkPhase>,
     // Starts at 0 and grows by one with every stored change of this job, so two items of one
-    // generation are ordered. Omitted while 0.
-    #[serde(default, skip_serializing_if = "is_first_revision")]
+    // generation are ordered.
+    #[serde(default)]
     pub revision: u32,
 }
 
@@ -247,8 +243,8 @@ pub struct ProgressEvent {
     #[specta(optional)]
     pub phase: Option<WorkPhase>,
     // Starts at 0 and grows by one with every stored change of this job, so two items of one
-    // generation are ordered. Omitted while 0.
-    #[serde(default, skip_serializing_if = "is_first_revision")]
+    // generation are ordered.
+    #[serde(default)]
     pub revision: u32,
 }
 
@@ -1162,7 +1158,7 @@ mod tests {
             assert_generation_protocol_case(
                 serde_json::json!({
                     "id": "job", "generation": digits, "progress": 30.0,
-                    "finished": false, "state": "running", "cleared": false,
+                    "finished": false, "state": "running", "cleared": false, "revision": 0,
                 }),
                 Ok(event),
             );
