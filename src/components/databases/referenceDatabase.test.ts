@@ -35,6 +35,7 @@ const combined: CombinedDatabaseInfo = {
     kind: "combined",
     title: "Reference",
     description: "",
+    formerTitles: ["Old Reference"],
     sources: ["Base", "Broadcasts"],
     optionalSources: ["Correspondence"],
 };
@@ -150,6 +151,23 @@ describe("planReferenceInstall", () => {
             title: "Broadcasts",
             reason: "unreadable",
         });
+    });
+
+    it("stops when the current title's leaf is already taken by another copy", () => {
+        expect(
+            plan([
+                installed("Old Reference", null),
+                installed("Reference", "2026-12", { parent: { id: "folder" } as never }),
+            ]).blocked,
+        ).toEqual({ title: "Reference", reason: "folder" });
+        expect(
+            plan([installed("Old Reference", null)], {
+                filenames: ["Old Reference.db3", "Reference.db3"],
+            }).blocked,
+        ).toEqual({ title: "Reference", reason: "unreadable" });
+        expect(plan([installed("Old Reference", null), installed("Base", "2026-12")]).blocked).toBe(
+            undefined,
+        );
     });
 });
 

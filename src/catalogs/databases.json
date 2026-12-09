@@ -41,8 +41,11 @@
     },
     {
         "kind": "combined",
-        "title": "Reference Database (Lumbra + Lichess)",
+        "title": "Lumbra + Lichess",
         "description": "Lumbra's Gigabase and the Lichess broadcasts in one database for preparation, each game once.",
+        "formerTitles": [
+            "Reference Database (Lumbra + Lichess)"
+        ],
         "sources": [
             "Lumbra's Gigabase",
             "Lichess Broadcasts"

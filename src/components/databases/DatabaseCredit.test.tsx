@@ -225,8 +225,9 @@ test("an installed reference database credits each source it was built from", as
     download("Lichess Broadcasts", lichess),
     {
       kind: "combined",
-      title: "Reference Database (Lumbra + Lichess)",
+      title: "Lumbra + Lichess",
       description: "",
+      formerTitles: ["Reference Database (Lumbra + Lichess)"],
       sources: ["Lumbra's Gigabase", "Lichess Broadcasts"],
       optionalSources: [],
     },

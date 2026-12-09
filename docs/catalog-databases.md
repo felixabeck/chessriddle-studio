@@ -12,11 +12,11 @@ the work directory, so a person starts each release. After merging the entry int
 `src/catalogs/databases.json`, `bash scripts/refresh-catalog-database.sh sign-catalog` signs the
 catalog. The numbered steps below are what the script does, for checking or doing by hand.
 
-The Add database → Web cards come in this order: Lumbra's Gigabase, Lichess Broadcasts, Reference
-Database (Lumbra + Lichess), Ajedrez Data Correspondence, TCEC Engine Games. The reference card
-has no hosted file: Studio builds it on the user's computer from the hosted sources (Lumbra's
-CC BY-NC and Lichess's CC BY-SA do not allow distributing a merged file, a local merge for the
-user's own use is allowed).
+The Add database → Web cards come in this order: Lumbra's Gigabase, Lichess Broadcasts, Lumbra +
+Lichess, Ajedrez Data Correspondence, TCEC Engine Games. The combined card has no hosted file:
+Studio builds it on the user's computer from the hosted sources (Lumbra's CC BY-NC and Lichess's
+CC BY-SA do not allow distributing a merged file, a local merge for the user's own use is allowed).
+A copy still named `Reference Database (Lumbra + Lichess)` stays installed under the new title.
 
 ## Lumbra's Gigabase
 

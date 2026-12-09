@@ -10,6 +10,7 @@ import { isDownloadJobRunning } from "@/hooks/downloadJobs";
 import { publishDatabaseList } from "@/hooks/useDatabaseList";
 import {
   catalogDatabaseFilename,
+  catalogLeafOccupied,
   combinedDatabaseProgressId,
   combinedSourceEntries,
   combinedUpdateNeeded,
@@ -72,7 +73,7 @@ export default function ReferenceDatabaseCard({
   // is being prepared does not cancel them, which would stop the install without a word.
   const reloadLibrary = () => publishDatabaseList(mutate);
   const { required, optional } = combinedSourceEntries(catalog, entry);
-  const installed = installedCatalogCopy(databases, entry.title);
+  const installed = installedCatalogCopy(databases, entry);
   // The optional sources the installed copy was built from, as a stable key.
   const recordedOptional = optional
     .filter((source) => installed?.catalog_sources?.[source.title] !== undefined)
@@ -190,7 +191,7 @@ export default function ReferenceDatabaseCard({
         </Stack>
       }
       progressId={combinedDatabaseProgressId(entry.title)}
-      initInstalled={workspaceFilenames.includes(leaf)}
+      initInstalled={catalogLeafOccupied(workspaceFilenames, entry)}
       errorDomain="database"
       install={{
         inProgressLabel: t("Databases.Reference.Building"),

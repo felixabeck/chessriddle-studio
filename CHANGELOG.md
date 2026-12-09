@@ -6,6 +6,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Databases
 
+- The combined catalog database is named Lumbra + Lichess. A copy already built as Reference Database (Lumbra + Lichess) stays installed and shows the new name. The star next to a database in Settings is still called Reference Database.
 - The opening explorer of a database on your computer has time-control buttons in its header: All, Bullet, Blitz, Rapid and Classical. One click shows only that kind of game; click more to combine them, or All to show every game again. A game counts by its time control. A game without one counts by its tournament's name, so a "Rapid & Blitz" event counts as both, and a game with no clue at all counts as Classical. The buttons replace the "Exclude blitz, bullet, and armageddon tournaments" switch; if it was on, Rapid and Classical are chosen.
 - The first search in each database after this update prepares its search index again, once.
 - The explorer's second column can follow several players at once, one tab each, as on a preparation board. Click "Compare with a database", choose "Find player…", pick a database, type a name and click W or B. The buttons under the tabs switch the selected player's colour and result with one click, the time-control buttons and the filters apply to every tab, and the games list shows the selected player's games. Up to eight tabs are shown. The preparation board's opponent column is now its first player tab, so more opponents can be added beside it.

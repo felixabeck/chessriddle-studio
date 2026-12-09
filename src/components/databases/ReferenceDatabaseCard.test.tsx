@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   busy: new Set<string>(),
   publish: vi.fn(),
   conversionTarget: null as unknown,
+  buildLeaf: null as string | null,
 }));
 
 vi.mock("react-i18next", () => ({
@@ -81,10 +82,13 @@ vi.mock("./newDatabase", () => ({
       return work({ id: "conversion:1", ticket: "ticket", setTarget: () => {} }, () => {});
     },
   buildIntoNewDatabase: async (
-    _leaf: string,
+    leaf: string,
     _onCreated: unknown,
     build: (target: DatabaseHandle) => Promise<unknown>,
-  ) => build(handle("target")),
+  ) => {
+    mocks.buildLeaf = leaf;
+    return build(handle("target"));
+  },
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -110,6 +114,7 @@ const entry: CombinedDatabaseInfo = {
   kind: "combined",
   title: "Reference",
   description: "Both",
+  formerTitles: ["Old Reference"],
   sources: ["Base", "Broadcasts"],
   optionalSources: ["Correspondence"],
 };
@@ -147,6 +152,7 @@ beforeEach(() => {
   mocks.busy.clear();
   mocks.publish.mockImplementation(async () => ({ databases: libraryAfterReload }));
   mocks.conversionTarget = null;
+  mocks.buildLeaf = null;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -191,6 +197,14 @@ test("a newer source release offers Update", async () => {
   await render([
     installed("Reference", { catalog_sources: { Base: "2026-11", Broadcasts: "2026-11" } }),
   ]);
+  expect(mocks.card!.install.updateNote).toBe("Databases.Reference.Outdated");
+});
+
+test("a former catalog leaf still counts as the installed copy", async () => {
+  await render([
+    installed("Old Reference", { catalog_sources: { Base: "2026-11", Broadcasts: "2026-11" } }),
+  ]);
+  expect(mocks.card!.initInstalled).toBe(true);
   expect(mocks.card!.install.updateNote).toBe("Databases.Reference.Outdated");
 });
 
@@ -252,6 +266,43 @@ test("Update deletes the installed copy, downloads, reloads after each download 
   });
 
   expect(deleteDatabase.mock.calls.map(([file]) => file.id.id)).toEqual(["Reference"]);
+  expect(mocks.buildLeaf).toBe("Reference.db3");
+  expect(mocks.download).toHaveBeenCalledWith("db:https://example.org/Broadcasts", "Broadcasts");
+  expect(reloadDatabases).not.toHaveBeenCalled();
+  expect(mocks.publish).toHaveBeenCalledTimes(2);
+  expect(mocks.mergeDatabases).toHaveBeenCalledWith(
+    "conversion:1",
+    handle("target"),
+    {
+      base: handle("Base"),
+      sources: [handle("Broadcasts")],
+      title: "Reference",
+      description: "Both",
+      catalog_sources: { Base: "2026-12", Broadcasts: "2026-11" },
+    },
+    "ticket",
+  );
+});
+
+test("Update deletes a former catalog leaf before writing the current title", async () => {
+  libraryAfterReload = [
+    installed("Base", { catalog_release: "2026-12", game_count: 1200 }),
+    installed("Broadcasts", { game_count: 34 }),
+  ];
+  await render([
+    installed("Base", { catalog_release: "2026-12" }),
+    installed("Old Reference", { catalog_sources: { Base: "2026-12" } }),
+  ]);
+
+  await mocks.card!.install.run();
+
+  expect(deleteDatabase.mock.calls.map(([file]) => file.id.id)).toEqual(["Old Reference"]);
+  expect(mocks.buildLeaf).toBe("Reference.db3");
+  expect(mocks.conversionTarget).toEqual({
+    title: "Reference",
+    sourceFileName: "Base",
+    build: { expectedGames: 1234 },
+  });
   expect(mocks.download).toHaveBeenCalledWith("db:https://example.org/Broadcasts", "Broadcasts");
   // The download reloads the Library; the install reads it again to find the sources.
   expect(reloadDatabases).not.toHaveBeenCalled();

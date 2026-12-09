@@ -1610,3 +1610,12 @@ finding ids and date.
 - **Ruled out:** Asking before every save; suggesting small takeaways; reading the whole notebook with every question; a hidden core the player cannot see.
 - **Decided by the implementing session (not Felix's words):** the core's size (Coach's notes 16 KiB, notebook map 2 KiB, the briefing 54 KiB instead of 84 KiB), the background as one line with `read_background` in 20 KiB pages, the material's text chosen by its first and last words instead of retyped, an archive of a principle in focus or an archived entry refused, and the notice key `-v13` (decisions `d-20261209-07` to `d-20261209-10`).
 - **Date:** 2026-12-09.
+
+## 2026-12-09 — Combined catalog product name: Lumbra + Lichess
+
+- **Question:** The catalog card that builds Lumbra's Gigabase and Lichess Broadcasts into one local database was titled "Reference Database (Lumbra + Lichess)". Should that product drop "Reference Database" from its name?
+- **Choice (Felix, 2026-12-09):** The product is named **Lumbra + Lichess**. The Settings star role stays "Reference Database".
+- **Felix's words (verbatim, 2026-12-09):** "I'm not sure about this name. What do you think about renaming this to just Lumbra plus Lichess and not a reference database?" then: "Lumbra + Lichess. This is the name I want."
+- **Ruled out:** Keeping "Reference Database (Lumbra + Lichess)" as the catalog title. Renaming the Settings star.
+- **Decided by the implementing session (not Felix's words):** an existing copy whose workspace leaf or Info.Title is the former catalog title still counts as installed; a name the user chose on that file stays. Technical record: d-20261209-12.
+- **Date:** 2026-12-09.

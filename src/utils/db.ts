@@ -139,6 +139,14 @@ export type CombinedDatabaseInfo = {
     description: string;
     sources: string[];
     optionalSources: string[];
+    /** Earlier catalog titles whose workspace leaves still count as this entry. */
+    formerTitles?: string[];
+};
+
+/** Catalog title and earlier titles that still occupy this entry's install identity. */
+export type CatalogLeafIdentity = {
+    title: string;
+    formerTitles?: readonly string[];
 };
 
 export type DatabaseCatalogEntry = DownloadableDatabaseInfo | CombinedDatabaseInfo;
@@ -209,6 +217,7 @@ const combinedDatabaseSchema: z.ZodType<CombinedDatabaseInfo, z.ZodTypeDef, unkn
         description: z.string().default(""),
         sources: z.array(z.string().min(1)).min(1),
         optionalSources: z.array(z.string().min(1)).default([]),
+        formerTitles: z.array(z.string().min(1)).default([]),
     })
     .strict();
 
@@ -224,11 +233,17 @@ export const downloadableDatabaseManifestSchema: z.ZodType<
     .array(z.union([combinedDatabaseSchema, downloadableDatabaseSchema]))
     .superRefine((entries, context) => {
         const titles = new Set<string>();
-        for (const entry of entries) {
-            if (titles.has(entry.title)) {
-                context.addIssue({ code: "custom", message: `duplicate title ${entry.title}` });
+        const addTitle = (title: string) => {
+            if (titles.has(title)) {
+                context.addIssue({ code: "custom", message: `duplicate title ${title}` });
             }
-            titles.add(entry.title);
+            titles.add(title);
+        };
+        for (const entry of entries) {
+            addTitle(entry.title);
+            if (isCombinedCatalogEntry(entry)) {
+                for (const former of entry.formerTitles ?? []) addTitle(former);
+            }
         }
         const downloads = new Set(
             entries.filter((entry) => !isCombinedCatalogEntry(entry)).map((entry) => entry.title),
@@ -304,6 +319,19 @@ export function catalogDatabaseFilename(title: string): string {
     return `${title}.db3`;
 }
 
+/** Current and former workspace leaves of a catalog entry. */
+export function catalogDatabaseFilenames(entry: CatalogLeafIdentity): string[] {
+    return [entry.title, ...(entry.formerTitles ?? [])].map(catalogDatabaseFilename);
+}
+
+/** Whether a catalog entry already occupies a workspace leaf, including a former title. */
+export function catalogLeafOccupied(
+    workspaceFilenames: readonly string[],
+    entry: CatalogLeafIdentity,
+): boolean {
+    return catalogDatabaseFilenames(entry).some((leaf) => workspaceFilenames.includes(leaf));
+}
+
 /** Puzzle workspace leaf a catalog puzzle database downloads to. */
 export function catalogPuzzleFilename(title: string): string {
     return `${title}${puzzleDatabaseExtension}`;
@@ -331,12 +359,26 @@ export function manifestDatabaseInstallCard(
  * same download-leaf identity `manifestDatabaseInstallCard` uses. Collections
  * are never catalog downloads, whatever their name.
  */
-export function catalogEntryForInstalledDatabase<T extends { title: string }>(
+export function catalogEntryForInstalledDatabase<T extends CatalogLeafIdentity>(
     catalog: readonly T[],
     database: Pick<ManagedDatabaseInfo, "filename" | "collection">,
 ): T | undefined {
     if (database.collection) return undefined;
-    return catalog.find((entry) => catalogDatabaseFilename(entry.title) === database.filename);
+    return catalog.find((entry) => catalogDatabaseFilenames(entry).includes(database.filename));
+}
+
+/**
+ * The title the Library and explorer show for a catalog copy: the current
+ * catalog title when the file still carries a former catalog title, otherwise
+ * the file's own title (a name the user chose stays).
+ */
+export function publishedCatalogTitle(
+    database: Pick<ManagedDatabaseInfo, "filename" | "collection"> & { title: string },
+    catalog: readonly CatalogLeafIdentity[],
+): string {
+    const entry = catalogEntryForInstalledDatabase(catalog, database);
+    if (entry && (entry.formerTitles ?? []).includes(database.title)) return entry.title;
+    return database.title;
 }
 
 type SuccessManagedDatabase = Extract<ManagedDatabaseInfo, { type: "success" }>;
@@ -354,7 +396,7 @@ export function outdatedCatalogInstall(
 ): SuccessManagedDatabase | null {
     const release = manifest.credit?.release;
     if (!release) return null;
-    const copy = installedCatalogCopy(databases, manifest.title);
+    const copy = installedCatalogCopy(databases, manifest);
     return copy && copy.catalog_release !== release ? copy : null;
 }
 
@@ -418,22 +460,25 @@ export function expectedCatalogSources(
  */
 export function catalogRootRow(
     databases: readonly ManagedDatabaseInfo[],
-    title: string,
+    entry: CatalogLeafIdentity,
 ): ManagedDatabaseInfo | null {
-    const leaf = catalogDatabaseFilename(title);
+    const leaves = catalogDatabaseFilenames(entry);
+    const current = catalogDatabaseFilename(entry.title);
+    const atRoot = (database: ManagedDatabaseInfo) =>
+        !database.collection && !database.parent && leaves.includes(database.filename);
     return (
-        databases.find(
-            (database) => !database.collection && !database.parent && database.filename === leaf,
-        ) ?? null
+        databases.find((database) => atRoot(database) && database.filename === current) ??
+        databases.find(atRoot) ??
+        null
     );
 }
 
 /** The readable root copy at a catalog entry's leaf, as the Lumbra update finds it. */
 export function installedCatalogCopy(
     databases: readonly ManagedDatabaseInfo[],
-    title: string,
+    entry: CatalogLeafIdentity,
 ): SuccessManagedDatabase | null {
-    const row = catalogRootRow(databases, title);
+    const row = catalogRootRow(databases, entry);
     return row?.type === "success" ? row : null;
 }
 
@@ -598,8 +643,13 @@ export async function getDatabases(options: { signal?: AbortSignal } = {}): Prom
         );
         values.push({ ...database, collection });
     }
+    const catalog = bundledCatalogLeafIdentities();
     return {
-        databases: values,
+        databases: values.map((database) =>
+            database.type === "success"
+                ? { ...database, title: publishedCatalogTitle(database, catalog) }
+                : database,
+        ),
         folders: databases.folders,
         collections: linkedSupported ? collections : undefined,
         root,
@@ -722,6 +772,22 @@ export function useDefaultDatabases(opened: boolean) {
         error,
         isLoading,
     };
+}
+
+/**
+ * Titles from the bundled catalog JSON, without verifying the signature.
+ * Library listing uses this so a former catalog title can be shown under the
+ * current name without an extra native verify on every refresh.
+ */
+function bundledCatalogLeafIdentities(): CatalogLeafIdentity[] {
+    try {
+        const parsed = downloadableDatabaseManifestSchema.safeParse(
+            JSON.parse(databaseCatalogDocument) as unknown,
+        );
+        return parsed.success ? parsed.data : [];
+    } catch {
+        return [];
+    }
 }
 
 /** Bundled default database catalog; throws `CatalogVerificationError` when its signature fails. */

@@ -36,8 +36,9 @@ export type ReferencePlan =
 /**
  * Plans an install of `combined` with the `selected` optional sources. A source
  * copy in a folder, an unreadable copy at its leaf, a copy the Library is still
- * preparing, or a source whose own card is downloading blocks the install; these
- * checks need no download and run before anything is deleted.
+ * preparing, or a source whose own card is downloading blocks the install, as
+ * does the current title's leaf already taken by another copy. These checks need
+ * no download and run before anything is deleted.
  */
 export function planReferenceInstall(
     catalog: readonly DatabaseCatalogEntry[],
@@ -49,6 +50,19 @@ export function planReferenceInstall(
 ): ReferencePlan {
     const { required, optional } = combinedSourceEntries(catalog, combined);
     const entries = [...required, ...optional.filter((entry) => selected.includes(entry.title))];
+    const target = catalogDatabaseFilename(combined.title);
+    const installedCombined = installedCatalogCopy(databases, combined);
+    if (installedCombined?.filename !== target) {
+        const elsewhere = databases.find(
+            (database) =>
+                database.filename === target &&
+                (database.parent != null || database.collection != null),
+        );
+        if (elsewhere) return { blocked: { title: combined.title, reason: "folder" } };
+        if (workspaceFilenames.includes(target)) {
+            return { blocked: { title: combined.title, reason: "unreadable" } };
+        }
+    }
     const steps: SourceStep[] = [];
     for (const entry of entries) {
         const leaf = catalogDatabaseFilename(entry.title);
@@ -59,7 +73,7 @@ export function planReferenceInstall(
                 (database.parent != null || database.collection != null),
         );
         if (elsewhere) return { blocked: { title: entry.title, reason: "folder" } };
-        const copy = installedCatalogCopy(databases, entry.title);
+        const copy = installedCatalogCopy(databases, entry);
         if (copy) {
             steps.push({
                 action: copy.catalog_release === entry.credit?.release ? "reuse" : "replace",
@@ -96,7 +110,7 @@ export class MissingSourceError extends Error {
  * until that finishes.
  */
 function preparingSource(databases: readonly ManagedDatabaseInfo[], title: string): boolean {
-    const row = catalogRootRow(databases, title);
+    const row = catalogRootRow(databases, { title });
     return row?.type === "error" && row.transient !== undefined;
 }
 
@@ -173,7 +187,7 @@ export async function runReferenceInstall(
     }
     const databases = await listingWithReadySources(steps, actions);
     const copies = steps.map((step) => {
-        const copy = installedCatalogCopy(databases, step.entry.title);
+        const copy = installedCatalogCopy(databases, step.entry);
         if (!copy) throw new MissingSourceError(step.entry.title);
         return copy;
     });

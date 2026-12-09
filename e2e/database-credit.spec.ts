@@ -187,7 +187,7 @@ test("database-credit: the catalog offers the Lichess, reference, correspondence
     const order = [
         "Lumbra's Gigabase",
         "Lichess Broadcasts",
-        "Reference Database (Lumbra + Lichess)",
+        "Lumbra + Lichess",
         "Ajedrez Data Correspondence",
         "TCEC Engine Games",
     ];
@@ -234,7 +234,7 @@ test("database-credit: the catalog list fills the window and the dialog itself n
     const box = await list.boundingBox();
     // The list grows with the window instead of stopping at the old fixed 500 px.
     expect(box!.height).toBeGreaterThan(800);
-    const reference = catalogCard(dialog, "Reference Database (Lumbra + Lichess)");
+    const reference = catalogCard(dialog, "Lumbra + Lichess");
     await expect(reference.getByRole("button", { name: "Install", exact: true })).toBeInViewport();
     await page.screenshot({ path: test.info().outputPath("add-database-1200.png") });
 });
@@ -246,7 +246,7 @@ test("database-credit: the reference card credits both sources and keeps the opt
 }) => {
     await mockScenario({ commands: noDatabases });
     const dialog = await openAddDatabase(page);
-    const card = catalogCard(dialog, "Reference Database (Lumbra + Lichess)");
+    const card = catalogCard(dialog, "Lumbra + Lichess");
     await expect(
         card.getByText("Built on your computer from these sources, for your own use."),
     ).toBeVisible();
@@ -274,7 +274,7 @@ test("database-credit: the reference card credits both sources and keeps the opt
 
     await card.getByRole("button", { name: "Install", exact: true }).click();
     const confirm = page.getByRole("dialog", {
-        name: "Build Reference Database (Lumbra + Lichess)",
+        name: "Build Lumbra + Lichess",
         exact: true,
     });
     await expect(
@@ -305,7 +305,7 @@ test("database-credit: an installed reference database credits the sources it wa
         },
     });
     await page.goto("/library");
-    await page.getByText("Reference Database (Lumbra + Lichess)", { exact: true }).first().click();
+    await page.getByText("Lumbra + Lichess", { exact: true }).first().click();
     const credits = page.getByTestId("database-credit");
     await expect(credits).toHaveCount(2);
     await expect(credits.first()).toContainText("By Michael Jansen");

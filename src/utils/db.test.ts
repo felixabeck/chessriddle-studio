@@ -52,13 +52,18 @@ import {
     getDefaultPuzzleDatabases,
     getDatabases,
     catalogDatabaseFilename,
+    catalogDatabaseFilenames,
     catalogEntryForInstalledDatabase,
+    catalogLeafOccupied,
+    catalogRootRow,
     combinedInstalledCredits,
     combinedUpdateNeeded,
     expectedCatalogSources,
+    installedCatalogCopy,
     installedCatalogCredit,
     isCombinedCatalogEntry,
     outdatedCatalogInstall,
+    publishedCatalogTitle,
     withoutDeletedDatabase,
     type CombinedDatabaseInfo,
     type DatabaseCatalogEntry,
@@ -670,6 +675,44 @@ describe("production database metadata pipeline", () => {
         expect(managed.storage_size).toBe("9007199254740993");
     });
 
+    it("shows the current catalog title for a copy still carrying a former catalog title", async () => {
+        const filename = "Reference Database (Lumbra + Lichess).db3";
+        mocks.listWorkspaceDatabases.mockResolvedValue({
+            entries: [{ handle: handle("combined"), filename, availability: "available" }],
+            unread: [],
+        });
+        mocks.getDbInfo.mockResolvedValue({
+            status: "ready",
+            filename,
+            title: "Reference Database (Lumbra + Lichess)",
+            description: "",
+            player_count: 1,
+            event_count: 1,
+            game_count: 1,
+            storage_size: "1",
+            indexed: true,
+        });
+        const [row] = (await getDatabases()).databases;
+        expect(row).toMatchObject({
+            type: "success",
+            filename,
+            title: "Lumbra + Lichess",
+        });
+        mocks.getDbInfo.mockResolvedValue({
+            status: "ready",
+            filename,
+            title: "My games",
+            description: "",
+            player_count: 1,
+            event_count: 1,
+            game_count: 1,
+            storage_size: "1",
+            indexed: true,
+        });
+        const [renamed] = (await getDatabases()).databases;
+        expect(renamed).toMatchObject({ type: "success", filename, title: "My games" });
+    });
+
     it("hydrates more than 128 entries sequentially as successful managed databases", async () => {
         const descriptors = Array.from({ length: 130 }, (_, index) => ({
             handle: handle(`db-${index}`),
@@ -1247,18 +1290,19 @@ describe("bundled default catalogs", () => {
         expect((await getDefaultDatabases()).map((db) => db.title)).toEqual([
             "Lumbra's Gigabase",
             "Lichess Broadcasts",
-            "Reference Database (Lumbra + Lichess)",
+            "Lumbra + Lichess",
             "Ajedrez Data Correspondence",
             "TCEC Engine Games",
         ]);
     });
 
-    it("builds the reference database from Lumbra and Lichess, with the opt-in sources apart", async () => {
+    it("builds the combined database from Lumbra and Lichess, with the opt-in sources apart", async () => {
         mocks.verifySignedBytes.mockResolvedValue(null);
 
-        const reference = (await getDefaultDatabases()).find(isCombinedCatalogEntry);
-        expect(reference).toMatchObject({
-            title: "Reference Database (Lumbra + Lichess)",
+        const combined = (await getDefaultDatabases()).find(isCombinedCatalogEntry);
+        expect(combined).toMatchObject({
+            title: "Lumbra + Lichess",
+            formerTitles: ["Reference Database (Lumbra + Lichess)"],
             sources: ["Lumbra's Gigabase", "Lichess Broadcasts"],
             optionalSources: ["Ajedrez Data Correspondence", "TCEC Engine Games"],
         });
@@ -1416,6 +1460,67 @@ describe("bundled default catalogs", () => {
             expect(parse([...catalog, download("Base", "2026-12")]).success).toBe(false);
             // A download entry cannot pass as another kind.
             expect(parse([download("Base", "2026-12", { kind: "combined" })]).success).toBe(false);
+            expect(
+                parse([
+                    catalog[0],
+                    catalog[1],
+                    { ...combined, optionalSources: [], formerTitles: ["Base"] },
+                ]).success,
+            ).toBe(false);
+            expect(
+                parse([
+                    catalog[0],
+                    catalog[1],
+                    { ...combined, optionalSources: [], formerTitles: ["Reference"] },
+                ]).success,
+            ).toBe(false);
+        });
+
+        it("treats a former catalog title's workspace leaf as this entry", () => {
+            const entry = {
+                title: "Lumbra + Lichess",
+                formerTitles: ["Reference Database (Lumbra + Lichess)"],
+            };
+            const former = "Reference Database (Lumbra + Lichess).db3";
+            const current = "Lumbra + Lichess.db3";
+            expect(catalogDatabaseFilenames(entry)).toEqual([current, former]);
+            expect(catalogLeafOccupied([former], entry)).toBe(true);
+            expect(catalogLeafOccupied([current], entry)).toBe(true);
+            expect(catalogLeafOccupied(["other.db3"], entry)).toBe(false);
+            expect(catalogEntryForInstalledDatabase([entry], { filename: former })).toBe(entry);
+            const formerCopy = database("old", former);
+            const currentCopy = database("new", current);
+            expect(catalogRootRow([formerCopy], entry)).toBe(formerCopy);
+            expect(catalogRootRow([formerCopy, currentCopy], entry)).toBe(currentCopy);
+            expect(installedCatalogCopy([formerCopy], entry)).toBe(formerCopy);
+            expect(
+                publishedCatalogTitle(
+                    { filename: former, title: "Reference Database (Lumbra + Lichess)" },
+                    [entry],
+                ),
+            ).toBe("Lumbra + Lichess");
+            expect(publishedCatalogTitle({ filename: former, title: "My games" }, [entry])).toBe(
+                "My games",
+            );
+            expect(
+                publishedCatalogTitle({ filename: current, title: "Lumbra + Lichess" }, [entry]),
+            ).toBe("Lumbra + Lichess");
+            expect(
+                publishedCatalogTitle(
+                    { filename: "other.db3", title: "Reference Database (Lumbra + Lichess)" },
+                    [entry],
+                ),
+            ).toBe("Reference Database (Lumbra + Lichess)");
+            expect(
+                publishedCatalogTitle(
+                    {
+                        filename: former,
+                        title: "Reference Database (Lumbra + Lichess)",
+                        collection: {} as NonNullable<ManagedDatabaseInfo["collection"]>,
+                    },
+                    [entry],
+                ),
+            ).toBe("Reference Database (Lumbra + Lichess)");
         });
 
         it("expects each selected source at its catalog release", () => {
