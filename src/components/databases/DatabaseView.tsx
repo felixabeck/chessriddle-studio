@@ -4,18 +4,19 @@ import { GameIcon, TournamentIcon, PersonIcon } from "@/components/common/iconCa
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useCollectionCurrency } from "@/state/linkedCollections";
 import { useEffect, useMemo, useState } from "react";
-import { useAtom, useSetAtom } from "jotai";
-import { pendingPlayerCardAtom, recordLastOpenedAtom } from "@/state/atoms";
+import { useAtomValue, useSetAtom } from "jotai";
+import { recordLastOpenedAtom } from "@/state/atoms";
 import { useTranslation } from "react-i18next";
 import GameTable from "@/components/databases/GameTable";
 import { IconAction } from "@/components/common/IconAction";
 import PlayerTable from "@/components/databases/PlayerTable";
 import {
-  activeDatabaseViewStore,
+  databaseTabStore,
   type DatabaseViewStore,
-  defaultPlayersQueryOptions,
-  useActiveDatabaseViewStore,
+  type DatabaseViewStoreApi,
+  useDatabaseViewStore,
 } from "@/state/store/database";
+import { databaseTabsAtom } from "@/state/pageTabs";
 import { DatabaseMenu } from "./DatabaseMenu";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import TournamentTable from "./TournamentTable";
@@ -56,16 +57,36 @@ function useViewWidth() {
   return { ref, width };
 }
 
+/**
+ * One database tab. A tab whose record is gone (closed, or dropped as unreadable at restore)
+ * renders nothing; `TabCommandsProvider` leaves its route.
+ */
 function DatabaseView() {
+  const { tabId } = useParams({ from: "/database-tabs/$tabId" });
+  const record = useAtomValue(databaseTabsAtom).find((candidate) => candidate.id === tabId);
+  const store = record ? databaseTabStore(tabId) : null;
+  if (!record || !store) return null;
+  return (
+    <DatabaseTabView key={tabId} store={store} databaseId={databaseHandleKey(record.database)} />
+  );
+}
+
+function DatabaseTabView({
+  store,
+  databaseId,
+}: {
+  store: DatabaseViewStoreApi;
+  databaseId: string;
+}) {
   const { t } = useTranslation();
   const { ref, width } = useViewWidth();
   const rootFont = useRootFontPx();
   const geometry = { ...databasePaneGeometry(width, rootFont), rootFont };
   const { compact } = geometry;
-  const database = useActiveDatabaseViewStore((s) => s.database);
-  const mode = useActiveDatabaseViewStore((s) => s.activeTab);
-  const setActiveTab = useActiveDatabaseViewStore((s) => s.setActiveTab);
-  const { databaseId } = useParams({ from: "/databases/$databaseId" });
+  const database = useDatabaseViewStore(store, (s) => s.database);
+  const openPending = useDatabaseViewStore(store, (s) => s.openPending);
+  const mode = useDatabaseViewStore(store, (s) => s.activeTab);
+  const setActiveTab = useDatabaseViewStore(store, (s) => s.setActiveTab);
   const { data: databases, error, mutate } = useDatabaseList();
   const navigate = useNavigate();
   const currency = useCollectionCurrency(database?.file, database?.collection);
@@ -74,13 +95,11 @@ function DatabaseView() {
       (collection) =>
         collection.retiredDatabase && databaseHandleKey(collection.retiredDatabase) === databaseId,
     );
+    // The tab follows its collection to the rebuilt index; the record's new handle clears the
+    // condition, so this runs once per rebuild.
     if (linked?.status === "ready" && linked.database)
-      void navigate({
-        to: "/databases/$databaseId",
-        params: { databaseId: databaseHandleKey(linked.database) },
-        replace: true,
-      });
-  }, [databaseId, databases, navigate]);
+      store.getState().retargetDatabase(linked.database);
+  }, [databaseId, databases, store]);
 
   const resolution = useMemo(
     () => resolveDatabaseRoute(databases?.databases, databaseId, database),
@@ -107,46 +126,19 @@ function DatabaseView() {
     if (shownDatabaseKey !== null) recordLastOpened([shownDatabaseKey]);
   }, [shownDatabaseKey, recordLastOpened]);
 
-  const [pendingPlayerCard, setPendingPlayerCard] = useAtom(pendingPlayerCardAtom);
-
   useEffect(() => {
     if (resolution.status === "synchronizing") {
-      activeDatabaseViewStore.getState().setDatabase(resolution.database);
+      // A tab opened from a bare handle opens now; a restored or retargeted tab keeps its view.
+      if (openPending) store.getState().setDatabase(resolution.database);
+      else store.getState().hydrateDatabase(resolution.database);
     } else if (
       resolution.status === "ready" &&
       resolution.database.collection?.generation !== database?.collection?.generation
     ) {
       // A linked collection resynced under the open view: same database, same view state.
-      activeDatabaseViewStore.getState().setDatabaseRevision(resolution.database);
-    } else if (resolution.status === "not_found" && database && !preserveUnread) {
-      activeDatabaseViewStore.getState().clearDatabase();
+      store.getState().setDatabaseRevision(resolution.database);
     }
-  }, [database, resolution, preserveUnread]);
-
-  useEffect(() => {
-    if (!pendingPlayerCard) return;
-    // "ready" means the store already holds the route's database.
-    if (resolution.status !== "ready") return;
-    if (resolution.database.collection?.generation !== database?.collection?.generation) return;
-    if (databaseHandleKey(resolution.database.file) !== pendingPlayerCard.database) return;
-
-    setPendingPlayerCard(null);
-    const view = activeDatabaseViewStore.getState();
-    if (!view.setActiveTab("players")) return;
-    if (
-      !view.setPlayersQuery({
-        name: pendingPlayerCard.playerName,
-        range: undefined,
-        // The opponent plays in every game of his own database, so sorted by games he is on the
-        // first page, where the table resolves the selection.
-        options: { ...defaultPlayersQueryOptions, sort: "games", direction: "desc" },
-      })
-    ) {
-      return;
-    }
-    if (!view.setPlayersSelectedPlayer(pendingPlayerCard.playerId)) return;
-    view.setPlayersActiveTab("preparation");
-  }, [pendingPlayerCard, setPendingPlayerCard, resolution, database]);
+  }, [database, resolution, openPending, store]);
 
   if (resolution.status === "loading" || resolution.status === "synchronizing") {
     return (
@@ -231,7 +223,7 @@ function DatabaseView() {
       data-compact={compact || undefined}
     >
       <DatabaseLayoutContext.Provider value={geometry}>
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={store}>
           <Stack ref={ref} className={classes.viewStack}>
             <Group align="center" style={{ flexShrink: 0 }}>
               <IconAction
@@ -244,7 +236,7 @@ function DatabaseView() {
               <Title miw={0} className="wrap-anywhere" style={{ flex: 1 }}>
                 {databaseForRoute.title}
               </Title>
-              <DatabaseMenu database={databaseForRoute} />
+              <DatabaseMenu database={databaseForRoute} store={store} />
             </Group>
             <Tabs
               value={mode}

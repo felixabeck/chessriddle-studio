@@ -19,6 +19,7 @@ import { Route as AccountsRouteImport } from './routes/accounts'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DatabasesIndexRouteImport } from './routes/databases/index'
 import { Route as DatabasesDatabaseIdRouteImport } from './routes/databases/$databaseId'
+import { Route as DatabaseTabsTabIdRouteImport } from './routes/database-tabs/$tabId'
 
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
@@ -69,8 +70,13 @@ const DatabasesDatabaseIdRoute = DatabasesDatabaseIdRouteImport.update({
   id: '/databases/$databaseId',
   path: '/databases/$databaseId',
   getParentRoute: () => rootRouteImport,
+} as any)
+const DatabaseTabsTabIdRoute = DatabaseTabsTabIdRouteImport.update({
+  id: '/database-tabs/$tabId',
+  path: '/database-tabs/$tabId',
+  getParentRoute: () => rootRouteImport,
 } as any).lazy(() =>
-  import('./routes/databases/$databaseId.lazy').then((d) => d.Route),
+  import('./routes/database-tabs/$tabId.lazy').then((d) => d.Route),
 )
 
 export interface FileRoutesByFullPath {
@@ -82,6 +88,7 @@ export interface FileRoutesByFullPath {
   '/guide': typeof GuideRoute
   '/library': typeof LibraryRoute
   '/settings': typeof SettingsRoute
+  '/database-tabs/$tabId': typeof DatabaseTabsTabIdRoute
   '/databases/$databaseId': typeof DatabasesDatabaseIdRoute
   '/databases/': typeof DatabasesIndexRoute
 }
@@ -94,6 +101,7 @@ export interface FileRoutesByTo {
   '/guide': typeof GuideRoute
   '/library': typeof LibraryRoute
   '/settings': typeof SettingsRoute
+  '/database-tabs/$tabId': typeof DatabaseTabsTabIdRoute
   '/databases/$databaseId': typeof DatabasesDatabaseIdRoute
   '/databases': typeof DatabasesIndexRoute
 }
@@ -107,6 +115,7 @@ export interface FileRoutesById {
   '/guide': typeof GuideRoute
   '/library': typeof LibraryRoute
   '/settings': typeof SettingsRoute
+  '/database-tabs/$tabId': typeof DatabaseTabsTabIdRoute
   '/databases/$databaseId': typeof DatabasesDatabaseIdRoute
   '/databases/': typeof DatabasesIndexRoute
 }
@@ -121,6 +130,7 @@ export interface FileRouteTypes {
     | '/guide'
     | '/library'
     | '/settings'
+    | '/database-tabs/$tabId'
     | '/databases/$databaseId'
     | '/databases/'
   fileRoutesByTo: FileRoutesByTo
@@ -133,6 +143,7 @@ export interface FileRouteTypes {
     | '/guide'
     | '/library'
     | '/settings'
+    | '/database-tabs/$tabId'
     | '/databases/$databaseId'
     | '/databases'
   id:
@@ -145,6 +156,7 @@ export interface FileRouteTypes {
     | '/guide'
     | '/library'
     | '/settings'
+    | '/database-tabs/$tabId'
     | '/databases/$databaseId'
     | '/databases/'
   fileRoutesById: FileRoutesById
@@ -158,6 +170,7 @@ export interface RootRouteChildren {
   GuideRoute: typeof GuideRoute
   LibraryRoute: typeof LibraryRoute
   SettingsRoute: typeof SettingsRoute
+  DatabaseTabsTabIdRoute: typeof DatabaseTabsTabIdRoute
   DatabasesDatabaseIdRoute: typeof DatabasesDatabaseIdRoute
   DatabasesIndexRoute: typeof DatabasesIndexRoute
 }
@@ -234,6 +247,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DatabasesDatabaseIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/database-tabs/$tabId': {
+      id: '/database-tabs/$tabId'
+      path: '/database-tabs/$tabId'
+      fullPath: '/database-tabs/$tabId'
+      preLoaderRoute: typeof DatabaseTabsTabIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -246,6 +266,7 @@ const rootRouteChildren: RootRouteChildren = {
   GuideRoute: GuideRoute,
   LibraryRoute: LibraryRoute,
   SettingsRoute: SettingsRoute,
+  DatabaseTabsTabIdRoute: DatabaseTabsTabIdRoute,
   DatabasesDatabaseIdRoute: DatabasesDatabaseIdRoute,
   DatabasesIndexRoute: DatabasesIndexRoute,
 }

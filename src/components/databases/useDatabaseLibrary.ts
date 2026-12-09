@@ -26,7 +26,6 @@ import {
     databaseConversionRefreshFailedAtom,
     referenceDbAtom,
 } from "@/state/atoms";
-import { activeDatabaseViewStore, useActiveDatabaseViewStore } from "@/state/store/database";
 import { databaseHandleKey, sameDatabaseHandle, type SuccessDatabaseInfo } from "@/utils/db";
 import { pickPgnFile } from "@/utils/files";
 import {
@@ -40,7 +39,7 @@ import { forgetDeletedDatabase } from "./forgetDeletedDatabase";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { runFolderSwitch } from "@/components/settings/folderSwitch";
 import { standaloneDatabases } from "@/components/library/libraryData";
-import { openDatabaseTable } from "@/components/library/openDatabaseTable";
+import { openDatabaseTab } from "@/components/databases/openDatabaseTab";
 
 export function useDatabaseLibrary(
     selected: string | null,
@@ -48,13 +47,6 @@ export function useDatabaseLibrary(
 ) {
     const { t } = useTranslation();
     const picker = useSingleFlight();
-
-    // Opening the overview ends the active session; mount-only lets double-click and Explore restore the sidebar's database target.
-    useEffect(() => {
-        if (activeDatabaseViewStore.getState().database) {
-            activeDatabaseViewStore.getState().clearDatabase();
-        }
-    }, []);
 
     const { data, error, mutate, owner: databaseOwner } = useDatabaseList();
     const databases = data?.databases;
@@ -116,7 +108,6 @@ export function useDatabaseLibrary(
         () => visibleDatabases.find((db) => databaseHandleKey(db.file) === selected) ?? null,
         [visibleDatabases, selected],
     );
-    const setActiveDatabase = useActiveDatabaseViewStore((store) => store.setDatabase);
 
     const isReference = sameDatabaseHandle(referenceDatabase, selectedDatabase?.file);
 
@@ -133,7 +124,6 @@ export function useDatabaseLibrary(
                 invalidateDeletedDatabase(deleted, {
                     selected: currentSelected,
                     reference: referenceDatabase,
-                    active: activeDatabaseViewStore.getState().database,
                 }).selected,
         );
         forgetDeletedDatabase(deleted, store, mutateCache);
@@ -213,9 +203,9 @@ export function useDatabaseLibrary(
         isReference,
         setSelected,
         revalidateDatabases,
-        setActiveDatabase,
+        /** Opens `item` in a new database tab (double-click, Open database, Explore). */
         openDatabase: (item: NonNullable<typeof databases>[number]) => {
-            if (item.type === "success") openDatabaseTable(item, navigate);
+            if (item.type === "success") openDatabaseTab({ database: item, navigate });
         },
         add: () => setOpen(true),
         addGames,

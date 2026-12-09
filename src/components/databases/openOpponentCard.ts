@@ -4,9 +4,14 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { publishDatabaseList } from "@/hooks/useDatabaseList";
 import i18n from "@/i18n";
 import { errorUnlessCancelled, safeFailureContext, warnSafely } from "@/platform/errors";
-import { opponentLinksAtom, pendingPlayerCardAtom } from "@/state/atoms";
-import { type DatabaseList, databaseHandleKey } from "@/utils/db";
-import { type DatabaseRouteTarget, databaseRouteTarget } from "./databaseRoute";
+import { opponentLinksAtom } from "@/state/atoms";
+import {
+    databaseTabStore,
+    defaultPlayersQueryOptions,
+    type DatabaseViewStoreApi,
+} from "@/state/store/database";
+import type { DatabaseList } from "@/utils/db";
+import { type DatabaseTabTarget, databaseTabTarget, openDatabaseTab } from "./openDatabaseTab";
 import { reportOpponentUnavailable } from "./opponentImportNotice";
 import { type OpponentPlayer, opponentPlayers } from "./opponentLookup";
 import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup";
@@ -14,15 +19,37 @@ import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup"
 type Store = ReturnType<typeof createStore>;
 
 /**
- * Opens an opponent link's downloaded database on its player's Preparation card.
- * Never writes `activeDatabaseViewStore` directly: instead it records a one-shot
- * `pendingPlayerCardAtom` that `DatabaseView` consumes once the route resolves and synchronizes.
+ * Shows the opponent's player card: Players tab, searched by name, the player selected, on the
+ * Preparation card. False when a step was refused (reported by the store).
+ */
+function showPlayerCard(view: DatabaseViewStoreApi, player: OpponentPlayer): boolean {
+    const state = view.getState();
+    return (
+        state.setActiveTab("players") &&
+        state.setPlayersQuery({
+            name: player.name,
+            range: undefined,
+            // The opponent plays in every game of his own database, so sorted by games he is on
+            // the first page, where the table resolves the selection.
+            options: { ...defaultPlayersQueryOptions, sort: "games", direction: "desc" },
+        }) &&
+        state.setPlayersSelectedPlayer(player.id, player.name) &&
+        state.setPlayersActiveTab("preparation")
+    );
+}
+
+/**
+ * Opens an opponent link's downloaded database on its player's Preparation card, in a new
+ * database tab, or with `intoTab` in that open tab (the tab the user watched while its games were
+ * updated, already retargeted to the new database). In an existing tab a refused step leaves the
+ * tab on what was admitted; it never closes the tab the user is looking at.
  */
 export async function openOpponentCard(
     store: Store,
-    navigate: (target: DatabaseRouteTarget) => unknown,
+    navigate: (target: DatabaseTabTarget) => unknown,
     mutateCache: ScopedMutator,
     linkId: string,
+    { intoTab }: { intoTab?: string } = {},
 ): Promise<boolean> {
     const link = store.get(opponentLinksAtom).find((other) => other.id === linkId);
     if (!link?.database) {
@@ -66,11 +93,16 @@ export async function openOpponentCard(
         return false;
     }
 
-    store.set(pendingPlayerCardAtom, {
-        database: databaseHandleKey(entry.file),
-        playerId: player.id,
-        playerName: player.name,
+    const existing = intoTab === undefined ? null : databaseTabStore(intoTab);
+    if (existing) {
+        existing.getState().hydrateDatabase(entry);
+        const shown = showPlayerCard(existing, player);
+        void navigate(databaseTabTarget(intoTab!));
+        return shown;
+    }
+    return openDatabaseTab({
+        database: entry,
+        navigate,
+        prepare: (view) => showPlayerCard(view, player),
     });
-    void navigate(databaseRouteTarget(entry));
-    return true;
 }

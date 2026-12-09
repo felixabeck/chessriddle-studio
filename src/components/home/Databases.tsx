@@ -25,7 +25,7 @@ import { listingFailure } from "@/components/files/listingFailure";
 import { sessionsAtom } from "@/state/atoms";
 import { useCollectionCurrencies } from "@/state/linkedCollections";
 import { useTauriListener } from "@/platform/useTauriListener";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { createMemoryDatabaseViewStore } from "@/state/store/database";
 import { useDatabaseList } from "@/hooks/useDatabaseList";
 import {
   databaseHandleKey,
@@ -206,6 +206,9 @@ function personalInfoProgressKey(
  * set at fetch start and deleted in that fetch's finally when it is still that fetch's map.
  */
 const ownedProgressByKey = new Map<string, Map<string, number>>();
+
+/** The personal card's sub-tab choice, kept for this run only; no database tab owns it. */
+const personalCardViewStore = createMemoryDatabaseViewStore("personal-card");
 
 function Databases() {
   const { t } = useTranslation();
@@ -476,7 +479,7 @@ function Databases() {
             </Center>
           </Paper>
         ) : (
-          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <DatabaseViewStateContext.Provider value={personalCardViewStore}>
             <PersonalPlayerCard
               name={player?.name ?? ""}
               playerKey={playerKey}

@@ -17,6 +17,7 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import enUS from "@/translation/en-US.json";
 import { CollectionMigration, LinkedCollection } from "./LinkedCollection";
+import { readDatabaseTabs, resetDatabaseTabs } from "@/tests/databaseTabs";
 
 const mocks = vi.hoisted(() => ({
   collectionForDatabase: vi.fn(),
@@ -157,10 +158,13 @@ test("linked controls dispatch file-domain append, lossless export, bulk edits, 
     />,
   );
   await act(async () => button("Databases.Explore").click());
+  const [tab] = readDatabaseTabs();
+  expect(tab?.database.id.id).toBe("cache");
   expect(mocks.navigate).toHaveBeenCalledWith({
-    to: "/databases/$databaseId",
-    params: { databaseId: "cache" },
+    to: "/database-tabs/$tabId",
+    params: { tabId: tab!.id },
   });
+  resetDatabaseTabs();
   await act(async () => button("Databases.Settings.AddGames").click());
   expect(mocks.appendCollectionGames).toHaveBeenCalledWith(collection.id, source.handle);
   expect(host.textContent).toContain(label("Collections.CommittedPending"));

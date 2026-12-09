@@ -4,7 +4,6 @@ import type { tauri } from "@/platform/tauri";
 import type { LocalOptions } from "@/components/panels/database/DatabasePanel";
 import i18n from "i18next";
 import { supportedLocales } from "@/i18n";
-import { decodeCompressedOrJson } from "@/state/store/debouncedStorage";
 import { fetchDatabaseList } from "@/hooks/useDatabaseList";
 
 const mocks = vi.hoisted(() => ({
@@ -644,7 +643,7 @@ describe("production database metadata pipeline", () => {
             ),
         ).toBe(true);
     });
-    it("persists and rehydrates exact native decimal metadata through the compressed envelope", async () => {
+    it("keeps exact native decimal metadata in the managed listing", async () => {
         const metadata: Awaited<ReturnType<typeof tauri.getDbInfo>> = {
             status: "ready",
             filename: "exact.db3",
@@ -668,29 +667,7 @@ describe("production database metadata pipeline", () => {
         expect(managed).toEqual({ ...readyInfo, type: "success", file: handle("exact") });
         if (managed?.type !== "success") throw new Error("expected successful managed metadata");
 
-        const { activeDatabaseViewStore: store } = await import("@/state/store/database");
-        try {
-            store.getState().setDatabase(managed);
-            const raw = sessionStorage.getItem("database-view");
-            expect(raw).not.toBeNull();
-            const stored = decodeCompressedOrJson(raw) as {
-                version: number;
-                state: { database: typeof managed };
-            };
-            expect(stored.version).toBe(0);
-            expect(stored.state.database).toEqual(managed);
-            expect(stored.state.database.storage_size).toBe("9007199254740993");
-
-            vi.resetModules();
-            const { activeDatabaseViewStore: rehydrated } = await import("@/state/store/database");
-            expect(rehydrated.persist.hasHydrated()).toBe(true);
-            expect(rehydrated.getState().database).toEqual(managed);
-            expect(rehydrated.getState().database?.storage_size).toBe("9007199254740993");
-            rehydrated.getState().clearDatabase();
-        } finally {
-            store.getState().clearDatabase();
-            sessionStorage.removeItem("database-view");
-        }
+        expect(managed.storage_size).toBe("9007199254740993");
     });
 
     it("hydrates more than 128 entries sequentially as successful managed databases", async () => {

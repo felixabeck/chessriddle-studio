@@ -363,9 +363,9 @@ vi.mock("../common/TreeStateContext", async (importOriginal) => {
 
 import BoardsPage from "./BoardsPage";
 import { TabCommandsProvider, useTabCommands, type TabCommands } from "./TabCommands";
-import { databaseRouteTarget } from "@/components/databases/databaseRoute";
-import { activeDatabaseViewStore } from "@/state/store/database";
-import type { SuccessDatabaseInfo } from "@/utils/db";
+import { commitPageTabsAtom } from "@/state/pageTabs";
+import { recordGameOpenedFrom } from "@/state/store/database";
+import { resetDatabaseTabs } from "@/tests/databaseTabs";
 import {
   activeTabAtom,
   closingTabsAtom,
@@ -727,12 +727,21 @@ test("closing the last tab leaves none open and shows the Library", async () => 
   expect(fixtures.notifyUnlessCancelled).not.toHaveBeenCalled();
 });
 
-test("closing the last tab returns to the database view the Library link leads to", async () => {
+test.each([
+  ["the database tab its game came from", true],
+  ["the Library once that database tab is closed", false],
+])("closing the last tab returns to %s", async (_name, originOpen) => {
   const onlyTab = fixtures.tabs[0]!;
   store.set(tabsAtom, [onlyTab]);
   store.set(activeTabAtom, onlyTab.value);
+  const origin = "8b0c8f0e-5f3a-4f0e-9d3e-cccccccccccc";
   const file = { id: { id: "open-database" }, kind: "database" } as const;
-  activeDatabaseViewStore.getState().setDatabase({ file, title: "Open" } as SuccessDatabaseInfo);
+  getDefaultStore().set(
+    commitPageTabsAtom,
+    () => ({ pages: [], databases: originOpen ? [{ id: origin, database: file }] : [] }),
+    "failOpen",
+  );
+  recordGameOpenedFrom(origin, onlyTab.value);
   try {
     await renderPage();
     await act(async () => {
@@ -740,13 +749,13 @@ test("closing the last tab returns to the database view the Library link leads t
       await Promise.resolve();
     });
 
-    expect(fixtures.navigate).toHaveBeenCalledExactlyOnceWith({
-      ...databaseRouteTarget(activeDatabaseViewStore.getState().database),
-      replace: true,
-    });
-    expect(fixtures.navigate.mock.calls[0]![0]).toMatchObject({ to: "/databases/$databaseId" });
+    expect(fixtures.navigate).toHaveBeenCalledExactlyOnceWith(
+      originOpen
+        ? { to: "/database-tabs/$tabId", params: { tabId: origin }, replace: true }
+        : { to: "/library", replace: true },
+    );
   } finally {
-    activeDatabaseViewStore.getState().clearDatabase();
+    resetDatabaseTabs();
   }
 });
 

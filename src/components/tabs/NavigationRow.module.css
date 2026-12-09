@@ -151,6 +151,24 @@
   font-weight: 500;
 }
 
+/* A database tab keeps its width like a page tab; a long label ends in an ellipsis and is
+   whole in the tooltip. In compact mode only its icon shows. */
+.databaseTab {
+  flex: none;
+  max-width: 12rem;
+  font-weight: 500;
+}
+
+.databaseTab a {
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.databaseTab .compactLabel {
+  white-space: nowrap;
+}
+
 .tabs {
   display: flex;
   align-items: flex-end;

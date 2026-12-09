@@ -88,11 +88,12 @@ function TournamentTable() {
     setQuery,
     setRecordsPerPage,
     selectedId: selected,
-    setSelectedId: setSelected,
+    setSelectedId: (id) =>
+      setSelected(id, list.records.find((record) => record.id === id)?.name ?? undefined),
     sortAccessor: (sort) => tournamentSortAccessors[sort ?? "date"],
     sortOf: (accessor) => tournamentSortByAccessor[accessor] ?? "date",
     emptyText: t("Databases.Tournament.NoneFound"),
-    activate: (record) => void setSelected(record.id),
+    activate: (record) => void setSelected(record.id, record.name ?? undefined),
   });
 
   return (

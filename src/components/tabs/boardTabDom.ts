@@ -13,6 +13,12 @@ export function isLibraryFamilyPath(pathname: string): boolean {
     return path === "/library" || path === "/databases" || path.startsWith("/databases/");
 }
 
+/** The database tab a path shows (`/database-tabs/<id>`), or null. */
+export function databaseTabIdFromPath(pathname: string): string | null {
+    const match = /^\/database-tabs\/([^/]+)$/.exec(normalizeAppPath(pathname));
+    return match ? decodeURIComponent(match[1]) : null;
+}
+
 export function isCoachPath(pathname: string): boolean {
     const path = normalizeAppPath(pathname);
     return path === "/coach" || path.startsWith("/coach/");
@@ -27,20 +33,16 @@ export function pageTabOf(pathname: string): PageTab | null {
     return null;
 }
 
-export type ReturnTarget =
-    | { to: "/" }
-    | { to: "/library" }
-    | { to: "/coach" }
-    | { to: "/databases/$databaseId"; params: { databaseId: string } };
+/**
+ * Where closing a shown page or database tab goes: the last board, Library or Coach location.
+ * Page and database tab paths are never recorded, so a closed tab never targets itself.
+ */
+export type ReturnTarget = { to: "/" } | { to: "/library" } | { to: "/coach" };
 
 export function returnTargetFromPath(pathname: string): ReturnTarget {
     const path = normalizeAppPath(pathname);
-    if (path === "/library" || path === "/databases") return { to: "/library" };
+    if (isLibraryFamilyPath(path)) return { to: "/library" };
     if (path === "/coach" || path.startsWith("/coach/")) return { to: "/coach" };
-    const database = /^\/databases\/([^/]+)$/.exec(path);
-    if (database) {
-        return { to: "/databases/$databaseId", params: { databaseId: database[1] } };
-    }
     return { to: "/" };
 }
 

@@ -124,8 +124,10 @@ vi.mock("@/utils/databaseGame", async (original) => ({
   ...(await original<typeof import("@/utils/databaseGame")>()),
   openDatabaseGame: mocks.openGame,
 }));
-vi.mock("@/components/library/openDatabaseTable", () => ({
-  openDatabaseTable: mocks.openDatabase,
+vi.mock("@/components/databases/openDatabaseTab", () => ({
+  // Every open of a database is a new database tab.
+  openDatabaseTab: ({ database, navigate }: { database: unknown; navigate: unknown }) =>
+    mocks.openDatabase(database, navigate),
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
 vi.mock("@/state/coachAvailability", async (importOriginal) => {

@@ -327,36 +327,22 @@ describe("database deletion transaction", () => {
         },
     );
 
-    it("clears stale selection, reference and opened view for the deleted handle only", () => {
+    it("clears stale selection and reference for the deleted handle only", () => {
         const deleted = database("delete-me");
         const retained = database("keep-me");
         const state: DatabaseRemovalState = {
             selected: "delete-me",
             reference: deleted,
-            active: {
-                type: "success",
-                file: deleted,
-                filename: "delete-me.db3",
-                title: "Delete me",
-                description: "",
-                player_count: 0,
-                event_count: 0,
-                game_count: 0,
-                storage_size: "0",
-                indexed: false,
-            },
         };
         expect(invalidateDeletedDatabase(deleted, state)).toEqual({
             selected: null,
             reference: null,
-            active: undefined,
         });
         expect(
             invalidateDeletedDatabase(deleted, {
                 ...state,
                 selected: "keep-me",
                 reference: retained,
-                active: { ...state.active!, file: retained },
             }),
         ).toMatchObject({ selected: "keep-me", reference: retained });
     });

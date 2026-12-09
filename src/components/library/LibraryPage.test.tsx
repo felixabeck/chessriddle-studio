@@ -9,7 +9,7 @@ import {
   databaseConversionStateAtom,
   referenceDbAtom,
 } from "@/state/atoms";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { readDatabaseTabs, resetDatabaseTabs } from "@/tests/databaseTabs";
 import { workspaceListingToEntries, type Entry } from "@/components/files/file";
 import type { ManagedDatabaseInfo } from "@/utils/db";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -234,7 +234,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetDatabaseTabs();
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -371,11 +371,15 @@ test("unread peers use root and index keys, show category copy and leave healthy
   await act(async () =>
     healthy.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
   );
-  expect(mocks.navigate).toHaveBeenCalledWith({
-    to: "/databases/$databaseId",
-    params: { databaseId: "same-id" },
-  });
+  expect(mocks.navigate).toHaveBeenCalledWith(latestTabRoute("same-id"));
 });
+/** The route of the latest opened database tab, which must show the database `id`. */
+function latestTabRoute(id: string) {
+  const tab = readDatabaseTabs().at(-1);
+  expect(tab?.database.id.id).toBe(id);
+  return { to: "/database-tabs/$tabId", params: { tabId: tab!.id } };
+}
+
 async function click(element: HTMLElement) {
   await act(async () => element.click());
 }
@@ -516,11 +520,7 @@ test.each(["padding", "header"])(
       target.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
       target.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, detail: 2 }));
     });
-    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({
-      to: "/databases/$databaseId",
-      params: { databaseId: "same-id" },
-    });
-    expect(activeDatabaseViewStore.getState().database?.file).toEqual(database.file);
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(latestTabRoute("same-id"));
   },
 );
 
@@ -546,10 +546,7 @@ test("contained database footer actions preserve database selection and never ne
   });
   expect(mocks.navigate).not.toHaveBeenCalled();
   await click(open);
-  expect(mocks.navigate).toHaveBeenCalledWith({
-    to: "/databases/$databaseId",
-    params: { databaseId: "same-id" },
-  });
+  expect(mocks.navigate).toHaveBeenCalledWith(latestTabRoute("same-id"));
   expect(rows()[1].getAttribute("aria-selected")).toBe("true");
 });
 
@@ -625,10 +622,7 @@ test("a linked collection composes one Library row and opens the existing explor
   expect(host.querySelector("[data-linked-collection]")).not.toBeNull();
   await vi.waitFor(() => expect(button("Explore").disabled).toBe(false));
   await click(button("Explore"));
-  expect(mocks.navigate).toHaveBeenCalledWith({
-    to: "/databases/$databaseId",
-    params: { databaseId: "same-id" },
-  });
+  expect(mocks.navigate).toHaveBeenCalledWith(latestTabRoute("same-id"));
   await click(host.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
   expect(store.get(referenceDbAtom)).toEqual(database.file);
 });
@@ -674,11 +668,7 @@ test("keyboard focus traverses both kinds and Enter opens the database by capabi
   await act(async () =>
     rows()[1].dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
   );
-  expect(mocks.navigate).toHaveBeenCalledWith({
-    to: "/databases/$databaseId",
-    params: { databaseId: "same-id" },
-  });
-  expect(activeDatabaseViewStore.getState().database?.file).toEqual(database.file);
+  expect(mocks.navigate).toHaveBeenCalledWith(latestTabRoute("same-id"));
 });
 
 test.each(["warning", "error"])(
@@ -960,7 +950,7 @@ test.each(["upgrading", "busy"] as const)(
     expect(button("Delete")).toBeUndefined();
     expect(host.textContent).toContain("Transient explanation");
     expect(mocks.navigate).not.toHaveBeenCalled();
-    expect(activeDatabaseViewStore.getState().database).toBeUndefined();
+    expect(readDatabaseTabs()).toEqual([]);
     await input(search, "Transient explanation");
     expect(rows()).toHaveLength(0);
   },

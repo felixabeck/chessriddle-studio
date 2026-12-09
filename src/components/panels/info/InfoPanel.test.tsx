@@ -26,7 +26,9 @@ import type { Tab } from "@/state/workspaceTypes";
 import { defaultTree } from "@/utils/treeReducer";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { focusedDialogButton, press } from "@/tests/keyboard";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { PAGE_TABS_STORAGE_KEY } from "@/state/pageTabs";
+import { databaseTabStore } from "@/state/store/database";
+import { readDatabaseTabs, resetDatabaseTabs } from "@/tests/databaseTabs";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import type { loadFileGame } from "@/utils/files";
 import type { GameSelectorRow } from "./GameSelector";
@@ -291,7 +293,7 @@ describe("InfoPanel game loading and cancellation", () => {
   beforeEach(() => {
     sessionStorage.clear();
     localStorage.clear();
-    activeDatabaseViewStore.getState().clearDatabase();
+    resetDatabaseTabs();
     sessionStorage.setItem(
       "workspace",
       JSON.stringify({ version: 1, tabs: [tabA, tabB], activeTab: tabAId }),
@@ -351,7 +353,7 @@ describe("InfoPanel game loading and cancellation", () => {
     container?.remove();
     closeTreeStore(tabAId);
     closeTreeStore(tabBId);
-    activeDatabaseViewStore.getState().clearDatabase();
+    resetDatabaseTabs();
     mocks.useActualGameSelector = false;
     mocks.useActualGameInfo = false;
     vi.restoreAllMocks();
@@ -1238,15 +1240,7 @@ describe("InfoPanel game loading and cancellation", () => {
           resolveNavigation = resolve;
         }),
       );
-      const previous = {
-        ...database,
-        title: "Previous",
-        file: { id: { id: "previous" }, kind: "database" as const },
-      };
-      activeDatabaseViewStore.getState().setDatabase(previous);
-      const before = activeDatabaseViewStore.getState();
-      const seeded = JSON.stringify({ state: before, version: 0 });
-      sessionStorage.setItem("database-view", seeded);
+      const seeded = sessionStorage.getItem(PAGE_TABS_STORAGE_KEY);
       jotaiStore.set(tabsAtom, [
         {
           ...tabA,
@@ -1268,43 +1262,31 @@ describe("InfoPanel game loading and cancellation", () => {
       const setItem = vi
         .spyOn(Storage.prototype, "setItem")
         .mockImplementation(function (this: Storage, key, value) {
-          if (admission === "refused" && this === sessionStorage && key === "database-view") {
-            expect(activeDatabaseViewStore.getState()).toBe(before);
-            expect(sessionStorage.getItem(key)).toBe(seeded);
+          if (admission === "refused" && this === sessionStorage && key === PAGE_TABS_STORAGE_KEY) {
             throw new DOMException("quota", "QuotaExceededError");
           }
           return nativeSetItem.call(this, key, value);
         });
-      const stop = activeDatabaseViewStore.subscribe(() => {
-        expect(mocks.navigate).not.toHaveBeenCalled();
-      });
+      const stop = () => {};
       try {
         await act(async () =>
           container.querySelector<HTMLElement>(`.${classes.databaseCard}`)!.click(),
         );
+        const [tab] = readDatabaseTabs();
         expect(mocks.navigate.mock.calls).toEqual(
           admission === "refused"
             ? []
-            : [
-                [
-                  {
-                    to: "/databases/$databaseId",
-                    params: { databaseId: "info-database" },
-                  },
-                ],
-              ],
+            : [[{ to: "/database-tabs/$tabId", params: { tabId: tab!.id } }]],
         );
-        expect(activeDatabaseViewStore.getState() === before).toBe(admission === "refused");
-        expect(sessionStorage.getItem("database-view") === seeded).toBe(admission === "refused");
+        expect(readDatabaseTabs()).toHaveLength(admission === "refused" ? 0 : 1);
+        expect(sessionStorage.getItem(PAGE_TABS_STORAGE_KEY) === seeded).toBe(
+          admission === "refused",
+        );
         expect(mocks.notify).toHaveBeenCalledTimes(admission === "refused" ? 1 : 0);
-        expect(activeDatabaseViewStore.getState().database).toEqual(
-          admission === "refused" ? previous : database,
+        expect(tab ? databaseTabStore(tab.id)!.getState().database : undefined).toEqual(
+          admission === "refused" ? undefined : database,
         );
-
-        await act(async () => resolveNavigation());
-        expect(activeDatabaseViewStore.getState().database).toEqual(
-          admission === "refused" ? previous : database,
-        );
+        await act(async () => resolveNavigation?.());
       } finally {
         stop();
         setItem.mockRestore();

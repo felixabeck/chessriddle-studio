@@ -48,6 +48,7 @@ import {
   isBoardsPath,
   isCoachPath,
   isLibraryFamilyPath,
+  databaseTabIdFromPath,
   pageTabOf,
   returnTargetFromPath,
   type ReturnTarget,
@@ -73,8 +74,9 @@ import { abortExactTabGame } from "../boards/gameSession";
 import AppModal from "../common/AppModal";
 import { notifyUnlessCancelled } from "../files/notifyError";
 import ConfirmChangesModal from "./ConfirmChangesModal";
-import { databaseRouteTarget } from "@/components/databases/databaseRoute";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { closeDatabaseTab, databaseTabTarget } from "@/components/databases/openDatabaseTab";
+import { databaseTabsAtom } from "@/state/pageTabs";
+import { releaseOriginBoard } from "@/state/store/database";
 
 export type TabCommands = {
   tabs: Tab[];
@@ -185,6 +187,31 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
     }
   }, [pathname]);
 
+  // The database tab last shown, and the one a just-closed board tab's game came from: where
+  // closing the last board tab returns to (today's "back to the open database", per tab).
+  const databaseTabs = useAtomValue(databaseTabsAtom);
+  // Shown database tabs, most recent last, at most one entry per open tab.
+  const shownDatabaseTabsRef = useRef<string[]>([]);
+  const returnToDatabaseTabRef = useRef<string | null>(null);
+  const shownDatabaseTab = databaseTabIdFromPath(pathname);
+  useEffect(() => {
+    const open = new Set(databaseTabs.map((record) => record.id));
+    const history = shownDatabaseTabsRef.current.filter(
+      (id) => id !== shownDatabaseTab && open.has(id),
+    );
+    if (shownDatabaseTab !== null && open.has(shownDatabaseTab)) history.push(shownDatabaseTab);
+    shownDatabaseTabsRef.current = history;
+  }, [databaseTabs, shownDatabaseTab]);
+
+  // A shown database tab that is gone (closed by its ×, Ctrl/Cmd+W, a deleted database) is left
+  // for the last board, Library or Coach location, like a closed page tab.
+  const shownDatabaseTabOpen =
+    shownDatabaseTab !== null && databaseTabs.some((record) => record.id === shownDatabaseTab);
+  useEffect(() => {
+    if (shownDatabaseTab !== null && !shownDatabaseTabOpen)
+      void navigate({ ...returnTargetRef.current, replace: true });
+  }, [navigate, shownDatabaseTab, shownDatabaseTabOpen]);
+
   const goToBoards = useCallback(() => {
     if (!isBoardsPath(pathname)) void navigate({ to: "/" });
   }, [navigate, pathname]);
@@ -249,8 +276,8 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
   );
 
   // Closing the last board tab leaves none open. The board view has nothing to show then, so the
-  // Library stands in for it, where the navigation row's Library link leads (the open database
-  // view, if any); a new tab opens only on request. The store is read instead of this
+  // database tab its game came from stands in for it, else the database tab last shown, else the
+  // Library; a new tab opens only on request. The store is read instead of this
   // render's `tabs`: any writer that changes the tabs at a lower priority than the urgent
   // navigation to "/" lets that render see the tab still missing, and it must not be sent back
   // to the Library. Tab admission itself publishes urgently (`stageAndCommitTab`).
@@ -259,10 +286,14 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!noBoardTabs || !isBoardsPath(pathname)) return;
     if (workspaceStore.get(tabsAtom).length > 0) return;
-    void navigate({
-      ...databaseRouteTarget(activeDatabaseViewStore.getState().database),
-      replace: true,
-    });
+    const open = workspaceStore.get(databaseTabsAtom);
+    const target = [
+      returnToDatabaseTabRef.current,
+      ...[...shownDatabaseTabsRef.current].reverse(),
+    ].find((id) => id !== null && open.some((record) => record.id === id));
+    void navigate(
+      target ? { ...databaseTabTarget(target), replace: true } : { to: "/library", replace: true },
+    );
   }, [navigate, noBoardTabs, pathname, workspaceStore]);
 
   // A fresh identity, so no result still on its way to the old board can land on the new one. The
@@ -387,6 +418,13 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
             restoreReportOwner(value, reportInvalidation);
             return;
           }
+          // A game opened from a database tab's list returns there, marked. Only this board's
+          // origin counts: a board without one must not inherit an earlier board's.
+          const origin = retiredTab.gameOrigin;
+          returnToDatabaseTabRef.current = releaseOriginBoard(
+            value,
+            origin.kind === "database" ? origin.gameId : undefined,
+          );
           if (pasted) announceOtherGames(pasted);
         } catch (error) {
           if (staged) rollbackStagedTab(staged);
@@ -610,6 +648,11 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
     const page = pageTabOf(pathname);
     if (page) {
       closePageTab(page);
+      return;
+    }
+    const databaseTab = databaseTabIdFromPath(pathname);
+    if (databaseTab !== null) {
+      closeDatabaseTab(databaseTab);
       return;
     }
     if (isLibraryFamilyPath(pathname) || isCoachPath(pathname)) return;

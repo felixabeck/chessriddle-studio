@@ -11,6 +11,7 @@ import {
     selectFilesTreeRow,
     scrollbarFreeScreenshot,
     waitForFontsSettled,
+    DATABASE_TAB_URL,
 } from "./fixtures";
 import type { Locator, Page } from "@playwright/test";
 import type { MockScenario } from "./fixtures";
@@ -205,7 +206,7 @@ test("Autosave on a database game shows Saving then Saved in the board bar witho
     await page.goto("/library");
     await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
     await page.getByRole("button", { name: "Open database", exact: true }).click();
-    await expect(page).toHaveURL(`/databases/${gameOpeningFixture.databaseId}`);
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
     await page.getByRole("row").filter({ hasText: gameOpeningFixture.games[0].white }).dblclick();
     await expect(page).toHaveURL("/");
     await expect

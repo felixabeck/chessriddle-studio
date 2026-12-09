@@ -9,7 +9,7 @@ import type { Event as Tournament, NormalizedGame } from "@/bindings";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import PanelGamesTable from "@/components/panels/database/GamesTable";
 import OpeningsTable from "@/components/panels/database/OpeningsTable";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { createMemoryDatabaseViewStore } from "@/state/store/database";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { catalogueI18n } from "@/tests/catalogues";
@@ -20,6 +20,10 @@ import GameTable from "./GameTable";
 import PlayerTable from "./PlayerTable";
 import TournamentCard from "./TournamentCard";
 import TournamentTable from "./TournamentTable";
+import { resetViewStore } from "@/tests/databaseTabs";
+
+/** This test's database tab view, kept in memory. */
+const viewStore = createMemoryDatabaseViewStore("test-view");
 
 const mocks = vi.hoisted(() => ({ empty: false }));
 vi.mock("@/platform/native", () => ({ platform: () => "linux", warn: vi.fn(), error: vi.fn() }));
@@ -113,8 +117,8 @@ let treeStore: TreeStore;
 beforeEach(async () => {
   mocks.empty = false;
   sessionStorage.clear();
-  activeDatabaseViewStore.getState().clearDatabase();
-  activeDatabaseViewStore.getState().setDatabase({ file, title: "Fixture" } as SuccessDatabaseInfo);
+  resetViewStore(viewStore);
+  viewStore.getState().setDatabase({ file, title: "Fixture" } as SuccessDatabaseInfo);
   jotai = createStore();
   treeStore = createTreeStore();
   locale = await catalogueI18n("de-DE");
@@ -125,7 +129,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetViewStore(viewStore);
 });
 
 async function render(children: ReactNode) {
@@ -135,7 +139,7 @@ async function render(children: ReactNode) {
         <I18nextProvider i18n={locale}>
           <Provider store={jotai}>
             <TreeStateContext.Provider value={treeStore}>
-              <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+              <DatabaseViewStateContext.Provider value={viewStore}>
                 {children}
               </DatabaseViewStateContext.Provider>
             </TreeStateContext.Provider>
@@ -375,7 +379,7 @@ test("TournamentCard renders shared Games and Leaderboard presets", async () => 
   expectDate(cells[5]);
   expect(cells[5].textContent).toBe("");
   expectNumeric(cells[6]);
-  await act(async () => activeDatabaseViewStore.getState().setTournamentsActiveTab("leaderboard"));
+  await act(async () => viewStore.getState().setTournamentsActiveTab("leaderboard"));
   const leaderboard = host.querySelector('[role="tabpanel"][id$="-panel-leaderboard"]')!;
   const ranks = leaderboard.querySelectorAll<HTMLElement>("tbody tr");
   expect(ranks.length).toBe(2);
@@ -413,7 +417,7 @@ test.each(["players", "tournaments"])("%s renders French headers", async (view) 
 
 test("TournamentCard renders the German empty leaderboard", async () => {
   mocks.empty = true;
-  activeDatabaseViewStore.getState().setTournamentsActiveTab("leaderboard");
+  viewStore.getState().setTournamentsActiveTab("leaderboard");
   await render(<TournamentCard tournament={tournament} file={file} />);
   expect(host.querySelector('[role="tabpanel"][id$="-panel-leaderboard"]')?.textContent).toContain(
     "Keine Spieler gefunden",

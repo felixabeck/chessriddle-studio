@@ -4,6 +4,8 @@ import {
     filesWorkspaceCommands,
     gameOpeningCommands,
     gameOpeningFixture,
+    DATABASE_TAB_URL,
+    goToDatabaseTab,
 } from "./fixtures";
 
 // A calculation-training session from a database: hidden moves with the Database panel as the
@@ -76,8 +78,8 @@ test("a puzzle opened with hidden moves starts on Info, steps in place and is ma
     await expect(place.locator("..")).toHaveScreenshot("database-game-stepper.png");
 
     // Back in the database, the game reached last is marked without being selected.
-    await page.locator("nav").getByRole("link", { name: "Library", exact: true }).click();
-    await expect(page).toHaveURL(`/databases/${gameOpeningFixture.databaseId}`);
+    await goToDatabaseTab(page);
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
     const marked = page.getByRole("row").filter({ hasText: second.white });
     await expect(marked.getByRole("img", { name: "Last opened", exact: true })).toBeVisible();
     await expect(marked).toHaveAttribute("aria-selected", "false");

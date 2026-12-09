@@ -1,41 +1,68 @@
-import { useStore as useJotaiStore } from "jotai";
+import { useAtomValue, useStore as useJotaiStore } from "jotai";
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import type { DatabaseHandle, NormalizedGame } from "@/bindings";
 import { errorUnlessCancelled, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
-import { lastOpenedAtom } from "@/state/atoms";
+import { lastOpenedAtom, tabsAtom } from "@/state/atoms";
 import { lastOpenedDatabaseGame, lastOpenedDatabaseGameEntry } from "@/state/lastOpened";
 import {
-    type activeDatabaseViewStore,
+    databaseTabReturnStore,
+    type DatabaseTabReturn,
+    type DatabaseViewStoreApi,
+    finishGamesReveal as finishReveal,
     type GamesRevealIntent,
     gamesListIdentity,
     gamesRevealStore,
+    openedFromList,
+    pendingGamesReveal,
     requestGamesReveal,
 } from "@/state/store/database";
-import { nativeGameListQuery } from "@/utils/db";
+import type { Tab } from "@/state/workspaceTypes";
+import { nativeGameListQuery, sameDatabaseHandle } from "@/utils/db";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { ALL_RECORDS_MAX_ROWS, type DatabaseListQueryResult } from "./useDatabaseListQuery";
-
-type ViewStore = typeof activeDatabaseViewStore;
-
-/**
- * Databases whose game list was left right after it opened a game: the database's last opened
- * game changed while the list was shown. The next mount of the list consumes the mark and brings
- * the last opened game into view (the game the user comes back from, also after stepping to
- * another game in the tab); a mount without one keeps the selection in view. In memory only: a
- * reload is not a return from a game.
- */
-const openedFromList = new Set<string>();
 
 function lastOpenedStamp(record: Record<string, number>, database: string): string {
     const entry = lastOpenedDatabaseGameEntry(record, database);
     return entry ? `${entry.gameId}@${entry.at}` : "";
 }
 
-/** Ends `intent` if it is still the store's intent. */
-function finishReveal(intent: GamesRevealIntent) {
-    if (gamesRevealStore.getState().intent === intent) gamesRevealStore.setState({ intent: null });
+/**
+ * The game database tab `tabId` returns to: the game its latest open origin board shows now (that
+ * board follows next/previous steps), else the game the latest one showed when it closed, else
+ * none.
+ */
+export function returnedDatabaseGame(
+    tabId: string,
+    file: DatabaseHandle,
+    tabs: readonly Tab[],
+    returns: Readonly<Record<string, DatabaseTabReturn>>,
+): number | undefined {
+    const entry = returns[tabId];
+    if (!entry) return undefined;
+    const latest = entry.originBoards[entry.originBoards.length - 1];
+    if (latest !== undefined) {
+        const origin = tabs.find((tab) => tab.value === latest)?.gameOrigin;
+        return origin?.kind === "database" && sameDatabaseHandle(origin.database, file)
+            ? origin.gameId
+            : undefined;
+    }
+    return entry.returnedGame;
+}
+
+/**
+ * The game database tab `tabId`'s list marks as last opened: the game the tab returns to when it
+ * has one, else the database's last opened game.
+ */
+export function useLastOpenedMark(tabId: string, file: DatabaseHandle): number | undefined {
+    const lastOpened = useAtomValue(lastOpenedAtom);
+    const tabs = useAtomValue(tabsAtom);
+    const returns = useStore(databaseTabReturnStore, (state) => state.returns);
+    return (
+        returnedDatabaseGame(tabId, file, tabs, returns) ??
+        lastOpenedDatabaseGame(lastOpened, capabilityKey(file))
+    );
 }
 
 /**
@@ -56,7 +83,7 @@ export function useGamesReveal({
     revealRow,
 }: {
     file: DatabaseHandle;
-    store: ViewStore;
+    store: DatabaseViewStoreApi;
     list: DatabaseListQueryResult<NormalizedGame>;
     isActive: boolean;
     /** Scrolls the row of `record`, at `index` among the list's records, into view. */
@@ -64,7 +91,8 @@ export function useGamesReveal({
 }) {
     const jotaiStore = useJotaiStore();
     const fileKey = capabilityKey(file);
-    const intent = useStore(gamesRevealStore, (state) => state.intent);
+    const tabId = useStore(store, (state) => state.id);
+    const intent = useStore(gamesRevealStore, (state) => state.intents[tabId]);
     const ownIntent = intent?.database === fileKey ? intent : null;
     const [resolved, setResolved] = useState<{ intent: GamesRevealIntent; index: number } | null>(
         null,
@@ -72,23 +100,33 @@ export function useGamesReveal({
     /** The loaded row count when a reveal last asked for a chunk, with that reveal. */
     const chunkRequestedAt = useRef<{ intent: GamesRevealIntent; length: number } | null>(null);
 
-    // The return reveal, once per mount of this database's list; the unmount marks a list that
-    // opened a game (its last opened game changed while it was shown).
+    // The return reveal, once per mount of this tab's list; the unmount marks a list that
+    // opened a game (its database's last opened game changed while it was shown).
     const isActiveAtMount = useRef(isActive);
     useEffect(() => {
         const shownStamp = lastOpenedStamp(jotaiStore.get(lastOpenedAtom), fileKey);
-        const returnedFromGame = openedFromList.delete(fileKey);
+        const returnedFromGame = openedFromList.delete(tabId);
         const markOnLeave = () => {
             if (lastOpenedStamp(jotaiStore.get(lastOpenedAtom), fileKey) !== shownStamp) {
-                openedFromList.add(fileKey);
+                openedFromList.add(tabId);
             }
         };
         if (!isActiveAtMount.current) return markOnLeave;
-        if (gamesRevealStore.getState().intent?.database === fileKey) return markOnLeave;
+        if (pendingGamesReveal(tabId)?.database === fileKey) return markOnLeave;
         if (returnedFromGame) {
+            const returned = returnedDatabaseGame(
+                tabId,
+                file,
+                jotaiStore.get(tabsAtom),
+                databaseTabReturnStore.getState().returns,
+            );
             requestGamesReveal({
+                tabId,
                 database: fileKey,
-                target: { kind: "lastOpened" },
+                target:
+                    returned === undefined
+                        ? { kind: "lastOpened" }
+                        : { kind: "game", id: returned },
                 select: false,
             });
             return markOnLeave;
@@ -96,13 +134,14 @@ export function useGamesReveal({
         const selected = store.getState().games.selectedGameId;
         if (selected !== undefined) {
             requestGamesReveal({
+                tabId,
                 database: fileKey,
                 target: { kind: "game", id: selected },
                 select: true,
             });
         }
         return markOnLeave;
-    }, [fileKey, jotaiStore, store]);
+    }, [file, fileKey, jotaiStore, store, tabId]);
 
     // A user change of what the list shows ends the intent, a page turn included; the consumer's
     // own page turn does not.
@@ -187,19 +226,19 @@ export function useGamesReveal({
             if (current.select) store.getState().setGamesSelectedGameId(record.id);
             finish();
         };
-        const view = store.getState().games;
+        const games = store.getState().games;
         // A refresh after a write first drops the list's answer without fetching: wait it out.
         const awaitingRows = !list.hasData && list.error === undefined;
         if (
             awaitingRows ||
             list.isLoading ||
             list.isValidating ||
-            list.recordsMode !== view.listMode
+            list.recordsMode !== games.listMode
         ) {
             return;
         }
-        if (view.listMode === "paged") {
-            const options = view.query.options;
+        if (games.listMode === "paged") {
+            const options = games.query.options;
             const pageSize = options?.pageSize;
             if (!options || !pageSize) {
                 finish();
@@ -210,7 +249,7 @@ export function useGamesReveal({
                 ownPageTurn.current = page;
                 const turned = store
                     .getState()
-                    .setGamesQuery({ ...view.query, options: { ...options, page } });
+                    .setGamesQuery({ ...games.query, options: { ...options, page } });
                 ownPageTurn.current = null;
                 // A page the session store refused to keep is not retried.
                 if (!turned) finish();

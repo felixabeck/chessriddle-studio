@@ -1,4 +1,4 @@
 import { createContext } from "react";
-import type { activeDatabaseViewStore } from "@/state/store/database";
+import type { DatabaseViewStoreApi } from "@/state/store/database";
 
-export const DatabaseViewStateContext = createContext<typeof activeDatabaseViewStore | null>(null);
+export const DatabaseViewStateContext = createContext<DatabaseViewStoreApi | null>(null);

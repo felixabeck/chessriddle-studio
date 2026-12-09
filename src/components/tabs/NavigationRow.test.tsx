@@ -15,7 +15,9 @@ import type { HotkeyItem } from "@mantine/hooks";
 import type { Tab } from "@/state/workspaceTypes";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import { installMatchMediaStub } from "@/tests/matchMedia";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { commitPageTabsAtom } from "@/state/pageTabs";
+import { databaseTabStore, recordGameOpenedFrom } from "@/state/store/database";
+import { readDatabaseTabs, resetDatabaseTabs } from "@/tests/databaseTabs";
 import {
   backgroundReviewStateAtom,
   INITIAL_BACKGROUND_REVIEW_STATE,
@@ -149,6 +151,8 @@ vi.mock("@/utils/tabs", async (importOriginal) => ({
   createTab: fixtures.createTab,
 }));
 vi.mock("../files/notifyError", () => ({ notifyUnlessCancelled: fixtures.notifyUnlessCancelled }));
+// The database tabs' titles come from the store here, not from a native listing.
+vi.mock("@/hooks/useDatabaseList", () => ({ useDatabaseList: () => ({ data: undefined }) }));
 vi.mock("@/hooks/useScaledMaxWidth", () => ({
   useScaledMaxWidth: () => fixtures.compact,
 }));
@@ -297,6 +301,7 @@ async function renderRow({
     "/library",
     "/databases",
     "/databases/$databaseId",
+    "/database-tabs/$tabId",
     "/databasesX",
     "/engines",
     "/settings",
@@ -382,7 +387,7 @@ afterEach(async () => {
   host?.remove();
   root = undefined;
   host = undefined;
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetDatabaseTabs();
   sessionStorage.clear();
   vi.unstubAllGlobals();
 });
@@ -1063,40 +1068,172 @@ test("shows the Assistant button beside Feedback only when showAssistant is true
   expect(onToggleAssistant).toHaveBeenCalledOnce();
 });
 
-test("reactively resumes the active database in the Library link", async () => {
-  await renderRow({ path: "/library" });
+const TAB_A = "8b0c8f0e-5f3a-4f0e-9d3e-aaaaaaaaaaaa";
+const TAB_B = "8b0c8f0e-5f3a-4f0e-9d3e-bbbbbbbbbbbb";
+
+/** Opens database tabs showing `database`, in order. */
+function seedDatabaseTabs(...ids: string[]) {
+  getDefaultStore().set(
+    commitPageTabsAtom,
+    (value) => ({
+      ...value,
+      databases: ids.map((id) => ({ id, database: database.file })),
+    }),
+    "failOpen",
+  );
+  for (const id of ids) databaseTabStore(id)!.getState().hydrateDatabase(database);
+}
+
+function databaseTab(id: string) {
+  return host!.querySelector<HTMLElement>(`[data-database-tab="${id}"]`);
+}
+
+test("the Library link always leads to the Library, also while a database tab is shown", async () => {
+  seedDatabaseTabs(TAB_A);
+  const router = await renderRow({ path: "/library" });
+  await act(async () => {
+    await router.navigate({ to: "/database-tabs/$tabId", params: { tabId: TAB_A } });
+  });
   expect(libraryLink().getAttribute("href")).toBe("/library");
-  await act(async () => activeDatabaseViewStore.getState().setDatabase(database));
-  expect(libraryLink().getAttribute("href")).toBe("/databases/database-A");
+  expect(libraryLink().getAttribute("aria-current")).toBeNull();
+  expect(databaseTab(TAB_A)!.querySelector("a")!.getAttribute("aria-current")).toBe("page");
 });
 
-test.each([undefined, null, {}, { file: {} }, { file: { id: { id: "" }, kind: "database" } }])(
-  "renders safely and targets the overview with stored value %j",
-  async (value) => {
-    activeDatabaseViewStore.setState({ database: value as never });
-    await expect(renderRow()).resolves.toBeDefined();
-    expect(libraryLink().getAttribute("href")).toBe("/library");
-  },
-);
-
-test("marks all database routes current independently of the resume target", async () => {
-  activeDatabaseViewStore.getState().setDatabase(database);
+test("marks the Library and old database routes current, never a database tab", async () => {
+  seedDatabaseTabs(TAB_A);
   const router = await renderRow();
   for (const [to, current] of [
     ["/databases", true],
-    ["/databases/", true],
-    ["/databases/database-A", true],
-    ["/databases/database-B", true],
+    ["/library", true],
+    [`/database-tabs/${TAB_A}`, false],
     ["/settings", false],
     ["/databasesX", false],
   ] as const) {
     await act(async () => {
       await router.navigate({ to: to as string });
     });
-    expect(libraryLink().getAttribute("href")).toBe("/databases/database-A");
+    expect(libraryLink().getAttribute("href")).toBe("/library");
     expect(libraryLink().getAttribute("aria-current")).toBe(current ? "page" : null);
     expect(libraryLink().classList.contains(classes.current)).toBe(current);
   }
+});
+
+test("each database tab is its own closable tab, labelled with the database and what it shows", async () => {
+  seedDatabaseTabs(TAB_A, TAB_B);
+  await renderRow({ path: "/library" });
+  expect(databaseTab(TAB_A)).not.toBeNull();
+  expect(databaseTab(TAB_B)).not.toBeNull();
+  const label = (id: string) => databaseTab(id)!.querySelector("a")!.getAttribute("aria-label");
+  expect(label(TAB_A)).toBe(database.title);
+  await act(async () => {
+    const view = databaseTabStore(TAB_B)!.getState();
+    view.setActiveTab("players");
+    databaseTabStore(TAB_B)!.getState().setPlayersSelectedPlayer(7, "Carlsen, Magnus");
+  });
+  expect(label(TAB_B)).toBe(`${database.title} · Carlsen, Magnus`);
+  expect(label(TAB_A)).toBe(database.title);
+  await act(async () => {
+    databaseTabStore(TAB_B)!.getState().setActiveTab("tournaments");
+    databaseTabStore(TAB_B)!.getState().setTournamentsSelectedTournament(3, "Tata Steel 2024");
+  });
+  expect(label(TAB_B)).toBe(`${database.title} · Tata Steel 2024`);
+  await act(async () => databaseTabStore(TAB_B)!.getState().setActiveTab("games"));
+  expect(label(TAB_B)).toBe(database.title);
+});
+
+test("closing a shown database tab returns to where the user came from, not to itself", async () => {
+  seedDatabaseTabs(TAB_A, TAB_B);
+  const router = await renderRow({ path: "/" });
+  await act(async () => {
+    await router.navigate({ to: "/database-tabs/$tabId", params: { tabId: TAB_A } });
+  });
+  await act(async () => {
+    await router.navigate({ to: "/database-tabs/$tabId", params: { tabId: TAB_B } });
+  });
+  await act(async () => {
+    databaseTab(TAB_B)!
+      .querySelector<HTMLButtonElement>('button[aria-label^="Tab.CloseNamed"]')!
+      .click();
+  });
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  expect(readDatabaseTabs().map((record) => record.id)).toEqual([TAB_A]);
+  expect(databaseTabStore(TAB_B)).toBeNull();
+});
+
+test("closing the last board tab falls back to the latest shown open database tab, however often another was shown", async () => {
+  seedDatabaseTabs(TAB_A, TAB_B);
+  const router = await renderRow({ path: "/" });
+  const show = async (to: string) =>
+    act(async () => {
+      await router.navigate({ to });
+    });
+  await show(`/database-tabs/${TAB_B}`);
+  for (let round = 0; round < 25; round++) {
+    await show("/");
+    await show(`/database-tabs/${TAB_A}`);
+  }
+  await act(async () => {
+    databaseTab(TAB_A)!
+      .querySelector<HTMLButtonElement>('button[aria-label^="Tab.CloseNamed"]')!
+      .click();
+  });
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  for (const name of ["Current", "Next"]) {
+    const close = host!.querySelector<HTMLButtonElement>(`[aria-label="Tab.CloseNamed:${name}"]`);
+    await act(async () => close?.click());
+  }
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/database-tabs/${TAB_B}`));
+});
+
+test("closing the last board returns to the database tab its game came from, even after another was shown", async () => {
+  seedDatabaseTabs(TAB_A, TAB_B);
+  const router = await renderRow({ path: "/" });
+  recordGameOpenedFrom(TAB_A, "next");
+  await act(async () => {
+    await router.navigate({ to: "/database-tabs/$tabId", params: { tabId: TAB_B } });
+  });
+  await act(async () => {
+    await router.navigate({ to: "/" });
+  });
+  for (const name of ["Current", "Next"]) {
+    const close = host!.querySelector<HTMLButtonElement>(`[aria-label="Tab.CloseNamed:${name}"]`);
+    await act(async () => close?.click());
+  }
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/database-tabs/${TAB_A}`));
+});
+
+test("a last board without an origin falls back to the latest shown tab, not an earlier board's origin", async () => {
+  seedDatabaseTabs(TAB_A, TAB_B);
+  const router = await renderRow({ path: "/" });
+  recordGameOpenedFrom(TAB_A, "current");
+  await act(async () =>
+    host!.querySelector<HTMLButtonElement>('[aria-label="Tab.CloseNamed:Current"]')!.click(),
+  );
+  await act(async () => {
+    await router.navigate({ to: "/database-tabs/$tabId", params: { tabId: TAB_B } });
+  });
+  await act(async () => {
+    await router.navigate({ to: "/" });
+  });
+  await act(async () =>
+    host!.querySelector<HTMLButtonElement>('[aria-label="Tab.CloseNamed:Next"]')!.click(),
+  );
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/database-tabs/${TAB_B}`));
+});
+
+test("CLOSE_TAB on a shown database tab closes it, not a board tab", async () => {
+  seedDatabaseTabs(TAB_A);
+  const router = await renderRow({ path: "/library" });
+  await act(async () => {
+    await router.navigate({ to: "/database-tabs/$tabId", params: { tabId: TAB_A } });
+  });
+  const binding = fixtures.hotkeyBindings?.find(([keys]) => keys === "mod+w");
+  await act(async () => {
+    binding![1](new KeyboardEvent("keydown"));
+  });
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/library"));
+  expect(readDatabaseTabs()).toEqual([]);
+  expect(fixtures.closeWorkspaceTab).not.toHaveBeenCalled();
 });
 
 test("the guide page tab shows with its label and closing it returns to the previous place", async () => {

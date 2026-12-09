@@ -223,6 +223,8 @@ describe("runOpponentImport", () => {
             LEFTOVER,
             OLD,
         ]);
+        // The previous database's tabs move to the new one instead of closing.
+        expect(mocks.forgetDeletedDatabase.mock.calls[1][3]).toEqual({ replacedBy: handle("new") });
         expect(mocks.publishDatabaseList.mock.calls).toEqual([[mutateCache], [mutateCache]]);
     });
 

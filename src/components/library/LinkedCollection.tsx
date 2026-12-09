@@ -30,6 +30,7 @@ import { wrappingButton } from "@/components/common/wrappingButton";
 import { libraryButtonProps } from "./presentation";
 import NewGameButton from "@/components/boards/NewGameButton";
 import ExplainedAction from "@/components/library/ExplainedAction";
+import { openDatabaseTab } from "@/components/databases/openDatabaseTab";
 
 const playerFieldStyles = {
   label: { maxWidth: "100%", overflowWrap: "anywhere" },
@@ -127,11 +128,7 @@ export function LinkedCollection({
           {...libraryButtonProps}
           disabled={!ready || pending}
           onClick={() =>
-            current.database &&
-            void navigate({
-              to: "/databases/$databaseId",
-              params: { databaseId: databaseHandleKey(current.database) },
-            })
+            current.database && openDatabaseTab({ database: current.database, navigate })
           }
         >
           {t("Databases.Explore")}

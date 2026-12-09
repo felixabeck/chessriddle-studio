@@ -3,12 +3,16 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Event, Player } from "@/bindings";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { createMemoryDatabaseViewStore } from "@/state/store/database";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import PlayerTable from "./PlayerTable";
 import TournamentTable from "./TournamentTable";
+import { resetViewStore } from "@/tests/databaseTabs";
+
+/** This test's database tab view, kept in memory. */
+const viewStore = createMemoryDatabaseViewStore("test-view");
 
 const mocks = vi.hoisted(() => ({
   hotkeys: new Map<string, (event: KeyboardEvent) => void>(),
@@ -99,7 +103,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 beforeEach(() => {
   records = page;
   mocks.hotkeys.clear();
-  activeDatabaseViewStore.getState().setDatabase({
+  viewStore.getState().setDatabase({
     file: { id: { id: "navigation-database" }, kind: "database" },
     title: "Navigation fixture",
   } as SuccessDatabaseInfo);
@@ -111,14 +115,14 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetViewStore(viewStore);
 });
 
 test("TournamentTable maps summary accessors to API sorts and defaults to date descending", async () => {
   await act(async () =>
     root.render(
       <MantineProvider>
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={viewStore}>
           <TournamentTable />
         </DatabaseViewStateContext.Provider>
       </MantineProvider>,
@@ -133,7 +137,7 @@ test("TournamentTable maps summary accessors to API sorts and defaults to date d
     ["avg_elo", "avgElo"],
   ]) {
     await act(async () => mocks.table!.onSortStatusChange({ columnAccessor, direction: "asc" }));
-    expect(activeDatabaseViewStore.getState().tournaments.query.options).toMatchObject({
+    expect(viewStore.getState().tournaments.query.options).toMatchObject({
       sort,
       direction: "asc",
     });
@@ -146,26 +150,25 @@ describe.each([
     name: "PlayerTable",
     tab: "players" as const,
     Component: PlayerTable,
-    select: (id?: number) => activeDatabaseViewStore.getState().setPlayersSelectedPlayer(id),
-    selected: () => activeDatabaseViewStore.getState().players.selectedPlayer,
-    query: () => activeDatabaseViewStore.getState().players.query,
+    select: (id?: number) => viewStore.getState().setPlayersSelectedPlayer(id),
+    selected: () => viewStore.getState().players.selectedPlayer,
+    query: () => viewStore.getState().players.query,
   },
   {
     name: "TournamentTable",
     tab: "tournaments" as const,
     Component: TournamentTable,
-    select: (id?: number) =>
-      activeDatabaseViewStore.getState().setTournamentsSelectedTournament(id),
-    selected: () => activeDatabaseViewStore.getState().tournaments.selectedTournament,
-    query: () => activeDatabaseViewStore.getState().tournaments.query,
+    select: (id?: number) => viewStore.getState().setTournamentsSelectedTournament(id),
+    selected: () => viewStore.getState().tournaments.selectedTournament,
+    query: () => viewStore.getState().tournaments.query,
   },
 ])("$name page-local navigation", ({ tab, Component, select, selected, query }) => {
   async function render() {
-    activeDatabaseViewStore.getState().setActiveTab(tab);
+    viewStore.getState().setActiveTab(tab);
     await act(async () =>
       root.render(
         <MantineProvider>
-          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <DatabaseViewStateContext.Provider value={viewStore}>
             <Component />
           </DatabaseViewStateContext.Provider>
         </MantineProvider>,

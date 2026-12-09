@@ -3,11 +3,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig, useSWRConfig } from "swr";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { normalizeError } from "@/platform/errors";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { createMemoryDatabaseViewStore } from "@/state/store/database";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import TournamentTable from "./TournamentTable";
 import { INITIAL_WINDOW_ROWS } from "./useWindowedTableRows";
+import { resetViewStore } from "@/tests/databaseTabs";
+
+/** This test's database tab view, kept in memory. */
+const viewStore = createMemoryDatabaseViewStore("test-view");
 
 const mocks = vi.hoisted(() => ({
   getTournaments: vi.fn(),
@@ -141,9 +145,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 beforeEach(() => {
   vi.useFakeTimers();
   mocks.getTournaments.mockReset().mockResolvedValue({ data: [], count: 0 });
-  activeDatabaseViewStore
-    .getState()
-    .setDatabase({ file, title: "Event search fixture" } as SuccessDatabaseInfo);
+  viewStore.getState().setDatabase({ file, title: "Event search fixture" } as SuccessDatabaseInfo);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -152,7 +154,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetViewStore(viewStore);
   vi.useRealTimers();
 });
 
@@ -160,7 +162,7 @@ test("name search debounces rapid typing until 250 ms after the final change", a
   await act(async () =>
     root.render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={viewStore}>
           <TournamentTable />
         </DatabaseViewStateContext.Provider>
       </SWRConfig>,
@@ -177,7 +179,7 @@ test("name search debounces rapid typing until 250 ms after the final change", a
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(input.value).toBe(name);
-    expect(activeDatabaseViewStore.getState().tournaments.query.name).toBe(name);
+    expect(viewStore.getState().tournaments.query.name).toBe(name);
     expect(mocks.getTournaments).not.toHaveBeenCalled();
   }
   await act(async () => vi.advanceTimersByTimeAsync(249));
@@ -205,7 +207,7 @@ test.each([
     await act(async () =>
       root.render(
         <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <DatabaseViewStateContext.Provider value={viewStore}>
             <TournamentTable />
           </DatabaseViewStateContext.Provider>
         </SWRConfig>,
@@ -218,10 +220,10 @@ test.each([
 );
 
 test("switching to All issues one first-chunk request and switching back returns to paged page 1", async () => {
-  activeDatabaseViewStore.getState().setTournamentsQuery({
-    ...activeDatabaseViewStore.getState().tournaments.query,
+  viewStore.getState().setTournamentsQuery({
+    ...viewStore.getState().tournaments.query,
     options: {
-      ...activeDatabaseViewStore.getState().tournaments.query.options,
+      ...viewStore.getState().tournaments.query.options,
       page: 2,
       pageSize: 50,
     },
@@ -229,7 +231,7 @@ test("switching to All issues one first-chunk request and switching back returns
   await act(async () =>
     root.render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={viewStore}>
           <TournamentTable />
         </DatabaseViewStateContext.Provider>
       </SWRConfig>,
@@ -244,7 +246,7 @@ test("switching to All issues one first-chunk request and switching back returns
   expect(mocks.getTournaments).not.toHaveBeenCalled();
   await act(async () => vi.advanceTimersByTimeAsync(250));
 
-  expect(activeDatabaseViewStore.getState().tournaments.listMode).toBe("all");
+  expect(viewStore.getState().tournaments.listMode).toBe("all");
   expect(mocks.getTournaments).toHaveBeenCalledTimes(1);
   expect(mocks.getTournaments).toHaveBeenLastCalledWith(
     file,
@@ -261,9 +263,9 @@ test("switching to All issues one first-chunk request and switching back returns
   await act(async () => size25.click());
   expect(mocks.getTournaments).not.toHaveBeenCalled();
   await act(async () => vi.advanceTimersByTimeAsync(250));
-  expect(activeDatabaseViewStore.getState().tournaments.listMode).toBe("paged");
-  expect(activeDatabaseViewStore.getState().tournaments.query.options.page).toBe(1);
-  expect(activeDatabaseViewStore.getState().tournaments.query.options.pageSize).toBe(25);
+  expect(viewStore.getState().tournaments.listMode).toBe("paged");
+  expect(viewStore.getState().tournaments.query.options.page).toBe(1);
+  expect(viewStore.getState().tournaments.query.options.pageSize).toBe(25);
   expect(mocks.getTournaments).toHaveBeenCalledTimes(1);
   expect(mocks.getTournaments).toHaveBeenLastCalledWith(
     file,
@@ -295,11 +297,11 @@ test("held-records mode: switching from All to 25 keeps accumulated rows windowe
     };
   });
 
-  activeDatabaseViewStore.getState().setTournamentsRecordsPerPage("all");
+  viewStore.getState().setTournamentsRecordsPerPage("all");
   await act(async () =>
     root.render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={viewStore}>
           <TournamentTable />
         </DatabaseViewStateContext.Provider>
       </SWRConfig>,
@@ -316,7 +318,7 @@ test("held-records mode: switching from All to 25 keeps accumulated rows windowe
     (item) => item.textContent === "25",
   )!;
   await act(async () => size25.click());
-  expect(activeDatabaseViewStore.getState().tournaments.listMode).toBe("paged");
+  expect(viewStore.getState().tournaments.listMode).toBe("paged");
   expect(mocks.tableProps?.rowFactory).toBeTypeOf("function");
   expect(container.querySelectorAll("tbody tr")).toHaveLength(INITIAL_WINDOW_ROWS);
 
@@ -341,11 +343,11 @@ test("ignores arrow keys when Tournaments tab is hidden", async () => {
     ],
     count: 1,
   });
-  activeDatabaseViewStore.getState().setActiveTab("games");
+  viewStore.getState().setActiveTab("games");
   await act(async () =>
     root.render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={viewStore}>
           <TournamentTable />
         </DatabaseViewStateContext.Provider>
       </SWRConfig>,
@@ -354,7 +356,7 @@ test("ignores arrow keys when Tournaments tab is hidden", async () => {
   await act(async () => {
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
-  expect(activeDatabaseViewStore.getState().tournaments.selectedTournament).toBeUndefined();
+  expect(viewStore.getState().tournaments.selectedTournament).toBeUndefined();
 });
 
 test("the shown tournament's card stays while its list re-reads after a write, not after a failure", async () => {
@@ -380,13 +382,13 @@ test("the shown tournament's card stays while its list re-reads after a write, n
     root.render(
       <SWRConfig value={{ provider: () => cache, shouldRetryOnError: false }}>
         <CaptureMutate />
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={viewStore}>
           <TournamentTable />
         </DatabaseViewStateContext.Provider>
       </SWRConfig>,
     ),
   );
-  await act(async () => activeDatabaseViewStore.getState().setTournamentsSelectedTournament(7));
+  await act(async () => viewStore.getState().setTournamentsSelectedTournament(7));
   const card = () => container.querySelector('[data-testid="tournament-card"]')?.textContent;
   expect(card()).toBe("7");
   const tournamentKeys = () =>

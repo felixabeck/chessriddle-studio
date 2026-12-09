@@ -5,8 +5,9 @@ import { tabsAtom } from "@/state/atoms";
 import { coachEnabledAtom } from "@/state/coachAvailability";
 import { photoGameDialogAtom } from "@/state/photoGame";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { activeDatabaseViewStore } from "@/state/store/database";
-import { deserializeStorageValue } from "@/state/store/debouncedStorage";
+import { PAGE_TABS_STORAGE_KEY } from "@/state/pageTabs";
+import { databaseTabStore } from "@/state/store/database";
+import { readDatabaseTabs, resetDatabaseTabs } from "@/tests/databaseTabs";
 import type { DatabaseList, SuccessDatabaseInfo } from "@/utils/db";
 import { DatabaseLibraryDetail } from "./DatabaseLibraryDetail";
 import { DatabaseLibraryRow } from "./DatabaseLibraryRow";
@@ -214,7 +215,7 @@ test("Game from photo follows New game only with AI features on and asks for thi
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
-  activeDatabaseViewStore.setState(activeDatabaseViewStore.getInitialState(), true);
+  resetDatabaseTabs();
   mocks.data = {
     databases: [database],
     unread: [],
@@ -230,12 +231,12 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await act(async () => root.unmount());
   host.remove();
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetDatabaseTabs();
   sessionStorage.clear();
 });
 
 test.each(["openDatabase", "Explore", "Open button", "double-click"])(
-  "%s refuses navigation with the real store and opens after retry",
+  "%s refuses navigation when the tab cannot be stored, opens a new tab after retry, and a new one again",
   async (gesture) => {
     await act(async () =>
       root.render(
@@ -244,29 +245,22 @@ test.each(["openDatabase", "Explore", "Open button", "double-click"])(
         </JotaiProvider>,
       ),
     );
-    await act(async () => {
-      activeDatabaseViewStore.getState().setDatabase({
-        ...database,
-        file: { id: { id: "previous" }, kind: "database" },
-      });
-    });
-    const before = activeDatabaseViewStore.getState();
-    const seeded = JSON.stringify({ state: before, version: 0 });
-    sessionStorage.setItem("database-view", seeded);
+    const seeded = sessionStorage.getItem(PAGE_TABS_STORAGE_KEY);
     const nativeSetItem = Storage.prototype.setItem;
     const refused = vi.fn(() => {
-      expect(activeDatabaseViewStore.getState()).toBe(before);
-      expect(sessionStorage.getItem("database-view")).toBe(seeded);
       throw new DOMException("quota", "QuotaExceededError");
     });
     const setItem = vi
       .spyOn(Storage.prototype, "setItem")
       .mockImplementation(function (this: Storage, key, value) {
-        if (this === sessionStorage && key === "database-view") return refused();
+        if (this === sessionStorage && key === PAGE_TABS_STORAGE_KEY) return refused();
         return nativeSetItem.call(this, key, value);
       });
     const open = () => {
-      if (gesture === "Explore") host.querySelector<HTMLAnchorElement>("a")!.click();
+      if (gesture === "Explore")
+        Array.from(host.querySelectorAll("button"))
+          .find((button) => button.textContent?.includes("Databases.Settings.Explore"))!
+          .click();
       else if (gesture === "double-click")
         host
           .querySelector("[data-card]")!
@@ -281,27 +275,26 @@ test.each(["openDatabase", "Explore", "Open button", "double-click"])(
       for (let attempt = 1; attempt <= 2; attempt++) {
         await act(async () => open());
         expect(mocks.navigate).not.toHaveBeenCalled();
-        expect(activeDatabaseViewStore.getState()).toBe(before);
-        expect(sessionStorage.getItem("database-view")).toBe(seeded);
+        expect(readDatabaseTabs()).toEqual([]);
+        expect(sessionStorage.getItem(PAGE_TABS_STORAGE_KEY)).toBe(seeded);
         expect(refused).toHaveBeenCalledTimes(attempt);
         expect(mocks.report).toHaveBeenCalledTimes(attempt);
       }
     } finally {
       setItem.mockRestore();
     }
-    mocks.navigate.mockImplementation(() => {
-      expect(activeDatabaseViewStore.getState().database).toEqual(database);
-      expect(
-        deserializeStorageValue<{ state: { database: SuccessDatabaseInfo } }>(
-          sessionStorage.getItem("database-view")!,
-        )?.state.database,
-      ).toEqual(database);
-    });
     await act(async () => open());
+    const [tab] = readDatabaseTabs();
+    expect(tab?.database).toEqual(database.file);
+    expect(databaseTabStore(tab!.id)!.getState().database).toEqual(database);
     expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({
-      to: "/databases/$databaseId",
-      params: { databaseId: "next" },
+      to: "/database-tabs/$tabId",
+      params: { tabId: tab!.id },
     });
+    // A second open of the same database is a second tab.
+    await act(async () => open());
+    expect(readDatabaseTabs()).toHaveLength(2);
+    expect(mocks.navigate).toHaveBeenCalledTimes(2);
     expect(mocks.report).toHaveBeenCalledTimes(2);
   },
 );

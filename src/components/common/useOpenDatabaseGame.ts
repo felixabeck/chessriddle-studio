@@ -30,7 +30,10 @@ export type DatabaseGameTarget = {
 type OpenOptions = Pick<
     Parameters<typeof openDatabaseGame>[0],
     "signal" | "ownerId" | "store" | "fromPreview"
->;
+> & {
+    /** Called with the board tab the game opened in, before the board is shown. */
+    onOpened?: (boardTabId: string) => void;
+};
 
 /**
  * The one open-a-database-game policy: admit the tab, record it in Recent under the database's
@@ -45,7 +48,7 @@ export function useDatabaseGameOpener() {
     return useCallback(
         async (
             { game, database, databaseTitle, targetFens, list }: DatabaseGameTarget,
-            options: OpenOptions = {},
+            { onOpened, ...options }: OpenOptions = {},
         ): Promise<string | null> => {
             const id = await openDatabaseGame({
                 game,
@@ -60,7 +63,10 @@ export function useDatabaseGameOpener() {
                 store,
                 ...options,
             });
-            if (id !== null) await navigate({ to: "/" });
+            if (id !== null) {
+                onOpened?.(id);
+                await navigate({ to: "/" });
+            }
             return id;
         },
         [setTabs, addRecentFile, navigate, cache, store],
@@ -70,7 +76,7 @@ export function useDatabaseGameOpener() {
 /** A surface's single-flight open handle for its rows and buttons, reporting failures as toasts. */
 export function useOpenDatabaseGame<T>(
     target: (value: T) => DatabaseGameTarget,
-    options: Pick<OpenOptions, "fromPreview"> = {},
+    options: Pick<OpenOptions, "fromPreview" | "onOpened"> = {},
 ) {
     const { t } = useTranslation();
     const open = useDatabaseGameOpener();

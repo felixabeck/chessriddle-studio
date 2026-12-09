@@ -1894,6 +1894,8 @@
     "Databases.Settings.ReferenceDatabase": "參考資料庫",
     "Databases.Settings.RemoveDup": "移除重複對局",
     "Databases.Settings.RemoveEmpty": "移除空對局",
+    "Databases.Tabs.Limit_other": "最多可以開啟 {{count}} 個資料庫分頁。請先關閉一個。",
+    "Databases.Tabs.Untitled": "資料庫",
     "Databases.Title": "您的資料庫",
     "Databases.Tournament.AvgElo": "平均 Elo",
     "Databases.Tournament.Leaderboard": "排行榜",

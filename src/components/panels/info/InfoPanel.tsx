@@ -25,9 +25,8 @@ import classes from "./InfoPanel.module.css";
 import PgnInput from "./PgnInput";
 import { useDatabaseList } from "@/hooks/useDatabaseList";
 import { sameDatabaseHandle } from "@/utils/db";
-import { databaseRouteTarget } from "@/components/databases/databaseRoute";
+import { openDatabaseTab } from "@/components/databases/openDatabaseTab";
 import { useNavigate } from "@tanstack/react-router";
-import { useActiveDatabaseViewStore } from "@/state/store/database";
 import { getFileGameName } from "@/utils/files";
 import type { GameSelectorRow } from "./GameSelector";
 
@@ -88,7 +87,6 @@ function DatabaseInfo({ origin }: { origin: DatabaseGameOrigin }) {
 
   const dbInfo = databases?.databases.find((db) => sameDatabaseHandle(db.file, origin.database));
   const navigate = useNavigate();
-  const setActiveDatabase = useActiveDatabaseViewStore((store) => store.setDatabase);
   const shown = !isLoading && dbInfo?.type === "success" ? dbInfo : null;
 
   return (
@@ -96,10 +94,7 @@ function DatabaseInfo({ origin }: { origin: DatabaseGameOrigin }) {
       {shown && (
         <Box
           className={classes.databaseCard}
-          onClick={async () => {
-            if (setActiveDatabase(shown) !== true) return;
-            await navigate(databaseRouteTarget(shown));
-          }}
+          onClick={() => openDatabaseTab({ database: shown, navigate })}
         >
           <Text tt="uppercase" c="dimmed" fw={700} size="xs">
             {t("Board.Tabs.Database")}

@@ -28,7 +28,7 @@ import type {
 import { errorCategoryOf, normalizeError, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { sampleFreshProcess, tabsAtom } from "@/state/atoms";
-import { PAGE_TABS_STORAGE_KEY, pageTabsAtom } from "@/state/pageTabs";
+import { PAGE_TABS_STORAGE_KEY, pageTabsValueAtom } from "@/state/pageTabs";
 import { readRestoreOpenTabsPreference } from "@/state/restoreOpenTabs";
 import { serializeStorageValue } from "@/state/store/debouncedStorage";
 import { inspectRawTreeForRestore, tabStorage } from "@/state/store/tabStorage";
@@ -577,7 +577,7 @@ export class WorkspaceSessionMirror {
         if (this.started) return;
         this.started = true;
         this.unsubscribeTabs = this.deps.jotaiStore.sub(tabsAtom, () => this.reconcileWorkspace());
-        this.unsubscribePageTabs = this.deps.jotaiStore.sub(pageTabsAtom, () => {
+        this.unsubscribePageTabs = this.deps.jotaiStore.sub(pageTabsValueAtom, () => {
             this.scheduleWrite(PAGE_TABS_LEAF_KEY, false);
         });
         this.unsubscribeTabStorage = tabStorage.subscribeCommittedWrite((treeKey) => {

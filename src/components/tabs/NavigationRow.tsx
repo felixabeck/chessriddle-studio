@@ -46,17 +46,26 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import { databaseRouteTarget } from "@/components/databases/databaseRoute";
+import { closeDatabaseTab, databaseTabTarget } from "@/components/databases/openDatabaseTab";
+import { useDatabaseList } from "@/hooks/useDatabaseList";
 import { IconAction } from "@/components/common/IconAction";
 import PointerContextMenu from "@/components/common/PointerContextMenu";
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
 import { bindWindowControls, watchMaximized, type MenuAction } from "@/routes/-appMenu";
 import { backgroundReviewStateAtom } from "@/state/atoms/backgroundReviewState";
 import type { PageTab } from "@/state/pageTabs";
-import { useActiveDatabaseViewStore } from "@/state/store/database";
+import { databaseTabsAtom, type DatabaseTabRecord } from "@/state/pageTabs";
+import {
+  databaseTabStore,
+  type DatabaseViewStore,
+  type DatabaseViewStoreApi,
+  useDatabaseViewStore,
+} from "@/state/store/database";
+import { sameDatabaseHandle } from "@/utils/db";
 import { BoardTab, BoardTabIcon } from "./BoardTab";
 import {
   boardTabId,
+  databaseTabIdFromPath,
   isBoardsPath,
   isCoachPath,
   isLibraryFamilyPath,
@@ -155,6 +164,94 @@ const IN_APP_MENU_ICONS: Record<string, typeof SettingsIcon> = {
   exit: LogOut,
 };
 
+/**
+ * A database tab's label: the database, then what its shown part looks at — the selected player
+ * on Players, the selected tournament on Tournaments.
+ */
+export function databaseTabLabel(
+  title: string,
+  view: Pick<DatabaseViewStore, "activeTab" | "players" | "tournaments">,
+): string {
+  const subject =
+    view.activeTab === "players" && view.players.selectedPlayer !== undefined
+      ? view.players.selectedPlayerName
+      : view.activeTab === "tournaments" && view.tournaments.selectedTournament !== undefined
+        ? view.tournaments.selectedTournamentName
+        : undefined;
+  return subject ? `${title} · ${subject}` : title;
+}
+
+function DatabaseTabItem({
+  record,
+  store,
+  title,
+  current,
+}: {
+  record: DatabaseTabRecord;
+  store: DatabaseViewStoreApi;
+  /** The database's title in the listing, while it is known. */
+  title: string | undefined;
+  current: boolean;
+}) {
+  const { t } = useTranslation();
+  const knownTitle = useDatabaseViewStore(store, (s) => s.database?.title);
+  const activeTab = useDatabaseViewStore(store, (s) => s.activeTab);
+  const players = useDatabaseViewStore(store, (s) => s.players);
+  const tournaments = useDatabaseViewStore(store, (s) => s.tournaments);
+  const label = databaseTabLabel(
+    title ?? knownTitle ?? t("Databases.Tabs.Untitled", { defaultValue: "Database" }),
+    { activeTab, players, tournaments },
+  );
+  return (
+    <ClosableTab
+      className={cx(classes.closableSlot, classes.databaseTab)}
+      selected={current}
+      closeLabel={t("Tab.CloseNamed", { name: label })}
+      onClose={() => closeDatabaseTab(record.id)}
+      data-database-tab={record.id}
+    >
+      <Tooltip label={label} position="bottom" openDelay={400}>
+        <Link
+          {...databaseTabTarget(record.id)}
+          className={closableTabMainClass}
+          aria-label={label}
+          aria-current={current ? "page" : undefined}
+        >
+          <Database size="0.875rem" aria-hidden />
+          <span className={classes.compactLabel}>{label}</span>
+        </Link>
+      </Tooltip>
+    </ClosableTab>
+  );
+}
+
+/** The open database tabs; reads the database listing only while there are any. */
+function DatabaseTabs({
+  records,
+  shown,
+}: {
+  records: readonly DatabaseTabRecord[];
+  shown: string | null;
+}) {
+  const { data: databaseList } = useDatabaseList();
+  return records.map((record) => {
+    const store = databaseTabStore(record.id);
+    if (!store) return null;
+    const listed = databaseList?.databases.find(
+      (entry) => entry.type === "success" && sameDatabaseHandle(entry.file, record.database),
+    );
+    return (
+      <DatabaseTabItem
+        key={record.id}
+        record={record}
+        store={store}
+        title={listed?.type === "success" ? listed.title : undefined}
+        current={shown === record.id}
+      />
+    );
+  });
+}
+
 function MenuItems({ options }: { options: MenuAction[] }) {
   return options.map((option, i) => {
     if (option.kind === "separator") return <Menu.Divider key={i} />;
@@ -214,8 +311,8 @@ export default function NavigationRow({
   const backgroundReviewState = useAtomValue(backgroundReviewStateAtom);
   const coachReviewing = backgroundReviewState.phase === "reviewing";
   const compact = useScaledMaxWidth(COMPACT_NAVIGATION_ROW_WIDTH_EM);
-  const database = useActiveDatabaseViewStore((s) => s.database);
-  const libraryTarget = databaseRouteTarget(database);
+  const databaseTabs = useAtomValue(databaseTabsAtom);
+  const shownDatabaseTab = databaseTabIdFromPath(pathname);
   const {
     tabs,
     activeTab,
@@ -451,7 +548,7 @@ export default function NavigationRow({
       <div className={classes.scrollGroup}>
         <Tooltip label={t("SideBar.Library")} disabled={!compact} position="bottom" openDelay={400}>
           <Link
-            {...libraryTarget}
+            to="/library"
             preload="intent"
             aria-label={t("SideBar.Library")}
             className={cx(classes.pinned, libraryCurrent && classes.current)}
@@ -521,6 +618,9 @@ export default function NavigationRow({
             </ClosableTab>
           );
         })}
+        {databaseTabs.length > 0 && (
+          <DatabaseTabs records={databaseTabs} shown={shownDatabaseTab} />
+        )}
         <div className={classes.tabs} data-tab-strip>
           <DragDropContext
             enableDefaultSensors={false}

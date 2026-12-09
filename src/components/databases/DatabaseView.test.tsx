@@ -2,7 +2,8 @@ import { act, useEffect, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import useSWR, { SWRConfig, useSWRConfig } from "swr";
 import { getDefaultStore } from "jotai";
-import { lastOpenedAtom, pendingPlayerCardAtom, referenceDbAtom } from "@/state/atoms";
+import { lastOpenedAtom, referenceDbAtom } from "@/state/atoms";
+import { commitPageTabsAtom, PAGE_TABS_STORAGE_KEY } from "@/state/pageTabs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
@@ -12,11 +13,14 @@ import type { SuccessDatabaseInfo } from "@/utils/db";
 installResizeObserverStub();
 const defaultResizeObserver = globalThis.ResizeObserver;
 
+const TAB = "8b0c8f0e-5f3a-4f0e-9d3e-111111111111";
+
 const mocks = vi.hoisted(() => ({
   getDatabases: vi.fn(),
   setDatabase: vi.fn(),
   setDatabaseRevision: vi.fn(),
-  clearDatabase: vi.fn(),
+  hydrateDatabase: vi.fn(),
+  retargetDatabase: vi.fn(),
   database: undefined as SuccessDatabaseInfo | undefined,
   realStore: false,
   realRouter: false,
@@ -41,7 +45,7 @@ vi.mock("@tanstack/react-router", async () => {
     useParams: ((opts?: Parameters<typeof actual.useParams>[0]) =>
       mocks.realRouter
         ? actual.useParams(opts as never)
-        : { databaseId: "db-1" }) as typeof actual.useParams,
+        : { tabId: "8b0c8f0e-5f3a-4f0e-9d3e-111111111111" }) as typeof actual.useParams,
     useNavigate: (() =>
       mocks.realRouter ? actual.useNavigate() : mocks.navigate) as typeof actual.useNavigate,
   };
@@ -117,23 +121,29 @@ vi.mock("@/state/store/database", async () => {
     get database() {
       return mocks.database;
     },
+    openPending: false,
     activeTab: "games" as const,
-    clearDatabase: mocks.clearDatabase,
     setActiveTab: vi.fn(),
     setDatabase: mocks.setDatabase,
     setDatabaseRevision: mocks.setDatabaseRevision,
+    hydrateDatabase: mocks.hydrateDatabase,
+    retargetDatabase: mocks.retargetDatabase,
   };
+  // The tab's store: the real one, or a stand-in whose actions are spies.
+  const fake = { getState: () => state, subscribe: () => () => {} };
   return {
-    defaultPlayersQueryOptions: actual.defaultPlayersQueryOptions,
-    activeDatabaseViewStore: {
-      getState: () => (mocks.realStore ? actual.activeDatabaseViewStore.getState() : state),
+    ...actual,
+    databaseTabStore: (id: string) => {
+      const real = actual.databaseTabStore(id);
+      return mocks.realStore || real === null ? real : fake;
     },
-    useActiveDatabaseViewStore: (
-      selector: (value: import("@/state/store/database").DatabaseViewStore) => unknown,
+    useDatabaseViewStore: <T,>(
+      store: import("@/state/store/database").DatabaseViewStoreApi,
+      selector: (value: import("@/state/store/database").DatabaseViewStore) => T,
     ) =>
-      mocks.realStore
-        ? actual.useActiveDatabaseViewStore(selector)
-        : selector({ ...actual.activeDatabaseViewStore.getState(), ...state }),
+      (store as unknown) === fake
+        ? selector({ ...actual.createMemoryDatabaseViewStore("fake").getState(), ...state })
+        : actual.useDatabaseViewStore(store, selector),
   };
 });
 
@@ -183,12 +193,17 @@ beforeEach(() => {
   cache.clear();
   mocks.getDatabases.mockReset();
   mocks.setDatabase.mockReset();
-  mocks.clearDatabase.mockReset();
   mocks.navigate.mockReset();
   mocks.database = undefined;
   mocks.realStore = false;
   mocks.realRouter = false;
-  getDefaultStore().set(pendingPlayerCardAtom, null);
+  mocks.hydrateDatabase.mockReset();
+  mocks.retargetDatabase.mockReset();
+  getDefaultStore().set(
+    commitPageTabsAtom,
+    () => ({ pages: [], databases: [{ id: TAB, database: selectedDatabase.file }] }),
+    "refuse",
+  );
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -199,14 +214,12 @@ afterEach(async () => {
   container.remove();
   vi.restoreAllMocks();
   globalThis.ResizeObserver = defaultResizeObserver;
-  if (mocks.realStore) {
-    const actual =
-      await vi.importActual<typeof import("@/state/store/database")>("@/state/store/database");
-    actual.activeDatabaseViewStore.getState().clearDatabase();
-    getDefaultStore().set(referenceDbAtom, null);
-    sessionStorage.clear();
-    localStorage.clear();
-  }
+  const actual =
+    await vi.importActual<typeof import("@/state/store/database")>("@/state/store/database");
+  actual.resetDatabaseTabStoresForTests();
+  getDefaultStore().set(referenceDbAtom, null);
+  sessionStorage.clear();
+  localStorage.clear();
 });
 
 async function render(view: boolean, peer: boolean, onData = vi.fn()) {
@@ -375,20 +388,24 @@ test.each([
   "unavailable route shows $error without tables and preserves stored view and reference bytes through ready",
   async (unavailable) => {
     mocks.realStore = true;
-    const { activeDatabaseViewStore: store } =
+    const { databaseTabStore } =
       await vi.importActual<typeof import("@/state/store/database")>("@/state/store/database");
+    const store = databaseTabStore(TAB)!;
     store.getState().setDatabase(selectedDatabase);
     store.getState().setGamesQuery({ ...store.getState().games.query, player1: 42 });
     store.getState().setGamesSelectedGameId(7);
     store.getState().setActiveTab("players");
     store.getState().setPlayersSelectedPlayer(42);
     getDefaultStore().set(referenceDbAtom, selectedDatabase.file);
-    const before = sessionStorage.getItem("database-view");
+    const before = sessionStorage.getItem(PAGE_TABS_STORAGE_KEY);
     const referenceBefore = localStorage.getItem("reference-database");
     expect(before).not.toBeNull();
     expect(referenceBefore).not.toBeNull();
-    const clear = vi.spyOn(store.getState(), "clearDatabase");
-    const seed = vi.spyOn(store.getState(), "setDatabase");
+    const view = () => {
+      const { activeTab, games, players } = store.getState();
+      return { activeTab, games, players };
+    };
+    const viewBefore = view();
     const listing = (databases: import("@/utils/db").ManagedDatabaseInfo[]) => ({
       databases,
       unread: [],
@@ -396,7 +413,7 @@ test.each([
     mocks.getDatabases.mockResolvedValue(listing([selectedDatabase]));
     await render(true, false);
     expect(container.textContent).toContain("games table");
-    expect(sessionStorage.getItem("database-view")).toBe(before);
+    expect(sessionStorage.getItem(PAGE_TABS_STORAGE_KEY)).toBe(before);
 
     mocks.getDatabases.mockResolvedValue(
       listing([
@@ -413,9 +430,9 @@ test.each([
     expect(container.querySelector('[role="status"]')?.textContent).toContain(unavailable.error);
     expect(container.textContent).not.toMatch(/games table|players table|tournaments table/);
     expect(container.querySelector('a[href="/library"]')).not.toBeNull();
-    expect(sessionStorage.getItem("database-view")).toBe(before);
+    expect(sessionStorage.getItem(PAGE_TABS_STORAGE_KEY)).toBe(before);
     expect(localStorage.getItem("reference-database")).toBe(referenceBefore);
-    expect(clear).not.toHaveBeenCalled();
+    expect(view()).toEqual(viewBefore);
 
     mocks.getDatabases.mockResolvedValue(
       listing([{ ...selectedDatabase, title: "Fresh ready metadata", game_count: 123 }]),
@@ -423,10 +440,9 @@ test.each([
     await act(async () => revalidate());
     expect(container.textContent).toContain("Fresh ready metadata");
     expect(container.textContent).toContain("games table");
-    expect(sessionStorage.getItem("database-view")).toBe(before);
+    expect(sessionStorage.getItem(PAGE_TABS_STORAGE_KEY)).toBe(before);
     expect(localStorage.getItem("reference-database")).toBe(referenceBefore);
-    expect(clear).not.toHaveBeenCalled();
-    expect(seed).not.toHaveBeenCalled();
+    expect(view()).toEqual(viewBefore);
   },
 );
 
@@ -451,7 +467,7 @@ test("a preserved original index route retires its old active explorer without r
     ],
   });
   await render(true, false);
-  expect(mocks.clearDatabase).toHaveBeenCalled();
+  // The tab stays open on its own; nothing clears its view.
   expect(container.textContent).not.toContain("games table");
   expect(container.querySelector('a[href="/library"]')).not.toBeNull();
 });
@@ -473,7 +489,6 @@ test.each([
   mocks.getDatabases.mockResolvedValue({ databases: [], unread });
   await render(true, false);
 
-  expect(mocks.clearDatabase).not.toHaveBeenCalled();
   expect(mocks.setDatabase).not.toHaveBeenCalled();
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(message);
   expect(container.querySelector("a")?.getAttribute("href")).toBe("/library");
@@ -485,7 +500,7 @@ test.each([
   { filename: "another.db3", handleId: "db-1" },
   { filename: "selected.db3", handleId: "other-database" },
 ])(
-  "clears a selection without both the route and unread filename match: %j",
+  "a vanished database without both the route and unread filename match shows no selection: %j",
   async ({ filename, handleId }) => {
     mocks.database = { ...selectedDatabase, file: { id: { id: handleId }, kind: "database" } };
     mocks.getDatabases.mockResolvedValue({
@@ -494,7 +509,6 @@ test.each([
     });
     await render(true, false);
 
-    expect(mocks.clearDatabase).toHaveBeenCalledOnce();
     expect(container.textContent).toContain("Databases.NoSelection");
     expect(container.querySelector('[role="alert"]')).toBeNull();
   },
@@ -505,7 +519,6 @@ test("a whole-list failure preserves the selection and uses the listing failure 
   mocks.getDatabases.mockRejectedValue(new Error("listing failed"));
   await render(true, false);
 
-  expect(mocks.clearDatabase).not.toHaveBeenCalled();
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not load databases. Please try again.",
   );
@@ -561,7 +574,9 @@ test("retry reloads a matching database and leaves the failure state", async () 
   await act(async () => retry!.click());
 
   expect(mocks.getDatabases).toHaveBeenCalledTimes(2);
-  expect(mocks.setDatabase).toHaveBeenCalledWith(database);
+  // A tab that is not being opened keeps its view: it only learns the database's metadata.
+  expect(mocks.hydrateDatabase).toHaveBeenCalledWith(database);
+  expect(mocks.setDatabase).not.toHaveBeenCalled();
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 
@@ -620,206 +635,48 @@ test("real DatabaseView shared request cancels exactly once after sequential fin
   await vi.waitFor(() => expect(cancelled).toHaveBeenCalledOnce());
 });
 
-const secondDatabase: SuccessDatabaseInfo = {
-  ...selectedDatabase,
-  file: { id: { id: "db-2" }, kind: "database" },
-  filename: "opponent-11111111-1111-4111-8111-111111111111-0a1b2c3d.db3",
-  title: "DrNykterstein (online)",
-};
-
-async function mountWithRouter(initialPath: string) {
-  const { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } =
-    await vi.importActual<typeof import("@tanstack/react-router")>("@tanstack/react-router");
-  const rootRoute = createRootRoute();
-  const libraryRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/library",
-    component: () => <div>library</div>,
-  });
-  const databaseRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/databases/$databaseId",
-    component: DatabaseView,
-  });
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([libraryRoute, databaseRoute]),
-    history: createMemoryHistory({ initialEntries: [initialPath] }),
-  });
-  await act(async () => {
-    root.render(
-      <SWRConfig value={{ provider: () => cache, shouldRetryOnError: false }}>
-        <RouterProvider router={router} />
-      </SWRConfig>,
-    );
-  });
-  return router;
-}
-
-test("applies pendingPlayerCardAtom when opening from an unmounted view (Library)", async () => {
-  mocks.realStore = true;
-  mocks.realRouter = true;
-  const { activeDatabaseViewStore: store } =
-    await vi.importActual<typeof import("@/state/store/database")>("@/state/store/database");
-  mocks.getDatabases.mockResolvedValue({ databases: [secondDatabase], unread: [] });
-
-  const router = await mountWithRouter("/library");
-  expect(container.textContent).toContain("library");
-
-  getDefaultStore().set(pendingPlayerCardAtom, {
-    database: "db-2",
-    playerId: 7,
-    playerName: "DrNykterstein",
-  });
-  await act(async () => {
-    await router.navigate({ to: "/databases/$databaseId", params: { databaseId: "db-2" } });
-  });
-
-  await vi.waitFor(() => expect(getDefaultStore().get(pendingPlayerCardAtom)).toBeNull());
-  const state = store.getState();
-  expect(state.database?.file).toEqual(secondDatabase.file);
-  expect(state.activeTab).toBe("players");
-  expect(state.players.query).toEqual({
-    name: "DrNykterstein",
-    range: undefined,
-    options: { page: 1, pageSize: 25, sort: "games", direction: "desc", skipCount: false },
-  });
-  expect("nameMatch" in state.players.query).toBe(false);
-  expect(state.players.selectedPlayer).toBe(7);
-  expect(state.players.activeTab).toBe("preparation");
+test("a tab whose record is gone renders nothing", async () => {
+  getDefaultStore().set(commitPageTabsAtom, () => ({ pages: [], databases: [] }), "refuse");
+  mocks.getDatabases.mockResolvedValue({ databases: [selectedDatabase], unread: [] });
+  await render(true, false);
+  expect(container.innerHTML).toBe("");
 });
 
-test("leaves pendingPlayerCardAtom for another database alone until the route commits", async () => {
+test("a tab opened from a bare handle opens when it meets the listing", async () => {
   mocks.realStore = true;
-  mocks.realRouter = true;
-  const { activeDatabaseViewStore: store } =
+  const { databaseTabStore } =
     await vi.importActual<typeof import("@/state/store/database")>("@/state/store/database");
-  store.getState().setDatabase(selectedDatabase);
+  const store = databaseTabStore(TAB)!;
+  store.setState({ openPending: true });
+  mocks.getDatabases.mockResolvedValue({ databases: [selectedDatabase], unread: [] });
+  await render(true, false);
+  expect(store.getState().database).toEqual(selectedDatabase);
+  expect(store.getState().openPending).toBe(false);
+  expect(container.textContent).toContain("games table");
+});
+
+test("a tab of a retired linked collection follows it to the rebuilt index", async () => {
+  mocks.database = selectedDatabase;
+  const rebuilt = { id: { id: "db-rebuilt" }, kind: "database" as const };
   mocks.getDatabases.mockResolvedValue({
-    databases: [selectedDatabase, secondDatabase],
+    databases: [selectedDatabase],
     unread: [],
+    collections: [
+      {
+        id: "11111111-1111-4111-8111-111111111111",
+        name: "games.pgn",
+        file: { id: { id: "games-pgn" }, kind: "fileWorkspace" },
+        database: rebuilt,
+        account: null,
+        status: "ready",
+        generation: "g2",
+        omitted: 0,
+        retiredDatabase: selectedDatabase.file,
+        fetchSinceMs: null,
+      },
+    ],
   });
-
-  const router = await mountWithRouter("/databases/db-1");
-  expect(container.textContent).toContain("Selected database");
-
-  const pending = { database: "db-2", playerId: 7, playerName: "DrNykterstein" };
-  await act(async () => {
-    getDefaultStore().set(pendingPlayerCardAtom, pending);
-  });
-
-  // Still on db-1: pending card stays intact and db-1's view state is untouched.
-  expect(getDefaultStore().get(pendingPlayerCardAtom)).toEqual(pending);
-  expect(store.getState().database?.file).toEqual(selectedDatabase.file);
-  expect(store.getState().activeTab).toBe("games");
-  expect(store.getState().players.selectedPlayer).toBeUndefined();
-
-  await act(async () => {
-    await router.navigate({ to: "/databases/$databaseId", params: { databaseId: "db-2" } });
-  });
-
-  await vi.waitFor(() => expect(getDefaultStore().get(pendingPlayerCardAtom)).toBeNull());
-  const state = store.getState();
-  expect(state.database?.file).toEqual(secondDatabase.file);
-  expect(state.activeTab).toBe("players");
-  expect(state.players.query).toEqual({
-    name: "DrNykterstein",
-    range: undefined,
-    options: { page: 1, pageSize: 25, sort: "games", direction: "desc", skipCount: false },
-  });
-  expect(state.players.selectedPlayer).toBe(7);
-  expect(state.players.activeTab).toBe("preparation");
+  await render(true, false);
+  expect(mocks.retargetDatabase).toHaveBeenCalledWith(rebuilt);
+  expect(mocks.navigate).not.toHaveBeenCalled();
 });
-
-test("applies pendingPlayerCardAtom when navigating from a database that was just deleted", async () => {
-  mocks.realStore = true;
-  mocks.realRouter = true;
-  const { activeDatabaseViewStore: store } =
-    await vi.importActual<typeof import("@/state/store/database")>("@/state/store/database");
-  // Old route db-deleted is gone; new route db-2 is listed.
-  mocks.getDatabases.mockResolvedValue({ databases: [secondDatabase], unread: [] });
-
-  const router = await mountWithRouter("/databases/db-deleted");
-  expect(container.textContent).toContain("Databases.NoSelection");
-
-  getDefaultStore().set(pendingPlayerCardAtom, {
-    database: "db-2",
-    playerId: 7,
-    playerName: "DrNykterstein",
-  });
-  await act(async () => {
-    await router.navigate({ to: "/databases/$databaseId", params: { databaseId: "db-2" } });
-  });
-
-  await vi.waitFor(() => expect(getDefaultStore().get(pendingPlayerCardAtom)).toBeNull());
-  const state = store.getState();
-  expect(state.database?.file).toEqual(secondDatabase.file);
-  expect(state.activeTab).toBe("players");
-  expect(state.players.selectedPlayer).toBe(7);
-  expect(state.players.activeTab).toBe("preparation");
-});
-
-test.each([
-  {
-    name: "setActiveTab",
-    failOnWrite: 1,
-    expectedTab: "games",
-    expectedQueryName: undefined,
-    expectedPlayer: undefined,
-    expectedCardTab: "overview",
-  },
-  {
-    name: "setPlayersQuery",
-    failOnWrite: 2,
-    expectedTab: "players",
-    expectedQueryName: undefined,
-    expectedPlayer: undefined,
-    expectedCardTab: "overview",
-  },
-  {
-    name: "setPlayersSelectedPlayer",
-    failOnWrite: 3,
-    expectedTab: "players",
-    expectedQueryName: "DrNykterstein",
-    expectedPlayer: undefined,
-    expectedCardTab: "overview",
-  },
-] as const)(
-  "a refused $name clears the pending atom and stops the remaining setters",
-  async ({ failOnWrite, expectedTab, expectedQueryName, expectedPlayer, expectedCardTab }) => {
-    mocks.realStore = true;
-    mocks.realRouter = true;
-    const { activeDatabaseViewStore: store } =
-      await vi.importActual<typeof import("@/state/store/database")>("@/state/store/database");
-    store.getState().setDatabase(secondDatabase);
-    mocks.getDatabases.mockResolvedValue({ databases: [secondDatabase], unread: [] });
-
-    const originalSetItem = Storage.prototype.setItem;
-    let dbViewWrites = 0;
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
-      this: Storage,
-      key: string,
-      value: string,
-    ) {
-      if (key === "database-view") {
-        dbViewWrites += 1;
-        if (dbViewWrites === failOnWrite) throw new DOMException("Quota", "QuotaExceededError");
-      }
-      return originalSetItem.call(this, key, value);
-    });
-
-    getDefaultStore().set(pendingPlayerCardAtom, {
-      database: "db-2",
-      playerId: 7,
-      playerName: "DrNykterstein",
-    });
-    await mountWithRouter("/databases/db-2");
-
-    await vi.waitFor(() => expect(getDefaultStore().get(pendingPlayerCardAtom)).toBeNull());
-    const state = store.getState();
-    expect(dbViewWrites).toBe(failOnWrite);
-    expect(state.activeTab).toBe(expectedTab);
-    expect(state.players.query.name).toBe(expectedQueryName);
-    expect(state.players.selectedPlayer).toBe(expectedPlayer);
-    expect(state.players.activeTab).toBe(expectedCardTab);
-  },
-);

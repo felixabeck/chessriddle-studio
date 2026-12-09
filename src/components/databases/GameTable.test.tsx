@@ -20,7 +20,11 @@ import {
   gameListSortsAtom,
 } from "@/state/atoms";
 import { databaseGameOpenedKey } from "@/state/lastOpened";
-import { activeDatabaseViewStore, gamesRevealStore } from "@/state/store/database";
+import {
+  gamesRevealStore,
+  createDatabaseViewStore,
+  hydratePersistedView,
+} from "@/state/store/database";
 import { tabStorage } from "@/state/store/tabStorage";
 import { defaultTree } from "@/utils/treeReducer";
 import { ELO_FILTER_MAX, type SuccessDatabaseInfo } from "@/utils/db";
@@ -29,6 +33,22 @@ import { dragRangeSlider, rangeSliderThumbs } from "@/tests/rangeSliderDrag";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import GameTable from "./GameTable";
 import { resolveDatabaseRoute } from "./databaseRoute";
+import { resetViewStore } from "@/tests/databaseTabs";
+
+/** This test's database tab view, kept in memory. */
+const VIEW_KEY = "test-view";
+/** This test's database tab view; each admitted change is one session-storage write. */
+const viewStore = createDatabaseViewStore({
+  id: VIEW_KEY,
+  save: (view) => {
+    try {
+      sessionStorage.setItem(VIEW_KEY, JSON.stringify(view));
+      return true;
+    } catch {
+      return false;
+    }
+  },
+});
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -222,11 +242,11 @@ beforeEach(() => {
   localStorage.clear();
   // The remembered sorts live in the app's default store, which outlives each test.
   getDefaultStore().set(gameListSortsAtom, []);
-  gamesRevealStore.setState({ intent: null });
+  gamesRevealStore.setState({ intents: {} });
   mocks.parsePGN
     .mockReset()
     .mockImplementation(async (_pgn: string, fen?: string) => defaultTree(fen));
-  activeDatabaseViewStore.getState().setDatabase({ file, title: "Fixture" } as SuccessDatabaseInfo);
+  viewStore.getState().setDatabase({ file, title: "Fixture" } as SuccessDatabaseInfo);
   jotai = createStore();
   jotai.set(tabsAtom, []);
   host = document.createElement("div");
@@ -237,14 +257,14 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   vi.restoreAllMocks();
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetViewStore(viewStore);
 });
 async function render() {
   await act(async () =>
     root.render(
       <MantineProvider env="test">
         <Provider store={jotai}>
-          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <DatabaseViewStateContext.Provider value={viewStore}>
             <GameTable />
           </DatabaseViewStateContext.Provider>
         </Provider>
@@ -277,7 +297,7 @@ function refuseSelectionWrite() {
   return vi
     .spyOn(Storage.prototype, "setItem")
     .mockImplementation(function (this: Storage, key, value) {
-      if (this === sessionStorage && key === "database-view") {
+      if (this === sessionStorage && key === VIEW_KEY) {
         throw new DOMException("Selection could not be saved", "QuotaExceededError");
       }
       nativeSetItem.call(this, key, value);
@@ -289,7 +309,7 @@ test("the tournament field writes the picked edition into the games query", asyn
   const field = host.querySelector<HTMLButtonElement>("[data-tournament]")!;
   expect(field.dataset.tournament).toBe("");
   await act(async () => field.click());
-  expect(activeDatabaseViewStore.getState().games.query.tournamentId).toBe(7);
+  expect(viewStore.getState().games.query.tournamentId).toBe(7);
   expect(host.querySelector<HTMLButtonElement>("[data-tournament]")!.dataset.tournament).toBe("7");
 });
 
@@ -300,13 +320,13 @@ test("the More options button says when a collapsed filter is set", async () => 
     host.querySelector<HTMLButtonElement>('[aria-label="Databases.Game.MoreOptionsFiltersSet"]');
   expect(moreOptions()!.getAttribute("aria-label")).toBe("Common.MoreOptions");
 
-  const state = activeDatabaseViewStore.getState();
+  const state = viewStore.getState();
   await act(async () => state.setGamesQuery({ ...state.games.query, tournamentId: 3 }));
   expect(moreOptions()!.getAttribute("aria-label")).toBe("Databases.Game.MoreOptionsFiltersSet");
 
   // Expanded, the filter is in view and the button is the plain toggle again.
   await act(async () => moreOptions()!.click());
-  expect(activeDatabaseViewStore.getState().games.isFilterExpanded).toBe(true);
+  expect(viewStore.getState().games.isFilterExpanded).toBe(true);
   expect(moreOptions()!.getAttribute("aria-label")).toBe("Common.MoreOptions");
 });
 
@@ -315,7 +335,7 @@ test.each([
   [{ startDate: "2020.01.01" }],
   [{ range2: [1000, 3000] as [number, number] }],
 ])("the More options marker also covers %o", async (filter) => {
-  const state = activeDatabaseViewStore.getState();
+  const state = viewStore.getState();
   state.setGamesQuery({ ...state.games.query, ...filter });
   await render();
   expect(host.querySelector('[aria-label="Databases.Game.MoreOptionsFiltersSet"]')).not.toBeNull();
@@ -392,8 +412,8 @@ test("records-per-page menu offers All and switches back to a paged size on page
   )!;
   expect(allItem).toBeDefined();
   await act(async () => allItem.click());
-  expect(activeDatabaseViewStore.getState().games.listMode).toBe("all");
-  expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(1);
+  expect(viewStore.getState().games.listMode).toBe("all");
+  expect(viewStore.getState().games.query.options?.page).toBe(1);
 
   const allTrigger = [...host.querySelectorAll("button")].find(
     (button) => button.textContent === "Common.All",
@@ -403,9 +423,9 @@ test("records-per-page menu offers All and switches back to a paged size on page
     (item) => item.textContent === "25",
   )!;
   await act(async () => size25.click());
-  expect(activeDatabaseViewStore.getState().games.listMode).toBe("paged");
-  expect(activeDatabaseViewStore.getState().games.query.options?.pageSize).toBe(25);
-  expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(1);
+  expect(viewStore.getState().games.listMode).toBe("paged");
+  expect(viewStore.getState().games.query.options?.pageSize).toBe(25);
+  expect(viewStore.getState().games.query.options?.page).toBe(1);
 });
 
 test("plies sorting maps the native tag to the row accessor in both directions", async () => {
@@ -413,23 +433,23 @@ test("plies sorting maps the native tag to the row accessor in both directions",
   await act(async () =>
     mocks.table!.onSortStatusChange({ columnAccessor: "ply_count", direction: "asc" }),
   );
-  expect(activeDatabaseViewStore.getState().games.query.options?.sort).toBe("plyCount");
+  expect(viewStore.getState().games.query.options?.sort).toBe("plyCount");
   expect(mocks.table!.sortStatus).toEqual({ columnAccessor: "ply_count", direction: "asc" });
   await act(async () =>
     mocks.table!.onSortStatusChange({ columnAccessor: "unknown", direction: "desc" }),
   );
-  expect(activeDatabaseViewStore.getState().games.query.options?.sort).toBe("plyCount");
+  expect(viewStore.getState().games.query.options?.sort).toBe("plyCount");
   await act(async () =>
     mocks.table!.onSortStatusChange({ columnAccessor: "date", direction: "desc" }),
   );
-  expect(activeDatabaseViewStore.getState().games.query.options?.sort).toBe("date");
+  expect(viewStore.getState().games.query.options?.sort).toBe("date");
   expect(mocks.table!.sortStatus).toEqual({ columnAccessor: "date", direction: "desc" });
 });
 
 test("a fresh database opens in game-number order with the # column sorted ascending", async () => {
-  activeDatabaseViewStore.getState().setDatabase(activeDatabaseViewStore.getState().database!);
+  viewStore.getState().setDatabase(viewStore.getState().database!);
   await render();
-  expect(activeDatabaseViewStore.getState().games.query.options).toMatchObject({
+  expect(viewStore.getState().games.query.options).toMatchObject({
     sort: "id",
     direction: "asc",
   });
@@ -449,7 +469,7 @@ test("the last opened game's row is marked under any sort without being selected
   expect(row(1).className).toContain("lastOpened");
   expect(row(0).className).not.toContain("lastOpened");
   expect(row(1).getAttribute("aria-selected")).toBe("false");
-  expect(activeDatabaseViewStore.getState().games.selectedGameId).toBeUndefined();
+  expect(viewStore.getState().games.selectedGameId).toBeUndefined();
   const marked = document.createElement("div");
   const cell = createRoot(marked);
   await act(async () =>
@@ -465,9 +485,7 @@ test("an explicit open lands on the page of the last opened game", async () => {
   jotai.set(lastOpenedAtom, { [databaseGameOpenedKey(file, 87)]: 100 });
   mocks.getGamePosition.mockResolvedValue(60);
   await render();
-  await vi.waitFor(() =>
-    expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(3),
-  );
+  await vi.waitFor(() => expect(viewStore.getState().games.query.options?.page).toBe(3));
   // The position is asked in the shown list's own order and filters, as the list request sends
   // them: file order, and no Elo band for the default full range.
   expect(mocks.getGamePosition).toHaveBeenCalledExactlyOnceWith(
@@ -486,7 +504,7 @@ test("an explicit open lands on the page of the last opened game", async () => {
   root = createRoot(host);
   await render();
   expect(mocks.getGamePosition).toHaveBeenCalledOnce();
-  expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(3);
+  expect(viewStore.getState().games.query.options?.page).toBe(3);
 });
 
 test.each([
@@ -504,7 +522,7 @@ test.each([
   await render();
   await vi.waitFor(() => expect(mocks.getGamePosition).toHaveBeenCalledOnce());
   await act(async () => {});
-  expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(1);
+  expect(viewStore.getState().games.query.options?.page).toBe(1);
   expect(mocks.nativeWarn.mock.calls.map((call: unknown[]) => call[0])).toEqual(
     logged.map((pattern) => expect.stringMatching(pattern)),
   );
@@ -528,7 +546,7 @@ test("a sort while the position is in flight cancels the landing", async () => {
   );
   expect(signal.aborted).toBe(true);
   await act(async () => answer(60));
-  expect(activeDatabaseViewStore.getState().games.query.options).toMatchObject({
+  expect(viewStore.getState().games.query.options).toMatchObject({
     sort: "white",
     page: 1,
   });
@@ -538,13 +556,11 @@ test("a linked collection's rebuild keeps the page and selection and reveals the
   jotai.set(lastOpenedAtom, { [databaseGameOpenedKey(file, 87)]: 100 });
   mocks.getGamePosition.mockResolvedValue(60);
   await render();
-  await vi.waitFor(() =>
-    expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(3),
-  );
-  await act(async () => activeDatabaseViewStore.getState().setGamesSelectedGameId(games[1].id));
+  await vi.waitFor(() => expect(viewStore.getState().games.query.options?.page).toBe(3));
+  await act(async () => viewStore.getState().setGamesSelectedGameId(games[1].id));
   mocks.getGamePosition.mockClear().mockResolvedValue(52);
   await act(async () =>
-    activeDatabaseViewStore
+    viewStore
       .getState()
       .setDatabaseRevision({ file, title: "Fixture rebuilt" } as SuccessDatabaseInfo),
   );
@@ -556,8 +572,8 @@ test("a linked collection's rebuild keeps the page and selection and reveals the
       { signal: expect.any(AbortSignal) },
     ),
   );
-  expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(3);
-  expect(activeDatabaseViewStore.getState().database?.title).toBe("Fixture rebuilt");
+  expect(viewStore.getState().games.query.options?.page).toBe(3);
+  expect(viewStore.getState().database?.title).toBe("Fixture rebuilt");
 });
 
 test.each([
@@ -573,7 +589,7 @@ test.each([
   expect(mocks.table!.columns.find((column) => column.accessor === accessor)?.sortable).toBe(true);
   for (const direction of ["asc", "desc"] as const) {
     await act(async () => mocks.table!.onSortStatusChange({ columnAccessor: accessor, direction }));
-    expect(activeDatabaseViewStore.getState().games.query.options?.sort).toBe(sort);
+    expect(viewStore.getState().games.query.options?.sort).toBe(sort);
     expect(mocks.table!.sortStatus).toEqual({ columnAccessor: accessor, direction });
   }
 });
@@ -589,9 +605,7 @@ test("a confirmed deletion selects the game that was above it", async () => {
   expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, games[1].id);
   expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
   // Row 1 was deleted: the game above it, in row 0, is selected once the list re-read.
-  await vi.waitFor(() =>
-    expect(activeDatabaseViewStore.getState().games.selectedGameId).toBe(games[0].id),
-  );
+  await vi.waitFor(() => expect(viewStore.getState().games.selectedGameId).toBe(games[0].id));
   await render();
   expect(host.textContent).toContain(games[0].moves);
   expect(openButton().disabled).toBe(false);
@@ -608,7 +622,7 @@ test("a refused selection clear keeps the deleted preview empty after remount an
     // The clear and the reveal's selection of the new first game are both refused.
     await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
     expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, games[0].id);
-    expect(activeDatabaseViewStore.getState().games.selectedGameId).toBe(games[0].id);
+    expect(viewStore.getState().games.selectedGameId).toBe(games[0].id);
     expect(host.textContent).toContain("Databases.Game.NoSelection");
     expect(host.textContent).not.toContain(games[1].moves);
     expect(host.querySelector('tr[aria-selected="true"]')).toBeNull();
@@ -647,7 +661,7 @@ test.each(["ArrowUp", "ArrowDown"])(
     await act(async () =>
       document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })),
     );
-    expect(activeDatabaseViewStore.getState().games.selectedGameId).toBe(
+    expect(viewStore.getState().games.selectedGameId).toBe(
       key === "ArrowDown" ? games[0].id : games[1].id,
     );
     expect(openButton().disabled).toBe(key === "ArrowUp");
@@ -669,14 +683,14 @@ test("a pending deletion does not clear the replacement database selection", asy
   await confirmDelete();
   const replacementFile = { id: { id: "replacement-database" }, kind: "database" } as const;
   await act(async () => {
-    activeDatabaseViewStore
+    viewStore
       .getState()
       .setDatabase({ file: replacementFile, title: "Replacement" } as SuccessDatabaseInfo);
-    activeDatabaseViewStore.getState().setGamesSelectedGameId(games[1].id);
+    viewStore.getState().setGamesSelectedGameId(games[1].id);
   });
   await act(async () => resolveDelete());
   expect(mocks.deleteDbGame).toHaveBeenCalledExactlyOnceWith(file, games[0].id);
-  expect(activeDatabaseViewStore.getState().games.selectedGameId).toBe(games[1].id);
+  expect(viewStore.getState().games.selectedGameId).toBe(games[1].id);
   expect(host.textContent).toContain(games[1].moves);
   expect(row(1).getAttribute("aria-selected")).toBe("true");
   expect(openButton().disabled).toBe(false);
@@ -700,7 +714,7 @@ test("deletion completing after unmount leaves no preview even when the clear is
   try {
     await act(async () => resolveDelete());
     expect(write).toHaveBeenCalledOnce();
-    expect(activeDatabaseViewStore.getState().games.selectedGameId).toBe(games[0].id);
+    expect(viewStore.getState().games.selectedGameId).toBe(games[0].id);
   } finally {
     write.mockRestore();
   }
@@ -720,12 +734,12 @@ test.each([
   { selected: 11, key: "ArrowDown", expected: 22 },
   { selected: 22, key: "ArrowUp", expected: 11 },
 ])("$key navigates record IDs from $selected to $expected", async ({ selected, key, expected }) => {
-  activeDatabaseViewStore.getState().setGamesSelectedGameId(selected);
+  viewStore.getState().setGamesSelectedGameId(selected);
   await render();
   await act(async () =>
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })),
   );
-  expect(activeDatabaseViewStore.getState().games.selectedGameId).toBe(expected);
+  expect(viewStore.getState().games.selectedGameId).toBe(expected);
 });
 async function doubleClick(index: number) {
   await act(async () => {
@@ -752,34 +766,18 @@ test.each([
     storage_size: "0",
     indexed: true,
   };
-  // Exercise the actual store's sessionStorage boundary. A matching active identity
-  // makes the route ready, so route synchronization cannot hide unsafe panel hydration.
-  sessionStorage.setItem(
-    "database-view",
-    JSON.stringify({
-      version: 0,
-      state: {
-        database: { ...freshDatabase, title: "Stored metadata", storage_size: 0 },
-        games: storedGames,
-      },
-    }),
-  );
-  await activeDatabaseViewStore.persist.rehydrate();
+  // Exercise the actual stored-view hydration. A matching identity makes the route ready, so
+  // route synchronization cannot hide unsafe panel hydration.
+  viewStore.setState({ ...hydratePersistedView({ games: storedGames }), database: freshDatabase });
   expect(
-    resolveDatabaseRoute(
-      [freshDatabase],
-      "captured-database",
-      activeDatabaseViewStore.getState().database,
-    ),
+    resolveDatabaseRoute([freshDatabase], "captured-database", viewStore.getState().database),
   ).toEqual({
     status: "ready",
     database: freshDatabase,
   });
   await render();
   expect(host.querySelectorAll("tr")).toHaveLength(games.length);
-  expect(activeDatabaseViewStore.getState().games).toEqual(
-    activeDatabaseViewStore.getInitialState().games,
-  );
+  expect(viewStore.getState().games).toEqual(viewStore.getInitialState().games);
   expect(openButton().disabled).toBe(true);
 });
 
@@ -1034,16 +1032,13 @@ test.each([
           expect(rangeSliderThumbs(sliders[sliderIndex])[1].getAttribute("aria-valuenow")).toBe(
             "2000",
           );
-          expect(activeDatabaseViewStore.getState().games.query[field]).toEqual([
-            0,
-            ELO_FILTER_MAX,
-          ]);
+          expect(viewStore.getState().games.query[field]).toEqual([0, ELO_FILTER_MAX]);
         },
       },
     );
 
-    expect(activeDatabaseViewStore.getState().games.query[field]).toEqual([0, 2000]);
-    expect(activeDatabaseViewStore.getState().games.query[otherField]).toEqual([0, ELO_FILTER_MAX]);
+    expect(viewStore.getState().games.query[field]).toEqual([0, 2000]);
+    expect(viewStore.getState().games.query[otherField]).toEqual([0, ELO_FILTER_MAX]);
   },
 );
 
@@ -1052,22 +1047,22 @@ test("uses row windowing only in All mode and ignores arrow keys when Games tab 
   expect(mocks.table?.rowFactory).toBeUndefined();
 
   await act(async () => {
-    activeDatabaseViewStore.getState().setGamesRecordsPerPage("all");
+    viewStore.getState().setGamesRecordsPerPage("all");
   });
   expect(mocks.table?.rowFactory).toBeTypeOf("function");
 
   await act(async () => {
-    activeDatabaseViewStore.getState().setGamesRecordsPerPage(25);
+    viewStore.getState().setGamesRecordsPerPage(25);
   });
   expect(mocks.table?.rowFactory).toBeUndefined();
 
-  activeDatabaseViewStore.getState().setActiveTab("players");
-  activeDatabaseViewStore.getState().setGamesSelectedGameId(undefined);
+  viewStore.getState().setActiveTab("players");
+  viewStore.getState().setGamesSelectedGameId(undefined);
   await render();
   await act(async () => {
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
-  expect(activeDatabaseViewStore.getState().games.selectedGameId).toBeUndefined();
+  expect(viewStore.getState().games.selectedGameId).toBeUndefined();
 });
 
 test("F2 opens Edit game data for a selected local game, ignores linked games, filters, defaultPrevented, and hidden tab", async () => {
@@ -1100,13 +1095,13 @@ test("F2 opens Edit game data for a selected local game, ignores linked games, f
   expect(document.body.querySelector('[role="dialog"]')).toBeNull();
 
   // Hidden Games tab -> F2 does nothing
-  activeDatabaseViewStore.getState().setActiveTab("players");
+  viewStore.getState().setActiveTab("players");
   await render();
   await act(async () => {
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
   });
   expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-  activeDatabaseViewStore.getState().setActiveTab("games");
+  viewStore.getState().setActiveTab("games");
   await render();
 
   // Linked game -> F2 does nothing

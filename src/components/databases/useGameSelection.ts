@@ -8,6 +8,7 @@ import {
     type ListDisplayMode,
     gameSelectionStore,
     gamesListIdentity,
+    setGameSelection,
     type StoredGameSelection,
 } from "@/state/store/database";
 import { nativeGameListQuery } from "@/utils/db";
@@ -87,6 +88,7 @@ export function nativeGameSelection(
  * Bound to the database and the search it was made in; any other search or database clears it.
  */
 export function useGameSelection({
+    tabId,
     file,
     query,
     listMode,
@@ -96,6 +98,8 @@ export function useGameSelection({
     setSelectedGameId,
     isActive,
 }: {
+    /** The database tab whose list this is; its selection is kept apart from other tabs'. */
+    tabId: string;
     file: DatabaseHandle;
     query: GameListQuery;
     listMode: ListDisplayMode;
@@ -107,21 +111,19 @@ export function useGameSelection({
 }) {
     const database = capabilityKey(file);
     const list = gamesListIdentity({ query, listMode });
-    const stored = useStore(gameSelectionStore, (state) => state.selection);
+    const stored = useStore(gameSelectionStore, (state) => state.selections[tabId] ?? null);
     const matches = (selection: StoredGameSelection | null) =>
         selection !== null && selection.database === database && selection.list === list;
     const games = matches(stored) ? stored!.games : null;
 
     // A selection made for another search or database is dropped, so it never comes back.
     useEffect(() => {
-        const current = gameSelectionStore.getState().selection;
-        if (current !== null && !matches(current)) clearGameSelection();
+        const current = gameSelectionStore.getState().selections[tabId] ?? null;
+        if (current !== null && !matches(current)) clearGameSelection(tabId);
     });
 
     const set = (next: GameSelectionGames | null) =>
-        gameSelectionStore.setState({
-            selection: next === null ? null : { database, list, games: next },
-        });
+        setGameSelection(tabId, next === null ? null : { database, list, games: next });
 
     const selectedCount = selectedGameCount(games, count);
 

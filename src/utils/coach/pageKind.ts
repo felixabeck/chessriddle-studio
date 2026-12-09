@@ -11,9 +11,19 @@ export type PageKind =
     | "guide"
     | "other";
 
+/**
+ * A database tab counts as "library" here: the Assistant and the Coach describe what the page
+ * shows. Navigation (`isLibraryFamilyPath` in `boardTabDom.ts`) keeps database tabs apart from
+ * the Library, because each one is its own tab there.
+ */
 export function pageKindOf(pathname: string): PageKind {
     if (pathname === "/") return "board";
-    if (pathname === "/library" || pathname.startsWith("/databases/")) return "library";
+    if (
+        pathname === "/library" ||
+        pathname.startsWith("/databases/") ||
+        pathname.startsWith("/database-tabs/")
+    )
+        return "library";
     if (pathname === "/coach" || pathname.startsWith("/coach/")) return "coach";
     if (pathname === "/engines") return "engines";
     if (pathname === "/accounts") return "accounts";

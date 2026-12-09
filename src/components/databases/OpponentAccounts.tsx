@@ -27,7 +27,8 @@ import {
   withOpponentLinkRenamed,
   withoutOpponentAccount,
 } from "@/state/opponentLinks";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { databaseTabStore } from "@/state/store/database";
+import { databaseTabIdFromPath } from "@/components/tabs/boardTabDom";
 import { sameDatabaseHandle } from "@/utils/db";
 import ConfirmModal from "../common/ConfirmModal";
 import { GamesLoadedProgress } from "../common/GamesLoadedProgress";
@@ -293,10 +294,14 @@ function OpponentAccounts({ accounts }: { accounts: OpponentAccountsState }) {
               size="xs"
               variant={games.kind === "games" ? "light" : "filled"}
               onClick={() => {
-                const cardDatabase = activeDatabaseViewStore.getState().database;
-                const reopenRoute =
+                // The database tab showing this opponent's games follows them to the update.
+                const shownPath = router.state.location.pathname;
+                const shownTab = databaseTabIdFromPath(shownPath);
+                const cardDatabase =
+                  shownTab === null ? undefined : databaseTabStore(shownTab)?.getState().database;
+                const reopenTab =
                   games.kind === "games" && sameDatabaseHandle(cardDatabase?.file, games.file)
-                    ? router.state.location.pathname
+                    ? shownTab
                     : null;
                 void runOpponentImport(
                   deps,
@@ -309,10 +314,12 @@ function OpponentAccounts({ accounts }: { accounts: OpponentAccountsState }) {
                   reportOpponentImport(t, result);
                   if (
                     result.kind === "imported" &&
-                    reopenRoute !== null &&
-                    router.state.location.pathname === reopenRoute
+                    reopenTab !== null &&
+                    router.state.location.pathname === shownPath
                   ) {
-                    void openOpponentCard(store, navigate, mutateCache, link.id);
+                    void openOpponentCard(store, navigate, mutateCache, link.id, {
+                      intoTab: reopenTab,
+                    });
                   }
                 });
               }}

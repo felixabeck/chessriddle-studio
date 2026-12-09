@@ -7,6 +7,7 @@ import { explorerFilterOwnersSchema } from "./explorerFilters";
 import { gameListSortOwnersSchema } from "./gameListSort";
 import { parseDatabaseGameOpenedKey, storedLastOpenedOwnersSchema } from "./lastOpened";
 import { decodeCompressedOrJson } from "./store/debouncedStorage";
+import { PAGE_TABS_STORAGE_KEY } from "./pageTabs";
 import {
     EXPANDED_DIRECTORIES_STORAGE_KEY,
     parseExpandedDirectoriesValue,
@@ -241,24 +242,28 @@ function collectOriginalSnapshots(local?: Storage, session?: Storage): OriginalO
         }
     }
     trust("expandedDirectories", expandedDirectoriesTrusted);
+    // Database tabs live in the page tabs value. The reader never transforms (so a value it cannot
+    // read whole leaves the family untrusted and native keeps every capability); an older list of
+    // page ids holds no database.
     trust(
         "databaseView",
         collectOne(
-            readCompressed(session, "database-view"),
-            z
-                .object({
-                    state: z
-                        .object({
-                            database: z
-                                .object({ file: databaseHandleSchema })
-                                .passthrough()
-                                .optional(),
-                        })
-                        .passthrough(),
-                })
-                .passthrough(),
-            (value) =>
-                value.state.database?.file && ids.add(pathRefKey(value.state.database.file.id)),
+            readCompressed(session, PAGE_TABS_STORAGE_KEY),
+            z.union([
+                z.array(z.string()),
+                z
+                    .object({
+                        pages: z.array(z.unknown()),
+                        databases: z.array(
+                            z.object({ database: databaseHandleSchema }).passthrough(),
+                        ),
+                    })
+                    .passthrough(),
+            ]),
+            (value) => {
+                if (Array.isArray(value)) return;
+                for (const record of value.databases) ids.add(pathRefKey(record.database.id));
+            },
         ),
     );
 

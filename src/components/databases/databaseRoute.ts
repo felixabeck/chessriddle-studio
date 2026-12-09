@@ -4,20 +4,6 @@ import {
     type ManagedDatabaseInfo,
     type SuccessDatabaseInfo,
 } from "@/utils/db";
-import { databaseHandleSchema } from "@/utils/pathCapabilities";
-
-export type DatabaseRouteTarget =
-    | { to: "/databases/$databaseId"; params: { databaseId: string } }
-    | { to: "/library" };
-
-export function databaseRouteTarget(
-    database: SuccessDatabaseInfo | null | undefined,
-): DatabaseRouteTarget {
-    const parsed = databaseHandleSchema.safeParse(database?.file);
-    return parsed.success
-        ? { to: "/databases/$databaseId", params: { databaseId: databaseHandleKey(parsed.data) } }
-        : { to: "/library" };
-}
 
 export type DatabaseRouteResolution =
     | { status: "loading" }
@@ -27,8 +13,9 @@ export type DatabaseRouteResolution =
     | { status: "ready"; database: SuccessDatabaseInfo };
 
 /**
- * The URL capability key is authoritative. A persisted view store is merely a
- * cache and must finish synchronizing before database children may render.
+ * Resolves a database tab's database in the listing. The tab record's handle (`routeKey`) is
+ * authoritative; the tab's view store holds only the listing entry it last saw, and must catch up
+ * with the current one before database children may render.
  */
 export function resolveDatabaseRoute(
     databases: readonly ManagedDatabaseInfo[] | undefined,

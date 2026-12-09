@@ -66,11 +66,12 @@ function PlayerTable() {
     setQuery,
     setRecordsPerPage,
     selectedId: selectedPlayer,
-    setSelectedId: setSelectedPlayer,
+    setSelectedId: (id) =>
+      setSelectedPlayer(id, list.records.find((record) => record.id === id)?.name ?? undefined),
     sortAccessor: (sort) => (sort === "games" ? "game_count" : sort || "name"),
     sortOf: (accessor) => (accessor === "game_count" ? "games" : (accessor as PlayerSort)),
     emptyText: t("Databases.Player.NoPlayersFound"),
-    activate: (record) => void setSelectedPlayer(record.id),
+    activate: (record) => void setSelectedPlayer(record.id, record.name ?? undefined),
   });
 
   return (

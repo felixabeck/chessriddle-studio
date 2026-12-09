@@ -11,6 +11,8 @@ import { DatabaseLibraryDialogs } from "./DatabaseLibraryDialogs";
 import { DatabaseLibraryRow, DatabaseLibraryUnreadRow } from "./DatabaseLibraryRow";
 import { DatabaseLibraryStatus } from "./DatabaseLibraryStatus";
 import { useDatabaseLibrary } from "./useDatabaseLibrary";
+import { databaseTabStore } from "@/state/store/database";
+import { readDatabaseTabs, resetDatabaseTabs } from "@/tests/databaseTabs";
 function DatabasesPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const source = useDatabaseLibrary(selected, setSelected);
@@ -73,11 +75,8 @@ vi.mock("react-i18next", async () => {
   };
 });
 vi.mock("@tanstack/react-router", () => ({ Link: () => null, useNavigate: () => mocks.navigate }));
-vi.mock("@/state/store/database", () => ({
-  activeDatabaseViewStore: { getState: () => ({ database: null, setDatabase: mocks.setDatabase }) },
-  useActiveDatabaseViewStore: () => mocks.setDatabase,
-}));
 vi.mock("@/components/common/ConfirmModal", () => ({ default: () => null }));
+
 vi.mock("@/components/common/GenericCard", () => ({
   default: ({ Header, id, setSelected, onDoubleClick, footer }: any) => (
     <div>
@@ -213,7 +212,7 @@ function alert() {
 }
 
 test.each(["sibling opener", "card double-click"])(
-  "%s synchronizes the same active database before navigation and error-card double-click is a no-op",
+  "%s opens the database in a new tab before navigating there and error-card double-click is a no-op",
   async (gesture) => {
     mocks.listWorkspaceDatabases.mockResolvedValue({
       entries: [
@@ -246,33 +245,28 @@ test.each(["sibling opener", "card double-click"])(
       .get("databases")
       ?.data.databases.find((item: SuccessDatabaseInfo) => item.type === "success");
     expect(database.file).toEqual(entry.handle);
-    let activeDatabase: SuccessDatabaseInfo | undefined;
-    const activeAtNavigation: (SuccessDatabaseInfo | undefined)[] = [];
-    mocks.setDatabase.mockImplementation((database: SuccessDatabaseInfo) => {
-      activeDatabase = database;
-      return true;
-    });
+    const openAtNavigation: number[] = [];
     mocks.navigate.mockImplementation(() => {
-      activeAtNavigation.push(activeDatabase);
+      openAtNavigation.push(readDatabaseTabs().length);
       return Promise.resolve();
     });
     await act(async () => {
       if (gesture === "sibling opener") buttons[0].click();
       else successCard.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     });
-    expect(mocks.setDatabase).toHaveBeenCalledExactlyOnceWith(database);
+    const [tab] = readDatabaseTabs();
+    expect(tab?.database).toEqual(database.file);
+    expect(databaseTabStore(tab!.id)!.getState().database).toEqual(database);
     expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({
-      to: "/databases/$databaseId",
-      params: { databaseId: "new-db" },
+      to: "/database-tabs/$tabId",
+      params: { tabId: tab!.id },
     });
-    expect(activeAtNavigation).toEqual([database]);
-    expect(mocks.setDatabase.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.navigate.mock.invocationCallOrder[0],
-    );
+    // The tab is stored before the navigation shows it.
+    expect(openAtNavigation).toEqual([1]);
     await act(async () => errorCard.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
-    expect(mocks.setDatabase).toHaveBeenCalledOnce();
+    expect(readDatabaseTabs()).toHaveLength(1);
     expect(mocks.navigate).toHaveBeenCalledOnce();
-    expect(activeDatabase).toBe(database);
+    resetDatabaseTabs();
   },
 );
 
@@ -335,7 +329,7 @@ test.each([
     );
     expect(host.textContent).not.toContain("Open database");
     expect(mocks.navigate).not.toHaveBeenCalled();
-    expect(mocks.setDatabase).not.toHaveBeenCalled();
+    expect(readDatabaseTabs()).toEqual([]);
   },
 );
 

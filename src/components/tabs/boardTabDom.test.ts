@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
 import {
+    databaseTabIdFromPath,
     boardTabId,
     boardTabPanelId,
     closeOnMiddleClick,
@@ -49,10 +50,16 @@ test("the return target is the last boards, coach, or library-family location", 
     expect(isCoachPath("/coach/")).toBe(true);
     expect(isCoachPath("/coachX")).toBe(false);
     expect(pageTabOf("/coach")).toBeNull();
-    expect(returnTargetFromPath("/databases/database-A")).toEqual({
-        to: "/databases/$databaseId",
-        params: { databaseId: "database-A" },
-    });
+    expect(returnTargetFromPath("/databases/database-A")).toEqual({ to: "/library" });
+});
+
+test("a database tab path names its tab and is neither a page nor the Library", () => {
+    expect(databaseTabIdFromPath("/database-tabs/tab-1")).toBe("tab-1");
+    expect(databaseTabIdFromPath("/database-tabs/tab-1/")).toBe("tab-1");
+    expect(databaseTabIdFromPath("/database-tabs/")).toBeNull();
+    expect(databaseTabIdFromPath("/databases/db-1")).toBeNull();
+    expect(isLibraryFamilyPath("/database-tabs/tab-1")).toBe(false);
+    expect(pageTabOf("/database-tabs/tab-1")).toBeNull();
 });
 
 test("middle click closes and cancels the default; other buttons do not", () => {

@@ -7,6 +7,8 @@ import {
     gameOpeningCommands,
     gameOpeningFixture,
     selectFilesTreeRow,
+    DATABASE_TAB_URL,
+    goToDatabaseTab,
 } from "./fixtures";
 
 // The database game list keeps its place (friend-feedback rows 31, 42, 49, 56): its sort per
@@ -64,12 +66,12 @@ async function openDatabaseFromLibrary(page: Page, { load = true } = {}) {
     await expect(page).toHaveURL("/library");
     await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
     await page.getByRole("button", { name: "Open database", exact: true }).click();
-    await expect(page).toHaveURL(`/databases/${gameOpeningFixture.databaseId}`);
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
 }
 
 async function backToDatabase(page: Page) {
-    await page.locator("nav").getByRole("link", { name: "Library", exact: true }).click();
-    await expect(page).toHaveURL(`/databases/${gameOpeningFixture.databaseId}`);
+    await goToDatabaseTab(page);
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
 }
 
 test("a database keeps its sort, and the list comes back to the game the user opened", async ({
@@ -108,7 +110,9 @@ test("a database keeps its sort, and the list comes back to the game the user op
 
     // A later open of the database starts in its remembered sort and lands on that game's page,
     // found in the date order (its place by game number would be page 2 or 4).
+    // Every open is a new tab: the first keeps its own place.
     await openDatabaseFromLibrary(page, { load: false });
+    await expect(page.locator("nav [data-database-tab]")).toHaveCount(2);
     await expect(table.getByRole("button", { name: "Date Sorted descending" })).toBeVisible();
     await expect(footer).toContainText("51 - 75 / 150");
     await expect(gameRow(page, opened)).toBeInViewport();

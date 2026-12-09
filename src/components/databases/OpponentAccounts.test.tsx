@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { createStore, Provider } from "jotai";
+import { createStore, getDefaultStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
@@ -7,7 +7,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vit
 import type { DatabaseHandle, ErrorPayload } from "@/bindings";
 import { opponentImportsAtom, opponentLinksAtom } from "@/state/atoms";
 import { defaultOpponentFilter, type OpponentLink } from "@/state/opponentLinks";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { commitPageTabsAtom } from "@/state/pageTabs";
+import { databaseTabStore, resetDatabaseTabStoresForTests } from "@/state/store/database";
 import { catalogueI18n } from "@/tests/catalogues";
 import { installInlineComputedStyleStub } from "@/tests/computedStyle";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -237,7 +238,8 @@ beforeEach(async () => {
   translate = (key, options) => i18n.t(key, options);
   localStorage.clear();
   sessionStorage.clear();
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetDatabaseTabStoresForTests();
+  getDefaultStore().set(commitPageTabsAtom, () => ({ pages: [], databases: [] }), "failOpen");
   store = createStore();
   container = document.createElement("div");
   document.body.append(container);
@@ -247,7 +249,8 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetDatabaseTabStoresForTests();
+  getDefaultStore().set(commitPageTabsAtom, () => ({ pages: [], databases: [] }), "failOpen");
 });
 afterAll(() => restoreScrollIntoView());
 
@@ -939,6 +942,18 @@ describe("taking over an online-only opponent", () => {
   });
 });
 
+/** Shows `database` in a database tab, as the route the card was opened from. */
+const SHOWN_TAB = "8b0c8f0e-5f3a-4f0e-9d3e-222222222222";
+function showDatabaseTab(database: import("@/utils/db").SuccessDatabaseInfo) {
+  getDefaultStore().set(
+    commitPageTabsAtom,
+    () => ({ pages: [], databases: [{ id: SHOWN_TAB, database: database.file }] }),
+    "failOpen",
+  );
+  databaseTabStore(SHOWN_TAB)!.getState().hydrateDatabase(database);
+  mocks.pathname = `/database-tabs/${SHOWN_TAB}`;
+}
+
 describe("reopening after updating from the online-only card", () => {
   const ownDatabase = {
     type: "success" as const,
@@ -965,8 +980,7 @@ describe("reopening after updating from the online-only card", () => {
   });
 
   test("reopens the card on imported when viewing the link's own database and still on its route", async () => {
-    activeDatabaseViewStore.getState().setDatabase(ownDatabase);
-    mocks.pathname = "/databases/opponent-db";
+    showDatabaseTab(ownDatabase);
     let finish!: (value: OpponentImportResult) => void;
     mocks.run.mockReturnValueOnce(
       new Promise<OpponentImportResult>((resolve) => (finish = resolve)),
@@ -975,10 +989,12 @@ describe("reopening after updating from the online-only card", () => {
     await render("DrNykterstein");
     await click("Update games");
 
-    // The old database is deleted before the run settles: forgetDeletedDatabase empties the view
-    // store and the card unmounts, so the decision to reopen must have been taken at the start.
+    // The old database is deleted once the new one is in place: its tab follows the new one
+    // and the card unmounts, so the decision to reopen must have been taken at the start.
     await act(async () => {
-      activeDatabaseViewStore.getState().clearDatabase();
+      databaseTabStore(SHOWN_TAB)!
+        .getState()
+        .retargetDatabase({ id: { id: "opponent-db-2" }, kind: "database" });
     });
     await act(async () => root.unmount());
     await act(async () => finish({ kind: "imported", games: 12, merged: true, leftovers: 0 }));
@@ -991,6 +1007,7 @@ describe("reopening after updating from the online-only card", () => {
       mocks.navigate,
       expect.any(Function),
       ID,
+      { intoTab: SHOWN_TAB },
     );
   });
 
@@ -1000,8 +1017,7 @@ describe("reopening after updating from the online-only card", () => {
     { kind: "cancelled" },
     { kind: "failed", error: new Error("disk") },
   ] satisfies Ending[])("does not reopen on outcome %o", async (result) => {
-    activeDatabaseViewStore.getState().setDatabase(ownDatabase);
-    mocks.pathname = "/databases/opponent-db";
+    showDatabaseTab(ownDatabase);
     mocks.run.mockResolvedValueOnce({ leftovers: 0, ...result });
 
     await render("DrNykterstein");
@@ -1011,8 +1027,7 @@ describe("reopening after updating from the online-only card", () => {
   });
 
   test("does not reopen on a database player's card (different database)", async () => {
-    activeDatabaseViewStore.getState().setDatabase(otherDatabase);
-    mocks.pathname = "/databases/otb-db";
+    showDatabaseTab(otherDatabase);
     mocks.run.mockResolvedValueOnce({ kind: "imported", games: 12, merged: true, leftovers: 0 });
 
     await render("DrNykterstein");
@@ -1022,8 +1037,7 @@ describe("reopening after updating from the online-only card", () => {
   });
 
   test("does not reopen after the user navigated to another route while updating", async () => {
-    activeDatabaseViewStore.getState().setDatabase(ownDatabase);
-    mocks.pathname = "/databases/opponent-db";
+    showDatabaseTab(ownDatabase);
     let finish!: (value: OpponentImportResult) => void;
     mocks.run.mockReturnValueOnce(
       new Promise<OpponentImportResult>((resolve) => (finish = resolve)),

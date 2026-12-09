@@ -57,7 +57,7 @@ import { useLibraryData } from "@/components/library/useLibraryData";
 import { dueTotalLabel, useLibraryDueCounts } from "@/components/library/useLibraryDueCounts";
 import TrainOpeningsPopover from "@/components/panels/practice/TrainOpeningsPopover";
 import { useOwnGamesFeed } from "@/components/library/useOwnGamesFeed";
-import { openDatabaseTable } from "@/components/library/openDatabaseTable";
+import { openDatabaseTab } from "@/components/databases/openDatabaseTab";
 import {
   compareLibraryRows,
   libraryFileMetadata,
@@ -432,7 +432,7 @@ export default function NewTabHome({ id }: { id: string }) {
         await openRecentFile(row.recent, controller.signal);
       } else if (row.kind === "database") {
         if (row.database.type !== "success") throw new Error(row.database.error);
-        openDatabaseTable(row.database, navigate);
+        openDatabaseTab({ database: row.database, navigate });
       } else if (row.kind === "collection" && row.collection.database) {
         const database = row.collection.database;
         const metadata = await tauri.getDbInfo(database);
@@ -454,10 +454,10 @@ export default function NewTabHome({ id }: { id: string }) {
             { signal: controller.signal, ownerId: id, store },
           );
         } else
-          openDatabaseTable(
-            { ...metadata, type: "success", file: database, collection: row.collection },
+          openDatabaseTab({
+            database: { ...metadata, type: "success", file: database, collection: row.collection },
             navigate,
-          );
+          });
       } else if (row.kind === "game" && row.own) {
         await openDatabaseGameTab(
           {

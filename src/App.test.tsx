@@ -84,7 +84,9 @@ vi.mock("./state/quitGate", () => ({
   scanBlockingTabs: mocks.scanBlockingTabs,
   isQuitGateInProgress: mocks.isQuitGateInProgress,
 }));
-vi.mock("jotai", () => ({
+vi.mock("jotai", async (importOriginal) => ({
+  // Module-level atoms (startup path owners read the page tabs key's module) stay real.
+  atom: (await importOriginal<typeof import("jotai")>()).atom,
   getDefaultStore: mocks.getDefaultStore,
   useAtomValue: mocks.useAtomValue,
 }));

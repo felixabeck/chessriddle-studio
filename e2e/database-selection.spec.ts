@@ -8,6 +8,7 @@ import {
     gameOpeningFixture,
     selectFilesTreeRow,
     scrollbarFreeScreenshot,
+    DATABASE_TAB_URL,
 } from "./fixtures";
 
 // Several games of a database at once (friend-feedback row 32) and renumbering a database in the
@@ -104,7 +105,7 @@ async function openDatabase(page: Page) {
         .getByLabel(gameOpeningFixture.databaseTitle)
         .getByRole("button", { name: "Open database", exact: true })
         .click();
-    await expect(page).toHaveURL(`/databases/${gameOpeningFixture.databaseId}`);
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
     await expect(gamesTable(page).locator("[data-database-list-footer]")).toContainText("/ 30");
 }
 

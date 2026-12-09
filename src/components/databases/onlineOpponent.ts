@@ -14,7 +14,7 @@ import {
     withOpponentAccount,
 } from "@/state/opponentLinks";
 import type { DatabaseList } from "@/utils/db";
-import type { DatabaseRouteTarget } from "./databaseRoute";
+import type { DatabaseTabTarget } from "./openDatabaseTab";
 import { openOpponentCard } from "./openOpponentCard";
 import {
     isOpponentImportRunning,
@@ -27,7 +27,7 @@ import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup"
 type Store = ReturnType<typeof createStore>;
 
 export type OnlineOpponentDeps = OpponentFlowDeps & {
-    navigate: (target: DatabaseRouteTarget) => unknown;
+    navigate: (target: DatabaseTabTarget) => unknown;
     t: TFunction;
 };
 

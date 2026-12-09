@@ -16,7 +16,6 @@ import {
 } from "@mantine/core";
 import { useDebouncedValue, useToggle } from "@mantine/hooks";
 import { ArrowRight, Camera, Plus } from "lucide-react";
-import { Link, type RegisteredRouter } from "@tanstack/react-router";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -33,7 +32,6 @@ import { databaseCopyDestination, hasVersionHistory } from "./databaseVersionHis
 
 import { useLookupSwitch } from "@/components/coach/LookupsCard";
 import { isLookupOn, lookupSourceOf, MAX_LOOKUP_OFF } from "@/state/coachLookup";
-import { databaseRouteTarget, type DatabaseRouteTarget } from "./databaseRoute";
 import type { DatabaseLibrary } from "./useDatabaseLibrary";
 
 /**
@@ -187,11 +185,7 @@ export function DatabaseLibraryDetail({
             {selectedDatabase.type === "success" && (
               <Button
                 {...libraryButtonProps}
-                component={Link<RegisteredRouter, string, DatabaseRouteTarget["to"]>}
-                {...databaseRouteTarget(selectedDatabase)}
-                onClick={(event) => {
-                  if (library.setActiveDatabase(selectedDatabase) !== true) event.preventDefault();
-                }}
+                onClick={() => library.openDatabase(selectedDatabase)}
                 fullWidth
                 variant="default"
                 size="lg"

@@ -12,7 +12,7 @@ import {
   referenceDbAtom,
   setExplorerFiltersAtom,
 } from "@/state/atoms";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { resetDatabaseTabs } from "@/tests/databaseTabs";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { databaseHandleKey, type DatabaseList, type SuccessDatabaseInfo } from "@/utils/db";
@@ -149,7 +149,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetDatabaseTabs();
   localStorage.clear();
   sessionStorage.clear();
 });

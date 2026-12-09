@@ -3,11 +3,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { normalizeError } from "@/platform/errors";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { createMemoryDatabaseViewStore } from "@/state/store/database";
 import { ELO_FILTER_MAX, query_players, type SuccessDatabaseInfo } from "@/utils/db";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import PlayerTable from "./PlayerTable";
 import { INITIAL_WINDOW_ROWS } from "./useWindowedTableRows";
+import { resetViewStore } from "@/tests/databaseTabs";
+
+/** This test's database tab view, kept in memory. */
+const viewStore = createMemoryDatabaseViewStore("test-view");
 
 const mocks = vi.hoisted(() => ({
   getPlayers: vi.fn(),
@@ -206,9 +210,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.inputs.clear();
   mocks.getPlayers.mockResolvedValue({ data: [], count: 0 });
-  activeDatabaseViewStore
-    .getState()
-    .setDatabase({ file, title: "Elo fixture" } as SuccessDatabaseInfo);
+  viewStore.getState().setDatabase({ file, title: "Elo fixture" } as SuccessDatabaseInfo);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -217,7 +219,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetViewStore(viewStore);
   vi.useRealTimers();
 });
 
@@ -225,7 +227,7 @@ test("name search debounces rapid typing until 250 ms after the final change", a
   await act(async () =>
     root.render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={viewStore}>
           <PlayerTable />
         </DatabaseViewStateContext.Provider>
       </SWRConfig>,
@@ -242,7 +244,7 @@ test("name search debounces rapid typing until 250 ms after the final change", a
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(input.value).toBe(name);
-    expect(activeDatabaseViewStore.getState().players.query.name).toBe(name);
+    expect(viewStore.getState().players.query.name).toBe(name);
     expect(query_players).not.toHaveBeenCalled();
   }
   await act(async () => vi.advanceTimersByTimeAsync(249));
@@ -270,7 +272,7 @@ test.each([
     await act(async () =>
       root.render(
         <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <DatabaseViewStateContext.Provider value={viewStore}>
             <PlayerTable />
           </DatabaseViewStateContext.Provider>
         </SWRConfig>,
@@ -286,7 +288,7 @@ test("max Elo preserves numeric zero and an empty max restores the omitted full 
   await act(async () =>
     root.render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={viewStore}>
           <PlayerTable />
         </DatabaseViewStateContext.Provider>
       </SWRConfig>,
@@ -325,7 +327,7 @@ test.each([1500.5, -50, 5000])(
     await act(async () =>
       root.render(
         <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <DatabaseViewStateContext.Provider value={viewStore}>
             <PlayerTable />
           </DatabaseViewStateContext.Provider>
         </SWRConfig>,
@@ -349,7 +351,7 @@ test("headers omit ID and sortable Games requests both directions with native pl
   await act(async () =>
     root.render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={viewStore}>
           <PlayerTable />
         </DatabaseViewStateContext.Provider>
       </SWRConfig>,
@@ -395,7 +397,7 @@ test.each([
   await act(async () =>
     root.render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={viewStore}>
           <PlayerTable />
         </DatabaseViewStateContext.Provider>
       </SWRConfig>,
@@ -432,10 +434,10 @@ test.each([
 });
 
 test("switching to All issues one first-chunk request and switching back returns to paged page 1", async () => {
-  activeDatabaseViewStore.getState().setPlayersQuery({
-    ...activeDatabaseViewStore.getState().players.query,
+  viewStore.getState().setPlayersQuery({
+    ...viewStore.getState().players.query,
     options: {
-      ...activeDatabaseViewStore.getState().players.query.options,
+      ...viewStore.getState().players.query.options,
       page: 2,
       pageSize: 50,
     },
@@ -443,7 +445,7 @@ test("switching to All issues one first-chunk request and switching back returns
   await act(async () =>
     root.render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={viewStore}>
           <PlayerTable />
         </DatabaseViewStateContext.Provider>
       </SWRConfig>,
@@ -458,7 +460,7 @@ test("switching to All issues one first-chunk request and switching back returns
   expect(query_players).not.toHaveBeenCalled();
   await act(async () => vi.advanceTimersByTimeAsync(250));
 
-  expect(activeDatabaseViewStore.getState().players.listMode).toBe("all");
+  expect(viewStore.getState().players.listMode).toBe("all");
   expect(query_players).toHaveBeenCalledTimes(1);
   expect(query_players).toHaveBeenLastCalledWith(
     file,
@@ -475,9 +477,9 @@ test("switching to All issues one first-chunk request and switching back returns
   await act(async () => size25.click());
   expect(query_players).not.toHaveBeenCalled();
   await act(async () => vi.advanceTimersByTimeAsync(250));
-  expect(activeDatabaseViewStore.getState().players.listMode).toBe("paged");
-  expect(activeDatabaseViewStore.getState().players.query.options.page).toBe(1);
-  expect(activeDatabaseViewStore.getState().players.query.options.pageSize).toBe(25);
+  expect(viewStore.getState().players.listMode).toBe("paged");
+  expect(viewStore.getState().players.query.options.page).toBe(1);
+  expect(viewStore.getState().players.query.options.pageSize).toBe(25);
   expect(query_players).toHaveBeenCalledTimes(1);
   expect(query_players).toHaveBeenLastCalledWith(
     file,
@@ -505,11 +507,11 @@ test("held-records mode: switching from All to 25 keeps accumulated rows windowe
     };
   });
 
-  activeDatabaseViewStore.getState().setPlayersRecordsPerPage("all");
+  viewStore.getState().setPlayersRecordsPerPage("all");
   await act(async () =>
     root.render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={viewStore}>
           <PlayerTable />
         </DatabaseViewStateContext.Provider>
       </SWRConfig>,
@@ -529,7 +531,7 @@ test("held-records mode: switching from All to 25 keeps accumulated rows windowe
     (item) => item.textContent === "25",
   )!;
   await act(async () => size25.click());
-  expect(activeDatabaseViewStore.getState().players.listMode).toBe("paged");
+  expect(viewStore.getState().players.listMode).toBe("paged");
   expect(mocks.tableProps?.rowFactory).toBeTypeOf("function");
   expect(container.querySelectorAll("tbody tr")).toHaveLength(INITIAL_WINDOW_ROWS);
 
@@ -544,11 +546,11 @@ test("ignores arrow keys when Players tab is hidden", async () => {
     data: [{ id: 1, name: "Player 1", elo: 2400, game_count: 10 }],
     count: 1,
   });
-  activeDatabaseViewStore.getState().setActiveTab("games");
+  viewStore.getState().setActiveTab("games");
   await act(async () =>
     root.render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={viewStore}>
           <PlayerTable />
         </DatabaseViewStateContext.Provider>
       </SWRConfig>,
@@ -557,5 +559,5 @@ test("ignores arrow keys when Players tab is hidden", async () => {
   await act(async () => {
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
-  expect(activeDatabaseViewStore.getState().players.selectedPlayer).toBeUndefined();
+  expect(viewStore.getState().players.selectedPlayer).toBeUndefined();
 });

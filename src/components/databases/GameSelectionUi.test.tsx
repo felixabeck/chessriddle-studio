@@ -8,6 +8,7 @@ import type { SuccessDatabaseInfo } from "@/utils/db";
 import { getDefaultStore } from "jotai";
 import { databaseGameCopiesAtom } from "./copyGameToDatabase";
 import { DatabaseMenu } from "./DatabaseMenu";
+import { createMemoryDatabaseViewStore } from "@/state/store/database";
 import { DatabaseTargetList } from "./DatabaseTargetList";
 
 const mocks = vi.hoisted(() => ({
@@ -38,7 +39,7 @@ vi.mock("@/state/store/database", async (original) => {
   const mod = await original<typeof import("@/state/store/database")>();
   return {
     ...mod,
-    useActiveDatabaseViewStore: (select: (state: unknown) => unknown) =>
+    useDatabaseViewStore: (_store: unknown, select: (state: unknown) => unknown) =>
       select({ games: { query: { options: mocks.sort } } }),
   };
 });
@@ -119,7 +120,7 @@ test("the copy targets leave out the source, list databases of a collapsed Libra
 });
 
 async function confirmRenumber(database: SuccessDatabaseInfo) {
-  render(<DatabaseMenu database={database} />);
+  render(<DatabaseMenu database={database} store={createMemoryDatabaseViewStore("menu-view")} />);
   await act(async () => host.querySelector("button")!.click());
   const item = [...document.querySelectorAll('[role="menuitem"]')].find((element) =>
     element.textContent?.includes("Databases.Renumber.Action"),

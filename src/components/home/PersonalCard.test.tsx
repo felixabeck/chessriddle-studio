@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { getDefaultStore } from "jotai";
 import { SWRConfig } from "swr";
 import { afterEach, expect, test, vi } from "vitest";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { createMemoryDatabaseViewStore } from "@/state/store/database";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { DatabaseViewStateContext } from "../databases/DatabaseViewStateContext";
@@ -12,6 +12,9 @@ import type { PlayerGameInfo } from "@/bindings";
 import type { TournamentsTabView } from "../databases/usePlayerTournamentRows";
 import PersonalPlayerCard, { type OnlineStatistics } from "./PersonalCard";
 import { playerRatingLinksAtom } from "@/state/playerRatingLinks";
+
+/** This test's database tab view, kept in memory. */
+const viewStore = createMemoryDatabaseViewStore("test-view");
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 const fide = vi.hoisted(() => ({
@@ -73,13 +76,13 @@ test("Accounts retains OpeningsPanel while only the database caller renders the 
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  activeDatabaseViewStore.getState().setPlayersActiveTab("openings");
+  viewStore.getState().setPlayersActiveTab("openings");
   try {
     for (const database of [false, true]) {
       await act(async () =>
         root.render(
           <MantineProvider>
-            <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+            <DatabaseViewStateContext.Provider value={viewStore}>
               <PersonalPlayerCard
                 name="Player"
                 playerKey="lichess:player"
@@ -108,7 +111,7 @@ test("Accounts retains OpeningsPanel while only the database caller renders the 
   } finally {
     await act(async () => root.unmount());
     container.remove();
-    activeDatabaseViewStore.getState().setPlayersActiveTab("overview");
+    viewStore.getState().setPlayersActiveTab("overview");
   }
 });
 
@@ -169,11 +172,11 @@ async function renderCard(
   online?: OnlineStatistics,
   cardKey = "first",
 ) {
-  activeDatabaseViewStore.getState().setPlayersActiveTab(tab);
+  viewStore.getState().setPlayersActiveTab(tab);
   await act(async () =>
     root.render(
       <MantineProvider>
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <DatabaseViewStateContext.Provider value={viewStore}>
           <PersonalPlayerCard
             key={cardKey}
             name="Bergmann, Thomas"
@@ -201,7 +204,7 @@ async function withCard(
   } finally {
     await act(async () => root.unmount());
     container.remove();
-    activeDatabaseViewStore.getState().setPlayersActiveTab("overview");
+    viewStore.getState().setPlayersActiveTab("overview");
   }
 }
 
@@ -227,11 +230,11 @@ test("a player without downloaded online games has no source switch", async () =
 
 test("a header action shares the name line with the info button; without one the line is unchanged", async () => {
   await withCard(async (container, root) => {
-    activeDatabaseViewStore.getState().setPlayersActiveTab("overview");
+    viewStore.getState().setPlayersActiveTab("overview");
     await act(async () =>
       root.render(
         <MantineProvider>
-          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <DatabaseViewStateContext.Provider value={viewStore}>
             <PersonalPlayerCard
               name="Bergmann, Thomas"
               info={boardInfo}
@@ -361,11 +364,11 @@ test("a new card, as another player gets, starts on the over-the-board games aga
 
 test("the Openings tab has no source switch", async () => {
   await withCard(async (container, root) => {
-    activeDatabaseViewStore.getState().setPlayersActiveTab("openings");
+    viewStore.getState().setPlayersActiveTab("openings");
     await act(async () =>
       root.render(
         <MantineProvider>
-          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <DatabaseViewStateContext.Provider value={viewStore}>
             <PersonalPlayerCard
               name="Bergmann, Thomas"
               info={boardInfo}
@@ -402,12 +405,12 @@ test("the Ratings tab shows the same loading and unavailable states for the onli
 
 test("database player card renders Preparation tab while account card falls back to Overview without resetting stored activeTab", async () => {
   await withCard(async (container, root) => {
-    activeDatabaseViewStore.getState().setPlayersActiveTab("preparation");
+    viewStore.getState().setPlayersActiveTab("preparation");
     // Database player card shows the Preparation tab and panel.
     await act(async () =>
       root.render(
         <MantineProvider>
-          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <DatabaseViewStateContext.Provider value={viewStore}>
             <PersonalPlayerCard
               name="Bergmann, Thomas"
               info={boardInfo}
@@ -427,7 +430,7 @@ test("database player card renders Preparation tab while account card falls back
     await act(async () =>
       root.render(
         <MantineProvider>
-          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <DatabaseViewStateContext.Provider value={viewStore}>
             <PersonalPlayerCard
               name="Account Player"
               playerKey="lichess:account"
@@ -440,17 +443,17 @@ test("database player card renders Preparation tab while account card falls back
     );
     expect(container.querySelector("[data-database-preparation]")).toBeNull();
     expect(container.querySelector("[data-overview]")).not.toBeNull();
-    expect(activeDatabaseViewStore.getState().players.activeTab).toBe("preparation");
+    expect(viewStore.getState().players.activeTab).toBe("preparation");
   });
 });
 
 test("database player card renders the Tournaments tab for that player while account card falls back to Overview", async () => {
   await withCard(async (container, root) => {
-    activeDatabaseViewStore.getState().setPlayersActiveTab("tournaments");
+    viewStore.getState().setPlayersActiveTab("tournaments");
     await act(async () =>
       root.render(
         <MantineProvider>
-          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <DatabaseViewStateContext.Provider value={viewStore}>
             <PersonalPlayerCard
               name="Bergmann, Thomas"
               info={boardInfo}
@@ -471,7 +474,7 @@ test("database player card renders the Tournaments tab for that player while acc
     await act(async () =>
       root.render(
         <MantineProvider>
-          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <DatabaseViewStateContext.Provider value={viewStore}>
             <PersonalPlayerCard
               name="Account Player"
               playerKey="lichess:account"
@@ -484,18 +487,18 @@ test("database player card renders the Tournaments tab for that player while acc
     );
     expect(container.querySelector("[data-player-tournaments-panel]")).toBeNull();
     expect(container.querySelector("[data-overview]")).not.toBeNull();
-    expect(activeDatabaseViewStore.getState().players.activeTab).toBe("tournaments");
+    expect(viewStore.getState().players.activeTab).toBe("tournaments");
   });
 });
 
 test("the Personal card shows the user's own tournaments, the Coach hint without any, and a loader while looking up", async () => {
   await withCard(async (container, root) => {
-    activeDatabaseViewStore.getState().setPlayersActiveTab("tournaments");
+    viewStore.getState().setPlayersActiveTab("tournaments");
     const render = (ownTournaments: TournamentsTabView) =>
       act(async () =>
         root.render(
           <MantineProvider>
-            <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+            <DatabaseViewStateContext.Provider value={viewStore}>
               <PersonalPlayerCard
                 name="Account Player"
                 playerKey="lichess:account"
@@ -575,7 +578,7 @@ async function renderCardFor(name: string) {
     root.render(
       <MantineProvider>
         <SWRConfig value={{ provider: () => new Map() }}>
-          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <DatabaseViewStateContext.Provider value={viewStore}>
             <PersonalPlayerCard name={name} info={{ site_stats_data: [] }} isDatabase={false} />
           </DatabaseViewStateContext.Provider>
         </SWRConfig>

@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { createStore, Provider } from "jotai";
+import { createStore, getDefaultStore, Provider } from "jotai";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { ScopedMutator } from "swr";
@@ -11,12 +11,14 @@ import type {
   OpponentImportOutcome,
   OpponentImportRequest,
 } from "@/bindings";
-import { opponentImportsAtom, opponentLinksAtom, pendingPlayerCardAtom } from "@/state/atoms";
+import { opponentImportsAtom, opponentLinksAtom } from "@/state/atoms";
+import { commitPageTabsAtom, databaseTabsAtom } from "@/state/pageTabs";
+import { databaseTabStore, resetDatabaseTabStoresForTests } from "@/state/store/database";
 import { catalogueI18n } from "@/tests/catalogues";
 import { installInlineComputedStyleStub } from "@/tests/computedStyle";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import type { DatabaseList, SuccessDatabaseInfo } from "@/utils/db";
-import type { DatabaseRouteTarget } from "./databaseRoute";
+import type { DatabaseTabTarget as DatabaseRouteTarget } from "./openDatabaseTab";
 
 const mocks = vi.hoisted(() => ({
   publishDatabaseList: vi.fn(),
@@ -171,6 +173,8 @@ beforeEach(async () => {
   mocks.translate = (key, options) => i18n.t(key, options);
   store = createStore();
   navigate = vi.fn<(target: DatabaseRouteTarget) => unknown>();
+  resetDatabaseTabStoresForTests();
+  getDefaultStore().set(commitPageTabsAtom, () => ({ pages: [], databases: [] }), "failOpen");
   mutateCache = vi.fn() as unknown as ScopedMutator;
   mocks.publishDatabaseList.mockResolvedValue({
     databases: [],
@@ -221,16 +225,16 @@ function expectOpenActionNotice(
         openButton.click();
       });
       expect(mocks.notifyHide).toHaveBeenCalledWith(shown.id);
-      await vi.waitFor(() =>
-        expect(navigate).toHaveBeenCalledExactlyOnceWith({
-          to: "/databases/$databaseId",
-          params: { databaseId: expectedDatabaseId },
-        }),
-      );
-      expect(store.get(pendingPlayerCardAtom)).toEqual({
-        database: expectedDatabaseId,
-        playerId: 42,
-        playerName: "DrNykterstein",
+      await vi.waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+      const [tab] = getDefaultStore().get(databaseTabsAtom);
+      expect(tab?.database.id.id).toBe(expectedDatabaseId);
+      expect(navigate).toHaveBeenCalledWith({
+        to: "/database-tabs/$tabId",
+        params: { tabId: tab!.id },
+      });
+      expect(databaseTabStore(tab!.id)!.getState().players).toMatchObject({
+        selectedPlayer: 42,
+        activeTab: "preparation",
       });
     } finally {
       act(() => noticeRoot.unmount());

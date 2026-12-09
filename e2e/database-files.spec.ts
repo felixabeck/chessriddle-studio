@@ -29,6 +29,9 @@ import {
     goToLibrary,
     waitForFontsSettled,
     playBoardMove,
+    DATABASE_TAB_URL,
+    goToDatabaseTab,
+    databaseTabLink,
 } from "./fixtures";
 import { serializeStorageValue } from "../src/state/store/debouncedStorage";
 import type { Locator, Page } from "@playwright/test";
@@ -694,9 +697,9 @@ test("database-files: owner inference opens Black and a manual flip survives aut
     });
     await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
     const open = async (white: string) => {
-        if (!page.url().endsWith(`/databases/${gameOpeningFixture.databaseId}`)) {
-            await page.locator("nav").getByRole("link", { name: "Library", exact: true }).click();
-            await expect(page).toHaveURL(`/databases/${gameOpeningFixture.databaseId}`);
+        if (!DATABASE_TAB_URL.test(page.url())) {
+            await goToDatabaseTab(page);
+            await expect(page).toHaveURL(DATABASE_TAB_URL);
         }
         await page.getByRole("row").filter({ hasText: white }).click();
         await page.getByRole("button", { name: "Open game", exact: true }).click();
@@ -1351,7 +1354,7 @@ async function exerciseMixedDatabases(
         await expect(favourite.getByRole("radio", { name: "1", exact: true })).toBeChecked();
         await expect(page).toHaveURL("/library");
         await selectFilesTreeRow(page, database.title);
-        await reachable(detail.getByRole("link", { name: "Explore", exact: true }));
+        await reachable(detail.getByRole("button", { name: "Explore", exact: true }));
         await assertNothingClipped(detail, { mode: "reachable" });
         await assertNoHorizontalOverflow();
     }
@@ -2091,7 +2094,7 @@ for (const surface of [
             fullPage: true,
         });
         await detail.getByRole("button", { name: "Explore", exact: true }).click();
-        await expect(page).toHaveURL(`/databases/${gameOpeningFixture.databaseId}`);
+        await expect(page).toHaveURL(DATABASE_TAB_URL);
         await page.getByRole("row").filter({ hasText: first.white }).dblclick();
         await expect(page).toHaveURL("/");
         await expect(page.locator("[data-file-freshness]")).toHaveAttribute(
@@ -2452,11 +2455,11 @@ test("database-files: mixed Library retains hierarchy, selection, type filters a
     await page.getByRole("textbox", { name: "Search", exact: true }).fill("");
     await collision.last().getByText(sameName, { exact: true }).click();
     await expect(openGame).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Explore", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Explore", exact: true })).toBeVisible();
     await page.getByRole("textbox", { name: "File type", exact: true }).click();
     await page.getByRole("option", { name: "Repertoire", exact: true }).click();
     await expect(collision).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Explore", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Explore", exact: true })).toBeVisible();
     await page.getByRole("textbox", { name: "Search", exact: true }).fill("Needle");
     const folderRow = tree.getByRole("treeitem", { name: folder.name, exact: true });
     await folderRow.getByText(folder.name, { exact: true }).click();
@@ -2469,7 +2472,7 @@ test("database-files: mixed Library retains hierarchy, selection, type filters a
     await tree.getByRole("treeitem").getByText(sameName, { exact: true }).click();
     await assertAccessible();
     await assertNoHorizontalOverflow();
-    const explore = page.getByRole("link", { name: "Explore", exact: true });
+    const explore = page.getByRole("button", { name: "Explore", exact: true });
     const buttonBox = (await explore.boundingBox())!;
     const labelBox = (await explore.locator(".mantine-Button-label").boundingBox())!;
     const centreOffset = Math.abs(
@@ -2485,7 +2488,7 @@ test("database-files: mixed Library retains hierarchy, selection, type filters a
     await collision.first().press("ArrowDown");
     await expect(collision.last()).toBeFocused();
     await collision.last().press("Enter");
-    await expect(page).toHaveURL(`/databases/${gameOpeningFixture.databaseId}`);
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
 });
 
 test("database-files: database view load failure stays reachable at 320px and 200% and Retry recovers", async ({
@@ -3102,7 +3105,7 @@ test("database-files: real double-click on database card outer padding opens the
         "The padding point must be outside selection and footer controls",
     ).toBe(true);
     await page.mouse.dblclick(point.x, point.y);
-    await expect(page).toHaveURL(`/databases/${gameOpeningFixture.databaseId}`);
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
     await expect(
         page.getByRole("heading", { name: gameOpeningFixture.databaseTitle, exact: true }),
     ).toBeVisible();
@@ -3186,7 +3189,7 @@ for (const gesture of ["button", "double-click", "Enter"] as const) {
         await capture("database-labelled-opener");
         await expect(page).toHaveScreenshot("database-labelled-opener.png", { fullPage: true });
         await opener.click();
-        await expect(page).toHaveURL(`/databases/${gameOpeningFixture.databaseId}`);
+        await expect(page).toHaveURL(DATABASE_TAB_URL);
         const rows = page.locator("tbody tr");
         const second = rows.filter({ hasText: "Second White" });
         const openGame = page.getByRole("button", { name: "Open game", exact: true });
@@ -3196,7 +3199,7 @@ for (const gesture of ["button", "double-click", "Enter"] as const) {
             // scroll the table sideways first, which moves the snapshot. Click the visible
             // White cell, as the double-click does.
             await second.getByText("Second White").click();
-            await expect(page).toHaveURL(`/databases/${gameOpeningFixture.databaseId}`);
+            await expect(page).toHaveURL(DATABASE_TAB_URL);
             await expect(second).toHaveAttribute("aria-selected", "true");
             await expect(openGame).toBeEnabled();
             await expect(openGame).toHaveText("Open game");
@@ -3701,21 +3704,21 @@ test("database-files: an unfinished import stays visible with Delete and no refe
     await card.dblclick();
     await expect(page).toHaveURL("/library");
     await expect(page.getByRole("button", { name: "Delete", exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Explore", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Explore", exact: true })).toHaveCount(0);
     await assertNoHorizontalOverflow();
     await assertAccessible();
     await capture("database-unfinished-import");
     await expect(page).toHaveScreenshot("database-unfinished-import.png", { fullPage: true });
 });
 
-test("database-files: Back opens the overview and ends the active database session", async ({
+test("database-files: Back opens the Library and the database tab stays open", async ({
     page,
     mockScenario,
 }) => {
     await mockScenario(databaseScenario);
     await page.goto("/library");
     await page.getByRole("button").filter({ hasText: databaseTitle }).dblclick();
-    await expect(page).toHaveURL(`/databases/${databaseKey}`);
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
     await expect(page.getByRole("heading", { name: databaseTitle, exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Back", exact: true }).click();
@@ -3730,25 +3733,31 @@ test("database-files: Back opens the overview and ends the active database sessi
     await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
 });
 
-test("database-files: the sidebar resumes the active database view", async ({
+test("database-files: the Library link always shows the Library and the database tab returns to the database", async ({
     page,
     mockScenario,
 }) => {
     await mockScenario(databaseScenario);
     await page.goto("/library");
     await page.getByRole("button").filter({ hasText: databaseTitle }).click();
-    await page.getByRole("link", { name: "Explore", exact: true }).click();
-    await expect(page).toHaveURL(`/databases/${databaseKey}`);
+    await page.getByRole("button", { name: "Explore", exact: true }).click();
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
     await expect(page.getByRole("heading", { name: databaseTitle, exact: true })).toBeVisible();
+    const databaseTab = page.url();
 
     await goToBoards(page);
     await expect(page).toHaveURL(/\/$/);
-    const databasesLink = libraryLink(page);
-    await expect(databasesLink).not.toHaveAttribute("aria-current", "page");
-    await databasesLink.click();
-    await expect(page).toHaveURL(`/databases/${databaseKey}`);
+    const library = libraryLink(page);
+    await expect(library).not.toHaveAttribute("aria-current", "page");
+    await library.click();
+    await expect(page).toHaveURL("/library");
+    await expect(library).toHaveAttribute("aria-current", "page");
+
+    await goToDatabaseTab(page);
+    await expect(page).toHaveURL(databaseTab);
     await expect(page.getByRole("heading", { name: databaseTitle, exact: true })).toBeVisible();
-    await expect(databasesLink).toHaveAttribute("aria-current", "page");
+    await expect(databaseTabLink(page)).toHaveAttribute("aria-current", "page");
+    await expect(library).not.toHaveAttribute("aria-current", "page");
 });
 
 for (const appearance of [
@@ -4051,8 +4060,8 @@ test("database-files: windowed All mode bounds DOM across chunks, keeps ArrowDow
     // Return to the database, scroll down to another row (180), and open it with double-click.
     // Extra All-mode chunks survive when the Games list stays mounted and reset to the
     // first chunk when it remounts. Load until row 180 exists instead of assuming a reset.
-    await page.locator("nav").getByRole("link", { name: "Library", exact: true }).click();
-    await expect(page).toHaveURL(`/databases/${gameOpeningFixture.databaseId}`);
+    await goToDatabaseTab(page);
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
     await expect(footer).toContainText(/Showing \d+ of 250/);
     const dblClickTarget = tablePane
         .locator("tbody tr")
@@ -4085,8 +4094,8 @@ test("database-files: windowed All mode bounds DOM across chunks, keeps ArrowDow
     expect(tabAfterDblClick.name).toBe("Window White 180 - Window Black 180");
 
     // Return, scroll down, then sort by Plies: restarts at top (scrollTop = 0) with the new order.
-    await page.locator("nav").getByRole("link", { name: "Library", exact: true }).click();
-    await expect(page).toHaveURL(`/databases/${gameOpeningFixture.databaseId}`);
+    await goToDatabaseTab(page);
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
     await expect(footer).toContainText(/Showing \d+ of 250/);
     await viewport.evaluate((node) => {
         node.scrollTop = 1000;

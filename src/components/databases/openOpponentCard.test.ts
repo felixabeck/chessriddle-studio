@@ -1,19 +1,21 @@
-import { createStore } from "jotai";
+import { createStore, getDefaultStore } from "jotai";
 import type { ScopedMutator } from "swr";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DatabaseHandle, ErrorPayload } from "@/bindings";
-import { opponentLinksAtom, pendingPlayerCardAtom } from "@/state/atoms";
+import { opponentLinksAtom } from "@/state/atoms";
 import { defaultOpponentFilter, type OpponentLink } from "@/state/opponentLinks";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { commitPageTabsAtom, databaseTabsAtom } from "@/state/pageTabs";
+import { databaseTabStore, resetDatabaseTabStoresForTests } from "@/state/store/database";
 import { catalogueI18n } from "@/tests/catalogues";
 import type { DatabaseList, SuccessDatabaseInfo } from "@/utils/db";
-import type { DatabaseRouteTarget } from "./databaseRoute";
+import type { DatabaseTabTarget as DatabaseRouteTarget } from "./openDatabaseTab";
 
 const mocks = vi.hoisted(() => ({
     publishDatabaseList: vi.fn(),
     opponentPlayers: vi.fn(),
     notify: vi.fn(),
     notifyError: vi.fn(),
+    reportPersist: vi.fn(),
     warn: vi.fn(),
     translate: (key: string, options?: Record<string, unknown>) =>
         String(options?.defaultValue ?? key),
@@ -30,6 +32,7 @@ vi.mock("@mantine/notifications", () => ({
 }));
 vi.mock("@/components/files/notifyError", () => ({
     notifyUnlessCancelled: mocks.notifyError,
+    notifyListenerError: mocks.reportPersist,
 }));
 vi.mock("@/platform/errors", async (original) => ({
     ...(await original<typeof import("@/platform/errors")>()),
@@ -83,7 +86,7 @@ beforeEach(async () => {
     mocks.translate = (key, options) => i18n.t(key, options);
     localStorage.clear();
     sessionStorage.clear();
-    activeDatabaseViewStore.getState().clearDatabase();
+    resetTabs();
     store = createStore();
     navigate = vi.fn<(target: DatabaseRouteTarget) => unknown>();
     mutateCache = vi.fn() as unknown as ScopedMutator;
@@ -99,35 +102,96 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-    activeDatabaseViewStore.getState().clearDatabase();
+    vi.restoreAllMocks();
+    resetTabs();
 });
 
-describe("openOpponentCard", () => {
-    test("sets pendingPlayerCardAtom and navigates without writing activeDatabaseViewStore", async () => {
-        const onStoreChange = vi.fn();
-        const unsubscribe = activeDatabaseViewStore.subscribe(onStoreChange);
-        try {
-            const opened = await openOpponentCard(store, navigate, mutateCache, ID);
+function resetTabs() {
+    resetDatabaseTabStoresForTests();
+    getDefaultStore().set(commitPageTabsAtom, () => ({ pages: [], databases: [] }), "failOpen");
+}
 
-            expect(opened).toBe(true);
-            expect(mocks.publishDatabaseList).toHaveBeenCalledExactlyOnceWith(mutateCache);
-            expect(mocks.opponentPlayers).toHaveBeenCalledExactlyOnceWith(FILE, [ACCOUNT]);
-            expect(store.get(pendingPlayerCardAtom)).toEqual({
-                database: "opponent-db-1",
-                playerId: 42,
-                playerName: "DrNykterstein",
-            });
-            expect(navigate).toHaveBeenCalledExactlyOnceWith({
-                to: "/databases/$databaseId",
-                params: { databaseId: "opponent-db-1" },
-            });
-            expect(onStoreChange).not.toHaveBeenCalled();
-            expect(activeDatabaseViewStore.getState().database).toBeUndefined();
-            expect(mocks.notify).not.toHaveBeenCalled();
-            expect(mocks.notifyError).not.toHaveBeenCalled();
-        } finally {
-            unsubscribe();
-        }
+const openTabs = () => getDefaultStore().get(databaseTabsAtom);
+
+describe("openOpponentCard", () => {
+    test("opens a new database tab on the player's Preparation card and shows it", async () => {
+        const opened = await openOpponentCard(store, navigate, mutateCache, ID);
+
+        expect(opened).toBe(true);
+        expect(mocks.publishDatabaseList).toHaveBeenCalledExactlyOnceWith(mutateCache);
+        expect(mocks.opponentPlayers).toHaveBeenCalledExactlyOnceWith(FILE, [ACCOUNT]);
+        const [tab] = openTabs();
+        expect(tab?.database).toEqual(FILE);
+        expect(navigate).toHaveBeenCalledExactlyOnceWith({
+            to: "/database-tabs/$tabId",
+            params: { tabId: tab!.id },
+        });
+        const state = databaseTabStore(tab!.id)!.getState();
+        expect(state.database).toEqual(DATABASE_INFO);
+        expect(state.activeTab).toBe("players");
+        expect(state.players.query).toEqual({
+            name: "DrNykterstein",
+            range: undefined,
+            options: { page: 1, pageSize: 25, sort: "games", direction: "desc", skipCount: false },
+        });
+        expect(state.players.selectedPlayer).toBe(42);
+        expect(state.players.selectedPlayerName).toBe("DrNykterstein");
+        expect(state.players.activeTab).toBe("preparation");
+        expect(mocks.notify).not.toHaveBeenCalled();
+        expect(mocks.notifyError).not.toHaveBeenCalled();
+    });
+
+    test("a second open makes a second tab", async () => {
+        await openOpponentCard(store, navigate, mutateCache, ID);
+        await openOpponentCard(store, navigate, mutateCache, ID);
+        expect(openTabs()).toHaveLength(2);
+        expect(navigate).toHaveBeenCalledTimes(2);
+    });
+
+    test("into an open tab it shows the card there and opens no other tab", async () => {
+        await openOpponentCard(store, navigate, mutateCache, ID);
+        const [tab] = openTabs();
+        databaseTabStore(tab!.id)!.getState().setActiveTab("games");
+        navigate.mockClear();
+
+        const opened = await openOpponentCard(store, navigate, mutateCache, ID, {
+            intoTab: tab!.id,
+        });
+
+        expect(opened).toBe(true);
+        expect(openTabs()).toHaveLength(1);
+        expect(databaseTabStore(tab!.id)!.getState().players.activeTab).toBe("preparation");
+        expect(databaseTabStore(tab!.id)!.getState().activeTab).toBe("players");
+        expect(navigate).toHaveBeenCalledExactlyOnceWith({
+            to: "/database-tabs/$tabId",
+            params: { tabId: tab!.id },
+        });
+    });
+
+    test("into an open tab a refused step leaves that tab open on what was admitted", async () => {
+        await openOpponentCard(store, navigate, mutateCache, ID);
+        const [tab] = openTabs();
+        const view = databaseTabStore(tab!.id)!;
+        view.getState().setActiveTab("games");
+        const nativeSetItem = Storage.prototype.setItem;
+        let writes = 0;
+        vi.spyOn(Storage.prototype, "setItem").mockImplementation(
+            function (this: Storage, key, value) {
+                // The first step is admitted, the query is refused.
+                if (this === sessionStorage && ++writes > 1)
+                    throw new DOMException("quota", "QuotaExceededError");
+                return nativeSetItem.call(this, key, value);
+            },
+        );
+
+        const opened = await openOpponentCard(store, navigate, mutateCache, ID, {
+            intoTab: tab!.id,
+        });
+
+        expect(opened).toBe(false);
+        expect(mocks.reportPersist).toHaveBeenCalledOnce();
+        expect(openTabs().map((record) => record.id)).toEqual([tab!.id]);
+        expect(view.getState().activeTab).toBe("players");
     });
 
     test("reports a failing listing and sets nothing and does not navigate", async () => {
@@ -139,7 +203,7 @@ describe("openOpponentCard", () => {
         expect(opened).toBe(false);
         expect(mocks.notifyError).toHaveBeenCalledExactlyOnceWith("Error", error, "database");
         expect(mocks.notify).not.toHaveBeenCalled();
-        expect(store.get(pendingPlayerCardAtom)).toBeNull();
+        expect(openTabs()).toHaveLength(0);
         expect(navigate).not.toHaveBeenCalled();
     });
 
@@ -158,7 +222,7 @@ describe("openOpponentCard", () => {
         expect(opened).toBe(false);
         expect(mocks.notifyError).toHaveBeenCalledExactlyOnceWith("Error", cancelled, "database");
         expect(mocks.notify).not.toHaveBeenCalled();
-        expect(store.get(pendingPlayerCardAtom)).toBeNull();
+        expect(openTabs()).toHaveLength(0);
         expect(navigate).not.toHaveBeenCalled();
     });
 
@@ -206,7 +270,7 @@ describe("openOpponentCard", () => {
             }),
         );
         expect(mocks.opponentPlayers).not.toHaveBeenCalled();
-        expect(store.get(pendingPlayerCardAtom)).toBeNull();
+        expect(openTabs()).toHaveLength(0);
         expect(navigate).not.toHaveBeenCalled();
     });
 
@@ -228,7 +292,7 @@ describe("openOpponentCard", () => {
                 message: "The online games could not be read.",
             }),
         );
-        expect(store.get(pendingPlayerCardAtom)).toBeNull();
+        expect(openTabs()).toHaveLength(0);
         expect(navigate).not.toHaveBeenCalled();
     });
 
@@ -246,7 +310,7 @@ describe("openOpponentCard", () => {
                 message: "The online games could not be read.",
             }),
         );
-        expect(store.get(pendingPlayerCardAtom)).toBeNull();
+        expect(openTabs()).toHaveLength(0);
         expect(navigate).not.toHaveBeenCalled();
     });
 
@@ -263,7 +327,7 @@ describe("openOpponentCard", () => {
         expect(mocks.warn).not.toHaveBeenCalled();
         expect(mocks.notify).not.toHaveBeenCalled();
         expect(mocks.notifyError).not.toHaveBeenCalled();
-        expect(store.get(pendingPlayerCardAtom)).toBeNull();
+        expect(openTabs()).toHaveLength(0);
         expect(navigate).not.toHaveBeenCalled();
     });
 });

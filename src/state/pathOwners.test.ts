@@ -86,22 +86,43 @@ describe("collectOriginalPathOwners", () => {
         expect(collectOriginalPathOwners().trustedFamilies).not.toContain("recentFiles");
     });
     test.each(["plain", "compressed"])(
-        "retains and trusts a %s database-view envelope",
+        "retains and trusts every database tab's handle from a %s page tabs value",
         (encoding) => {
-            const envelope = {
-                state: { database: { file: databaseHandle("database-view") } },
-                version: 0,
+            const value = {
+                pages: ["settings"],
+                databases: [
+                    { id: crypto.randomUUID(), database: databaseHandle("tab-a"), view: {} },
+                    { id: crypto.randomUUID(), database: databaseHandle("tab-b") },
+                ],
             };
-            const raw =
-                encoding === "plain" ? JSON.stringify(envelope) : serializeStorageValue(envelope);
-            sessionStorage.setItem("database-view", raw);
+            const raw = encoding === "plain" ? JSON.stringify(value) : serializeStorageValue(value);
+            sessionStorage.setItem("pageTabs", raw);
 
             const owners = collectOriginalPathOwners(localStorage, sessionStorage);
-            expect(owners.retainedIds).toContainEqual(path("database-view"));
+            expect(owners.retainedIds).toEqual(
+                expect.arrayContaining([path("tab-a"), path("tab-b")]),
+            );
             expect(owners.trustedFamilies).toContain("databaseView");
-            expect(sessionStorage.getItem("database-view")).toBe(raw);
+            expect(sessionStorage.getItem("pageTabs")).toBe(raw);
         },
     );
+
+    test("an older list of page ids is trusted and names no database", () => {
+        setJson(sessionStorage, "pageTabs", ["settings", "guide"]);
+        const owners = collectOriginalPathOwners(localStorage, sessionStorage);
+        expect(owners.trustedFamilies).toContain("databaseView");
+    });
+
+    test.each([
+        { pages: [], databases: [{ id: "x", database: { id: "not-a-ref", kind: "database" } }] },
+        { pages: [], databases: "none" },
+        { databases: [] },
+        "pageTabs",
+    ])("a page tabs value it cannot read whole leaves database tabs untrusted: %j", (value) => {
+        setJson(sessionStorage, "pageTabs", value);
+        const owners = collectOriginalPathOwners(localStorage, sessionStorage);
+        expect(owners.trustedFamilies).not.toContain("databaseView");
+    });
 
     test("document snapshot captures raw owners before persisted atoms hydrate", async () => {
         vi.resetModules();
@@ -251,8 +272,9 @@ describe("collectOriginalPathOwners", () => {
             ]),
         );
         setJson(sessionStorage, EXPANDED_DIRECTORIES_STORAGE_KEY, ["expanded"]);
-        setJson(sessionStorage, "database-view", {
-            state: { database: { file: databaseHandle("database-view") } },
+        setJson(sessionStorage, "pageTabs", {
+            pages: [],
+            databases: [{ id: crypto.randomUUID(), database: databaseHandle("database-view") }],
         });
         localStorage.setItem("deck-deck-file-42", "unreadable study value");
 

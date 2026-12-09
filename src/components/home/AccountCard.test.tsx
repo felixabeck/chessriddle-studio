@@ -41,7 +41,10 @@ vi.mock("@/platform/tauri", async () => {
     tauriSubscriptions: { progress: mocks.progress, completionChanged: mocks.completionChanged },
   };
 });
-vi.mock("@/utils/db", () => ({ getDatabases: mocks.getDatabases }));
+vi.mock("@/utils/db", async (original) => ({
+  ...(await original<typeof import("@/utils/db")>()),
+  getDatabases: mocks.getDatabases,
+}));
 vi.mock("@/utils/files", () => ({ ensureFileWorkspace: mocks.ensureFileWorkspace }));
 vi.mock("@/components/files/notifyError", async () => {
   const actual = await vi.importActual<typeof import("@/components/files/notifyError")>(

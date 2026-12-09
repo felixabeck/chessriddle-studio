@@ -2,9 +2,9 @@ import { Box, Collapse, Flex, Group, Indicator, InputWrapper, Select, Stack } fr
 import { DateInput } from "@mantine/dates";
 import { Bookmark, EllipsisVertical, ScanSearch } from "lucide-react";
 import dayjs from "dayjs";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useSetAtom } from "jotai";
 import { DataTable } from "mantine-datatable";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import { useStore } from "zustand";
@@ -16,13 +16,12 @@ import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { databaseDropAt, setDropHighlight } from "@/components/library/dropTargets";
 import { publishDatabaseList } from "@/hooks/useDatabaseList";
 import { tauri } from "@/platform/tauri";
+import { databaseConversionRefreshFailedAtom, databaseConversionStateAtom } from "@/state/atoms";
 import {
-  databaseConversionRefreshFailedAtom,
-  databaseConversionStateAtom,
-  lastOpenedAtom,
-} from "@/state/atoms";
-import { lastOpenedDatabaseGame } from "@/state/lastOpened";
-import { hasMoreOptionsGamesFilter, requestGamesReveal } from "@/state/store/database";
+  hasMoreOptionsGamesFilter,
+  recordGameOpenedFrom,
+  requestGamesReveal,
+} from "@/state/store/database";
 import { databaseGameListSnapshot } from "@/utils/databaseGame";
 import { databaseHandleKey, query_games, sameDatabaseHandle } from "@/utils/db";
 import { capabilityKey } from "@/utils/pathCapabilities";
@@ -46,7 +45,7 @@ import { useDatabaseListQuery } from "./useDatabaseListQuery";
 import { useDatabaseListTable } from "./useDatabaseListTable";
 import { useEditGameData } from "./useEditGameData";
 import { useGameSelection } from "./useGameSelection";
-import { useGamesReveal } from "./useGamesReveal";
+import { useGamesReveal, useLastOpenedMark } from "./useGamesReveal";
 import { GameSelectionBar } from "./GameSelectionBar";
 import selectionClasses from "./GameSelection.module.css";
 import { usePositionSearchBoard } from "./usePositionSearchBoard";
@@ -75,6 +74,7 @@ function GameTable() {
   const { t } = useTranslation();
   const store = useContext(DatabaseViewStateContext)!;
 
+  const tabId = useStore(store, (s) => s.id);
   const file = useStore(store, (s) => s.database?.file)!;
   const databaseTitle = useStore(store, (s) => s.database?.title);
   const positionSearch = usePositionSearchBoard();
@@ -118,17 +118,14 @@ function GameTable() {
         gameId: record.id,
       }),
     }),
-    { fromPreview: true },
+    // Closing that board returns to this tab, marking the game it shows then.
+    { fromPreview: true, onOpened: (board) => recordGameOpenedFrom(tabId, board) },
   );
 
-  const lastOpened = useAtomValue(lastOpenedAtom);
-  const fileKey = capabilityKey(file);
-  const lastOpenedGameId = useMemo(
-    () => lastOpenedDatabaseGame(lastOpened, fileKey),
-    [lastOpened, fileKey],
-  );
+  const lastOpenedGameId = useLastOpenedMark(tabId, file);
 
   const selection = useGameSelection({
+    tabId,
     file,
     query,
     listMode,
@@ -493,6 +490,7 @@ function GameTable() {
             onSavedRefreshed={(saved) => {
               if (!sameDatabaseHandle(store.getState().database?.file, saved.file)) return;
               requestGamesReveal({
+                tabId,
                 database: capabilityKey(saved.file),
                 target: { kind: "game", id: saved.gameId },
                 select: true,
@@ -521,6 +519,7 @@ function GameTable() {
               )
                 return;
               requestGamesReveal({
+                tabId,
                 database: capabilityKey(deletedFile),
                 target: { kind: "index", index: Math.max(place - 1, 0) },
                 select: true,

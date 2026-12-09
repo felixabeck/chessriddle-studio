@@ -3,8 +3,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test } from "vitest";
 import type { DatabaseHandle, GameListQuery } from "@/bindings";
 import {
-  activeDatabaseViewStore,
   clearGameSelection,
+  createMemoryDatabaseViewStore,
   gameSelectionStore,
 } from "@/state/store/database";
 import type { SuccessDatabaseInfo } from "@/utils/db";
@@ -16,6 +16,10 @@ import {
   toggleGame,
   useGameSelection,
 } from "./useGameSelection";
+
+const VIEW = "selection-view";
+/** This test's database tab view, kept in memory. */
+const viewStore = createMemoryDatabaseViewStore(VIEW);
 
 const records = [1, 2, 3, 4, 5].map((id) => ({ id }));
 const file = { id: { id: "club" }, kind: "database" } as DatabaseHandle;
@@ -87,11 +91,13 @@ describe("selection rules", () => {
 describe("useGameSelection", () => {
   afterEach(() => {
     for (const unmount of mounted.splice(0)) unmount();
-    clearGameSelection();
+    clearGameSelection(VIEW);
+    clearGameSelection("other-view");
   });
 
   type Props = Parameters<typeof useGameSelection>[0];
   const base: Props = {
+    tabId: VIEW,
     file,
     query,
     listMode: "paged",
@@ -119,7 +125,7 @@ describe("useGameSelection", () => {
     expect(hook.result.current.selectedCount).toBe(2);
     hook.rerender({ ...base, query: { ...query, outcome: "1-0" }, selectedGameId: 2 });
     expect(hook.result.current.games).toBeNull();
-    expect(gameSelectionStore.getState().selection).toBeNull();
+    expect(gameSelectionStore.getState().selections[VIEW]).toBeUndefined();
     hook.rerender({ ...base, query: turned, selectedGameId: 2 });
     expect(hook.result.current.games).toBeNull();
   });
@@ -153,6 +159,28 @@ describe("useGameSelection", () => {
     expect(hook.result.current.multiple).toBe(false);
   });
 
+  test("two tabs of one database keep their own selections: showing one never clears the other", () => {
+    const first = render();
+    act(() => {
+      first.result.current.clickWithModifier(2, { ctrlKey: true, metaKey: false, shiftKey: false });
+    });
+    expect(first.result.current.selectedCount).toBe(2);
+    first.unmount();
+    // The other tab's list of the same database, under another search.
+    const second = render({ tabId: "other-view", query: { ...query, outcome: "1-0" } });
+    act(() => {
+      second.result.current.clickWithModifier(4, {
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: false,
+      });
+    });
+    second.unmount();
+    const again = render();
+    expect(again.result.current.selectedCount).toBe(2);
+    expect(gameSelectionStore.getState().selections["other-view"]).toBeDefined();
+  });
+
   test("a new revision of the database (a rebuilt index) clears the selection", () => {
     const hook = render();
     act(() => {
@@ -160,7 +188,7 @@ describe("useGameSelection", () => {
     });
     expect(hook.result.current.games).not.toBeNull();
     act(() => {
-      activeDatabaseViewStore
+      viewStore
         .getState()
         .setDatabaseRevision({ type: "success", file, title: "Club" } as SuccessDatabaseInfo);
     });

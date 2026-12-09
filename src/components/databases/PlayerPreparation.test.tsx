@@ -18,7 +18,7 @@ import {
   tabPreparationViewFamily,
   tabsAtom,
 } from "@/state/atoms";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { createMemoryDatabaseViewStore } from "@/state/store/database";
 import { createTreeStore } from "@/state/store/tree";
 import type { RepertoireSnapshot } from "@/state/repertoireIndex";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -35,6 +35,9 @@ import type { OnlineGames } from "./useOnlineGames";
 import { preparationStartDate } from "./useOpponentPreparation";
 import PlayerPreparation from "./PlayerPreparation";
 import classes from "./PlayerPreparation.module.css";
+
+/** This test's database tab view, kept in memory. */
+const viewStore = createMemoryDatabaseViewStore("test-view");
 
 const mocks = vi.hoisted(() => ({
   refreshRepertoireIndex: vi.fn(),
@@ -1425,14 +1428,14 @@ describe("PlayerPreparation", () => {
       lookup: { kind: "found", player: 100 },
     };
 
-    activeDatabaseViewStore.getState().setPlayersActiveTab("preparation");
+    viewStore.getState().setPlayersActiveTab("preparation");
     const renderCard = async (targetPlayer: Player, online: OnlineGames) => {
       mocks.useOnlineGames.mockReturnValue(online);
       await act(async () => {
         root.render(
           <Provider store={store}>
             <MantineProvider>
-              <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+              <DatabaseViewStateContext.Provider value={viewStore}>
                 <PersonalPlayerCard
                   name={targetPlayer.name ?? ""}
                   info={{ site_stats_data: [] }}
@@ -1490,7 +1493,7 @@ describe("PlayerPreparation", () => {
       expect(store.get(opponentPreparationAtom)?.source).toBe("otb");
       expect(container.querySelectorAll("[data-preparation-line-row]").length).toBe(30);
     } finally {
-      activeDatabaseViewStore.getState().setPlayersActiveTab("overview");
+      viewStore.getState().setPlayersActiveTab("overview");
     }
   });
 

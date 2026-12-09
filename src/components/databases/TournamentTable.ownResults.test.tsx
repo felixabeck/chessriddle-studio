@@ -5,12 +5,16 @@ import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { DatabaseHandle, Event, PlayerTournament } from "@/bindings";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { createMemoryDatabaseViewStore } from "@/state/store/database";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import TournamentTable from "./TournamentTable";
 import type { OwnTournamentSources } from "./useOwnTournamentSources";
+import { resetViewStore } from "@/tests/databaseTabs";
+
+/** This test's database tab view, kept in memory. */
+const viewStore = createMemoryDatabaseViewStore("test-view");
 
 const mocks = vi.hoisted(() => ({
   getTournaments: vi.fn(),
@@ -126,7 +130,7 @@ beforeEach(() => {
   ]);
   mocks.own = undefined;
   mocks.ownError = undefined;
-  activeDatabaseViewStore.getState().setDatabase({ file, title: "Mine" } as SuccessDatabaseInfo);
+  viewStore.getState().setDatabase({ file, title: "Mine" } as SuccessDatabaseInfo);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -135,7 +139,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetViewStore(viewStore);
 });
 
 async function render() {
@@ -143,7 +147,7 @@ async function render() {
     root.render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         <MantineProvider>
-          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+          <DatabaseViewStateContext.Provider value={viewStore}>
             <TournamentTable />
           </DatabaseViewStateContext.Provider>
         </MantineProvider>

@@ -18,7 +18,6 @@ const mocks = vi.hoisted(() => ({
     isLoading: true,
   },
   mutate: vi.fn(),
-  clear: vi.fn(),
 }));
 vi.mock("@/state/atoms", async () => {
   const { atom } = await import("jotai");
@@ -34,9 +33,6 @@ vi.mock("@/hooks/useDatabaseList", () => ({
   useDatabaseList: () => mocks.databases,
 }));
 vi.mock("swr", () => ({ useSWRConfig: () => ({ mutate: mocks.mutate }) }));
-vi.mock("@/state/store/database", () => ({
-  activeDatabaseViewStore: { getState: () => ({ clearDatabase: mocks.clear }) },
-}));
 // Keep the pure projection's utility dependency small and retain its real identity functions.
 vi.mock("@/utils/db", async () => {
   const { capabilityKey } = await import("@/utils/pathCapabilities");
@@ -62,7 +58,6 @@ beforeEach(() => {
   mocks.listing = { data: undefined, error: undefined, isLoading: true };
   mocks.databases = { data: undefined, error: undefined, isLoading: true };
   mocks.mutate.mockClear();
-  mocks.clear.mockClear();
 });
 
 test.each([true, false])(
@@ -146,7 +141,6 @@ test("renders recents while listing is pending, then adds rows, retaining failur
   );
   expect(latest.rows).toHaveLength(2);
   expect(latest.listingError).toBe(mocks.listing.error);
-  expect(mocks.clear).not.toHaveBeenCalled();
 });
 
 test("ignores cancellation errors for listing and databases while returning real errors", async () => {

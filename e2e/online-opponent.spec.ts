@@ -8,6 +8,7 @@ import {
     waitForFontsSettled,
     waitForTransitionsSettled,
     type MockScenario,
+    DATABASE_TAB_URL,
 } from "./fixtures";
 import { preparationCommands } from "./opponentPreparationFixtures";
 
@@ -90,7 +91,7 @@ async function lookupAndConfirmOpponent(
 }
 
 async function expectOpponentPreparationCard(page: Page): Promise<Locator> {
-    await expect(page).toHaveURL(`/databases/${OPPONENT_DB_ID}`);
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
 
     const preview = page
         .getByRole("tabpanel", { name: "Players", exact: true })

@@ -1,7 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { databaseRouteTarget, resolveDatabaseRoute } from "@/components/databases/databaseRoute";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SuccessDatabaseInfo } from "@/utils/db";
-import { formatBytes } from "@/utils/format";
 
 vi.mock("@/i18n", () => ({
     default: { t: (key: string) => `translated:${key}` },
@@ -10,11 +8,14 @@ vi.mock("@/i18n", () => ({
 import { getDefaultStore } from "jotai";
 import type { GameSort } from "@/bindings";
 import { gameListSortsAtom } from "@/state/atoms";
+import { commitPageTabsAtom, PAGE_TABS_STORAGE_KEY, type PageTabsValue } from "@/state/pageTabs";
 import {
-    activeDatabaseViewStore,
+    databaseTabStore,
     type DatabaseViewStore,
+    type DatabaseViewStoreApi,
     gamesRevealStore,
     hasMoreOptionsGamesFilter,
+    resetDatabaseTabStoresForTests,
 } from "./database";
 import { deserializeStorageValue } from "./debouncedStorage";
 import { storageErrorCause } from "@/state/storageError";
@@ -22,9 +23,29 @@ import { storageErrorCause } from "@/state/storageError";
 const persistError = vi.hoisted(() => ({ report: vi.fn() }));
 vi.mock("@/state/persistError", () => ({ reportPersistError: persistError.report }));
 
+const TAB = "8b0c8f0e-5f3a-4f0e-9d3e-111111111111";
+const HANDLE = { id: { id: "selected" }, kind: "database" } as const;
+
+/** A fresh database tab of the statically imported modules. */
+function openTab(): DatabaseViewStoreApi {
+    resetDatabaseTabStoresForTests();
+    getDefaultStore().set(
+        commitPageTabsAtom,
+        () => ({ pages: [], databases: [{ id: TAB, database: HANDLE }] }),
+        "failOpen",
+    );
+    return databaseTabStore(TAB)!;
+}
+
+let viewStore: DatabaseViewStoreApi;
+beforeEach(() => {
+    viewStore = openTab();
+});
+
 afterEach(() => {
     vi.restoreAllMocks();
-    activeDatabaseViewStore.getState().clearDatabase();
+    resetDatabaseTabStoresForTests();
+    getDefaultStore().set(commitPageTabsAtom, () => ({ pages: [], databases: [] }), "failOpen");
     sessionStorage.clear();
 });
 
@@ -42,19 +63,40 @@ const selectedDatabase = {
     indexed: true,
 };
 
-async function hydrate(state?: unknown) {
+/** A reload holding one database tab whose stored view is `view`; its store, freshly imported. */
+async function hydrate(view?: unknown): Promise<DatabaseViewStoreApi> {
     sessionStorage.clear();
-    if (state !== undefined) {
-        // Legacy plain JSON remains a supported hydration input.
-        sessionStorage.setItem("database-view", JSON.stringify({ state, version: 0 }));
-    }
+    // Plain JSON remains a supported stored form.
+    sessionStorage.setItem(
+        PAGE_TABS_STORAGE_KEY,
+        JSON.stringify({
+            pages: [],
+            databases: [{ id: TAB, database: HANDLE, ...(view === undefined ? {} : { view }) }],
+        }),
+    );
     vi.resetModules();
-    return (await import("./database")).activeDatabaseViewStore;
+    return (await import("./database")).databaseTabStore(TAB)!;
 }
 
-describe("database-view sessionStorage hydration", () => {
-    it("round trips the games player sort through validated session storage", async () => {
-        const store = await hydrate({ database: selectedDatabase });
+/** The stored view of the tab. */
+function storedView(): unknown {
+    return deserializeStorageValue<PageTabsValue>(sessionStorage.getItem(PAGE_TABS_STORAGE_KEY)!)
+        ?.databases[0]?.view;
+}
+
+/** A reload of what is stored now. */
+async function reload(): Promise<DatabaseViewStoreApi> {
+    return hydrate(storedView());
+}
+
+function persistedPart(state: DatabaseViewStore) {
+    const { activeTab, games, players, tournaments } = state;
+    return JSON.parse(JSON.stringify({ activeTab, games, players, tournaments }));
+}
+
+describe("database tab view hydration", () => {
+    it("round trips the games player sort through the stored view", async () => {
+        const store = await hydrate();
         store.getState().setPlayersQuery({
             ...store.getState().players.query,
             options: {
@@ -63,51 +105,17 @@ describe("database-view sessionStorage hydration", () => {
                 direction: "asc",
             },
         });
-        const persisted = sessionStorage.getItem("database-view")!;
-        const next = await hydrate();
-        sessionStorage.setItem("database-view", persisted);
-        await next.persist.rehydrate();
+        const next = await reload();
         expect(next.getState().players.query.options.sort).toBe("games");
         expect(next.getState().players.query.options.direction).toBe("asc");
     });
-    it("retains legacy numeric selection identity while displaying fresh exact listing metadata", async () => {
-        const store = await hydrate({ database: selectedDatabase });
-        expect(store.getState().database).toEqual(selectedDatabase);
-        const fresh: SuccessDatabaseInfo = {
-            ...selectedDatabase,
-            type: "success",
-            file: { id: { id: "selected" }, kind: "database" },
-            title: "Fresh native metadata",
-            storage_size: "9007199254740993",
-        };
-        const route = resolveDatabaseRoute([fresh], "selected", store.getState().database);
-        expect(route).toEqual({ status: "ready", database: fresh });
-        if (route.status !== "ready") throw new Error("expected ready legacy identity");
-        expect(route.database).toBe(fresh);
-        expect(formatBytes(route.database.storage_size)).toBe("8192 TB");
-        expect(store.getState().database).toEqual(selectedDatabase);
-    });
 
-    it.each([
-        null,
-        {},
-        { file: {} },
-        { ...selectedDatabase, type: "error" },
-        { ...selectedDatabase, file: "legacy.db3" },
-        { ...selectedDatabase, file: { id: "legacy", kind: "database" } },
-        { ...selectedDatabase, file: { id: {}, kind: "database" } },
-        { ...selectedDatabase, file: { id: { id: "" }, kind: "database" } },
-        { ...selectedDatabase, file: { id: { id: 7 }, kind: "database" } },
-        { ...selectedDatabase, file: { id: { id: "selected" }, kind: "fileWorkspace" } },
-    ])("drops the malformed selection %j at hydration", async (database) => {
-        const store = await hydrate({ database, setDatabase: "persisted action" });
-        expect(store.persist.hasHydrated()).toBe(true);
+    it("never takes database metadata from a stored view: the record's handle is the identity", async () => {
+        const store = await hydrate({ database: selectedDatabase, activeTab: "players" });
         expect(store.getState().database).toBeUndefined();
-        expect(databaseRouteTarget(store.getState().database)).toEqual({ to: "/library" });
-        expect(() => resolveDatabaseRoute([], "selected", store.getState().database)).not.toThrow();
-        store.getState().setGamesSelectedGameId(42);
-        store.getState().clearDatabase();
-        expect(store.getState().games.selectedGameId).toBeUndefined();
+        expect(store.getState().activeTab).toBe("players");
+        store.getState().setActiveTab("games");
+        expect(storedView()).not.toHaveProperty("database");
     });
 
     it.each([undefined, null, {}, { database: { file: "old.db3" } }])(
@@ -130,45 +138,53 @@ describe("database-view sessionStorage hydration", () => {
         },
     );
 
-    it("preserves a valid selection, result selections and live actions", async () => {
-        const initial = activeDatabaseViewStore.getInitialState();
+    it("preserves result selections and live actions, ignoring stored actions", async () => {
+        const initial = viewStore.getInitialState();
         const store = await hydrate({
-            database: selectedDatabase,
             activeTab: "players",
             games: { ...initial.games, selectedGameId: 42 },
-            players: { ...initial.players, selectedPlayer: 7 },
+            players: { ...initial.players, selectedPlayer: 7, selectedPlayerName: "Carlsen" },
             tournaments: { ...initial.tournaments, selectedTournament: 9 },
-            clearDatabase: null,
+            setDatabase: null,
             setGamesQuery: "stored action",
         });
-        expect(store.getState().database).toEqual(selectedDatabase);
         expect(store.getState()).toMatchObject({
             activeTab: "players",
             games: { selectedGameId: 42 },
-            players: { selectedPlayer: 7 },
+            players: { selectedPlayer: 7, selectedPlayerName: "Carlsen" },
             tournaments: { selectedTournament: 9 },
-        });
-        expect(databaseRouteTarget(store.getState().database)).toEqual({
-            to: "/databases/$databaseId",
-            params: { databaseId: "selected" },
         });
         store.getState().setGamesQuery(initial.games.query);
         expect(store.getState().games.selectedGameId).toBeUndefined();
-        store.getState().clearDatabase();
-        expect(store.getState().database).toBeUndefined();
+        store.getState().setPlayersQuery({ ...initial.players.query, name: "Other" });
+        expect(store.getState().players.selectedPlayer).toBeUndefined();
+        expect(store.getState().players.selectedPlayerName).toBeUndefined();
+    });
+
+    it("bounds stored free text to 200 characters, by the setters and on hydration", async () => {
+        const long = "x".repeat(500);
+        const store = await hydrate();
+        store.getState().setPlayersQuery({ ...store.getState().players.query, name: long });
+        store.getState().setPlayersSelectedPlayer(3, long);
+        expect(store.getState().players.query.name).toHaveLength(200);
+        expect(store.getState().players.selectedPlayerName).toHaveLength(200);
+        const initial = store.getInitialState();
+        const tooLong = await hydrate({
+            players: { ...initial.players, query: { ...initial.players.query, name: long } },
+        });
+        expect(tooLong.getState().players).toEqual(initial.players);
     });
 });
 
-describe("database-view durable admission", () => {
+describe("database tab view durable admission", () => {
     const database: SuccessDatabaseInfo = {
         ...selectedDatabase,
         type: "success",
         file: { id: { id: "selected" }, kind: "database" },
         storage_size: "9007199254740993",
     };
-    const mutations: [string, (store: typeof activeDatabaseViewStore) => boolean][] = [
+    const mutations: [string, (store: DatabaseViewStoreApi) => boolean][] = [
         ["setDatabase", (store) => store.getState().setDatabase({ ...database, title: "Next" })],
-        ["clearDatabase", (store) => store.getState().clearDatabase()],
         ["setActiveTab", (store) => store.getState().setActiveTab("players")],
         [
             "setGamesQuery",
@@ -227,17 +243,17 @@ describe("database-view durable admission", () => {
         "refuses %s before publishing, then admits the same retry and reloads",
         async (_name, mutate) => {
             persistError.report.mockClear();
-            const initial = activeDatabaseViewStore.getInitialState();
+            const initial = viewStore.getInitialState();
             const previous = {
-                ...initial,
-                database,
+                activeTab: initial.activeTab,
                 games: { ...initial.games, selectedGameId: 42 },
                 players: { ...initial.players, selectedPlayer: 7 },
                 tournaments: { ...initial.tournaments, selectedTournament: 9 },
             };
             const store = await hydrate(previous);
+            store.getState().hydrateDatabase(database);
             const before = store.getState();
-            const seeded = sessionStorage.getItem("database-view");
+            const seeded = sessionStorage.getItem(PAGE_TABS_STORAGE_KEY);
             const treeKey = "11111111-1111-4111-8111-111111111111";
             const treeBytes = "unrelated tab-tree bytes";
             sessionStorage.setItem(treeKey, treeBytes);
@@ -248,20 +264,20 @@ describe("database-view durable admission", () => {
             const refused = vi.fn(() => {
                 expect(store.getState()).toBe(before);
                 expect(subscriber).not.toHaveBeenCalled();
-                expect(sessionStorage.getItem("database-view")).toBe(seeded);
+                expect(sessionStorage.getItem(PAGE_TABS_STORAGE_KEY)).toBe(seeded);
                 throw cause;
             });
             const setItem = vi
                 .spyOn(Storage.prototype, "setItem")
                 .mockImplementation(function (this: Storage, key, value) {
-                    if (this === sessionStorage && key === "database-view") return refused();
+                    if (this === sessionStorage && key === PAGE_TABS_STORAGE_KEY) return refused();
                     return nativeSetItem.call(this, key, value);
                 });
             try {
                 expect(mutate(store)).toBe(false);
                 expect(refused).toHaveBeenCalledOnce();
                 expect(store.getState()).toBe(before);
-                expect(sessionStorage.getItem("database-view")).toBe(seeded);
+                expect(sessionStorage.getItem(PAGE_TABS_STORAGE_KEY)).toBe(seeded);
                 expect(sessionStorage.getItem(treeKey)).toBe(treeBytes);
                 expect(subscriber).not.toHaveBeenCalled();
                 expect(persistError.report).toHaveBeenCalledExactlyOnceWith(
@@ -269,22 +285,17 @@ describe("database-view durable admission", () => {
                 );
 
                 vi.resetModules();
-                const refusedReload = (await import("./database")).activeDatabaseViewStore;
-                expect(JSON.parse(JSON.stringify(refusedReload.getState()))).toEqual(
-                    JSON.parse(JSON.stringify(before)),
-                );
+                const refusedReload = (await import("./database")).databaseTabStore(TAB)!;
+                expect(persistedPart(refusedReload.getState())).toEqual(persistedPart(before));
                 expect(refused).toHaveBeenCalledOnce();
-                expect(sessionStorage.getItem("database-view")).toBe(seeded);
+                expect(sessionStorage.getItem(PAGE_TABS_STORAGE_KEY)).toBe(seeded);
             } finally {
                 setItem.mockRestore();
                 unsubscribe();
             }
 
             const published = vi.fn((state: DatabaseViewStore) => {
-                expect(deserializeStorageValue(sessionStorage.getItem("database-view")!)).toEqual({
-                    state: JSON.parse(JSON.stringify(state)),
-                    version: 0,
-                });
+                expect(storedView()).toEqual(persistedPart(state));
             });
             const stop = store.subscribe(published);
             try {
@@ -293,18 +304,18 @@ describe("database-view durable admission", () => {
             } finally {
                 stop();
             }
-            const stored = sessionStorage.getItem("database-view")!;
-            const envelope = { state: JSON.parse(JSON.stringify(store.getState())), version: 0 };
-            expect(deserializeStorageValue(stored)).toEqual(envelope);
-            expect(stored).not.toBe(JSON.stringify(envelope));
+            const stored = sessionStorage.getItem(PAGE_TABS_STORAGE_KEY)!;
+            const expected = persistedPart(store.getState());
+            expect(storedView()).toEqual(expected);
+            // Stored compressed, never as plain JSON.
+            expect(() => JSON.parse(stored)).toThrow(SyntaxError);
             expect(sessionStorage.getItem(treeKey)).toBe(treeBytes);
             expect(persistError.report).toHaveBeenCalledOnce();
 
             vi.resetModules();
-            const reloaded = (await import("./database")).activeDatabaseViewStore;
-            expect(reloaded.persist.hasHydrated()).toBe(true);
-            expect(JSON.parse(JSON.stringify(reloaded.getState()))).toEqual(envelope.state);
-            expect(sessionStorage.getItem("database-view")).toBe(stored);
+            const reloaded = (await import("./database")).databaseTabStore(TAB)!;
+            expect(persistedPart(reloaded.getState())).toEqual(expected);
+            expect(sessionStorage.getItem(PAGE_TABS_STORAGE_KEY)).toBe(stored);
             expect(sessionStorage.getItem(treeKey)).toBe(treeBytes);
         },
     );
@@ -331,13 +342,9 @@ describe("database-view durable admission", () => {
             throw failure;
         });
         try {
-            expect(() => store.getState().setDatabase(database)).toThrow(failure);
-            expect(store.getState().database).toEqual(database);
-            expect(
-                deserializeStorageValue<{ state: DatabaseViewStore }>(
-                    sessionStorage.getItem("database-view")!,
-                )?.state.database,
-            ).toEqual(database);
+            expect(() => store.getState().setActiveTab("players")).toThrow(failure);
+            expect(store.getState().activeTab).toBe("players");
+            expect(storedView()).toMatchObject({ activeTab: "players" });
             expect(persistError.report).not.toHaveBeenCalled();
         } finally {
             unsubscribe();
@@ -345,7 +352,7 @@ describe("database-view durable admission", () => {
     });
 });
 
-const defaults = activeDatabaseViewStore.getInitialState();
+const defaults = openTab().getInitialState();
 const validGames = {
     isFilterExpanded: true,
     listMode: "paged" as const,
@@ -388,7 +395,7 @@ const validTournaments = {
     query: { name: null, options: { skipCount: true, sort: "name", direction: "asc" } },
 };
 
-describe("database-view panel hydration", () => {
+describe("database tab view panel hydration", () => {
     it("migrates legacy game query filters and the plies sort", async () => {
         const { playerName, tournamentId, startDate, endDate, ...query } = validGames.query;
         const store = await hydrate({
@@ -443,10 +450,7 @@ describe("database-view panel hydration", () => {
         expect(store.getState().games).toEqual(games);
         store.getState().toggleGamesOpenedSettings();
         store.getState().toggleGamesOpenedSettings();
-        const persisted = sessionStorage.getItem("database-view")!;
-        const next = await hydrate();
-        sessionStorage.setItem("database-view", persisted);
-        await next.persist.rehydrate();
+        const next = await reload();
         expect(next.getState().games).toEqual(games);
     });
 
@@ -596,14 +600,12 @@ describe("database-view panel hydration", () => {
 
     it("preserves supported filters, nulls, selections, backend bounds and the ratings tab", async () => {
         const store = await hydrate({
-            database: selectedDatabase,
             activeTab: "tournaments",
             games: validGames,
             players: validPlayers,
             tournaments: validTournaments,
         });
         expect(store.getState()).toMatchObject({
-            database: selectedDatabase,
             activeTab: "tournaments",
             games: validGames,
             players: validPlayers,
@@ -625,9 +627,8 @@ describe("database-view panel hydration", () => {
         { ...validGames, query: 7 },
         { ...validGames, query: "query" },
         { ...validGames, query: [] },
-    ])("resets incomplete games %j while the matching route remains ready", async (games) => {
+    ])("resets incomplete games %j independently", async (games) => {
         const store = await hydrate({
-            database: selectedDatabase,
             games,
             players: validPlayers,
             tournaments: validTournaments,
@@ -635,13 +636,6 @@ describe("database-view panel hydration", () => {
         expect(store.getState().games).toEqual(store.getInitialState().games);
         expect(store.getState().players).toEqual(validPlayers);
         expect(store.getState().tournaments).toEqual(validTournaments);
-        expect(
-            resolveDatabaseRoute(
-                [store.getState().database!],
-                "selected",
-                store.getState().database,
-            ),
-        ).toMatchObject({ status: "ready" });
     });
 
     it.each([
@@ -822,7 +816,7 @@ describe("database-view panel hydration", () => {
 
 describe("database result-set state", () => {
     it("shows one tournament's games with every other filter cleared in one admission", () => {
-        const store = activeDatabaseViewStore;
+        const store = viewStore;
         store.getState().setActiveTab("tournaments");
         const options = store.getState().games.query.options!;
         store.getState().setGamesQuery({
@@ -856,7 +850,7 @@ describe("database result-set state", () => {
     });
 
     it("leaves every state unchanged when the tournament switch cannot be saved", () => {
-        const store = activeDatabaseViewStore;
+        const store = viewStore;
         const before = store.getState();
         vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
             throw new DOMException("full", "QuotaExceededError");
@@ -880,16 +874,16 @@ describe("database result-set state", () => {
     });
 
     it("clears a games selection when the query is replaced", () => {
-        activeDatabaseViewStore.getState().setGamesSelectedGameId(42);
-        activeDatabaseViewStore.getState().setGamesQuery({
-            ...activeDatabaseViewStore.getState().games.query,
+        viewStore.getState().setGamesSelectedGameId(42);
+        viewStore.getState().setGamesQuery({
+            ...viewStore.getState().games.query,
             player1: 7,
         });
-        expect(activeDatabaseViewStore.getState().games.selectedGameId).toBeUndefined();
+        expect(viewStore.getState().games.selectedGameId).toBeUndefined();
     });
 
     it("resets the games page when a player filter changes", () => {
-        const store = activeDatabaseViewStore;
+        const store = viewStore;
         const options = store.getState().games.query.options!;
         store.getState().setGamesQuery({
             ...store.getState().games.query,
@@ -905,7 +899,7 @@ describe("database result-set state", () => {
     });
 
     it("resets the games page when the page size changes", () => {
-        const store = activeDatabaseViewStore;
+        const store = viewStore;
         const options = store.getState().games.query.options!;
         store.getState().setGamesQuery({
             ...store.getState().games.query,
@@ -920,7 +914,7 @@ describe("database result-set state", () => {
     });
 
     it("keeps the requested games page when only the page changes", () => {
-        const store = activeDatabaseViewStore;
+        const store = viewStore;
         const options = store.getState().games.query.options!;
         store.getState().setGamesQuery({
             ...store.getState().games.query,
@@ -935,7 +929,7 @@ describe("database result-set state", () => {
     });
 
     it("resets the players page when a name filter changes", () => {
-        const store = activeDatabaseViewStore;
+        const store = viewStore;
         const options = store.getState().players.query.options;
         store.getState().setPlayersQuery({
             ...store.getState().players.query,
@@ -951,7 +945,7 @@ describe("database result-set state", () => {
     });
 
     it("resets the players page when the page size changes", () => {
-        const store = activeDatabaseViewStore;
+        const store = viewStore;
         const options = store.getState().players.query.options;
         store.getState().setPlayersQuery({
             ...store.getState().players.query,
@@ -966,7 +960,7 @@ describe("database result-set state", () => {
     });
 
     it("keeps the requested players page when only the page changes", () => {
-        const store = activeDatabaseViewStore;
+        const store = viewStore;
         const options = store.getState().players.query.options;
         store.getState().setPlayersQuery({
             ...store.getState().players.query,
@@ -981,7 +975,7 @@ describe("database result-set state", () => {
     });
 
     it("resets the tournaments page when a name filter changes", () => {
-        const store = activeDatabaseViewStore;
+        const store = viewStore;
         const options = store.getState().tournaments.query.options;
         store.getState().setTournamentsQuery({
             ...store.getState().tournaments.query,
@@ -997,7 +991,7 @@ describe("database result-set state", () => {
     });
 
     it("resets the tournaments page when the page size changes", () => {
-        const store = activeDatabaseViewStore;
+        const store = viewStore;
         const options = store.getState().tournaments.query.options;
         store.getState().setTournamentsQuery({
             ...store.getState().tournaments.query,
@@ -1012,7 +1006,7 @@ describe("database result-set state", () => {
     });
 
     it("keeps the requested tournaments page when only the page changes", () => {
-        const store = activeDatabaseViewStore;
+        const store = viewStore;
         const options = store.getState().tournaments.query.options;
         store.getState().setTournamentsQuery({
             ...store.getState().tournaments.query,
@@ -1027,39 +1021,36 @@ describe("database result-set state", () => {
     });
 
     it("clears player and tournament selections with their result set", () => {
-        activeDatabaseViewStore.getState().setPlayersSelectedPlayer(12);
-        activeDatabaseViewStore.getState().setTournamentsSelectedTournament(5);
-        activeDatabaseViewStore.getState().setPlayersQuery({
-            ...activeDatabaseViewStore.getState().players.query,
+        viewStore.getState().setPlayersSelectedPlayer(12);
+        viewStore.getState().setTournamentsSelectedTournament(5);
+        viewStore.getState().setPlayersQuery({
+            ...viewStore.getState().players.query,
             name: "Carlsen",
         });
-        activeDatabaseViewStore.getState().setTournamentsQuery({
-            ...activeDatabaseViewStore.getState().tournaments.query,
+        viewStore.getState().setTournamentsQuery({
+            ...viewStore.getState().tournaments.query,
             name: "Candidates",
         });
-        expect(activeDatabaseViewStore.getState().players.selectedPlayer).toBeUndefined();
-        expect(activeDatabaseViewStore.getState().tournaments.selectedTournament).toBeUndefined();
+        expect(viewStore.getState().players.selectedPlayer).toBeUndefined();
+        expect(viewStore.getState().tournaments.selectedTournament).toBeUndefined();
     });
 
     it.each(["preparation", "tournaments"] as const)(
         "accepts and rehydrates '%s' as players.activeTab into a fresh store",
         async (tab) => {
-            const store = await hydrate({ database: selectedDatabase });
+            const store = await hydrate();
             store.getState().setPlayersActiveTab(tab);
             expect(store.getState().players.activeTab).toBe(tab);
+            const stored = storedView();
 
-            const persisted = sessionStorage.getItem("database-view")!;
-            const fresh = await hydrate();
-            expect(fresh.getState().players.activeTab).toBe("overview");
-
-            sessionStorage.setItem("database-view", persisted);
-            await fresh.persist.rehydrate();
+            expect((await hydrate()).getState().players.activeTab).toBe("overview");
+            const fresh = await hydrate(stored);
             expect(fresh.getState().players.activeTab).toBe(tab);
         },
     );
 
     it("round-trips 'all' listMode per list through sessionStorage without adding it to QueryOptions", async () => {
-        const store = await hydrate({ database: selectedDatabase });
+        const store = await hydrate();
         expect(store.getState().setGamesRecordsPerPage("all")).toBe(true);
         expect(store.getState().setPlayersRecordsPerPage("all")).toBe(true);
         expect(store.getState().setTournamentsRecordsPerPage("all")).toBe(true);
@@ -1072,10 +1063,7 @@ describe("database result-set state", () => {
         expect(store.getState().players.query.options).not.toHaveProperty("listMode");
         expect(store.getState().tournaments.query.options).not.toHaveProperty("listMode");
 
-        const persisted = sessionStorage.getItem("database-view")!;
-        const reloaded = await hydrate();
-        sessionStorage.setItem("database-view", persisted);
-        await reloaded.persist.rehydrate();
+        const reloaded = await reload();
         expect(reloaded.getState().games.listMode).toBe("all");
         expect(reloaded.getState().players.listMode).toBe("all");
         expect(reloaded.getState().tournaments.listMode).toBe("all");
@@ -1100,7 +1088,6 @@ describe("database result-set state", () => {
 
     it("switching to 'all' and back to a page size resets page to 1 and clears selection across all lists", async () => {
         const pagedStore = await hydrate({
-            database: selectedDatabase,
             games: {
                 ...validGames,
                 listMode: "paged",
@@ -1146,7 +1133,6 @@ describe("database result-set state", () => {
         expect(pagedStore.getState().tournaments.selectedTournament).toBeUndefined();
 
         const store = await hydrate({
-            database: selectedDatabase,
             games: {
                 ...validGames,
                 listMode: "all",
@@ -1206,12 +1192,12 @@ describe("remembered game-list sort and rebuilt database", () => {
 
     afterEach(() => {
         getDefaultStore().set(gameListSortsAtom, []);
-        gamesRevealStore.setState({ intent: null });
+        gamesRevealStore.setState({ intents: {} });
         localStorage.clear();
     });
 
     const sortBy = (sort: GameSort, direction: "asc" | "desc") => {
-        const state = activeDatabaseViewStore.getState();
+        const state = viewStore.getState();
         return state.setGamesQuery({
             ...state.games.query,
             options: { ...state.games.query.options!, sort, direction },
@@ -1219,15 +1205,15 @@ describe("remembered game-list sort and rebuilt database", () => {
     };
 
     it("opens each database with the sort last chosen in its Games tab, else file order", () => {
-        activeDatabaseViewStore.getState().setDatabase(selected);
+        viewStore.getState().setDatabase(selected);
         expect(sortBy("date", "desc")).toBe(true);
-        activeDatabaseViewStore.getState().setDatabase(other);
-        expect(activeDatabaseViewStore.getState().games.query.options).toMatchObject({
+        viewStore.getState().setDatabase(other);
+        expect(viewStore.getState().games.query.options).toMatchObject({
             sort: "id",
             direction: "asc",
         });
-        activeDatabaseViewStore.getState().setDatabase(selected);
-        expect(activeDatabaseViewStore.getState().games.query.options).toMatchObject({
+        viewStore.getState().setDatabase(selected);
+        expect(viewStore.getState().games.query.options).toMatchObject({
             sort: "date",
             direction: "desc",
             page: 1,
@@ -1238,8 +1224,8 @@ describe("remembered game-list sort and rebuilt database", () => {
     });
 
     it("records neither a filter change nor a sort the session store refused", () => {
-        activeDatabaseViewStore.getState().setDatabase(selected);
-        const state = activeDatabaseViewStore.getState();
+        viewStore.getState().setDatabase(selected);
+        const state = viewStore.getState();
         state.setGamesQuery({ ...state.games.query, outcome: "1-0" });
         expect(getDefaultStore().get(gameListSortsAtom)).toEqual([]);
         vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage) {
@@ -1250,25 +1236,26 @@ describe("remembered game-list sort and rebuilt database", () => {
     });
 
     it("a rebuilt database keeps the view and brings the shown selection back into view", () => {
-        activeDatabaseViewStore.getState().setDatabase(selected);
+        viewStore.getState().setDatabase(selected);
         sortBy("date", "desc");
-        activeDatabaseViewStore.getState().setGamesRecordsPerPage(50);
-        const state = activeDatabaseViewStore.getState();
+        viewStore.getState().setGamesRecordsPerPage(50);
+        const state = viewStore.getState();
         state.setGamesQuery({
             ...state.games.query,
             options: { ...state.games.query.options!, page: 4 },
         });
-        activeDatabaseViewStore.getState().setGamesSelectedGameId(77);
-        gamesRevealStore.setState({ intent: null });
+        viewStore.getState().setGamesSelectedGameId(77);
+        gamesRevealStore.setState({ intents: {} });
 
         const rebuilt = { ...selected, title: "Rebuilt" };
-        expect(activeDatabaseViewStore.getState().setDatabaseRevision(rebuilt)).toBe(true);
-        const after = activeDatabaseViewStore.getState();
+        expect(viewStore.getState().setDatabaseRevision(rebuilt)).toBe(true);
+        const after = viewStore.getState();
         expect(after.database).toBe(rebuilt);
         expect(after.games.selectedGameId).toBe(77);
         expect(after.games.query.options).toMatchObject({ sort: "date", pageSize: 50, page: 4 });
         expect(after.games.listMode).toBe("paged");
-        expect(gamesRevealStore.getState().intent).toEqual({
+        expect(gamesRevealStore.getState().intents[TAB]).toEqual({
+            tabId: TAB,
             database: "selected",
             target: { kind: "game", id: 77 },
             select: true,
@@ -1276,17 +1263,17 @@ describe("remembered game-list sort and rebuilt database", () => {
     });
 
     it("a rebuild leaves a pending reveal alone and reveals nothing behind another tab", () => {
-        activeDatabaseViewStore.getState().setDatabase(selected);
-        activeDatabaseViewStore.getState().setGamesSelectedGameId(77);
-        const pending = gamesRevealStore.getState().intent;
+        viewStore.getState().setDatabase(selected);
+        viewStore.getState().setGamesSelectedGameId(77);
+        const pending = gamesRevealStore.getState().intents[TAB];
         expect(pending?.target).toEqual({ kind: "lastOpened" });
-        activeDatabaseViewStore.getState().setDatabaseRevision({ ...selected, title: "Rebuilt" });
-        expect(gamesRevealStore.getState().intent).toBe(pending);
+        viewStore.getState().setDatabaseRevision({ ...selected, title: "Rebuilt" });
+        expect(gamesRevealStore.getState().intents[TAB]).toBe(pending);
 
-        gamesRevealStore.setState({ intent: null });
-        activeDatabaseViewStore.getState().setActiveTab("tournaments");
-        activeDatabaseViewStore.getState().setDatabaseRevision({ ...selected, title: "Again" });
-        expect(gamesRevealStore.getState().intent).toBeNull();
-        expect(activeDatabaseViewStore.getState().games.selectedGameId).toBe(77);
+        gamesRevealStore.setState({ intents: {} });
+        viewStore.getState().setActiveTab("tournaments");
+        viewStore.getState().setDatabaseRevision({ ...selected, title: "Again" });
+        expect(gamesRevealStore.getState().intents[TAB]).toBeUndefined();
+        expect(viewStore.getState().games.selectedGameId).toBe(77);
     });
 });

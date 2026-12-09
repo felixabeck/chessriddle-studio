@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Event, NormalizedGame, Player } from "@/bindings";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { createMemoryDatabaseViewStore } from "@/state/store/database";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
@@ -14,6 +14,10 @@ import PlayerTable from "./PlayerTable";
 import TournamentCard from "./TournamentCard";
 import TournamentTable from "./TournamentTable";
 import { INITIAL_WINDOW_ROWS } from "./useWindowedTableRows";
+import { resetViewStore } from "@/tests/databaseTabs";
+
+/** This test's database tab view, kept in memory. */
+const viewStore = createMemoryDatabaseViewStore("test-view");
 
 const mocks = vi.hoisted(() => ({
   getGames: vi.fn(),
@@ -131,7 +135,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
   localStorage.clear();
-  activeDatabaseViewStore.getState().setDatabase({
+  viewStore.getState().setDatabase({
     file,
     title: "Windowing fixture",
   } as SuccessDatabaseInfo);
@@ -143,7 +147,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetViewStore(viewStore);
   globalThis.ResizeObserver = originalResizeObserver;
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -163,8 +167,8 @@ test.each([
           count: query.options?.skipCount ? null : allPlayers.length,
         };
       });
-      activeDatabaseViewStore.getState().setPlayersRecordsPerPage("all");
-      activeDatabaseViewStore.getState().setActiveTab("players");
+      viewStore.getState().setPlayersRecordsPerPage("all");
+      viewStore.getState().setActiveTab("players");
     },
     Component: PlayerTable,
   },
@@ -181,8 +185,8 @@ test.each([
           count: query.options?.skipCount ? null : allEvents.length,
         };
       });
-      activeDatabaseViewStore.getState().setTournamentsRecordsPerPage("all");
-      activeDatabaseViewStore.getState().setActiveTab("tournaments");
+      viewStore.getState().setTournamentsRecordsPerPage("all");
+      viewStore.getState().setActiveTab("tournaments");
     },
     Component: TournamentTable,
   },
@@ -194,7 +198,7 @@ test.each([
       root.render(
         <MantineProvider env="test">
           <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-            <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+            <DatabaseViewStateContext.Provider value={viewStore}>
               <Component />
             </DatabaseViewStateContext.Provider>
           </SWRConfig>
@@ -222,7 +226,7 @@ test("CR-4: unmocked TournamentCard in All mode bounds rendered tbody rows while
       <MantineProvider env="test">
         <Provider store={createStore()}>
           <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-            <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+            <DatabaseViewStateContext.Provider value={viewStore}>
               <TournamentCard tournament={tournament} file={file} />
             </DatabaseViewStateContext.Provider>
           </SWRConfig>
@@ -256,14 +260,14 @@ test("when all three lists stay mounted, ArrowDown changes only the active tab's
   mocks.getGames.mockResolvedValue({ data: makeGames(3), count: 3 });
   mocks.getPlayers.mockResolvedValue({ data: makePlayers(3), count: 3 });
   mocks.getTournaments.mockResolvedValue({ data: makeTournaments(3), count: 3 });
-  activeDatabaseViewStore.getState().setActiveTab("games");
+  viewStore.getState().setActiveTab("games");
 
   await act(async () => {
     root.render(
       <MantineProvider env="test">
         <Provider store={createStore()}>
           <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-            <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+            <DatabaseViewStateContext.Provider value={viewStore}>
               <GameTable />
               <PlayerTable />
               <TournamentTable />
@@ -284,29 +288,29 @@ test("when all three lists stay mounted, ArrowDown changes only the active tab's
   await act(async () => {
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
-  expect(activeDatabaseViewStore.getState().games.selectedGameId).toBe(1);
-  expect(activeDatabaseViewStore.getState().players.selectedPlayer).toBeUndefined();
-  expect(activeDatabaseViewStore.getState().tournaments.selectedTournament).toBeUndefined();
+  expect(viewStore.getState().games.selectedGameId).toBe(1);
+  expect(viewStore.getState().players.selectedPlayer).toBeUndefined();
+  expect(viewStore.getState().tournaments.selectedTournament).toBeUndefined();
 
   // Switch active tab to players: ArrowDown selects player 1 only; game stays at 1.
   await act(async () => {
-    activeDatabaseViewStore.getState().setActiveTab("players");
+    viewStore.getState().setActiveTab("players");
   });
   await act(async () => {
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
-  expect(activeDatabaseViewStore.getState().games.selectedGameId).toBe(1);
-  expect(activeDatabaseViewStore.getState().players.selectedPlayer).toBe(1);
-  expect(activeDatabaseViewStore.getState().tournaments.selectedTournament).toBeUndefined();
+  expect(viewStore.getState().games.selectedGameId).toBe(1);
+  expect(viewStore.getState().players.selectedPlayer).toBe(1);
+  expect(viewStore.getState().tournaments.selectedTournament).toBeUndefined();
 
   // Switch active tab to tournaments: ArrowDown selects tournament 1 only.
   await act(async () => {
-    activeDatabaseViewStore.getState().setActiveTab("tournaments");
+    viewStore.getState().setActiveTab("tournaments");
   });
   await act(async () => {
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
-  expect(activeDatabaseViewStore.getState().games.selectedGameId).toBe(1);
-  expect(activeDatabaseViewStore.getState().players.selectedPlayer).toBe(1);
-  expect(activeDatabaseViewStore.getState().tournaments.selectedTournament).toBe(1);
+  expect(viewStore.getState().games.selectedGameId).toBe(1);
+  expect(viewStore.getState().players.selectedPlayer).toBe(1);
+  expect(viewStore.getState().tournaments.selectedTournament).toBe(1);
 });

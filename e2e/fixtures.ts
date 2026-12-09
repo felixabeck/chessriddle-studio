@@ -1019,6 +1019,19 @@ export async function goToLibrary(page: Page) {
     await libraryLink(page).click();
 }
 
+/** The route of a database tab; a link to `/databases/<id>` opens a new one there. */
+export const DATABASE_TAB_URL = /\/database-tabs\/[0-9a-f-]{36}$/;
+
+/** The navigation row's link to the latest opened database tab. */
+export function databaseTabLink(page: Page) {
+    return page.locator("nav [data-database-tab] a").last();
+}
+
+/** Shows the latest opened database tab again. */
+export async function goToDatabaseTab(page: Page) {
+    await databaseTabLink(page).click();
+}
+
 export async function goToBoards(page: Page) {
     await page.locator("header [role='tablist'] [role='tab']").first().click();
 }

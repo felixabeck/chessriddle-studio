@@ -118,22 +118,33 @@ async function listLinkDatabases(linkId: string, current: string | undefined) {
  * Deletes the database with the cleanup the Library uses. A deletion that reported its error
  * only afterwards has removed the database and counts as done; every other failure is thrown.
  */
-async function deleteOpponentDatabase(deps: OpponentFlowDeps, handle: DatabaseHandle) {
+async function deleteOpponentDatabase(
+    deps: OpponentFlowDeps,
+    handle: DatabaseHandle,
+    replacedBy?: DatabaseHandle,
+) {
     try {
         await deleteDatabaseAndInvalidate(handle, tauri.deleteDatabase, (deleted) =>
-            forgetDeletedDatabase(deleted, deps.store, deps.mutateCache),
+            forgetDeletedDatabase(deleted, deps.store, deps.mutateCache, { replacedBy }),
         );
     } catch (cause) {
         if (normalizeError(cause).category !== "applied-despite-error") throw cause;
     }
 }
 
-/** Deletes each database and returns how many are still there; each failure is logged. */
-async function deleteAll(deps: OpponentFlowDeps, databases: readonly DatabaseDescriptor[]) {
+/**
+ * Deletes each database and returns how many are still there; each failure is logged. With
+ * `replacedBy`, the database tabs of a deleted database show that database instead.
+ */
+async function deleteAll(
+    deps: OpponentFlowDeps,
+    databases: readonly DatabaseDescriptor[],
+    replacedBy?: DatabaseHandle,
+) {
     let remaining = 0;
     for (const database of databases) {
         try {
-            await deleteOpponentDatabase(deps, database.handle);
+            await deleteOpponentDatabase(deps, database.handle, replacedBy);
         } catch (cause) {
             remaining += 1;
             warnSafely(
@@ -229,7 +240,7 @@ async function importLink(
     await refreshListing(deps);
     // The link switches first; the previous database goes only once the new one is in place.
     store.set(opponentLinksAtom, (links) => withOpponentDatabase(links, linkId, filename));
-    if (previous) cleanup.leftovers += await deleteAll(deps, [previous]);
+    if (previous) cleanup.leftovers += await deleteAll(deps, [previous], outcome.database);
     return {
         kind: "imported",
         games: outcome.accounts.reduce((sum, account) => sum + account.games, 0),

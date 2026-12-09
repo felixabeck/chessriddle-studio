@@ -1,15 +1,16 @@
 import { MantineProvider } from "@mantine/core";
-import { Provider as JotaiProvider } from "jotai";
+import { getDefaultStore } from "jotai";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { activeDatabaseViewStore } from "@/state/store/database";
-import { decodeCompressedOrJson } from "@/state/store/debouncedStorage";
+import { commitPageTabsAtom, PAGE_TABS_STORAGE_KEY } from "@/state/pageTabs";
+import { databaseTabStore, resetDatabaseTabStoresForTests } from "@/state/store/database";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import type { DatabaseList, SuccessDatabaseInfo } from "@/utils/db";
 import DatabaseView from "./DatabaseView";
-import { resolveDatabaseRoute } from "./databaseRoute";
+
+const TAB = "8b0c8f0e-5f3a-4f0e-9d3e-111111111111";
 
 const mocks = vi.hoisted(() => ({
   data: undefined as DatabaseList | undefined,
@@ -31,7 +32,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 vi.mock("@tanstack/react-router", () => ({
-  useParams: () => ({ databaseId: "db-1" }),
+  useParams: () => ({ tabId: TAB }),
   useNavigate: () => mocks.navigate,
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
 }));
@@ -87,7 +88,8 @@ let root: Root;
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
-  activeDatabaseViewStore.setState(activeDatabaseViewStore.getInitialState(), true);
+  resetDatabaseTabStoresForTests();
+  getDefaultStore().set(commitPageTabsAtom, () => ({ pages: [], databases: [] }), "refuse");
   mocks.data = {
     databases: [fresh],
     unread: [],
@@ -103,7 +105,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await act(async () => root.unmount());
   host.remove();
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetDatabaseTabStoresForTests();
   sessionStorage.clear();
 });
 
@@ -111,64 +113,69 @@ async function render() {
   await act(async () =>
     root.render(
       <MantineProvider>
-        <JotaiProvider>
-          <DatabaseView />
-        </JotaiProvider>
+        <DatabaseView />
       </MantineProvider>,
     ),
   );
 }
 
-test.each(["synchronizing", "ready"] as const)(
-  "%s refusal preserves the admitted view and attempts once for unchanged inputs",
-  async (status) => {
-    const previous: SuccessDatabaseInfo = {
-      ...fresh,
-      file: status === "synchronizing" ? { id: { id: "previous" }, kind: "database" } : fresh.file,
-      collection: { ...fresh.collection!, generation: "admitted-generation" },
-    };
-    activeDatabaseViewStore.getState().setDatabase(previous);
-    const before = activeDatabaseViewStore.getState();
-    const seeded = JSON.stringify({ state: before, version: 0 });
-    sessionStorage.setItem("database-view", seeded);
-    const nativeSetItem = Storage.prototype.setItem;
-    const refused = vi.fn(() => {
-      expect(activeDatabaseViewStore.getState()).toBe(before);
-      expect(sessionStorage.getItem("database-view")).toBe(seeded);
-      throw new DOMException("quota", "QuotaExceededError");
-    });
-    const setItem = vi
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementation(function (this: Storage, key, value) {
-        if (this === sessionStorage && key === "database-view") return refused();
-        return nativeSetItem.call(this, key, value);
-      });
-    try {
-      await render();
-      await render();
-      expect(refused).toHaveBeenCalledOnce();
-      expect(mocks.report).toHaveBeenCalledOnce();
-      expect(activeDatabaseViewStore.getState()).toBe(before);
-      expect(sessionStorage.getItem("database-view")).toBe(seeded);
-      expect(decodeCompressedOrJson(seeded)).toMatchObject({
-        state: { database: { collection: { generation: "admitted-generation" } } },
-      });
-      expect(resolveDatabaseRoute(mocks.data!.databases, "db-1", before.database).status).toBe(
-        status,
-      );
-      expect(
-        host.querySelector("[data-game-table], [data-player-table], [data-tournament-table]") !==
-          null,
-      ).toBe(status === "ready");
-      expect(
-        host.querySelector("[data-game-table]")?.textContent?.includes("games table") ?? false,
-      ).toBe(status === "ready");
-      expect(mocks.requestKeys.mock.calls.length > 0).toBe(status === "ready");
-      for (const [key] of mocks.requestKeys.mock.calls) {
-        expect(key).toEqual(["games", previous.file, before.games.query, "admitted-generation"]);
-      }
-    } finally {
-      setItem.mockRestore();
-    }
-  },
-);
+function openTab(view?: unknown) {
+  getDefaultStore().set(
+    commitPageTabsAtom,
+    () => ({
+      pages: [],
+      databases: [{ id: TAB, database: fresh.file, ...(view ? { view } : {}) }],
+    }),
+    "refuse",
+  );
+  return databaseTabStore(TAB)!;
+}
+
+test("a refused view write of a shown tab is not published and is reported once", async () => {
+  const store = openTab();
+  await render();
+  expect(store.getState().database).toEqual(fresh);
+  const before = store.getState();
+  const seeded = sessionStorage.getItem(PAGE_TABS_STORAGE_KEY);
+  const nativeSetItem = Storage.prototype.setItem;
+  const refused = vi.fn(() => {
+    throw new DOMException("quota", "QuotaExceededError");
+  });
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+    if (this === sessionStorage && key === PAGE_TABS_STORAGE_KEY) return refused();
+    return nativeSetItem.call(this, key, value);
+  });
+  let admitted: boolean | undefined;
+  await act(async () => {
+    admitted = store.getState().setActiveTab("players");
+  });
+  expect(admitted).toBe(false);
+  expect(refused).toHaveBeenCalledOnce();
+  expect(mocks.report).toHaveBeenCalledOnce();
+  expect(store.getState()).toBe(before);
+  expect(sessionStorage.getItem(PAGE_TABS_STORAGE_KEY)).toBe(seeded);
+});
+
+test("a restored tab meets the listing without a write and keeps its stored view", async () => {
+  const store = openTab({
+    activeTab: "players",
+    games: {
+      isFilterExpanded: false,
+      listMode: "paged",
+      selectedGameId: 7,
+      query: {
+        options: { skipCount: false, page: 3, pageSize: 25, sort: "id", direction: "asc" },
+        player1: 42,
+        sides: "WhiteBlack",
+      },
+    },
+  });
+  const writes = vi.spyOn(Storage.prototype, "setItem");
+  await render();
+  expect(store.getState().database).toEqual(fresh);
+  expect(store.getState().activeTab).toBe("players");
+  expect(store.getState().games.selectedGameId).toBe(7);
+  expect(store.getState().games.query.options?.page).toBe(3);
+  expect(store.getState().games.query.player1).toBe(42);
+  expect(writes.mock.calls.filter(([key]) => key === PAGE_TABS_STORAGE_KEY)).toHaveLength(0);
+});

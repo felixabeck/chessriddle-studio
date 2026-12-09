@@ -10,9 +10,10 @@ import {
   referenceDbAtom,
   type DatabaseConversionEntry,
 } from "@/state/atoms";
-import { activeDatabaseViewStore } from "@/state/store/database";
+import { createMemoryDatabaseViewStore } from "@/state/store/database";
 import { databaseHandleKey, type SuccessDatabaseInfo } from "@/utils/db";
 import { useConversionProgress } from "@/hooks/useConversionProgress";
+import { resetViewStore } from "@/tests/databaseTabs";
 
 const mocks = vi.hoisted(() => ({
   language: "en-US",
@@ -311,6 +312,9 @@ function DatabasesPage() {
 }
 import { AccountCard } from "@/components/home/AccountCard";
 
+/** This test's database tab view, kept in memory. */
+const viewStore = createMemoryDatabaseViewStore("test-view");
+
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 type ConvertProgress = {
@@ -569,7 +573,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  activeDatabaseViewStore.getState().clearDatabase();
+  resetViewStore(viewStore);
   sessionStorage.clear();
 });
 
@@ -608,18 +612,11 @@ async function startAddDatabase() {
   await vi.waitFor(() => expect(convertCalls.length).toBeGreaterThanOrEqual(1));
 }
 
-test("the database overview ends the active database session on mount", async () => {
-  activeDatabaseViewStore.getState().setDatabase(successDatabase(handleB, "Existing"));
-  await renderRoute();
-  expect(activeDatabaseViewStore.getState().database).toBeUndefined();
-});
-
-test("the database overview preserves a database set after mount", async () => {
-  await renderRoute();
+test("the database overview leaves the views of open database tabs alone", async () => {
   const database = successDatabase(handleB, "Existing");
-  await act(async () => activeDatabaseViewStore.getState().setDatabase(database));
+  viewStore.getState().setDatabase(database);
   await renderRoute();
-  expect(activeDatabaseViewStore.getState().database).toEqual(database);
+  expect(viewStore.getState().database).toEqual(database);
 });
 
 test("DatabasesPage error cards have Delete but no reference toggle; successful cards retain the toggle", async () => {

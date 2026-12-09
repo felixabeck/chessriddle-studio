@@ -13,9 +13,9 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { publishDatabaseList } from "@/hooks/useDatabaseList";
 import { tauri } from "@/platform/tauri";
 import {
-  activeDatabaseViewStore,
   clearGameSelection,
-  useActiveDatabaseViewStore,
+  type DatabaseViewStoreApi,
+  useDatabaseViewStore,
 } from "@/state/store/database";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import { refreshDatabaseGameQueriesOrNotify } from "./databaseMutation";
@@ -54,12 +54,18 @@ function sortLabel(sort: GameSort, t: TFunction): string {
  * collection's PGN file is rewritten in that order. References to games by number (open tabs,
  * recent games, last-opened marks, the selected row) move with them.
  */
-export function DatabaseMenu({ database }: { database: SuccessDatabaseInfo }) {
+export function DatabaseMenu({
+  database,
+  store,
+}: {
+  database: SuccessDatabaseInfo;
+  store: DatabaseViewStoreApi;
+}) {
   const { t } = useTranslation();
   const jotaiStore = useJotaiStore();
   const { cache, mutate } = useSWRConfig();
   const [confirming, setConfirming] = useState(false);
-  const options = useActiveDatabaseViewStore((state) => state.games.query.options);
+  const options = useDatabaseViewStore(store, (state) => state.games.query.options);
   const sort: GameSort = options?.sort ?? "id";
   const direction: SortDirection = sort === "newest" ? "desc" : (options?.direction ?? "asc");
   const column = sortLabel(sort, t);
@@ -68,14 +74,14 @@ export function DatabaseMenu({ database }: { database: SuccessDatabaseInfo }) {
 
   const renumber = async () => {
     const file = database.file;
-    const view = activeDatabaseViewStore.getState();
-    const selected = view.games.selectedGameId;
+    const state = store.getState();
+    const selected = state.games.selectedGameId;
     const tracked = trackedDatabaseGames(jotaiStore, file, selected);
     try {
       const result = await tauri.renumberGames(file, { sort, direction }, tracked);
       const moved = applyGameRenumbering(jotaiStore, file, tracked, result, selected);
-      clearGameSelection();
-      activeDatabaseViewStore.getState().setGamesSelectedGameId(moved);
+      clearGameSelection(state.id);
+      store.getState().setGamesSelectedGameId(moved);
       notifications.show({
         color: "success",
         message: t("Databases.Renumber.Done", { count: result.games }),

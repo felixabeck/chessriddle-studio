@@ -150,7 +150,6 @@ export async function saveDbGameHeaders(args: {
 export type DatabaseRemovalState = {
     selected: string | null;
     reference: DatabaseHandle | null;
-    active?: SuccessDatabaseInfo;
 };
 
 /** Clears every renderer state slot that could still target a deleted capability. */
@@ -161,7 +160,6 @@ export function invalidateDeletedDatabase(
     return {
         selected: state.selected === databaseHandleKey(deleted) ? null : state.selected,
         reference: sameDatabaseHandle(state.reference, deleted) ? null : state.reference,
-        active: sameDatabaseHandle(state.active?.file, deleted) ? undefined : state.active,
     };
 }
 
