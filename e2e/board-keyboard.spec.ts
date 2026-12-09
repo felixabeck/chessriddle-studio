@@ -125,20 +125,46 @@ for (const mode of ["diff", "all"] as const) {
                 mode === "all" ? 3 : 1,
             );
             expect(indicators.filter((indicator) => indicator.text === "+1")).toHaveLength(1);
-            // Dark card: black pieces carry a light outline, white pieces need none.
-            const filters = await page
-                .locator("[data-material-piece]")
-                .evaluateAll((pieces) =>
-                    pieces.map((piece) => [
-                        piece.getAttribute("data-material-piece")!.split("-")[0],
-                        getComputedStyle(piece).filter,
-                    ]),
-                );
+            // Dark card: black pieces carry an outline in the muted text colour, white pieces need
+            // none. It is sharp and sits on each kind's group: a soft per-piece glow veiled the
+            // overlapped neighbour.
+            const readFilters = () =>
+                page.locator("[data-material-piece]").evaluateAll((pieces) => {
+                    const probe = document.createElement("span");
+                    probe.style.color = "var(--cf-muted-foreground)";
+                    document.body.append(probe);
+                    const outline = getComputedStyle(probe).color;
+                    probe.remove();
+                    return pieces.map((piece) => ({
+                        color: piece.getAttribute("data-material-piece")!.split("-")[0],
+                        pieceFilter: getComputedStyle(piece).filter,
+                        groupFilter: getComputedStyle(piece.parentElement!).filter,
+                        outline,
+                    }));
+                });
+            const filters = await readFilters();
             expect(filters.length).toBeGreaterThan(0);
-            for (const [color, filter] of filters) {
-                if (color === "black") expect(filter).toContain("drop-shadow");
-                else expect(filter).toBe("none");
+            for (const { color, pieceFilter, groupFilter, outline } of filters) {
+                expect(pieceFilter).toBe("none");
+                if (color === "black") {
+                    const shadows = groupFilter.match(/drop-shadow\(/g) ?? [];
+                    const blurs = [...groupFilter.matchAll(/-?[\d.]+px -?[\d.]+px (-?[\d.]+px)/g)];
+                    const colours = groupFilter.match(/rgba?\([^)]*\)/g) ?? [];
+                    expect(shadows.length).toBeGreaterThan(0);
+                    expect(blurs.map((blur) => blur[1])).toEqual(shadows.map(() => "0px"));
+                    expect(colours).toEqual(shadows.map(() => outline));
+                } else expect(groupFilter).toBe("none");
             }
+            // Light mode keeps every piece as drawn.
+            const scheme = page.locator("html");
+            await scheme.evaluate((html) =>
+                html.setAttribute("data-mantine-color-scheme", "light"),
+            );
+            for (const { pieceFilter, groupFilter } of await readFilters()) {
+                expect(pieceFilter).toBe("none");
+                expect(groupFilter).toBe("none");
+            }
+            await scheme.evaluate((html) => html.setAttribute("data-mantine-color-scheme", "dark"));
             for (const bar of geometry.bars) {
                 for (const indicator of bar.indicators) {
                     for (const clip of geometry.clips) {

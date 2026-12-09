@@ -47,11 +47,16 @@ export default function ShowMaterial({
     return [
       <Group key={side} gap={6} wrap="nowrap" data-material-side={side}>
         {kinds.map(({ role, count }) => (
-          <Group key={role} gap={0} wrap="nowrap">
+          <Group
+            key={role}
+            gap={0}
+            wrap="nowrap"
+            className={classes.kind}
+            data-material-color={pieceColor}
+          >
             {Array.from({ length: count }, (_, index) => (
               <div
                 key={index}
-                className={classes.piece}
                 data-material-piece={`${pieceColor}-${role}`}
                 style={{ marginLeft: index === 0 ? 0 : PIECE_OVERLAP }}
               >

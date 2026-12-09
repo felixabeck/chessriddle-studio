@@ -117,3 +117,22 @@ test.each([undefined, "white", "black"] as const)(
     expect(host.querySelector("[data-material-piece]")).toBeNull();
   },
 );
+
+test("each kind's overlapping pieces share one group carrying their colour, the dark-mode outline's target", async () => {
+  await render({ fen: KNIGHT_AND_PAWN_FOR_BISHOP, mode: "all" });
+  // One outline around each kind's pieces: a per-piece outline spilled over the overlapped neighbour.
+  const kinds = Array.from(host.querySelectorAll<HTMLElement>("[data-material-color]")).map(
+    (kind) => ({
+      color: kind.dataset.materialColor,
+      pieces: Array.from(kind.children).map(
+        (piece) => (piece as HTMLElement).dataset.materialPiece,
+      ),
+    }),
+  );
+  expect(kinds).toEqual([
+    { color: "black", pieces: ["black-pawn"] },
+    { color: "black", pieces: ["black-bishop"] },
+    { color: "white", pieces: ["white-pawn", "white-pawn"] },
+    { color: "white", pieces: ["white-knight"] },
+  ]);
+});
