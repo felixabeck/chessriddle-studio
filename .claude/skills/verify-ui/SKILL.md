@@ -95,6 +95,13 @@ now does (proof 2 below).
    release through the signed catalog and checks `endgame-tables/krpkr.tables` in the app data
    directory, then sees a rook exercise start without a restart (`ET2`) and one move judged by the
    downloaded tables (`ET3`). It needs the network (34 MB).
+   `pnpm verify:app --endgame-tab-switch` installs the catalog Stockfish, opens Endgames (on the rook
+   family when this machine has `krpkr.tables` installed, copied read-only into the throwaway
+   profile), then four times plays a move, leaves the tab while it is judged (a blank New Tab, a
+   new game against Stockfish, the aborted game with dragged moves at Slow and Instant replies),
+   returns and plays the next move (`ES2A`–`ES2D`). It then checks the notation's top bar and table
+   view (`ES3`), and that a dragged move stays on its square frame by frame while the move and
+   Studio's reply each play one sound (`ES4`). It needs the network for Stockfish.
 
    **What it cannot reach, permanently:** native GTK chrome. The menu bar, the
    window decorations and every file dialog are drawn by GTK, not by the page,

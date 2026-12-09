@@ -195,7 +195,8 @@ vi.mock("jotai", async () => {
         notationSettings.subscribe,
         () => notationSettings.evaluations,
       );
-      if (atom === atoms.variations || atom === atoms.diagrams) return true;
+      if (atom === atoms.variations) return notationSettings.showVariations;
+      if (atom === atoms.diagrams) return true;
       if (atom === atoms.evaluations) return evaluations;
       if (atom === atoms.comments) return notationSettings.showComments;
       if (atom === atoms.opponentPreparation) return prep;
@@ -287,12 +288,17 @@ vi.mock("./OpeningName", () => ({
     openingNameMock.name === null ? null : <p data-opening-name>{openingNameMock.name}</p>,
 }));
 vi.mock("@/components/common/MiniBoard", () => ({ MiniBoard: () => null }));
+const fixedViewContext = vi.hoisted(() => ({ current: null as React.Context<boolean> | null }));
 vi.mock("./CompleteMoveCell", async () => ({
   NotationMoveActionsContext: (await import("react")).createContext<
     import("./CompleteMoveCell").NotationMoveActions | undefined
   >(undefined),
+  NotationFixedViewContext: (fixedViewContext.current = (await import("react")).createContext(
+    false,
+  )),
   default: (props: any) => {
     const store = React.useContext(TreeStateContext)!;
+    const fixedView = React.useContext(fixedViewContext.current!);
     const repertoireView = React.useContext(RepertoireNotationContext);
     const path = pathForNotationNode(props.nodeIndex, props.node)!;
     return (
@@ -307,6 +313,7 @@ vi.mock("./CompleteMoveCell", async () => ({
         <button
           type="button"
           data-move-cell="true"
+          data-fixed-view={fixedView ? "true" : undefined}
           data-node={props.node.san}
           data-current={props.isCurrentVariation ? "true" : "false"}
           data-starting-comment={props.startingComment}
@@ -1740,6 +1747,71 @@ test("table notation shows the live engine score ahead of the saved one", async 
 
   expect(host.querySelector('[data-node="e4"]')?.getAttribute("data-score-text")).toBe("+0.3");
   expect(host.querySelector('[data-node="e5"]')?.getAttribute("data-score-text")).toBe("-1.5");
+});
+
+describe("fixed view", () => {
+  // 1.e4 (1.d4) 1...e5, with a comment before the first move (its own row in every layout).
+  const renderNotation = async (props: { moveActions: false; fixedView?: boolean }) => {
+    const state = defaultTree();
+    const e4 = createNode({
+      fen: "e4 b - - 0 1",
+      move: parseUci("e2e4")!,
+      san: "e4",
+      halfMoves: 1,
+    });
+    const d4 = createNode({
+      fen: "d4 b - - 0 1",
+      move: parseUci("d2d4")!,
+      san: "d4",
+      halfMoves: 1,
+    });
+    const e5 = createNode({
+      fen: "e5 w - - 0 2",
+      move: parseUci("e7e5")!,
+      san: "e5",
+      halfMoves: 2,
+    });
+    e4.children = [e5];
+    state.root.children = [e4, d4];
+    state.root.comment = "The main move.";
+    store.getState().setState(state);
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <WorkspaceTabScope tabId="notation-test">
+            <GameNotation {...props} />
+          </WorkspaceTabScope>
+        </TreeStateContext.Provider>,
+      );
+    });
+  };
+
+  test("a notation without edit actions follows the table view and Show variations (the endgame trainer)", async () => {
+    notationSettings.tableView = true;
+    notationSettings.showVariations = false;
+    await renderNotation({ moveActions: false });
+    expect(host.querySelector("table")).not.toBeNull();
+    expect(host.querySelector('[data-node="d4"]')).toBeNull();
+    expect(host.querySelector("[data-fixed-view]")).toBeNull();
+  });
+
+  test("a fixed view stays an inline list with every variation (a puzzle's variation tree)", async () => {
+    notationSettings.tableView = true;
+    notationSettings.showVariations = false;
+    await renderNotation({ moveActions: false, fixedView: true });
+    expect(host.querySelector("table")).toBeNull();
+    expect(host.querySelector('[data-node="d4"]')).not.toBeNull();
+    // Its cells learn the view is fixed, so they show glyphs with comments off.
+    expect(host.querySelector('[data-node="e4"]')?.getAttribute("data-fixed-view")).toBe("true");
+  });
+
+  test("a fixed view's comment rows stay inline too", async () => {
+    notationSettings.tableView = true;
+    notationSettings.showComments = true;
+    await renderNotation({ moveActions: false, fixedView: true });
+    expect(host.querySelector('[data-comment="The main move."]')).not.toBeNull();
+    expect(host.querySelector("table")).toBeNull();
+  });
 });
 
 test("Show evaluations alone decides the table's evaluation numbers, not Show comments", async () => {

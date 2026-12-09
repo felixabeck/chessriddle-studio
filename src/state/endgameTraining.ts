@@ -11,6 +11,7 @@ import type {
 } from "@/bindings";
 import { normalizeError, type AppErrorCategory } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
+import { playMoveSound } from "@/utils/moveSound";
 import { uciLineTree } from "@/utils/uciLine";
 import { registerTabDisposer } from "./atoms/tabFamilies";
 import { createTreeStore, type TreeStore } from "./store/tree";
@@ -233,8 +234,15 @@ const INSTANT_REPLIES: ReplyTiming = {
     now: () => performance.now(),
 };
 
+/** Sounds a move from its SAN; production uses the boards' shared move sound. */
+export type MoveSound = (san: string) => void;
+
 /** Sessions live in memory per tab, like ChessRiddle training: nothing of an exercise is stored. */
-export function createEndgameSessions(api: EndgameApi, timing: ReplyTiming = INSTANT_REPLIES) {
+export function createEndgameSessions(
+    api: EndgameApi,
+    timing: ReplyTiming = INSTANT_REPLIES,
+    moveSound: MoveSound = () => {},
+) {
     const entries = new Map<string, Entry>();
     const ensure = (tabId: string) => {
         let entry = entries.get(tabId);
@@ -260,6 +268,15 @@ export function createEndgameSessions(api: EndgameApi, timing: ReplyTiming = INS
         );
         store.getState().goToEnd();
         return store;
+    };
+    /**
+     * A move that enters the line now, the trainee's or Studio's reply, sounds like a move on any
+     * other board. A rebuilt line (take-back, shown move, a new position, a retried judgement)
+     * adds no move and stays silent.
+     */
+    const sound = (store: TreeStore) => {
+        const san = store.getState().currentNode().san;
+        if (san) moveSound(san);
     };
     const live = (tabId: string, entry: Entry, identity: symbol) =>
         entries.get(tabId) === entry && entry.request === identity;
@@ -309,18 +326,26 @@ export function createEndgameSessions(api: EndgameApi, timing: ReplyTiming = INS
         }
     };
 
-    const judge = async (tabId: string, entry: Entry, moves: readonly string[]) => {
+    /** `played`: the last move was just entered on the board, not repeated by Retry. */
+    const judge = async (
+        tabId: string,
+        entry: Entry,
+        moves: readonly string[],
+        played: boolean,
+    ) => {
         const exercise = entry.state.exercise;
         if (!exercise) return;
         const identity = Symbol("endgame judgement");
         entry.request = identity;
         const playedAt = timing.now();
+        const judged = notation(exercise, moves);
         publish(entry, {
             phase: "judging",
             moves,
             failure: null,
-            treeStore: notation(exercise, moves),
+            treeStore: judged,
         });
+        if (played) sound(judged);
         try {
             const judgement = await api.endgameJudgeMove({
                 startFen: exercise.fen,
@@ -348,21 +373,19 @@ export function createEndgameSessions(api: EndgameApi, timing: ReplyTiming = INS
                 await timing.wait(pause);
                 if (!live(tabId, entry, identity)) return;
             }
+            const replied = judgement.reply ? notation(exercise, next) : entry.state.treeStore;
             if (judgement.kind === "continue") {
+                publish(entry, { phase: "playing", moves: next, treeStore: replied });
+            } else {
                 publish(entry, {
-                    phase: "playing",
+                    phase: "secured",
+                    secured: judgement.reason,
                     moves: next,
-                    treeStore: notation(exercise, next),
+                    treeStore: replied,
+                    results: solved(entry.state),
                 });
-                return;
             }
-            publish(entry, {
-                phase: "secured",
-                secured: judgement.reason,
-                moves: next,
-                treeStore: notation(exercise, next),
-                results: solved(entry.state),
-            });
+            if (judgement.reply && replied) sound(replied);
         } catch (cause) {
             if (live(tabId, entry, identity))
                 publish(entry, { phase: "failed", failure: failure("judge", cause) });
@@ -474,7 +497,7 @@ export function createEndgameSessions(api: EndgameApi, timing: ReplyTiming = INS
             const tree = state.treeStore?.getState();
             if (tree && tree.position.length !== state.moves.length) return;
             publish(entry, { arrow: null });
-            void judge(tabId, entry, [...state.moves, uci]);
+            void judge(tabId, entry, [...state.moves, uci], true);
         },
         /** Removes the trainee's last move after a thrown move or a failed judgement. */
         takeBack(tabId: string) {
@@ -547,7 +570,8 @@ export function createEndgameSessions(api: EndgameApi, timing: ReplyTiming = INS
             if (!entry || !failed) return;
             const requested = entry.state.requested;
             if (failed.operation === "next" && requested) await this.next(tabId, requested);
-            else if (failed.operation === "judge") await judge(tabId, entry, entry.state.moves);
+            else if (failed.operation === "judge")
+                await judge(tabId, entry, entry.state.moves, false);
         },
     };
 }
@@ -561,6 +585,7 @@ export const endgameSessions = createEndgameSessions(
         endgameJudgeMove: (request) => tauri.endgameJudgeMove(request),
     },
     { ...INSTANT_REPLIES, delay: currentReplyDelay },
+    playMoveSound,
 );
 
 registerTabDisposer((tabId) => endgameSessions.remove(tabId));

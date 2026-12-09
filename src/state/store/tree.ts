@@ -47,7 +47,7 @@ import {
     recordReportMarkWrite,
     type ReviewJudgementEntry,
 } from "@/utils/gameReview";
-import { playSound } from "@/utils/sound";
+import { playMoveSound } from "@/utils/moveSound";
 import {
     isValidPositionName,
     normalizePositionName,
@@ -644,11 +644,6 @@ function stepIntoChild(
     if (!child?.move || !child.san) return {};
     if (sound) playMoveSound(child.san);
     return { position: [...path, index] };
-}
-
-/** A checkmate (`#`) sounds as a check, like `+`. */
-function playMoveSound(san: string): void {
-    playSound(san.includes("x"), san.includes("+") || san.includes("#"));
 }
 
 type TreeSet = Parameters<StateCreator<TreeStoreState>>[0];

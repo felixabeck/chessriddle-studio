@@ -19,6 +19,7 @@ import { getDefaultStore, useAtom, useSetAtom } from "jotai";
 import { type ReactNode, useCallback, useEffect, useId, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import GameNotation from "@/components/common/GameNotation";
+import NotationColumn from "@/components/common/NotationColumn";
 import ReplyPaceControl from "@/components/puzzles/ReplyPaceControl";
 import { TreeStateProvider } from "@/components/common/TreeStateContext";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
@@ -452,14 +453,15 @@ export default function EndgameTraining({ id }: { id: string }) {
           </Stack>
         </Paper>
       </Portal>
+      {/* The engine game's notation, top bar included; the trainer owns its line, so no edit actions. */}
       <Portal target="#bottomRight" style={{ height: "100%" }}>
-        <Paper withBorder p="md" h="100%" className={classes.notation}>
-          {treeStore && (
-            <TreeStateProvider store={treeStore}>
-              <GameNotation moveActions={false} />
-            </TreeStateProvider>
-          )}
-        </Paper>
+        {treeStore && (
+          <TreeStateProvider store={treeStore}>
+            <NotationColumn>
+              <GameNotation topBar moveActions={false} />
+            </NotationColumn>
+          </TreeStateProvider>
+        )}
       </Portal>
     </>
   );

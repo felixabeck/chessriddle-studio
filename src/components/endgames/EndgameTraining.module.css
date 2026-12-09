@@ -109,8 +109,3 @@
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-sm);
 }
-
-.notation {
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-}

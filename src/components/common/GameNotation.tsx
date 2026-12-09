@@ -82,6 +82,7 @@ import {
   type TreeNode,
 } from "@/utils/treeReducer";
 import CompleteMoveCell, {
+  NotationFixedViewContext,
   NotationMoveActionsContext,
   type NotationMoveActions,
 } from "./CompleteMoveCell";
@@ -466,6 +467,7 @@ function GameNotation({
   arrange,
   headerActions,
   moveActions,
+  fixedView,
   markOpenVariations,
   repertoireView,
   hidden,
@@ -476,7 +478,13 @@ function GameNotation({
   arrange?: NotationArrangeProps;
   /** Optional controls rendered at the right end of the notation header after the View menu. */
   headerActions?: React.ReactNode;
+  /** Replaces the right-click edit actions; `false` offers none (a line its owner keeps). */
   moveActions?: NotationMoveActions;
+  /**
+   * Shows every variation in the inline list whatever the view settings: a puzzle's variation
+   * tree, whose side lines are the attempts to compare.
+   */
+  fixedView?: boolean;
   /**
    * Frame side lines that are one move long. Set where the tree is a file being built (the
    * analysis board); a puzzle solution, a database preview or a game in play has no line to finish.
@@ -511,6 +519,8 @@ function GameNotation({
   const showVariations = useAtomValue(useTabAtom(showVariationsFamily));
   const showDiagrams = useAtomValue(useTabAtom(showDiagramsFamily));
   const [tableView] = useAtom(tableViewAtom);
+  /** The table view setting, unless the view is fixed to the inline list. */
+  const tableLayout = fixedView ? false : tableView;
   const [collapsedVariations, setCollapsedVariations] = useState<Set<string>>(() => new Set());
   const [revealedVariations, setRevealedVariations] = useState<Set<string>>(() => new Set());
   const storedPreparation = useAtomValue(opponentPreparationAtom);
@@ -661,10 +671,10 @@ function GameNotation({
       return { rows: [], index: { root, links: new WeakMap() }, rowForNode: new Map() };
     }
     return buildNotationRows(root, {
-      showVariations: moveActions === undefined ? showVariations : true,
+      showVariations: fixedView ? true : showVariations,
       showComments,
       showDiagrams,
-      tableView: moveActions === undefined ? tableView : false,
+      tableView: tableLayout,
       collapsedVariations,
       hiddenVariations,
       openVariations: markOpenVariations ? openVariations : undefined,
@@ -676,7 +686,7 @@ function GameNotation({
     showVariations,
     showComments,
     showDiagrams,
-    tableView,
+    tableLayout,
     collapsedVariations,
     hiddenVariations,
     markOpenVariations,
@@ -684,7 +694,7 @@ function GameNotation({
     focusNode,
     folds,
     store,
-    moveActions,
+    fixedView,
   ]);
   const startNode = useMemo(() => getNodeAtPath(root, headers.start || []), [root, headers.start]);
 
@@ -1067,7 +1077,7 @@ function GameNotation({
                       startNode={startNode}
                       showComments={showComments}
                       hasScoresheetReview={hasScoresheetReview}
-                      tableView={tableView}
+                      tableView={tableLayout}
                       orientation={headers.orientation ?? "white"}
                       onToggleVariation={(parent) => {
                         const path = pathForNotationNode(model.index, parent);
@@ -1117,10 +1127,12 @@ function GameNotation({
   );
   return (
     <NotationMoveActionsContext.Provider value={moveActions}>
-      <RepertoireNotationContext.Provider value={repertoireActions}>
-        <GameReferenceProvider>{content}</GameReferenceProvider>
-        {naming.dialog}
-      </RepertoireNotationContext.Provider>
+      <NotationFixedViewContext.Provider value={fixedView === true}>
+        <RepertoireNotationContext.Provider value={repertoireActions}>
+          <GameReferenceProvider>{content}</GameReferenceProvider>
+          {naming.dialog}
+        </RepertoireNotationContext.Provider>
+      </NotationFixedViewContext.Provider>
     </NotationMoveActionsContext.Provider>
   );
 }

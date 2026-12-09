@@ -170,6 +170,7 @@ export default function VariationTreeCard({
                     value={phase === "verdict" ? (state.solutionMarks ?? undefined) : undefined}
                   >
                     <GameNotation
+                      fixedView
                       moveActions={
                         solving
                           ? {

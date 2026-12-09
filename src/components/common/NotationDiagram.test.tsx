@@ -43,6 +43,7 @@ vi.mock("@/chessground/Chessground", () => ({
 }));
 vi.mock("./CompleteMoveCell", async () => ({
   NotationMoveActionsContext: (await import("react")).createContext(undefined),
+  NotationFixedViewContext: (await import("react")).createContext(false),
   default: (props: any) => (
     <span data-move-cell={props.node.san} data-cell-comment={props.comment}>
       {props.move}

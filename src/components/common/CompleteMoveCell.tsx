@@ -57,6 +57,8 @@ export type NotationMoveActions =
       delete: (path: number[]) => void;
     };
 export const NotationMoveActionsContext = createContext<NotationMoveActions | undefined>(undefined);
+/** A notation with a fixed view (GameNotation's `fixedView`): its glyphs show even with comments off. */
+export const NotationFixedViewContext = createContext(false);
 /** Solution marks of a finished puzzle's notation; absent everywhere else. */
 export const NotationSolutionMarksContext = createContext<SolutionMarks | undefined>(undefined);
 
@@ -116,6 +118,7 @@ function CompleteMoveCell({
 }: CompleteMoveCellProps) {
   const store = useContext(TreeStateContext)!;
   const moveActions = useContext(NotationMoveActionsContext);
+  const fixedView = useContext(NotationFixedViewContext);
   const solutionMarks = useContext(NotationSolutionMarksContext);
   const switchChapter = useFileChapterSwitch();
   const fileOccurrences = useFileOccurrences();
@@ -172,7 +175,7 @@ function CompleteMoveCell({
     <MoveCell
       move={move}
       annotations={annotations}
-      forceAnnotations={moveActions !== undefined}
+      forceAnnotations={fixedView}
       isStart={isStart}
       isCurrentVariation={isCurrentVariation}
       onClick={() => {

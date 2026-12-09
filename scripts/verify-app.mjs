@@ -222,6 +222,7 @@ import { execFile as execFileCallback } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, statSync } from "node:fs";
 import {
   appendFile,
+  copyFile,
   mkdir,
   mkdtemp,
   readFile,
@@ -231,7 +232,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -292,6 +293,8 @@ const endgameTrainingOnly = process.argv.includes("--endgame-training");
 // file in the app-owned directory, then a rook exercise and one judged move without a restart.
 const endgameTableSetOnly = process.argv.includes("--endgame-table-set");
 const playTabSwitchOnly = process.argv.includes("--play-tab-switch");
+// A move in the Endgames tab, a game in another tab, then back: the trainer still takes moves.
+const endgameTabSwitchOnly = process.argv.includes("--endgame-tab-switch");
 const timedRunOnly = process.argv.includes("--timed-run");
 const workspaceRestoreOnly = process.argv.includes("--workspace-restore");
 // Real pointer drags in the Library: a game row onto a database, a file row onto a folder, a
@@ -313,6 +316,7 @@ export const EXCLUSIVE_FLOW_FLAGS = [
   "--coach-notebook",
   "--coach-review",
   "--database-selection",
+  "--endgame-tab-switch",
   "--endgame-table-set",
   "--endgame-training",
   "--external-link",
@@ -3119,9 +3123,9 @@ async function clickAt(session, x, y, id = "mouse") {
   });
 }
 
-/** One pointer sequence for a UCI move: two square clicks separated by PRACTICE_MOVE_CLICK_DELAY_MS. Does not wait for a tree ply. */
-async function playPracticeBoardMove(session, uci, pointerId) {
-  const pointer = await session.execute(
+/** The viewport centres of a UCI move's two squares on the white-oriented board, or false. */
+function boardMovePoints(session, uci) {
+  return session.execute(
     `const board = document.querySelector('cg-board');
      if (!board) return false;
      const box = board.getBoundingClientRect();
@@ -3132,6 +3136,11 @@ async function playPracticeBoardMove(session, uci, pointerId) {
      return { from: square(arguments[0].slice(0, 2)), to: square(arguments[0].slice(2, 4)) };`,
     [uci],
   );
+}
+
+/** One pointer sequence for a UCI move: two square clicks separated by PRACTICE_MOVE_CLICK_DELAY_MS. Does not wait for a tree ply. */
+async function playPracticeBoardMove(session, uci, pointerId) {
+  const pointer = await boardMovePoints(session, uci);
   if (!pointer) throw new Error(`practice board was not available for ${uci}`);
   await session.call("POST", "/actions", {
     actions: [
@@ -16130,52 +16139,42 @@ function endgamePosition(fen, moves) {
 /** Plays a UCI move on the Endgames board, choosing the queen when it promotes. */
 async function playEndgameMove(session, uci) {
   await playPracticeBoardMove(session, uci, "endgame-move");
-  if (uci.length === 5) {
-    const queen = await reachableStableCoordinates(
-      session,
-      "promotion queen",
-      `document.querySelector('[role="dialog"][aria-modal="true"] button')`,
-    );
-    await clickAt(session, queen.x, queen.y);
-  }
+  await confirmEndgamePromotion(session, uci);
 }
 
-/** A trainee move from the current position that the real judge calls thrown, or null. */
-async function findThrownMove(session, state, label) {
+/** Chooses the queen in the promotion dialog a promoting UCI move (five characters) opens. */
+async function confirmEndgamePromotion(session, uci) {
+  if (uci.length !== 5) return;
+  const queen = await reachableStableCoordinates(
+    session,
+    "promotion queen",
+    `document.querySelector('[role="dialog"][aria-modal="true"] button')`,
+  );
+  await clickAt(session, queen.x, queen.y);
+}
+
+/**
+ * The first trainee move from the current position whose real judgement is of `kind`
+ * ("thrown", or "continue" for a move after which the exercise goes on), as UCI, or null.
+ */
+async function findEndgameMove(session, state, label, kind) {
   const position = endgamePosition(state.fen, state.moves);
   for (const move of practiceLegalMoves(position)) {
     const uci = practiceMoveUci(move);
     const judgement = await invokeIpc(session, `${label}${uci}`, "endgame_judge_move", {
       request: { startFen: state.fen, role: "attacker", moves: [...state.moves, uci] },
     });
-    if (judgement.kind === "thrown") return { uci, judgement };
+    if (judgement.kind === kind) return uci;
   }
   return null;
 }
 
 async function verifyEndgameTraining(screenshotDirectory) {
-  const screenshot = async (name) => {
-    if (!screenshotDirectory) return;
-    await mkdir(screenshotDirectory, { recursive: true });
-    const path = join(screenshotDirectory, `${name}.png`);
-    await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
-    console.log(`  .. ${name} screenshot: ${path}`);
-  };
-  const waitForPhase = (label, phases) =>
-    waitFor(label, async () => {
-      const state = await readEndgamePanel(session);
-      return state && phases.includes(state.phase) ? state : false;
-    });
-  // After a move the phase may still read "playing" before the judging state renders: wait until
-  // the move list has grown past the one the move was played from.
-  const waitForJudged = (label, before, phases) =>
-    waitFor(label, async () => {
-      const state = await readEndgamePanel(session);
-      return state && phases.includes(state.phase) && state.moves.length > before.moves.length
-        ? state
-        : false;
-    });
   let session = null;
+  const { screenshot, waitForPhase, waitForJudged } = endgameFlowTools(
+    () => session,
+    screenshotDirectory,
+  );
   try {
     session = await Session.open(APP_BINARY);
     const startupOk = await assertion("EG0 endgame renderer starts", () =>
@@ -16209,7 +16208,7 @@ async function verifyEndgameTraining(screenshotDirectory) {
         if (!started) throw new Error("EG1 failed");
         // assertion() answers a boolean: read the panel again.
         let state = await waitForPhase("the exercise", ["playing"]);
-        let found = await findThrownMove(session, state, "__endgameProbe");
+        let found = await findEndgameMove(session, state, "__endgameProbe", "thrown");
         // A start where every move wins: play the first legal move until a mistake is possible.
         while (!found) {
           const position = endgamePosition(state.fen, state.moves);
@@ -16217,9 +16216,9 @@ async function verifyEndgameTraining(screenshotDirectory) {
           state = await waitForJudged("the reply", state, ["playing", "secured"]);
           if (state.phase === "secured")
             throw new Error("the exercise was solved before a mistake was possible");
-          found = await findThrownMove(session, state, "__endgameProbe");
+          found = await findEndgameMove(session, state, "__endgameProbe", "thrown");
         }
-        await playEndgameMove(session, found.uci);
+        await playEndgameMove(session, found);
         const after = await waitForPhase("the thrown verdict", ["thrown"]);
         if (!after.text.includes("This move gives away the win.")) {
           throw new Error(`thrown verdict text missing: ${after.text}`);
@@ -16241,9 +16240,9 @@ async function verifyEndgameTraining(screenshotDirectory) {
         let state = await readEndgamePanel(session);
         for (let turn = 0; turn < 120 && state.phase !== "secured"; turn++) {
           const before = state;
-          const found = await findThrownMove(session, state, "__endgameProbe");
+          const found = await findEndgameMove(session, state, "__endgameProbe", "thrown");
           if (found) {
-            await playEndgameMove(session, found.uci);
+            await playEndgameMove(session, found);
             await waitForPhase("the thrown verdict", ["thrown"]);
             await clickButton(session, "Show a correct move");
             const shown = await waitForPhase("the shown move", ["playing"]);
@@ -16399,25 +16398,440 @@ async function verifyPlayTabSwitch(screenshotDirectory) {
   }
 }
 
+/**
+ * The screenshot writer and panel waits every Endgames flow uses. `currentSession` is read at
+ * each call, because a flow opens its session after building these.
+ */
+function endgameFlowTools(currentSession, screenshotDirectory) {
+  const waitForPhase = (label, phases) =>
+    waitFor(label, async () => {
+      const state = await readEndgamePanel(currentSession());
+      return state && phases.includes(state.phase) ? state : false;
+    });
+  return {
+    async screenshot(name) {
+      if (!screenshotDirectory) return;
+      await mkdir(screenshotDirectory, { recursive: true });
+      const path = join(screenshotDirectory, `${name}.png`);
+      await writeFile(path, Buffer.from(await currentSession().screenshot(), "base64"));
+      console.log(`  .. ${name} screenshot: ${path}`);
+    },
+    waitForPhase,
+    // After a move the phase may still read "playing" before the judging state renders: wait
+    // until the move list has grown past the one the move was played from.
+    waitForJudged: (label, before, phases) =>
+      waitFor(label, async () => {
+        const state = await readEndgamePanel(currentSession());
+        return state && phases.includes(state.phase) && state.moves.length > before.moves.length
+          ? state
+          : false;
+      }),
+  };
+}
+
+/** Chooses an endgame family in the Endgames panel's select. */
+async function selectEndgameFamily(session, family) {
+  const input = await reachableStableCoordinates(
+    session,
+    "the endgame family select",
+    `document.querySelector('[data-endgame-selection] input')`,
+  );
+  await clickAt(session, input.x, input.y);
+  const option = await reachableStableCoordinates(
+    session,
+    `the ${family} option`,
+    `[...document.querySelectorAll('[role="option"]')].find((item) => item.textContent.trim() === arguments[0])`,
+    [family],
+  );
+  await clickAt(session, option.x, option.y);
+}
+
+/** Chooses a reply speed ("Instant", "Normal", "Slow") in the Endgames panel. */
+async function chooseEndgameReplySpeed(session, speed) {
+  const choice = await reachableStableCoordinates(
+    session,
+    `the ${speed} reply speed`,
+    `[...document.querySelectorAll('[data-endgame-panel] label')].find(node => node.textContent.trim() === arguments[0])`,
+    [speed],
+  );
+  await clickAt(session, choice.x, choice.y);
+}
+
+/** Clicks the header tab whose text is `name`. */
+async function clickHeaderTab(session, name) {
+  const point = await reachableStableCoordinates(
+    session,
+    `the ${name} tab`,
+    `[...document.querySelectorAll('header [role="tablist"] [role="tab"]')].find(node => node.textContent.trim() === arguments[0])`,
+    [name],
+  );
+  await clickAt(session, point.x, point.y);
+}
+
+/** A trainer drag: the pointer moves from square to square over this long, as a hand does. */
+const ENDGAME_DRAG_MS = 250;
+
+/** Drags a piece for a UCI move on a white-oriented board, as a mouse user moves; a promotion takes the queen. */
+async function dragBoardMove(session, uci) {
+  const pointer = await boardMovePoints(session, uci);
+  if (!pointer) throw new Error(`no board to drag ${uci} on`);
+  await session.call("POST", "/actions", {
+    actions: [
+      {
+        type: "pointer",
+        id: "endgame-drag",
+        parameters: { pointerType: "mouse" },
+        actions: [
+          {
+            type: "pointerMove",
+            duration: 0,
+            x: pointer.from.x,
+            y: pointer.from.y,
+            origin: "viewport",
+          },
+          { type: "pointerDown", button: 0 },
+          {
+            type: "pointerMove",
+            duration: ENDGAME_DRAG_MS,
+            x: pointer.to.x,
+            y: pointer.to.y,
+            origin: "viewport",
+          },
+          { type: "pointerUp", button: 0 },
+        ],
+      },
+    ],
+  });
+  await confirmEndgamePromotion(session, uci);
+}
+
+/** Lets a switched tab render its board and start its requests before the next step. */
+const TAB_SWITCH_SETTLE_MS = 1500;
+/**
+ * The window after a drop in which the dropped piece must not move: shorter than the Slow reply
+ * pause (1500 ms, src/state/replyPace.ts), so Studio's reply cannot fall inside it.
+ */
+const DROP_WATCH_MS = 1000;
+/** How long the page samples the board after a drag, covering the drop and the Slow reply. */
+const DROP_SAMPLE_MS = 4000;
+
+/** The number of moves on the active tab's main line. */
+async function activeMainlineLength(session) {
+  return mainlineMovesFromTree((await readActiveTabTree(session)).tree?.root).length;
+}
+
+async function verifyEndgameTabSwitch(profileDirectory, screenshotDirectory) {
+  let session = null;
+  const { screenshot, waitForPhase, waitForJudged } = endgameFlowTools(
+    () => session,
+    screenshotDirectory,
+  );
+  /** A running exercise: a solved or thrown one is replaced by the next or taken back. */
+  const playablePosition = async () => {
+    const state = await waitForPhase("the exercise", ["playing", "secured", "thrown"]);
+    if (state.phase === "playing") return state;
+    await clickButton(session, state.phase === "thrown" ? "Take back" : "Next position");
+    return waitForPhase("a playable position", ["playing"]);
+  };
+  /**
+   * A move that keeps the result: one after which the exercise goes on, or, late in a short
+   * exercise where every good move ends it, one that solves it.
+   */
+  const keptMove = async (state, label) =>
+    (await findEndgameMove(session, state, label, "continue")) ??
+    (await findEndgameMove(session, state, label, "secured"));
+  // The rook set when this machine has it installed: its exercises are judged by a large table.
+  const rookSet = join(
+    homedir(),
+    ".local/share/com.chessriddle.studio/endgame-tables",
+    ROOK_TABLE_SET.file,
+  );
+  const rook = existsSync(rookSet);
+  try {
+    if (rook) {
+      const directory = join(
+        profileDirectory,
+        ".local/share/com.chessriddle.studio/endgame-tables",
+      );
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      await copyFile(rookSet, join(directory, ROOK_TABLE_SET.file));
+      console.log("  .. copied the installed rook table set into the profile");
+    }
+    session = await Session.open(APP_BINARY);
+    // Stockfish from the catalog, for the games against the engine.
+    await verifyFallbackEngineInstall(session, { screenshot: false });
+    const startupOk = await assertion("ES0 endgame renderer starts", () =>
+      waitForRendererIpcReady(session, "endgame-tab-switch"),
+    );
+    const opened = await assertion("ES1 New Tab → Endgames sets up a position", async () => {
+      if (!startupOk) throw new Error("ES0 renderer startup failed");
+      await goToBoards(session);
+      await clickButton(session, "Endgames");
+      await waitForPhase("an exercise to play", ["playing"]);
+      if (!rook) return;
+      await selectEndgameFamily(session, "Rook and pawn against rook");
+      await waitFor("a rook exercise", async () => {
+        const state = await readEndgamePanel(session);
+        return state?.phase === "playing" && state.family === "Rook and pawn against rook";
+      });
+    });
+
+    for (const [round, target, drag, speed, description] of [
+      ["A", "blank", false, null, "a blank New Tab"],
+      ["B", "play", false, null, "a new game against Stockfish"],
+      ["C", "existing", true, "Slow", "the aborted game, dragged, slow replies"],
+      ["D", "existing", true, "Instant", "the aborted game, dragged, instant replies"],
+    ]) {
+      await assertion(
+        `ES2${round} a move, then ${description} and back: the trainer still takes the next move`,
+        async () => {
+          if (!opened) throw new Error("ES1 failed");
+          const before = await playablePosition();
+          if (speed) await chooseEndgameReplySpeed(session, speed);
+          const uci = await keptMove(before, "__endgameKept");
+          if (!uci) throw new Error("no move keeps the result in this position");
+          if (drag) await dragBoardMove(session, uci);
+          else await playEndgameMove(session, uci);
+          // Leave at once, while the move may still be judged.
+          const left = await readEndgamePanel(session);
+          console.log(
+            `  .. left the Endgames tab in phase ${left.phase} (${left.moves.length} plies)`,
+          );
+          if (target === "existing") {
+            const tabs = (await readActiveTabTree(session)).workspace?.tabs ?? [];
+            const play = tabs.find((tab) => tab.type === "play");
+            if (!play) throw new Error("no play tab to return to");
+            await clickHeaderTab(session, play.name);
+          } else {
+            const newTab = await reachableStableCoordinates(
+              session,
+              "New Tab",
+              `document.querySelector('header button[aria-label="New Tab"]')`,
+            );
+            await clickAt(session, newTab.x, newTab.y);
+          }
+          if (target === "play") {
+            await clickButton(session, "Play");
+            // White is the user, Black the installed Stockfish.
+            const blackSide = await reachableStableCoordinates(
+              session,
+              "the Black side",
+              `[...document.querySelectorAll('#topRight *')].find(node => node.children.length === 0 && node.textContent.trim() === 'Black')`,
+            );
+            await clickAt(session, blackSide.x, blackSide.y);
+            const engineChoice = await reachableStableCoordinates(
+              session,
+              "Black's Engine choice",
+              `[...document.querySelectorAll('[role="group"] label')].filter(node => node.textContent.trim() === 'Engine').find(node => { const box = node.getBoundingClientRect(); return box.width > 0 && box.left >= 0 && box.right <= innerWidth; })`,
+            );
+            await clickAt(session, engineChoice.x, engineChoice.y);
+            // Start only once Black is the engine: a human Black would never reply.
+            await waitFor("Black set to Engine", () =>
+              session.execute(
+                `return [...document.querySelectorAll('[role="group"] label')].some(node => {
+                   if (node.textContent.trim() !== 'Engine') return false;
+                   const box = node.getBoundingClientRect();
+                   const input = document.getElementById(node.htmlFor);
+                   return box.width > 0 && box.left >= 0 && box.right <= innerWidth && input?.checked === true;
+                 });`,
+              ),
+            );
+            // The engine picker fills in the installed Stockfish a moment after the switch.
+            await waitFor("Stockfish chosen for Black", () =>
+              session.execute(
+                `return [...document.querySelectorAll('#topRight input')].some(input => {
+                   const box = input.getBoundingClientRect();
+                   return box.width > 0 && box.left >= 0 && box.right <= innerWidth && /Stockfish/.test(input.value);
+                 });`,
+              ),
+            );
+            await screenshot(`round-${round}-setup`);
+            await clickButton(session, "Start game");
+            // Moves count only once the game runs, which shows Resign.
+            await waitFor("the running game", () =>
+              session.execute(
+                `return [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Resign');`,
+              ),
+            );
+            for (const [uci, plies] of [
+              ["e2e4", 2],
+              ["d2d4", 4],
+            ]) {
+              await waitFor(
+                "the game board on White's turn",
+                async () => (await activeMainlineLength(session)) === plies - 2,
+              );
+              await playPracticeBoardMove(session, uci, "play-move");
+              await waitFor(
+                `Stockfish's reply after ${uci}`,
+                async () => (await activeMainlineLength(session)) === plies,
+              );
+            }
+            await screenshot(`round-${round}-play`);
+          }
+          await new Promise((resolve) => setTimeout(resolve, TAB_SWITCH_SETTLE_MS));
+          await clickHeaderTab(session, "Endgames");
+          const settled = await waitForJudged("the judged move", before, ["playing", "secured"]);
+          console.log(`  .. back in phase ${settled.phase} (${settled.moves.length} plies)`);
+          await screenshot(`round-${round}-back`);
+          if (settled.phase === "secured") return;
+          const next = await keptMove(settled, "__endgameKeptNext");
+          if (!next) throw new Error("no move keeps the result after the return");
+          if (drag) await dragBoardMove(session, next);
+          else await playEndgameMove(session, next);
+          await waitForJudged("the next judgement", settled, ["playing", "secured"]);
+        },
+      );
+    }
+
+    await assertion(
+      "ES3 the notation has the game's top bar and follows the table view setting",
+      async () => {
+        if (!opened) throw new Error("ES1 failed");
+        const notation = () =>
+          session.execute(`
+          const area = document.querySelector('#bottomRight');
+          return {
+            header: area?.innerText.includes('Notation') ?? false,
+            eye: Boolean(area?.querySelector('button[aria-label="Hide moves"]')),
+            table: Boolean(area?.querySelector('table')),
+          };`);
+        const inline = await notation();
+        if (!inline.header || !inline.eye || inline.table)
+          throw new Error(`notation before the switch: ${JSON.stringify(inline)}`);
+        const toggleTableView = async () => {
+          const options = await reachableStableCoordinates(
+            session,
+            "the notation's View options",
+            `document.querySelector('#bottomRight button[aria-label="View options"]')`,
+          );
+          await clickAt(session, options.x, options.y);
+          const item = await reachableStableCoordinates(
+            session,
+            "the Table view item",
+            `[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find(node => node.textContent.trim() === 'Table view')`,
+          );
+          await clickAt(session, item.x, item.y);
+          await session.call("POST", "/actions", {
+            actions: [
+              {
+                type: "key",
+                id: "endgame-menu-keys",
+                actions: [
+                  { type: "keyDown", value: "\uE00C" },
+                  { type: "keyUp", value: "\uE00C" },
+                ],
+              },
+            ],
+          });
+        };
+        await toggleTableView();
+        await waitFor("the table notation", async () => (await notation()).table);
+        await screenshot("notation-table");
+        await toggleTableView();
+        await waitFor("the inline notation", async () => !(await notation()).table);
+      },
+    );
+
+    await assertion(
+      "ES4 a dragged move stays on its square, and the move and Studio's reply each sound",
+      async () => {
+        if (!opened) throw new Error("ES1 failed");
+        // A fresh position, so a move that the exercise goes on after (with Studio's reply) exists.
+        await playablePosition();
+        await clickButton(session, "New position");
+        const state = await waitForPhase("a fresh position", ["playing"]);
+        if (state.moves.length > 0) throw new Error(`New position left ${state.moves.join(" ")}`);
+        // Slow replies keep Studio's answer out of the window watched after the drop.
+        await chooseEndgameReplySpeed(session, "Slow");
+        const uci = await findEndgameMove(session, state, "__endgameDrop", "continue");
+        if (!uci) throw new Error("no move keeps the result to drag");
+        const [orig, dest] = [uci.slice(0, 2), uci.slice(2, 4)];
+        await session.execute(
+          `
+        window.__endgameSounds = [];
+        if (!window.__endgameSoundHook) {
+          const play = HTMLMediaElement.prototype.play;
+          HTMLMediaElement.prototype.play = function () {
+            window.__endgameSounds.push(this.src.split('/').pop());
+            return play.call(this);
+          };
+          window.__endgameSoundHook = true;
+        }
+        window.__endgameFrames = [];
+        const started = performance.now();
+        const sample = () => {
+          const pieces = [...document.querySelectorAll('cg-board piece')].filter(piece => !piece.classList.contains('ghost'));
+          window.__endgameFrames.push({
+            t: Math.round(performance.now() - started),
+            pieces: pieces.map(piece => ({
+              key: piece.cgKey,
+              anim: piece.classList.contains('anim'),
+              dragging: piece.classList.contains('dragging'),
+            })),
+          });
+          if (performance.now() - started < arguments[0]) requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);`,
+          [DROP_SAMPLE_MS],
+        );
+        await dragBoardMove(session, uci);
+        await waitForJudged("Studio's reply", state, ["playing", "secured"]);
+        const { frames, sounds } = await session.execute(
+          `return { frames: window.__endgameFrames, sounds: window.__endgameSounds };`,
+        );
+        // From the first frame with the dropped piece on its square, for the watched window.
+        const first = frames.findIndex((frame) =>
+          frame.pieces.some((piece) => piece.key === dest && !piece.dragging),
+        );
+        if (first === -1) throw new Error(`the piece never reached ${dest}`);
+        const watched = frames
+          .slice(first)
+          .filter((frame) => frame.t - frames[first].t < DROP_WATCH_MS);
+        const moved = watched.find(
+          (frame) =>
+            !frame.pieces.some((piece) => piece.key === dest) ||
+            frame.pieces.some((piece) => piece.key === orig) ||
+            frame.pieces.some((piece) => piece.anim),
+        );
+        console.log(
+          `  .. ${watched.length} frames watched after the drop on ${dest}; sounds ${JSON.stringify(sounds)}`,
+        );
+        if (moved) throw new Error(`the dropped piece moved again: ${JSON.stringify(moved)}`);
+        if (sounds.length !== 2)
+          throw new Error(`expected two move sounds, heard ${JSON.stringify(sounds)}`);
+      },
+    );
+
+    await assertion("ES-Close endgame tab-switch application exits cleanly", async () => {
+      const closed = await closeApplicationThroughTitlebar(session, "endgame-tab-switch");
+      if (!closed.gone || closed.survivors.length > 0) {
+        throw new Error(`processes survived close: ${closed.survivors.join(", ")}`);
+      }
+    });
+  } finally {
+    if (session) {
+      const quit = await session.quit();
+      if (!quit.released) {
+        console.log(`  .. endgame tab-switch WebDriver session release returned: ${quit.error}`);
+      }
+    }
+  }
+}
+
 /** The rook table set as the signed catalog lists it. */
 const ROOK_TABLE_SET = { file: "krpkr.tables", bytes: 34_245_396 };
 /** A 34 MB download from GitHub's release CDN. */
 const TABLE_SET_DOWNLOAD_TIMEOUT_MS = 300_000;
 
 async function verifyEndgameTableSet(profileDirectory, screenshotDirectory) {
-  const screenshot = async (name) => {
-    if (!screenshotDirectory) return;
-    await mkdir(screenshotDirectory, { recursive: true });
-    const path = join(screenshotDirectory, `${name}.png`);
-    await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
-    console.log(`  .. ${name} screenshot: ${path}`);
-  };
+  let session = null;
+  const { screenshot } = endgameFlowTools(() => session, screenshotDirectory);
   const setFile = join(
     profileDirectory,
     ".local/share/com.chessriddle.studio/endgame-tables",
     ROOK_TABLE_SET.file,
   );
-  let session = null;
   try {
     session = await Session.open(APP_BINARY);
     const startupOk = await assertion("ET0 endgame renderer starts", () =>
@@ -16430,19 +16844,7 @@ async function verifyEndgameTableSet(profileDirectory, screenshotDirectory) {
         if (!startupOk) throw new Error("ET0 renderer startup failed");
         if (existsSync(setFile)) throw new Error(`${setFile} exists before the download`);
         await clickButton(session, "Endgames");
-        const input = await reachableStableCoordinates(
-          session,
-          "the endgame family select",
-          `document.querySelector('[data-endgame-selection] input')`,
-        );
-        await clickAt(session, input.x, input.y);
-        const option = await reachableStableCoordinates(
-          session,
-          "the rook family option",
-          `[...document.querySelectorAll('[role="option"]')].find((item) => item.textContent.trim() === arguments[0])`,
-          ["Rook and pawn against rook"],
-        );
-        await clickAt(session, option.x, option.y);
+        await selectEndgameFamily(session, "Rook and pawn against rook");
         await waitFor("the table-set card", () =>
           session.execute(
             `const card = document.querySelector('[data-endgame-table-set="krpkr"]');
@@ -16924,6 +17326,11 @@ async function main() {
     } else if (playTabSwitchOnly) {
       await verifyPlayTabSwitch(
         await flowScreenshotDirectory("play-tab-switch", screenshotDirectory),
+      );
+    } else if (endgameTabSwitchOnly) {
+      await verifyEndgameTabSwitch(
+        profileDirectory,
+        await flowScreenshotDirectory("endgame-tab-switch", screenshotDirectory),
       );
     } else if (endgameTableSetOnly) {
       await verifyEndgameTableSet(

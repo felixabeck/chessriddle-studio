@@ -155,6 +155,7 @@ vi.mock("./MoveCell", async (importOriginal) => {
           data-move={props.move}
           data-analysis={props.analysis ? "true" : undefined}
           data-notation-solution-mark={props.solutionMark}
+          data-force-annotations={props.forceAnnotations ? "true" : undefined}
           onClick={props.onClick}
           onContextMenu={props.onContextMenu}
         >
@@ -188,6 +189,7 @@ vi.mock("@mantine/core", () => {
 });
 
 import CompleteMoveCell, {
+  NotationFixedViewContext,
   NotationMoveActionsContext,
   NotationSolutionMarksContext,
   type NotationMoveActions,
@@ -305,6 +307,44 @@ test("a move takes the solution mark the context keys by its own tree path", asy
     ["e4", null],
     ["d4", "revealed"],
   ]);
+});
+
+test("glyphs show regardless of Show comments only in a fixed view, not in a notation without edit actions", async () => {
+  const tree = defaultTree();
+  const e4 = createNode({ fen: "e4 b - - 0 1", move: parseUci("e2e4")!, san: "e4", halfMoves: 1 });
+  tree.root.children = [e4];
+  const store = createTreeStore();
+  store.setState({ ...store.getState(), root: tree.root });
+  const index = createNotationNodeIndex(tree.root);
+  const render = async (fixedView: boolean) =>
+    act(async () =>
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <WorkspaceTabScope tabId="tab">
+            <NotationMoveActionsContext.Provider value={false}>
+              <NotationFixedViewContext.Provider value={fixedView}>
+                <CompleteMoveCell
+                  node={e4}
+                  nodeIndex={index}
+                  root={tree.root}
+                  halfMoves={1}
+                  move="e4"
+                  fen={e4.fen}
+                  comment=""
+                  annotations={["!"]}
+                  showComments={false}
+                />
+              </NotationFixedViewContext.Provider>
+            </NotationMoveActionsContext.Provider>
+          </WorkspaceTabScope>
+        </TreeStateContext.Provider>,
+      ),
+    );
+  const forced = () => host.querySelector("[data-move]")?.getAttribute("data-force-annotations");
+  await render(false);
+  expect(forced()).toBeNull();
+  await render(true);
+  expect(forced()).toBe("true");
 });
 
 test("renders the starting comment before the move and updates it without changing the node", async () => {

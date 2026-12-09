@@ -50,7 +50,7 @@ import { createTab, runTabCreation, useTabActions } from "@/utils/tabs";
 import ChessRiddleTraining from "../chessriddle/ChessRiddleTraining";
 import { useTrainingSession } from "../chessriddle/useTrainingSession";
 import PuzzleSourceControl, { type PuzzleSource } from "./PuzzleSourceControl";
-import { playSound } from "@/utils/sound";
+import { playMoveSound } from "@/utils/moveSound";
 import {
   defaultTree,
   getBoardState,
@@ -413,7 +413,7 @@ function PuzzleSessionView({ sourceControl }: { sourceControl: ReactNode }) {
           );
         }
       }
-      playSound(san.includes("x"), san.includes("+"));
+      playMoveSound(san);
       if (!append) {
         requestGeneration.current++;
         puzzleRequest.current?.abort();

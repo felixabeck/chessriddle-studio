@@ -752,3 +752,69 @@ describe("selection changes", () => {
         expect(sameSelection(selection, { ...selection, colour: "random" })).toBe(false);
     });
 });
+
+describe("move sounds", () => {
+    test("the trainee's move and Studio's reply sound when each enters the line", async () => {
+        const fake = api();
+        fake.endgameJudgeMove.mockResolvedValueOnce({ kind: "continue", reply: "e8d7" });
+        const { timing, pauses } = manualTiming(700);
+        const moveSound = vi.fn();
+        const sessions = createEndgameSessions(fake, timing, moveSound);
+        await sessions.next("tab", selection);
+        expect(moveSound).not.toHaveBeenCalled();
+        sessions.play("tab", "e1d2");
+        expect(moveSound.mock.calls).toEqual([["Kd2"]]);
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("replying"));
+        expect(moveSound).toHaveBeenCalledTimes(1);
+        pauses[0]!.release();
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("playing"));
+        expect(moveSound.mock.calls).toEqual([["Kd2"], ["Kd7"]]);
+    });
+
+    test("a solving reply sounds; a thrown move sounds once and no reply follows", async () => {
+        const fake = api();
+        fake.endgameJudgeMove
+            .mockResolvedValueOnce({ kind: "secured", reason: "materialChanged", reply: "e8d7" })
+            .mockResolvedValueOnce({ kind: "thrown", reason: "winLost", correctMove: "e1d2" });
+        const moveSound = vi.fn();
+        const sessions = createEndgameSessions(fake, undefined, moveSound);
+        await sessions.next("tab", selection);
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("secured"));
+        expect(moveSound.mock.calls).toEqual([["Kd2"], ["Kd7"]]);
+        moveSound.mockClear();
+        await sessions.next("tab", selection);
+        sessions.play("tab", "e2e4");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("thrown"));
+        expect(moveSound.mock.calls).toEqual([["e4"]]);
+    });
+
+    test("take-back, a shown move, a new position and a retried judgement stay silent", async () => {
+        const fake = api();
+        fake.endgameJudgeMove
+            .mockResolvedValueOnce({ kind: "thrown", reason: "winLost", correctMove: "e1d2" })
+            .mockResolvedValueOnce({ kind: "thrown", reason: "winLost", correctMove: "e1d2" })
+            .mockRejectedValueOnce(new Error("probe failed"))
+            .mockResolvedValueOnce({ kind: "secured", reason: "checkmate", reply: null });
+        const moveSound = vi.fn();
+        const sessions = createEndgameSessions(fake, undefined, moveSound);
+        await sessions.next("tab", selection);
+        sessions.play("tab", "e2e4");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("thrown"));
+        moveSound.mockClear();
+        sessions.takeBack("tab");
+        expect(moveSound).not.toHaveBeenCalled();
+        sessions.play("tab", "e2e4");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("thrown"));
+        moveSound.mockClear();
+        sessions.showMove("tab");
+        expect(moveSound).not.toHaveBeenCalled();
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("failed"));
+        moveSound.mockClear();
+        await sessions.retry("tab");
+        expect(sessions.get("tab")?.phase).toBe("secured");
+        await sessions.next("tab", selection);
+        expect(moveSound).not.toHaveBeenCalled();
+    });
+});

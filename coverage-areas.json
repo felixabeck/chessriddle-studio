@@ -287,6 +287,7 @@
         "src/platform/useTauriListener.ts",
         "src/utils/clipboard.ts",
         "src/utils/collectSequential.ts",
+        "src/utils/moveSound.ts",
         "src/utils/pathCapabilities.ts",
         "src/utils/sound.ts"
       ]
