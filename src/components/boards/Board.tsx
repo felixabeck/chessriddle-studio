@@ -14,6 +14,7 @@ import {
   type SquareName,
 } from "chessops";
 import { chessgroundDests, chessgroundMove } from "chessops/compat";
+import { makeFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
 import { withPlacedPiece } from "@/components/boards/freeBoardEdits";
 import { atom, useAtom, useAtomValue } from "jotai";
@@ -116,6 +117,14 @@ const VISUALLY_HIDDEN_STYLE = {
   whiteSpace: "nowrap",
   border: 0,
 } as const;
+
+/** A move sent to the native game and not yet in the tree; `baseFen` is the position it was made in. */
+type SubmittedMove = {
+  baseFen: string;
+  fen: string;
+  lastMove: ReturnType<typeof chessgroundMove>;
+};
+const NO_DESTS = new Map<SquareName, SquareName[]>();
 
 interface ChessboardProps {
   editingMode: boolean;
@@ -261,6 +270,13 @@ function Board({
   const premovesEnabled = enablePremoves && !editingMode && !viewOnly;
 
   const [pendingMove, setPendingMove] = useState<NormalMove | null>(null);
+  // A move handed to `onMove` waits for the native game's answer. Until the tree holds it, the
+  // board shows it where it was dropped, so no re-render can snap the piece back and replay it;
+  // a refused move returns the board to the tree. Only the position it was made in shows it.
+  const [submittedMove, setSubmittedMove] = useState<SubmittedMove | null>(null);
+  const shownMove = submittedMove?.baseFen === currentNode.fen ? submittedMove : null;
+  const shownPos = shownMove ? positionFromFen(shownMove.fen)[0] : pos;
+  const boardFen = shownMove?.fen ?? currentNode.fen;
   const [, restorePracticeBoard] = useState(0);
   // A pending promotion belongs to the position it was started in. Navigating away (wheel,
   // notation, engine line) drops it, so a later choice can never play the move in a position the
@@ -272,7 +288,7 @@ function Board({
     setPendingMove(null);
   }
 
-  const turn = pos?.turn || "white";
+  const turn = shownPos?.turn || "white";
   const orientation = headers.orientation || "white";
   const toggleOrientation = () =>
     setHeaders({
@@ -304,8 +320,20 @@ function Board({
       // A game move becomes part of the tree only after the native authority
       // accepts it. This prevents rejected moves from corrupting the visible line.
       if (onMove) {
-        await onMove(makeUci(move));
-        setPendingMove(null);
+        const played = pos.clone();
+        played.play(move);
+        const submitted: SubmittedMove = {
+          baseFen: currentNode.fen,
+          fen: makeFen(played.toSetup()),
+          lastMove: chessgroundMove(move),
+        };
+        setSubmittedMove(submitted);
+        try {
+          await onMove(makeUci(move));
+        } finally {
+          setSubmittedMove((current) => (current === submitted ? null : current));
+          setPendingMove(null);
+        }
         return;
       }
       storeMakeMove({
@@ -455,6 +483,8 @@ function Board({
   function boardAllows(from: SquareName, to: SquareName): boolean {
     const sourceColor = pos?.board.get(parseSquare(from)!)?.color;
     return (
+      // A move still waiting for the native game's answer takes no further move, typed or played.
+      !shownMove &&
       boardDests?.get(from)?.includes(to) === true &&
       sourceColor !== undefined &&
       (movableColor === "both" || movableColor === sourceColor)
@@ -555,7 +585,7 @@ function Board({
             actions={actions}
             material={
               <ShowMaterial
-                fen={currentNode.fen}
+                fen={boardFen}
                 color={repertoire ? undefined : topColor}
                 mode={materialDisplay}
               />
@@ -701,14 +731,15 @@ function Board({
                   }
                   setBoardFen={setBoardFen}
                   orientation={orientation}
-                  fen={currentNode.fen}
+                  fen={boardFen}
                   animation={{ enabled: !editingMode }}
                   coordinates={showCoordinates !== "no"}
                   coordinatesOnSquares={showCoordinates === "all"}
                   movable={{
                     free: editingMode,
                     color: movableColor,
-                    dests: boardDests,
+                    // Nothing more is played on a move that is still waiting; premoves still are.
+                    dests: shownMove ? NO_DESTS : boardDests,
                     showDests,
                     events: {
                       after(orig, dest, metadata) {
@@ -757,8 +788,10 @@ function Board({
                     },
                   }}
                   turnColor={turn}
-                  check={moveHighlight && pos?.isCheck()}
-                  lastMove={moveHighlight && !editingMode ? lastMove : undefined}
+                  check={moveHighlight && shownPos?.isCheck()}
+                  lastMove={
+                    moveHighlight && !editingMode ? (shownMove?.lastMove ?? lastMove) : undefined
+                  }
                   premovable={{
                     enabled: premovesEnabled,
                   }}
@@ -786,7 +819,7 @@ function Board({
                 height={BAR_HEIGHT}
                 placement="below"
                 material={
-                  <ShowMaterial fen={currentNode.fen} color={bottomColor} mode={materialDisplay} />
+                  <ShowMaterial fen={boardFen} color={bottomColor} mode={materialDisplay} />
                 }
                 clock={
                   hasClock && (

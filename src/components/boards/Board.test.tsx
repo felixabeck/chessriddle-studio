@@ -775,3 +775,72 @@ test("editing mode ignores a selected square while the position does not parse",
   await act(async () => boardConfig.current.events.select("e4"));
   expect(tree.getState().currentNode().fen).toBe("not a fen");
 });
+
+const AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+
+test("a dropped move waiting for onMove stays on its square and is not replayed", async () => {
+  const answer = Promise.withResolvers<boolean>();
+  const { onMove } = await render();
+  onMove.mockReturnValueOnce(answer.promise);
+  const startFen = tree.getState().currentNode().fen;
+  await act(async () => void boardConfig.current.movable.events.after("e2", "e4", {}));
+
+  // Any re-render while native decides keeps the piece where it was dropped.
+  expect(onMove).toHaveBeenCalledExactlyOnceWith("e2e4");
+  expect(tree.getState().currentNode().fen).toBe(startFen);
+  expect(boardConfig.current.fen).toBe(AFTER_E4);
+  expect(boardConfig.current.lastMove).toEqual(["e2", "e4"]);
+  expect(boardConfig.current.turnColor).toBe("black");
+  expect(boardConfig.current.movable.dests.size).toBe(0);
+
+  // Native accepts and the tree takes the move: the board already shows that position.
+  await act(async () => {
+    tree.getState().makeMove({ payload: { from: 12, to: 28 } });
+    answer.resolve(true);
+  });
+  expect(boardConfig.current.fen).toBe(AFTER_E4);
+  expect(boardConfig.current.lastMove).toEqual(["e2", "e4"]);
+});
+
+test("a refused move returns the board to the tree's position", async () => {
+  const answer = Promise.withResolvers<boolean>();
+  const { onMove } = await render();
+  onMove.mockReturnValueOnce(answer.promise);
+  const startFen = tree.getState().currentNode().fen;
+  await act(async () => void boardConfig.current.movable.events.after("e2", "e4", {}));
+  expect(boardConfig.current.fen).toBe(AFTER_E4);
+
+  await act(async () => answer.resolve(false));
+  expect(boardConfig.current.fen).toBe(startFen);
+  expect(boardConfig.current.lastMove).toBeUndefined();
+  expect(boardConfig.current.turnColor).toBe("white");
+  expect(boardConfig.current.movable.dests.size).toBeGreaterThan(0);
+});
+
+test("a waiting move shows only in the position it was made in", async () => {
+  const answer = Promise.withResolvers<boolean>();
+  const { onMove } = await render();
+  onMove.mockReturnValueOnce(answer.promise);
+  await act(async () => void boardConfig.current.movable.events.after("e2", "e4", {}));
+  expect(boardConfig.current.fen).toBe(AFTER_E4);
+
+  // The tree moves on to another position before native answers: the board follows the tree.
+  await act(async () => tree.getState().makeMove({ payload: { from: 11, to: 27 } }));
+  const treeFen = tree.getState().currentNode().fen;
+  expect(treeFen).not.toBe(AFTER_E4);
+  expect(boardConfig.current.fen).toBe(treeFen);
+  await act(async () => answer.resolve(false));
+  expect(boardConfig.current.fen).toBe(treeFen);
+});
+
+test("a typed move waits while a dropped move is still waiting", async () => {
+  const answer = Promise.withResolvers<boolean>();
+  // Against an engine the human's colour stays movable, whoever is to move.
+  const { onMove } = await render({ movable: "white" }, true);
+  onMove.mockReturnValueOnce(answer.promise);
+  await act(async () => void boardConfig.current.movable.events.after("e2", "e4", {}));
+  await typeMove("d4");
+  expect(onMove).toHaveBeenCalledExactlyOnceWith("e2e4");
+  expect(boardConfig.current.fen).toBe(AFTER_E4);
+  await act(async () => answer.resolve(false));
+});

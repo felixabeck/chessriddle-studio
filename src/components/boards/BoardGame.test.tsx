@@ -2482,7 +2482,13 @@ test("old deferred cleanup cannot clear a newer same-tab native identity", async
   await start();
   const oldAbort = Promise.withResolvers<void>();
   fixtures.abortGame.mockReturnValueOnce(oldAbort.promise);
+  // Only a tab that stops being a play tab ends its game on unmount.
+  store.set(tabsAtom, [
+    { name: "A", value: "tab-a", type: "analysis", gameOrigin: { kind: "none" } },
+  ]);
+  const gameId = store.get(gameIdFamily("tab-a"));
   await act(async () => root.unmount());
+  expect(fixtures.abortGame).toHaveBeenLastCalledWith(gameId, 1n);
   store.set(gameIdFamily("tab-a"), "replacement");
   store.set(gameSessionFamily("tab-a"), 2n);
   store.set(gameStateFamily("tab-a"), "playing");
@@ -2493,13 +2499,81 @@ test("old deferred cleanup cannot clear a newer same-tab native identity", async
   root = createRoot(host);
 });
 
-test("successful unmount retires ownership as gameOver and remount can reset", async () => {
+test("a tab switch keeps the game running and the remounted tab reconnects to it", async () => {
   await render();
   await start();
+  const gameId = store.get(gameIdFamily("tab-a"));
+  fixtures.abortGame.mockClear();
   await act(async () => root.unmount());
+  expect(fixtures.abortGame).not.toHaveBeenCalled();
+  expect(store.get(gameIdFamily("tab-a"))).toBe(gameId);
+  expect(store.get(gameSessionFamily("tab-a"))).toBe(1n);
+  expect(store.get(gameStateFamily("tab-a"))).toBe("playing");
+
+  // While the tab was away the game went on natively: White's move is already played.
+  fixtures.getGameState.mockClear();
+  fixtures.getGameState.mockImplementation(async (id, session) =>
+    state({ gameId: id, session, revision: 1n, moves: [{ uci: "e2e4", clock: null }] }),
+  );
+  root = createRoot(host);
+  await render();
+  expect(fixtures.getGameState).toHaveBeenCalledWith(gameId, 1n);
+  expect(fixtures.appendMove).toHaveBeenCalledWith(
+    expect.objectContaining({ payload: expect.objectContaining({ from: 12, to: 28 }) }),
+  );
+  expect(store.get(gameStateFamily("tab-a"))).toBe("playing");
+  expect(button("Board.Opponent.Resign")).toBeTruthy();
+});
+
+test("a game that ended while its tab was away shows its result on return", async () => {
+  await render();
+  await start();
+  const gameId = store.get(gameIdFamily("tab-a"));
+  await act(async () => root.unmount());
+  const result = { type: "blackWins", reason: "timeout" };
+  fixtures.getGameState.mockImplementation(async (id, session) =>
+    state({ gameId: id, session, revision: 2n, status: { finished: { result } } }),
+  );
+  root = createRoot(host);
+  await render();
+  expect(fixtures.getGameState).toHaveBeenCalledWith(gameId, 1n);
+  expect(store.get(gameStateFamily("tab-a"))).toBe("gameOver");
+  expect(store.get(gameIdFamily("tab-a"))).toBeNull();
+  expect(fixtures.abortGame).not.toHaveBeenCalled();
+  expect(button("Home.NewGame")).toBeTruthy();
+});
+
+test.each([
+  ["removed", () => store.set(tabsAtom, [])],
+  ["closing", () => store.set(closingTabsAtom, new Set(["tab-a"]))],
+  [
+    "turned into an analysis tab",
+    () =>
+      store.set(tabsAtom, [
+        { name: "A", value: "tab-a", type: "analysis", gameOrigin: { kind: "none" } },
+      ]),
+  ],
+])("unmounting a tab that is %s ends its game as gameOver", async (_case, leave) => {
+  await render();
+  await start();
+  const gameId = store.get(gameIdFamily("tab-a"));
+  leave();
+  await act(async () => root.unmount());
+  expect(fixtures.abortGame).toHaveBeenLastCalledWith(gameId, 1n);
   expect(store.get(gameIdFamily("tab-a"))).toBeNull();
   expect(store.get(gameSessionFamily("tab-a"))).toBeNull();
+  root = createRoot(host);
+});
+
+test("a retyped tab's ended game shows as over and a remount can reset it", async () => {
+  await render();
+  await start();
+  store.set(tabsAtom, [
+    { name: "A", value: "tab-a", type: "analysis", gameOrigin: { kind: "none" } },
+  ]);
+  await act(async () => root.unmount());
   expect(store.get(gameStateFamily("tab-a"))).toBe("gameOver");
+  store.set(tabsAtom, [{ name: "A", value: "tab-a", type: "play", gameOrigin: { kind: "none" } }]);
   root = createRoot(host);
   await render();
   await act(async () => button("Home.NewGame").click());
@@ -2738,6 +2812,10 @@ describe("cleanup ownership", () => {
     await start();
     const gameId = store.get(gameIdFamily("tab-a"));
     fixtures.abortGame.mockRejectedValueOnce(new Error("unmount cleanup failed"));
+    // A tab that stops being a play tab ends its game on unmount; a mere tab switch would not.
+    store.set(tabsAtom, [
+      { name: "A", value: "tab-a", type: "analysis", gameOrigin: { kind: "none" } },
+    ]);
     await act(async () => root.unmount());
     expect(store.get(gameIdFamily("tab-a"))).toBe(gameId);
     expect(store.get(gameSessionFamily("tab-a"))).toBe(1n);

@@ -87,6 +87,9 @@ now does (proof 2 below).
    it on the board and sees the stop and its reason (`EG2`), takes it back, then plays on with
    "Show a correct move" arrows until the exercise is solved and the session counts it as not
    solved (`EG3`). It needs no network.
+   `pnpm verify:app --play-tab-switch` starts a two-human game on New Tab → Play, plays 1. e4,
+   switches to a new tab and back, and asserts that the game is still running and takes 1... e5
+   and 2. Nf3 (`PT1`–`PT3`): a tab switch must not end a running game. It needs no engine or network.
    `pnpm verify:app --endgame-table-set` picks Rook and pawn against rook in a fresh profile, sees the
    download card instead of New position (`ET1`), installs the rook table set from the hosted data
    release through the signed catalog and checks `endgame-tables/krpkr.tables` in the app data

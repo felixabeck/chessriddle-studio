@@ -207,6 +207,17 @@
 // cleanup.json records profile removal and closed driver ports 4444/4445 after child exit.
 // Staging covers these two changed predicates only, with no fresh staging claim for inherited
 // assertions or error exits. Root owns ordinary restored native verification after review.
+// --play-tab-switch staging: 2026-12-09. Input-only: the release binary at
+// src-tauri/target/release was replaced by the pre-fix master build (63e396e54, sha256 a4117afa…),
+// whose BoardGame unmount aborts the running game, and restored afterwards (sha256 checked).
+// The unchanged verifier exited 1 with exactly these failures; PT0, PT1 and PT-Close passed:
+// FAIL  PT2 switching to another tab and back keeps the game running
+//       timed out waiting for the reconnected game
+// FAIL  PT3 the returning tab accepts the next move
+//       PT2 failed
+// Staged: PT2 only. Argued, not staged: PT3's own move check (needs a binary that keeps the game
+// but refuses moves, a logic edit), and PT0, PT1 and PT-Close, which repeat the endgame flow's
+// startup, button and titlebar-close helpers.
 import { execFile as execFileCallback } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, statSync } from "node:fs";
 import {
@@ -280,6 +291,7 @@ const endgameTrainingOnly = process.argv.includes("--endgame-training");
 // The rook family's table set: its card, the real download from the hosted data release, the set
 // file in the app-owned directory, then a rook exercise and one judged move without a restart.
 const endgameTableSetOnly = process.argv.includes("--endgame-table-set");
+const playTabSwitchOnly = process.argv.includes("--play-tab-switch");
 const timedRunOnly = process.argv.includes("--timed-run");
 const workspaceRestoreOnly = process.argv.includes("--workspace-restore");
 // Real pointer drags in the Library: a game row onto a database, a file row onto a folder, a
@@ -307,6 +319,7 @@ export const EXCLUSIVE_FLOW_FLAGS = [
   "--fallback-engine-install",
   "--game-report",
   "--library-drag",
+  "--play-tab-switch",
   "--progress-contract",
   "--repertoire-combine",
   "--repertoire-lists",
@@ -16273,6 +16286,119 @@ async function verifyEndgameTraining(screenshotDirectory) {
   }
 }
 
+/** Away from the game tab long enough for the old unmount teardown to abort it and a clock to tick. */
+const PLAY_TAB_AWAY_MS = 2500;
+
+/**
+ * A running game outlives a switch to another tab: the native game goes on and the returning tab
+ * reconnects and accepts the next move. Two humans play, so no engine download is needed; the
+ * native game session and the tab's teardown are the same as against an engine.
+ */
+async function verifyPlayTabSwitch(screenshotDirectory) {
+  const screenshot = async (name) => {
+    if (!screenshotDirectory) return;
+    await mkdir(screenshotDirectory, { recursive: true });
+    const path = join(screenshotDirectory, `${name}.png`);
+    await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
+    console.log(`  .. ${name} screenshot: ${path}`);
+  };
+  let session = null;
+  try {
+    session = await Session.open(APP_BINARY);
+    const startupOk = await assertion("PT0 play renderer starts", () =>
+      waitForRendererIpcReady(session, "play-tab-switch"),
+    );
+
+    const started = await assertion("PT1 a game starts and takes White's first move", async () => {
+      if (!startupOk) throw new Error("PT0 renderer startup failed");
+      await clickButton(session, "Play");
+      await clickButton(session, "Start game");
+      await waitFor("the running game's Resign button", () =>
+        session.execute(
+          `return [...document.querySelectorAll('button')].some(node => node.textContent.trim() === 'Resign');`,
+        ),
+      );
+      await clickBoardMove(session, "e2e4", 1);
+      return true;
+    });
+
+    const away = await assertion(
+      "PT2 switching to another tab and back keeps the game running",
+      async () => {
+        if (!started) throw new Error("PT1 failed");
+        const { tab } = await readActiveTabTree(session);
+        if (tab?.type !== "play") throw new Error(`active tab is ${tab?.type}, not play`);
+        const gameTabName = tab.name;
+        const newTab = await reachableStableCoordinates(
+          session,
+          "New Tab button",
+          `document.querySelector('header button[aria-label="New Tab"]')`,
+        );
+        await clickAt(session, newTab.x, newTab.y);
+        await waitFor(
+          "the new tab",
+          async () => (await readActiveTabTree(session)).tab?.type === "new",
+        );
+        await sleep(PLAY_TAB_AWAY_MS);
+        const back = await reachableStableCoordinates(
+          session,
+          "game tab",
+          `[...document.querySelectorAll('header [role="tablist"] [role="tab"]')].find(tab => tab.textContent.trim().startsWith(arguments[0]))`,
+          [gameTabName],
+        );
+        await clickAt(session, back.x, back.y);
+        await waitFor(
+          "the game tab again",
+          async () => (await readActiveTabTree(session)).tab?.type === "play",
+        );
+        const state = await waitFor("the reconnected game", () =>
+          session.execute(`
+            const buttons = [...document.querySelectorAll('button')].map(node => node.textContent.trim());
+            return buttons.includes('Resign') && !buttons.includes('New Game') ? buttons : false;
+          `),
+        );
+        if (!state) throw new Error("the game tab shows no running game");
+        await screenshot("play-tab-switch-back");
+        return true;
+      },
+    );
+
+    await assertion("PT3 the returning tab accepts the next move", async () => {
+      if (!away) throw new Error("PT2 failed");
+      // Two humans: the board turns to the side to move, and clickBoardMove reads squares from
+      // White's side, so a move on a board turned to Black is clicked on its mirrored squares.
+      const play = async (uci, ply) => {
+        const black = await session.execute(
+          `return document.querySelector('.cg-wrap')?.classList.contains('orientation-black') === true;`,
+        );
+        const mirror = (square) =>
+          String.fromCharCode(201 - square.charCodeAt(0)) + String(9 - Number(square[1]));
+        const shown = black ? mirror(uci.slice(0, 2)) + mirror(uci.slice(2, 4)) : uci;
+        await clickBoardMove(session, shown, ply);
+      };
+      await play("e7e5", 2);
+      const line = mainlineMovesFromTree((await readActiveTabTree(session)).tree?.root);
+      if (line.join(" ") !== "e4 e5") throw new Error(`main line is ${line.join(" ")}`);
+      await play("g1f3", 3);
+      await screenshot("play-tab-switch-moves");
+    });
+
+    await assertion("PT-Close play application exits cleanly", async () => {
+      const closed = await closeApplicationThroughTitlebar(session, "play-tab-switch");
+      if (!closed.gone || closed.survivors.length > 0) {
+        throw new Error(`play processes survived close: ${closed.survivors.join(", ")}`);
+      }
+    });
+  } finally {
+    if (session) {
+      const quit = await session.quit();
+      if (!quit.released) {
+        console.log(`  .. play WebDriver session release returned: ${quit.error}`);
+      }
+    }
+  }
+}
+
 /** The rook table set as the signed catalog lists it. */
 const ROOK_TABLE_SET = { file: "krpkr.tables", bytes: 34_245_396 };
 /** A 34 MB download from GitHub's release CDN. */
@@ -16794,6 +16920,10 @@ async function main() {
     } else if (endgameTrainingOnly) {
       await verifyEndgameTraining(
         await flowScreenshotDirectory("endgame-training", screenshotDirectory),
+      );
+    } else if (playTabSwitchOnly) {
+      await verifyPlayTabSwitch(
+        await flowScreenshotDirectory("play-tab-switch", screenshotDirectory),
       );
     } else if (endgameTableSetOnly) {
       await verifyEndgameTableSet(

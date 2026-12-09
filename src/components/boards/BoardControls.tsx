@@ -125,7 +125,7 @@ function BoardControls({
   const playFromHere = usePlayFromHere();
   const { newAnalysis, pasteGame } = useTabCommands();
   const isAnalysis = currentTab?.type === "analysis";
-  // Leaving a play board unmounts it and aborts its game, so a paste waits for the game to end.
+  // A paste waits for a running game to end (see `isGameInProgress`).
   const pasteBlocked = useGameInProgress(currentTab);
   const snapshotInFlightRef = useRef(false);
 

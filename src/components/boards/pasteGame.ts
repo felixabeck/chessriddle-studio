@@ -80,8 +80,9 @@ function gameInProgress(
 }
 
 /**
- * Whether a play tab has a game running or starting. Leaving such a tab unmounts its board,
- * which aborts the game, so pasting from it is refused.
+ * Whether a play tab has a game running or starting; pasting from it is then refused. A paste
+ * opens the game in a new analysis tab. The refusal dates from when leaving a play tab ended its
+ * game, which a tab switch no longer does; it stays until it is decided otherwise.
  */
 export function isGameInProgress(
     tab: Pick<Tab, "type" | "value">,

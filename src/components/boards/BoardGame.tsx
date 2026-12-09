@@ -1059,13 +1059,29 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
         .then(async () => {
           if (mountLeaseRef.current !== mountLease) return;
           invalidateUiSession();
-          if (owned) await cleanupExactIdentity(owned.gameId, owned.session, { finish: true });
+          // Switching to another tab unmounts the board but keeps the tab: the game, its clocks
+          // and the engine go on natively, and the remounted tab reconnects through the
+          // reconciliation poll. Only a tab that is gone, closing or no longer a play tab ends
+          // its game here; closing also aborts it in `retireTab`.
+          const playTabStands =
+            !atomStore.get(closingTabsAtom).has(ownerTabId) &&
+            atomStore.get(tabsAtom).some((tab) => tab.value === ownerTabId && tab.type === "play");
+          if (owned && !playTabStands) {
+            await cleanupExactIdentity(owned.gameId, owned.session, { finish: true });
+          }
         })
         .catch((error) => {
           notifyUnlessCancelled(tRef.current("Common.Error"), error);
         });
     };
-  }, [cleanupExactIdentity, currentIdentity, invalidateUiSession, setMounted]);
+  }, [
+    atomStore,
+    cleanupExactIdentity,
+    currentIdentity,
+    invalidateUiSession,
+    ownerTabId,
+    setMounted,
+  ]);
 
   async function handleSelectOpeningBook() {
     const handle = await runUnlessCancelled(t("Common.Error"), () => tauri.issueOpeningBook());
