@@ -32813,3 +32813,20 @@ Fixed in cf864e22f: tests in `src-tauri/src/book/tests.rs` take the untested bra
 * **Defect:** In this run the UseWebsite resolution left Alpha in Conflict with no recorded attempt for 120 s. Either the resolution raced the worker (for example a run in flight from `conflicted_device` that re-set the conflict after the resolution was applied, or `list_without_download` being set after the worker had already listed) or the attempt never started. Not yet known which; the same race in the product would leave a user's conflict unresolved after choosing Use website. f-20261208-03 (handled) was a different failure of the same test module (Windows read during replace).
 * **Fix:** find what consumes the resolution while a run started by `conflicted_device` is still in flight, and make the resolution survive that run (or the test wait for the worker to be idle before resolving if the product already queues it correctly).
 * **Proof:** a loop of the test (`cargo test --bins -- library_sync::worker::tests::without_downloads_on_the_website` many times under load) that reproduces the Conflict snapshot before the fix and never after it.
+
+---
+
+## 2026-12-09 — filed through the inbox spool
+
+### Remote CI repair: Test
+* **ID:** f-20261209-03 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** bc99d716-0af3-472a-9cd1-c1e36ac3f534
+
+* **Impact class:** tooling
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `e2e (2/3)`.
+* **Defect:** failed jobs: `e2e (2/3)` (first red run 48236436154 on `346154fe812182bb16c88918c35511dc0cbdf742`).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/48236436154
+* **Proof:** `gh run view 48236436154 --log-failed`
+* **CI run:** 48236436154
+* **Repair owner:** 30c8197a-fbf6-4777-866e-36f73d5e4193 on tuxedo-atlas, 2026-12-09T05:48:39Z
