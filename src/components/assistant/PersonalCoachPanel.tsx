@@ -18,6 +18,7 @@ import {
   coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
   coachSectionAtom,
+  coachTrainingViewAtom,
   openPlanProposalReview,
   openTrainingCalendarDay,
 } from "@/components/coach/coachPageState";
@@ -489,6 +490,16 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
         atoms.set(coachSectionAtom, "profile");
         atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
         void navigate({ to: "/coach", search: coachRouteSearch("profile") });
+        return;
+      }
+      if (change.entryKind === "material") {
+        atoms.set(coachSectionAtom, "training");
+        atoms.set(coachTrainingViewAtom, "materials");
+        atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
+        void navigate({
+          to: "/coach",
+          search: coachRouteSearch("training", undefined, "materials"),
+        });
         return;
       }
       atoms.set(coachSectionAtom, "notebook");

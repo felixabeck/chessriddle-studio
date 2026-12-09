@@ -18,7 +18,7 @@ use serde_json::json;
 use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
-    material_file::MaterialFileStore,
+    material_file::{parts_from_text, MaterialFileKind, MaterialFileStore, MaterialStoreError},
     model_loop::ToolExecutor,
     notebook::{
         calendar::{
@@ -30,14 +30,14 @@ use super::{
             validate_profile_text, BackgroundMode, BackgroundSave, ProfileField,
             MAX_BACKGROUND_CHARS, MAX_PROFILE_FIELD_CHARS,
         },
-        CoachChangeEntryInput, CoachWriteEntryInput, GameNote, NotebookEntry, NotebookEntryKind,
-        NotebookError, NotebookStore, PersonalReadItem, PersonalSearchKind,
-        TrainingMaterialListQuery, TrainingMinutesSummaryQuery, TrainingReviewPeriodKind,
-        TrainingSessionNoteListQuery, MAX_BODY_BYTES, MAX_COACH_READ_IDS, MAX_GROUP_CHARS,
-        MAX_ID_CHARS, MAX_PAGE_LIMIT, MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES,
-        MAX_REVIEW_QUESTIONS_PER_PERIOD, MAX_REVIEW_QUESTION_CHARS, MAX_SEARCH_CHARS,
-        MAX_TITLE_CHARS, MAX_TRAINING_AREAS, MAX_TRAINING_AREA_NAME_CHARS, MAX_TRAINING_MATERIALS,
-        MAX_WEEKLY_TARGET_MINUTES,
+        CoachChangeEntryInput, CoachCreateMaterialInput, CoachEntryOutcome, CoachEntryRefusal,
+        CoachWriteEntryInput, GameNote, NotebookEntry, NotebookEntryKind, NotebookError,
+        NotebookStore, PersonalReadItem, PersonalSearchKind, TrainingMaterialListQuery,
+        TrainingMinutesSummaryQuery, TrainingReviewPeriodKind, TrainingSessionNoteListQuery,
+        MAX_BODY_BYTES, MAX_COACH_READ_IDS, MAX_GROUP_CHARS, MAX_ID_CHARS, MAX_PAGE_LIMIT,
+        MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD,
+        MAX_REVIEW_QUESTION_CHARS, MAX_SEARCH_CHARS, MAX_TITLE_CHARS, MAX_TRAINING_AREAS,
+        MAX_TRAINING_AREA_NAME_CHARS, MAX_TRAINING_MATERIALS, MAX_WEEKLY_TARGET_MINUTES,
     },
     personal::{
         PersonalActivity, PersonalPlanProposal, PersonalTasksProposal, ProposedTask,
@@ -62,6 +62,12 @@ pub(crate) const PROPOSE_PLAN: &str = "propose_plan";
 pub(crate) const UPDATE_PROFILE: &str = "update_profile";
 pub(crate) const SAVE_BACKGROUND: &str = "save_background";
 pub(crate) const PROPOSE_TASKS: &str = "propose_tasks";
+pub(crate) const READ_BACKGROUND: &str = "read_background";
+pub(crate) const CREATE_MATERIAL: &str = "create_material";
+/// Most bytes of background text one `read_background` call returns (step 21, B).
+pub(crate) const MAX_BACKGROUND_READ_BYTES: usize = 20 * 1024;
+/// Most characters of a `create_material` anchor (step 21, C).
+pub(crate) const MAX_MATERIAL_ANCHOR_CHARS: usize = 200;
 /// Most days after today a proposed task may fall on (nine weeks).
 pub(crate) const MAX_PROPOSED_TASK_DAYS_AHEAD: u64 = 62;
 /// Most minutes of one proposed task.
@@ -296,14 +302,16 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: CHANGE_NOTE,
-            description: "Change the title, body and optional group of an active notebook entry \
-                          that the Coach wrote and the player has not changed.",
+            description: "Change the title, body and optional group of an active notebook entry: \
+                          your own notes at any time, an entry the player wrote (principle, \
+                          lesson or note) only when the player asked for it or agreed in this \
+                          conversation. A lesson's position and line stay as they are.",
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "id": {
                         "type": "string",
-                        "description": "Identifier of the Coach-written entry to change."
+                        "description": "Identifier of the entry to change."
                     },
                     "title": {
                         "type": "string",
@@ -315,7 +323,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     },
                     "group": {
                         "type": "string",
-                        "description": "Optional updated group name (up to 64 characters)."
+                        "description": "Optional new group name (up to 64 characters); leave it out to keep the entry's group, give an empty text to remove it."
                     }
                 },
                 "required": ["id", "title", "body"],
@@ -324,14 +332,16 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: ARCHIVE_NOTE,
-            description: "Archive an active notebook entry that the Coach wrote and the player \
-                          has not changed.",
+            description: "Archive an active notebook entry: your own notes when they no longer \
+                          hold, an entry the player wrote only when the player asked for it or \
+                          agreed in this conversation. A principle in the player's focus is \
+                          refused.",
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "id": {
                         "type": "string",
-                        "description": "Identifier of the Coach-written entry to archive."
+                        "description": "Identifier of the entry to archive."
                     }
                 },
                 "required": ["id"],
@@ -368,9 +378,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             description: "Save the player's message of this turn, exactly as they wrote it, as \
                           their chess background: the long account of their chess they want you \
                           to keep, such as answers to a questionnaire, a self-assessment, their \
-                          history, training and goals. The background is sent with every later \
-                          question. You do not retype the text: the message is copied. At most \
-                          once per turn.",
+                          history, training and goals. Read it later with read_background. You \
+                          do not retype the text: the message is copied. At most once per turn.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -381,6 +390,68 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     }
                 },
                 "required": ["mode"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: READ_BACKGROUND,
+            description: "Read the player's chess background, the long account of their chess \
+                          they gave you, from a character offset. Returns up to 20 KiB of text, \
+                          the total number of characters, and next_offset when more remains.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": MAX_BACKGROUND_CHARS,
+                        "description": "Character offset to read from (default 0)."
+                    }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: CREATE_MATERIAL,
+            description: "Create a training material in the player's Training section, optionally \
+                          with text the player pasted in this turn's message as its content \
+                          (stored as the material's file, which you can read later). You do not \
+                          retype the text: name the first and the last words of the passage, or \
+                          take the whole message.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "title": {
+                        "type": "string",
+                        "description": "Title of the material (1 to 200 characters)."
+                    },
+                    "kind": {
+                        "type": "string",
+                        "description": "Optional kind, such as book, course or notes (up to 64 characters)."
+                    },
+                    "area": {
+                        "type": "string",
+                        "description": "Optional name of one of the training plan's areas."
+                    },
+                    "note": {
+                        "type": "string",
+                        "description": "Optional short note about the material."
+                    },
+                    "text": {
+                        "type": "string",
+                        "enum": ["whole_message", "passage"],
+                        "description": "Leave it out for a material without content. whole_message: the player's message of this turn is the content. passage: the content runs from begins_with to ends_with in that message."
+                    },
+                    "begins_with": {
+                        "type": "string",
+                        "description": "With text passage: the first words of the passage, copied exactly from the message and found there once (1 to 200 characters)."
+                    },
+                    "ends_with": {
+                        "type": "string",
+                        "description": "With text passage: the last words of the passage, copied exactly from the message and found there once (1 to 200 characters)."
+                    }
+                },
+                "required": ["title"],
                 "additionalProperties": false
             }),
         },
@@ -544,6 +615,119 @@ struct SaveBackgroundArgs {
 #[serde(deny_unknown_fields)]
 struct ArchiveNoteArgs {
     id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadBackgroundArgs {
+    #[serde(default)]
+    offset: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateMaterialArgs {
+    title: String,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    area: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    text: Option<MaterialTextSource>,
+    #[serde(default)]
+    begins_with: Option<String>,
+    #[serde(default)]
+    ends_with: Option<String>,
+}
+
+/// Where a Coach material's text comes from: the player's message of the turn, whole or between
+/// two anchors (step 21, C).
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum MaterialTextSource {
+    WholeMessage,
+    Passage,
+}
+
+/// The passage of `message` from the start of `begins_with` to the end of `ends_with` (step 21,
+/// C). Each anchor must occur exactly once; `ends_with` must start at or after the start of
+/// `begins_with` and end at or after its end. The error is the refusal's reason.
+pub(crate) fn passage_between<'a>(
+    message: &'a str,
+    begins_with: &str,
+    ends_with: &str,
+) -> Result<&'a str, String> {
+    for anchor in [begins_with, ends_with] {
+        let chars = anchor.chars().count();
+        if chars == 0 || chars > MAX_MATERIAL_ANCHOR_CHARS {
+            return Err(format!(
+                "each anchor holds 1 to {MAX_MATERIAL_ANCHOR_CHARS} characters"
+            ));
+        }
+    }
+    let only = |anchor: &str, name: &str| -> Result<usize, String> {
+        let mut found = message.match_indices(anchor).map(|(index, _)| index);
+        match (found.next(), found.next()) {
+            (Some(index), None) => Ok(index),
+            (None, _) => Err(format!("{name} is not in the player's message")),
+            (Some(_), Some(_)) => Err(format!(
+                "{name} occurs more than once in the player's message; give more words"
+            )),
+        }
+    };
+    let start = only(begins_with, "begins_with")?;
+    let end_start = only(ends_with, "ends_with")?;
+    let end = end_start + ends_with.len();
+    if end_start < start || end < start + begins_with.len() {
+        return Err("ends_with must come after begins_with".to_owned());
+    }
+    Ok(&message[start..end])
+}
+
+/// The plan area a tool names (step 20 tasks, step 21 materials): `Ok(None)` for no name, the
+/// area's identifier and name when one matches without regard to case, otherwise the refusal
+/// naming the plan's areas.
+fn resolve_area(
+    areas: &[(String, String)],
+    name: Option<&str>,
+) -> Result<Option<(String, String)>, String> {
+    let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) else {
+        return Ok(None);
+    };
+    match areas
+        .iter()
+        .find(|(_, n)| n.to_lowercase() == name.to_lowercase())
+    {
+        Some((id, n)) => Ok(Some((id.clone(), n.clone()))),
+        None => {
+            let names: Vec<&str> = areas.iter().map(|(_, n)| n.as_str()).collect();
+            Err(error_result(&format!(
+                "Unknown area {name:?}. The plan's areas are: {}. Use one of them or leave the area out.",
+                if names.is_empty() { "none".to_owned() } else { names.join(", ") }
+            )))
+        }
+    }
+}
+
+/// The background from the character `offset`, at most [`MAX_BACKGROUND_READ_BYTES`] bytes cut at
+/// a character boundary, and the offset after it when more remains (step 21, B). `None` when the
+/// offset is at or past the end.
+pub(crate) fn background_page(text: &str, offset: usize) -> Option<(&str, Option<usize>)> {
+    let start = text.char_indices().nth(offset).map(|(index, _)| index)?;
+    let rest = &text[start..];
+    let mut end = 0;
+    let mut chars = 0;
+    for (index, ch) in rest.char_indices() {
+        if index + ch.len_utf8() > MAX_BACKGROUND_READ_BYTES {
+            break;
+        }
+        end = index + ch.len_utf8();
+        chars += 1;
+    }
+    let next = (end < rest.len()).then_some(offset + chars);
+    Some((&rest[..end], next))
 }
 
 #[derive(Deserialize)]
@@ -766,9 +950,7 @@ fn map_write_store_error(
         )),
         NotebookError::InvalidInput => Ok(error_result(match op {
             WriteOp::Create => "Refused: invalid entry kind or field exceeds notebook bounds.",
-            WriteOp::Modify => {
-                "Refused: the Coach can only change or archive an active entry that the Coach wrote and the player has not changed."
-            }
+            WriteOp::Modify => "Refused: a field exceeds the notebook's bounds.",
         })),
         NotebookError::Unavailable
         | NotebookError::Damaged
@@ -781,6 +963,20 @@ fn map_write_store_error(
             );
             Ok(error_result("The notebook store could not be written."))
         }
+    }
+}
+
+/// The tool's answer to a change or archive the store did or refused (step 21, D).
+fn entry_outcome_result(status: &str, outcome: CoachEntryOutcome) -> String {
+    match outcome {
+        CoachEntryOutcome::Done(entry) => write_result(status, &entry),
+        CoachEntryOutcome::Refused(CoachEntryRefusal::Archived) => error_result(
+            "Refused: the entry is archived. Only active entries can be changed or archived.",
+        ),
+        CoachEntryOutcome::Refused(CoachEntryRefusal::InFocus) => error_result(
+            "Refused: this principle is in the player's focus, which is theirs to change. Ask the \
+             player to take it out of focus first.",
+        ),
     }
 }
 
@@ -1464,7 +1660,7 @@ impl PersonalTools {
             })
             .await
         {
-            Ok(entry) => Ok(write_result("changed", &entry)),
+            Ok(outcome) => Ok(entry_outcome_result("changed", outcome)),
             Err(err) => map_write_store_error(err, WriteOp::Modify, &self.turn_id, CHANGE_NOTE),
         }
     }
@@ -1489,7 +1685,7 @@ impl PersonalTools {
             .coach_archive_entry(self.turn_id.clone(), args.id)
             .await
         {
-            Ok(entry) => Ok(write_result("archived", &entry)),
+            Ok(outcome) => Ok(entry_outcome_result("archived", outcome)),
             Err(err) => map_write_store_error(err, WriteOp::Modify, &self.turn_id, ARCHIVE_NOTE),
         }
     }
@@ -1629,6 +1825,208 @@ impl PersonalTools {
         }
     }
 
+    /// Reads the player's chess background from a character offset (step 21, B).
+    async fn run_read_background(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let Ok(args) = serde_json::from_str::<ReadBackgroundArgs>(arguments) else {
+            return Ok(error_result(&format!(
+                "Invalid arguments: expected {{ offset?: integer from 0 to {MAX_BACKGROUND_CHARS} }}."
+            )));
+        };
+        on_activity(PersonalActivity::looking_up(None));
+        let profile = match self.notebook.get_player_profile().await {
+            Ok(profile) => profile,
+            Err(err) => return map_store_error(err, &self.turn_id, READ_BACKGROUND),
+        };
+        let Some(background) = profile
+            .fields
+            .into_iter()
+            .find(|value| value.field == ProfileField::Background)
+        else {
+            return Ok(json!({ "status": "none", "message": "The player has not saved a chess background." }).to_string());
+        };
+        let total = background.text.chars().count();
+        let Some((text, next_offset)) = background_page(&background.text, args.offset) else {
+            return Ok(error_result(&format!(
+                "Invalid offset {}: the background holds {total} characters.",
+                args.offset
+            )));
+        };
+        let mut body = format!("Characters {} of {total}", args.offset);
+        if let Some(next) = next_offset {
+            body.push_str(&format!("; more from next_offset {next}"));
+        }
+        body.push_str(":\n");
+        body.push_str(&prompt::fenced("player_background", text));
+        Ok(bound_tool_result("background", &body))
+    }
+
+    /// Creates a training material, optionally with text from the player's message of this turn as
+    /// its file (step 21, C). The material and its change record are written first; a file that
+    /// cannot be stored takes both back again.
+    async fn run_create_material(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let Ok(args) = serde_json::from_str::<CreateMaterialArgs>(arguments) else {
+            return Ok(error_result(
+                "Invalid arguments: expected { title, kind?, area?, note?, text?: 'whole_message' | 'passage', begins_with?, ends_with? }.",
+            ));
+        };
+        let text = match args.text {
+            None => None,
+            Some(source) => {
+                let Some(message) = self.question.as_deref() else {
+                    return Ok(error_result(
+                        "Refused: this turn has no message of the player to take the text from.",
+                    ));
+                };
+                let passage = match source {
+                    MaterialTextSource::WholeMessage => message,
+                    MaterialTextSource::Passage => {
+                        let (Some(begins_with), Some(ends_with)) =
+                            (args.begins_with.as_deref(), args.ends_with.as_deref())
+                        else {
+                            return Ok(error_result(
+                                "Refused: text passage needs begins_with and ends_with.",
+                            ));
+                        };
+                        match passage_between(message, begins_with, ends_with) {
+                            Ok(found) => found,
+                            Err(reason) => {
+                                return Ok(error_result(&format!("Refused: {reason}.")));
+                            }
+                        }
+                    }
+                };
+                if passage.trim().is_empty() {
+                    return Ok(error_result("Refused: the text is empty."));
+                }
+                Some(passage.to_owned())
+            }
+        };
+        let names_an_area = args
+            .area
+            .as_deref()
+            .is_some_and(|name| !name.trim().is_empty());
+        let areas: Vec<(String, String)> = if names_an_area {
+            match self.notebook.get_training_plan().await {
+                Ok(state) => state
+                    .plan
+                    .map(|plan| plan.areas.into_iter().map(|a| (a.id, a.name)).collect())
+                    .unwrap_or_default(),
+                Err(err) => return map_store_error(err, &self.turn_id, CREATE_MATERIAL),
+            }
+        } else {
+            Vec::new()
+        };
+        let area_id = match resolve_area(&areas, args.area.as_deref()) {
+            Ok(area) => area.map(|(id, _)| id),
+            Err(refusal) => return Ok(refusal),
+        };
+        on_activity(PersonalActivity::noting(Some(args.title.trim())));
+        let created = match self
+            .notebook
+            .coach_create_material(CoachCreateMaterialInput {
+                turn_id: self.turn_id.clone(),
+                title: args.title,
+                kind: args.kind,
+                area_id,
+                note: args.note.unwrap_or_default(),
+            })
+            .await
+        {
+            Ok(created) => created,
+            Err(NotebookError::InvalidInput) => {
+                return Ok(error_result(
+                    "Refused: the title, kind or note exceeds the bounds of a training material, \
+                     or the area no longer exists.",
+                ))
+            }
+            Err(NotebookError::Full) => {
+                return Ok(error_result(
+                    "Refused: at most 6 notebook changes are allowed in one turn, or the player \
+                     already has the most training materials Studio keeps (500).",
+                ))
+            }
+            Err(err) => {
+                return map_write_store_error(err, WriteOp::Create, &self.turn_id, CREATE_MATERIAL)
+            }
+        };
+        let material = created.material;
+        let Some(text) = text else {
+            return Ok(
+                json!({ "status": "created", "id": material.id, "title": material.title })
+                    .to_string(),
+            );
+        };
+        // The file store and, on its failure, the take-back run in their own task, so a turn that
+        // is cancelled meanwhile cannot leave a material without its text (step 21, C).
+        let files = Arc::clone(&self.files);
+        let notebook = Arc::clone(&self.notebook);
+        let turn_id = self.turn_id.clone();
+        let material_id = material.id.clone();
+        let name = format!("{}.txt", material.title);
+        let logged_material = material.id.clone();
+        let stored = tokio::spawn(async move {
+            let parts = parts_from_text(&text, MaterialFileKind::Text);
+            let source_bytes = text.len() as u64;
+            match files.store_file(material_id.clone(), name, source_bytes, parts).await {
+                Ok(info) => Ok(info),
+                Err(error) => {
+                    let taken_back = notebook
+                        .coach_discard_material(created.change_id, material_id.clone())
+                        .await;
+                    if let Err(discard) = &taken_back {
+                        log::warn!(
+                            "personal_coach: material {material_id} kept without its text (turn_id={turn_id}): {discard:?}"
+                        );
+                    }
+                    Err((error, taken_back.is_ok()))
+                }
+            }
+        })
+        .await;
+        match stored {
+            Ok(Ok(info)) => Ok(json!({
+                "status": "created",
+                "id": material.id,
+                "title": material.title,
+                "file_parts": info.parts,
+            })
+            .to_string()),
+            Ok(Err((MaterialStoreError::Cancelled, true))) => Err(CoachError::Cancelled),
+            Ok(Err((error, true))) => {
+                log::warn!(
+                    "personal_coach: material {logged_material} taken back, its text was not stored (turn_id={}): {}",
+                    self.turn_id,
+                    error.category()
+                );
+                Ok(error_result(
+                    "The material's text could not be stored, so no material was created.",
+                ))
+            }
+            Ok(Err((_, false))) => Ok(error_result(
+                "The material was created, but its text could not be stored. Tell the player; \
+                 they can undo the material or attach the text as a file.",
+            )),
+            Err(join) => {
+                log::error!(
+                    "personal_coach: material {logged_material} store task failed (turn_id={}): {join}",
+                    self.turn_id
+                );
+                Ok(error_result(
+                    "The material's text could not be stored. Tell the player; they can undo \
+                     the material.",
+                ))
+            }
+        }
+    }
+
     /// Checks a task proposal against today, the plan's areas and the player's materials, and keeps
     /// it for the answer. Stores nothing. An invalid call keeps an earlier valid proposal.
     async fn run_propose_tasks(&mut self, arguments: &str) -> Result<String, CoachError> {
@@ -1733,21 +2131,9 @@ impl PersonalTools {
 
         let mut tasks = Vec::with_capacity(args.tasks.len());
         for task in args.tasks {
-            let area = match task.area.as_deref().map(str::trim) {
-                None | Some("") => None,
-                Some(name) => match areas
-                    .iter()
-                    .find(|(_, n)| n.to_lowercase() == name.to_lowercase())
-                {
-                    Some((id, n)) => Some((id.clone(), n.clone())),
-                    None => {
-                        let names: Vec<&str> = areas.iter().map(|(_, n)| n.as_str()).collect();
-                        return Ok(error_result(&format!(
-                            "Unknown area {name:?}. The plan's areas are: {}. Use one of them or leave the area out.",
-                            if names.is_empty() { "none".to_owned() } else { names.join(", ") }
-                        )));
-                    }
-                },
+            let area = match resolve_area(&areas, task.area.as_deref()) {
+                Ok(area) => area,
+                Err(refusal) => return Ok(refusal),
             };
             let material = match task.material_id {
                 None => None,
@@ -1824,6 +2210,8 @@ impl ToolExecutor<PersonalActivity> for PersonalTools {
             ARCHIVE_NOTE => self.run_archive_note(&call.arguments, on_activity).await,
             UPDATE_PROFILE => self.run_update_profile(&call.arguments, on_activity).await,
             SAVE_BACKGROUND => self.run_save_background(&call.arguments, on_activity).await,
+            READ_BACKGROUND => self.run_read_background(&call.arguments, on_activity).await,
+            CREATE_MATERIAL => self.run_create_material(&call.arguments, on_activity).await,
             PROPOSE_PLAN => self.run_propose_plan(&call.arguments),
             PROPOSE_TASKS => self.run_propose_tasks(&call.arguments).await,
             _ => Ok(error_result("Unknown tool.")),
@@ -1859,5 +2247,36 @@ mod tests {
                 spec.description
             );
         }
+    }
+
+    #[test]
+    fn a_passage_runs_from_the_start_of_one_anchor_to_the_end_of_the_other() {
+        let message = "Intro. # Chapter\nBody text.\nThe end. Outro.";
+        assert_eq!(
+            passage_between(message, "# Chapter", "The end."),
+            Ok("# Chapter\nBody text.\nThe end.")
+        );
+        // Identical and forward-overlapping anchors are valid.
+        assert_eq!(passage_between(message, "Body", "Body"), Ok("Body"));
+        assert_eq!(
+            passage_between(message, "Body text", "text."),
+            Ok("Body text.")
+        );
+        // An end anchor ending inside or before the start anchor is refused.
+        assert!(passage_between(message, "# Chapter\nBody", "# Chapter").is_err());
+        assert!(passage_between(message, "Outro", "Intro").is_err());
+        assert!(passage_between(message, "", "Outro").is_err());
+        assert!(passage_between(message, &"x".repeat(201), "Outro").is_err());
+    }
+
+    #[test]
+    fn a_background_page_ends_on_a_character_boundary() {
+        assert_eq!(background_page("abc", 0), Some(("abc", None)));
+        assert_eq!(background_page("abc", 1), Some(("bc", None)));
+        assert_eq!(background_page("abc", 3), None);
+        let long = "ä".repeat(MAX_BACKGROUND_READ_BYTES);
+        let (page, next) = background_page(&long, 0).unwrap();
+        assert_eq!(page.len(), MAX_BACKGROUND_READ_BYTES);
+        assert_eq!(next, Some(MAX_BACKGROUND_READ_BYTES / 2));
     }
 }

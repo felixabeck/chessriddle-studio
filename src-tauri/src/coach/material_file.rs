@@ -1433,6 +1433,10 @@ async fn attach_picked(
     if cancellation.is_cancelled() {
         return Err(CoachError::Cancelled);
     }
+    // The player's file makes the material theirs: a Coach-created material loses its mark
+    // before its file changes, so undoing the Coach's creation can never delete this file
+    // (step 21, C).
+    clear_coach_mark(&notebook, &material_id).await?;
     Ok(files
         .store_file(material_id, name, source_bytes, text)
         .await?)
@@ -1502,7 +1506,28 @@ pub(crate) async fn remove_material_file(
     material_id: String,
 ) -> Result<(), CoachError> {
     validate_material_id(&material_id)?;
+    clear_coach_mark(&state.notebook, &material_id).await?;
     Ok(state.material_files.remove_file(material_id).await?)
+}
+
+/// Clears the Coach's mark on a material before the player's file action (step 21, C); a failure
+/// fails the file action, so a material the Coach created is never undone over the player's file.
+async fn clear_coach_mark(
+    notebook: &Arc<NotebookStore>,
+    material_id: &str,
+) -> Result<(), CoachError> {
+    notebook
+        .clear_material_coach_mark(material_id.to_owned())
+        .await
+        .map_err(|error| match error {
+            NotebookError::Cancelled => CoachError::Cancelled,
+            other => {
+                log::warn!(
+                    "material files: coach mark of material {material_id} not cleared: {other:?}"
+                );
+                CoachError::Unavailable
+            }
+        })
 }
 
 /// After the notebook deleted a material: removes its file. A failure is logged and left to the
@@ -3247,6 +3272,48 @@ mod tests {
                 .await
                 .unwrap(),
             None
+        );
+    }
+
+    /// Step 21, C: the player's file attach and file removal make a Coach-created material the
+    /// player's, so its undo is refused afterwards and can never delete the player's file.
+    #[tokio::test]
+    async fn a_players_file_attach_or_removal_ends_the_undo_of_a_coach_material() {
+        use crate::coach::notebook::CoachCreateMaterialInput;
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let create = |title: &str, turn: &str| CoachCreateMaterialInput {
+            turn_id: turn.into(),
+            title: title.into(),
+            kind: None,
+            area_id: None,
+            note: String::new(),
+        };
+        let attached = f
+            .notebook
+            .coach_create_material(create("Attached", "t1"))
+            .await
+            .unwrap();
+        let path = file_in(&f.dir, "mine.txt", b"The player's own text.");
+        attach(&state, &attached.material.id, Some(path))
+            .await
+            .expect("attached");
+        assert_eq!(
+            f.notebook.undo_coach_change(attached.change_id).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let removed = f
+            .notebook
+            .coach_create_material(create("Removed", "t2"))
+            .await
+            .unwrap();
+        remove_material_file(&state, removed.material.id.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            f.notebook.undo_coach_change(removed.change_id).await,
+            Err(NotebookError::InvalidInput)
         );
     }
 }

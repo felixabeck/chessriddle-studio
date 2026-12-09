@@ -17,12 +17,12 @@ use super::{
         calendar::{format_occurrence_lines, format_task_line, CalendarRange, CalendarRangeQuery},
         list_materials_with_files,
         profile::ProfileField,
-        truncate_chars, MaterialTime, MaterialTotals, NotebookEntry, NotebookError,
-        NotebookKindCounts, NotebookStore, PlayerProfile, TrainingMaterial,
-        TrainingMaterialListQuery, TrainingMaterialListResult, TrainingMinutesSummary,
-        TrainingMinutesSummaryQuery, TrainingPlan, TrainingPlanState, TrainingReview,
-        TrainingReviewPeriodKind, TrainingSessionNote, TrainingSessionNoteListQuery,
-        MAX_PAGE_LIMIT, MAX_TRAINING_PAGE_LIMIT,
+        truncate_chars, MaterialTime, MaterialTotals, NotebookEntry, NotebookEntryKind,
+        NotebookError, NotebookKindCounts, NotebookMapGroup, NotebookStore, PlayerProfile,
+        TrainingMaterial, TrainingMaterialListQuery, TrainingMaterialListResult,
+        TrainingMinutesSummary, TrainingMinutesSummaryQuery, TrainingPlan, TrainingPlanState,
+        TrainingReview, TrainingReviewPeriodKind, TrainingSessionNote,
+        TrainingSessionNoteListQuery, MAX_PAGE_LIMIT, MAX_TRAINING_PAGE_LIMIT,
     },
     personal::PersonalGamesDigest,
     prompt,
@@ -30,20 +30,19 @@ use super::{
 
 /// Combined byte budget for parts 1 (date/language) and 7 (notebook counts): 0.5 KiB.
 pub(crate) const MAX_META_AND_COUNTS_BYTES: usize = 512;
-/// Byte budget for the player's profile, the briefing's second part after the background (step 18,
-/// A): 4 KiB.
+/// Byte budget for the player's profile, the briefing's first part (step 18, A; first since step 21,
+/// when the background became a line after it): 4 KiB.
 pub(crate) const MAX_PROFILE_BYTES: usize = 4 * 1024;
-/// Byte budget for the player's chess background, the briefing's very first part (step 19, E):
-/// 40 KiB, which holds [`MAX_BACKGROUND_CHARS`](super::notebook::profile::MAX_BACKGROUND_CHARS)
-/// characters of most languages whole.
-pub(crate) const MAX_BACKGROUND_BYTES: usize = 40 * 1024;
-/// The line that ends a background cut at [`MAX_BACKGROUND_BYTES`]. No tool reads the background,
-/// so the line does not point to one.
-pub(crate) const BACKGROUND_CUT_LINE: &str = "\n(The background is longer than shown here.)";
+/// Byte budget for the notebook map (step 21, B): 2 KiB.
+pub(crate) const MAX_NOTEBOOK_MAP_BYTES: usize = 2 * 1024;
+/// Bytes of a map line kept free for its tail: the cut ", n more groups with m" and the closing
+/// full stop (the "; without group: n" part is counted where it is built).
+const MAP_LINE_TAIL_BYTES: usize = 48;
 /// Days of logged training the activity part sums up beside this week and last week (step 18, A).
 pub(crate) const ACTUAL_TRAINING_DAYS: u64 = 28;
-/// Byte budget for part 2 (non-archived Coach's notes): 8 KiB.
-pub(crate) const MAX_COACH_NOTES_BYTES: usize = 8 * 1024;
+/// Byte budget for part 2 (non-archived Coach's notes): 16 KiB since step 21 (8 KiB before), the
+/// room the chess background left when it became a look-up.
+pub(crate) const MAX_COACH_NOTES_BYTES: usize = 16 * 1024;
 /// Byte budget for part 3 (training plan): 4 KiB.
 pub(crate) const MAX_PLAN_BYTES: usize = 4 * 1024;
 /// Byte budget for part 4 (principles in focus): 3 KiB.
@@ -81,12 +80,16 @@ pub(crate) const MAX_MATERIALS_BYTES: usize = 3 * 1024;
 pub(crate) const MAX_BRIEFING_MATERIAL_NOTE_CHARS: usize = 160;
 /// Maximum characters of a material's title in a session note line.
 pub(crate) const MAX_SESSION_MATERIAL_TITLE_CHARS: usize = 80;
-/// Total ceiling for the entire briefing including headings and fences: 84 KiB (35 KiB before the
+/// Total ceiling for the entire briefing including headings and fences: 54 KiB (35 KiB before the
 /// profile of step 18, 39 KiB before the background of step 19, 79 KiB before the calendar of
-/// step 20).
+/// step 20, 84 KiB before step 21 replaced the 40 KiB background by one line and added 8 KiB of
+/// Coach's notes and the 2 KiB map).
 #[cfg(test)]
-pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize =
-    39 * 1024 + MAX_BACKGROUND_BYTES + MAX_CALENDAR_DATES_BYTES + MAX_CALENDAR_TASKS_BYTES;
+pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize = 31 * 1024
+    + MAX_COACH_NOTES_BYTES
+    + MAX_CALENDAR_DATES_BYTES
+    + MAX_CALENDAR_TASKS_BYTES
+    + MAX_NOTEBOOK_MAP_BYTES;
 /// The same ceiling with the games packet in place of the digest: 6 KiB more (step 4, K5).
 #[cfg(test)]
 pub(crate) const MAX_BRIEFING_WITH_PACKET_BYTES: usize =
@@ -271,35 +274,42 @@ pub(crate) fn handle_store_read<T>(
     }
 }
 
-/// The player's chess background part (step 19, E): the background as the player gave it, fenced as
-/// data, cut at [`MAX_BACKGROUND_BYTES`]. Nothing when the profile could not be read (the profile
-/// part says so).
-fn format_background_part(profile: Option<&PlayerProfile>) -> Option<String> {
+/// The local calendar date of a store timestamp in milliseconds.
+fn date_of_millis(millis: f64) -> Option<NaiveDate> {
+    chrono::DateTime::from_timestamp_millis(millis as i64).map(|at| at.date_naive())
+}
+
+/// The player's chess background line (step 21, B): the background is a look-up, so the briefing
+/// names only whether it exists, its length, its last change and the tool that reads it. Says the
+/// profile could not be read when it could not (never that no background exists).
+pub(crate) fn format_background_line(profile: Option<&PlayerProfile>) -> String {
     const HEADING: &str = "The player's chess background, in their own words:";
-    const TAG: &str = "player_background";
-    let profile = profile?;
-    let background = profile
+    let Some(profile) = profile else {
+        return format!("{HEADING} {STORE_UNREADABLE_LINE}");
+    };
+    match profile
         .fields
         .iter()
-        .find(|value| value.field == ProfileField::Background);
-    Some(match background {
-        None => format!("{HEADING}\nThe player has not given their background yet."),
+        .find(|value| value.field == ProfileField::Background)
+    {
+        None => format!("{HEADING} The player has not given their background yet."),
         Some(value) => {
-            let cut = truncate_for_fence(
-                Some(TAG),
-                value.text.trim(),
-                MAX_BACKGROUND_BYTES,
-                BACKGROUND_CUT_LINE,
-            );
-            format!("{HEADING}\n{}", prompt::fenced(TAG, &cut))
+            let changed = date_of_millis(value.updated_at)
+                .map(|date| format!(", last changed {date}"))
+                .unwrap_or_default();
+            format!(
+                "{HEADING} saved, {} characters{changed}. Read it with read_background.",
+                value.text.chars().count()
+            )
         }
-    })
+    }
 }
 
 /// The player's profile part (step 18, A): each short field with text, in field order, fenced as
-/// data. The background has its own part.
+/// data, after the date its newest field was updated (step 21, B). The background has its own
+/// line.
 fn format_profile_part(profile: Option<&PlayerProfile>) -> String {
-    const HEADING: &str = "The player's profile, in their own words:";
+    const HEADING: &str = "The player's profile, in their own words";
     let short = |profile: &PlayerProfile| {
         profile
             .fields
@@ -309,11 +319,19 @@ fn format_profile_part(profile: Option<&PlayerProfile>) -> String {
             .collect::<Vec<String>>()
     };
     match profile {
-        None => format!("{HEADING}\n{STORE_UNREADABLE_LINE}"),
+        None => format!("{HEADING}:\n{STORE_UNREADABLE_LINE}"),
         Some(profile) if short(profile).is_empty() => {
-            format!("{HEADING}\nThe player has not described themselves yet.")
+            format!("{HEADING}:\nThe player has not described themselves yet.")
         }
         Some(profile) => {
+            let newest = profile
+                .fields
+                .iter()
+                .filter(|value| value.field != ProfileField::Background)
+                .filter_map(|value| date_of_millis(value.updated_at))
+                .max()
+                .map(|date| format!(" (updated {date})"))
+                .unwrap_or_default();
             let lines = short(profile);
             let cut = truncate_for_fence(
                 Some("player_profile"),
@@ -321,9 +339,94 @@ fn format_profile_part(profile: Option<&PlayerProfile>) -> String {
                 MAX_PROFILE_BYTES,
                 "…",
             );
-            format!("{HEADING}\n{}", prompt::fenced("player_profile", &cut))
+            format!(
+                "{HEADING}{newest}:\n{}",
+                prompt::fenced("player_profile", &cut)
+            )
         }
     }
+}
+
+/// The notebook map part (step 21, B): per kind of the player's entries, how many are active and
+/// how they are grouped, largest group first, so the Coach knows where to look. Each kind's line
+/// gets a third of the bound; the groups that do not fit are summed.
+pub(crate) fn format_notebook_map_part(groups: Option<&[NotebookMapGroup]>) -> String {
+    const HEADING: &str =
+        "Notebook map (the player's active entries by kind and group; look them up with the notebook tools):";
+    const TAG: &str = "notebook_map";
+    let Some(groups) = groups else {
+        return format!("{HEADING}\n{STORE_UNREADABLE_LINE}");
+    };
+    let kinds = [
+        (NotebookEntryKind::Principle, "Principles"),
+        (NotebookEntryKind::Lesson, "Lessons"),
+        (NotebookEntryKind::Note, "Notes"),
+    ];
+    let line_bound = MAX_NOTEBOOK_MAP_BYTES / kinds.len();
+    let named = |group: &NotebookMapGroup| -> Option<String> {
+        group
+            .group
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+    };
+    let mut lines = Vec::new();
+    for (kind, label) in kinds {
+        let of_kind: Vec<&NotebookMapGroup> =
+            groups.iter().filter(|group| group.kind == kind).collect();
+        let total: u32 = of_kind.iter().map(|group| group.count).sum();
+        if total == 0 {
+            lines.push(format!("{label}: none."));
+            continue;
+        }
+        let ungrouped: u32 = of_kind
+            .iter()
+            .filter(|group| named(group).is_none())
+            .map(|group| group.count)
+            .sum();
+        let mut grouped: Vec<(String, u32)> = of_kind
+            .iter()
+            .filter_map(|group| named(group).map(|name| (name, group.count)))
+            .collect();
+        grouped.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let without = if ungrouped > 0 {
+            format!("; without group: {ungrouped}")
+        } else {
+            String::new()
+        };
+        let head = format!("{label}: {total}");
+        let mut shown: Vec<String> = Vec::new();
+        let mut more_groups = 0usize;
+        let mut more_entries = 0u32;
+        for (name, count) in &grouped {
+            let item = format!("{name} {count}");
+            let used =
+                head.len() + without.len() + shown.iter().map(|s| s.len() + 2).sum::<usize>();
+            if more_groups == 0 && used + item.len() + MAP_LINE_TAIL_BYTES <= line_bound {
+                shown.push(item);
+            } else {
+                more_groups += 1;
+                more_entries += count;
+            }
+        }
+        let mut line = head;
+        if !grouped.is_empty() {
+            line.push_str(" — groups: ");
+            line.push_str(&shown.join(", "));
+            if more_groups > 0 {
+                if !shown.is_empty() {
+                    line.push_str(", ");
+                }
+                line.push_str(&format!("{more_groups} more groups with {more_entries}"));
+            }
+        }
+        line.push_str(&without);
+        line.push('.');
+        lines.push(line);
+    }
+    let cut = truncate_for_fence(Some(TAG), &lines.join("\n"), MAX_NOTEBOOK_MAP_BYTES, "…");
+    format!("{HEADING}\n{}", prompt::fenced(TAG, &cut))
 }
 
 /// The last four weeks' logged training against the plan's weekly targets (step 18, A).
@@ -368,8 +471,8 @@ fn format_coach_note_item(entry: &NotebookEntry) -> String {
         _ => String::new(),
     };
     // Step 18, B: the date the note was last updated, so the Coach can judge what is stale.
-    let suffix = match chrono::DateTime::from_timestamp_millis(entry.updated_at as i64) {
-        Some(updated) => format!("{group_part} (updated {})", updated.date_naive()),
+    let suffix = match date_of_millis(entry.updated_at) {
+        Some(updated) => format!("{group_part} (updated {updated})"),
         None => group_part,
     };
     if entry.body.trim().is_empty() {
@@ -862,11 +965,11 @@ impl BriefingParts {
 
 /// Builds the complete native briefing for one personal turn (C3).
 ///
-/// Parts and bounds (sum = 82.5 KiB, plus headings/fences <= 1.5 KiB -> <= 84 KiB total):
-/// 0. The player's chess background (<= 40 KiB, step 19) and profile in their own words
-///    (<= 4 KiB, step 18)
+/// Parts and bounds (<= 54 KiB in all with headings and fences):
+/// 0. The player's profile in their own words (<= 4 KiB, step 18) and one line on the chess
+///    background, which `read_background` reads (step 21; the 40 KiB background of step 19 left)
 /// 1. Today's date, weekday, interface language + 7. Notebook counts (<= 0.5 KiB combined)
-/// 2. Non-archived Coach's notes, newest first (<= 8 KiB)
+/// 2. Non-archived Coach's notes, newest first (<= 16 KiB since step 21)
 /// 3. Training plan (<= 4 KiB)
 /// 4. Principles in focus with identifiers (<= 3 KiB)
 /// 5. Training of this week and last week (<= 2 KiB)
@@ -878,7 +981,10 @@ impl BriefingParts {
 /// Step 3c adds the training materials part, with counts and the time logged per material
 /// (<= 3 KiB); since step 18 it closes the stable part.
 ///
-/// Returned in three parts (step 7, S4; step 18, D): the stable part (0, 2, 3, 4 and the materials),
+/// Step 21 adds the notebook map (kinds, groups and counts, <= 2 KiB) before the materials.
+///
+/// Returned in three parts (step 7, S4; step 18, D): the stable part (0, 2, 3, 4, the map and the
+/// materials),
 /// the activity (1 and 7, 5 with the last four weeks' total, 9, 6), and the games section (8).
 pub(crate) async fn build_briefing_parts(
     notebook: &Arc<NotebookStore>,
@@ -891,6 +997,8 @@ pub(crate) async fn build_briefing_parts(
     // any other store failure replaces only that part with an unreadable-part line.
     let profile: Option<PlayerProfile> =
         handle_store_read("profile", notebook.get_player_profile().await)?;
+    let notebook_map: Option<Vec<NotebookMapGroup>> =
+        handle_store_read("notebook_map", notebook.notebook_map().await)?;
     let counts: Option<NotebookKindCounts> =
         handle_store_read("counts", notebook.count_all_kinds().await)?;
     let coach_notes: Option<Vec<NotebookEntry>> = handle_store_read(
@@ -1015,12 +1123,10 @@ pub(crate) async fn build_briefing_parts(
     let mut sections = Vec::with_capacity(6);
     let mut activity = Vec::with_capacity(4);
 
-    // The player's chess background (step 19, E; <= 40 KiB), first of all, then the short fields
-    // of the profile (step 18, A; <= 4 KiB).
-    if let Some(background) = format_background_part(profile.as_ref()) {
-        sections.push(background);
-    }
+    // The short fields of the profile (step 18, A; <= 4 KiB), then one line on the chess
+    // background, which is a look-up since step 21.
     sections.push(format_profile_part(profile.as_ref()));
+    sections.push(format_background_line(profile.as_ref()));
 
     // Part 1 + Part 7 (<= 0.5 KiB combined), in the activity part.
     let counts_line = match counts {
@@ -1154,6 +1260,9 @@ pub(crate) async fn build_briefing_parts(
         None => format!("Calendar:\n{STORE_UNREADABLE_LINE}"),
     });
 
+    // The notebook map (step 21, B; <= 2 KiB): where the player's entries are.
+    sections.push(format_notebook_map_part(notebook_map.as_deref()));
+
     // Training materials, the stable part's last (<= 3 KiB); either read failing makes the part
     // unreadable.
     sections.push(match (materials, material_totals) {
@@ -1254,5 +1363,54 @@ mod actual_training_tests {
         );
         assert_eq!(format_minutes(45), "45 min");
         assert_eq!(format_minutes(120), "2 h");
+    }
+
+    fn group(kind: NotebookEntryKind, name: Option<&str>, count: u32) -> NotebookMapGroup {
+        NotebookMapGroup {
+            kind,
+            group: name.map(str::to_owned),
+            count,
+        }
+    }
+
+    /// Step 21, B: the map names each kind's count and groups, largest first, sums the groups that
+    /// do not fit its line, says when the notebook could not be read, and stays within its bound.
+    #[test]
+    fn the_notebook_map_orders_groups_sums_the_rest_and_keeps_its_bound() {
+        let groups = vec![
+            group(NotebookEntryKind::Principle, Some("Openings"), 2),
+            group(NotebookEntryKind::Principle, Some("Endgames"), 5),
+            group(NotebookEntryKind::Principle, None, 3),
+            group(NotebookEntryKind::Note, Some("Tournament"), 1),
+        ];
+        let map = format_notebook_map_part(Some(&groups));
+        assert!(
+            map.contains("Principles: 10 — groups: Endgames 5, Openings 2; without group: 3.\nLessons: none.\nNotes: 1 — groups: Tournament 1."),
+            "{map}"
+        );
+        assert!(format_notebook_map_part(None).ends_with(STORE_UNREADABLE_LINE));
+
+        let many: Vec<NotebookMapGroup> = (0..400)
+            .map(|i| {
+                group(
+                    NotebookEntryKind::Note,
+                    Some(&format!("Group number {i:03}")),
+                    1,
+                )
+            })
+            .collect();
+        let map = format_notebook_map_part(Some(&many));
+        assert!(map.contains("more groups with"), "{map}");
+        assert!(map.len() <= MAX_NOTEBOOK_MAP_BYTES + 200, "{}", map.len());
+    }
+
+    /// Step 21, B: the Coach's notes hold 16 KiB, the write budget the same constant.
+    #[test]
+    fn the_coach_notes_hold_sixteen_kib() {
+        assert_eq!(MAX_COACH_NOTES_BYTES, 16 * 1024);
+        assert_eq!(
+            crate::coach::personal_tools::MAX_COACH_NOTES_BUDGET_BYTES,
+            MAX_COACH_NOTES_BYTES
+        );
     }
 }

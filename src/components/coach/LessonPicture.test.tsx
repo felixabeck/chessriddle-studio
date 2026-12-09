@@ -674,6 +674,7 @@ function makeLesson(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
     createdAt: 1000,
     updatedAt: 1000,
     pictureId: STORED_ID,
+    coachChanged: false,
     ...overrides,
   };
 }

@@ -15,8 +15,8 @@ use super::{
     game_note_proposal::PROPOSE_GAME_NOTE,
     personal_materials::{MATERIAL_CONTENTS, READ_MATERIAL, SEARCH_MATERIALS},
     personal_tools::{
-        ARCHIVE_NOTE, CHANGE_NOTE, PROPOSE_PLAN, PROPOSE_TASKS, SAVE_BACKGROUND, UPDATE_PROFILE,
-        WRITE_NOTE,
+        ARCHIVE_NOTE, CHANGE_NOTE, CREATE_MATERIAL, PROPOSE_PLAN, PROPOSE_TASKS, READ_BACKGROUND,
+        SAVE_BACKGROUND, UPDATE_PROFILE, WRITE_NOTE,
     },
     prompt,
     tools::{ANALYSE, OPENING_STATS},
@@ -38,6 +38,8 @@ pub(crate) const SHORT_LOOKUP_HEADING: &str = "What you looked up for an earlier
 const MAX_SHORT_LINE_BYTES: usize = 256;
 /// The largest short form (1 KiB), heading included: at least three calls always fit.
 pub(crate) const MAX_SHORT_RECORD_BYTES: usize = 1024;
+const BACKGROUND_NOT_KEPT: &str =
+    "(the result is the player's chess background and is not kept; read it again if you need it)";
 const FILE_TEXT_NOT_KEPT: &str =
     "(the result is text of an attached file and is not kept; look it up again if you need it)";
 /// The fence the board tools' JSON results are put into.
@@ -201,10 +203,17 @@ impl LookupRecord {
                 line: FILE_TEXT_NOT_KEPT.to_owned(),
                 keeps_status: false,
             },
+            // The background is long and can be read again (step 21, B).
+            READ_BACKGROUND => Noted {
+                call: call_text,
+                result: None,
+                line: BACKGROUND_NOT_KEPT.to_owned(),
+                keeps_status: false,
+            },
             // What was noted or proposed, by its status: the arguments may be long and are in the
             // answer's own words anyway.
             WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | UPDATE_PROFILE | SAVE_BACKGROUND
-            | PROPOSE_PLAN | PROPOSE_TASKS | PROPOSE_GAME_NOTE => Noted {
+            | CREATE_MATERIAL | PROPOSE_PLAN | PROPOSE_TASKS | PROPOSE_GAME_NOTE => Noted {
                 call: name,
                 result: None,
                 line: one_line(result),
@@ -558,5 +567,36 @@ mod tests {
         assert!(text.len() <= MAX_LOOKUP_RECORD_BYTES);
         assert!(text.contains(&result(23)));
         assert!(!text.contains(&result(0)));
+    }
+
+    /// Step 21: the background a look-up read is not kept, and a created material keeps only
+    /// its status, never the text arguments.
+    #[test]
+    fn read_background_is_not_kept_and_create_material_keeps_its_status() {
+        let mut record = LookupRecord::default();
+        record.note(
+            &call(READ_BACKGROUND, r#"{"offset": 0}"#),
+            "<background>\nBACKGROUND-TEXT-MARKER Seit 1998\n</background>",
+        );
+        record.note(
+            &call(
+                CREATE_MATERIAL,
+                r#"{"title": "Michel", "text": "passage", "begins_with": "ARGS-MARKER", "ends_with": "end"}"#,
+            ),
+            r#"{"status":"created","id":"m1","title":"Michel","file_parts":1}"#,
+        );
+        let text = full(record);
+        assert!(!text.contains("BACKGROUND-TEXT-MARKER"), "{text}");
+        assert!(
+            text.contains(&format!(
+                "read_background {{\"offset\": 0}} → {BACKGROUND_NOT_KEPT}"
+            )),
+            "{text}"
+        );
+        assert!(
+            text.contains("\ncreate_material → {\"status\":\"created\""),
+            "{text}"
+        );
+        assert!(!text.contains("ARGS-MARKER"), "{text}");
     }
 }

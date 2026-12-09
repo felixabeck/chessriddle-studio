@@ -242,6 +242,7 @@ function makePrincipleEntry(overrides: Partial<NotebookEntry> = {}): NotebookEnt
     createdAt: 1700000000000,
     updatedAt: 1700000000000,
     pictureId: null,
+    coachChanged: false,
     ...overrides,
   };
 }

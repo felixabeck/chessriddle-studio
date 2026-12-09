@@ -76,7 +76,8 @@ const SCHEMA_VERSION_V4: i32 = 4;
 const SCHEMA_VERSION_V5: i32 = 5;
 const SCHEMA_VERSION_V6: i32 = 6;
 const SCHEMA_VERSION_V7: i32 = 7;
-const SCHEMA_VERSION: i32 = 8;
+const SCHEMA_VERSION_V8: i32 = 8;
+const SCHEMA_VERSION: i32 = 9;
 const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -135,6 +136,9 @@ const NOTEBOOK_V7_REQUIRED_TABLES: &[&str] = &[
     "CoachChanges",
     "PlayerProfile",
 ];
+/// Schema 9 adds columns and rebuilds a table under the same name, so version 8 requires the
+/// same tables.
+const NOTEBOOK_V8_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -167,6 +171,8 @@ const MIGRATION_V7_BACKUP_NAME: &str = "notebook-before-v7.db3";
 const MIGRATION_V7_TMP_NAME: &str = "notebook-before-v7.tmp";
 const MIGRATION_V8_BACKUP_NAME: &str = "notebook-before-v8.db3";
 const MIGRATION_V8_TMP_NAME: &str = "notebook-before-v8.tmp";
+const MIGRATION_V9_BACKUP_NAME: &str = "notebook-before-v9.db3";
+const MIGRATION_V9_TMP_NAME: &str = "notebook-before-v9.tmp";
 /// Maximum store changes the Coach may make in a single turn (C2).
 pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 6;
 /// Maximum number of Coach change log records retained; older records are pruned (C2).
@@ -422,6 +428,9 @@ pub(crate) struct NotebookEntry {
     pub(crate) updated_at: f64,
     /// A lesson's board picture: the id of a photo in the content-addressed photo store.
     pub(crate) picture_id: Option<String>,
+    /// The Coach changed this entry the player wrote, and the player has not touched it since
+    /// (step 21: `CoachChangeId` set on a `user` entry).
+    pub(crate) coach_changed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -475,27 +484,34 @@ impl CoachChangeAction {
 #[serde(rename_all = "camelCase")]
 pub(crate) enum CoachChangeKind {
     Principle,
+    Lesson,
     Note,
     CoachNote,
     Profile,
+    /// A training material the Coach created (step 21); `entry_id` is the material's id.
+    Material,
 }
 
 impl CoachChangeKind {
     fn as_str(self) -> &'static str {
         match self {
             Self::Principle => "principle",
+            Self::Lesson => "lesson",
             Self::Note => "note",
             Self::CoachNote => "coachNote",
             Self::Profile => "profile",
+            Self::Material => "material",
         }
     }
 
     fn from_db(value: &str) -> Result<Self, rusqlite::Error> {
         match value {
             "principle" => Ok(Self::Principle),
+            "lesson" => Ok(Self::Lesson),
             "note" => Ok(Self::Note),
             "coachNote" => Ok(Self::CoachNote),
             "profile" => Ok(Self::Profile),
+            "material" => Ok(Self::Material),
             other => Err(rusqlite::Error::FromSqlConversionFailure(
                 5,
                 rusqlite::types::Type::Text,
@@ -507,13 +523,14 @@ impl CoachChangeKind {
         }
     }
 
-    /// The change kind of a notebook entry the Coach may write; a lesson is never one.
-    fn of_entry(kind: NotebookEntryKind) -> Result<Self, StoreOpError<NotebookError>> {
+    /// The change kind of a notebook entry the Coach changed (step 21: a lesson the player wrote
+    /// may be changed, never written).
+    fn of_entry(kind: NotebookEntryKind) -> Self {
         match kind {
-            NotebookEntryKind::Principle => Ok(Self::Principle),
-            NotebookEntryKind::Note => Ok(Self::Note),
-            NotebookEntryKind::CoachNote => Ok(Self::CoachNote),
-            NotebookEntryKind::Lesson => Err(StoreOpError::Domain(NotebookError::InvalidInput)),
+            NotebookEntryKind::Principle => Self::Principle,
+            NotebookEntryKind::Lesson => Self::Lesson,
+            NotebookEntryKind::Note => Self::Note,
+            NotebookEntryKind::CoachNote => Self::CoachNote,
         }
     }
 }
@@ -550,7 +567,63 @@ pub(crate) struct CoachChangeEntryInput {
     pub(crate) id: String,
     pub(crate) title: String,
     pub(crate) body: String,
+    /// `None` keeps the entry's group; an empty text removes it (step 21).
     pub(crate) group: Option<String>,
+}
+
+/// Why the store refused a Coach change or archive of an entry (step 21, D), so the Coach can
+/// name the reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CoachEntryRefusal {
+    /// The entry is archived.
+    Archived,
+    /// A principle in focus: the focus is the player's, so the Coach does not archive it.
+    InFocus,
+}
+
+/// The answer to a Coach change or archive of an entry (step 21, D).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum CoachEntryOutcome {
+    Done(Box<NotebookEntry>),
+    Refused(CoachEntryRefusal),
+}
+
+#[cfg(test)]
+impl CoachEntryOutcome {
+    /// The entry of a change the store did; panics on a refusal.
+    pub(crate) fn done(self) -> NotebookEntry {
+        match self {
+            Self::Done(entry) => *entry,
+            Self::Refused(refusal) => panic!("refused: {refusal:?}"),
+        }
+    }
+}
+
+/// Input for [`NotebookStore::coach_create_material`] (step 21, C): the area is already resolved to
+/// its identifier.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CoachCreateMaterialInput {
+    pub(crate) turn_id: String,
+    pub(crate) title: String,
+    pub(crate) kind: Option<String>,
+    pub(crate) area_id: Option<String>,
+    pub(crate) note: String,
+}
+
+/// A training material the Coach created, with the change that records it (step 21, C).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CoachCreatedMaterial {
+    pub(crate) material: TrainingMaterial,
+    pub(crate) change_id: String,
+}
+
+/// One line of the notebook map (step 21, B): how many active entries of a kind carry a group, or
+/// no group (`None`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NotebookMapGroup {
+    pub(crate) kind: NotebookEntryKind,
+    pub(crate) group: Option<String>,
+    pub(crate) count: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -1508,7 +1581,8 @@ impl NotebookStore {
             {
                 let mut stmt = conn.prepare(
                     "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId \
+                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
+                            CoachChangeId \
                      FROM Entries \
                      WHERE Kind = ?1 \
                        AND (?2 = 1 OR Archived = 0) \
@@ -1825,7 +1899,8 @@ impl NotebookStore {
             let tx = open.connection.unchecked_transaction()?;
             tx.execute(
                 "UPDATE Entries \
-                 SET Writer = 'user', Title = ?1, Body = ?2, GroupName = ?3, Source = ?4, InFocus = ?5, \
+                 SET Writer = 'user', CoachChangeId = NULL, Title = ?1, Body = ?2, GroupName = ?3, \
+                     Source = ?4, InFocus = ?5, \
                      PositionFen = ?6, Orientation = ?7, LineSan = ?8, SearchText = ?9, UpdatedAt = ?10, \
                      PictureId = ?11 \
                  WHERE Id = ?12",
@@ -1870,7 +1945,8 @@ impl NotebookStore {
 
             let tx = open.connection.unchecked_transaction()?;
             tx.execute(
-                "UPDATE Entries SET Writer = 'user', Archived = ?1, InFocus = ?2, UpdatedAt = ?3 WHERE Id = ?4",
+                "UPDATE Entries SET Writer = 'user', CoachChangeId = NULL, Archived = ?1, InFocus = ?2, \
+                 UpdatedAt = ?3 WHERE Id = ?4",
                 params![i32::from(archived), i32::from(next_focus), now, &id],
             )?;
             let updated = fetch_entry_by_id(&tx, &id)?
@@ -1907,7 +1983,8 @@ impl NotebookStore {
 
             let tx = open.connection.unchecked_transaction()?;
             tx.execute(
-                "UPDATE Entries SET Writer = 'user', InFocus = ?1, UpdatedAt = ?2 WHERE Id = ?3",
+                "UPDATE Entries SET Writer = 'user', CoachChangeId = NULL, InFocus = ?1, UpdatedAt = ?2 \
+                 WHERE Id = ?3",
                 params![i32::from(in_focus), now, &id],
             )?;
             let updated = fetch_entry_by_id(&tx, &id)?
@@ -1958,7 +2035,8 @@ impl NotebookStore {
             {
                 let mut stmt = open.connection.prepare(
                     "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId \
+                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
+                            CoachChangeId \
                      FROM Entries \
                      ORDER BY Archived ASC, InFocus DESC, (GroupName IS NOT NULL) ASC, \
                               LOWER(COALESCE(GroupName, '')) ASC, GroupName ASC, UpdatedAt DESC, Id ASC",
@@ -3425,7 +3503,8 @@ impl NotebookStore {
             let tx = open.connection.unchecked_transaction()?;
             tx.execute(
                 "UPDATE TrainingMaterials \
-                 SET Title = ?1, Kind = ?2, AreaId = ?3, Location = ?4, Note = ?5, UpdatedAt = ?6 \
+                 SET Title = ?1, Kind = ?2, AreaId = ?3, Location = ?4, Note = ?5, UpdatedAt = ?6, \
+                     CoachChangeId = NULL \
                  WHERE Id = ?7",
                 params![
                     &validated.title,
@@ -3465,7 +3544,8 @@ impl NotebookStore {
 
                 let tx = open.connection.unchecked_transaction()?;
                 tx.execute(
-                    "UPDATE TrainingMaterials SET Finished = ?1, UpdatedAt = ?2 WHERE Id = ?3",
+                    "UPDATE TrainingMaterials SET Finished = ?1, UpdatedAt = ?2, CoachChangeId = NULL \
+                     WHERE Id = ?3",
                     params![i32::from(finished), now, &id],
                 )?;
                 let material = fetch_material_by_id(&tx, &id)?
@@ -4305,12 +4385,13 @@ impl NotebookStore {
                     turn_id: &turn_id,
                     action: CoachChangeAction::Written,
                     entry_id: &id,
-                    entry_kind: CoachChangeKind::of_entry(kind)?,
+                    entry_kind: CoachChangeKind::of_entry(kind),
                     entry_title: &title,
                     previous_title: None,
                     previous_body: None,
                     previous_group: None,
                     previous_writer: None,
+                    previous_coach_change_id: None,
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4329,17 +4410,24 @@ impl NotebookStore {
         .await
     }
 
-    /// Changes title, body, and group of an active entry the Coach wrote and the user has not
-    /// changed, recording the previous values in `CoachChanges` in the same transaction (C2).
+    /// Changes title, body, and group of an active entry by either writer, recording the previous
+    /// values and mark in `CoachChanges` in the same transaction (C2; step 21, D). An entry the
+    /// player wrote stays theirs and carries this change as its mark; a lesson's position, line
+    /// and picture are untouched.
     pub(crate) async fn coach_change_entry(
         self: &Arc<Self>,
         input: CoachChangeEntryInput,
-    ) -> Result<NotebookEntry, NotebookError> {
+    ) -> Result<CoachEntryOutcome, NotebookError> {
         validate_id(&input.turn_id)?;
         validate_id(&input.id)?;
         let title = validate_title(&input.title)?;
         validate_body(&input.body)?;
-        let group = validate_optional_short(&input.group, MAX_GROUP_CHARS)?;
+        // No group keeps the entry's group (step 21: the player's grouping is not lost by a
+        // change that does not name one); an empty group removes it.
+        let new_group = match &input.group {
+            None => None,
+            Some(_) => Some(validate_optional_short(&input.group, MAX_GROUP_CHARS)?),
+        };
 
         let change_id = Uuid::new_v4().to_string();
         let now = self.now_ms();
@@ -4351,7 +4439,16 @@ impl NotebookStore {
         let fail_log_insert = self.take_coach_change_log_fault();
 
         self.run_db("coach_change_entry", move |open, _max_entries, cancel| {
-            let existing = require_mutable_coach_entry(&open.connection, &turn_id, &id)?;
+            let (existing, mark) = match require_mutable_coach_entry(
+                &open.connection,
+                &turn_id,
+                &id,
+                CoachEntryMutation::Change,
+            )? {
+                Ok(found) => found,
+                Err(refusal) => return Ok(CoachEntryOutcome::Refused(refusal)),
+            };
+            let group = new_group.unwrap_or_else(|| existing.group.clone());
 
             maybe_run_daily_backup(open, today, cancel);
 
@@ -4360,9 +4457,18 @@ impl NotebookStore {
                 build_search_text(&title, &body, group.as_deref(), existing.source.as_deref());
             tx.execute(
                 "UPDATE Entries \
-                 SET Title = ?1, Body = ?2, GroupName = ?3, SearchText = ?4, UpdatedAt = ?5 \
-                 WHERE Id = ?6",
-                params![&title, &body, group.as_deref(), &search_text, now, &id],
+                 SET Title = ?1, Body = ?2, GroupName = ?3, SearchText = ?4, UpdatedAt = ?5, \
+                     CoachChangeId = CASE WHEN Writer = 'user' THEN ?6 ELSE CoachChangeId END \
+                 WHERE Id = ?7",
+                params![
+                    &title,
+                    &body,
+                    group.as_deref(),
+                    &search_text,
+                    now,
+                    &change_id,
+                    &id
+                ],
             )?;
             record_coach_change(
                 &tx,
@@ -4372,12 +4478,13 @@ impl NotebookStore {
                     turn_id: &turn_id,
                     action: CoachChangeAction::Changed,
                     entry_id: &id,
-                    entry_kind: CoachChangeKind::of_entry(existing.kind)?,
+                    entry_kind: CoachChangeKind::of_entry(existing.kind),
                     entry_title: &title,
                     previous_title: Some(&existing.title),
                     previous_body: Some(&existing.body),
                     previous_group: existing.group.as_deref(),
                     previous_writer: None,
+                    previous_coach_change_id: mark.as_deref(),
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4386,18 +4493,18 @@ impl NotebookStore {
             let updated = fetch_entry_by_id(&tx, &id)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             tx.commit()?;
-            Ok(updated)
+            Ok(CoachEntryOutcome::Done(Box::new(updated)))
         })
         .await
     }
 
-    /// Archives an active entry the Coach wrote and the user has not changed, recording the
-    /// archive in `CoachChanges` in the same transaction (C2).
+    /// Archives an active entry by either writer, recording the archive and the previous mark in
+    /// `CoachChanges` in the same transaction (C2; step 21, D). A principle in focus is refused.
     pub(crate) async fn coach_archive_entry(
         self: &Arc<Self>,
         turn_id: String,
         id: String,
-    ) -> Result<NotebookEntry, NotebookError> {
+    ) -> Result<CoachEntryOutcome, NotebookError> {
         validate_id(&turn_id)?;
         validate_id(&id)?;
 
@@ -4408,14 +4515,24 @@ impl NotebookStore {
         let fail_log_insert = self.take_coach_change_log_fault();
 
         self.run_db("coach_archive_entry", move |open, _max_entries, cancel| {
-            let existing = require_mutable_coach_entry(&open.connection, &turn_id, &id)?;
+            let (existing, mark) = match require_mutable_coach_entry(
+                &open.connection,
+                &turn_id,
+                &id,
+                CoachEntryMutation::Archive,
+            )? {
+                Ok(found) => found,
+                Err(refusal) => return Ok(CoachEntryOutcome::Refused(refusal)),
+            };
 
             maybe_run_daily_backup(open, today, cancel);
 
             let tx = open.connection.unchecked_transaction()?;
             tx.execute(
-                "UPDATE Entries SET Archived = 1, InFocus = 0, UpdatedAt = ?1 WHERE Id = ?2",
-                params![now, &id],
+                "UPDATE Entries SET Archived = 1, InFocus = 0, UpdatedAt = ?1, \
+                     CoachChangeId = CASE WHEN Writer = 'user' THEN ?2 ELSE CoachChangeId END \
+                 WHERE Id = ?3",
+                params![now, &change_id, &id],
             )?;
             record_coach_change(
                 &tx,
@@ -4425,12 +4542,13 @@ impl NotebookStore {
                     turn_id: &turn_id,
                     action: CoachChangeAction::Archived,
                     entry_id: &id,
-                    entry_kind: CoachChangeKind::of_entry(existing.kind)?,
+                    entry_kind: CoachChangeKind::of_entry(existing.kind),
                     entry_title: &existing.title,
                     previous_title: None,
                     previous_body: None,
                     previous_group: None,
                     previous_writer: None,
+                    previous_coach_change_id: mark.as_deref(),
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4439,7 +4557,178 @@ impl NotebookStore {
             let updated = fetch_entry_by_id(&tx, &id)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             tx.commit()?;
-            Ok(updated)
+            Ok(CoachEntryOutcome::Done(Box::new(updated)))
+        })
+        .await
+    }
+
+    /// Creates a training material for the Coach and records it in `CoachChanges` (kind
+    /// `material`, action `written`) in one transaction, marked with that change (step 21, C).
+    /// Counts in the turn's changes.
+    pub(crate) async fn coach_create_material(
+        self: &Arc<Self>,
+        input: CoachCreateMaterialInput,
+    ) -> Result<CoachCreatedMaterial, NotebookError> {
+        validate_id(&input.turn_id)?;
+        let validated = validate_material_fields(
+            &input.title,
+            &input.kind,
+            &input.area_id,
+            &None,
+            &input.note,
+        )?;
+        let id = Uuid::new_v4().to_string();
+        let change_id = Uuid::new_v4().to_string();
+        let now = self.now_ms();
+        let today = self.local_now().date();
+        let max_materials = self.max_materials;
+        let turn_id = input.turn_id;
+
+        self.run_db(
+            "coach_create_material",
+            move |open, _max_entries, cancel| {
+                let count: i64 = open.connection.query_row(
+                    "SELECT COUNT(*) FROM TrainingMaterials",
+                    [],
+                    |row| row.get(0),
+                )?;
+                if count >= max_materials as i64 {
+                    return Err(StoreOpError::Domain(NotebookError::Full));
+                }
+                if let Some(area_id) = &validated.area_id {
+                    ensure_training_row_exists(&open.connection, TrainingRefTable::Areas, area_id)?;
+                }
+                ensure_coach_turn_change_capacity(&open.connection, &turn_id)?;
+
+                maybe_run_daily_backup(open, today, cancel);
+
+                let tx = open.connection.unchecked_transaction()?;
+                tx.execute(
+                    "INSERT INTO TrainingMaterials ( \
+                    Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt, \
+                    CoachChangeId \
+                 ) VALUES (?1, ?2, ?3, ?4, NULL, ?5, 0, ?6, ?7, ?8)",
+                    params![
+                        &id,
+                        &validated.title,
+                        validated.kind.as_deref(),
+                        validated.area_id.as_deref(),
+                        &validated.note,
+                        now,
+                        now,
+                        &change_id,
+                    ],
+                )?;
+                record_coach_change(
+                    &tx,
+                    NewCoachChange {
+                        change_id: &change_id,
+                        changed_at: now,
+                        turn_id: &turn_id,
+                        action: CoachChangeAction::Written,
+                        entry_id: &id,
+                        entry_kind: CoachChangeKind::Material,
+                        entry_title: &validated.title,
+                        previous_title: None,
+                        previous_body: None,
+                        previous_group: None,
+                        previous_writer: None,
+                        previous_coach_change_id: None,
+                    },
+                    #[cfg(test)]
+                    false,
+                )?;
+                let material = fetch_material_by_id(&tx, &id)?
+                    .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+                tx.commit()?;
+                Ok(CoachCreatedMaterial {
+                    material,
+                    change_id: change_id.clone(),
+                })
+            },
+        )
+        .await
+    }
+
+    /// Takes back a material the Coach just created when its text could not be stored (step 21,
+    /// C): deletes the material and its change record in one transaction. Runs to its end even
+    /// after the turn was cancelled; a material that is gone already is not an error.
+    pub(crate) async fn coach_discard_material(
+        self: &Arc<Self>,
+        change_id: String,
+        material_id: String,
+    ) -> Result<(), NotebookError> {
+        validate_id(&change_id)?;
+        validate_id(&material_id)?;
+        self.run_db(
+            "coach_discard_material",
+            move |open, _max_entries, _cancel| {
+                let tx = open.connection.unchecked_transaction()?;
+                tx.execute(
+                    "DELETE FROM TrainingMaterials WHERE Id = ?1 AND CoachChangeId = ?2",
+                    params![&material_id, &change_id],
+                )?;
+                tx.execute(
+                    "DELETE FROM CoachChanges WHERE Id = ?1 AND EntryId = ?2",
+                    params![&change_id, &material_id],
+                )?;
+                tx.commit()?;
+                Ok(())
+            },
+        )
+        .await
+    }
+
+    /// The player attaches or removes a material's file (step 21, C): the material is theirs from
+    /// now on, so a Coach material loses its mark and can no longer be undone. A material that
+    /// does not exist is not an error here; the file store checks that.
+    pub(crate) async fn clear_material_coach_mark(
+        self: &Arc<Self>,
+        material_id: String,
+    ) -> Result<(), NotebookError> {
+        validate_id(&material_id)?;
+        self.run_db(
+            "clear_material_coach_mark",
+            move |open, _max_entries, _cancel| {
+                open.connection.execute(
+                    "UPDATE TrainingMaterials SET CoachChangeId = NULL \
+                 WHERE Id = ?1 AND CoachChangeId IS NOT NULL",
+                    params![&material_id],
+                )?;
+                Ok(())
+            },
+        )
+        .await
+    }
+
+    /// The notebook map (step 21, B): for active principles, lessons and notes, how many carry
+    /// each group and how many none.
+    pub(crate) async fn notebook_map(
+        self: &Arc<Self>,
+    ) -> Result<Vec<NotebookMapGroup>, NotebookError> {
+        self.run_db("notebook_map", move |open, _max_entries, cancel| {
+            let mut stmt = open.connection.prepare(
+                "SELECT Kind, GroupName, COUNT(*) FROM Entries \
+                 WHERE Archived = 0 AND Kind IN ('principle', 'lesson', 'note') \
+                 GROUP BY Kind, GroupName",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                let kind_raw: String = row.get(0)?;
+                let count: i64 = row.get(2)?;
+                Ok(NotebookMapGroup {
+                    kind: NotebookEntryKind::from_db(&kind_raw)?,
+                    group: row.get(1)?,
+                    count: u32::try_from(count).unwrap_or(u32::MAX),
+                })
+            })?;
+            let mut groups = Vec::new();
+            for row in rows {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                groups.push(row?);
+            }
+            Ok(groups)
         })
         .await
     }
@@ -4462,8 +4751,16 @@ impl NotebookStore {
                     c.Undone, \
                     CASE \
                         WHEN c.Undone = 0 \
-                         AND ((e.Id IS NOT NULL AND e.Writer = 'coach') \
-                              OR (pp.Field IS NOT NULL AND pp.Writer = 'coach')) \
+                         AND ((e.Id IS NOT NULL \
+                               AND (e.Writer = 'coach' OR e.CoachChangeId = c.Id)) \
+                              OR (pp.Field IS NOT NULL AND pp.Writer = 'coach') \
+                              OR (m.Id IS NOT NULL AND m.CoachChangeId = c.Id \
+                                  AND NOT EXISTS ( \
+                                      SELECT 1 FROM TrainingSessionNotes s \
+                                      WHERE s.MaterialId = m.Id) \
+                                  AND NOT EXISTS ( \
+                                      SELECT 1 FROM TrainingTasks t \
+                                      WHERE t.MaterialId = m.Id))) \
                          AND NOT EXISTS ( \
                              SELECT 1 FROM CoachChanges later \
                              WHERE later.EntryId = c.EntryId \
@@ -4474,8 +4771,10 @@ impl NotebookStore {
                         ELSE 0 \
                     END AS CanUndo \
                  FROM CoachChanges c \
-                 LEFT JOIN Entries e ON c.EntryKind != 'profile' AND e.Id = c.EntryId \
+                 LEFT JOIN Entries e \
+                     ON c.EntryKind NOT IN ('profile', 'material') AND e.Id = c.EntryId \
                  LEFT JOIN PlayerProfile pp ON c.EntryKind = 'profile' AND pp.Field = c.EntryId \
+                 LEFT JOIN TrainingMaterials m ON c.EntryKind = 'material' AND m.Id = c.EntryId \
                  WHERE (?1 IS NULL OR c.TurnId = ?1) \
                  ORDER BY c.Seq DESC \
                  LIMIT ?2",
@@ -4496,17 +4795,19 @@ impl NotebookStore {
         .await
     }
 
-    /// Reverts a single Coach change log record (C2):
-    /// - `written` -> deletes the entry;
+    /// Reverts a single Coach change log record (C2; step 21):
+    /// - `written` -> deletes the entry, or the Coach-created material (its id is returned so the
+    ///   caller removes the material's file);
     /// - `changed` -> restores the recorded previous title, body, and group;
     /// - `archived` -> restores the entry (`Archived = 0`).
     ///
-    /// Already undone -> succeeds as a no-op. Missing log record or missing entry -> `NotFound`.
-    /// Entry no longer owned by the Coach or changed after this record -> `InvalidInput`.
+    /// A change or archive restores the mark the change replaced. Already undone -> succeeds as a
+    /// no-op. Missing log record or missing entry -> `NotFound`. Entry or material the player
+    /// changed since, or a later change -> `InvalidInput`.
     pub(crate) async fn undo_coach_change(
         self: &Arc<Self>,
         change_id: String,
-    ) -> Result<(), NotebookError> {
+    ) -> Result<Option<String>, NotebookError> {
         validate_id(&change_id)?;
         let now = self.now_ms();
         let today = self.local_now().date();
@@ -4516,7 +4817,7 @@ impl NotebookStore {
                 .connection
                 .query_row(
                     "SELECT Seq, Action, EntryId, PreviousTitle, PreviousBody, PreviousGroup, Undone, \
-                            EntryKind, PreviousWriter \
+                            EntryKind, PreviousWriter, PreviousCoachChangeId \
                      FROM CoachChanges WHERE Id = ?1",
                     params![&change_id],
                     |row| {
@@ -4537,6 +4838,7 @@ impl NotebookStore {
                                 .as_deref()
                                 .map(NotebookEntryWriter::from_db)
                                 .transpose()?,
+                            previous_coach_change_id: row.get(9)?,
                         })
                     },
                 )
@@ -4546,16 +4848,27 @@ impl NotebookStore {
                 return Err(StoreOpError::Domain(NotebookError::NotFound));
             };
             if record.undone {
-                return Ok(());
+                return Ok(None);
             }
             if record.kind == CoachChangeKind::Profile {
                 maybe_run_daily_backup(open, today, cancel);
-                return profile::undo_profile_change(&open.connection, &record, now);
+                return profile::undo_profile_change(&open.connection, &record, now).map(|()| None);
+            }
+            if record.kind == CoachChangeKind::Material {
+                return undo_coach_material(open, &record, &change_id, today, cancel).map(Some);
             }
 
             let existing = fetch_entry_by_id(&open.connection, &record.entry_id)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
-            if existing.writer != NotebookEntryWriter::Coach {
+            let mark = entry_coach_mark(&open.connection, &record.entry_id)?.flatten();
+            // A Coach-written entry is the Coach's until the player touches it; an entry the
+            // player wrote carries the mark of the newest Coach change, which a player write
+            // clears (step 21).
+            let still_as_changed = match existing.writer {
+                NotebookEntryWriter::Coach => true,
+                NotebookEntryWriter::User => mark.as_deref() == Some(change_id.as_str()),
+            };
+            if !still_as_changed {
                 return Err(StoreOpError::Domain(NotebookError::InvalidInput));
             }
 
@@ -4605,14 +4918,16 @@ impl NotebookStore {
                         );
                         tx.execute(
                             "UPDATE Entries \
-                             SET Title = ?1, Body = ?2, GroupName = ?3, SearchText = ?4, UpdatedAt = ?5 \
-                             WHERE Id = ?6",
+                             SET Title = ?1, Body = ?2, GroupName = ?3, SearchText = ?4, \
+                                 UpdatedAt = ?5, CoachChangeId = ?6 \
+                             WHERE Id = ?7",
                             params![
                                 &prev_title,
                                 &prev_body,
                                 prev_group.as_deref(),
                                 &search_text,
                                 now,
+                                record.previous_coach_change_id.as_deref(),
                                 &record.entry_id,
                             ],
                         )?;
@@ -4620,8 +4935,13 @@ impl NotebookStore {
                 }
                 CoachChangeAction::Archived => {
                     tx.execute(
-                        "UPDATE Entries SET Archived = 0, UpdatedAt = ?1 WHERE Id = ?2",
-                        params![now, &record.entry_id],
+                        "UPDATE Entries SET Archived = 0, UpdatedAt = ?1, CoachChangeId = ?2 \
+                         WHERE Id = ?3",
+                        params![
+                            now,
+                            record.previous_coach_change_id.as_deref(),
+                            &record.entry_id
+                        ],
                     )?;
                 }
             }
@@ -4631,7 +4951,7 @@ impl NotebookStore {
                 params![record.seq],
             )?;
             tx.commit()?;
-            Ok(())
+            Ok(None)
         })
         .await
     }
@@ -4681,7 +5001,8 @@ impl NotebookStore {
             move |open, _max_entries, cancel| {
                 let mut stmt = open.connection.prepare(
                     "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId \
+                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
+                            CoachChangeId \
                      FROM Entries \
                      WHERE Kind = 'coachNote' AND Archived = 0 \
                      ORDER BY UpdatedAt DESC, Id ASC \
@@ -4710,7 +5031,8 @@ impl NotebookStore {
             move |open, _max_entries, cancel| {
                 let mut stmt = open.connection.prepare(
                     "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                        PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId \
+                        PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
+                        CoachChangeId \
                  FROM Entries \
                  WHERE Kind = 'principle' AND Archived = 0 AND InFocus = 1 \
                  ORDER BY UpdatedAt DESC, Id ASC \
@@ -5321,6 +5643,47 @@ const V7_ADDITIONS_SQL: &str = "\
     DROP TABLE PlayerProfile; \
     ALTER TABLE PlayerProfile_v7 RENAME TO PlayerProfile;";
 
+/// Schema 9 (Coach step 21): the mark of the newest Coach change on an entry the player wrote and
+/// on a material the Coach created (`CoachChangeId`, cleared by any write of the player), and
+/// `CoachChanges` rebuilt so that a Coach change of a lesson and a Coach-created material are
+/// recorded, with the mark the change replaced (`PreviousCoachChangeId`). SQLite cannot widen a
+/// CHECK in place.
+const V9_ADDITIONS_SQL: &str = "\
+    ALTER TABLE Entries ADD COLUMN CoachChangeId TEXT; \
+    ALTER TABLE TrainingMaterials ADD COLUMN CoachChangeId TEXT; \
+    CREATE TABLE CoachChanges_v9 ( \
+        Seq INTEGER PRIMARY KEY AUTOINCREMENT, \
+        Id TEXT NOT NULL UNIQUE, \
+        ChangedAt INTEGER NOT NULL, \
+        TurnId TEXT NOT NULL, \
+        Action TEXT NOT NULL CHECK (Action IN ('written', 'changed', 'archived')), \
+        EntryId TEXT NOT NULL, \
+        EntryKind TEXT NOT NULL CHECK (EntryKind IN ( \
+            'principle', 'lesson', 'note', 'coachNote', 'profile', 'material' \
+        )), \
+        EntryTitle TEXT NOT NULL, \
+        PreviousTitle TEXT, \
+        PreviousBody TEXT, \
+        PreviousGroup TEXT, \
+        PreviousWriter TEXT CHECK (PreviousWriter IS NULL OR PreviousWriter IN ('user', 'coach')), \
+        PreviousCoachChangeId TEXT, \
+        Undone INTEGER NOT NULL DEFAULT 0 CHECK (Undone IN (0, 1)) \
+    ); \
+    INSERT INTO CoachChanges_v9 ( \
+        Seq, Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+        PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, Undone \
+    ) \
+    SELECT \
+        Seq, Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+        PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, NULL, Undone \
+    FROM CoachChanges; \
+    DROP TABLE CoachChanges; \
+    ALTER TABLE CoachChanges_v9 RENAME TO CoachChanges; \
+    CREATE INDEX CoachChangesByTurn \
+        ON CoachChanges(TurnId, Seq DESC); \
+    CREATE INDEX CoachChangesByEntry \
+        ON CoachChanges(EntryId, Seq DESC);";
+
 fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
@@ -5335,6 +5698,7 @@ fn notebook_schema_sql() -> String {
          {V6_ADDITIONS_SQL} \
          {V7_ADDITIONS_SQL} \
          {V8_ADDITIONS_SQL} \
+         {V9_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
@@ -5398,6 +5762,26 @@ fn notebook_v7_schema_sql() -> String {
          {V6_ADDITIONS_SQL} \
          {V7_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION_V7}; \
+         COMMIT;"
+    )
+}
+
+#[cfg(test)]
+fn notebook_v8_schema_sql() -> String {
+    format!(
+        "PRAGMA journal_mode=DELETE; \
+         PRAGMA synchronous=NORMAL; \
+         PRAGMA temp_store=FILE; \
+         BEGIN IMMEDIATE; \
+         {V1_ENTRIES_SCHEMA_SQL} \
+         {V2_ADDITIONS_SQL} \
+         {V3_ADDITIONS_SQL} \
+         {V4_ADDITIONS_SQL} \
+         {V5_ADDITIONS_SQL} \
+         {V6_ADDITIONS_SQL} \
+         {V7_ADDITIONS_SQL} \
+         {V8_ADDITIONS_SQL} \
+         PRAGMA user_version = {SCHEMA_VERSION_V8}; \
          COMMIT;"
     )
 }
@@ -5512,11 +5896,19 @@ const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V7,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V8,
         from_required_tables: NOTEBOOK_V7_REQUIRED_TABLES,
         additions_sql: V8_ADDITIONS_SQL,
         backup_name: MIGRATION_V8_BACKUP_NAME,
         tmp_name: MIGRATION_V8_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V8,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V8_REQUIRED_TABLES,
+        additions_sql: V9_ADDITIONS_SQL,
+        backup_name: MIGRATION_V9_BACKUP_NAME,
+        tmp_name: MIGRATION_V9_TMP_NAME,
     },
 ];
 
@@ -5833,7 +6225,7 @@ fn open_notebook_store(
                 found:
                     found @ (SCHEMA_VERSION_V1 | SCHEMA_VERSION_V2 | SCHEMA_VERSION_V3
                     | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5 | SCHEMA_VERSION_V6
-                    | SCHEMA_VERSION_V7),
+                    | SCHEMA_VERSION_V7 | SCHEMA_VERSION_V8),
                 ..
             }) => migrate_notebook_from(
                 dir,
@@ -5977,8 +6369,8 @@ pub(crate) fn lesson_picture_ids_for_sweep(
         .map_err(db)?;
     match version {
         SCHEMA_VERSION_V1..=SCHEMA_VERSION_V5 => return Ok(Vec::new()),
-        // Every version from 6 on has `Entries.PictureId`; schema 8 adds tables only.
-        SCHEMA_VERSION_V6 | SCHEMA_VERSION_V7 | SCHEMA_VERSION => {}
+        // Every version from 6 on has `Entries.PictureId`; schemas 8 and 9 keep it.
+        SCHEMA_VERSION_V6..=SCHEMA_VERSION => {}
         _ => return Err(ErrorCategory::Database),
     }
     let mut statement = connection
@@ -7203,6 +7595,7 @@ fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<NotebookEntry> {
         .unwrap_or_default();
     let created_at: i64 = row.get(12)?;
     let updated_at: i64 = row.get(13)?;
+    let coach_change_id: Option<String> = row.get(15)?;
     Ok(NotebookEntry {
         id: row.get(0)?,
         kind,
@@ -7219,6 +7612,7 @@ fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<NotebookEntry> {
         created_at: created_at as f64,
         updated_at: updated_at as f64,
         picture_id: row.get(14)?,
+        coach_changed: writer == NotebookEntryWriter::User && coach_change_id.is_some(),
     })
 }
 
@@ -7232,6 +7626,7 @@ struct StoredCoachChangeRow {
     undone: bool,
     kind: CoachChangeKind,
     previous_writer: Option<NotebookEntryWriter>,
+    previous_coach_change_id: Option<String>,
 }
 
 fn row_to_coach_change(row: &rusqlite::Row<'_>) -> rusqlite::Result<CoachChangeRecord> {
@@ -7267,23 +7662,105 @@ struct NewCoachChange<'a> {
     previous_body: Option<&'a str>,
     previous_group: Option<&'a str>,
     previous_writer: Option<NotebookEntryWriter>,
+    /// The mark (`CoachChangeId`) this change replaced on an entry the player wrote (step 21).
+    previous_coach_change_id: Option<&'a str>,
 }
 
+/// What the Coach is about to do with an entry (step 21, D): only an archive is refused for a
+/// principle in focus.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CoachEntryMutation {
+    Change,
+    Archive,
+}
+
+/// An entry the Coach may change or archive with its mark, or why it may not (step 21, D).
+type MutableCoachEntry = Result<(NotebookEntry, Option<String>), CoachEntryRefusal>;
+
+/// An active entry the Coach may change or archive, by either writer (step 21, D), with its mark;
+/// a refusal names why. A missing entry is `NotFound`, a full turn `Full`.
 fn require_mutable_coach_entry(
     conn: &Connection,
     turn_id: &str,
     entry_id: &str,
-) -> Result<NotebookEntry, StoreOpError<NotebookError>> {
+    mutation: CoachEntryMutation,
+) -> Result<MutableCoachEntry, StoreOpError<NotebookError>> {
     let existing =
         fetch_entry_by_id(conn, entry_id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
-    if existing.writer != NotebookEntryWriter::Coach
-        || existing.kind == NotebookEntryKind::Lesson
-        || existing.archived
-    {
-        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+    if existing.archived {
+        return Ok(Err(CoachEntryRefusal::Archived));
+    }
+    if mutation == CoachEntryMutation::Archive && existing.in_focus {
+        return Ok(Err(CoachEntryRefusal::InFocus));
     }
     ensure_coach_turn_change_capacity(conn, turn_id)?;
-    Ok(existing)
+    let mark = entry_coach_mark(conn, entry_id)?.flatten();
+    Ok(Ok((existing, mark)))
+}
+
+/// Undoes the Coach's creation of a material (step 21, C): allowed while the material still
+/// carries this change's mark and no session note or task uses it; deletes the material and
+/// answers its id, whose file the caller removes.
+fn undo_coach_material(
+    open: &mut OpenNotebook,
+    record: &StoredCoachChangeRow,
+    change_id: &str,
+    today: NaiveDate,
+    cancel: &CancellationToken,
+) -> Result<String, StoreOpError<NotebookError>> {
+    if record.action != CoachChangeAction::Written {
+        log::warn!(
+            "notebook: coach change record {change_id} of a material is not a creation (category=coach_change_corrupt)"
+        );
+        return Err(StoreOpError::Domain(NotebookError::Storage));
+    }
+    let mark: Option<Option<String>> = open
+        .connection
+        .query_row(
+            "SELECT CoachChangeId FROM TrainingMaterials WHERE Id = ?1",
+            params![&record.entry_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(mark) = mark else {
+        return Err(StoreOpError::Domain(NotebookError::NotFound));
+    };
+    if mark.as_deref() != Some(change_id) {
+        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+    }
+    let used: bool = open.connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM TrainingSessionNotes WHERE MaterialId = ?1) \
+             OR EXISTS(SELECT 1 FROM TrainingTasks WHERE MaterialId = ?1)",
+        params![&record.entry_id],
+        |row| row.get(0),
+    )?;
+    if used {
+        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+    }
+
+    maybe_run_daily_backup(open, today, cancel);
+
+    let tx = open.connection.unchecked_transaction()?;
+    tx.execute(
+        "DELETE FROM TrainingMaterials WHERE Id = ?1",
+        params![&record.entry_id],
+    )?;
+    tx.execute(
+        "UPDATE CoachChanges SET Undone = 1 WHERE Seq = ?1",
+        params![record.seq],
+    )?;
+    tx.commit()?;
+    Ok(record.entry_id.clone())
+}
+
+/// The `CoachChangeId` of an entry: `None` when the entry is missing, `Some(None)` when unmarked.
+fn entry_coach_mark(conn: &Connection, entry_id: &str) -> rusqlite::Result<Option<Option<String>>> {
+    conn.query_row(
+        "SELECT CoachChangeId FROM Entries WHERE Id = ?1",
+        params![entry_id],
+        |row| row.get(0),
+    )
+    .optional()
 }
 
 fn record_coach_change(
@@ -7298,8 +7775,9 @@ fn record_coach_change(
     tx.execute(
         "INSERT INTO CoachChanges ( \
             Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
-            PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, Undone \
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0)",
+            PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
+            Undone \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0)",
         params![
             change.change_id,
             change.changed_at,
@@ -7312,6 +7790,7 @@ fn record_coach_change(
             change.previous_body,
             change.previous_group,
             change.previous_writer.map(NotebookEntryWriter::as_str),
+            change.previous_coach_change_id,
         ],
     )?;
     prune_coach_changes_log(tx)?;
@@ -7359,7 +7838,8 @@ fn ensure_focus_capacity(tx: &Connection) -> Result<(), StoreOpError<NotebookErr
 fn fetch_entry_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<NotebookEntry>> {
     conn.query_row(
         "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId \
+                PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
+                CoachChangeId \
          FROM Entries WHERE Id = ?1",
         params![id],
         row_to_entry,
@@ -9107,7 +9587,21 @@ pub(crate) async fn notebook_undo_coach_change(
     change_id: String,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), NotebookError> {
-    state.notebook.undo_coach_change(change_id).await
+    undo_coach_change_with_file(&state.notebook, &state.material_files, change_id).await
+}
+
+/// Undoes a Coach change and, when it removed a Coach-created material, then removes that
+/// material's file like [`delete_material_with_file`] (step 21, C): a failed or cancelled second
+/// step is logged and left to the sweep; the undo still answers success.
+pub(crate) async fn undo_coach_change_with_file(
+    notebook: &Arc<NotebookStore>,
+    files: &MaterialFileStore,
+    change_id: String,
+) -> Result<(), NotebookError> {
+    if let Some(material_id) = notebook.undo_coach_change(change_id).await? {
+        remove_after_material_delete(files, material_id).await;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -9209,6 +9703,18 @@ mod tests {
             search: None,
             limit: MAX_PAGE_LIMIT,
             offset: 0,
+        }
+    }
+
+    impl NotebookStore {
+        /// Every entry of `kind`, archived ones included, as the list shows them.
+        async fn list_entries_for_test(
+            self: &Arc<Self>,
+            kind: NotebookEntryKind,
+        ) -> Vec<NotebookEntry> {
+            let mut query = default_query(kind);
+            query.include_archived = true;
+            self.list_entries(query).await.unwrap().entries
         }
     }
 
@@ -15044,7 +15550,8 @@ mod tests {
                 group: Some("Profile".into()),
             })
             .await
-            .unwrap();
+            .unwrap()
+            .done();
         assert_eq!(cn_changed.writer, NotebookEntryWriter::Coach);
         assert_eq!(cn_changed.title, "Player profile updated");
         assert_eq!(cn_changed.group.as_deref(), Some("Profile"));
@@ -15053,16 +15560,17 @@ mod tests {
         let n_archived = store
             .coach_archive_entry("turn-1".into(), n.id.clone())
             .await
-            .unwrap();
+            .unwrap()
+            .done();
         assert!(n_archived.archived);
         assert_eq!(n_archived.writer, NotebookEntryWriter::Coach);
 
-        // Archiving an already archived entry is refused.
+        // Archiving an already archived entry is refused, naming why (step 21, D).
         assert_eq!(
             store
                 .coach_archive_entry("turn-1".into(), n.id.clone())
                 .await,
-            Err(NotebookError::InvalidInput)
+            Ok(CoachEntryOutcome::Refused(CoachEntryRefusal::Archived))
         );
         // Changing an archived entry is refused.
         assert_eq!(
@@ -15075,7 +15583,7 @@ mod tests {
                     group: None,
                 })
                 .await,
-            Err(NotebookError::InvalidInput)
+            Ok(CoachEntryOutcome::Refused(CoachEntryRefusal::Archived))
         );
 
         // 6th change in turn-1 succeeds.
@@ -15146,48 +15654,206 @@ mod tests {
         assert_eq!(turn2_changes.len(), 1);
     }
 
+    fn user_note_input(title: &str) -> CreateNotebookEntryInput {
+        CreateNotebookEntryInput {
+            kind: NotebookEntryKind::Note,
+            title: title.into(),
+            body: "Mine".into(),
+            group: None,
+            source: None,
+            in_focus: false,
+            position_fen: None,
+            orientation: None,
+            line_san: Vec::new(),
+            picture_id: None,
+        }
+    }
+
+    fn edit_input(entry: &NotebookEntry, title: &str) -> UpdateNotebookEntryInput {
+        UpdateNotebookEntryInput {
+            id: entry.id.clone(),
+            title: title.into(),
+            body: entry.body.clone(),
+            group: entry.group.clone(),
+            source: entry.source.clone(),
+            in_focus: entry.in_focus,
+            position_fen: entry.position_fen.clone(),
+            orientation: entry.orientation,
+            line_san: entry.line_san.clone(),
+            picture_id: entry.picture_id.clone(),
+        }
+    }
+
+    /// Step 21, D: the Coach changes an entry the player wrote, which stays the player's and
+    /// carries the change as its mark; the player's edit clears the mark and blocks the undo.
     #[tokio::test]
-    async fn user_actions_claim_coach_entries_and_block_coach_mutations_and_undo() {
+    async fn the_coach_changes_a_players_entry_and_the_players_edit_blocks_the_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let user_note = store
+            .create_entry(user_note_input("User note"))
+            .await
+            .unwrap();
+        assert!(!user_note.coach_changed);
+
+        let changed = store
+            .coach_change_entry(CoachChangeEntryInput {
+                turn_id: "t1".into(),
+                id: user_note.id.clone(),
+                title: "Sharpened".into(),
+                body: "Mine, sharper".into(),
+                group: Some("Endgames".into()),
+            })
+            .await
+            .unwrap()
+            .done();
+        assert_eq!(changed.writer, NotebookEntryWriter::User);
+        assert!(changed.coach_changed);
+        assert_eq!(changed.title, "Sharpened");
+        let change = &store.list_coach_changes(Some("t1".into())).await.unwrap()[0];
+        assert_eq!(change.entry_kind, CoachChangeKind::Note);
+        assert!(change.can_undo);
+
+        let edited = store
+            .update_entry(edit_input(&changed, "Edited by me"))
+            .await
+            .unwrap();
+        assert!(!edited.coach_changed, "a player write clears the mark");
+        let change = &store.list_coach_changes(Some("t1".into())).await.unwrap()[0];
+        assert!(!change.can_undo);
+        assert_eq!(
+            store.undo_coach_change(change.id.clone()).await,
+            Err(NotebookError::InvalidInput)
+        );
+        let kept = store.list_entries_for_test(NotebookEntryKind::Note).await;
+        assert_eq!(kept[0].title, "Edited by me");
+    }
+
+    /// Step 21, D: undo of a Coach change of the player's entry restores the text and group and
+    /// the mark the change replaced; a second change's undo leaves the first change's mark.
+    #[tokio::test]
+    async fn undo_of_a_change_to_a_players_entry_restores_text_and_the_previous_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let user_note = store
+            .create_entry(user_note_input("Original"))
+            .await
+            .unwrap();
+        let change = |title: &str, turn: &str| CoachChangeEntryInput {
+            turn_id: turn.into(),
+            id: user_note.id.clone(),
+            title: title.into(),
+            body: format!("{title} body"),
+            group: None,
+        };
+        store
+            .coach_change_entry(change("First", "t1"))
+            .await
+            .unwrap()
+            .done();
+        store
+            .coach_change_entry(change("Second", "t2"))
+            .await
+            .unwrap()
+            .done();
+        let second = store.list_coach_changes(Some("t2".into())).await.unwrap()[0].clone();
+        let first = store.list_coach_changes(Some("t1".into())).await.unwrap()[0].clone();
+        assert!(second.can_undo);
+        assert!(!first.can_undo, "a later change comes first");
+
+        assert_eq!(store.undo_coach_change(second.id.clone()).await, Ok(None));
+        let entry = store
+            .list_entries_for_test(NotebookEntryKind::Note)
+            .await
+            .remove(0);
+        assert_eq!(entry.title, "First");
+        assert!(entry.coach_changed, "the first change's mark is back");
+        assert!(store.list_coach_changes(Some("t1".into())).await.unwrap()[0].can_undo);
+
+        assert_eq!(store.undo_coach_change(first.id).await, Ok(None));
+        let entry = store
+            .list_entries_for_test(NotebookEntryKind::Note)
+            .await
+            .remove(0);
+        assert_eq!(entry.title, "Original");
+        assert_eq!(entry.body, "Mine");
+        assert!(!entry.coach_changed);
+    }
+
+    /// Step 21, D: a Coach change of a lesson keeps its position, line and picture; archiving a
+    /// principle in focus is refused with its own reason; an archive of the player's entry is
+    /// undone with its mark.
+    #[tokio::test]
+    async fn the_coach_keeps_a_lessons_position_and_never_archives_a_focused_principle() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let mut input = lesson_input("Lesson");
+        input.picture_id = Some(photo_id('c'));
+        let lesson = store.create_entry(input).await.unwrap();
+        let changed = store
+            .coach_change_entry(CoachChangeEntryInput {
+                turn_id: "t1".into(),
+                id: lesson.id.clone(),
+                title: "Lesson, clearer".into(),
+                body: "Why the knight goes to d5.".into(),
+                group: None,
+            })
+            .await
+            .unwrap()
+            .done();
+        assert_eq!(changed.position_fen, lesson.position_fen);
+        assert_eq!(changed.orientation, lesson.orientation);
+        assert_eq!(changed.line_san, lesson.line_san);
+        assert_eq!(changed.picture_id, lesson.picture_id);
+        assert_eq!(changed.kind, NotebookEntryKind::Lesson);
+        assert_eq!(
+            store.list_coach_changes(Some("t1".into())).await.unwrap()[0].entry_kind,
+            CoachChangeKind::Lesson
+        );
+
+        let mut principle = user_note_input("Focus");
+        principle.kind = NotebookEntryKind::Principle;
+        principle.in_focus = true;
+        let principle = store.create_entry(principle).await.unwrap();
+        assert_eq!(
+            store
+                .coach_archive_entry("t2".into(), principle.id.clone())
+                .await,
+            Ok(CoachEntryOutcome::Refused(CoachEntryRefusal::InFocus))
+        );
+        assert!(store
+            .list_coach_changes(Some("t2".into()))
+            .await
+            .unwrap()
+            .is_empty());
+
+        let note = store
+            .create_entry(user_note_input("Old idea"))
+            .await
+            .unwrap();
+        let archived = store
+            .coach_archive_entry("t3".into(), note.id.clone())
+            .await
+            .unwrap()
+            .done();
+        assert!(archived.archived && archived.coach_changed);
+        let change = store
+            .list_coach_changes(Some("t3".into()))
+            .await
+            .unwrap()
+            .remove(0);
+        assert_eq!(store.undo_coach_change(change.id).await, Ok(None));
+        let restored = store.list_entries_for_test(NotebookEntryKind::Note).await;
+        let restored = restored.iter().find(|e| e.id == note.id).unwrap();
+        assert!(!restored.archived && !restored.coach_changed);
+    }
+
+    #[tokio::test]
+    async fn user_actions_claim_coach_entries_and_block_the_coachs_undo() {
         let dir = tempfile::tempdir().unwrap();
         let store = make_store(&dir, true, MAX_ENTRIES);
 
-        // User-authored entry cannot be changed or archived by the Coach.
-        let user_note = store
-            .create_entry(CreateNotebookEntryInput {
-                kind: NotebookEntryKind::Note,
-                title: "User note".into(),
-                body: "Mine".into(),
-                group: None,
-                source: None,
-                in_focus: false,
-                position_fen: None,
-                orientation: None,
-                line_san: Vec::new(),
-                picture_id: None,
-            })
-            .await
-            .unwrap();
-        assert_eq!(user_note.writer, NotebookEntryWriter::User);
-        assert_eq!(
-            store
-                .coach_change_entry(CoachChangeEntryInput {
-                    turn_id: "t1".into(),
-                    id: user_note.id.clone(),
-                    title: "Hijack".into(),
-                    body: String::new(),
-                    group: None,
-                })
-                .await,
-            Err(NotebookError::InvalidInput)
-        );
-        assert_eq!(
-            store
-                .coach_archive_entry("t1".into(), user_note.id.clone())
-                .await,
-            Err(NotebookError::InvalidInput)
-        );
-
-        // 1) User edit makes Coach entry the user's.
+        // 1) User edit makes Coach entry the user's; the Coach's write can no longer be undone.
         let e1 = store
             .coach_write_entry(CoachWriteEntryInput {
                 turn_id: "t2".into(),
@@ -15199,33 +15865,10 @@ mod tests {
             .await
             .unwrap();
         let e1_edited = store
-            .update_entry(UpdateNotebookEntryInput {
-                id: e1.id.clone(),
-                title: "Edited by user".into(),
-                body: "Original".into(),
-                group: None,
-                source: None,
-                in_focus: false,
-                position_fen: None,
-                orientation: None,
-                line_san: Vec::new(),
-                picture_id: None,
-            })
+            .update_entry(edit_input(&e1, "Edited by user"))
             .await
             .unwrap();
         assert_eq!(e1_edited.writer, NotebookEntryWriter::User);
-        assert_eq!(
-            store
-                .coach_change_entry(CoachChangeEntryInput {
-                    turn_id: "t2".into(),
-                    id: e1.id.clone(),
-                    title: "Again".into(),
-                    body: String::new(),
-                    group: None,
-                })
-                .await,
-            Err(NotebookError::InvalidInput)
-        );
         let t2_changes = store.list_coach_changes(Some("t2".into())).await.unwrap();
         assert!(!t2_changes[0].can_undo);
         assert_eq!(
@@ -15247,7 +15890,8 @@ mod tests {
         let e2_archived = store.set_entry_archived(e2.id.clone(), true).await.unwrap();
         assert_eq!(e2_archived.writer, NotebookEntryWriter::User);
 
-        // 3) User restore of a Coach-archived entry makes it the user's.
+        // 3) User restore of a Coach-archived entry makes it the user's; the archive's undo is
+        // refused.
         let e3 = store
             .coach_write_entry(CoachWriteEntryInput {
                 turn_id: "t4".into(),
@@ -15261,18 +15905,24 @@ mod tests {
         store
             .coach_archive_entry("t4".into(), e3.id.clone())
             .await
-            .unwrap();
+            .unwrap()
+            .done();
         let e3_restored = store
             .set_entry_archived(e3.id.clone(), false)
             .await
             .unwrap();
         assert_eq!(e3_restored.writer, NotebookEntryWriter::User);
+        let archive = store
+            .list_coach_changes(Some("t4".into()))
+            .await
+            .unwrap()
+            .remove(0);
         assert_eq!(
-            store.coach_archive_entry("t4".into(), e3.id.clone()).await,
+            store.undo_coach_change(archive.id).await,
             Err(NotebookError::InvalidInput)
         );
 
-        // 4) User focus set & clear make Coach principle the user's.
+        // 4) User focus set makes Coach principle the user's.
         let p1 = store
             .coach_write_entry(CoachWriteEntryInput {
                 turn_id: "t5".into(),
@@ -15290,28 +15940,7 @@ mod tests {
         assert_eq!(p1_focused.writer, NotebookEntryWriter::User);
         assert_eq!(
             store.coach_archive_entry("t5".into(), p1.id.clone()).await,
-            Err(NotebookError::InvalidInput)
-        );
-
-        let p2 = store
-            .coach_write_entry(CoachWriteEntryInput {
-                turn_id: "t6".into(),
-                kind: NotebookEntryKind::Principle,
-                title: "Coach principle 2".into(),
-                body: String::new(),
-                group: None,
-            })
-            .await
-            .unwrap();
-        // Even clearing focus (already false) is a user action and claims the entry.
-        let p2_cleared = store
-            .set_principle_focus(p2.id.clone(), false)
-            .await
-            .unwrap();
-        assert_eq!(p2_cleared.writer, NotebookEntryWriter::User);
-        assert_eq!(
-            store.coach_archive_entry("t6".into(), p2.id.clone()).await,
-            Err(NotebookError::InvalidInput)
+            Ok(CoachEntryOutcome::Refused(CoachEntryRefusal::InFocus))
         );
     }
 
@@ -15344,7 +15973,8 @@ mod tests {
         store
             .coach_archive_entry("turn-a".into(), entry.id.clone())
             .await
-            .unwrap();
+            .unwrap()
+            .done();
 
         let changes = store
             .list_coach_changes(Some("turn-a".into()))
@@ -16536,6 +17166,393 @@ mod tests {
         assert_eq!(
             lesson_picture_ids_for_sweep(&app_data, &token),
             Err(ErrorCategory::Database)
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Schema 9: the Coach's memory of the player (step 21)
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn v8_notebook_migrates_to_v9_keeps_entries_changes_and_materials() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v8_schema_sql()).unwrap();
+            conn.execute_batch(
+                "INSERT INTO Entries ( \
+                    Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt \
+                 ) VALUES ('e-v8', 'note', 'coach', 'Kept', 'Body', NULL, NULL, 0, 0, \
+                    NULL, NULL, NULL, 'kept', 1000, 1000); \
+                 INSERT INTO CoachChanges ( \
+                    Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, Undone \
+                 ) VALUES ('c-v8', 1000, 'turn-v8', 'written', 'e-v8', 'note', 'Kept', 0); \
+                 INSERT INTO TrainingMaterials ( \
+                    Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt \
+                 ) VALUES ('m-v8', 'Old book', NULL, NULL, NULL, '', 0, 1000, 1000);",
+            )
+            .unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let changes = store
+            .list_coach_changes(Some("turn-v8".into()))
+            .await
+            .unwrap();
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        assert_eq!(changes.len(), 1);
+        assert!(changes[0].can_undo, "a v8 Coach entry keeps its undo");
+        let entries = store.list_entries_for_test(NotebookEntryKind::Note).await;
+        assert_eq!(entries[0].title, "Kept");
+        assert!(!entries[0].coach_changed);
+        let conn = Connection::open(&db_path).unwrap();
+        let material_mark: Option<String> = conn
+            .query_row(
+                "SELECT CoachChangeId FROM TrainingMaterials WHERE Id = 'm-v8'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(material_mark, None);
+        // The rebuilt log admits the new kinds.
+        conn.execute(
+            "INSERT INTO CoachChanges (Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle) \
+             VALUES ('c-m', 1, 't', 'written', 'm-v8', 'material', 'Old book')",
+            [],
+        )
+        .unwrap();
+        let backup = coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V9_BACKUP_NAME);
+        assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V8);
+    }
+
+    #[test]
+    fn the_sweep_reads_the_lesson_picture_ids_of_a_v8_and_a_v9_notebook() {
+        for (name, schema) in [
+            ("v8", notebook_v8_schema_sql()),
+            ("v9", notebook_schema_sql()),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let app_data = AppDataDir::for_test(dir.path());
+            let token = CancellationToken::new();
+            let coach_dir = dir.path().join("coach");
+            fs::create_dir_all(&coach_dir).unwrap();
+            let conn = Connection::open(coach_dir.join(NOTEBOOK_FILE_NAME)).unwrap();
+            conn.execute_batch(&schema).unwrap();
+            conn.execute(
+                &format!(
+                    "INSERT INTO Entries ( \
+                        Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+                        PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, PictureId \
+                     ) VALUES ('l', 'lesson', 'user', 'L', '', NULL, NULL, 0, 0, \
+                        NULL, NULL, NULL, 'l', 1000, 1000, '{}')",
+                    photo_id('e')
+                ),
+                [],
+            )
+            .unwrap();
+            drop(conn);
+            assert_eq!(
+                lesson_picture_ids_for_sweep(&app_data, &token),
+                Ok(vec![photo_id('e')]),
+                "{name}"
+            );
+        }
+    }
+
+    fn coach_material_input(turn: &str, title: &str) -> CoachCreateMaterialInput {
+        CoachCreateMaterialInput {
+            turn_id: turn.into(),
+            title: title.into(),
+            kind: Some("notes".into()),
+            area_id: None,
+            note: String::new(),
+        }
+    }
+
+    /// Step 21, C: a Coach material is created with its change record and mark, counts in the
+    /// turn's changes, is undone while unchanged, and the take-back removes both rows.
+    #[tokio::test]
+    async fn a_coach_material_is_recorded_undone_and_taken_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let created = store
+            .coach_create_material(coach_material_input("t1", "Notes from Michel"))
+            .await
+            .unwrap();
+        assert_eq!(created.material.title, "Notes from Michel");
+        let changes = store.list_coach_changes(Some("t1".into())).await.unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].entry_kind, CoachChangeKind::Material);
+        assert_eq!(changes[0].action, CoachChangeAction::Written);
+        assert_eq!(changes[0].id, created.change_id);
+        assert!(changes[0].can_undo);
+
+        // Undo deletes the material and answers its id, whose file the caller removes.
+        assert_eq!(
+            store.undo_coach_change(created.change_id.clone()).await,
+            Ok(Some(created.material.id.clone()))
+        );
+        assert!(store.material_titles().await.unwrap().is_empty());
+        assert_eq!(store.undo_coach_change(created.change_id).await, Ok(None));
+
+        // The take-back after a failed file store removes the material and its record.
+        let second = store
+            .coach_create_material(coach_material_input("t2", "Pasted"))
+            .await
+            .unwrap();
+        store
+            .coach_discard_material(second.change_id.clone(), second.material.id.clone())
+            .await
+            .unwrap();
+        assert!(store.material_titles().await.unwrap().is_empty());
+        assert!(store
+            .list_coach_changes(Some("t2".into()))
+            .await
+            .unwrap()
+            .is_empty());
+
+        // Six changes per turn, materials included.
+        for index in 0..MAX_COACH_CHANGES_PER_TURN {
+            store
+                .coach_create_material(coach_material_input("t3", &format!("M{index}")))
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            store
+                .coach_create_material(coach_material_input("t3", "Seventh"))
+                .await,
+            Err(NotebookError::Full)
+        );
+    }
+
+    /// Step 21, C: the undo of a Coach material is refused once the player changed it, logged a
+    /// session with it, or attached or removed its file (the mark is cleared).
+    #[tokio::test]
+    async fn a_coach_materials_undo_is_refused_once_the_player_used_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        let edited = store
+            .coach_create_material(coach_material_input("t1", "Edited"))
+            .await
+            .unwrap();
+        store
+            .update_material(UpdateTrainingMaterialInput {
+                id: edited.material.id.clone(),
+                title: "Edited by me".into(),
+                kind: None,
+                area_id: None,
+                location: None,
+                note: String::new(),
+            })
+            .await
+            .unwrap();
+        assert!(!store.list_coach_changes(Some("t1".into())).await.unwrap()[0].can_undo);
+        assert_eq!(
+            store.undo_coach_change(edited.change_id).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let finished = store
+            .coach_create_material(coach_material_input("t2", "Finished"))
+            .await
+            .unwrap();
+        store
+            .set_material_finished(finished.material.id.clone(), true)
+            .await
+            .unwrap();
+        assert_eq!(
+            store.undo_coach_change(finished.change_id).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let used = store
+            .coach_create_material(coach_material_input("t3", "Used"))
+            .await
+            .unwrap();
+        store
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-12-09".into(),
+                minutes: 30,
+                area_id: None,
+                material_id: Some(used.material.id.clone()),
+                text: String::new(),
+            })
+            .await
+            .unwrap();
+        assert!(!store.list_coach_changes(Some("t3".into())).await.unwrap()[0].can_undo);
+        assert_eq!(
+            store.undo_coach_change(used.change_id).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let filed = store
+            .coach_create_material(coach_material_input("t4", "Filed"))
+            .await
+            .unwrap();
+        store
+            .clear_material_coach_mark(filed.material.id.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            store.undo_coach_change(filed.change_id).await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(store.material_titles().await.unwrap().len(), 4);
+    }
+
+    /// Step 21, C: the undo command path removes the file of the Coach material it deletes.
+    #[tokio::test]
+    async fn undoing_a_coach_material_removes_its_file() {
+        use crate::coach::material_file::{parts_from_text, MaterialFileKind};
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+        let created = store
+            .coach_create_material(coach_material_input("t1", "Pasted"))
+            .await
+            .unwrap();
+        files
+            .store_file(
+                created.material.id.clone(),
+                "Pasted.txt".into(),
+                5,
+                parts_from_text("# One\nText", MaterialFileKind::Text),
+            )
+            .await
+            .unwrap();
+        assert_eq!(files.file_summaries(&store, None).await.unwrap().len(), 1);
+        undo_coach_change_with_file(&store, &files, created.change_id)
+            .await
+            .unwrap();
+        assert!(files.file_summaries(&store, None).await.unwrap().is_empty());
+    }
+
+    /// Step 21, B: the map counts active principles, lessons and notes by kind and group.
+    #[tokio::test]
+    async fn the_notebook_map_counts_active_entries_by_kind_and_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        for (kind, group, archived) in [
+            (NotebookEntryKind::Principle, Some("Endgames"), false),
+            (NotebookEntryKind::Principle, Some("Endgames"), false),
+            (NotebookEntryKind::Principle, None, false),
+            (NotebookEntryKind::Principle, Some("Endgames"), true),
+            (NotebookEntryKind::Note, Some("Openings"), false),
+        ] {
+            let mut input = user_note_input("Entry");
+            input.kind = kind;
+            input.group = group.map(str::to_owned);
+            let entry = store.create_entry(input).await.unwrap();
+            if archived {
+                store.set_entry_archived(entry.id, true).await.unwrap();
+            }
+        }
+        store
+            .coach_write_entry(CoachWriteEntryInput {
+                turn_id: "t".into(),
+                kind: NotebookEntryKind::CoachNote,
+                title: "Not on the map".into(),
+                body: String::new(),
+                group: Some("Profile".into()),
+            })
+            .await
+            .unwrap();
+        let mut map = store.notebook_map().await.unwrap();
+        map.sort_by(|a, b| (a.kind.as_str(), &a.group).cmp(&(b.kind.as_str(), &b.group)));
+        assert_eq!(
+            map,
+            vec![
+                NotebookMapGroup {
+                    kind: NotebookEntryKind::Note,
+                    group: Some("Openings".into()),
+                    count: 1
+                },
+                NotebookMapGroup {
+                    kind: NotebookEntryKind::Principle,
+                    group: None,
+                    count: 1
+                },
+                NotebookMapGroup {
+                    kind: NotebookEntryKind::Principle,
+                    group: Some("Endgames".into()),
+                    count: 2
+                },
+            ]
+        );
+    }
+
+    /// Step 21, D: a change without a group keeps the entry's group, an empty group removes it,
+    /// and undo restores the group the change replaced.
+    #[tokio::test]
+    async fn a_coach_change_keeps_or_removes_the_group_and_undo_restores_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let mut input = user_note_input("Grouped");
+        input.group = Some("Endgames".into());
+        let note = store.create_entry(input).await.unwrap();
+        let change = |group: Option<&str>, turn: &str| CoachChangeEntryInput {
+            turn_id: turn.into(),
+            id: note.id.clone(),
+            title: "Grouped".into(),
+            body: "New words".into(),
+            group: group.map(str::to_owned),
+        };
+        let kept = store
+            .coach_change_entry(change(None, "t1"))
+            .await
+            .unwrap()
+            .done();
+        assert_eq!(kept.group.as_deref(), Some("Endgames"));
+        let removed = store
+            .coach_change_entry(change(Some(""), "t2"))
+            .await
+            .unwrap()
+            .done();
+        assert_eq!(removed.group, None);
+        let last = store
+            .list_coach_changes(Some("t2".into()))
+            .await
+            .unwrap()
+            .remove(0);
+        store.undo_coach_change(last.id).await.unwrap();
+        let entry = store
+            .list_entries_for_test(NotebookEntryKind::Note)
+            .await
+            .remove(0);
+        assert_eq!(entry.group.as_deref(), Some("Endgames"));
+    }
+
+    /// Step 21, C: a task that uses a Coach material ends its undo too.
+    #[tokio::test]
+    async fn a_task_with_a_coach_material_ends_its_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let planned = store
+            .coach_create_material(coach_material_input("t1", "Planned"))
+            .await
+            .unwrap();
+        store
+            .create_tasks(calendar::CreateTrainingTasksInput {
+                date: "2026-12-10".into(),
+                title: "Read it".into(),
+                minutes: Some(20),
+                area_id: None,
+                material_id: Some(planned.material.id.clone()),
+                repeat: None,
+            })
+            .await
+            .unwrap();
+        assert!(!store.list_coach_changes(Some("t1".into())).await.unwrap()[0].can_undo);
+        assert_eq!(
+            store.undo_coach_change(planned.change_id).await,
+            Err(NotebookError::InvalidInput)
         );
     }
 }

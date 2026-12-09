@@ -1998,13 +1998,12 @@ pub(crate) mod tests {
         (store, dir)
     }
 
-    /// Step 19, E: `save_background` copies the turn's message (never the model's arguments), the
-    /// briefing shows it first and cuts it at its bound with its own line, and `update_profile`
-    /// cannot write it.
+    /// Step 19, E: `save_background` copies the turn's message (never the model's arguments) and
+    /// `update_profile` cannot write it. Step 21, B: the briefing names the background in one line
+    /// and never holds its text; `read_background` reads it in pages at character boundaries.
     #[tokio::test]
-    async fn save_background_copies_the_message_and_the_briefing_shows_it_first() {
-        use crate::coach::personal_briefing::{BACKGROUND_CUT_LINE, MAX_BACKGROUND_BYTES};
-        use crate::coach::personal_tools::{SAVE_BACKGROUND, UPDATE_PROFILE};
+    async fn save_background_copies_the_message_and_read_background_pages_it() {
+        use crate::coach::personal_tools::{READ_BACKGROUND, SAVE_BACKGROUND, UPDATE_PROFILE};
         let (store, _dir) = test_notebook();
         let call = |name: &str, arguments: serde_json::Value| ToolCall {
             id: "c".into(),
@@ -2083,12 +2082,30 @@ pub(crate) mod tests {
         .unwrap();
         assert!(
             briefing.starts_with(
-                "The player's chess background, in their own words:\n<player_background>\n1. Wie lange spielst du? Seit 1998.\n</player_background>\n\nThe player's profile, in their own words:\nThe player has not described themselves yet."
+                "The player's profile, in their own words:\nThe player has not described themselves yet.\n\nThe player's chess background, in their own words: saved, 35 characters, last changed "
             ),
             "{briefing}"
         );
+        assert!(!briefing.contains("Seit 1998"), "{briefing}");
+        assert!(briefing.contains("Read it with read_background."));
+        let read = tools
+            .execute(&call(READ_BACKGROUND, json!({})), &mut |_| {})
+            .await
+            .unwrap();
+        assert!(read.contains("Characters 0 of 35"), "{read}");
+        assert!(
+            read.contains("1. Wie lange spielst du? Seit 1998."),
+            "{read}"
+        );
+        assert!(!read.contains("next_offset"), "{read}");
+        let past = tools
+            .execute(&call(READ_BACKGROUND, json!({ "offset": 35 })), &mut |_| {})
+            .await
+            .unwrap();
+        assert!(past.contains("holds 35 characters"), "{past}");
 
-        // A background past the byte bound (multi-byte text) is cut with its own line.
+        // A long background (multi-byte text) stays out of the briefing and is read in pages
+        // that end on character boundaries and continue where the last one stopped.
         let long = "ä".repeat(crate::coach::notebook::profile::MAX_BACKGROUND_CHARS);
         store
             .set_player_profile_field(
@@ -2106,14 +2123,42 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        let part = briefing.split("</player_background>").next().unwrap();
         assert!(
-            part.ends_with(&format!("{}\n", BACKGROUND_CUT_LINE)),
-            "{}",
-            &part[part.len() - 80..]
+            !briefing.contains("ää"),
+            "the background text left the briefing"
         );
-        assert!(part.len() <= MAX_BACKGROUND_BYTES + 200);
-        assert!(!part.contains("notebook tools"));
+        assert!(briefing.contains("saved, 32000 characters"));
+        let first = tools
+            .execute(&call(READ_BACKGROUND, json!({})), &mut |_| {})
+            .await
+            .unwrap();
+        // 20 KiB of two-byte characters is 10,240 characters.
+        assert!(
+            first.contains("Characters 0 of 32000; more from next_offset 10240"),
+            "{}",
+            &first[..120]
+        );
+        let second = tools
+            .execute(
+                &call(READ_BACKGROUND, json!({ "offset": 10240 })),
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(second.contains("Characters 10240 of 32000; more from next_offset 20480"));
+        let last = tools
+            .execute(
+                &call(READ_BACKGROUND, json!({ "offset": 30720 })),
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(
+            last.contains("Characters 30720 of 32000:"),
+            "{}",
+            &last[..120]
+        );
+        assert!(!last.contains("next_offset"));
     }
 
     /// Step 18, A/B: `update_profile` sets a field the briefing shows first; a Coach note that would
@@ -2164,8 +2209,12 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        assert!(briefing.starts_with(
-            "The player's chess background, in their own words:\nThe player has not given their background yet.\n\nThe player's profile, in their own words:\n<player_profile>\n- Mental game and nerves: Nervous when better"
+        assert!(
+            briefing.starts_with("The player's profile, in their own words (updated "),
+            "{briefing}"
+        );
+        assert!(briefing.contains(
+            "):\n<player_profile>\n- Mental game and nerves: Nervous when better\n</player_profile>\n\nThe player's chess background, in their own words: The player has not given their background yet."
         ), "{briefing}");
 
         // Fill the notes close to the budget with one large note, in a second turn.
@@ -3532,11 +3581,11 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn briefing_with_every_part_at_bound_fits_84kib_and_closes_all_fences() {
+    async fn briefing_with_every_part_at_bound_fits_54kib_and_closes_all_fences() {
         let (store, _dir) = test_notebook();
 
-        // Part 2: Coach's notes (> 8 KiB) with closing-tag injection.
-        for i in 0..8 {
+        // Part 2: Coach's notes (> 16 KiB) with closing-tag injection.
+        for i in 0..12 {
             store
                 .coach_write_entry(CoachWriteEntryInput {
                     turn_id: format!("t-cn-{i}"),
@@ -3806,7 +3855,7 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(MAX_BRIEFING_WITH_PACKET_BYTES, 90 * 1024);
+        assert_eq!(MAX_BRIEFING_WITH_PACKET_BYTES, 60 * 1024);
         assert!(
             with_packet.len() <= MAX_BRIEFING_WITH_PACKET_BYTES,
             "all-parts-maxed briefing with a packet was {} bytes (> {MAX_BRIEFING_WITH_PACKET_BYTES})",
@@ -3816,22 +3865,16 @@ pub(crate) mod tests {
         assert!(fence_body(&with_packet, "games_packet").ends_with(MORE_TO_LOOK_UP_LINE));
         assert!(!with_packet.contains("<games_digest>"));
 
-        // The background part is cut to its bound with its own line and stays fenced (step 19, E).
-        let background_body = fence_body(&briefing, "player_background");
-        assert!(background_body.ends_with(crate::coach::personal_briefing::BACKGROUND_CUT_LINE));
-        assert!(
-            background_body.len() <= crate::coach::personal_briefing::MAX_BACKGROUND_BYTES,
-            "{}",
-            background_body.len()
-        );
+        // The background is a look-up since step 21: one line, never its text.
+        assert!(!briefing.contains("<player_background>"));
 
-        // Whole turn context (maxed briefing + maxed 6 KiB open-page part) stays within 86.5 KiB
+        // Whole turn context (maxed briefing + maxed 6 KiB open-page part) stays within 60.5 KiB
         // (C3b, step 3c; 41.5 KiB before the background of step 19, 81.5 KiB before the calendar
-        // of step 20).
+        // of step 20, 86.5 KiB before step 21 made the background a look-up).
         let max_page_text = "p".repeat(MAX_PAGE_TEXT_BYTES);
         let open_page = format_open_page_section(PersonalPageKind::Coach, Some(&max_page_text));
         let total_context = format!("{briefing}\n\n{open_page}");
-        let max_total_context_bytes = 86 * 1024 + 512;
+        let max_total_context_bytes = 60 * 1024 + 512;
         assert!(
             total_context.len() <= max_total_context_bytes,
             "all-parts-maxed context was {} bytes (> {max_total_context_bytes})",
@@ -4119,29 +4162,12 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn writing_tools_cover_allowed_kinds_refusals_limits_store_failures_and_cancellation() {
         use crate::coach::notebook::{
-            CoachChangeAction, UpdateNotebookEntryInput, MAX_BODY_BYTES,
-            MAX_COACH_CHANGES_PER_TURN, MAX_GROUP_CHARS, MAX_TITLE_CHARS,
+            CoachChangeAction, MAX_BODY_BYTES, MAX_COACH_CHANGES_PER_TURN, MAX_GROUP_CHARS,
+            MAX_TITLE_CHARS,
         };
         use crate::coach::personal_tools::{ARCHIVE_NOTE, CHANGE_NOTE, WRITE_NOTE};
 
         let (store, _dir) = test_notebook();
-
-        // Seed a user-authored note that the Coach must not change or archive.
-        let user_note = store
-            .create_entry(CreateNotebookEntryInput {
-                kind: NotebookEntryKind::Note,
-                title: "User note".into(),
-                body: "Written by player.".into(),
-                group: None,
-                source: None,
-                in_focus: false,
-                position_fen: None,
-                orientation: None,
-                line_san: vec![],
-                picture_id: None,
-            })
-            .await
-            .unwrap();
 
         let mut tools = PersonalTools::new(
             Arc::clone(&store),
@@ -4265,35 +4291,10 @@ pub(crate) mod tests {
         assert_eq!(parsed_archive["status"], "archived");
         assert_eq!(activities.last().unwrap(), &PersonalActivity::noting(None));
 
-        // 5. change_note & archive_note refused for user's entry and for a Coach entry the user edited.
-        let principle_id = created_ids[1].clone();
-        store
-            .update_entry(UpdateNotebookEntryInput {
-                id: principle_id.clone(),
-                title: "Calculate checks first (edited by user)".into(),
-                body: "User took ownership.".into(),
-                group: None,
-                source: None,
-                in_focus: false,
-                position_fen: None,
-                orientation: None,
-                line_san: vec![],
-                picture_id: None,
-            })
-            .await
-            .unwrap();
-
+        // 5. change_note & archive_note refused for missing and blank identifiers. Since step 21
+        // the player's entries are open to the Coach (tested in
+        // change_and_archive_reach_the_players_entries_and_name_the_focus_refusal).
         for (tool_name, args) in [
-            (
-                CHANGE_NOTE,
-                json!({ "id": user_note.id, "title": "Hijack", "body": "Nope" }),
-            ),
-            (ARCHIVE_NOTE, json!({ "id": user_note.id })),
-            (
-                CHANGE_NOTE,
-                json!({ "id": principle_id, "title": "Hijack", "body": "Nope" }),
-            ),
-            (ARCHIVE_NOTE, json!({ "id": principle_id })),
             (
                 CHANGE_NOTE,
                 json!({ "id": "missing-id", "title": "Nope", "body": "Nope" }),
@@ -4877,11 +4878,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn tool_specs_exposes_all_twelve_tools_with_expected_schemas_and_no_lesson_write() {
+    fn tool_specs_exposes_all_fourteen_tools_with_expected_schemas_and_no_lesson_write() {
         use crate::coach::personal_tools::{
-            tool_specs, ARCHIVE_NOTE, CHANGE_NOTE, MATERIALS, PROPOSE_PLAN, PROPOSE_TASKS,
-            READ_NOTEBOOK, REVIEWS, SAVE_BACKGROUND, SEARCH_NOTEBOOK, TRAINING_LOG, UPDATE_PROFILE,
-            WRITE_NOTE,
+            tool_specs, ARCHIVE_NOTE, CHANGE_NOTE, CREATE_MATERIAL, MATERIALS, PROPOSE_PLAN,
+            PROPOSE_TASKS, READ_BACKGROUND, READ_NOTEBOOK, REVIEWS, SAVE_BACKGROUND,
+            SEARCH_NOTEBOOK, TRAINING_LOG, UPDATE_PROFILE, WRITE_NOTE,
         };
 
         let specs = tool_specs();
@@ -4900,6 +4901,8 @@ pub(crate) mod tests {
                 ARCHIVE_NOTE,
                 UPDATE_PROFILE,
                 SAVE_BACKGROUND,
+                READ_BACKGROUND,
+                CREATE_MATERIAL,
                 PROPOSE_PLAN,
             ]
         );
@@ -5685,8 +5688,9 @@ pub(crate) mod tests {
         assert!(outside.contains("Engine analysis of this position:"));
 
         // The whole input at the board: the briefing at its bound, the open page part and the
-        // board part, without the question, within 136 KiB (87 KiB before the profile of step 18,
-        // 91 KiB before the background of step 19, 131 KiB before the calendar of step 20).
+        // board part, without the question, within 106 KiB (87 KiB before the profile of step 18,
+        // 91 KiB before the background of step 19, 131 KiB before the calendar of step 20, 136 KiB
+        // before step 21 made the background a look-up).
         let briefing = "b".repeat(personal_briefing::MAX_BRIEFING_TOTAL_BYTES);
         let page_text = "p".repeat(MAX_PAGE_TEXT_BYTES);
         let message = compose_user_message(
@@ -5696,7 +5700,7 @@ pub(crate) mod tests {
             Some(&part),
             "",
         );
-        const MAX_BOARD_TURN_INPUT_BYTES: usize = 136 * 1024;
+        const MAX_BOARD_TURN_INPUT_BYTES: usize = 106 * 1024;
         assert!(
             message.len() <= MAX_BOARD_TURN_INPUT_BYTES,
             "input is {} bytes",
@@ -7901,7 +7905,7 @@ pub(crate) mod tests {
                 &first.question
             )
         );
-        assert!(first_message.starts_with("The player's chess background, in their own words:"));
+        assert!(first_message.starts_with("The player's profile, in their own words"));
         assert!(first_message.contains("Today: 2026-12-01"));
         assert!(
             first_message.contains("THE-DIGEST-LINE") && first_message.contains("THE-PAGE-TEXT")
@@ -8216,7 +8220,7 @@ pub(crate) mod tests {
             .expect("the save leaves its status line");
         assert!(noted.contains("\"status\":\"saved\""), "{noted}");
 
-        // A new conversation's briefing starts with the background.
+        // A new conversation's briefing names the background in one line (step 21: a look-up).
         let mut fresh = page_request("Hallo");
         fresh.conversation = "9b2f6c1e-4a7d-4e2b-8c3f-5d6e7f8a9b0c".into();
         let backend = ScriptedBackend::new(vec![answer("Hallo.")]);
@@ -8224,9 +8228,10 @@ pub(crate) mod tests {
         let message =
             user_text(backend.seen_messages.lock().unwrap()[0].last().unwrap()).to_owned();
         assert!(
-            message.starts_with(&format!(
-                "The player's chess background, in their own words:\n<player_background>\n{questionnaire}\n</player_background>"
-            )),
+            message.contains(&format!(
+                "The player's chess background, in their own words: saved, {} characters",
+                questionnaire.chars().count()
+            )) && !message.contains(questionnaire),
             "{message}"
         );
     }
@@ -9221,8 +9226,7 @@ pub(crate) mod tests {
             request[0],
             Message::User("Which endgames should I study?".into())
         );
-        assert!(user_text(&request[2])
-            .starts_with("The player's chess background, in their own words:"));
+        assert!(user_text(&request[2]).starts_with("The player's profile, in their own words"));
         assert!(user_text(&request[2]).contains("Today: 2026-12-01"));
         // That new epoch's commit lets the following question use the transcript again.
         let backend = ScriptedBackend::new(vec![answer("Fine.")]);
@@ -9237,8 +9241,7 @@ pub(crate) mod tests {
         .await;
         let request = backend.seen_messages.lock().unwrap()[0].clone();
         assert_eq!(request.len(), 5);
-        assert!(user_text(&request[2])
-            .starts_with("The player's chess background, in their own words:"));
+        assert!(user_text(&request[2]).starts_with("The player's profile, in their own words"));
         assert!(user_text(&request[2]).contains("Today: 2026-12-01"));
         assert!(user_text(request.last().unwrap()).starts_with("Unchanged since earlier"));
         // A failing turn that used no transcript changes nothing.
@@ -10593,5 +10596,272 @@ pub(crate) mod tests {
                 .unwrap();
             assert!(range.tasks.is_empty());
         }
+    }
+
+    fn memory_call(name: &str, arguments: serde_json::Value) -> ToolCall {
+        ToolCall {
+            id: "c".into(),
+            name: name.into(),
+            arguments: arguments.to_string(),
+            extra_content: None,
+        }
+    }
+
+    /// Step 21, C: `create_material` copies the passage between two anchors of the player's
+    /// message (never retyped text) into the material's file, refuses missing, repeated and
+    /// reversed anchors, a turn without a message, empty text and an unknown area, and resolves an
+    /// area by name without regard to case.
+    #[tokio::test]
+    async fn create_material_copies_the_passage_and_refuses_what_it_cannot_find() {
+        use crate::coach::personal_tools::CREATE_MATERIAL;
+        let (store, dir) = test_notebook();
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+        let message = "Bitte speichere das:\n# Michel\nKnights before bishops.\nRooks behind passed pawns.\nDanke, Danke!";
+        let mut tools = PersonalTools::new(Arc::clone(&store), Arc::clone(&files), "t-1".into())
+            .with_question(message.into());
+        async fn run(tools: &mut PersonalTools, arguments: serde_json::Value) -> String {
+            let call = memory_call(CREATE_MATERIAL, arguments);
+            tools.execute(&call, &mut |_| {}).await.unwrap()
+        }
+
+        let created = run(
+            &mut tools,
+            json!({ "title": "Training with Michel", "text": "passage", "begins_with": "# Michel", "ends_with": "passed pawns." }),
+        )
+        .await;
+        assert!(created.contains("\"created\""), "{created}");
+        let id = serde_json::from_str::<serde_json::Value>(&created).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let parts = files.parts(id.clone()).await.unwrap();
+        let text: String = parts.iter().map(|part| part.text.as_str()).collect();
+        assert!(
+            text.contains("Knights before bishops.\nRooks behind passed pawns."),
+            "{text}"
+        );
+        assert!(
+            !text.contains("Bitte speichere") && !text.contains("Danke"),
+            "{text}"
+        );
+        let changes = store.list_coach_changes(Some("t-1".into())).await.unwrap();
+        assert_eq!(
+            changes[0].entry_kind,
+            crate::coach::notebook::CoachChangeKind::Material
+        );
+
+        for (arguments, refusal) in [
+            (
+                json!({ "title": "X", "text": "passage", "begins_with": "Queens", "ends_with": "pawns." }),
+                "not in the player's message",
+            ),
+            (
+                json!({ "title": "X", "text": "passage", "begins_with": "Danke", "ends_with": "!" }),
+                "more than once",
+            ),
+            (
+                json!({ "title": "X", "text": "passage", "begins_with": "Rooks", "ends_with": "Knights" }),
+                "must come after",
+            ),
+            (
+                json!({ "title": "X", "text": "passage", "begins_with": "# Michel\nKnights", "ends_with": "# Michel" }),
+                "must come after",
+            ),
+            (json!({ "title": "X", "area": "Endgames" }), "Unknown area"),
+        ] {
+            let out = run(&mut tools, arguments).await;
+            assert!(out.contains(refusal), "{out}");
+        }
+
+        let whole = run(
+            &mut tools,
+            json!({ "title": "Whole", "text": "whole_message" }),
+        )
+        .await;
+        assert!(whole.contains("\"created\""), "{whole}");
+
+        let mut without_message =
+            PersonalTools::new(Arc::clone(&store), Arc::clone(&files), "t-2".into());
+        let out = run(
+            &mut without_message,
+            json!({ "title": "X", "text": "whole_message" }),
+        )
+        .await;
+        assert!(out.contains("no message of the player"), "{out}");
+        let mut blank = PersonalTools::new(Arc::clone(&store), Arc::clone(&files), "t-3".into())
+            .with_question("   \n  ".into());
+        let out = run(&mut blank, json!({ "title": "X", "text": "whole_message" })).await;
+        assert!(out.contains("the text is empty"), "{out}");
+
+        store
+            .save_training_plan(SaveTrainingPlanInput {
+                goal: "Improve".into(),
+                note: String::new(),
+                first_weekday: 1,
+                areas: vec![SaveTrainingAreaInput {
+                    id: None,
+                    name: "Endgames".into(),
+                    weekly_target_minutes: None,
+                }],
+                weekly_questions: Vec::new(),
+                monthly_questions: Vec::new(),
+            })
+            .await
+            .unwrap();
+        let with_area = run(&mut blank, json!({ "title": "Area", "area": "endgames" })).await;
+        assert!(with_area.contains("\"created\""), "{with_area}");
+    }
+
+    /// Step 21, C: a file that cannot be stored takes the material and its change record back.
+    #[tokio::test]
+    async fn create_material_takes_the_material_back_when_its_text_cannot_be_stored() {
+        use crate::coach::personal_tools::CREATE_MATERIAL;
+        let (store, _dir) = test_notebook();
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            unavailable_material_files(),
+            "t-1".into(),
+        )
+        .with_question("Some pasted text.".into());
+        let out = tools
+            .execute(
+                &memory_call(
+                    CREATE_MATERIAL,
+                    json!({ "title": "Pasted", "text": "whole_message" }),
+                ),
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(out.contains("no material was created"), "{out}");
+        assert!(store.material_titles().await.unwrap().is_empty());
+        assert!(store
+            .list_coach_changes(Some("t-1".into()))
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    /// Step 21, D: through the tools the Coach changes the player's principle and lesson, names the
+    /// refusal of a principle in focus, and the briefing's map shows the player's groups.
+    #[tokio::test]
+    async fn change_and_archive_reach_the_players_entries_and_name_the_focus_refusal() {
+        use crate::coach::personal_tools::{ARCHIVE_NOTE, CHANGE_NOTE};
+        let (store, _dir) = test_notebook();
+        let create = |kind: NotebookEntryKind, in_focus: bool| CreateNotebookEntryInput {
+            kind,
+            title: "Mine".into(),
+            body: "My words".into(),
+            group: Some("Endgames".into()),
+            source: None,
+            in_focus,
+            position_fen: None,
+            orientation: None,
+            line_san: vec![],
+            picture_id: None,
+        };
+        let principle = store
+            .create_entry(create(NotebookEntryKind::Principle, true))
+            .await
+            .unwrap();
+        let note = store
+            .create_entry(create(NotebookEntryKind::Note, false))
+            .await
+            .unwrap();
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            unavailable_material_files(),
+            "t-1".into(),
+        );
+        let changed = tools
+            .execute(
+                &memory_call(
+                    CHANGE_NOTE,
+                    json!({ "id": principle.id, "title": "Mine, sharper", "body": "Better words" }),
+                ),
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(changed.contains("\"changed\""), "{changed}");
+        let refused = tools
+            .execute(
+                &memory_call(ARCHIVE_NOTE, json!({ "id": principle.id })),
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(refused.contains("in the player's focus"), "{refused}");
+        let archived = tools
+            .execute(
+                &memory_call(ARCHIVE_NOTE, json!({ "id": note.id })),
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(archived.contains("\"archived\""), "{archived}");
+
+        let briefing = build_briefing(
+            &store,
+            &unavailable_material_files(),
+            NaiveDate::from_ymd_opt(2026, 12, 9).unwrap(),
+            "en-US",
+            &PersonalGamesDigest::None,
+        )
+        .await
+        .unwrap();
+        assert!(
+            briefing.contains("<notebook_map>\nPrinciples: 1 — groups: Endgames 1.\nLessons: none.\nNotes: none.\n</notebook_map>"),
+            "{briefing}"
+        );
+    }
+
+    /// Step 21, B/D/E: the prompt keeps the memory rules: the core is kept up to date without
+    /// asking, the player's own entries are changed only when discussed, saving is offered only
+    /// for what clearly lasts, and the background is read on demand.
+    #[test]
+    fn the_personal_prompt_keeps_the_memory_rules_of_step_21() {
+        let prompt = crate::coach::prompt::PERSONAL_COACH_SYSTEM_PROMPT;
+        for sentence in [
+            "Keep your memory of the player up to date on your own, without asking",
+            "read it with `read_background` when a question needs it",
+            "read the background and bring the profile and your notes up to date",
+            "On your own initiative, offer to save only what clearly lasts",
+            "never small takeaways",
+            "Change or archive an entry the player wrote only when the player asked for it or agreed to it in this conversation",
+            "a text they pasted as a training material with `create_material`",
+        ] {
+            assert!(prompt.contains(sentence), "missing: {sentence}");
+        }
+        assert!(!prompt.contains("Read it before every answer"));
+    }
+
+    /// Step 21, B: without a background `read_background` says none is saved, and a briefing
+    /// whose profile could not be read says so on the background line instead of "none".
+    #[tokio::test]
+    async fn read_background_answers_none_and_the_line_names_an_unreadable_profile() {
+        use crate::coach::personal_briefing::format_background_line;
+        use crate::coach::personal_tools::READ_BACKGROUND;
+        let (store, _dir) = test_notebook();
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            unavailable_material_files(),
+            "t-1".into(),
+        );
+        let out = tools
+            .execute(&memory_call(READ_BACKGROUND, json!({})), &mut |_| {})
+            .await
+            .unwrap();
+        assert!(
+            out.contains("\"none\"") && out.contains("has not saved a chess background"),
+            "{out}"
+        );
+        assert_eq!(
+            format_background_line(None),
+            format!(
+                "The player's chess background, in their own words: {}",
+                crate::coach::personal_briefing::STORE_UNREADABLE_LINE
+            )
+        );
     }
 }

@@ -162,6 +162,7 @@ const FOCUSED_PRINCIPLE: NotebookEntry = {
   createdAt: 1000,
   updatedAt: 1000,
   pictureId: null,
+  coachChanged: false,
 };
 
 function principlesList(entries: NotebookEntry[] = [FOCUSED_PRINCIPLE]): NotebookListResult {

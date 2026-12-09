@@ -403,6 +403,7 @@ fn coach_write_field(
             previous_body: Some(previous.as_ref().map_or("", |p| p.text.as_str())),
             previous_group: None,
             previous_writer: previous.as_ref().map(|p| p.writer),
+            previous_coach_change_id: None,
         },
         #[cfg(test)]
         false,

@@ -3285,7 +3285,11 @@ export type CoachChangeAction = "written" | "changed" | "archived"
  * What a Coach change log record changed (C2; step 18 adds the profile, whose `entry_id` is the
  * field's name).
  */
-export type CoachChangeKind = "principle" | "note" | "coachNote" | "profile"
+export type CoachChangeKind = "principle" | "lesson" | "note" | "coachNote" | "profile" | 
+/**
+ * A training material the Coach created (step 21); `entry_id` is the material's id.
+ */
+"material"
 /**
  * One record from the Coach's change log (C2, C7).
  */
@@ -4255,7 +4259,12 @@ export type NotebookEntry = { id: string; kind: NotebookEntryKind; writer: Noteb
 /**
  * A lesson's board picture: the id of a photo in the content-addressed photo store.
  */
-pictureId: string | null }
+pictureId: string | null; 
+/**
+ * The Coach changed this entry the player wrote, and the player has not touched it since
+ * (step 21: `CoachChangeId` set on a `user` entry).
+ */
+coachChanged: boolean }
 export type NotebookEntryKind = "principle" | "lesson" | "note" | "coachNote"
 /**
  * Who currently owns an entry: `User` (the default; always for lessons and after any user action)
