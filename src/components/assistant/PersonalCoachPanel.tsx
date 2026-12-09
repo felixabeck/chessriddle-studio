@@ -27,6 +27,7 @@ import { PersonalPlanProposalCard } from "@/components/coach/PersonalPlanProposa
 import { PersonalTasksProposalCard } from "@/components/coach/PersonalTasksProposalCard";
 import { reviewedGameKey, useOpenReviewedGame } from "@/components/coach/useOpenReviewedGame";
 import { AiComposer } from "@/components/panels/coach/AiComposer";
+import { useChatAttachments } from "@/components/panels/coach/useChatAttachments";
 import {
   AiConnectionGate,
   AiModelControls,
@@ -39,6 +40,7 @@ import {
   AiTranscriptFrame,
 } from "@/components/panels/coach/AiTranscriptFrame";
 import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
+import { ChatQuestion } from "@/components/panels/coach/ChatPictures";
 import { CoachText } from "@/components/panels/coach/CoachText";
 import {
   CoachFailedLinesNote,
@@ -372,6 +374,7 @@ function Running({ turn }: { turn: PersonalRunningTurn }) {
     <AiRunningTurnView
       structured
       question={turn.question}
+      pictures={turn.pictures}
       text={withoutCoachMarks(turn.text)}
       activity={activity}
       testId="personal-coach-running"
@@ -406,13 +409,12 @@ function PersonalTranscript({
     <>
       {messages.map((message, index) =>
         message.role === "user" ? (
-          <div
+          <ChatQuestion
             key={message.id}
-            className={coachClasses.question}
-            data-testid="personal-coach-question"
-          >
-            {message.text}
-          </div>
+            text={message.text}
+            pictures={message.pictures}
+            testId="personal-coach-question"
+          />
         ) : (
           <Answer
             key={message.id}
@@ -476,6 +478,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const { connectionsState, reloadConnections, connections, chosen, connection } = modelSelection;
 
   const { messages } = conversation;
+  const attachments = useChatAttachments(conversation);
   const shownTurn = running && !running.orphaned ? running : null;
 
   const last = messages.at(-1);
@@ -580,8 +583,10 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
 
   const submit = () => {
     if (!ready || running || start.starting || question === "") return;
+    const pictures = attachments.pictures;
     setDraft("");
-    sendMessageText(question);
+    attachments.clear();
+    sendMessageText(question, pictures.length > 0 ? { pictures } : undefined);
   };
 
   const canOfferSetup = setupCheck.status === "needsSetup" && ready && !running;
@@ -682,6 +687,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
               ariaLabel={t("PersonalCoach.Ask")}
               missingChoice={missingChoice}
               onRetryModels={modelSelection.retryModels}
+              attachments={attachments}
               controls={
                 <AiModelControls
                   state={modelSelection}

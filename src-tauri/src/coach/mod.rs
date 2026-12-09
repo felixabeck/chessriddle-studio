@@ -363,6 +363,73 @@ impl HistoryEntry for HistoryMessage {
     }
 }
 
+/// A question as the provider reads it: the player's words and, when pictures came with it, one
+/// fixed line saying how many. The pictures themselves go only with their own question; a later
+/// request carries this line in their place. The same text is what a conversation's history is
+/// matched by, so a question is always noted the same way.
+pub(crate) fn with_picture_note(question: &str, pictures: usize) -> String {
+    let question = question.trim();
+    match pictures {
+        0 => question.to_owned(),
+        1 => format!("{question}\n\n(The player attached 1 picture to this question.)"),
+        count => format!("{question}\n\n(The player attached {count} pictures to this question.)"),
+    }
+}
+
+/// The pictures of a question as the renderer sent them: at most
+/// [`scoresheet_photo::MAX_CHAT_PICTURES`], each a JPEG data URL within the photo output bound
+/// (what the intake commands produce). Anything else refuses the turn.
+pub(crate) fn validate_pictures(pictures: Option<Vec<String>>) -> Result<Vec<String>, CoachError> {
+    let pictures = pictures.unwrap_or_default();
+    let valid = pictures.len() <= scoresheet_photo::MAX_CHAT_PICTURES
+        && pictures.iter().all(|picture| {
+            crate::infra::validation::validate_image_data_url(
+                picture,
+                &[crate::infra::validation::RasterFormat::Jpeg],
+                scoresheet_photo::MAX_OUTPUT_JPEG_BYTES,
+            )
+            .is_some()
+        });
+    if valid {
+        Ok(pictures)
+    } else {
+        Err(CoachError::InvalidInput)
+    }
+}
+
+/// Refuses a history message whose picture count is more than one question may carry.
+pub(crate) fn validate_history_pictures(count: Option<u8>) -> Result<(), CoachError> {
+    if usize::from(count.unwrap_or(0)) > scoresheet_photo::MAX_CHAT_PICTURES {
+        return Err(CoachError::InvalidInput);
+    }
+    Ok(())
+}
+
+/// A history message's text as the provider reads it: a question with its picture count noted
+/// ([`with_picture_note`]), anything else unchanged. Borrowed when nothing is noted.
+pub(crate) fn noted_history_text(
+    text: &str,
+    is_user: bool,
+    pictures: Option<u8>,
+) -> std::borrow::Cow<'_, str> {
+    match pictures.filter(|_| is_user).map(usize::from) {
+        None | Some(0) => std::borrow::Cow::Borrowed(text),
+        Some(count) => std::borrow::Cow::Owned(with_picture_note(text, count)),
+    }
+}
+
+/// The question of a turn as its last message: with its pictures when it has any.
+pub(crate) fn question_message(text: String, pictures: &[String]) -> Message {
+    if pictures.is_empty() {
+        Message::User(text)
+    } else {
+        Message::UserWithImages {
+            text,
+            images: pictures.to_vec(),
+        }
+    }
+}
+
 /// The newest history messages that fit the bounds, oldest first. Older ones are left out rather
 /// than refused: a long conversation stays usable.
 pub(crate) fn bounded_history<M: HistoryEntry>(history: Vec<M>) -> Vec<Message> {
@@ -1076,6 +1143,30 @@ pub(crate) async fn coach_choose_picture(
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<ScoresheetPhoto, CoachError> {
     scoresheet_photo::pick_picture(app, &state).await
+}
+
+/// Up to three pictures for a Coach or Assistant question from a multi-file picker (JPEG, PNG or
+/// WebP), at most 2,048 px on their long edge; the rest are counted as skipped. A dismissed picker
+/// is `cancelled`.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_chat_choose_pictures(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<ScoresheetPhotoBatch, CoachError> {
+    scoresheet_photo::pick_chat_pictures(app, &state).await
+}
+
+/// The images of the window's pending drop as the pictures of a question (at most three, PDFs
+/// counted as skipped); consumes the drop like `scoresheet_take_dropped_photos`.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_chat_take_dropped_pictures(
+    drop: String,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<ScoresheetPhotoBatch, CoachError> {
+    scoresheet_photo::take_dropped_chat_pictures(drop, window.label(), &state).await
 }
 
 /// One document for a notes import (Coach 5a): a picker for `.docx`, `.txt` and `.md`, and the
@@ -3235,6 +3326,7 @@ mod tests {
             effort: None,
             history: vec![],
             question: "What is the plan here?".into(),
+            pictures: None,
             language: "en-US".into(),
             digest: personal::PersonalGamesDigest::None,
             page: personal::PersonalPageKind::Board,
@@ -3482,6 +3574,7 @@ mod tests {
             effort: None,
             history: vec![],
             question: "How is my training?".into(),
+            pictures: None,
             language: "en-US".into(),
             digest: personal::PersonalGamesDigest::None,
             page: personal::PersonalPageKind::Coach,
@@ -3684,6 +3777,7 @@ mod tests {
             effort: None,
             history: vec![],
             question: "Remember my goal.".into(),
+            pictures: None,
             language: "en-US".into(),
             digest: personal::PersonalGamesDigest::None,
             page: personal::PersonalPageKind::Coach,

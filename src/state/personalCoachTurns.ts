@@ -45,6 +45,8 @@ type TerminalUpdate = Extract<PersonalTurnUpdate, { type: "completed" | "cancell
 
 export type PersonalSendRequest = {
     question: string;
+    /** The question's pictures (JPEG data URLs), sent with it once. */
+    pictures?: string[];
     connection: string;
     model: string;
     /** `null` sends no effort: the provider's default applies. */
@@ -329,6 +331,7 @@ const controller = createAiTurnController<
             effort: request.effort ?? undefined,
             history: personalHistory(conversation),
             question: request.question,
+            ...(request.pictures?.length ? { pictures: request.pictures } : {}),
             language: request.language,
             digest,
             page: request.page,

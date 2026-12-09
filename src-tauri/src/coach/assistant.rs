@@ -47,6 +47,10 @@ pub(crate) enum AssistantHistoryRole {
 pub(crate) struct AssistantHistoryMessage {
     pub role: AssistantHistoryRole,
     pub text: String,
+    /// How many pictures came with the question; noted in its text, never sent again.
+    #[serde(default)]
+    #[specta(optional)]
+    pub pictures: Option<u8>,
 }
 
 /// One help topic resolved to the interface language by the renderer.
@@ -105,6 +109,11 @@ pub(crate) struct AssistantTurnInput {
     /// Earlier user and assistant messages of this window's conversation, oldest first.
     pub history: Vec<AssistantHistoryMessage>,
     pub message: String,
+    /// The question's pictures: at most three JPEG data URLs from the picture intake, sent with
+    /// this question only.
+    #[serde(default)]
+    #[specta(optional)]
+    pub pictures: Option<Vec<String>>,
     pub context: AssistantContext,
     pub topics: Vec<AssistantTopic>,
     pub settings: Vec<AssistantSetting>,
@@ -170,6 +179,8 @@ pub(crate) struct AssistantTurnRequest {
     pub effort: Option<String>,
     pub history: Vec<Message>,
     pub question: String,
+    /// The question's pictures, validated; empty when it has none.
+    pub pictures: Vec<String>,
     pub context: AssistantContext,
     pub topics: Vec<AssistantTopic>,
     pub settings: Vec<AssistantSetting>,
@@ -199,11 +210,11 @@ impl HistoryEntry for AssistantHistoryMessage {
     }
 
     fn text_len(&self) -> usize {
-        self.text.len()
+        super::noted_history_text(&self.text, self.is_user(), self.pictures).len()
     }
 
     fn into_text(self) -> String {
-        self.text
+        super::noted_history_text(&self.text, self.is_user(), self.pictures).into_owned()
     }
 }
 
@@ -302,6 +313,11 @@ impl AssistantTurnInput {
             }
         }
 
+        let pictures = super::validate_pictures(self.pictures)?;
+        for message in &self.history {
+            super::validate_history_pictures(message.pictures)?;
+        }
+
         Ok(AssistantTurnParts {
             connection: self.connection,
             request: AssistantTurnRequest {
@@ -309,6 +325,7 @@ impl AssistantTurnInput {
                 effort: self.effort,
                 history: super::bounded_history(self.history),
                 question: question.to_owned(),
+                pictures,
                 context: self.context,
                 topics: self.topics,
                 settings: self.settings,
@@ -554,7 +571,7 @@ pub(crate) fn user_message(request: &AssistantTurnRequest, app_version: &str, os
     format!(
         "{}\n\nThe user's question:\n{}",
         prompt::fenced("context", &context),
-        request.question
+        super::with_picture_note(&request.question, request.pictures.len())
     )
 }
 
@@ -569,7 +586,10 @@ pub(crate) async fn run_turn(
     cancellation: &CancellationToken,
 ) -> TurnOutcome<AssistantAnswer> {
     let mut messages = request.history.clone();
-    messages.push(Message::User(user_message(request, app_version, os)));
+    messages.push(super::question_message(
+        user_message(request, app_version, os),
+        &request.pictures,
+    ));
     let tools = tool_specs();
     let rounds = ModelRounds {
         backend,
@@ -721,6 +741,7 @@ pub(crate) mod tests {
             effort: None,
             history: Vec::new(),
             message: "  How do I change the board theme?  ".into(),
+            pictures: None,
             context: AssistantContext {
                 page: "/".into(),
                 board_tab_kind: Some("analysis".into()),
@@ -1319,11 +1340,67 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn an_assistant_question_s_pictures_go_with_it_and_earlier_ones_only_as_their_note() {
+        let (app, _events) = assistant_app();
+        let picture = crate::coach::scoresheet_photo::encode_jpeg_data_url(
+            &crate::coach::scoresheet_photo::tests::make_rgb_jpeg(16, 16, [40, 80, 120]),
+        );
+        let mut input = sample_input(some_handle());
+        input.pictures = Some(vec![picture.clone()]);
+        input.history = vec![
+            AssistantHistoryMessage {
+                role: AssistantHistoryRole::User,
+                text: "What is this panel?".into(),
+                pictures: Some(2),
+            },
+            AssistantHistoryMessage {
+                role: AssistantHistoryRole::Assistant,
+                text: "The engine card.".into(),
+                pictures: None,
+            },
+        ];
+        let parts = input.into_parts().unwrap();
+        let backend = doubles::ScriptedBackend::new(vec![doubles::text("Ok.")]);
+        drive_turn(
+            app.handle(),
+            "assistant-pictures",
+            &backend,
+            &parts.request,
+            &CancellationToken::new(),
+            TURN_DEADLINE,
+        )
+        .await;
+        let messages = backend.seen_round(0).messages;
+        assert_eq!(
+            messages[0],
+            Message::User(
+                "What is this panel?\n\n(The player attached 2 pictures to this question.)".into()
+            )
+        );
+        let Some(Message::UserWithImages { text, images }) = messages.last() else {
+            panic!("the question goes with its picture: {messages:?}");
+        };
+        assert_eq!(images, &vec![picture]);
+        assert!(text.ends_with("(The player attached 1 picture to this question.)"));
+
+        let mut too_many = sample_input(some_handle());
+        too_many.pictures = Some(vec!["data:image/jpeg;base64,AAAA".into(); 4]);
+        assert!(matches!(
+            too_many.into_parts(),
+            Err(CoachError::InvalidInput)
+        ));
+    }
+
+    #[tokio::test]
     async fn assistant_turn_forwards_bounded_history_in_order() {
         use crate::coach::{MAX_HISTORY_BYTES, MAX_HISTORY_MESSAGES};
 
         let (app, _events) = assistant_app();
-        let entry = |role, text: String| AssistantHistoryMessage { role, text };
+        let entry = |role, text: String| AssistantHistoryMessage {
+            role,
+            text,
+            pictures: None,
+        };
 
         // 1. Short conversation is forwarded in exact chronological order before the question.
         let mut input = sample_input(some_handle());

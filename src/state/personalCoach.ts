@@ -12,11 +12,13 @@ import type {
 } from "@/bindings";
 import {
     type AiConversation,
+    type AiUserMessage,
     boundAiConversation,
     completedAiHistory,
     MAX_AI_CONVERSATION_BYTES,
     MAX_AI_CONVERSATION_MESSAGES,
     newAiConversation,
+    userHistoryItem,
 } from "./aiTurnController";
 import type { InsightsFilters } from "@/utils/coach/insights";
 import { formatMoveNumber } from "@/utils/format";
@@ -54,6 +56,8 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     "personal-coach-notice-accepted-v13",
     // The tracking-sheet import: the sheet's text, part by part, is sent once the reading starts.
     "personal-coach-notice-accepted-v14",
+    // Pictures in the chat: the pictures attached to a question are sent with it.
+    "personal-coach-notice-accepted-v15",
 ] as const;
 
 /** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */
@@ -191,11 +195,7 @@ export const isPersonalCoachNoticeChangedAtom = atom((get) => {
 export const MAX_PERSONAL_MESSAGES = MAX_AI_CONVERSATION_MESSAGES;
 export const MAX_PERSONAL_CONVERSATION_BYTES = MAX_AI_CONVERSATION_BYTES;
 
-export type PersonalUserMessage = {
-    id: string;
-    role: "user";
-    text: string;
-};
+export type PersonalUserMessage = AiUserMessage;
 
 export type PersonalAnswerChangesState =
     | { status: "loading" }
@@ -289,6 +289,8 @@ export type PersonalRunningActivity = {
 
 export type PersonalRunningTurn = {
     question: string;
+    /** The running question's pictures. */
+    pictures?: string[];
     /** The text streamed in the running round. */
     text: string;
     /** Current tool activity of the running personal turn, or `null`. */
@@ -483,7 +485,7 @@ export function personalHistory(conversation: PersonalConversation): PersonalHis
         conversation,
         (message): message is PersonalAnswerMessage =>
             message.role === "assistant" && message.state === "completed",
-        (user) => ({ role: "user", text: user.text }),
+        userHistoryItem,
         (answer) => ({ role: "assistant", text: answer.text }),
     );
 }

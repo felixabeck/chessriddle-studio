@@ -8,6 +8,14 @@ export const MAX_AI_CONVERSATION_MESSAGES = 60;
 /** Matches the native history bound (`MAX_HISTORY_BYTES`): two long questions with their answers. */
 export const MAX_AI_CONVERSATION_BYTES = 192 * 1024;
 
+/** Pictures one question carries at most (the native `MAX_CHAT_PICTURES`). */
+export const MAX_CHAT_PICTURES = 3;
+/**
+ * Picture data a conversation keeps in memory at most, newest first. An older picture's data is
+ * dropped; its question keeps its count, which the history sends.
+ */
+export const MAX_KEPT_CHAT_PICTURES = 12;
+
 export type AiConversation<TMessage> = {
     id: string;
     messages: TMessage[];
@@ -17,6 +25,12 @@ export type AiUserMessage = {
     id: string;
     role: "user";
     text: string;
+    /**
+     * The question's pictures as JPEG data URLs, in memory only and never in web storage. An
+     * entry is `null` once the conversation's picture bound dropped its data; the length stays the
+     * number of pictures the question carried.
+     */
+    pictures?: (string | null)[];
 };
 
 export type AiRunningTurnBase = {
@@ -24,7 +38,51 @@ export type AiRunningTurnBase = {
     text: string;
     stopping: boolean;
     orphaned: boolean;
+    /** The running question's pictures. */
+    pictures?: string[];
 };
+
+/**
+ * A question as the history sends it back: the player's words and, when pictures came with it,
+ * their count; the native side notes the count, the pictures are not sent again.
+ */
+export function userHistoryItem(user: AiUserMessage): {
+    role: "user";
+    text: string;
+    pictures?: number;
+} {
+    // The array keeps its length when the bound drops a picture's data: the count stays right.
+    const pictures = user.pictures?.length ?? 0;
+    return { role: "user", text: user.text, ...(pictures > 0 ? { pictures } : {}) };
+}
+
+/**
+ * Keeps the data of at most `max` pictures in a conversation, newest first: every older
+ * picture's entry becomes `null`, its question's count unchanged.
+ */
+export function keepNewestPictures<TMessage extends { role: string }>(
+    messages: TMessage[],
+    max = MAX_KEPT_CHAT_PICTURES,
+): TMessage[] {
+    let kept = 0;
+    const result = [...messages];
+    for (let index = result.length - 1; index >= 0; index--) {
+        const message = result[index] as TMessage & AiUserMessage;
+        if (message.role !== "user" || !message.pictures) continue;
+        const pictures = [...message.pictures];
+        let changed = false;
+        for (let slot = pictures.length - 1; slot >= 0; slot--) {
+            if (pictures[slot] === null) continue;
+            if (kept < max) kept++;
+            else {
+                pictures[slot] = null;
+                changed = true;
+            }
+        }
+        if (changed) result[index] = { ...message, pictures };
+    }
+    return result;
+}
 
 /** The one reservation a turn holds: how it is made and how it is given back. */
 export type AiTurnReservation = {
@@ -48,6 +106,8 @@ export type ActiveAiTurn = {
     /** Conversation id that started this turn; a discarded conversation never receives its answer. */
     conversationId: string;
     question: string;
+    /** The question's pictures, sent with it once. */
+    pictures: string[];
     stopRequested: boolean;
     orphaned: boolean;
 };
@@ -97,7 +157,7 @@ export function completedAiHistory<TAnswer extends { role: "assistant" }, THisto
 }
 
 export type AiTurnControllerConfig<
-    TRequest extends { question: string },
+    TRequest extends { question: string; pictures?: string[] },
     TPrepared,
     TAnswer extends { role: "assistant" },
     TRunning extends AiRunningTurnBase,
@@ -161,7 +221,7 @@ export type AiTurnControllerConfig<
 };
 
 export function createAiTurnController<
-    TRequest extends { question: string },
+    TRequest extends { question: string; pictures?: string[] },
     TPrepared,
     TAnswer extends { role: "assistant" },
     TRunning extends AiRunningTurnBase,
@@ -190,14 +250,16 @@ export function createAiTurnController<
             id: crypto.randomUUID(),
             role: "user",
             text: active.question,
+            ...(active.pictures.length > 0 ? { pictures: [...active.pictures] } : {}),
         };
-        atoms.set(
-            config.conversationAtom,
-            config.boundConversation({
-                ...conversation,
-                messages: [...conversation.messages, userMessage, answer],
-            }),
-        );
+        const bounded = config.boundConversation({
+            ...conversation,
+            messages: [...conversation.messages, userMessage, answer],
+        });
+        atoms.set(config.conversationAtom, {
+            ...bounded,
+            messages: keepNewestPictures(bounded.messages),
+        });
         return true;
     }
 
@@ -227,12 +289,16 @@ export function createAiTurnController<
             reservation: config.reservationOf?.(request) ?? NATIVE_READ_RESERVATION,
             conversationId: conversation.id,
             question: request.question,
+            pictures: request.pictures ?? [],
             stopRequested: false,
             orphaned: false,
         };
         activeTurn = active;
         activeRequest = request;
-        publish(atoms, () => config.createRunningTurn(request.question));
+        publish(atoms, () => {
+            const running = config.createRunningTurn(request.question);
+            return active.pictures.length > 0 ? { ...running, pictures: active.pictures } : running;
+        });
 
         const abandoned = () =>
             active.stopRequested ||

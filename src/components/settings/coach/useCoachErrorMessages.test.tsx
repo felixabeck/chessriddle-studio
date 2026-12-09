@@ -11,6 +11,7 @@ import {
   useImportErrorMessages,
   useMaterialFileErrorMessages,
   useImportPictureErrorMessages,
+  usePersonalCoachErrorMessages,
   usePictureErrorMessages,
   useScoresheetErrorMessages,
 } from "./useCoachErrorMessages";
@@ -295,3 +296,31 @@ test.each(catalogues.map(({ locale }) => locale))(
     expect(files.documentUnreadable).toBe(coach.documentUnreadable);
   },
 );
+
+// A question's pictures the model cannot read: the chat surfaces say so and point to another model.
+const PICTURE_REFUSAL_KEY = "Picture.Error.ImagesUnsupported";
+
+test("the personal Coach and the Assistant name a model that cannot read pictures in the picture words", async () => {
+  const i18n = await catalogueI18n("en-US" as SupportedLocale);
+  const translation = catalogues.find((entry) => entry.locale === "en-US")!.translation;
+  const seen: string[] = [];
+  function Probe() {
+    seen.push(
+      usePersonalCoachErrorMessages().imagesUnsupported,
+      useAssistantErrorMessages().imagesUnsupported,
+    );
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => {
+    root.render(
+      <I18nextProvider i18n={i18n}>
+        <Probe />
+      </I18nextProvider>,
+    );
+  });
+  act(() => root.unmount());
+  const expected = translation[PICTURE_REFUSAL_KEY];
+  expect(expected).toContain("cannot read pictures");
+  expect(seen.slice(-2)).toEqual([expected, expected]);
+});

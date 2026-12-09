@@ -12,6 +12,7 @@ import {
 } from "@/components/panels/coach/AiModelSelection";
 import { AiNoticeModal } from "@/components/panels/coach/AiNoticeModal";
 import { AiTranscriptFrame } from "@/components/panels/coach/AiTranscriptFrame";
+import { useChatAttachments } from "@/components/panels/coach/useChatAttachments";
 import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
 import { useAssistantErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import {
@@ -104,6 +105,7 @@ function AssistantPanel({
   });
 
   const [draft, setDraft] = useState("");
+  const attachments = useChatAttachments(conversation);
   const [notice, setNotice] = useState<string | null>(null);
   const { messages } = conversation;
   const shownTurn = running && !running.orphaned ? running : null;
@@ -120,7 +122,9 @@ function AssistantPanel({
 
   const send = (text: string) => {
     if (!chosen.connection || !chosen.model) return;
+    const pictures = attachments.pictures;
     setDraft("");
+    attachments.clear();
     const page = pageKindOf(pathname);
     const context: AssistantContext = {
       page,
@@ -131,6 +135,7 @@ function AssistantPanel({
     };
     void sendAssistantMessage(atoms, {
       question: text,
+      ...(pictures.length > 0 ? { pictures } : {}),
       connection: chosen.connection.handle,
       model: chosen.model.id,
       effort: chosen.effort,
@@ -185,6 +190,7 @@ function AssistantPanel({
           ariaLabel={t("Assistant.Ask")}
           missingChoice={missingChoice}
           onRetryModels={modelSelection.retryModels}
+          attachments={attachments}
           controls={
             <AiModelControls
               state={modelSelection}

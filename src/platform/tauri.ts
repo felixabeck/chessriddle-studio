@@ -75,6 +75,8 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["scoresheetReadPhotos", CoachCommandError],
     ["coachPastePicture", CoachCommandError],
     ["coachChoosePicture", CoachCommandError],
+    ["coachChatChoosePictures", CoachCommandError],
+    ["coachChatTakeDroppedPictures", CoachCommandError],
     ["coachReadPosition", CoachCommandError],
     ["coachReadBookMoves", CoachCommandError],
     ["coachPickDocument", CoachCommandError],

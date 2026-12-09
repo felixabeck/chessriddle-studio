@@ -180,7 +180,13 @@ pub(crate) enum PersonalHistoryRole {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PersonalHistoryMessage {
     pub role: PersonalHistoryRole,
+    /// The player's words of a question, or an answer's text.
     pub text: String,
+    /// How many pictures came with the question: the native side notes them in its text
+    /// ([`super::with_picture_note`]), the pictures themselves are not sent again.
+    #[serde(default)]
+    #[specta(optional)]
+    pub pictures: Option<u8>,
 }
 
 impl HistoryEntry for PersonalHistoryMessage {
@@ -189,11 +195,11 @@ impl HistoryEntry for PersonalHistoryMessage {
     }
 
     fn text_len(&self) -> usize {
-        self.text.len()
+        super::noted_history_text(&self.text, self.is_user(), self.pictures).len()
     }
 
     fn into_text(self) -> String {
-        self.text
+        super::noted_history_text(&self.text, self.is_user(), self.pictures).into_owned()
     }
 }
 
@@ -211,6 +217,11 @@ pub(crate) struct PersonalTurnInput {
     /// Earlier completed user and assistant exchanges of this window's conversation, oldest first.
     pub history: Vec<PersonalHistoryMessage>,
     pub question: String,
+    /// The question's pictures: at most three JPEG data URLs from the picture intake. They are
+    /// sent with this question only.
+    #[serde(default)]
+    #[specta(optional)]
+    pub pictures: Option<Vec<String>>,
     pub language: String,
     pub digest: PersonalGamesDigest,
     pub page: PersonalPageKind,
@@ -555,7 +566,10 @@ pub(crate) struct PersonalTurnRequest {
     pub model: String,
     pub effort: Option<String>,
     pub history: Vec<Message>,
+    /// The player's words, trimmed: what tools that keep the player's words receive.
     pub question: String,
+    /// The question's pictures, validated; empty when it has none.
+    pub pictures: Vec<String>,
     pub language: String,
     pub digest: PersonalGamesDigest,
     pub page: PersonalPageKind,
@@ -570,6 +584,14 @@ pub(crate) struct PersonalTurnRequest {
     pub lookup: LookupList,
     /// The overview of the repertoire and practice (step 18, C).
     pub overview: Option<PersonalOverviewInput>,
+}
+
+impl PersonalTurnRequest {
+    /// The question as the provider reads it and the conversation store keeps it: the player's
+    /// words with the note of its pictures.
+    pub(crate) fn noted_question(&self) -> String {
+        super::with_picture_note(&self.question, self.pictures.len())
+    }
 }
 
 /// The board part's text inputs, bounded and with the position resolved (K1).
@@ -769,6 +791,10 @@ impl PersonalTurnInput {
             Some((board, claim)) => (Some(board), Some(claim)),
             None => (None, None),
         };
+        let pictures = super::validate_pictures(self.pictures)?;
+        for message in &self.history {
+            super::validate_history_pictures(message.pictures)?;
+        }
         let history = super::bounded_history(self.history);
         let lookup = personal_databases::validate_lookup(self.lookup)?;
         let overview = personal_overview::validate_overview(self.overview)?;
@@ -781,6 +807,7 @@ impl PersonalTurnInput {
                 effort: self.effort,
                 history,
                 question,
+                pictures,
                 language,
                 digest,
                 page: self.page,
@@ -1413,11 +1440,13 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         ),
         None => (request.history.clone(), None, None),
     };
-    let (body, sent_blocks) = compose_turn_body(&blocks, last_sent, &request.question);
-    messages.push(Message::User(conversation::turn_message(
-        lookups.as_ref(),
-        &body,
-    )));
+    // The question's pictures go with this message only; the conversation store keeps its text.
+    let noted_question = request.noted_question();
+    let (body, sent_blocks) = compose_turn_body(&blocks, last_sent, &noted_question);
+    messages.push(super::question_message(
+        conversation::turn_message(lookups.as_ref(), &body),
+        &request.pictures,
+    ));
 
     let with_statistics = board
         .as_ref()
@@ -1553,7 +1582,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     };
     context.set_commit(TurnCommit {
         exchange: Exchange {
-            question: request.question.clone(),
+            question: noted_question,
             lookups,
             body,
             answer: answer.text.clone(),
@@ -2361,6 +2390,7 @@ pub(crate) mod tests {
             effort: None,
             history: vec![],
             question: question.into(),
+            pictures: Vec::new(),
             language: "en-US".into(),
             digest: PersonalGamesDigest::None,
             page: PersonalPageKind::Coach,
@@ -2410,6 +2440,7 @@ pub(crate) mod tests {
             effort: None,
             history: vec![],
             question: "Hi".into(),
+            pictures: None,
             language: "en-US".into(),
             digest: PersonalGamesDigest::Text {
                 text: "a".repeat(MAX_GAMES_DIGEST_BYTES + 1),
@@ -2437,6 +2468,7 @@ pub(crate) mod tests {
                 effort: None,
                 history: vec![],
                 question: "Hi".into(),
+                pictures: None,
                 language: "en-US".into(),
                 digest,
                 page: PersonalPageKind::Coach,
@@ -2482,6 +2514,7 @@ pub(crate) mod tests {
             effort: None,
             history: vec![],
             question: "Hi".into(),
+            pictures: None,
             language: "x".repeat(MAX_PERSONAL_LANGUAGE_CHARS + 1),
             digest: PersonalGamesDigest::None,
             page: PersonalPageKind::Coach,
@@ -2500,6 +2533,7 @@ pub(crate) mod tests {
                     PersonalHistoryRole::Assistant
                 },
                 text: format!("msg {i}"),
+                pictures: None,
             })
             .collect();
         let valid = PersonalTurnInput {
@@ -2512,6 +2546,7 @@ pub(crate) mod tests {
             effort: Some("medium".into()),
             history: many_history,
             question: "Question?".into(),
+            pictures: None,
             language: "de-DE".into(),
             digest: PersonalGamesDigest::Unavailable,
             page: PersonalPageKind::Library,
@@ -2556,6 +2591,7 @@ pub(crate) mod tests {
             effort: None,
             history: vec![],
             question: "What do these numbers mean?".into(),
+            pictures: None,
             language: "en-US".into(),
             digest: PersonalGamesDigest::None,
             page: PersonalPageKind::Coach,
@@ -5410,6 +5446,7 @@ pub(crate) mod tests {
             effort: None,
             history: Vec::new(),
             question: "What now?".into(),
+            pictures: None,
             language: "en-US".into(),
             digest: PersonalGamesDigest::None,
             page: PersonalPageKind::Board,
@@ -7861,6 +7898,102 @@ pub(crate) mod tests {
             Message::User(text) => text,
             other => panic!("expected a user message, got {other:?}"),
         }
+    }
+
+    fn test_picture() -> String {
+        crate::coach::scoresheet_photo::encode_jpeg_data_url(
+            &crate::coach::scoresheet_photo::tests::make_rgb_jpeg(16, 16, [40, 80, 120]),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_question_s_pictures_go_with_it_once_and_later_questions_carry_their_note() {
+        let talk = Talk::new();
+        let mut first = page_request("What is on this board?");
+        first.pictures = vec![test_picture(), test_picture()];
+        let backend = ScriptedBackend::new(vec![answer("A rook ending.")]);
+        assert!(matches!(
+            talk.turn(&backend, &first, None).await,
+            TurnOutcome::Completed(_)
+        ));
+        let first_request = backend.seen_messages.lock().unwrap()[0].clone();
+        let Some(Message::UserWithImages { text, images }) = first_request.last() else {
+            panic!("the pictured question goes with its pictures: {first_request:?}");
+        };
+        assert_eq!(images, &first.pictures);
+        assert!(text.ends_with(
+            "Player's question:\nWhat is on this board?\n\n\
+             (The player attached 2 pictures to this question.)"
+        ));
+        let first_text = text.clone();
+
+        // The renderer's history holds the player's words and the count; the native side notes
+        // the count, so the history matches the transcript and the conversation continues.
+        let mut second = page_request("And what should White play?");
+        second.history = crate::coach::bounded_history(vec![
+            PersonalHistoryMessage {
+                role: PersonalHistoryRole::User,
+                text: "What is on this board?".into(),
+                pictures: Some(2),
+            },
+            PersonalHistoryMessage {
+                role: PersonalHistoryRole::Assistant,
+                text: "A rook ending.".into(),
+                pictures: None,
+            },
+        ]);
+        let backend = ScriptedBackend::new(vec![answer("Activate the rook.")]);
+        assert!(matches!(
+            talk.turn(&backend, &second, None).await,
+            TurnOutcome::Completed(_)
+        ));
+        let second_request = backend.seen_messages.lock().unwrap()[0].clone();
+        assert_eq!(
+            second_request.len(),
+            3,
+            "the transcript continues: {second_request:?}"
+        );
+        // The first question exactly as it was sent, as text: its pictures are not sent again.
+        assert_eq!(second_request[0], Message::User(first_text));
+        assert!(second_request
+            .iter()
+            .all(|message| !matches!(message, Message::UserWithImages { .. })));
+        assert!(user_text(&second_request[2])
+            .ends_with("Player's question:\nAnd what should White play?"));
+    }
+
+    #[test]
+    fn a_turn_refuses_more_than_three_pictures_a_picture_that_is_not_a_jpeg_and_a_wrong_count() {
+        let with = |pictures: Vec<String>| PersonalTurnInput {
+            pictures: Some(pictures),
+            ..board_turn_input(None)
+        };
+        assert!(with(vec![test_picture(); 3]).into_parts().is_ok());
+        assert!(matches!(
+            with(vec![test_picture(); 4]).into_parts(),
+            Err(CoachError::InvalidInput)
+        ));
+        assert!(matches!(
+            with(vec!["data:image/png;base64,iVBORw0KGgo=".into()]).into_parts(),
+            Err(CoachError::InvalidInput)
+        ));
+        let counted = |pictures: u8| PersonalTurnInput {
+            history: vec![PersonalHistoryMessage {
+                role: PersonalHistoryRole::User,
+                text: "Earlier".into(),
+                pictures: Some(pictures),
+            }],
+            ..board_turn_input(None)
+        };
+        assert!(counted(3).into_parts().is_ok());
+        assert!(matches!(
+            counted(4).into_parts(),
+            Err(CoachError::InvalidInput)
+        ));
+        // No pictures: the question is sent as before, byte for byte.
+        let parts = board_turn_input(None).into_parts().map_err(|_| ()).unwrap();
+        assert!(parts.request.pictures.is_empty());
+        assert_eq!(parts.request.noted_question(), "What now?");
     }
 
     #[tokio::test]

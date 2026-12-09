@@ -255,3 +255,60 @@ button.proposalTakeaway:focus-visible {
   flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
 }
+
+.chatPictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mantine-spacing-xs);
+}
+
+.composerPictures {
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm) 0;
+}
+
+.questionPictures {
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+
+.chatPicture {
+  position: relative;
+}
+
+.chatPictureThumb {
+  display: block;
+  padding: 2px;
+  border: 1px solid var(--cf-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--cf-surface-inset);
+  cursor: zoom-in;
+}
+
+.chatPictureThumb img {
+  display: block;
+  max-width: 4.5rem;
+  max-height: 3.5rem;
+  object-fit: contain;
+}
+
+.questionPictures .chatPictureThumb img {
+  max-width: 9rem;
+  max-height: 7rem;
+}
+
+.chatPictureRemove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+}
+
+.chatPictureGone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 4.5rem;
+  height: 3.5rem;
+  border: 1px dashed var(--cf-border);
+  border-radius: var(--mantine-radius-sm);
+  color: var(--cf-text-dimmed);
+}

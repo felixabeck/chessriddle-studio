@@ -6,11 +6,13 @@ import type {
     CoachError,
 } from "@/bindings";
 import {
+    type AiUserMessage,
     boundAiConversation,
     completedAiHistory,
     MAX_AI_CONVERSATION_BYTES,
     MAX_AI_CONVERSATION_MESSAGES,
     newAiConversation,
+    userHistoryItem,
 } from "./aiTurnController";
 import { createNoticeAcceptedAtom, withNoticeAccepted } from "./coach";
 import {
@@ -24,21 +26,22 @@ export { assistantAvailableAtom, assistantPanelOpenAtom, refreshAssistantAvailab
 /**
  * The connections for which the user accepted the Assistant's own first-use notice.
  * Separate from the Coach's acceptance; corrupt or oversized stored values count as not accepted.
+ * `-v2` since the notice names the pictures attached to a question; acceptances under the
+ * earlier key `assistant-notice-accepted` are left unread, so every connection is asked once more.
  */
-export const assistantNoticeAcceptedAtom = createNoticeAcceptedAtom("assistant-notice-accepted", {
-    getOnInit: true,
-});
+export const assistantNoticeAcceptedAtom = createNoticeAcceptedAtom(
+    "assistant-notice-accepted-v2",
+    {
+        getOnInit: true,
+    },
+);
 
 export const withAssistantNoticeAccepted = withNoticeAccepted;
 
 export const MAX_ASSISTANT_MESSAGES = MAX_AI_CONVERSATION_MESSAGES;
 export const MAX_ASSISTANT_CONVERSATION_BYTES = MAX_AI_CONVERSATION_BYTES;
 
-export type AssistantUserMessage = {
-    id: string;
-    role: "user";
-    text: string;
-};
+export type AssistantUserMessage = AiUserMessage;
 
 export type AssistantLocalError = "topicsLoadFailed";
 
@@ -63,6 +66,8 @@ export type AssistantConversation = {
 
 export type AssistantRunningTurn = {
     question: string;
+    /** The running question's pictures. */
+    pictures?: string[];
     /** The text streamed in the running round. */
     text: string;
     /** Help topic ids the Assistant is currently reading, or `null`. */
@@ -117,7 +122,7 @@ export function assistantHistory(conversation: AssistantConversation): Assistant
         conversation,
         (message): message is AssistantAnswerMessage =>
             message.role === "assistant" && message.state === "completed",
-        (user) => ({ role: "user", text: user.text }),
+        userHistoryItem,
         (answer) => ({ role: "assistant", text: assistantAnswerText(answer) }),
     );
 }

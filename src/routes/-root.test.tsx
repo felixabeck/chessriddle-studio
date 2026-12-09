@@ -94,7 +94,11 @@ vi.mock("@/platform/tauri", () => ({
     openAppLog: vi.fn(),
     fileRevision: mocks.fileRevision,
   },
-  tauriSubscriptions: { windowFocus: mocks.windowFocus, pgnFileDrag: mocks.pgnFileDrag },
+  tauriSubscriptions: {
+    windowFocus: mocks.windowFocus,
+    pgnFileDrag: mocks.pgnFileDrag,
+    scoresheetPhotosDropped: async () => () => {},
+  },
 }));
 vi.mock("@/utils/boardFocus", () => ({ installBoardFocusReturn: mocks.installBoardFocusReturn }));
 vi.mock("@/components/About", () => ({ default: () => null }));

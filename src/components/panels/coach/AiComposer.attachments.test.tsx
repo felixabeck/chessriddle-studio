@@ -1,0 +1,361 @@
+import { MantineProvider } from "@mantine/core";
+import { act, type ReactNode, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { CoachCommandError } from "@/platform/coach";
+import { installMatchMediaStub } from "@/tests/matchMedia";
+
+const mocks = vi.hoisted(() => ({
+  coachChatChoosePictures: vi.fn(),
+  scoresheetPastePhoto: vi.fn(),
+  coachChatTakeDroppedPictures: vi.fn(),
+}));
+
+vi.mock("@/platform/tauri", () => ({
+  tauri: mocks,
+  tauriSubscriptions: {},
+}));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) =>
+      options && "count" in options ? `${key}:${String(options.count)}` : key,
+  }),
+}));
+
+import { photoDropConsumer } from "@/components/coach/photoDropRouting";
+import { AiComposer } from "./AiComposer";
+import { type ChatAttachments, useChatAttachments } from "./useChatAttachments";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+installMatchMediaStub();
+
+type Message =
+  | { id: string; role: "user"; text: string; pictures?: (string | null)[] }
+  | { id: string; role: "assistant"; state: "completed" | "cancelled" | "failed"; error?: string };
+
+const picture = (index: number) => ({ dataUrl: `data:image/jpeg;base64,${index}` });
+
+let latest: ChatAttachments | null = null;
+
+const onSubmit = vi.fn();
+
+function Harness({
+  messages = [] as Message[],
+  conversationId = "conversation-1",
+}: {
+  messages?: Message[];
+  conversationId?: string;
+}) {
+  const [draft, setDraft] = useState("Question");
+  const attachments = useChatAttachments({ id: conversationId, messages });
+  latest = attachments;
+  return (
+    <AiComposer
+      draft={draft}
+      onDraftChange={setDraft}
+      onSubmit={onSubmit}
+      onStop={() => {}}
+      running={false}
+      stopping={false}
+      canSend
+      placeholder="Ask"
+      ariaLabel="Ask"
+      missingChoice={null}
+      controls={null}
+      attachments={attachments}
+    />
+  );
+}
+
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  latest = null;
+  onSubmit.mockReset();
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+function show(node: ReactNode) {
+  act(() => root.render(<MantineProvider>{node}</MantineProvider>));
+}
+
+function renderHarness(messages?: Message[], conversationId?: string) {
+  show(<Harness messages={messages} conversationId={conversationId} />);
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+const all = (testId: string) => host.querySelectorAll(`[data-testid="${testId}"]`);
+const one = (testId: string) => host.querySelector(`[data-testid="${testId}"]`);
+const click = (element: Element | null) =>
+  act(() => {
+    (element as HTMLElement).click();
+  });
+async function settle() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+const removeButtons = () => host.querySelectorAll('button[aria-label="Coach.ChatPictures.Remove"]');
+
+describe("composer pictures", () => {
+  test("the paperclip adds previews, Remove takes one away, and a fourth picture is refused", async () => {
+    mocks.coachChatChoosePictures.mockResolvedValueOnce({
+      photos: [picture(1), picture(2), picture(3)],
+      skipped: 0,
+      failed: 0,
+    });
+    renderHarness();
+    click(one("ai-composer-attach"));
+    await settle();
+    expect(all("ai-composer-picture")).toHaveLength(3);
+
+    // Full: the next choice does not even open the picker and says why.
+    click(one("ai-composer-attach"));
+    expect(mocks.coachChatChoosePictures).toHaveBeenCalledTimes(1);
+    expect(one("ai-composer-pictures-status")?.textContent).toBe("Coach.ChatPictures.Skipped:1");
+
+    click(removeButtons()[0]);
+    expect(all("ai-composer-picture")).toHaveLength(2);
+    expect(latest?.pictures).toEqual([picture(2).dataUrl, picture(3).dataUrl]);
+  });
+
+  test("a batch larger than the room left keeps what fits and counts the rest", async () => {
+    mocks.coachChatChoosePictures
+      .mockResolvedValueOnce({ photos: [picture(1), picture(2)], skipped: 0, failed: 0 })
+      .mockResolvedValueOnce({ photos: [picture(3), picture(4)], skipped: 1, failed: 0 });
+    renderHarness();
+    click(one("ai-composer-attach"));
+    await settle();
+    expect(all("ai-composer-picture")).toHaveLength(2);
+    click(one("ai-composer-attach"));
+    await settle();
+    expect(all("ai-composer-picture")).toHaveLength(3);
+    expect(one("ai-composer-pictures-status")?.textContent).toBe("Coach.ChatPictures.Skipped:2");
+  });
+
+  test("a paste with text and no image pastes text; a paste without text reads the clipboard natively", async () => {
+    mocks.scoresheetPastePhoto.mockResolvedValueOnce(picture(7));
+    renderHarness();
+    const field = host.querySelector("textarea")!;
+
+    const textPaste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.assign(textPaste, {
+      clipboardData: { items: [], getData: (type: string) => (type === "text/plain" ? "e4" : "") },
+    });
+    act(() => {
+      field.dispatchEvent(textPaste);
+    });
+    expect(textPaste.defaultPrevented).toBe(false);
+    expect(mocks.scoresheetPastePhoto).not.toHaveBeenCalled();
+
+    const imagePaste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.assign(imagePaste, { clipboardData: { items: [], getData: () => "" } });
+    act(() => {
+      field.dispatchEvent(imagePaste);
+    });
+    expect(imagePaste.defaultPrevented).toBe(true);
+    await settle();
+    expect(all("ai-composer-picture")).toHaveLength(1);
+  });
+
+  test("a dismissed picker says nothing", async () => {
+    mocks.coachChatChoosePictures.mockRejectedValueOnce(new CoachCommandError("cancelled"));
+    renderHarness();
+    click(one("ai-composer-attach"));
+    await settle();
+    expect(latest?.busy).toBe(false);
+    expect(one("ai-composer-pictures-status")).toBeNull();
+  });
+
+  test("a question that failed puts its pictures back into an empty composer only", async () => {
+    const asked: Message[] = [
+      { id: "q1", role: "user", text: "What is this?", pictures: ["data:a", null, "data:b"] },
+    ];
+    const failed: Message[] = [
+      ...asked,
+      { id: "a1", role: "assistant", state: "failed", error: "providerFailure" },
+    ];
+    renderHarness(asked);
+    renderHarness(failed);
+    await settle();
+    expect(latest?.pictures).toEqual(["data:a", "data:b"]);
+
+    // With pictures already in the composer, a later failure replaces nothing.
+    act(() => root.unmount());
+    root = createRoot(host);
+    mocks.coachChatChoosePictures.mockResolvedValueOnce({
+      photos: [picture(9)],
+      skipped: 0,
+      failed: 0,
+    });
+    renderHarness(asked);
+    click(one("ai-composer-attach"));
+    await settle();
+    expect(latest?.pictures).toEqual([picture(9).dataUrl]);
+    renderHarness(failed);
+    await settle();
+    expect(latest?.pictures).toEqual([picture(9).dataUrl]);
+  });
+});
+
+describe("composer pictures: drop, paste and guards", () => {
+  test("a drop released over the composer is taken as its pictures", async () => {
+    mocks.coachChatTakeDroppedPictures.mockResolvedValueOnce({
+      photos: [picture(5)],
+      skipped: 1,
+      failed: 0,
+    });
+    renderHarness();
+    const handler = photoDropConsumer({ drop: "drop-1", position: { x: 1, y: 1 } }, () =>
+      host.querySelector("textarea"),
+    );
+    expect(handler).not.toBeNull();
+    await act(async () => {
+      await handler!("drop-1", new AbortController().signal);
+    });
+    expect(mocks.coachChatTakeDroppedPictures).toHaveBeenCalledWith("drop-1");
+    expect(all("ai-composer-picture")).toHaveLength(1);
+    expect(one("ai-composer-pictures-status")?.textContent).toBe("Coach.ChatPictures.Skipped:1");
+    // Outside the composer nobody takes it.
+    expect(
+      photoDropConsumer({ drop: "d", position: { x: 0, y: 0 } }, () => document.body),
+    ).toBeNull();
+  });
+
+  test("a paste that carries text and an image takes the image", () => {
+    mocks.scoresheetPastePhoto.mockResolvedValueOnce(picture(8));
+    renderHarness();
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.assign(paste, {
+      clipboardData: {
+        items: [{ kind: "file", type: "image/png" }],
+        getData: (type: string) => (type === "text/plain" ? "a caption" : ""),
+      },
+    });
+    act(() => {
+      host.querySelector("textarea")!.dispatchEvent(paste);
+    });
+    expect(paste.defaultPrevented).toBe(true);
+    expect(mocks.scoresheetPastePhoto).toHaveBeenCalledTimes(1);
+  });
+
+  test("Send and Enter wait while a picture is being read", async () => {
+    const pending = deferred<{ photos: { dataUrl: string }[]; skipped: number; failed: number }>();
+    mocks.coachChatChoosePictures.mockReturnValueOnce(pending.promise);
+    renderHarness();
+    click(one("ai-composer-attach"));
+    const send = host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(send.disabled).toBe(true);
+    act(() => {
+      host
+        .querySelector("textarea")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onSubmit).not.toHaveBeenCalled();
+    await act(async () => {
+      pending.resolve({ photos: [picture(1)], skipped: 0, failed: 0 });
+      await pending.promise;
+    });
+    await settle();
+    expect(latest?.busy).toBe(false);
+    expect(host.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false);
+  });
+
+  test("overlapping intakes both apply; a removal or another conversation drops what was in flight", async () => {
+    const first = deferred<{ photos: { dataUrl: string }[]; skipped: number; failed: number }>();
+    const second = deferred<{ photos: { dataUrl: string }[]; skipped: number; failed: number }>();
+    mocks.coachChatChoosePictures.mockReturnValueOnce(first.promise);
+    mocks.coachChatTakeDroppedPictures.mockReturnValueOnce(second.promise);
+    renderHarness();
+    click(one("ai-composer-attach"));
+    const drop = photoDropConsumer({ drop: "d2", position: { x: 1, y: 1 } }, () =>
+      host.querySelector("textarea"),
+    )!;
+    void drop("d2", new AbortController().signal);
+    await act(async () => {
+      second.resolve({ photos: [picture(2)], skipped: 0, failed: 0 });
+      first.resolve({ photos: [picture(1)], skipped: 0, failed: 0 });
+      await Promise.all([first.promise, second.promise]);
+    });
+    expect(latest?.pictures).toEqual([picture(2).dataUrl, picture(1).dataUrl]);
+
+    // A removal while a choice is in flight: the late result is not added.
+    const late = deferred<{ photos: { dataUrl: string }[]; skipped: number; failed: number }>();
+    mocks.coachChatChoosePictures.mockReturnValueOnce(late.promise);
+    click(one("ai-composer-attach"));
+    click(removeButtons()[0]);
+    await act(async () => {
+      late.resolve({ photos: [picture(3)], skipped: 0, failed: 0 });
+      await late.promise;
+    });
+    expect(latest?.pictures).toEqual([picture(1).dataUrl]);
+
+    // Another conversation while a choice is in flight: the late result is not added.
+    const other = deferred<{ photos: { dataUrl: string }[]; skipped: number; failed: number }>();
+    mocks.coachChatChoosePictures.mockReturnValueOnce(other.promise);
+    click(one("ai-composer-attach"));
+    renderHarness([], "conversation-2");
+    await act(async () => {
+      other.resolve({ photos: [picture(4)], skipped: 0, failed: 0 });
+      await other.promise;
+    });
+    expect(latest?.pictures).toEqual([picture(1).dataUrl]);
+  });
+
+  test("overlapping intakes keep the line of the one that had something to say", async () => {
+    const fine = deferred<{ photos: { dataUrl: string }[]; skipped: number; failed: number }>();
+    mocks.coachChatTakeDroppedPictures.mockReturnValueOnce(fine.promise);
+    mocks.coachChatChoosePictures.mockRejectedValueOnce(new CoachCommandError("photoUnreadable"));
+    renderHarness();
+    const drop = photoDropConsumer({ drop: "d3", position: { x: 1, y: 1 } }, () =>
+      host.querySelector("textarea"),
+    )!;
+    void drop("d3", new AbortController().signal);
+    click(one("ai-composer-attach"));
+    await settle();
+    expect(one("ai-composer-pictures-status")?.textContent).toBe("Picture.Error.PhotoUnreadable");
+    // A later success with nothing to report keeps the error line.
+    await act(async () => {
+      fine.resolve({ photos: [picture(1)], skipped: 0, failed: 0 });
+      await fine.promise;
+    });
+    await settle();
+    expect(one("ai-composer-pictures-status")?.textContent).toBe("Picture.Error.PhotoUnreadable");
+    expect(latest?.pictures).toEqual([picture(1).dataUrl]);
+    // The next intake on its own starts with an empty line again.
+    mocks.coachChatChoosePictures.mockResolvedValueOnce({
+      photos: [picture(2)],
+      skipped: 0,
+      failed: 0,
+    });
+    click(one("ai-composer-attach"));
+    await settle();
+    expect(one("ai-composer-pictures-status")).toBeNull();
+  });
+
+  test("a composer that mounts after a failed question puts its pictures back", async () => {
+    renderHarness([
+      { id: "q1", role: "user", text: "What is this?", pictures: ["data:a"] },
+      { id: "a1", role: "assistant", state: "failed", error: "imagesUnsupported" },
+    ]);
+    await settle();
+    expect(latest?.pictures).toEqual(["data:a"]);
+  });
+});

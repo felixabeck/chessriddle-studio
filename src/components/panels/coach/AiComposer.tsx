@@ -1,11 +1,13 @@
 import { Group, Text, Textarea, useMantineTheme } from "@mantine/core";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Paperclip, Square } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
 import { MAX_QUESTION_CHARS } from "@/state/coach";
 import { charCount } from "@/utils/coach/charCount";
 import { AiSelectionHint } from "./AiSelectionHint";
+import { ChatPicturePreviews } from "./ChatPictures";
+import type { ChatAttachments } from "./useChatAttachments";
 import classes from "./CoachPanel.module.css";
 
 /** The counter shows from this share of the limit on. */
@@ -22,7 +24,10 @@ export function questionLength(draft: string): number {
  * (model button, new conversation) on the left and the Send/Stop action on the right. Enter sends;
  * the missing-selection hint sits under the box. Nothing typed or pasted is ever cut: near the
  * limit a counter shows, and over it the composer refuses to send on every path (button, form
- * submit, Enter) and says by how much the text is too long.
+ * submit, Enter) and says by how much the text is too long. With `attachments` (the personal
+ * Coach and the Assistant) the composer also takes pictures: a paperclip in the toolbar, a picture
+ * pasted into the field, and photo files dropped on the box, shown as removable previews; Send
+ * waits while one is being read.
  */
 export function AiComposer({
   draft,
@@ -37,6 +42,7 @@ export function AiComposer({
   missingChoice,
   onRetryModels,
   controls,
+  attachments,
 }: {
   draft: string;
   onDraftChange: (value: string) => void;
@@ -51,13 +57,15 @@ export function AiComposer({
   /** Set while the model list failed: the hint then offers to read it again. */
   onRetryModels?: () => void;
   controls: ReactNode;
+  attachments?: ChatAttachments;
 }) {
   const { t } = useTranslation();
   const theme = useMantineTheme();
   const length = questionLength(draft);
   const overLimit = length > MAX_QUESTION_CHARS;
   const submit = () => {
-    if (!overLimit) onSubmit();
+    // Enter and the form submit wait for a picture being read, like the Send button.
+    if (!overLimit && !attachments?.busy) onSubmit();
   };
   return (
     <form
@@ -67,7 +75,10 @@ export function AiComposer({
         submit();
       }}
     >
-      <div className={classes.composerBox}>
+      <div className={classes.composerBox} ref={attachments?.zoneRef}>
+        {attachments && (
+          <ChatPicturePreviews pictures={attachments.pictures} onRemove={attachments.remove} />
+        )}
         <Textarea
           classNames={{ input: classes.composerInput }}
           variant="unstyled"
@@ -79,6 +90,7 @@ export function AiComposer({
           placeholder={placeholder}
           value={draft}
           onChange={(event) => onDraftChange(event.currentTarget.value)}
+          onPaste={attachments?.onPaste}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
@@ -88,6 +100,20 @@ export function AiComposer({
         />
         <Group className={classes.composerToolbar} justify="space-between" gap={4} wrap="nowrap">
           <Group className={classes.composerControls} gap={4} wrap="nowrap">
+            {attachments && (
+              <IconAction
+                label={t("Coach.ChatPictures.Attach")}
+                variant="subtle"
+                color="gray"
+                radius="xl"
+                pending={attachments.busy}
+                disabled={attachments.busy}
+                onClick={attachments.choose}
+                data-testid="ai-composer-attach"
+              >
+                <Paperclip size="1rem" aria-hidden />
+              </IconAction>
+            )}
             {controls}
           </Group>
           {running ? (
@@ -107,7 +133,7 @@ export function AiComposer({
               variant="filled"
               color={theme.primaryColor}
               radius="xl"
-              disabled={!canSend || overLimit}
+              disabled={!canSend || overLimit || Boolean(attachments?.busy)}
             >
               <ArrowUp size="1rem" aria-hidden />
             </IconAction>
@@ -131,6 +157,11 @@ export function AiComposer({
             })}
           </Text>
         </Group>
+      )}
+      {attachments?.status && (
+        <Text size="xs" c="dimmed" mt={4} role="status" data-testid="ai-composer-pictures-status">
+          {attachments.status}
+        </Text>
       )}
       {missingChoice && <AiSelectionHint text={missingChoice} onRetry={onRetryModels} mt={4} />}
     </form>

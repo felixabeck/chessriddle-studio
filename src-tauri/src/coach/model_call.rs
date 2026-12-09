@@ -784,6 +784,7 @@ mod tests {
             cached_input_tokens: None,
             output_tokens: Some(0),
             first_request_bytes: Some(99),
+            first_request_pictures: 0,
         };
         for kind in KINDS {
             for ending in [

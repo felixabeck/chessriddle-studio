@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { AiAnswerStatus, AiRunningTurnView } from "@/components/panels/coach/AiTranscriptFrame";
+import { ChatQuestion } from "@/components/panels/coach/ChatPictures";
 import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
 import { CoachText } from "@/components/panels/coach/CoachText";
 import { useAssistantErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
@@ -76,6 +77,7 @@ function Running({ turn }: { turn: AssistantRunningTurn }) {
   return (
     <AiRunningTurnView
       question={turn.question}
+      pictures={turn.pictures}
       text={turn.text}
       activity={activity}
       testId="assistant-running"
@@ -99,9 +101,12 @@ export function AssistantTranscript({
     <>
       {messages.map((message, index) =>
         message.role === "user" ? (
-          <div key={message.id} className={coachClasses.question} data-testid="assistant-question">
-            {message.text}
-          </div>
+          <ChatQuestion
+            key={message.id}
+            text={message.text}
+            pictures={message.pictures}
+            testId="assistant-question"
+          />
         ) : (
           <Answer
             key={message.id}

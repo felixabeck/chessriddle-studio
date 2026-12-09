@@ -17,6 +17,7 @@ import {
 } from "@/state/scoresheetPhotos";
 import { settingsNavigationRequestAtom } from "@/state/settingsNavigation";
 import { defaultTree } from "@/utils/treeReducer";
+import { photoDropConsumer, usePhotoDropRouter } from "@/components/coach/photoDropRouting";
 import ImportPhotoPane from "./ImportPhotoPane";
 
 const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
@@ -63,7 +64,9 @@ const mocks = vi.hoisted(() => ({
     retryModels: undefined as (() => void) | undefined,
   },
   dropRegistrationError: null as Error | null,
-  dropListeners: new Set<(event: { payload: { drop: string } }) => void>(),
+  dropListeners: new Set<
+    (event: { payload: { drop: string; position: { x: number; y: number } } }) => void
+  >(),
   unlistenCount: 0,
 }));
 
@@ -89,7 +92,9 @@ vi.mock("@/platform/tauri", () => ({
     scoresheetStorePhotos: (photos: string[]) => mocks.scoresheetStorePhotos(photos),
   },
   tauriSubscriptions: {
-    scoresheetPhotosDropped: async (callback: (event: { payload: { drop: string } }) => void) => {
+    scoresheetPhotosDropped: async (
+      callback: (event: { payload: { drop: string; position: { x: number; y: number } } }) => void,
+    ) => {
       if (mocks.dropRegistrationError) {
         throw mocks.dropRegistrationError;
       }
@@ -291,6 +296,12 @@ afterEach(async () => {
   host.remove();
 });
 
+/** The root's photo drop router, which hands every drop to the open pane. */
+function PhotoDropRouterHost() {
+  usePhotoDropRouter();
+  return null;
+}
+
 async function renderPane(options?: {
   hasConnection?: boolean;
   ownerId?: string;
@@ -314,6 +325,7 @@ async function renderPane(options?: {
   await act(async () => {
     root.render(
       <Provider store={store}>
+        <PhotoDropRouterHost />
         <ImportPhotoPane
           ownerId={options?.ownerId ?? "owner-tab"}
           onClose={options?.onClose ?? vi.fn()}
@@ -349,7 +361,7 @@ async function addOnePhoto() {
   });
 }
 
-test("without a connection shows hint, navigates to AI settings, and subscribes to no drop events", async () => {
+test("without a connection shows hint, navigates to AI settings, and takes no drop", async () => {
   const onClose = vi.fn();
   const store = await renderPane({ hasConnection: false, onClose });
 
@@ -357,7 +369,14 @@ test("without a connection shows hint, navigates to AI settings, and subscribes 
     "Scoresheet.Intake.NeedsConnection",
   );
   expect(host.querySelector("[data-scoresheet-intake-pane]")).toBeNull();
-  expect(mocks.dropListeners.size).toBe(0);
+  // Only the root's router listens; the pane without a connection takes no drop.
+  expect(mocks.dropListeners.size).toBe(1);
+  const [listener] = [...mocks.dropListeners];
+  await act(async () => {
+    listener({ payload: { drop: "drop-without-connection", position: { x: 0, y: 0 } } });
+    await Promise.resolve();
+  });
+  expect(mocks.scoresheetTakeDroppedPhotos).not.toHaveBeenCalled();
 
   await act(async () => {
     buttonByText("Scoresheet.Intake.OpenAiSettings").click();
@@ -513,7 +532,7 @@ test("drop subscription takes dropped photos while open, shows visible errors, s
   });
   const [listener] = [...mocks.dropListeners];
   await act(async () => {
-    listener({ payload: { drop: "drop-1" } });
+    listener({ payload: { drop: "drop-1", position: { x: 0, y: 0 } } });
     await Promise.resolve();
   });
   expect(mocks.scoresheetTakeDroppedPhotos).toHaveBeenCalledWith("drop-1");
@@ -521,7 +540,7 @@ test("drop subscription takes dropped photos while open, shows visible errors, s
 
   mocks.scoresheetTakeDroppedPhotos.mockRejectedValueOnce(new CoachCommandError("unavailable"));
   await act(async () => {
-    listener({ payload: { drop: "drop-error" } });
+    listener({ payload: { drop: "drop-error", position: { x: 0, y: 0 } } });
     await Promise.resolve();
   });
   expect(host.querySelector("[data-scoresheet-intake-status]")?.textContent).toBe(
@@ -530,7 +549,7 @@ test("drop subscription takes dropped photos while open, shows visible errors, s
 
   mocks.scoresheetTakeDroppedPhotos.mockRejectedValueOnce(new CoachCommandError("notFound"));
   await act(async () => {
-    listener({ payload: { drop: "drop-stale" } });
+    listener({ payload: { drop: "drop-stale", position: { x: 0, y: 0 } } });
     await Promise.resolve();
   });
   expect(host.querySelector("[data-scoresheet-intake-status]")).toBeNull();
@@ -541,16 +560,14 @@ test("drop subscription takes dropped photos while open, shows visible errors, s
   expect(mocks.dropListeners.size).toBe(0);
   expect(mocks.unlistenCount).toBe(1);
   mocks.scoresheetTakeDroppedPhotos.mockClear();
-  listener({ payload: { drop: "drop-after-unmount" } });
+  listener({ payload: { drop: "drop-after-unmount", position: { x: 0, y: 0 } } });
   expect(mocks.scoresheetTakeDroppedPhotos).not.toHaveBeenCalled();
 });
 
 test("failed drop listener registration logs through warnSafely without showing an intake error", async () => {
   mocks.dropRegistrationError = new Error("ipc listen refused");
   await renderPane({ hasConnection: true });
-  expect(mocks.warnSafely).toHaveBeenCalledWith(
-    "Scoresheet photo drop listener failed: ipc listen refused",
-  );
+  expect(mocks.warnSafely).toHaveBeenCalledWith("Photo drop listener failed: ipc listen refused");
   expect(host.querySelector("[data-scoresheet-intake-status]")).toBeNull();
 });
 
@@ -979,6 +996,7 @@ test("Escape on the first-use notice closes only the notice and keeps the enclos
   await act(async () => {
     root.render(
       <Provider store={store}>
+        <PhotoDropRouterHost />
         <AppModal opened onClose={onOuterClose} title="Import">
           <ImportPhotoPane
             ownerId="owner-tab"
@@ -1033,6 +1051,9 @@ test("while a read is pending, paste, drop events, and photo removal change noth
   });
   expect(host.querySelectorAll("img")).toHaveLength(4);
   expect(host.querySelector("[data-scoresheet-intake-status]")).toBeNull();
+  // Before the read the open pane takes every drop.
+  const anyDrop = { drop: "probe", position: { x: 0, y: 0 } };
+  expect(photoDropConsumer(anyDrop, () => document.body)).not.toBeNull();
 
   // Start a read that stays pending, and fire a same-tick remove click before React commits
   // disabled={reading} so handleRemovePhoto's own readingRef guard is exercised directly.
@@ -1047,6 +1068,8 @@ test("while a read is pending, paste, drop events, and photo removal change noth
   expect(host.querySelector("[data-scoresheet-reading]")).not.toBeNull();
   expect(host.querySelectorAll("img")).toHaveLength(4);
   expect(removeBtn.disabled).toBe(true);
+  // While its read runs the pane takes no drop: one over a chat composer reaches the composer.
+  expect(photoDropConsumer(anyDrop, () => document.body)).toBeNull();
 
   mocks.scoresheetPickPhotos.mockClear();
   mocks.scoresheetPastePhoto.mockClear();
@@ -1064,7 +1087,7 @@ test("while a read is pending, paste, drop events, and photo removal change noth
   // 2. Drop event while reading calls no intake command and changes nothing.
   const [listener] = [...mocks.dropListeners];
   await act(async () => {
-    listener({ payload: { drop: "drop-during-read" } });
+    listener({ payload: { drop: "drop-during-read", position: { x: 0, y: 0 } } });
     await Promise.resolve();
   });
   expect(mocks.scoresheetTakeDroppedPhotos).not.toHaveBeenCalled();

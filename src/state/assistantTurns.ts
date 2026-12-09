@@ -26,6 +26,8 @@ type TerminalUpdate = Extract<AssistantTurnUpdate, { type: "completed" | "cancel
 
 export type AssistantSendRequest = {
     question: string;
+    /** The question's pictures (JPEG data URLs), sent with it once. */
+    pictures?: string[];
     connection: string;
     model: string;
     /** `null` sends no effort: the provider's default applies. */
@@ -105,6 +107,7 @@ const controller = createAiTurnController<
             effort: request.effort ?? undefined,
             history: assistantHistory(atoms.get(assistantConversationAtom)),
             message: request.question,
+            ...(request.pictures?.length ? { pictures: request.pictures } : {}),
             context: request.context,
             topics: prepared,
             settings: request.settings,

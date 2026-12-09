@@ -51,6 +51,8 @@ export type PersonalSendOptions = {
     work?: PersonalTurnWork;
     /** A pattern review's games packet, read before its start question. */
     gamesPacket?: string;
+    /** The question's pictures from the composer, sent with it once. */
+    pictures?: string[];
 };
 
 /** What a question from a board panel is about: the game and the position as they are now. */
@@ -118,6 +120,7 @@ export function usePersonalCoachSend(
             }
             void sendPersonalCoachMessage(atoms, {
                 question: text,
+                ...(options?.pictures?.length ? { pictures: options.pictures } : {}),
                 connection,
                 model,
                 effort,

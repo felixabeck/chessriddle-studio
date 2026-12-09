@@ -505,6 +505,47 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
         expect(mocks.personalTurn.mock.calls[2][2].history).toEqual([]);
     });
 
+    test("a question's pictures go with its turn once; a failed turn keeps them with the question", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const picture = "data:image/jpeg;base64,/9j/AAAA";
+        const send = (question: string, pictures?: string[]) =>
+            sendPersonalCoachMessage(store, {
+                question,
+                ...(pictures ? { pictures } : {}),
+                connection: "conn-1",
+                model: "gpt-test",
+                effort: null,
+                language: "en-US",
+                page: "coach",
+            });
+        mocks.personalTurn.mockResolvedValueOnce({
+            type: "completed",
+            text: "A rook ending.",
+            segments: [{ type: "text", text: "A rook ending." }],
+        });
+        await send("What is on this board?", [picture]);
+        expect(mocks.personalTurn.mock.calls[0][2].pictures).toEqual([picture]);
+
+        mocks.personalTurn.mockResolvedValueOnce({
+            type: "failed",
+            error: "providerFailure",
+            text: "",
+        });
+        await send("And this one?", [picture, picture]);
+        const next = mocks.personalTurn.mock.calls[1][2];
+        expect(next.pictures).toEqual([picture, picture]);
+        expect(next.history[0]).toEqual({
+            role: "user",
+            text: "What is on this board?",
+            pictures: 1,
+        });
+        // The failed question keeps its pictures, so the composer can put them back.
+        const messages = store.get(personalConversationAtom).messages;
+        expect(messages.at(-2)).toMatchObject({ role: "user", pictures: [picture, picture] });
+        expect(messages.at(-1)).toMatchObject({ role: "assistant", state: "failed" });
+    });
+
     test("rejection keeps streamed text and ends as cancelled after Stop, failed otherwise", async () => {
         const store = createStore();
         store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);

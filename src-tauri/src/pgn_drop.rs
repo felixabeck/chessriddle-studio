@@ -86,6 +86,15 @@ fn css_position(
     }
 }
 
+/// A native drag position in CSS pixels, with the window's scale factor: the one conversion of
+/// every drop event the renderer places on its page (PGN files and photos).
+pub(crate) fn drag_css_position(
+    position: &tauri::PhysicalPosition<f64>,
+    scale_factor: tauri::Result<f64>,
+) -> PgnFileDragPosition {
+    css_position(*position, scale_factor, DIVIDE_BY_SCALE_FACTOR)
+}
+
 /// Handles native window `DragDrop` events next to `chessbase::handle_drop`.
 pub(crate) fn handle_drop<R: tauri::Runtime>(
     window: &tauri::Window<R>,
@@ -113,9 +122,7 @@ where
     if window.label() != "main" {
         return Ok(());
     }
-    let css = |position: &tauri::PhysicalPosition<f64>| {
-        css_position(*position, scale_factor(), DIVIDE_BY_SCALE_FACTOR)
-    };
+    let css = |position: &tauri::PhysicalPosition<f64>| drag_css_position(position, scale_factor());
     let drag = match event {
         tauri::DragDropEvent::Enter { paths, position } => PgnFileDrag::Enter {
             carries_pgn: paths.iter().any(|path| is_pgn_path(path)),

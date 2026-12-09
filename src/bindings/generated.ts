@@ -530,6 +530,31 @@ async coachChoosePicture() : Promise<Result<ScoresheetPhoto, CoachError>> {
 }
 },
 /**
+ * Up to three pictures for a Coach or Assistant question from a multi-file picker (JPEG, PNG or
+ * WebP), at most 2,048 px on their long edge; the rest are counted as skipped. A dismissed picker
+ * is `cancelled`.
+ */
+async coachChatChoosePictures() : Promise<Result<ScoresheetPhotoBatch, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_chat_choose_pictures") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The images of the window's pending drop as the pictures of a question (at most three, PDFs
+ * counted as skipped); consumes the drop like `scoresheet_take_dropped_photos`.
+ */
+async coachChatTakeDroppedPictures(drop: string) : Promise<Result<ScoresheetPhotoBatch, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_chat_take_dropped_pictures", { drop }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Reads the chess position in one board picture with the chosen connection.
  */
 async coachReadPosition(read: PositionReadInput, ticket: string | null) : Promise<Result<PositionReading, CoachError>> {
@@ -3087,7 +3112,11 @@ referenceDatabase?: boolean | null }
  * A feedback draft prepared by the Assistant for the user to review and send.
  */
 export type AssistantFeedbackDraft = { feedbackType: FeedbackType; message: string }
-export type AssistantHistoryMessage = { role: AssistantHistoryRole; text: string }
+export type AssistantHistoryMessage = { role: AssistantHistoryRole; text: string; 
+/**
+ * How many pictures came with the question; noted in its text, never sent again.
+ */
+pictures?: number | null }
 export type AssistantHistoryRole = "user" | "assistant"
 /**
  * One navigation target the Assistant may link to in this turn.
@@ -3121,7 +3150,12 @@ export type AssistantTurnInput = { connection: CoachConnectionHandle; model: str
 /**
  * Earlier user and assistant messages of this window's conversation, oldest first.
  */
-history: AssistantHistoryMessage[]; message: string; context: AssistantContext; topics: AssistantTopic[]; settings: AssistantSetting[]; targets: AssistantLinkTarget[] }
+history: AssistantHistoryMessage[]; message: string; 
+/**
+ * The question's pictures: at most three JPEG data URLs from the picture intake, sent with
+ * this question only.
+ */
+pictures?: string[] | null; context: AssistantContext; topics: AssistantTopic[]; settings: AssistantSetting[]; targets: AssistantLinkTarget[] }
 /**
  * What a running Assistant turn tells the renderer. Every turn ends with exactly one of
  * `Completed`, `Cancelled` and `Failed`.
@@ -4518,7 +4552,16 @@ export type PersonalGameNoteProposal = { conclusion: string; takeaways: Proposed
  * the window and filters of "My games".
  */
 export type PersonalGamesDigest = { kind: "text"; text: string } | { kind: "none" } | { kind: "unavailable" } | { kind: "packet"; text: string }
-export type PersonalHistoryMessage = { role: PersonalHistoryRole; text: string }
+export type PersonalHistoryMessage = { role: PersonalHistoryRole; 
+/**
+ * The player's words of a question, or an answer's text.
+ */
+text: string; 
+/**
+ * How many pictures came with the question: the native side notes them in its text
+ * ([`super::with_picture_note`]), the pictures themselves are not sent again.
+ */
+pictures?: number | null }
 export type PersonalHistoryRole = "user" | "assistant"
 /**
  * The look-up databases as the renderer sends them (step 18, E).
@@ -4630,7 +4673,12 @@ conversation: string; model: string; effort?: string | null;
 /**
  * Earlier completed user and assistant exchanges of this window's conversation, oldest first.
  */
-history: PersonalHistoryMessage[]; question: string; language: string; digest: PersonalGamesDigest; page: PersonalPageKind; 
+history: PersonalHistoryMessage[]; question: string; 
+/**
+ * The question's pictures: at most three JPEG data URLs from the picture intake. They are
+ * sent with this question only.
+ */
+pictures?: string[] | null; language: string; digest: PersonalGamesDigest; page: PersonalPageKind; 
 /**
  * Optional bounded plain-text summary of what the player has open on the current page (C3b).
  */
@@ -5070,7 +5118,12 @@ firstMove: number; rows: number; topLeft: [number, number]; topRight: [number, n
 export type ScoresheetMove = { san: string; unsure: boolean; clock?: number | null }
 export type ScoresheetPhoto = { dataUrl: string }
 export type ScoresheetPhotoBatch = { photos: ScoresheetPhoto[]; skipped: number; failed: number }
-export type ScoresheetPhotosDropped = { drop: string }
+/**
+ * Sent to the window a drop with photo or PDF files landed on. `position` is where it was
+ * released, in CSS pixels from the webview's top-left corner (the PGN drop's conversion), so the
+ * renderer hands the drop to the one consumer under that point.
+ */
+export type ScoresheetPhotosDropped = { drop: string; position: PgnFileDragPosition }
 export type ScoresheetReadInput = { connection: CoachConnectionHandle; model: string; effort?: string | null; photos: string[] }
 export type ScoresheetStop = { ply: number; tokens: string[]; clocks?: (number | null)[] | null }
 export type SeenGameInput = { contentId: string; rowNumber: number; userRating: number | null; opponentRating: number | null; platform: ReviewPlatform }

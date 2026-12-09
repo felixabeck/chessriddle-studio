@@ -28,6 +28,8 @@ pub(crate) struct TurnCounts {
     pub output_tokens: Option<u64>,
     /// The bytes of the message texts in the turn's first request.
     pub first_request_bytes: Option<usize>,
+    /// The pictures the turn's first request carried (those of the player's question).
+    pub first_request_pictures: usize,
 }
 
 /// The counts of one turn, shared by the turn's rounds and its executor.
@@ -58,6 +60,7 @@ impl TurnUsage {
             counts.rounds = counts.rounds.saturating_add(1);
             if counts.first_request_bytes.is_none() {
                 counts.first_request_bytes = Some(messages_bytes(messages));
+                counts.first_request_pictures = messages_pictures(messages);
             }
         });
     }
@@ -79,6 +82,17 @@ pub(crate) fn messages_bytes(messages: &[Message]) -> usize {
             Message::User(text) | Message::UserWithImages { text, .. } => text.len(),
             Message::Assistant { text, .. } => text.len(),
             Message::ToolResult { content, .. } => content.len(),
+        })
+        .sum()
+}
+
+/// The pictures `messages` carry.
+fn messages_pictures(messages: &[Message]) -> usize {
+    messages
+        .iter()
+        .map(|message| match message {
+            Message::UserWithImages { images, .. } => images.len(),
+            _ => 0,
         })
         .sum()
 }
@@ -162,7 +176,7 @@ pub(crate) fn format_line(
 ) -> String {
     format!(
         "personal_coach: turn kind={} outcome={} context={} rounds={} tool_calls={} \
-         input_tokens={} cached_input_tokens={} output_tokens={} first_request_bytes={}",
+         input_tokens={} cached_input_tokens={} output_tokens={} first_request_bytes={} first_request_pictures={}",
         if board { "board" } else { "page" },
         ending.as_str(),
         match context {
@@ -175,6 +189,7 @@ pub(crate) fn format_line(
         count_text(counts.cached_input_tokens),
         count_text(counts.output_tokens),
         counts.first_request_bytes.unwrap_or(0),
+        counts.first_request_pictures,
     )
 }
 
@@ -241,7 +256,7 @@ mod tests {
             ),
             "personal_coach: turn kind=board outcome=past_deadline context=new_epoch rounds=2 \
              tool_calls=1 input_tokens=150 cached_input_tokens=40 output_tokens=7 \
-             first_request_bytes=4"
+             first_request_bytes=4 first_request_pictures=0"
         );
         assert_eq!(
             format_line(
@@ -252,8 +267,15 @@ mod tests {
             ),
             "personal_coach: turn kind=page outcome=answered context=transcript rounds=0 \
              tool_calls=0 input_tokens=unknown cached_input_tokens=unknown output_tokens=unknown \
-             first_request_bytes=0"
+             first_request_bytes=0 first_request_pictures=0"
         );
+        let pictured = TurnUsage::default();
+        pictured.round_started(&[Message::UserWithImages {
+            text: "q".into(),
+            images: vec!["data:image/jpeg;base64,AA==".into(); 2],
+        }]);
+        pictured.round_started(&[Message::User("later".into())]);
+        assert_eq!(pictured.counts().first_request_pictures, 2);
     }
 
     #[test]

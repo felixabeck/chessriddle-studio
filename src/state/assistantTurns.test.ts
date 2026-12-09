@@ -312,3 +312,57 @@ test("reset keeps readingTopics until the next text delta or terminal update", a
     await pending;
     expect(atoms.get(assistantRunningTurnAtom)).toBeNull();
 });
+
+test("a question's pictures go with its command once, stay with it in memory, and never reach web storage", async () => {
+    const picture = "data:image/jpeg;base64,/9j/AAAA";
+    mocks.assistantTurn.mockResolvedValue({
+        type: "completed",
+        segments: [{ type: "text", text: "That is the engine card." }],
+        feedbackDraft: null,
+    } satisfies AssistantTurnUpdate);
+    localStorage.clear();
+    sessionStorage.clear();
+
+    await sendAssistantMessage(atoms, { ...baseRequest("What is this?"), pictures: [picture] });
+    const [, , input] = mocks.assistantTurn.mock.calls[0];
+    expect(input.pictures).toEqual([picture]);
+    expect(input.history).toEqual([]);
+    const [question] = atoms.get(assistantConversationAtom).messages;
+    expect(question).toMatchObject({ role: "user", text: "What is this?", pictures: [picture] });
+
+    // The next question sends the count in the history, not the picture.
+    await sendAssistantMessage(atoms, baseRequest("And this button?"));
+    const [, , next] = mocks.assistantTurn.mock.calls[1];
+    expect(next.pictures).toBeUndefined();
+    expect(next.history[0]).toEqual({ role: "user", text: "What is this?", pictures: 1 });
+
+    const stored = [localStorage, sessionStorage].flatMap((storage) =>
+        Array.from({ length: storage.length }, (_, index) => storage.getItem(storage.key(index)!)),
+    );
+    expect(stored.some((value) => value?.includes("data:image"))).toBe(false);
+});
+
+test("a conversation keeps the data of its newest 12 pictures; every question keeps its count", async () => {
+    mocks.assistantTurn.mockResolvedValue({
+        type: "completed",
+        segments: [{ type: "text", text: "Ok." }],
+        feedbackDraft: null,
+    } satisfies AssistantTurnUpdate);
+    const picture = (index: number) => `data:image/jpeg;base64,${index}`;
+    for (let question = 0; question < 5; question++) {
+        await sendAssistantMessage(atoms, {
+            ...baseRequest(`Question ${question}?`),
+            pictures: [0, 1, 2].map((slot) => picture(question * 3 + slot)),
+        });
+    }
+    const questions = atoms
+        .get(assistantConversationAtom)
+        .messages.filter((message) => message.role === "user");
+    expect(questions[0].pictures).toEqual([null, null, null]);
+    expect(questions.slice(1).every((message) => message.pictures?.every((p) => p !== null))).toBe(
+        true,
+    );
+    await sendAssistantMessage(atoms, baseRequest("Next?"));
+    const history = mocks.assistantTurn.mock.calls.at(-1)![2].history;
+    expect(history[0]).toEqual({ role: "user", text: "Question 0?", pictures: 3 });
+});

@@ -1907,6 +1907,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::scoresheet_read_photos,
             coach::coach_paste_picture,
             coach::coach_choose_picture,
+            coach::coach_chat_choose_pictures,
+            coach::coach_chat_take_dropped_pictures,
             coach::coach_read_position,
             coach::coach_read_book_moves,
             coach::coach_pick_document,
@@ -7077,6 +7079,14 @@ mod blocking_offload_scans {
             (
                 "coach_choose_picture",
                 "reads one user-picked image through a one-shot ImageRead dialog grant; no Database/Puzzle/Engine root",
+            ),
+            (
+                "coach_chat_choose_pictures",
+                "reads user-picked images through one-shot ImageRead dialog grants; no Database/Puzzle/Engine root",
+            ),
+            (
+                "coach_chat_take_dropped_pictures",
+                "reads dropped images through one-shot ImageRead grants; no Database/Puzzle/Engine root",
             ),
             (
                 "coach_read_position",

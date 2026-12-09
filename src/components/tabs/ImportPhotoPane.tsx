@@ -16,8 +16,8 @@ import { AiSelectionHint } from "@/components/panels/coach/AiSelectionHint";
 import { useScoresheetErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { coachErrorCode } from "@/platform/coach";
 import { normalizeError, warnSafely } from "@/platform/errors";
-import { tauri, tauriSubscriptions } from "@/platform/tauri";
-import { useTauriListener } from "@/platform/useTauriListener";
+import { usePhotoDropConsumer } from "@/components/coach/photoDropRouting";
+import { tauri } from "@/platform/tauri";
 import { tabsAtom } from "@/state/atoms";
 import { selectStripTab } from "@/state/stripTab";
 import { withNoticeAccepted } from "@/state/coach";
@@ -62,23 +62,6 @@ export type ImportPhotoPaneProps = {
 
 /** What an opener reports; anything but `committed` means no tab was created. */
 export type ImportedGameOpenResult = ReplaceNewTabResult | undefined;
-
-function ScoresheetDropSubscription({
-  onDropId,
-}: {
-  onDropId: (dropId: string, signal: AbortSignal) => Promise<void>;
-}) {
-  useTauriListener(
-    tauriSubscriptions.scoresheetPhotosDropped,
-    async (event, signal) => {
-      await onDropId(event.payload.drop, signal);
-    },
-    {
-      onError: (error) => warnSafely(`Scoresheet photo drop listener failed: ${error.message}`),
-    },
-  );
-  return null;
-}
 
 function ImportPhotoPane({
   ownerId,
@@ -405,6 +388,10 @@ function ImportPhotoPane({
     onReadingChange(false);
   }, [abortActiveRead, onReadingChange]);
 
+  // While the pane is open with a connection it takes every photo drop (the drop router), except
+  // while its own read runs: then a drop reaches a chat composer under the drop point instead.
+  usePhotoDropConsumer(handleDropId, { enabled: hasConnection && !reading });
+
   const selectionHint = aiSelectionHint(modelSelection, errorMessages, t);
   const canRead =
     !reading && photos.length > 0 && Boolean(chosen.connection) && Boolean(chosen.model);
@@ -422,8 +409,6 @@ function ImportPhotoPane({
 
   return (
     <div className={classes.pane} data-scoresheet-intake-pane>
-      <ScoresheetDropSubscription onDropId={handleDropId} />
-
       <Group gap="xs" wrap="wrap">
         <Button
           size="xs"

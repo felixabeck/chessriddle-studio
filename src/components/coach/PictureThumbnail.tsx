@@ -1,11 +1,12 @@
 import { UnstyledButton } from "@mantine/core";
 import { AppModal } from "@/components/common/AppModal";
-import classes from "./CoachPage.module.css";
+import classes from "./PictureThumbnail.module.css";
 
 /**
  * A picture shown small beside a board for comparison, which opens larger on click: a lesson's
  * picture in the lesson dialog and on its card, and a picture of an imported document on the
- * import's review (plan 5c). The picture is a data URL held by the caller.
+ * import's review (plan 5c), and the pictures of a Coach or Assistant question. The picture is a
+ * data URL held by the caller.
  */
 export function PictureThumbnail({
   src,
@@ -15,6 +16,7 @@ export function PictureThumbnail({
   onOpenChange,
   thumbnailTestId,
   largeTestId,
+  className = classes.thumb,
 }: {
   src: string;
   alt: string;
@@ -24,11 +26,13 @@ export function PictureThumbnail({
   onOpenChange: (open: boolean) => void;
   thumbnailTestId: string;
   largeTestId: string;
+  /** The thumbnail's frame and size; the lesson dialog's by default. */
+  className?: string;
 }) {
   return (
     <>
       <UnstyledButton
-        className={classes.notebookDialogPictureThumb}
+        className={className}
         onClick={() => onOpenChange(true)}
         aria-label={showLargerLabel}
         data-testid={thumbnailTestId}
@@ -38,12 +42,7 @@ export function PictureThumbnail({
       {/* Mounted while closed: Mantine records the focused thumbnail when `opened` turns true and
           returns focus to it when it turns false, which a modal mounted already open never does. */}
       <AppModal opened={open} onClose={() => onOpenChange(false)} title={alt} size="xl" centered>
-        <img
-          src={src}
-          alt={alt}
-          className={classes.notebookDialogPictureLarge}
-          data-testid={largeTestId}
-        />
+        <img src={src} alt={alt} className={classes.large} data-testid={largeTestId} />
       </AppModal>
     </>
   );

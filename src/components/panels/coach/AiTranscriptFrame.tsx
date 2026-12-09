@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { CoachError } from "@/bindings";
 import { openCoachUsage } from "@/state/coach";
 import { AiModelSwitch } from "./AiModelSelection";
+import { ChatQuestion } from "./ChatPictures";
 import { CoachText } from "./CoachText";
 import classes from "./CoachPanel.module.css";
 
@@ -195,16 +196,19 @@ export function AiRunningTurnView({
   activity,
   testId,
   structured = false,
+  pictures,
 }: {
   question: string;
   text: string;
   activity: string;
   testId: string;
   structured?: boolean;
+  /** The running question's pictures. */
+  pictures?: readonly string[];
 }) {
   return (
     <>
-      <div className={classes.question}>{question}</div>
+      <ChatQuestion text={question} pictures={pictures} />
       <div data-testid={testId}>
         {text && (
           <div className={classes.answer}>

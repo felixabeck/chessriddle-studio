@@ -1,4 +1,5 @@
 import { createStore } from "jotai";
+import enUS from "@/translation/en-US.json";
 import { beforeEach, expect, test, vi } from "vitest";
 import { CoachCommandError } from "@/platform/coach";
 
@@ -84,21 +85,25 @@ test("Assistant notice acceptance is separate from Coach and treats corrupt or o
     expect(store1.get(coachNoticeAcceptedAtom)).toEqual(["conn-1"]);
     expect(store1.get(assistantNoticeAcceptedAtom)).toEqual([]);
 
+    // An acceptance of the notice before it named the pictures is not read: asked once more.
+    localStorage.setItem("assistant-notice-accepted", JSON.stringify(["conn-1"]));
+    expect(createStore().get(assistantNoticeAcceptedAtom)).toEqual([]);
+
     // Corrupt JSON
-    localStorage.setItem("assistant-notice-accepted", "{not-json");
+    localStorage.setItem("assistant-notice-accepted-v2", "{not-json");
     const store2 = createStore();
     expect(store2.get(assistantNoticeAcceptedAtom)).toEqual([]);
 
     // Oversized array (> 64 handles)
     localStorage.setItem(
-        "assistant-notice-accepted",
+        "assistant-notice-accepted-v2",
         JSON.stringify(Array.from({ length: 65 }, (_, i) => `conn-${i}`)),
     );
     const store3 = createStore();
     expect(store3.get(assistantNoticeAcceptedAtom)).toEqual([]);
 
     // Oversized handle (> 64 chars)
-    localStorage.setItem("assistant-notice-accepted", JSON.stringify(["x".repeat(65)]));
+    localStorage.setItem("assistant-notice-accepted-v2", JSON.stringify(["x".repeat(65)]));
     const store4 = createStore();
     expect(store4.get(assistantNoticeAcceptedAtom)).toEqual([]);
 
@@ -108,7 +113,15 @@ test("Assistant notice acceptance is separate from Coach and treats corrupt or o
         withAssistantNoticeAccepted(store4.get(assistantNoticeAcceptedAtom), "conn-1"),
     );
     expect(store4.get(assistantNoticeAcceptedAtom)).toEqual(["conn-1"]);
+    expect(JSON.parse(localStorage.getItem("assistant-notice-accepted-v2")!)).toEqual(["conn-1"]);
+    // The old key is never written.
     expect(JSON.parse(localStorage.getItem("assistant-notice-accepted")!)).toEqual(["conn-1"]);
+});
+
+test("the Assistant notice says that pictures attached to a question are sent with it", () => {
+    expect(enUS.translation["Assistant.Notice.Body"]).toContain(
+        "Pictures you attach to a question are sent with that question.",
+    );
 });
 
 test("in-memory conversation bounding drops oldest messages first by count and byte budget", () => {

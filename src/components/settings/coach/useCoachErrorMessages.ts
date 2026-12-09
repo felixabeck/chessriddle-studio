@@ -73,6 +73,7 @@ export function useAssistantErrorMessages(): Record<CoachError, string> {
             invalidInput: t("Assistant.Error.InvalidInput"),
             noFunctionCalling: t("Assistant.Error.NoFunctionCalling"),
             engineFailed: t("Assistant.Error.EngineFailed"),
+            imagesUnsupported: t("Picture.Error.ImagesUnsupported"),
         }),
         [coach, t],
     );
@@ -164,6 +165,8 @@ export function usePersonalCoachErrorMessages(): Record<CoachError, string> {
             ...coach,
             invalidInput: t("PersonalCoach.Error.InvalidInput"),
             noFunctionCalling: t("PersonalCoach.Error.NoFunctionCalling"),
+            // A question's pictures the model cannot read: choose another model.
+            imagesUnsupported: t("Picture.Error.ImagesUnsupported"),
         }),
         [coach, t],
     );
