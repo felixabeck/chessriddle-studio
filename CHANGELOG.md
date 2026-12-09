@@ -11,6 +11,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The first search in each database after this update prepares its search index again, once.
 - The explorer's second column can follow several players at once, one tab each, as on a preparation board. Click "Compare with a database", choose "Find player…", pick a database, type a name and click W or B. The buttons under the tabs switch the selected player's colour and result with one click, the time-control buttons and the filters apply to every tab, and the games list shows the selected player's games. Up to eight tabs are shown. The preparation board's opponent column is now its first player tab, so more opponents can be added beside it.
 
+### Repertoires
+
+- After the right arrow key follows a transposition into another branch, the left arrow key brings you back to the line you came from, as long as you stay in that branch.
+- A named position you add in a line reached through a transposition is listed below the named part you came from, not at the top of the list.
+
 ## 1.9.0
 
 This release opens chess books as PDFs beside the board and reads their diagrams, brings the website's Positional and Mixed puzzles to the Puzzles tab, opens every database in its own tab, and shows the official FIDE rating history on player cards.

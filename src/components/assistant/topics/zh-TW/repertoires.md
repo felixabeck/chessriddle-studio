@@ -26,6 +26,7 @@ source: 154e534740fc4152
 在分析棋盤的記譜中：
 - 只有一步長的旁支會以虛線框標示為 {{label:Notation.OpenVariation}}，方便您找出尚未完成的分支。按下 {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} 快捷鍵可跳至下一個未完成分支。
 - 當同一開局庫的另一個分支中也出現相同局面時，著法旁會顯示 {{label:Notation.Transposition}} 圖示；點擊即可跳轉至該分支。
+- 在某個變例的末尾，如果該局面在另一個分支中繼續，按右方向鍵會在那裡繼續。只要你留在那個分支中，按左方向鍵就會回到你來時那個變例的末尾；在別處點擊後，它會沿另一個分支後退。
 
 多個己方應著：
 開局庫在同一局面下往往會包含不只一個己方應著，例如準備兩套應對，讓對手無法只針對一種做準備。這很正常：練習時，開局庫在該局面下包含的每一個己方應著都算正確，練習會從您走的那步繼續。第一次見到的局面會教您第一個應著。若想把某步棋作為您不走的變化保留在開局庫中，請把它標為錯著（?、?? 或 ?!）：練習會把它算作錯誤，並且從不考它。
@@ -53,6 +54,7 @@ source: 154e534740fc4152
 已命名的局面與樹的一部分：
 - 在記譜中的著法上按右鍵並選取 {{label:Notation.Name.NamePosition}}，即可為其到達的局面命名，例如「Najdorf」。{{label:Notation.Name.Rename}} 與 {{label:Notation.Name.Remove}} 可變更或移除名稱。
 - {{label:Board.Tabs.Repertoire}} 分頁按樹的順序列出 {{label:Board.Practice.Build.NamedPositions}}，並顯示其變例數和到期卡片，表格中有一欄 {{label:Board.Practice.Build.Lines}}。點擊已命名的局面即可前往並只顯示該部分；其選單中的 {{label:Board.Practice.Build.TrainPart}} 會開啟 {{label:Board.Tabs.Practice}} 並只練習該部分。
+- 如果一個已命名的局面在自己的著法上方沒有已命名的局面，它會列在其變例轉入該局面的那個已命名部分下面，因此你在跟隨換序之後新增的名稱會留在你來時的開局下。
 - 在著法上按右鍵並選取 {{label:Notation.Focus.ShowLinesFromHere}}，可只顯示其下方的部分：通往該處的著法會連同註解顯示為一條單純的主線，後面接著其下方的全部內容。記譜標頭中的 {{label:Notation.Focus.ShowWhole}} 可重新顯示整棵樹。
 - 當視野中有超過 400 步著法時，已命名的局面會摺疊開啟，僅顯示為包含名稱與變化數的一列；點擊該列即可展開。
 - 記譜標題列中的 {{label:Notation.CollapseAll}} 會重新摺疊所有已命名的局面，並回到列表頂端，讓你看到開局的簡短列表。在你轉到其他著法之前，棋盤保持不變；支線保持原樣。

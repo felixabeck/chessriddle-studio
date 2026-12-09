@@ -91,6 +91,7 @@
           "src/utils/misc.ts",
           "src/utils/moveNotation.ts",
           "src/utils/namedPositionLines.ts",
+          "src/utils/namedPositionNesting.ts",
           "src/utils/onlineSite.ts",
           "src/utils/openBook.ts",
           "src/utils/pgnComment.ts",

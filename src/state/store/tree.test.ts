@@ -2415,6 +2415,152 @@ test("goToContinuation follows the selected transposed continuation", () => {
     expect(store.getState().currentNode()).toBe(target.children[1]);
 });
 
+/**
+ * root ── [0] target (X) ── [0,0] main ── [0,0,0] inner leaf (Y)
+ *      │                 └─ [0,1] variation
+ *      ├─ [1] leaf (X)
+ *      └─ [2] second target (Y) ── [2,0] after, [2,1] other
+ */
+function jumpStore() {
+    const tree = defaultTree();
+    const second = fixtureNode("second", {
+        children: [fixtureNode("after"), fixtureNode("other")],
+    });
+    const innerLeaf = fixtureNode("inner-leaf", { fen: second.fen });
+    const target = fixtureNode("target", {
+        children: [fixtureNode("main", { children: [innerLeaf] }), fixtureNode("variation")],
+    });
+    tree.root.children = [target, fixtureNode("leaf", { fen: target.fen }), second];
+    tree.position = [1];
+    return createTreeStore(undefined, tree);
+}
+
+test("the left arrow after a transposition jump returns to the leaf it came from", () => {
+    const store = jumpStore();
+
+    store.getState().goToNext();
+    expect(store.getState().position).toEqual([0, 0]);
+    store.getState().goToPrevious();
+    expect(store.getState().position).toEqual([1]);
+    // From the leaf the left arrow walks its own line.
+    store.getState().goToPrevious();
+    expect(store.getState().position).toEqual([]);
+});
+
+test("a jump stays remembered while the cursor moves on below its target", () => {
+    const store = jumpStore();
+
+    store.getState().goToNext();
+    store.getState().goToNext();
+    expect(store.getState().position).toEqual([0, 0, 0]);
+    store.getState().goToMove([0, 0]);
+    store.getState().goToPrevious();
+    expect(store.getState().position).toEqual([1]);
+});
+
+test("a click outside the continuation forgets the jump, even after coming back", () => {
+    const store = jumpStore();
+
+    store.getState().goToNext();
+    store.getState().goToMove([2]);
+    store.getState().goToMove([0, 0]);
+    store.getState().goToPrevious();
+    expect(store.getState().position).toEqual([0]);
+});
+
+test("nested jumps return to the inner leaf, then to the outer one", () => {
+    const store = jumpStore();
+
+    store.getState().goToNext();
+    store.getState().goToNext();
+    store.getState().goToNext();
+    expect(store.getState().position).toEqual([2, 0]);
+    store.getState().goToPrevious();
+    expect(store.getState().position).toEqual([0, 0, 0]);
+    store.getState().goToPrevious();
+    expect(store.getState().position).toEqual([0, 0]);
+    store.getState().goToPrevious();
+    expect(store.getState().position).toEqual([1]);
+});
+
+test("a jump through a chosen continuation is remembered too", () => {
+    const store = jumpStore();
+
+    store.getState().goToContinuation(1);
+    expect(store.getState().position).toEqual([0, 1]);
+    store.getState().goToPrevious();
+    expect(store.getState().position).toEqual([1]);
+});
+
+test("annotation writes keep a jump", () => {
+    const store = jumpStore();
+
+    store.getState().goToNext();
+    store.getState().setEngineScore({ value: { type: "cp", value: 20 }, wdl: null });
+    store.getState().setComment("a note");
+    store.getState().setShapes([]);
+    store.getState().goToPrevious();
+    expect(store.getState().position).toEqual([1]);
+});
+
+test("an edit that leaves both ends of a jump in place keeps it", () => {
+    const store = jumpStore();
+
+    store.getState().goToNext();
+    store.getState().deleteMove([2]);
+    expect(store.getState().position).toEqual([0, 0]);
+    store.getState().goToPrevious();
+    expect(store.getState().position).toEqual([1]);
+});
+
+test("an edit that removes the leaf the jump came from drops it", () => {
+    const store = jumpStore();
+
+    store.getState().goToNext();
+    store.getState().deleteMove([1]);
+    store.getState().goToPrevious();
+    expect(store.getState().position).toEqual([0]);
+});
+
+test("a repetition on the own line is no jump: the left arrow walks the line", () => {
+    const tree = defaultTree();
+    // root (X) ── [0] a ── [0,0] repeat (X, leaf), and [1] b: the leaf repeats the root.
+    const repeat = fixtureNode("repeat", { fen: tree.root.fen });
+    tree.root.children = [fixtureNode("a", { children: [repeat] }), fixtureNode("b")];
+    tree.position = [0, 0];
+    const store = createTreeStore(undefined, tree);
+
+    store.getState().goToNext();
+    expect(store.getState().position).toEqual([0]);
+    store.getState().goToMove([1]);
+    store.getState().goToPrevious();
+    expect(store.getState().position).toEqual([]);
+});
+
+test("a repetition of an earlier move of the own line is no jump either", () => {
+    const tree = defaultTree();
+    // [0] a (A) ── [0,0] b ── [0,0,0] back (A, leaf): the continuation is the line's own [0].
+    const back = fixtureNode("back", { fen: "a w - - 0 1" });
+    tree.root.children = [fixtureNode("a", { children: [fixtureNode("b", { children: [back] })] })];
+    tree.position = [0, 0, 0];
+    const store = createTreeStore(undefined, tree);
+
+    store.getState().goToNext();
+    expect(store.getState().position).toEqual([0, 0]);
+    store.getState().goToPrevious();
+    expect(store.getState().position).toEqual([0]);
+});
+
+test("a practice drill drops a jump taken before it", () => {
+    const store = jumpStore();
+
+    store.getState().goToNext();
+    store.getState().setPracticePath([0, 0]);
+    store.getState().setPracticePath(null);
+    store.getState().goToPrevious();
+    expect(store.getState().position).toEqual([0]);
+});
+
 test("nextContinuation returns the current node's own children", () => {
     const { store } = threeBranchStore();
     store.getState().goToMove([1]);

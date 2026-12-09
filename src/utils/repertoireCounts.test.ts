@@ -224,6 +224,22 @@ test("collectNamedPositions lists named positions in tree order with their nesti
     ]);
 });
 
+test("collectNamedPositions lists a name below the named part whose leaf transposes into its line", () => {
+    // 1.d4 d5 2.Nf3 Nf6 3.c4 carries the analysis; the Réti part 1.Nf3 d5 2.d4 ends in its position.
+    const tree = line(["d4", "d5", "Nf3", "Nf6", "c4"]);
+    const c4 = tree.root.children[0].children[0].children[0].children[0].children[0];
+    c4.positionName = "3. c4";
+    const reti = line(["Nf3", "d5", "d4"]).root.children[0];
+    reti.positionName = "Réti";
+    tree.root.children.push(reti);
+    expect(
+        collectNamedPositions(tree.root).map(({ name, path, depth }) => [name, path, depth]),
+    ).toEqual([
+        ["Réti", [1], 0],
+        ["3. c4", [0, 0, 0, 0, 0], 1],
+    ]);
+});
+
 test("lineAlong gives the moves to a path with their plies and stops at a path the tree lacks", () => {
     // A tree starting with Black to move: its first move completes ply 2.
     const root = { ...fixtureNode("start", { halfMoves: 1 }), move: null, san: null };

@@ -1619,3 +1619,12 @@ finding ids and date.
 - **Ruled out:** Keeping "Reference Database (Lumbra + Lichess)" as the catalog title. Renaming the Settings star.
 - **Decided by the implementing session (not Felix's words):** an existing copy whose workspace leaf or Info.Title is the former catalog title still counts as installed; a name the user chose on that file stays. Technical record: d-20261209-12.
 - **Date:** 2026-12-09.
+
+## 2026-12-09 — Arrow keys and named positions after a transposition (feedback sheet rows 66 and 69)
+
+- **Question:** At the end of a repertoire line whose position goes on in another branch, the right arrow key jumps there, but the left arrow key then walks back through that other branch instead of the line the user came from (row 66). A name created there is listed at the top of the named-position list instead of under the opening the user came from (row 69).
+- **Choice (Felix, 2026-12-09, accepting the recommendations):** The left arrow key after such a jump brings the user back to the end of the line they came from. The jump stays remembered while they move on in the new branch and is forgotten when they click somewhere else. A named position is nested by position: a name without a named position on its own moves is listed under the named part whose line transposes into it.
+- **Felix's words (verbatim, 2026-12-09):** "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** Nesting by the route the user came by; moving names that already sit inside a named part.
+- **Decided by the implementing session (not Felix's words):** a repetition on the own line is no jump; annotation writes (engine scores, comments, arrows) keep a jump, an edit that moves either end of it drops it, and a practice drill drops it; the leaf a name is nested through must lie in a named part and outside the name's own part; both lists (Practice → Build and the Library card) use one rule. Technical record: d-20261209-15.
+- **Date:** 2026-12-09.

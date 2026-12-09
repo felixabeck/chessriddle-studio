@@ -26,6 +26,7 @@ Repertuvarını {{label:Board.Tabs.Practice}} sekmesinde çalış:
 Analiz tahtasındaki notasyonda:
 - Yalnızca bir hamle uzunluğundaki bir yan varyant, tamamlanmamış dalları fark edebilmeniz için {{label:Notation.OpenVariation}} olarak kesikli çerçeveyle gösterilir. Bir sonrakine atlamak için {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} kısayoluna basın.
 - Bir konum aynı repertuvarın başka bir dalında da ortaya çıktığında hamlenin yanında bir {{label:Notation.Transposition}} simgesi görünür; diğer dala atlamak için bu simgeye tıklayın.
+- Konumu başka bir dalda devam eden bir varyantın sonunda sağ ok tuşu oradan devam eder. O dalda kaldığınız sürece sol ok tuşu sizi geldiğiniz varyantın sonuna geri götürür; başka bir yere tıkladıktan sonra diğer dal boyunca geri gider.
 
 Kendi birkaç yanıtınız:
 Bir repertuvar bir konumda çoğu zaman kendi birden fazla yanıtınızı içerir, örneğin rakip tek birine hazırlanamasın diye hazırlanmış iki yanıt. Bu normaldir: antrenmanda repertuvarın bir konumda içerdiği kendi her yanıtınız doğru sayılır ve antrenman oynadığınız hamleden devam eder. İlk kez gördüğünüz bir konum ilk yanıtı öğretir. Bir hamleyi repertuvarda oynamadığınız bir varyant olarak tutmak için onu hata olarak işaretleyin (?, ?? veya ?!): antrenman onu o zaman yanlış sayar ve hiç sormaz.
@@ -53,6 +54,7 @@ Herhangi bir analiz tahtasından bir repertuvara varyant aktarmak için tahtanı
 Adlandırılmış konumlar ve ağacın bir bölümü:
 - Notasyondaki bir hamleye sağ tıklayıp {{label:Notation.Name.NamePosition}} seçeneğini seçerek ulaştığı konuma ad verin, örneğin "Najdorf". {{label:Notation.Name.Rename}} ve {{label:Notation.Name.Remove}} bir adı değiştirir veya kaldırır.
 - {{label:Board.Tabs.Repertoire}} sekmesi {{label:Board.Practice.Build.NamedPositions}} öğelerini ağaç sırasıyla varyantları ve vadesi gelen kartlarıyla listeler; tablo bir {{label:Board.Practice.Build.Lines}} sütunu gösterir. Oraya gitmek ve yalnızca o bölümü göstermek için adlandırılmış bir konuma tıkla; menüsündeki {{label:Board.Practice.Build.TrainPart}}, {{label:Board.Tabs.Practice}} sekmesini açar ve yalnızca o bölümü çalıştırır.
+- Kendi hamleleri üzerinde üstünde adlandırılmış konum olmayan adlandırılmış bir konum, varyantı ona geçen adlandırılmış bölümün altında listelenir; böylece bir geçişi izledikten sonra eklediğiniz ad, geldiğiniz açılışın altında kalır.
 - Bir hamleye sağ tıklayıp {{label:Notation.Focus.ShowLinesFromHere}} seçeneğini seçerek yalnızca altındaki bölümü gösterin: oraya götüren hamleler yorumlarıyla birlikte tek bir düz hat olarak görünür, ardından altındaki her şey gelir. Notasyon başlığındaki {{label:Notation.Focus.ShowWhole}} tüm ağacı yeniden gösterir.
 - Görünümde 400 hamleden fazlası olduğunda, adlandırılmış bir konum adı ve varyant sayısıyla tek satır halinde katlanmış olarak açılır; açmak için satıra tıklayın.
 - Notasyon başlığındaki {{label:Notation.CollapseAll}}, adlandırılmış tüm konumları yeniden daraltır ve listeyi en başa götürür; böylece açılışlarının kısa listesini görürsün. Başka bir hamleye geçene kadar tahta olduğu yerde kalır; yan varyantlar olduğu gibi kalır.

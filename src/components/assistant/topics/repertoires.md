@@ -25,6 +25,7 @@ Practise your repertoire in the {{label:Board.Tabs.Practice}} tab:
 In the notation on the analysis board:
 - A side line that is only one move long is framed with a dashed border as an {{label:Notation.OpenVariation}} so you can spot unfinished branches. Press the {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} shortcut to jump to the next one.
 - When a position appears in another branch of the same repertoire, a {{label:Notation.Transposition}} icon appears beside the move; click it to jump to the other branch.
+- At the end of a line whose position goes on in another branch, the right arrow key continues there. While you stay in that branch, the left arrow key brings you back to the end of the line you came from; after a click elsewhere it walks back through the other branch.
 
 Several replies of your own:
 A repertoire often holds more than one reply of yours in a position, for example two prepared answers so opponents cannot prepare against one. That is normal: in practice every reply of yours that the repertoire holds in a position counts as correct, and practice goes on from the move you played. A position you see for the first time teaches the first reply. To keep a move in the repertoire as a line you do not play, mark it as a mistake (?, ?? or ?!): practice then counts it as wrong and never asks for it.
@@ -52,6 +53,7 @@ To bring lines into a repertoire from any analysis board, choose {{label:Reperto
 Named positions and one part of the tree:
 - Right-click a move in the notation and choose {{label:Notation.Name.NamePosition}} to name the position it reaches, for example "Najdorf". {{label:Notation.Name.Rename}} and {{label:Notation.Name.Remove}} change or remove a name.
 - The {{label:Board.Tabs.Repertoire}} tab lists the {{label:Board.Practice.Build.NamedPositions}} in tree order with their lines and due cards, and the table shows a {{label:Board.Practice.Build.Lines}} column. Click a named position to go there and show only that part; {{label:Board.Practice.Build.TrainPart}} in its menu opens {{label:Board.Tabs.Practice}} and practises just that part.
+- A named position with no named position above it on its own moves is listed below the named part whose line transposes into it, so a name you add after following a transposition stays with the opening you came from.
 - Right-click a move and choose {{label:Notation.Focus.ShowLinesFromHere}} to show only the part below it: the moves that lead there appear as one plain line with their comments, followed by everything below. {{label:Notation.Focus.ShowWhole}} in the notation's header shows the whole tree again.
 - When more than 400 moves are in view, a named position opens folded, as one row with its name and line count; click the row to unfold it.
 - {{label:Notation.CollapseAll}} in the notation's header folds every named position again and takes the list back to its top, so you see the short list of your openings. The board stays where it is until you go to another move; side lines stay as they are.

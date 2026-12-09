@@ -26,6 +26,7 @@ Bygg repertoaret ditt i fanen {{label:Board.Tabs.Repertoire}}:
 I notasjonen på analysebrettet:
 - En sidevariant som bare er ett trekk lang får en stiplet ramme som {{label:Notation.OpenVariation}} slik at du ser uferdige grener. Trykk hurtigtasten {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} for å hoppe til den neste.
 - Når en stilling dukker opp i en annen gren av det samme repertoaret, vises et {{label:Notation.Transposition}}-ikon ved siden av trekket; klikk på det for å hoppe til den andre grenen.
+- På slutten av en linje der stillingen fortsetter i en annen gren, går piltasten til høyre videre der. Så lenge du blir i den grenen, tar piltasten til venstre deg tilbake til slutten av linjen du kom fra; etter et klikk et annet sted går den tilbake gjennom den andre grenen.
 
 Flere egne svar:
 Et repertoar har ofte mer enn ett eget svar i en stilling, for eksempel to forberedte svar så motstanderen ikke kan forberede seg mot ett. Det er normalt: på trening teller hvert eget svar som repertoaret har i en stilling som riktig, og treningen går videre fra trekket du spilte. En stilling du ser for første gang, lærer det første svaret. Vil du beholde et trekk i repertoaret som en linje du ikke spiller, merk det som en feil (?, ?? eller ?!): treningen teller det da som feil og spør aldri om det.
@@ -53,6 +54,7 @@ For å hente linjer inn i et repertoar fra et hvilket som helst analysebrett vel
 Navngitte stillinger og én del av treet:
 - Høyreklikk et trekk i notasjonen og velg {{label:Notation.Name.NamePosition}} for å navngi stillingen det når, for eksempel «Najdorf». {{label:Notation.Name.Rename}} og {{label:Notation.Name.Remove}} endrer eller fjerner et navn.
 - Fanen {{label:Board.Tabs.Repertoire}} viser {{label:Board.Practice.Build.NamedPositions}} i treets rekkefølge med linjer og forfalte kort, og tabellen viser en kolonne {{label:Board.Practice.Build.Lines}}. Klikk på en navngitt stilling for å gå dit og bare vise den delen; {{label:Board.Practice.Build.TrainPart}} i menyen åpner {{label:Board.Tabs.Practice}} og øver bare på den delen.
+- En navngitt stilling uten en navngitt stilling over seg på sine egne trekk vises under den navngitte delen der linjen går over i den, så et navn du legger til etter å ha fulgt en trekkomstilling, blir værende hos åpningen du kom fra.
 - Høyreklikk et trekk og velg {{label:Notation.Focus.ShowLinesFromHere}} for å vise bare delen under det: trekkene som leder dit vises som én enkel linje med kommentarene sine, fulgt av alt nedenfor. {{label:Notation.Focus.ShowWhole}} i overskriften til notasjonen viser hele treet igjen.
 - Når mer enn 400 trekk er i visningen, åpnes en navngitt stilling sammenslått som én rad med navn og antall linjer; klikk på raden for å folde den ut.
 - {{label:Notation.CollapseAll}} i notasjonens topplinje slår sammen alle navngitte stillinger igjen og går tilbake til toppen av listen, slik at du ser den korte listen over åpningene dine. Brettet blir stående til du går til et annet trekk; sidevarianter blir som de er.

@@ -538,6 +538,78 @@ export function nextContinuation(
     return { path: target.path, children: target.node.children };
 }
 
+/**
+ * A step through a transposition: the right arrow at the leaf `origin` went on at `target`, the
+ * first other node of the same position with moves (`nextContinuation`). Session-only, never
+ * persisted; the store's own subscription drops it (`dropStaleJumps`).
+ */
+type TranspositionJump = { origin: number[]; target: number[]; boardState: string };
+
+function nodeOnPath(root: TreeNode, path: readonly number[]): TreeNode | null {
+    return getResolvedPathLength(root, path) === path.length
+        ? getNodeAtPath(root, [...path])
+        : null;
+}
+
+/**
+ * Whether `jump` still names the two nodes it was taken between. Annotation writes copy the tree
+ * but keep both nodes on their paths; an edit that moves or removes either one ends the jump.
+ */
+function jumpHolds(jump: TranspositionJump, root: TreeNode): boolean {
+    const origin = nodeOnPath(root, jump.origin);
+    const target = nodeOnPath(root, jump.target);
+    return (
+        origin !== null &&
+        target !== null &&
+        target.children.length > 0 &&
+        getBoardState(origin.fen) === jump.boardState &&
+        getBoardState(target.fen) === jump.boardState
+    );
+}
+
+/**
+ * The one place jumps are forgotten, run on every state change: a practice drill clears them, and
+ * from the top every jump goes whose nodes moved or whose continuation the cursor has left (a click
+ * elsewhere). Moving on below the target keeps it. Actions only push.
+ */
+function dropStaleJumps(
+    jumps: TranspositionJump[],
+    state: Pick<TreeStoreState, "root" | "position" | "practicePath">,
+): void {
+    if (jumps.length === 0) return;
+    if (state.practicePath !== null) {
+        jumps.length = 0;
+        return;
+    }
+    while (jumps.length > 0) {
+        const top = jumps[jumps.length - 1];
+        const below =
+            state.position.length > top.target.length && isPrefix(top.target, state.position);
+        if (below && jumpHolds(top, state.root)) return;
+        jumps.pop();
+    }
+}
+
+/**
+ * Remembers the step from `position` into continuation `c` when it goes through a transposition
+ * into another line, so the left arrow can come back. The cursor's own children and a repetition
+ * on its own line (`c` an ancestor, the root included) are no jump: the left arrow walks that line
+ * anyway, as the transposition marker treats own-line occurrences (d-20261124-06).
+ */
+function rememberJump(
+    jumps: TranspositionJump[],
+    state: Pick<TreeStoreState, "root" | "position">,
+    c: { path: number[] },
+): void {
+    if (isPrefix(c.path, state.position) || isPrefix(state.position, c.path)) return;
+    const origin = getNodeAtPath(state.root, state.position);
+    jumps.push({
+        origin: [...state.position],
+        target: [...c.path],
+        boardState: getBoardState(origin.fen),
+    });
+}
+
 /** The next sibling variation's start, or the same fork's main move. No target on the main line. */
 export function nextSiblingVariationOrMainMove(
     root: TreeNode,
@@ -682,6 +754,7 @@ function treeNavigationActions(
     set: TreeSet,
     get: TreeGet,
     moveSoundEnabled: MoveSoundEnabled,
+    jumps: TranspositionJump[],
 ): TreeNavigationActions {
     return {
         currentNode: () => getNodeAtPath(get().root, get().position),
@@ -700,7 +773,9 @@ function treeNavigationActions(
                 const c = nextContinuation(state);
                 if (!c) return {};
                 const index = practicePath === null ? 0 : practicePath[state.position.length];
-                return stepIntoChild(c.path, c.children, index, moveSoundEnabled());
+                const step = stepIntoChild(c.path, c.children, index, moveSoundEnabled());
+                if (step.position) rememberJump(jumps, state, c);
+                return step;
             });
         },
         goToContinuation: (index) => {
@@ -708,13 +783,27 @@ function treeNavigationActions(
                 if (state.practicePath !== null) return {};
                 const c = nextContinuation(state);
                 if (!c) return {};
-                return stepIntoChild(c.path, c.children, index, moveSoundEnabled());
+                const step = stepIntoChild(c.path, c.children, index, moveSoundEnabled());
+                if (step.position) rememberJump(jumps, state, c);
+                return step;
             });
         },
         goToPrevious: () => {
-            set((state) => ({
-                position: state.position.slice(0, -1),
-            }));
+            set((state) => {
+                const parent = state.position.slice(0, -1);
+                // On the first move after a transposition jump: back to where the jump came from.
+                const jump = jumps[jumps.length - 1];
+                if (
+                    state.practicePath === null &&
+                    jump !== undefined &&
+                    jump.target.length === parent.length &&
+                    isPrefix(jump.target, parent) &&
+                    jumpHolds(jump, state.root)
+                ) {
+                    return { position: [...jump.origin] };
+                }
+                return { position: parent };
+            });
         },
 
         goToAnnotation: (annotation, color, mainlineIndices) =>
@@ -1606,7 +1695,11 @@ export const createTreeStore = (
         install(candidate);
         return { success: true, persistence: id ? "saved" : "memory" };
     };
-    const stateCreator: StateCreator<TreeStoreState> = (set, get) => ({
+    const treeStoreState = (
+        set: TreeSet,
+        get: TreeGet,
+        jumps: TranspositionJump[],
+    ): TreeStoreState => ({
         ...initialTree,
         documentId: newDocumentId(),
         history: EMPTY_TREE_HISTORY,
@@ -1683,9 +1776,15 @@ export const createTreeStore = (
             })),
         setLinkedSource: (linkedSource) => set({ linkedSource }),
 
-        ...treeNavigationActions(set, get, moveSoundEnabled),
+        ...treeNavigationActions(set, get, moveSoundEnabled, jumps),
         ...recordingEditActions(set, get, moveSoundEnabled, id),
     });
+    const stateCreator: StateCreator<TreeStoreState> = (set, get, api) => {
+        // Transposition jumps of this store; its subscription is the only place they are dropped.
+        const jumps: TranspositionJump[] = [];
+        api.subscribe((state) => dropStaleJumps(jumps, state));
+        return treeStoreState(set, get, jumps);
+    };
 
     if (id) {
         const persistedCreator = persist(stateCreator, {

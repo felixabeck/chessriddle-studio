@@ -26,6 +26,7 @@ source: 154e534740fc4152
 在分析棋盘的记谱中：
 - 只有一步长的分支会以虚线框标示为 {{label:Notation.OpenVariation}}，方便您发现未完成的分支。按 {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} 快捷键可跳转到下一个此类分支。
 - 当同一开局库的另一分支中也出现相同局面时，着法旁会出现 {{label:Notation.Transposition}} 图标；点击它即可跳转到另一个分支。
+- 在某个变例的末尾，如果该局面在另一分支中继续，按右方向键会在那里继续。只要你留在那个分支中，按左方向键就会回到你来时那个变例的末尾；在别处点击后，它会沿另一分支后退。
 
 多个己方应着：
 开局库在同一局面下往往会包含不止一个己方应着，例如准备两套应对，让对手无法只针对一种做准备。这很正常：练习时，开局库在该局面下包含的每一个己方应着都算正确，练习会从您走的那步继续。第一次见到的局面会教您第一个应着。若想把某步棋作为您不走的变化保留在开局库中，请把它标为错着（?、?? 或 ?!）：练习会把它算作错误，并且从不考它。
@@ -53,6 +54,7 @@ source: 154e534740fc4152
 已命名的局面与树的一部分：
 - 右键点击记谱中的着法并选择 {{label:Notation.Name.NamePosition}}，可为其到达的局面命名，例如“Najdorf”。{{label:Notation.Name.Rename}} 和 {{label:Notation.Name.Remove}} 可修改或移除名称。
 - {{label:Board.Tabs.Repertoire}} 选项卡按树的顺序列出 {{label:Board.Practice.Build.NamedPositions}}，并显示其变例数和到期卡片，表格中有一列 {{label:Board.Practice.Build.Lines}}。点击已命名的局面即可前往并只显示该部分；其菜单中的 {{label:Board.Practice.Build.TrainPart}} 会打开 {{label:Board.Tabs.Practice}} 并只练习该部分。
+- 如果一个已命名的局面在自己的着法上方没有已命名的局面，它会列在其变例转入该局面的那个已命名部分下面，因此你在跟随换序之后添加的名称会留在你来时的开局下。
 - 右键点击着法并选择 {{label:Notation.Focus.ShowLinesFromHere}} 可只显示其下方的部分：通往该处的着法会连同其评论显示为一条平铺主线，后面紧接其下方的全部内容。记谱标题栏中的 {{label:Notation.Focus.ShowWhole}} 可重新显示整棵树。
 - 当视野中超过 400 步着法时，已命名的局面会折叠打开，只显示为一行名称和变化数；点击该行即可展开。
 - 记谱标题栏中的 {{label:Notation.CollapseAll}} 会重新折叠所有已命名的局面，并回到列表顶部，让你看到开局的简短列表。在你转到其他着法之前，棋盘保持不变；支线保持原样。

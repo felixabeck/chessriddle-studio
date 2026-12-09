@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { RepertoireChapterNode } from "@/state/repertoireIndex";
+import { indexedNamedPositions } from "./repertoireCounts";
 import {
-    indexedNamedPositions,
     isSingleTreeRepertoire,
     nearestPositionName,
     repertoireLayoutOf,
@@ -45,6 +45,36 @@ test("marking a game as the single tree keeps its other headers and tags", () =>
     expect(headers.other.RepertoireLayout).toBe("chapters");
 });
 
+test("the Library card lists a name below the named part whose leaf transposes into its line", () => {
+    const node = (
+        parent: number,
+        boardState: string,
+        path: number[],
+        hasContinuation: boolean,
+        name?: string,
+    ): RepertoireChapterNode => ({
+        boardState,
+        parent,
+        san: "x",
+        path,
+        halfMoves: path.length,
+        hasContinuation,
+        ...(name !== undefined ? { name } : {}),
+    });
+    const named = indexedNamedPositions([
+        node(-1, "root", [], true),
+        node(0, "d4", [0], true),
+        node(1, "X", [0, 0], true),
+        node(2, "h4", [0, 0, 0], false, "5. h4"),
+        node(0, "c4", [1], true, "Grünfeld"),
+        node(4, "X", [1, 0], false),
+    ]);
+    expect(named.map(({ name, depth, lines }) => [name, depth, lines])).toEqual([
+        ["Grünfeld", 0, 1],
+        ["5. h4", 1, 1],
+    ]);
+});
+
 /** root → e4 [King pawn] → (e5 [Open] → Nf3, Nc3) | c5 ; root → d4 */
 function indexedTree(): RepertoireChapterNode[] {
     const node = (
@@ -61,7 +91,7 @@ function indexedTree(): RepertoireChapterNode[] {
         hasContinuation: false,
         ...(name !== undefined ? { name } : {}),
     });
-    return [
+    const nodes = [
         node(-1, null, []),
         node(0, "e4", [0], "King pawn"),
         node(1, "e5", [0, 0], "Open"),
@@ -70,6 +100,8 @@ function indexedTree(): RepertoireChapterNode[] {
         node(1, "c5", [0, 1]),
         node(0, "d4", [1]),
     ];
+    for (const { parent } of nodes) if (parent >= 0) nodes[parent].hasContinuation = true;
+    return nodes;
 }
 
 test("named positions of an indexed tree come in tree order with nesting and line counts", () => {

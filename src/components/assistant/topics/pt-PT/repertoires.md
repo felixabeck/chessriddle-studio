@@ -26,6 +26,7 @@ Pratica o teu repertório no separador {{label:Board.Tabs.Practice}}:
 Na notação do tabuleiro de análise:
 - Uma linha secundária com apenas um lance é destacada com uma moldura tracejada como {{label:Notation.OpenVariation}} para identificar ramos inacabados. Prima o atalho {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} para saltar para a próxima.
 - Quando uma posição aparece noutro ramo do mesmo repertório, surge um ícone {{label:Notation.Transposition}} junto ao lance; clique nele para saltar para o outro ramo.
+- No fim de uma linha cuja posição continua noutro ramo, a tecla de seta para a direita continua lá. Enquanto ficares nesse ramo, a tecla de seta para a esquerda leva-te de volta ao fim da linha de onde vieste; depois de um clique noutro sítio, recua pelo outro ramo.
 
 Várias respostas suas:
 Um repertório tem muitas vezes mais de uma resposta sua numa posição, por exemplo duas respostas preparadas para que o adversário não se possa preparar contra uma só. É normal: no treino, cada resposta sua que o repertório tem numa posição conta como certa, e o treino continua a partir do lance jogado. Uma posição que vê pela primeira vez ensina a primeira resposta. Para manter um lance no repertório como uma linha que não joga, marque-o como erro (?, ?? ou ?!): o treino conta-o então como errado e nunca o pede.
@@ -53,6 +54,7 @@ Para trazer linhas para um repertório a partir de qualquer tabuleiro de anális
 Posições com nome e uma parte da árvore:
 - Clique com o botão direito num lance da notação e escolha {{label:Notation.Name.NamePosition}} para dar nome à posição que atinge, por exemplo «Najdorf». {{label:Notation.Name.Rename}} e {{label:Notation.Name.Remove}} mudam ou removem um nome.
 - O separador {{label:Board.Tabs.Repertoire}} lista as {{label:Board.Practice.Build.NamedPositions}} pela ordem da árvore com as suas linhas e cartões pendentes, e a tabela mostra uma coluna {{label:Board.Practice.Build.Lines}}. Clica numa posição com nome para ires lá e mostrares só essa parte; {{label:Board.Practice.Build.TrainPart}} no seu menu abre {{label:Board.Tabs.Practice}} e pratica só essa parte.
+- Uma posição com nome sem outra posição com nome acima nos seus próprios lances aparece abaixo da parte com nome cuja linha transpõe para ela, por isso um nome que acrescentas depois de seguir uma transposição fica com a abertura de onde vieste.
 - Clique com o botão direito num lance e escolha {{label:Notation.Focus.ShowLinesFromHere}} para mostrar apenas a parte abaixo dele: os lances que conduzem até aí aparecem numa só linha simples com os seus comentários, seguidos de tudo o que está abaixo. {{label:Notation.Focus.ShowWhole}} no cabeçalho da notação volta a mostrar toda a árvore.
 - Quando há mais de 400 lances visíveis, uma posição com nome abre recolhida numa única linha com o nome e o número de linhas; clique na linha para a expandir.
 - {{label:Notation.CollapseAll}} no cabeçalho da notação volta a recolher todas as posições com nome e leva a lista ao início, para veres a lista curta das tuas aberturas. O tabuleiro fica onde está até ires para outro lance; as variantes secundárias ficam como estão.

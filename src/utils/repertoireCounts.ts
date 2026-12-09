@@ -5,7 +5,9 @@ import {
     inScopeCards,
 } from "@/components/files/opening";
 import { isPrefix } from "./misc";
+import type { RepertoireChapterNode } from "@/state/repertoireIndex";
 import type { LineMove } from "./namedPositionLines";
+import { nestNamedPositions, type NestingNode } from "./namedPositionNesting";
 import type { Position } from "./practicePosition";
 import { getBoardState, getMemoizedBoardStateMap, type TreeNode } from "./treeReducer";
 
@@ -199,29 +201,101 @@ export type NamedPosition = {
     node: TreeNode;
     path: number[];
     name: string;
-    /** Named positions above it on its path: its indent in the list. */
+    /** Named positions it is listed below: its indent in the list. */
     depth: number;
 };
 
-/** Every named position of `root` in tree order, with its nesting below other named positions. */
+/**
+ * Every named position of `root` in list order, each indented below the named position it belongs
+ * to, by its own path or by a line that transposes into it (`nestNamedPositions`).
+ */
 export function collectNamedPositions(root: TreeNode): NamedPosition[] {
-    const named: NamedPosition[] = [];
-    const stack: { node: TreeNode; path: number[]; depth: number }[] = [];
-    for (let index = root.children.length - 1; index >= 0; index -= 1) {
-        stack.push({ node: root.children[index], path: [index], depth: 0 });
-    }
+    const flat: { node: TreeNode; path: number[] }[] = [];
+    const nodes: NestingNode[] = [];
+    const stack: { node: TreeNode; path: number[]; parent: number }[] = [
+        { node: root, path: [], parent: -1 },
+    ];
     while (stack.length > 0) {
         const frame = stack.pop();
         if (!frame) break;
-        const { node, path, depth } = frame;
-        const name = node.positionName;
-        if (name !== undefined) named.push({ node, path, name, depth });
-        const childDepth = name !== undefined ? depth + 1 : depth;
-        for (let index = node.children.length - 1; index >= 0; index -= 1) {
-            stack.push({ node: node.children[index], path: [...path, index], depth: childDepth });
+        const { node, path, parent } = frame;
+        const index = nodes.length;
+        flat.push({ node, path });
+        nodes.push({
+            parent,
+            boardState: getBoardState(node.fen),
+            hasContinuation: node.children.length > 0,
+            name: node.positionName,
+        });
+        for (let child = node.children.length - 1; child >= 0; child -= 1) {
+            stack.push({ node: node.children[child], path: [...path, child], parent: index });
         }
     }
-    return named;
+    return nestNamedPositions(nodes).map(({ index, depth }) => ({
+        node: flat[index].node,
+        path: flat[index].path,
+        name: nodes[index].name!,
+        depth,
+    }));
+}
+
+/**
+ * A named position of an indexed tree, as the Library card lists it. It lives here, not beside the
+ * layout tag the entry loads, so the nesting rule stays out of the entry bundle.
+ */
+export type IndexedNamedPosition = {
+    /** Child-index path from the root. */
+    path: number[];
+    boardState: string;
+    name: string;
+    /** Its moves from the chapter's start, each ply anchored to the chapter's start position. */
+    line: () => readonly LineMove[];
+    /** Named positions it is listed below: its indent. */
+    depth: number;
+    /** Lines ending at or below it (its leaves). */
+    lines: number;
+};
+
+/**
+ * Every named position of an indexed tree (`nodes` in pre-order with parent indices) in list order,
+ * nested as `nestNamedPositions` decides, with its line count.
+ */
+export function indexedNamedPositions(
+    nodes: readonly RepertoireChapterNode[],
+): IndexedNamedPosition[] {
+    const lines = new Array<number>(nodes.length).fill(0);
+    // Pre-order puts every child after its parent, so a backward pass sums children first.
+    for (let index = nodes.length - 1; index >= 0; index -= 1) {
+        if (lines[index] === 0) lines[index] = 1;
+        const parent = nodes[index].parent;
+        if (parent >= 0) lines[parent] += lines[index];
+    }
+    return nestNamedPositions(nodes).map(({ index, depth }) => {
+        const node = nodes[index];
+        return {
+            path: node.path,
+            boardState: node.boardState,
+            name: node.name!,
+            line: () => indexedLine(nodes, index),
+            depth,
+            lines: lines[index],
+        };
+    });
+}
+
+/**
+ * The moves from the chapter's start to `nodes[index]`, following the parent indices. Pre-order
+ * puts every parent before its child, so the walk only ever steps to a smaller index and ends.
+ */
+function indexedLine(nodes: readonly RepertoireChapterNode[], index: number): LineMove[] {
+    const line: LineMove[] = [];
+    for (let at = index; at >= 0 && at < nodes.length; ) {
+        const { san, halfMoves, parent } = nodes[at];
+        if (san !== null) line.push({ san, halfMoves });
+        if (parent >= at) break;
+        at = parent;
+    }
+    return line.reverse();
 }
 
 /** The moves from `root` along `path`, each with the ply it completes. */

@@ -26,6 +26,7 @@ Buduj swój repertuar na karcie {{label:Board.Tabs.Repertoire}}:
 W notacji na tablicy analizy:
 - Odgałęzienie o długości zaledwie jednego ruchu ma przerywaną ramkę jako {{label:Notation.OpenVariation}}, co pomaga wychwycić niedokończone warianty. Naciśnij skrót {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}}, aby przejść do kolejnego.
 - Gdy pozycja występuje w innej gałęzi tego samego repertuaru, obok ruchu pojawia się ikona {{label:Notation.Transposition}}; kliknij ją, aby przeskoczyć do tamtej gałęzi.
+- Na końcu wariantu, którego pozycja ma ciąg dalszy w innej gałęzi, klawisz strzałki w prawo prowadzi dalej tam. Dopóki zostajesz w tej gałęzi, klawisz strzałki w lewo wraca na koniec wariantu, z którego przyszedłeś; po kliknięciu w innym miejscu cofa się przez tamtą gałąź.
 
 Kilka własnych odpowiedzi:
 Repertuar często zawiera więcej niż jedną własną odpowiedź w pozycji, na przykład dwie przygotowane odpowiedzi, żeby przeciwnik nie mógł przygotować się na jedną. To normalne: w treningu każda własna odpowiedź, którą repertuar zawiera w pozycji, liczy się jako poprawna, a trening idzie dalej od zagranego ruchu. Pozycja, którą widzisz pierwszy raz, uczy pierwszej odpowiedzi. Aby zachować ruch w repertuarze jako wariant, którego nie grasz, oznacz go jako błąd (?, ?? lub ?!): trening liczy go wtedy jako zły i nigdy o niego nie pyta.
@@ -53,6 +54,7 @@ Aby przenieść warianty do repertuaru z dowolnej szachownicy analizy, wybierz {
 Nazwane pozycje i jedna część drzewa:
 - Kliknij prawym przyciskiem ruch w notacji i wybierz {{label:Notation.Name.NamePosition}}, aby nazwać pozycję, do której prowadzi, na przykład „Najdorf”. {{label:Notation.Name.Rename}} i {{label:Notation.Name.Remove}} zmieniają lub usuwają nazwę.
 - Karta {{label:Board.Tabs.Repertoire}} wymienia {{label:Board.Practice.Build.NamedPositions}} w kolejności drzewa z ich wariantami i zaległymi kartami, a tabela pokazuje kolumnę {{label:Board.Practice.Build.Lines}}. Kliknij nazwaną pozycję, aby do niej przejść i pokazać tylko tę część; {{label:Board.Practice.Build.TrainPart}} w jej menu otwiera {{label:Board.Tabs.Practice}} i ćwiczy tylko tę część.
+- Nazwana pozycja, nad którą w jej własnych ruchach nie ma nazwanej pozycji, jest wymieniona pod nazwaną częścią, której wariant przechodzi w nią. Nazwa dodana po przejściu przez transpozycję zostaje więc przy debiucie, z którego przyszedłeś.
 - Kliknij ruch prawym przyciskiem i wybierz {{label:Notation.Focus.ShowLinesFromHere}}, aby pokazać wyłącznie część poniżej niego: ruchy prowadzące do tego miejsca pojawiają się jako jedna prosta linia z komentarzami, a po niej wszystko poniżej. {{label:Notation.Focus.ShowWhole}} w nagłówku notacji przywraca całe drzewo.
 - Gdy w widoku jest ponad 400 ruchów, nazwana pozycja otwiera się zwinięta w jeden wiersz z nazwą i liczbą wariantów; kliknij ten wiersz, aby go rozwinąć.
 - {{label:Notation.CollapseAll}} w nagłówku notacji ponownie zwija wszystkie nazwane pozycje i przewija listę na początek, więc widzisz krótką listę swoich debiutów. Szachownica zostaje tam, gdzie jest, dopóki nie przejdziesz do innego ruchu; warianty boczne zostają bez zmian.

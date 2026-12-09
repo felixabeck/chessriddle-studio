@@ -33,7 +33,7 @@ import GamePreview from "../databases/GamePreview";
 import GameSelector, { type GameSelectorRow } from "../panels/info/GameSelector";
 import { NamedPositionList, type NamedPositionEntry } from "../panels/practice/NamedPositionList";
 import type { FocusLanding } from "@/state/atoms";
-import { indexedNamedPositions, type IndexedNamedPosition } from "@/utils/repertoireLayout";
+import { indexedNamedPositions, type IndexedNamedPosition } from "@/utils/repertoireCounts";
 import type { FileMetadata } from "./file";
 import { singleTreeChapterOf } from "./repertoireColor";
 import { reorderFileLines, type MoveLines } from "./reorderLines";
