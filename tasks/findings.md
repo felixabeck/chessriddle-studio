@@ -32988,3 +32988,18 @@ Fixed in 99cafe1b6: a player tab's form takes the popover's initial focus (`data
 * **Fix:** set `source: 2193efba11ecff3d` in the 14 translated `repertoires.md` files (their text already carries the new bullets) and run `src/components/assistant/topics.test.ts`.
 * **Handled 2026-12-09 (Claude Code, Opus 5.5):** the 14 translated `repertoires.md` files carry `source: 2193efba11ecff3d`, the hash of the current English topic; their text already held the two bullets of a328c5f27. `src/components/assistant/topics.test.ts` 24 passed. Reviewed by Grok correctness and root-cause lenses (both APPROVED).
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ce5b4c0d71c806372cb0b21adbcdd42917ca095acab09c41643e853e33ae5509","header_sha256":"568eb2f3a3117501270fcdd287230be9186ba681fd4cc95be34e88b65e2dfc26","header_status":"handled","input_sha256":"cfcc6bed61e04c2e7e6d799a49e67a78824c9cf474927adb8b60c2909d085515","kind":"mutation-receipt","operation":"513ecf887223699dd3a46a4423fbfa1c547de49567cf15529725459e955d7d40","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-12"],"target":"f-20261209-12","v":1} -->
+
+---
+
+## 2026-12-09 — filed through the inbox spool
+
+### The tracking-sheet import's new toolbar button and notice line moved two committed coach-page snapshots, so e2e (3/3) is red after 5ab836866
+
+* **ID:** f-20261209-13 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-09, Test run of e55408575
+* **CI run:** 48409402332
+* **Where:** `e2e/coach-page.spec.ts:6138` (`game-import-saved-tab.png` in coach-page and coach-page-320) and `e2e/coach-page.spec.ts:2983` (`coach-8-notice-end.png` in coach-page-320).
+* **Failure scenario:** 5ab836866 adds "Notes from my tracking sheet…" beside "Notes from my annotated games…" on the Game notes tab and a tracking-sheet line to the personal Coach notice. The two screenshots still show the toolbar without the button and the notice end before the new line, so the three tests fail in the e2e (3/3) job of run 48409402332.
+* **Defect:** The committed snapshots predate the intended toolbar button and notice line. The pages themselves are correct.
+* **Open question:** none; the chat-pictures build (worktree coach-chat-pictures) re-records the three snapshots in the e2e container, where the diff shows only the new button (and, for the notice, the tracking-sheet and pictures lines).
