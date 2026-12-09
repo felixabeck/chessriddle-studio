@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, gestiscilo come file o come un unico albero, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni. Gli elenchi mostrano le linee sotto una posizione e le posizioni con più mosse tue.
-source: 154e534740fc4152
+source: 2193efba11ecff3d
 ---
 
 I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}.

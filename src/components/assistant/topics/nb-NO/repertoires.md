@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, før det som filer eller som ett tre, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer. Lister viser linjene under en stilling og stillingene der du har flere egne trekk.
-source: 154e534740fc4152
+source: 2193efba11ecff3d
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}.

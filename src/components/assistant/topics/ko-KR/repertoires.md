@@ -2,7 +2,7 @@
 id: repertoires
 title: 오프닝 레퍼토리
 summary: 레퍼토리 만들기, 파일 또는 하나의 트리로 관리하기, 수순 가져오기 및 추가하기, 국면에 이름 붙여 일부만 작업하기, 참조 데이터베이스를 기준으로 수순 구축하기, 간격 반복 학습으로 연습하기, 한 국면에서 여러 내 응수 유지하기, 미완성 변형 수순·전위 추적하기. 목록으로 한 포지션 아래의 변화와 내 수가 여러 개인 포지션을 볼 수 있습니다.
-source: 154e534740fc4152
+source: 2193efba11ecff3d
 ---
 
 레퍼토리는 분석 보드에 {{label:Board.Tabs.Repertoire}} 탭과 {{label:Board.Tabs.Practice}} 탭을 추가하는 레퍼토리 유형의 PGN 파일입니다. 레퍼토리 보드는 {{label:Board.Tabs.Repertoire}} 탭에서 열립니다.
