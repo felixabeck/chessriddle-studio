@@ -1976,6 +1976,20 @@ describe("DatabasePanel", () => {
         await vi.waitFor(() => expect(sources()).toHaveLength(2));
 
         const second = await sourceFilters(1);
+        // Opening focuses the form, not the From date, whose calendar would open by itself.
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(document.activeElement?.getAttribute("placeholder")).not.toBe("Common.StartDate");
+        expect(second.contains(document.activeElement)).toBe(true);
+        expect(document.querySelector("[data-dates-dropdown]")).toBeNull();
+        // Shift+Tab from the form goes to its last control, so focus stays in the popover.
+        const form = document.activeElement as HTMLElement;
+        await act(async () => {
+          form.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true }),
+          );
+        });
+        expect(document.activeElement).not.toBe(form);
+        expect(form.contains(document.activeElement)).toBe(true);
         // Dates and Elo stay: they are the column's shared filters.
         expect(second.querySelector('input[placeholder="Common.StartDate"]')).not.toBeNull();
         expect(second.textContent).toContain("Board.Database.Local.Elo");
@@ -1991,7 +2005,9 @@ describe("DatabasePanel", () => {
           expect(document.querySelector("[data-explorer-filters]")).toBeNull(),
         );
         const first = await sourceFilters(0);
-        expect(first.querySelector(".mantine-Autocomplete-input")).not.toBeNull();
+        // A column with a player field still opens with that field focused.
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(document.activeElement).toBe(first.querySelector(".mantine-Autocomplete-input"));
         expect(first.querySelector('input[type="radio"]')).not.toBeNull();
       });
 

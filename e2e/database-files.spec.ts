@@ -5445,6 +5445,12 @@ test("database-files: Prepare on board shows a linked opponent's over-the-board,
     await page.keyboard.press("Escape");
     await expect(filters).toHaveCount(0);
     await comparisonFilters.click();
+    // Opening focuses the form, not the From date, so no calendar opens by itself.
+    await expect(filters.locator("[data-autofocus]")).toBeFocused();
+    await expect(page.locator("[data-dates-dropdown]")).toHaveCount(0);
+    // Shift+Tab from the form stays in the popover, so Escape still closes it below.
+    await page.keyboard.press("Shift+Tab");
+    await expect(filters.locator(":focus")).toHaveCount(1);
     // The tab's colour is its own one-click button; the filters offer no colour or player.
     await expect(filters.getByRole("radio")).toHaveCount(0);
     await expect(filters.getByRole("textbox", { name: "Search" })).toHaveCount(0);
