@@ -20115,3 +20115,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the requested feature's view and text. Reversal path: lower the total again when a later change removes text or code.
 * **Decided by:** Claude Code build run coach-memory-core, 2026-12-09 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"2a46cbbdfba4015044336e75ed727e229b6b7d692992c5773752df6b6b7bf943","input_sha256":"d2c763e44daa9eeb11722784be6fa901f00cb53c010ecfa031f1cbf5b4888c75","kind":"mutation-receipt","operation":"05dabafbc9a42136c49d4cdab189a95b4a828d5dfb9ca4e65ca696690e62c48a","options":{"section":null},"request_id_sha256":null,"results":["d-20261209-11"],"target":"decisions-ledger","v":1} -->
+
+### d-20261209-12 — How does an existing combined catalog copy survive a title change?
+
+* **Question:** How does an existing install of the combined catalog database survive renaming its catalog title from "Reference Database (Lumbra + Lichess)" to "Lumbra + Lichess"?
+* **Governs:** src/utils/db.ts, src/catalogs/databases.json
+* **Chosen:** Combined entries carry `formerTitles`. Install identity is any of those workspace leaves (`${title}.db3`). A new build writes the current title's leaf and deletes the found installed copy. Library and explorer show the current catalog title only when Info.Title is a former catalog title; a name the user chose stays. Schema uniqueness covers titles and former titles together.
+* **Rejected:** Treating the old leaf as uninstalled (the card would offer Install beside a working copy). Remapping every title on a matching leaf (a user rename would be overwritten).
+* **Reason:** Catalog identity is the workspace leaf, not Info.Title. Felix named the product "Lumbra + Lichess" and already has a copy under the former title. Reversal path: restore the former title and drop `formerTitles`.
+* **Decided by:** Felix (product name, 2026-12-09); Grok (identity mapping), full auto on master · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"2c29631157b9228223cd70eacd706b3cd9f91a4e9f5becbb324cb88cba0571f7","input_sha256":"337c6e872e60b333b1f2873f8e13aa140b0023c14f8d062bbabdad6e1a11cf9d","kind":"mutation-receipt","operation":"67f14ccf32fd0bdbbc1cc54a7b8eceae3b8cd885f2080da333f6515b46417b3f","options":{"section":null},"request_id_sha256":null,"results":["d-20261209-12"],"target":"decisions-ledger","v":1} -->
