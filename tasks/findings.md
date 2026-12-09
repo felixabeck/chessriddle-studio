@@ -32969,3 +32969,20 @@ Fixed in 99cafe1b6: a player tab's form takes the popover's initial focus (`data
 * **Proof:** `pnpm verify:app --endgame-tab-switch` (added by this run) did not reproduce it on 63e396e54. Eight rounds, each a move, then another tab, then back and one more move: a blank New Tab, a new Play tab against the catalog Stockfish with two engine replies, the existing Play tab after its game was aborted, with click and drag moves, Normal, Slow and Instant reply speeds, on a pawn exercise and on a rook exercise judged by the installed `krpkr.tables` (slowest judgement 250 ms). Every round left the tab while the move was still `judging`; every judgement settled and the next move was taken. Felix's app log records no endgame call, so it neither shows nor rules out a judgement that never answered (the guess from the code read).
 * **Fix:** Not known until the trigger is. Needed from Felix: which endgame and reply speed, what the panel showed on return (the "Checking the move" line, a verdict, an error, or nothing), whether the board showed the last move, and whether New position worked.
 * **Repair owner:** unassigned.
+
+---
+
+## 2026-12-09 — filed through the inbox spool
+
+### The repertoires Guide translations carry the old English source hash after a328c5f27, so the frontend CI job is red
+
+* **ID:** f-20261209-12 · **Status:** open · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.5), CI wait after pushing a328c5f27 (feedback rows 66 and 69)
+* **CI run:** 48395502167
+* **Repair owner:** Claude Code session ae90cf14 on tuxedo-atlas, 2026-12-09T21:55:53+01:00
+* **Where:** `src/components/assistant/topics/*/repertoires.md` (14 locales), frontmatter `source:`.
+* **Defect:** a328c5f27 added two bullets to the English `repertoires.md` and their translations, but left each translation's `source:` hash at the old English text (154e534740fc4152). The topics test compares it with the current English hash (2193efba11ecff3d).
+* **Failure scenario:** `Test` run 48395502167, job `frontend`: `src/components/assistant/topics.test.ts` "every required non-English locale translates every English topic with matching refs and source hash" fails with 14 "source hash 154e534740fc4152 does not match 2193efba11ecff3d" lines. Every other job is green. The push gate's related-tests lane did not run this test, because it selects tests by import graph from changed `.ts` files and a Markdown topic is not one.
+* **Fix:** set `source: 2193efba11ecff3d` in the 14 translated `repertoires.md` files (their text already carries the new bullets) and run `src/components/assistant/topics.test.ts`.
