@@ -514,3 +514,89 @@ test("a question marked by a drag in the board's Coach panel stays marked after 
     expect(await markedText()).toBe("");
     await expect(chessboard).toBeFocused();
 });
+
+/** A completed answer of `paragraphs` paragraphs, long enough to fill the transcript quickly. */
+function longAnswer(topic: string, paragraphs: number): PersonalTurnUpdate {
+    const text = Array.from(
+        { length: paragraphs },
+        (_, index) =>
+            `${topic}, point ${index + 1}: compare the candidate moves, check the opponent's forcing replies first, and only then decide on the plan you want to follow.`,
+    ).join("\n\n");
+    return { type: "completed", text, segments: [{ type: "text", text }] };
+}
+
+test("the Coach's transcript keeps its end in view: a sent question at once, notebook changes loaded after the answer, and a way back for a reader who scrolled up", async ({
+    page,
+    mockScenario,
+}) => {
+    await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
+    await prepareCoach(page);
+    await mockScenario({
+        commands: {
+            ...commands(),
+            personal_turn: {
+                results: [
+                    longAnswer("Time management", 8),
+                    longAnswer("Quiet positions", 8),
+                    longAnswer("Classical games", 3),
+                ],
+                hold: true,
+            },
+            // The changes of an answer arrive after the answer itself, as from the notebook store.
+            notebook_list_coach_changes: { results: [[], [], [noted]], delay: 600 },
+        },
+    });
+
+    await page.goto("/coach");
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
+    const dock = page.getByTestId("assistant-panel");
+    await expect(dock).toHaveAttribute("data-mode", "coach");
+    const transcript = dock
+        .locator(".mantine-ScrollArea-viewport")
+        .filter({ has: page.getByTestId("personal-coach-answer") });
+    const distanceFromEnd = () =>
+        transcript.evaluate((element) =>
+            Math.round(element.scrollHeight - element.scrollTop - element.clientHeight),
+        );
+
+    const answered = async (question: string, count: number) => {
+        await askCoach(dock, question);
+        await expect(dock.getByTestId("personal-coach-running")).toBeVisible();
+        await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+        await expect(dock.getByTestId("personal-coach-answer")).toHaveCount(count);
+    };
+    await answered("How should I use my clock?", 1);
+    await answered("What keeps me thinking in quiet positions?", 2);
+    // The transcript is taller than its frame now.
+    expect(
+        await transcript.evaluate((element) => element.scrollHeight > element.clientHeight),
+    ).toBe(true);
+
+    // The question shows the moment it is sent, while nothing has been streamed yet.
+    const question = "I play 90 minutes for 40 moves plus 30 minutes, with 30 seconds a move.";
+    await askCoach(dock, question);
+    const asked = transcript.getByText(question, { exact: true });
+    await expect(asked).toBeInViewport();
+    await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1);
+
+    // The answer ends; its notebook change arrives later and is brought into view too.
+    await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+    const change = dock.getByTestId("personal-coach-changes");
+    await expect(change).toContainText("Plays 1. e4");
+    await expect(change).toBeInViewport();
+    await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1);
+    const latest = dock.getByRole("button", { name: "Latest", exact: true });
+    await expect(latest).toHaveCount(0);
+
+    // A reader who scrolls up stays there and is offered the way back to the end.
+    await transcript.evaluate((element) => {
+        element.scrollTop = 0;
+    });
+    // It stays over the transcript's visible part, not at the transcript's far end.
+    await expect(latest).toBeInViewport();
+    await expect(change).not.toBeInViewport();
+    await latest.click();
+    await expect(change).toBeInViewport();
+    await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1);
+    await expect(latest).toHaveCount(0);
+});

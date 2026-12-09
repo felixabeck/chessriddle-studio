@@ -1,7 +1,7 @@
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { AiTranscriptFrame } from "./AiTranscriptFrame";
@@ -83,7 +83,7 @@ function measuredPanel(element: HTMLDivElement | null) {
   });
 }
 
-function render(newestMessageId: string | undefined, scrollKey: string, lines: string[]) {
+function render(newestMessageId: string | undefined, running: boolean, lines: string[]) {
   act(() =>
     root.render(
       <MantineProvider>
@@ -91,7 +91,7 @@ function render(newestMessageId: string | undefined, scrollKey: string, lines: s
           <AiTranscriptFrame
             isEmpty={lines.length === 0}
             emptyText="empty"
-            scrollKey={scrollKey}
+            running={running}
             newestMessageId={newestMessageId}
           >
             {lines.map((line) => (
@@ -107,14 +107,14 @@ function render(newestMessageId: string | undefined, scrollKey: string, lines: s
 test("a streamed chunk leaves the panel at the composer; the end of the turn shows its question and answer", () => {
   boxes = { "question 2": { top: 40, bottom: 70 }, "answer 2": { top: 70, bottom: 140 } };
   // Opening a conversation that already holds messages moves nothing.
-  render("a1", "2:0", ["question 1", "answer 1"]);
+  render("a1", false, ["question 1", "answer 1"]);
   // While the next turn streams, only the frame's own scrolling follows the text.
-  render("a1", "2:5", ["question 1", "answer 1", "Black"]);
-  render("a1", "2:30", ["question 1", "answer 1", "Black usually answers e5"]);
+  render("a1", true, ["question 1", "answer 1", "Black"]);
+  render("a1", true, ["question 1", "answer 1", "Black usually answers e5"]);
   expect(scrollTop).toBe(300);
 
   // The turn ends: the panel scrolls up until the question's top meets its own.
-  render("a2", "4:0", ["question 1", "answer 1", "question 2", "answer 2"]);
+  render("a2", false, ["question 1", "answer 1", "question 2", "answer 2"]);
   expect(scrollTop).toBe(300 + 40 - PANEL.top);
 });
 
@@ -122,24 +122,188 @@ test("an exchange taller than the panel shows its end, as the frame does", () =>
   // At 200 % text the 10rem frame (320 px) is taller than the panel.
   frameBox = { top: -100, bottom: 220 };
   boxes = { "question 2": { top: -150, bottom: -120 }, "answer 2": { top: -120, bottom: 220 } };
-  render("a1", "2:0", ["question 1", "answer 1"]);
-  render("a2", "4:0", ["question 1", "answer 1", "question 2", "answer 2"]);
+  render("a1", false, ["question 1", "answer 1"]);
+  render("a2", false, ["question 1", "answer 1", "question 2", "answer 2"]);
   // Its lower edge meets the panel's; what the frame clips away above does not count.
   expect(scrollTop).toBe(300 + 220 - PANEL.bottom);
 });
 
 test("a turn that ends at the conversation's size bound is shown although the count stays", () => {
   boxes = { older: { top: 20, bottom: 60 }, "newest answer": { top: 60, bottom: 120 } };
-  render("a30", "60:0", ["oldest", "newest"]);
+  render("a30", false, ["oldest", "newest"]);
   const before = innerScrolls;
-  // A refusal streams nothing: the count and the scroll key stay the same.
-  render("a31", "60:0", ["older", "newest answer"]);
+  // A refusal streams nothing and replaces as much as it adds: only the newest message changes.
+  render("a31", false, ["older", "newest answer"]);
   expect(innerScrolls).toBe(before + 1);
   expect(scrollTop).toBe(300 + 20 - PANEL.top);
 });
 
 test("a new conversation moves nothing", () => {
-  render("a1", "2:0", ["question 1", "answer 1"]);
-  render(undefined, "0:0", []);
+  render("a1", false, ["question 1", "answer 1"]);
+  render(undefined, false, []);
   expect(scrollTop).toBe(300);
+});
+
+// The frame's own viewport, measured: it shows 200 px of `content` px and lands where `scrollTo`
+// sends it. Resizes are delivered by hand, as the browser's ResizeObserver would after layout.
+describe("sticking to the end", () => {
+  let content: number;
+  let viewTop: number;
+  let viewHeight: number;
+  let observers: { notify: () => void; targets: Set<Element> }[];
+
+  function viewport(): HTMLElement {
+    const element = container.querySelector<HTMLElement>(".mantine-ScrollArea-viewport");
+    if (!element) throw new Error("no viewport");
+    return element;
+  }
+
+  /** The reader scrolls the transcript to `top`. */
+  function readerScrolls(top: number) {
+    viewTop = top;
+    act(() => {
+      viewport().dispatchEvent(new Event("scroll"));
+    });
+  }
+
+  /** Delivers a resize of `target` to the observers that observe it. */
+  function resized(target: Element) {
+    act(() => {
+      for (const { notify, targets } of observers) if (targets.has(target)) notify();
+    });
+  }
+
+  /** The message list, inside the viewport's content wrapper. */
+  function messageList(): Element {
+    const list = viewport().firstElementChild?.firstElementChild;
+    if (!list) throw new Error("no message list");
+    return list;
+  }
+
+  /** The transcript's content grows to `height` px without anything else re-rendering. */
+  function contentGrows(height: number) {
+    content = height;
+    resized(messageList());
+  }
+
+  const latest = () => container.querySelector("button");
+
+  beforeEach(() => {
+    content = 600;
+    viewHeight = 200;
+    viewTop = 0;
+    observers = [];
+    Object.defineProperty(window, "ResizeObserver", {
+      writable: true,
+      value: class {
+        private entry: { notify: () => void; targets: Set<Element> };
+        constructor(notify: () => void) {
+          this.entry = { notify, targets: new Set() };
+          observers.push(this.entry);
+        }
+        observe(target: Element) {
+          this.entry.targets.add(target);
+        }
+        unobserve(target: Element) {
+          this.entry.targets.delete(target);
+        }
+        disconnect() {}
+      },
+    });
+    restore.push(installResizeObserverStub);
+    const measured = (element: Element) =>
+      element.classList.contains("mantine-ScrollArea-viewport");
+    for (const [name, get] of [
+      ["scrollHeight", () => content],
+      ["clientHeight", () => viewHeight],
+    ] as const) {
+      const original = Object.getOwnPropertyDescriptor(Element.prototype, name);
+      Object.defineProperty(HTMLElement.prototype, name, {
+        configurable: true,
+        get(this: HTMLElement) {
+          return measured(this) ? get() : (original?.get?.call(this) ?? 0);
+        },
+      });
+      restore.push(() => Reflect.deleteProperty(HTMLElement.prototype, name));
+    }
+    const originalTop = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+    Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return measured(this) ? viewTop : (originalTop?.get?.call(this) ?? 0);
+      },
+      set(this: HTMLElement, value: number) {
+        if (measured(this)) viewTop = value;
+        else originalTop?.set?.call(this, value);
+      },
+    });
+    restore.push(() => Reflect.deleteProperty(HTMLElement.prototype, "scrollTop"));
+    stub("scrollTo", function (this: Element, options?: ScrollToOptions | number) {
+      innerScrolls += 1;
+      if (measured(this) && typeof options === "object")
+        viewTop = Math.min(options.top ?? viewTop, content - viewHeight);
+    });
+  });
+
+  test("an opened conversation shows its end", () => {
+    render("a1", false, ["question 1", "answer 1"]);
+    expect(viewTop).toBe(400);
+  });
+
+  test("what an answer gains after it ended, such as its notebook changes, is followed", () => {
+    render("a1", false, ["question 1", "answer 1"]);
+    contentGrows(680);
+    expect(viewTop).toBe(480);
+    expect(latest()).toBeNull();
+  });
+
+  test("a reader who scrolled up stays put, is offered the latest, and follows again from there", () => {
+    render("a1", false, ["question 1", "answer 1"]);
+    readerScrolls(100);
+    contentGrows(700);
+    expect(viewTop).toBe(100);
+    expect(latest()?.textContent).toBe("Coach.ToLatest");
+
+    act(() => latest()?.click());
+    expect(viewTop).toBe(500);
+    expect(latest()).toBeNull();
+    contentGrows(760);
+    expect(viewTop).toBe(560);
+  });
+
+  test("scrolling back to the end by hand resumes the following, a few pixels short included", () => {
+    render("a1", false, ["question 1", "answer 1"]);
+    readerScrolls(100);
+    // 10 px short of the end (400) counts as the end: within AT_END_SLACK_PX.
+    readerScrolls(390);
+    expect(latest()).toBeNull();
+    contentGrows(650);
+    expect(viewTop).toBe(450);
+  });
+
+  test("a frame that shrinks, as when the composer grows, keeps a following transcript at its end", () => {
+    render("a1", false, ["question 1", "answer 1"]);
+    viewHeight = 150;
+    resized(viewport());
+    expect(viewTop).toBe(450);
+  });
+
+  test("a turn that ends while the reader is scrolled up moves neither the transcript nor the panel around it", () => {
+    render("a1", false, ["question 1", "answer 1"]);
+    readerScrolls(100);
+    content = 700;
+    render("a2", false, ["question 1", "answer 1", "question 2", "answer 2"]);
+    expect(viewTop).toBe(100);
+    expect(scrollTop).toBe(300);
+    expect(latest()).not.toBeNull();
+  });
+
+  test("asking shows the question at once, before anything is streamed", () => {
+    render("a1", false, ["question 1", "answer 1"]);
+    readerScrolls(50);
+    content = 660;
+    render("a1", true, ["question 1", "answer 1", "question 2"]);
+    expect(viewTop).toBe(460);
+    expect(latest()).toBeNull();
+  });
 });

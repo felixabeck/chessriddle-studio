@@ -1306,6 +1306,7 @@
     "Coach.Stopping": "Stopping…",
     "Coach.SwitchModel": "Use {{model}}",
     "Coach.Thinking": "Thinking…",
+    "Coach.ToLatest": "Latest",
     "Coach.Training.Action.AddEvent": "Add date",
     "Coach.Training.Action.LogSession": "Log a session",
     "Coach.Training.Action.MoveDown": "Move down",

@@ -1359,6 +1359,7 @@
     "Coach.Stopping": "Deteniendo…",
     "Coach.SwitchModel": "Usar {{model}}",
     "Coach.Thinking": "Pensando…",
+    "Coach.ToLatest": "Lo último",
     "Coach.Training.Action.AddEvent": "Añadir fecha",
     "Coach.Training.Action.LogSession": "Registrar sesión",
     "Coach.Training.Action.MoveDown": "Bajar",

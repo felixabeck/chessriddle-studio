@@ -1359,6 +1359,7 @@
     "Coach.Stopping": "Interruzione…",
     "Coach.SwitchModel": "Usa {{model}}",
     "Coach.Thinking": "Sta pensando…",
+    "Coach.ToLatest": "Più recenti",
     "Coach.Training.Action.AddEvent": "Aggiungi data",
     "Coach.Training.Action.LogSession": "Registra sessione",
     "Coach.Training.Action.MoveDown": "Sposta giù",

@@ -1412,6 +1412,7 @@
     "Coach.Stopping": "Zatrzymywanie…",
     "Coach.SwitchModel": "Użyj {{model}}",
     "Coach.Thinking": "Myśli…",
+    "Coach.ToLatest": "Najnowsze",
     "Coach.Training.Action.AddEvent": "Dodaj termin",
     "Coach.Training.Action.LogSession": "Zapisz sesję",
     "Coach.Training.Action.MoveDown": "Przesuń w dół",

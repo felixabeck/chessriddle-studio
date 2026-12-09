@@ -1253,6 +1253,7 @@
     "Coach.Stopping": "중지하는 중…",
     "Coach.SwitchModel": "{{model}} 사용",
     "Coach.Thinking": "생각하는 중…",
+    "Coach.ToLatest": "최신",
     "Coach.Training.Action.AddEvent": "일정 추가",
     "Coach.Training.Action.LogSession": "훈련 기록",
     "Coach.Training.Action.MoveDown": "아래로 이동",

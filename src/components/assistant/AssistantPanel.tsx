@@ -164,7 +164,7 @@ function AssistantPanel({
           isEmpty={messages.length === 0 && !shownTurn}
           emptyText={t("Assistant.Empty")}
           newestMessageId={messages.at(-1)?.id}
-          scrollKey={`${messages.length}:${shownTurn?.text.length ?? 0}:${shownTurn?.readingTopics?.join(",") ?? ""}`}
+          running={shownTurn !== null}
         >
           <AssistantTranscript
             messages={messages}

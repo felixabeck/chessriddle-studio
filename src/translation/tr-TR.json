@@ -1306,6 +1306,7 @@
     "Coach.Stopping": "Durduruluyor…",
     "Coach.SwitchModel": "{{model}} kullan",
     "Coach.Thinking": "Düşünüyor…",
+    "Coach.ToLatest": "En yeni",
     "Coach.Training.Action.AddEvent": "Tarih ekle",
     "Coach.Training.Action.LogSession": "Çalışma kaydet",
     "Coach.Training.Action.MoveDown": "Aşağı taşı",

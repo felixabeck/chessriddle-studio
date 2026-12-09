@@ -67,6 +67,21 @@
   min-height: 10rem;
 }
 
+.toEndDock {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  height: 0;
+  pointer-events: none;
+}
+
+.toEnd {
+  pointer-events: auto;
+  transform: translateY(calc(-100% - var(--mantine-spacing-xs)));
+  box-shadow: var(--mantine-shadow-sm);
+}
+
 .messages {
   display: flex;
   flex-direction: column;

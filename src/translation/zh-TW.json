@@ -1253,6 +1253,7 @@
     "Coach.Stopping": "正在停止…",
     "Coach.SwitchModel": "使用 {{model}}",
     "Coach.Thinking": "正在思考…",
+    "Coach.ToLatest": "最新",
     "Coach.Training.Action.AddEvent": "新增行程",
     "Coach.Training.Action.LogSession": "記錄訓練",
     "Coach.Training.Action.MoveDown": "下移",

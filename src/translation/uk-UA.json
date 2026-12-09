@@ -1412,6 +1412,7 @@
     "Coach.Stopping": "Зупинення…",
     "Coach.SwitchModel": "Використати {{model}}",
     "Coach.Thinking": "Думає…",
+    "Coach.ToLatest": "До останніх",
     "Coach.Training.Action.AddEvent": "Додати дату",
     "Coach.Training.Action.LogSession": "Записати заняття",
     "Coach.Training.Action.MoveDown": "Нижче",

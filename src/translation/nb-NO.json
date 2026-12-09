@@ -1306,6 +1306,7 @@
     "Coach.Stopping": "Stopper…",
     "Coach.SwitchModel": "Bruk {{model}}",
     "Coach.Thinking": "Tenker…",
+    "Coach.ToLatest": "Nyeste",
     "Coach.Training.Action.AddEvent": "Legg til avtale",
     "Coach.Training.Action.LogSession": "Loggfør økt",
     "Coach.Training.Action.MoveDown": "Flytt ned",

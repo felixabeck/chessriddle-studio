@@ -1359,6 +1359,7 @@
     "Coach.Stopping": "Arrêt…",
     "Coach.SwitchModel": "Utiliser {{model}}",
     "Coach.Thinking": "Réflexion…",
+    "Coach.ToLatest": "Derniers messages",
     "Coach.Training.Action.AddEvent": "Ajouter une date",
     "Coach.Training.Action.LogSession": "Noter une séance",
     "Coach.Training.Action.MoveDown": "Descendre",
