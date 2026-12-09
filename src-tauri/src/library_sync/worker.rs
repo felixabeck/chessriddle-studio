@@ -4075,6 +4075,32 @@ mod tests {
         std::fs::read(path).is_ok_and(|bytes| bytes == expected)
     }
 
+    /// Replaces `path` with `bytes` while the worker scans the folder every few milliseconds. A
+    /// plain `std::fs::write` truncates first, so a scan in that window hashed the empty file and
+    /// published a conflict for bytes the file never kept; an answer to that conflict is then
+    /// correctly dropped as outdated and the test waited forever (f-20261209-02). The bytes are
+    /// staged outside the synced folder and renamed in, so a scan sees the old or the new file.
+    /// On Windows the rename fails while a scan holds the file open without share-delete, so it
+    /// retries within the hang guard.
+    async fn edit_while_syncing(path: &std::path::Path, bytes: &[u8]) {
+        let leaf = path.file_name().unwrap().to_string_lossy();
+        let staged = path
+            .parent()
+            .and_then(std::path::Path::parent)
+            .unwrap()
+            .join(format!("{leaf}.staged"));
+        std::fs::write(&staged, bytes).unwrap();
+        let deadline = Instant::now() + HANG_GUARD;
+        while let Err(error) = std::fs::rename(&staged, path) {
+            assert!(
+                Instant::now() < deadline,
+                "could not replace {}: {error}",
+                path.display()
+            );
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
+    }
+
     async fn wait_for_state(
         owner: &LibrarySyncOwner,
         workspace: &FileWorkspaceHandle,
@@ -7572,7 +7598,7 @@ mod tests {
         assert_eq!(server.put_count.load(Ordering::SeqCst), puts_before);
 
         // A edits; B's folder stays the same and still follows within the remote check.
-        std::fs::write(a.workspace_dir.join("Alpha.pgn"), BETA_PGN).unwrap();
+        edit_while_syncing(&a.workspace_dir.join("Alpha.pgn"), BETA_PGN).await;
         wait_for_state(&b.owner, &b.workspace, |_| {
             file_reads_as(&b.workspace_dir.join("Alpha.pgn"), BETA_PGN)
         })
@@ -7603,7 +7629,7 @@ mod tests {
         let id = only_server_id(server);
         // Another device writes a new version while B's local copy changes too.
         mock_remote_write(server, &id, "Alpha", LibraryFileKind::Games, None, BETA_PGN);
-        std::fs::write(b.workspace_dir.join("Alpha.pgn"), b"1. c4 c5 *\n").unwrap();
+        edit_while_syncing(&b.workspace_dir.join("Alpha.pgn"), b"1. c4 c5 *\n").await;
         (b, id)
     }
 
@@ -8493,6 +8519,10 @@ mod tests {
         let (b, _) = conflicted_device(&server, &origin).await;
         wait_for_state(&b.owner, &b.workspace, |s| conflict_of(s).is_some()).await;
         server.list_without_download.store(true, Ordering::SeqCst);
+        // A run between the website write and the local edit may already have fetched the new
+        // version (the edit then makes that pull stale and the conflict follows); only the
+        // answer itself must request nothing.
+        let fetched_before = server.content_count.load(Ordering::SeqCst);
         resolve(&b, LibrarySyncResolution::UseWebsite).await;
         let shown = wait_for_state(&b.owner, &b.workspace, |s| last_attempt_of(s).is_some()).await;
         assert_eq!(
@@ -8501,7 +8531,7 @@ mod tests {
                 problem: LibrarySyncTransferProblem::NeedsNewerWebsite,
             })
         );
-        assert_eq!(server.content_count.load(Ordering::SeqCst), 0);
+        assert_eq!(server.content_count.load(Ordering::SeqCst), fetched_before);
         assert!(!matches!(shown.state, LibrarySyncState::Unavailable));
         b.owner.shutdown().await;
     }
@@ -8672,10 +8702,10 @@ mod tests {
             None,
             BETA_PGN,
         );
-        std::fs::write(b.workspace_dir.join("Alpha.pgn"), b"1. c4 c5 *\n").unwrap();
+        edit_while_syncing(&b.workspace_dir.join("Alpha.pgn"), b"1. c4 c5 *\n").await;
         // Beta's upload comes first in the run and the website is busy for it.
         *server.busy_put_name.lock().unwrap() = Some("Beta".into());
-        std::fs::write(b.workspace_dir.join("Beta.pgn"), b"1. Nf3 Nf6 *\n").unwrap();
+        edit_while_syncing(&b.workspace_dir.join("Beta.pgn"), b"1. Nf3 Nf6 *\n").await;
         resolve(&b, LibrarySyncResolution::KeepMine).await;
         let busy_puts = server.put_count.load(Ordering::SeqCst);
         wait_for_state(&b.owner, &b.workspace, |_| {
@@ -8706,7 +8736,7 @@ mod tests {
         turn_on_synced(&b).await;
         let id = only_server_id(&server);
         *server.reject_invalid_pgn_name.lock().unwrap() = Some("Alpha".into());
-        std::fs::write(b.workspace_dir.join("Alpha.pgn"), b"1. c4 c5 *\n").unwrap();
+        edit_while_syncing(&b.workspace_dir.join("Alpha.pgn"), b"1. c4 c5 *\n").await;
         wait_for_state(&b.owner, &b.workspace, |s| {
             s.files
                 .first()
