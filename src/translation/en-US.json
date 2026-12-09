@@ -1918,6 +1918,7 @@
     "Databases.Reference.BlockedPreparing": "{{title}} is still being prepared in the Library. Try again in a moment.",
     "Databases.Reference.BlockedUnreadable": "{{title}} cannot be read. Delete it in the Library, then try again.",
     "Databases.Reference.Building": "Building…",
+    "Databases.Reference.BuildingTitle": "Building: {{title}}",
     "Databases.Reference.ConfirmDownloads": "It first downloads {{titles}}.",
     "Databases.Reference.ConfirmRebuild": "The installed {{title}} is deleted and built again.",
     "Databases.Reference.ConfirmReplace": "Older copies of {{titles}} are replaced by the current release.",

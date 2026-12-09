@@ -458,6 +458,8 @@ export default function LibraryPage() {
             <FileTrashNotice files={files} />
             <FileWorkspaceStatus files={files} />
             <DatabaseLibraryStatus library={databases} />
+            {/* Above the scrolling list, so a running conversion stays visible at any scroll position. */}
+            <DatabaseLibraryProgress library={databases} />
             <Box
               data-drag-scroll
               mah={split ? undefined : "60vh"}
@@ -467,7 +469,6 @@ export default function LibraryPage() {
               pr={split ? "xs" : undefined}
               style={{ overflow: "auto", scrollbarGutter: split ? "stable" : undefined }}
             >
-              <DatabaseLibraryProgress library={databases} />
               <DirectoryTree
                 {...files.listProps}
                 selectedFile={fileSelection}

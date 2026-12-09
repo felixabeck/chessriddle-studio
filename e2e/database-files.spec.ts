@@ -3563,6 +3563,12 @@ test("database-files: concurrent conversions render their own live progress coun
     ).toBeVisible();
     await expect(firstRow).toHaveText("Convert: first.pgn120 games • 60.0 games/sCancel");
     await expect(secondRow).toHaveText("Convert: second.pgn42 games • 14.0 games/sCancel");
+    // The rows sit above the scrolling Library list, so scrolling the list never hides them.
+    await expect(firstRow.locator("xpath=ancestor::*[@data-drag-scroll]")).toHaveCount(0);
+    await page.locator("[data-drag-scroll]").evaluateAll((lists) => {
+        for (const list of lists) list.scrollTo({ top: list.scrollHeight, behavior: "instant" });
+    });
+    await expect(firstRow).toBeInViewport();
     const cancel = firstRow.getByRole("button", { name: "Cancel: first.pgn", exact: true });
     let previousRowTop: number | undefined;
     for (const edge of ["end", "start"] as const) {

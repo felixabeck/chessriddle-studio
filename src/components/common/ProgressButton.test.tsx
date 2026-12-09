@@ -202,6 +202,29 @@ test("initInstalled marks the action completed even if progress failed", async (
   expect(button?.disabled).toBe(true);
 });
 
+test("a running action is not shown as installed while its file already exists", async () => {
+  // A reference database build creates its file under the final name before it fills it.
+  progress.finished = false;
+  progress.progress = 0;
+  progress.item = null as unknown as ProgressItem;
+  await act(async () => {
+    root.render(
+      <ProgressButton
+        id="db-combined:Reference"
+        initInstalled
+        onClick={() => undefined}
+        labels={{ completed: "Installed", action: "Install", inProgress: "Building" }}
+        inProgress
+        setInProgress={() => undefined}
+      />,
+    );
+  });
+  const button = host.querySelector("button");
+  expect(button?.textContent).toContain("Building");
+  expect(button?.textContent).not.toContain("Installed");
+  expect(button?.disabled).toBe(true);
+});
+
 test("completeOnProgressSuccess false ignores a succeeded download job", async () => {
   progress.item = { ...progress.item, state: "succeeded" };
   await act(async () => {

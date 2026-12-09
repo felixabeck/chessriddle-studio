@@ -1835,6 +1835,7 @@
     "Databases.Reference.BlockedPreparing": "{{title}} 仍在资料库中准备。请稍后再试。",
     "Databases.Reference.BlockedUnreadable": "无法读取 {{title}}。请在资料库中将其删除，然后重试。",
     "Databases.Reference.Building": "正在构建…",
+    "Databases.Reference.BuildingTitle": "正在构建：{{title}}",
     "Databases.Reference.ConfirmDownloads": "会先下载 {{titles}}。",
     "Databases.Reference.ConfirmRebuild": "已安装的 {{title}} 会被删除并重新构建。",
     "Databases.Reference.ConfirmReplace": "{{titles}} 的旧副本会被当前版本替换。",

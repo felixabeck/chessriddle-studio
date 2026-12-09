@@ -2001,6 +2001,7 @@
     "Databases.Reference.BlockedPreparing": "{{title}} todavía se está preparando en la Biblioteca. Vuelve a intentarlo en un momento.",
     "Databases.Reference.BlockedUnreadable": "No se puede leer {{title}}. Elimínala en la Biblioteca y vuelve a intentarlo.",
     "Databases.Reference.Building": "Creando…",
+    "Databases.Reference.BuildingTitle": "Creando: {{title}}",
     "Databases.Reference.ConfirmDownloads": "Antes descarga {{titles}}.",
     "Databases.Reference.ConfirmRebuild": "La {{title}} instalada se elimina y se vuelve a crear.",
     "Databases.Reference.ConfirmReplace": "Las copias antiguas de {{titles}} se sustituyen por la versión actual.",

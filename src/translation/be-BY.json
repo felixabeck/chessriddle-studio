@@ -2084,6 +2084,7 @@
     "Databases.Reference.BlockedPreparing": "{{title}} яшчэ рыхтуецца ў Бібліятэцы. Паспрабуйце зноў праз хвіліну.",
     "Databases.Reference.BlockedUnreadable": "Не ўдаецца прачытаць {{title}}. Выдаліце яе ў Бібліятэцы і паспрабуйце яшчэ раз.",
     "Databases.Reference.Building": "Стварэнне…",
+    "Databases.Reference.BuildingTitle": "Стварэнне: {{title}}",
     "Databases.Reference.ConfirmDownloads": "Спачатку будзе спампавана: {{titles}}.",
     "Databases.Reference.ConfirmRebuild": "Усталяваная {{title}} выдаляецца і ствараецца нанова.",
     "Databases.Reference.ConfirmReplace": "Старыя копіі {{titles}} замяняюцца бягучым выпускам.",

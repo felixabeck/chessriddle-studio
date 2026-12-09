@@ -1835,6 +1835,7 @@
     "Databases.Reference.BlockedPreparing": "{{title}}을(를) 아직 라이브러리에서 준비하는 중입니다. 잠시 후 다시 시도하세요.",
     "Databases.Reference.BlockedUnreadable": "{{title}}을(를) 읽을 수 없습니다. 라이브러리에서 삭제한 뒤 다시 시도하세요.",
     "Databases.Reference.Building": "만드는 중…",
+    "Databases.Reference.BuildingTitle": "만드는 중: {{title}}",
     "Databases.Reference.ConfirmDownloads": "먼저 {{titles}}을(를) 내려받습니다.",
     "Databases.Reference.ConfirmRebuild": "설치된 {{title}}을(를) 삭제하고 다시 만듭니다.",
     "Databases.Reference.ConfirmReplace": "{{titles}}의 이전 사본은 현재 판으로 바뀝니다.",

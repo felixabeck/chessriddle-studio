@@ -1918,6 +1918,7 @@
     "Databases.Reference.BlockedPreparing": "{{title}} klargjøres fortsatt i biblioteket. Prøv igjen om et øyeblikk.",
     "Databases.Reference.BlockedUnreadable": "{{title}} kan ikke leses. Slett den i biblioteket og prøv igjen.",
     "Databases.Reference.Building": "Bygger…",
+    "Databases.Reference.BuildingTitle": "Bygger: {{title}}",
     "Databases.Reference.ConfirmDownloads": "Først lastes {{titles}} ned.",
     "Databases.Reference.ConfirmRebuild": "Den installerte {{title}} slettes og bygges på nytt.",
     "Databases.Reference.ConfirmReplace": "Eldre kopier av {{titles}} erstattes av gjeldende utgave.",

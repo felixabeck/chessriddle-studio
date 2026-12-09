@@ -1,0 +1,92 @@
+import { MantineProvider } from "@mantine/core";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { installMatchMediaStub } from "@/tests/matchMedia";
+import type { DatabaseConversionEntry } from "@/state/atoms";
+import { DatabaseLibraryProgress } from "./DatabaseLibraryStatus";
+import type { DatabaseLibrary } from "./useDatabaseLibrary";
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) =>
+      options ? `${key}:${JSON.stringify(options)}` : key,
+    i18n: { language: "en-US" },
+  }),
+}));
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  installMatchMediaStub();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+function entry(overrides: Partial<DatabaseConversionEntry>): DatabaseConversionEntry {
+  return {
+    id: "conversion:1",
+    totalGames: 0,
+    elapsedSeconds: 0,
+    targetDatabase: null,
+    targetDatabaseTitle: null,
+    sourceFileName: null,
+    ...overrides,
+  };
+}
+
+async function render(conversionState: DatabaseConversionEntry[]) {
+  const library = { importRefreshFailed: false, conversionState } as unknown as DatabaseLibrary;
+  await act(async () => {
+    root.render(
+      <MantineProvider>
+        <DatabaseLibraryProgress library={library} />
+      </MantineProvider>,
+    );
+  });
+}
+
+test("a reference build names the database it builds and counts towards its sources' games", async () => {
+  // The merge reports the source it reads as `sourceFileName`; the row must not present that
+  // source as the thing being converted.
+  await render([
+    entry({
+      totalGames: 10_548_000,
+      elapsedSeconds: 340,
+      targetDatabaseTitle: "Reference database",
+      sourceFileName: "Lumbra's Gigabase",
+      build: { expectedGames: 13_479_096 },
+    }),
+  ]);
+  const text = host.textContent ?? "";
+  expect(text).toContain('Databases.Reference.BuildingTitle:{"title":"Reference database"}');
+  expect(text).not.toContain("Databases.Add.Convert");
+  expect(text).toContain(
+    'Databases.Preparation.GamesOfTotal:{"games":"10,548,000","total":"13,479,096"}',
+  );
+  const bar = host.querySelector('[role="progressbar"]');
+  expect(bar?.getAttribute("aria-valuenow")).toBe(String((10_548_000 / 13_479_096) * 100));
+});
+
+test("a PGN conversion keeps its source-file label and has no total", async () => {
+  await render([entry({ totalGames: 42, elapsedSeconds: 3, sourceFileName: "games.pgn" })]);
+  const text = host.textContent ?? "";
+  expect(text).toContain("Databases.Add.Convert: games.pgn");
+  expect(text).not.toContain("BuildingTitle");
+  expect(host.querySelector('[role="progressbar"]')).toBeNull();
+});
+
+test("nothing is rendered while no conversion runs", async () => {
+  await render([]);
+  expect(host.querySelector(".mantine-Stack-root")).toBeNull();
+  expect(host.querySelector('[role="group"]')).toBeNull();
+});

@@ -8,7 +8,7 @@ import { databaseConversionStateAtom } from "@/state/atoms";
 
 /**
  * Keeps the live import counters on the databases page fed while a PGN
- * conversion runs.
+ * conversion or a reference database build runs.
  *
  * This is mounted application-wide rather than on the databases route: an import
  * keeps running while the user navigates away, and the counters have to be

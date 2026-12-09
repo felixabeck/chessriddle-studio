@@ -1918,6 +1918,7 @@
     "Databases.Reference.BlockedPreparing": "{{title}} Kitaplık'ta hâlâ hazırlanıyor. Biraz sonra yeniden deneyin.",
     "Databases.Reference.BlockedUnreadable": "{{title}} okunamıyor. Kitaplık'ta silin ve yeniden deneyin.",
     "Databases.Reference.Building": "Oluşturuluyor…",
+    "Databases.Reference.BuildingTitle": "Oluşturuluyor: {{title}}",
     "Databases.Reference.ConfirmDownloads": "Önce {{titles}} indirilir.",
     "Databases.Reference.ConfirmRebuild": "Kurulu {{title}} silinir ve yeniden oluşturulur.",
     "Databases.Reference.ConfirmReplace": "{{titles}} eski kopyaları güncel sürümle değiştirilir.",

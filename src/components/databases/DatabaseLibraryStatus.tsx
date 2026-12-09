@@ -1,8 +1,8 @@
 import { libraryButtonProps } from "@/components/library/presentation";
-import { Button, Divider, Group, Loader, Stack, Text } from "@mantine/core";
+import { Button, Divider, Group, Loader, Progress, Stack, Text } from "@mantine/core";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
-import { formatDecimal } from "@/utils/format";
+import { formatDecimal, formatNumber } from "@/utils/format";
 import { databaseHandleKey } from "@/utils/db";
 import type { DatabaseLibrary } from "./useDatabaseLibrary";
 
@@ -56,58 +56,83 @@ export function DatabaseLibraryStatus({ library }: { library: DatabaseLibrary })
 export function DatabaseLibraryProgress({ library }: { library: DatabaseLibrary }) {
   const { t, i18n } = useTranslation();
 
+  if (!library.importRefreshFailed && library.conversionState.length === 0) return null;
   return (
-    <>
+    <Stack gap={0} miw={0}>
       {library.importRefreshFailed && (
         <Button variant="default" onClick={() => void library.retryImportRefresh()}>
           {t("Databases.LoadRetry", { defaultValue: "Retry" })}
         </Button>
       )}
-      {library.conversionState.map((entry) => (
-        <Fragment key={entry.id}>
-          <Group
-            data-database-drop={
-              entry.targetDatabase ? databaseHandleKey(entry.targetDatabase) : undefined
-            }
-            px="xs"
-            py={6}
-            gap="xs"
-            justify="space-between"
-            role="group"
-            aria-label={`${t("Databases.Add.Convert")}: ${entry.sourceFileName ?? entry.targetDatabaseTitle ?? entry.id}`}
-          >
-            <Group gap={6} wrap="nowrap" style={{ minWidth: 0, flex: "1 1 12rem" }}>
-              <Loader size="xs" />
-              <Text size="sm" className="wrap-anywhere">
-                {entry.sourceFileName || entry.targetDatabaseTitle
-                  ? `${t("Databases.Add.Convert")}: ${entry.sourceFileName ?? entry.targetDatabaseTitle}`
-                  : t("Databases.Add.Convert")}
-              </Text>
+      {library.conversionState.map((entry) => {
+        // A build names the database it builds; a PGN conversion names its source file.
+        const name = entry.build
+          ? (entry.targetDatabaseTitle ?? entry.id)
+          : (entry.sourceFileName ?? entry.targetDatabaseTitle ?? entry.id);
+        const heading = entry.build
+          ? t("Databases.Reference.BuildingTitle", { title: name })
+          : entry.sourceFileName || entry.targetDatabaseTitle
+            ? `${t("Databases.Add.Convert")}: ${name}`
+            : t("Databases.Add.Convert");
+        const expectedGames = entry.build?.expectedGames ?? 0;
+        return (
+          <Fragment key={entry.id}>
+            <Group
+              data-database-drop={
+                entry.targetDatabase ? databaseHandleKey(entry.targetDatabase) : undefined
+              }
+              px="xs"
+              py={6}
+              gap="xs"
+              justify="space-between"
+              role="group"
+              aria-label={entry.build ? heading : `${t("Databases.Add.Convert")}: ${name}`}
+            >
+              <Group gap={6} wrap="nowrap" style={{ minWidth: 0, flex: "1 1 12rem" }}>
+                <Loader size="xs" />
+                <Text size="sm" className="wrap-anywhere">
+                  {heading}
+                </Text>
+              </Group>
+              {entry.totalGames > 0 && (
+                <Text size="xs" c="dimmed" className="wrap-anywhere">
+                  {expectedGames > 0
+                    ? t("Databases.Preparation.GamesOfTotal", {
+                        games: formatNumber(entry.totalGames, i18n.language),
+                        total: formatNumber(expectedGames, i18n.language),
+                      })
+                    : t("Files.GameCountSuffix", { number: entry.totalGames })}
+                  {entry.elapsedSeconds > 0
+                    ? ` • ${t("Databases.Add.GamesPerSecond", { rate: formatDecimal(entry.totalGames / entry.elapsedSeconds, i18n.language) })}`
+                    : ""}
+                </Text>
+              )}
+              {entry.cancel && (
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  loading={entry.cancelPending}
+                  disabled={entry.cancelPending}
+                  aria-label={`${t("Common.Cancel")}: ${name}`}
+                  onClick={() => void entry.cancel?.()}
+                >
+                  {t("Common.Cancel")}
+                </Button>
+              )}
             </Group>
-            {entry.totalGames > 0 && (
-              <Text size="xs" c="dimmed" className="wrap-anywhere">
-                {t("Files.GameCountSuffix", { number: entry.totalGames })}
-                {entry.elapsedSeconds > 0
-                  ? ` • ${t("Databases.Add.GamesPerSecond", { rate: formatDecimal(entry.totalGames / entry.elapsedSeconds, i18n.language) })}`
-                  : ""}
-              </Text>
+            {expectedGames > 0 && (
+              <Progress
+                size="xs"
+                mx="xs"
+                mb={6}
+                value={Math.min(100, (entry.totalGames / expectedGames) * 100)}
+                aria-label={heading}
+              />
             )}
-            {entry.cancel && (
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                loading={entry.cancelPending}
-                disabled={entry.cancelPending}
-                aria-label={`${t("Common.Cancel")}: ${entry.sourceFileName ?? entry.targetDatabaseTitle ?? entry.id}`}
-                onClick={() => void entry.cancel?.()}
-              >
-                {t("Common.Cancel")}
-              </Button>
-            )}
-          </Group>
-          <Divider />
-        </Fragment>
-      ))}
-    </>
+            <Divider />
+          </Fragment>
+        );
+      })}
+    </Stack>
   );
 }

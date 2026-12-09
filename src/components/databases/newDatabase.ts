@@ -14,6 +14,7 @@ import {
     databaseConversionRefreshFailedAtom,
     databaseConversionStateAtom,
     runDatabaseConversion,
+    type DatabaseConversionEntry,
     type DatabaseConversionOperation,
 } from "@/state/atoms";
 import { refreshAfterDatabaseWrite } from "./databaseMutation";
@@ -75,7 +76,11 @@ export function useLibraryConversion(reloadDatabases: () => Promise<unknown>) {
     const setRefreshFailed = useSetAtom(databaseConversionRefreshFailedAtom);
     return useCallback(
         <T>(
-            target: { title: string; sourceFileName: string },
+            target: {
+                title: string;
+                sourceFileName: string;
+                build?: DatabaseConversionEntry["build"];
+            },
             work: (
                 operation: DatabaseConversionOperation,
                 onSecondaryFailure: (cause: unknown) => void,
@@ -89,6 +94,7 @@ export function useLibraryConversion(reloadDatabases: () => Promise<unknown>) {
                     targetDatabase: null,
                     targetDatabaseTitle: target.title,
                     sourceFileName: target.sourceFileName,
+                    ...(target.build ? { build: target.build } : {}),
                 },
                 (operation) =>
                     refreshAfterDatabaseWrite(

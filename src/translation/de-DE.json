@@ -1918,6 +1918,7 @@
     "Databases.Reference.BlockedPreparing": "{{title}} wird in der Bibliothek noch vorbereitet. Versuche es gleich noch einmal.",
     "Databases.Reference.BlockedUnreadable": "{{title}} kann nicht gelesen werden. Lösche die Datenbank in der Bibliothek und versuche es erneut.",
     "Databases.Reference.Building": "Wird erstellt…",
+    "Databases.Reference.BuildingTitle": "Wird erstellt: {{title}}",
     "Databases.Reference.ConfirmDownloads": "Vorher lädt es {{titles}} herunter.",
     "Databases.Reference.ConfirmRebuild": "Die installierte Datenbank {{title}} wird gelöscht und neu erstellt.",
     "Databases.Reference.ConfirmReplace": "Ältere Kopien von {{titles}} werden durch die aktuelle Ausgabe ersetzt.",

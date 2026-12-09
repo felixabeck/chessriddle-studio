@@ -177,7 +177,10 @@ describe("runReferenceInstall", () => {
                 }),
                 reload: vi.fn(async () => {
                     calls.push("reload");
-                    return [installed("Base", "2026-12"), installed("Broadcasts", "2026-11")];
+                    return [
+                        installed("Base", "2026-12", { game_count: 1200 }),
+                        installed("Broadcasts", "2026-11", { game_count: 34 }),
+                    ];
                 }),
                 build: vi.fn(async (base: DatabaseHandle, more: DatabaseHandle[]) => {
                     calls.push(`build ${base.id.id} + ${more.map((file) => file.id.id).join(",")}`);
@@ -206,7 +209,13 @@ describe("runReferenceInstall", () => {
             "reload",
             "build Base + Broadcasts",
         ]);
-        expect(run.build).toHaveBeenCalledWith(handle("Base"), [handle("Broadcasts")], sources);
+        // The build counts every game of every source once, so its total is their sum.
+        expect(run.build).toHaveBeenCalledWith(
+            handle("Base"),
+            [handle("Broadcasts")],
+            sources,
+            1234,
+        );
     });
 
     it("removes the sources only after a successful build, and reports a failed removal on its own", async () => {

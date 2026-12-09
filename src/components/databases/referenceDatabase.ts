@@ -118,11 +118,16 @@ export interface ReferenceInstallActions {
      * still being prepared, so it must not be cancelled by the Library's own refreshes.
      */
     reload: () => Promise<readonly ManagedDatabaseInfo[]>;
-    /** Builds the target from the base (first) and the further sources. */
+    /**
+     * Builds the target from the base (first) and the further sources. `expectedGames` is the
+     * sum of their game counts: the build reads every one of those games once, so it is the
+     * total its progress counts towards.
+     */
     build: (
         base: DatabaseHandle,
         sources: DatabaseHandle[],
         catalogSources: Record<string, string>,
+        expectedGames: number,
     ) => Promise<void>;
     /** Reports a failure to remove a source after a successful build. */
     onRemoveFailure: (title: string, cause: unknown) => void;
@@ -167,13 +172,15 @@ export async function runReferenceInstall(
         if (step.action !== "reuse") await actions.download(step.entry);
     }
     const databases = await listingWithReadySources(steps, actions);
-    const files = steps.map((step) => {
+    const copies = steps.map((step) => {
         const copy = installedCatalogCopy(databases, step.entry.title);
         if (!copy) throw new MissingSourceError(step.entry.title);
-        return copy.file;
+        return copy;
     });
+    const files = copies.map((copy) => copy.file);
     const [base, ...sources] = files;
-    await actions.build(base, sources, catalogSources);
+    const expectedGames = copies.reduce((sum, copy) => sum + copy.game_count, 0);
+    await actions.build(base, sources, catalogSources, expectedGames);
     if (!options.removeSources) return;
     for (const [index, step] of steps.entries()) {
         try {

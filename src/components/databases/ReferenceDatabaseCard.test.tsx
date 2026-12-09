@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   download: vi.fn(),
   busy: new Set<string>(),
   publish: vi.fn(),
+  conversionTarget: null as unknown,
 }));
 
 vi.mock("react-i18next", () => ({
@@ -73,10 +74,12 @@ vi.mock("./newDatabase", () => ({
   useLibraryConversion:
     () =>
     (
-      _target: unknown,
+      target: unknown,
       work: (operation: object, onSecondaryFailure: () => void) => Promise<unknown>,
-    ) =>
-      work({ id: "conversion:1", ticket: "ticket", setTarget: () => {} }, () => {}),
+    ) => {
+      mocks.conversionTarget = target;
+      return work({ id: "conversion:1", ticket: "ticket", setTarget: () => {} }, () => {});
+    },
   buildIntoNewDatabase: async (
     _leaf: string,
     _onCreated: unknown,
@@ -143,6 +146,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.busy.clear();
   mocks.publish.mockImplementation(async () => ({ databases: libraryAfterReload }));
+  mocks.conversionTarget = null;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -228,13 +232,24 @@ test.each([
 );
 
 test("Update deletes the installed copy, downloads, reloads after each download and builds", async () => {
-  libraryAfterReload = [installed("Base", { catalog_release: "2026-12" }), installed("Broadcasts")];
+  libraryAfterReload = [
+    installed("Base", { catalog_release: "2026-12", game_count: 1200 }),
+    installed("Broadcasts", { game_count: 34 }),
+  ];
   await render([
     installed("Base", { catalog_release: "2026-12" }),
     installed("Reference", { catalog_sources: { Base: "2026-12" } }),
   ]);
 
   await mocks.card!.install.run();
+
+  // The Library row is a build of the reference database, counting towards the games of the
+  // sources as read after their downloads.
+  expect(mocks.conversionTarget).toEqual({
+    title: "Reference",
+    sourceFileName: "Base",
+    build: { expectedGames: 1234 },
+  });
 
   expect(deleteDatabase.mock.calls.map(([file]) => file.id.id)).toEqual(["Reference"]);
   expect(mocks.download).toHaveBeenCalledWith("db:https://example.org/Broadcasts", "Broadcasts");

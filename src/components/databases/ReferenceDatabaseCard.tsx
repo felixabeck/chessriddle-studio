@@ -99,9 +99,13 @@ export default function ReferenceDatabaseCard({
     base: DatabaseHandle,
     sources: DatabaseHandle[],
     catalogSources: Record<string, string>,
+    expectedGames: number,
   ) {
+    // The target's `build` field labels the Library row with this reference database's title
+    // and shows progress out of `expectedGames`. `sourceFileName` is required by the shared
+    // conversion runner but is not displayed for this kind of row.
     await runConversion(
-      { title: entry.title, sourceFileName: required[0].title },
+      { title: entry.title, sourceFileName: required[0].title, build: { expectedGames } },
       (operation, onSecondaryFailure) =>
         buildIntoNewDatabase(
           leaf,

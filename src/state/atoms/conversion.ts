@@ -10,6 +10,12 @@ export type DatabaseConversionEntry = {
     targetDatabase: DatabaseHandle | null;
     targetDatabaseTitle: string | null;
     sourceFileName: string | null;
+    /**
+     * Set when the entry builds a database out of other databases (the reference database)
+     * rather than converting a PGN: the row names the database being built, and its progress
+     * counts towards `expectedGames`, the games of all its sources.
+     */
+    build?: { expectedGames: number };
     cancel?: () => Promise<void>;
     cancelPending?: boolean;
 };
@@ -31,7 +37,7 @@ export async function runDatabaseConversion<T>(
     setState: (update: (previous: DatabaseConversionEntry[]) => DatabaseConversionEntry[]) => void,
     target: Pick<
         DatabaseConversionEntry,
-        "targetDatabase" | "targetDatabaseTitle" | "sourceFileName"
+        "targetDatabase" | "targetDatabaseTitle" | "sourceFileName" | "build"
     >,
     run: (operation: DatabaseConversionOperation) => Promise<T>,
     local?: { onCancelError: (cause: unknown) => void },

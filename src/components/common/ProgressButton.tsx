@@ -50,9 +50,11 @@ function ProgressButton({
   const { progress, finished, isActive, clear, fence, item } = useProgress(id);
   const currentId = useRef(id);
   currentId.current = id;
-  const completed = initInstalled || (completeOnProgressSuccess && item?.state === "succeeded");
-
   const showProgress = isActive || inProgress;
+  // A running action is never shown as done: a build creates its file under the final name
+  // before it fills it, so `initInstalled` turns true while the job still runs.
+  const completed =
+    !showProgress && (initInstalled || (completeOnProgressSuccess && item?.state === "succeeded"));
 
   useEffect(() => {
     if (completeOnProgressSuccess && finished) {
