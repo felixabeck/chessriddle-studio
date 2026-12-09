@@ -10,6 +10,10 @@
   flex: 1 1 8rem;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* SAN uses JetBrains Mono; the empty-line "Start position" fallback stays in Inter. */
+.notation[data-opening-sequence-moves] {
   font-family: var(--mantine-font-family-monospace);
 }
 

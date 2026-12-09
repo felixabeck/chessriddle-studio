@@ -433,7 +433,12 @@ function OpeningTree({
           data={sinceOptions}
           {...fitSelectProps(sinceOptions)}
         />
-        <Text size="sm" className={classes.notation} data-opening-sequence>
+        <Text
+          size="sm"
+          className={classes.notation}
+          data-opening-sequence
+          data-opening-sequence-moves={lineText ? true : undefined}
+        >
           {lineText || t("Databases.OpeningTree.Start", { defaultValue: "Start position" })}
         </Text>
         <div className={classes.actions}>

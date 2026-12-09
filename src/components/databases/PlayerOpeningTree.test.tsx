@@ -391,6 +391,20 @@ test("an opponent rating of 0 or none reads as unrated", () => {
   expect(formatOpponentRating(undefined)).toBe("–");
 });
 
+test("the empty line uses the UI font; SAN uses the notation font", async () => {
+  await render();
+  const el = container.querySelector("[data-opening-sequence]")!;
+  expect(el.classList.contains(classes.notation)).toBe(true);
+  expect(el.textContent).toBe("Start position");
+  expect(el.hasAttribute("data-opening-sequence-moves")).toBe(false);
+  await click(row("e4"));
+  expect(el.textContent).toBe("1. e4");
+  expect(el.hasAttribute("data-opening-sequence-moves")).toBe(true);
+  await click(button("Reset to start"));
+  expect(el.textContent).toBe("Start position");
+  expect(el.hasAttribute("data-opening-sequence-moves")).toBe(false);
+});
+
 test("the tree enlarges W/D/L labels, shows 25% and hides 15%", async () => {
   mocks.searchPosition.mockResolvedValueOnce([
     [{ ...startRows[0], white: 12, draw: 5, black: 3 }],

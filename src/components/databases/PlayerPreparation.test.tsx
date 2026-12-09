@@ -34,6 +34,7 @@ import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import type { OnlineGames } from "./useOnlineGames";
 import { preparationStartDate } from "./useOpponentPreparation";
 import PlayerPreparation from "./PlayerPreparation";
+import classes from "./PlayerPreparation.module.css";
 
 const mocks = vi.hoisted(() => ({
   refreshRepertoireIndex: vi.fn(),
@@ -1032,9 +1033,23 @@ describe("PlayerPreparation", () => {
     ).map((cell) => cell.textContent?.trim());
     // A gap at the starting position belongs to no chapter, so it names the position instead.
     expect(gapLabels).toEqual(["Sicilian — Mainline", "Databases.OpeningTree.Start"]);
-    expect(
-      container.querySelector("[data-preparation-line-row] td:nth-child(2)")?.textContent?.trim(),
-    ).toBe("1.\u00a0e4 c5");
+    const lineMoves = container.querySelector("[data-preparation-line-row] td:nth-child(2)")!;
+    expect(lineMoves.textContent?.trim()).toBe("1.\u00a0e4 c5");
+    expect(lineMoves.classList.contains(classes.moves)).toBe(false);
+    expect(lineMoves.querySelector(`.${classes.moves}`)?.textContent?.trim()).toBe("1.\u00a0e4 c5");
+    const gapCells = [...container.querySelectorAll("[data-preparation-gap-row] td:nth-child(2)")];
+    expect(gapCells[0].classList.contains(classes.moves)).toBe(false);
+    expect(gapCells[0].querySelector(`.${classes.moves}`)?.textContent?.trim()).toBe(
+      "1.\u00a0e4 c5",
+    );
+    expect(gapCells[0].querySelector(`.${classes.gapMove}`)?.textContent?.trim()).toBe(
+      "2.\u00a0♘f3",
+    );
+    expect(gapCells[1].classList.contains(classes.moves)).toBe(false);
+    expect(gapCells[1].querySelector(`.${classes.moves}`)).toBeNull();
+    expect(gapCells[1].querySelector(`.${classes.gapMove}`)?.textContent?.trim()).toBe(
+      "1.\u00a0d4",
+    );
     expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(1);
 
     expect(minGamesInput().closest(".mantine-Select-root")).not.toBeNull();
@@ -1078,6 +1093,45 @@ describe("PlayerPreparation", () => {
     expect(
       container.querySelector("[data-preparation-train-start]")?.hasAttribute("disabled"),
     ).toBe(true);
+  });
+
+  test("a line at the start position uses the UI font for Start position, not the notation font", async () => {
+    const snapshot = makeSnapshot();
+    mocks.readRepertoireIndex.mockReturnValue(
+      makeSnapshot({
+        files: [
+          {
+            ...snapshot.files[0],
+            chapters: [
+              {
+                ...snapshot.files[0].chapters[0],
+                nodes: [
+                  {
+                    boardState: INITIAL_BOARD_STATE,
+                    parent: -1,
+                    san: null,
+                    path: [],
+                    halfMoves: 0,
+                    hasContinuation: false,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    mocks.fetchBatchStatistics.mockResolvedValue(
+      new Map([[INITIAL_BOARD_STATE, [statRow("e4", 10)]]]),
+    );
+    await renderTab();
+    await vi.waitFor(() => {
+      expect(container.querySelector("[data-preparation-line-row]")).not.toBeNull();
+    });
+    const cell = container.querySelector("[data-preparation-line-row] td:nth-child(2)")!;
+    expect(cell.textContent?.trim()).toBe("Databases.OpeningTree.Start");
+    expect(cell.classList.contains(classes.moves)).toBe(false);
+    expect(cell.querySelector(`.${classes.moves}`)).toBeNull();
   });
 
   const selectMinGames = async (value: string) => {

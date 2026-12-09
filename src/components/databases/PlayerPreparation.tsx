@@ -632,11 +632,15 @@ export default function PlayerPreparation({
                   defaultValue: "Moves",
                 })}
                 renderMoves={(line) =>
-                  line.moves.length > 0
-                    ? numberedLine(line.moves, line.startHalfMoves)
-                    : t("Databases.OpeningTree.Start", {
-                        defaultValue: "Start position",
-                      })
+                  line.moves.length > 0 ? (
+                    <span className={classes.moves}>
+                      {numberedLine(line.moves, line.startHalfMoves)}
+                    </span>
+                  ) : (
+                    t("Databases.OpeningTree.Start", {
+                      defaultValue: "Start position",
+                    })
+                  )
                 }
                 emptyText={
                   minGames > 1
@@ -668,7 +672,11 @@ export default function PlayerPreparation({
                 })}
                 renderMoves={(gap) => (
                   <>
-                    {gap.moves.length > 0 ? `${numberedLine(gap.moves, gap.startHalfMoves)} ` : ""}
+                    {gap.moves.length > 0 ? (
+                      <span className={classes.moves}>
+                        {numberedLine(gap.moves, gap.startHalfMoves)}{" "}
+                      </span>
+                    ) : null}
                     <span className={classes.gapMove}>
                       {formatNumberedMove(
                         {
@@ -861,7 +869,7 @@ function PreparationList<Row extends PreparationRow>({
                       <div>{row.file.name}</div>
                       <div className={classes.chapterTitle}>{chapterLabel}</div>
                     </td>
-                    <td className={classes.moves}>{renderMoves(row)}</td>
+                    <td>{renderMoves(row)}</td>
                     <td className={classes.number}>{formatGamesCount(t, row.games, total)}</td>
                     <td className={classes.number}>{formatPgnYearMonth(row.lastPlayed)}</td>
                   </tr>
