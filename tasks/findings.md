@@ -32819,7 +32819,7 @@ Fixed in cf864e22f: tests in `src-tauri/src/book/tests.rs` take the untested bra
 ## 2026-12-09 — filed through the inbox spool
 
 ### Remote CI repair: Test
-* **ID:** f-20261209-03 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261209-03 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** bc99d716-0af3-472a-9cd1-c1e36ac3f534
 
 * **Impact class:** tooling
@@ -32830,3 +32830,5 @@ Fixed in cf864e22f: tests in `src-tauri/src/book/tests.rs` take the untested bra
 * **Proof:** `gh run view 48236436154 --log-failed`
 * **CI run:** 48236436154
 * **Repair owner:** 30c8197a-fbf6-4777-866e-36f73d5e4193 on tuxedo-atlas, 2026-12-09T05:48:39Z
+* **Closed 2026-12-09:** The only red in run 48236436154 was `font-scaled-breakpoints: conversion Cancel remains reachable at 320px and 200%` (toHaveScreenshot). 346154fe8 moved `DatabaseLibraryProgress` above the scrolling list Box (`mih="8rem"`), so the empty list box now shows under the Cancel row. That commit re-recorded the database-files baselines but not these two. Re-recorded `conversion-cancel-320-200` and `conversion-cancel-pending-320-200` in the container in db1375e2b. The reachability and overflow assertions pass. The review-root-cause lens confirmed no product defect was baked in. Rejected: changing the list's minimum height, because the empty box is the intended layout that 346154fe8 already accepted at 800px.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"9882b3e820c614f7a826aaa7314aa2b10c72309f49bcdbc9fe32f40d2cf07142","header_sha256":"cc8e83bb9803e133eb4dfc7f960ec6458854174c876dc3d53d67e89975da7102","header_status":"handled","input_sha256":"a2d60b1a415fbceb8569a18e20e9c525b8a5b93e119017bb2b7a5036d6d223d6","kind":"mutation-receipt","operation":"28b0f2e2eec3e6b838ba805eb33a46f97a68f018fb8a79a393d9940117d827e8","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-03"],"target":"f-20261209-03","v":1} -->
