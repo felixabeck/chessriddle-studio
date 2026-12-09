@@ -1944,6 +1944,8 @@
     "Databases.Renumber.RefreshFailed": "Yeniden numaralandırmadan sonra oyun listesi yeniden yüklenemedi",
     "Databases.Renumber.Title": "Oyunları yeniden numaralandır",
     "Databases.Renumber.VersionNote": "Bu veritabanı için sürüm geçmişi açıksa, mevcut durumu önce bir sürüm olarak kaydedilir.",
+    "Databases.SearchIndex.Building": "Arama dizini hazırlanıyor…",
+    "Databases.SearchIndex.Preparing": "Bu veritabanının arama dizini hazırlanıyor. Bu bir kez yapılır ve büyük bir veritabanında bir dakika sürebilir.",
     "Databases.Selection.AllSelected": "Tüm sonuçlar seçildi",
     "Databases.Selection.Clear": "Seçimi temizle",
     "Databases.Selection.Copied_one": "{{count}} oyun {{database}} veritabanına kopyalandı.",

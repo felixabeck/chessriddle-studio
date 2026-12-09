@@ -19,6 +19,7 @@ type ConvertProgress = {
   imported_games: number;
   elapsed_ms: number;
   source_file_name: string | null;
+  phase?: "searchIndex" | null;
 };
 
 const target: DatabaseHandle = { id: { id: "import-db" }, kind: "database" };
@@ -40,6 +41,7 @@ function Probe() {
       data-total={entry.totalGames}
       data-elapsed={entry.elapsedSeconds}
       data-source={entry.sourceFileName ?? "none"}
+      data-phase={entry.phase ?? "none"}
       data-title={entry.targetDatabaseTitle ?? "none"}
     />
   ));
@@ -111,6 +113,27 @@ test("keeps the last known source file when the terminal frame omits it", async 
 
   expect(read("data-source")).toBe("batch.pgn");
   expect(read("data-total")).toBe("5210");
+});
+
+test("keeps the search index phase through the final frame, which carries none", async () => {
+  await emit({ id: ownedId, imported_games: 5210, elapsed_ms: 3100, source_file_name: null });
+  expect(read("data-phase")).toBe("none");
+  await emit({
+    id: ownedId,
+    imported_games: 5210,
+    elapsed_ms: 3200,
+    source_file_name: null,
+    phase: "searchIndex",
+  });
+  expect(read("data-phase")).toBe("searchIndex");
+  await emit({
+    id: ownedId,
+    imported_games: 5210,
+    elapsed_ms: 9100,
+    source_file_name: null,
+    phase: null,
+  });
+  expect(read("data-phase")).toBe("searchIndex");
 });
 
 test("never overwrites the conversion target the route owns", async () => {

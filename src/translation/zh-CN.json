@@ -1859,6 +1859,8 @@
     "Databases.Renumber.RefreshFailed": "重新编号后无法重新加载对局列表",
     "Databases.Renumber.Title": "重新编号对局",
     "Databases.Renumber.VersionNote": "如果此数据库开启了版本历史，会先将其当前状态保存为一个版本。",
+    "Databases.SearchIndex.Building": "正在准备搜索索引…",
+    "Databases.SearchIndex.Preparing": "正在为此数据库准备搜索索引。此操作只进行一次，大型数据库可能需要一分钟。",
     "Databases.Selection.AllSelected": "已选择全部结果",
     "Databases.Selection.Clear": "清除选择",
     "Databases.Selection.Copied_other": "已将 {{count}} 盘对局复制到 {{database}}。",

@@ -1944,6 +1944,8 @@
     "Databases.Renumber.RefreshFailed": "Die Partienliste konnte nach dem Neunummerieren nicht neu geladen werden",
     "Databases.Renumber.Title": "Partien neu nummerieren",
     "Databases.Renumber.VersionNote": "Ist der Versionsverlauf für diese Datenbank aktiv, wird ihr aktueller Stand vorher als Version gespeichert.",
+    "Databases.SearchIndex.Building": "Suchindex wird vorbereitet…",
+    "Databases.SearchIndex.Preparing": "Der Suchindex dieser Datenbank wird vorbereitet. Das passiert einmal und kann bei einer großen Datenbank eine Minute dauern.",
     "Databases.Selection.AllSelected": "Alle Ergebnisse ausgewählt",
     "Databases.Selection.Clear": "Auswahl aufheben",
     "Databases.Selection.Copied_one": "{{count}} Partie nach {{database}} kopiert.",

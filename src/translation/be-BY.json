@@ -2114,6 +2114,8 @@
     "Databases.Renumber.RefreshFailed": "Пасля перанумарацыі не ўдалося абнавіць спіс партый",
     "Databases.Renumber.Title": "Перанумараваць партыі",
     "Databases.Renumber.VersionNote": "Калі для гэтай базы ўключана гісторыя версій, яе цяперашні стан спачатку захоўваецца як версія.",
+    "Databases.SearchIndex.Building": "Падрыхтоўка пошукавага індэкса…",
+    "Databases.SearchIndex.Preparing": "Рыхтуецца пошукавы індэкс гэтай базы. Гэта адбываецца адзін раз і для вялікай базы можа заняць хвіліну.",
     "Databases.Selection.AllSelected": "Выбраны ўсе вынікі",
     "Databases.Selection.Clear": "Зняць вылучэнне",
     "Databases.Selection.Copied_one": "{{count}} партыя скапіявана ў {{database}}.",

@@ -42,6 +42,8 @@ type Progress = {
   finished: boolean;
   state: "running" | "succeeded" | "failed" | "cancelled";
   cleared: boolean;
+  phase?: "searchIndex" | null;
+  revision?: number;
 };
 
 let eventHandler: ((event: { payload: Progress }) => void) | undefined;
@@ -132,6 +134,20 @@ describe("DatabaseLoader", () => {
       expect(barValue()).toBe(100);
     },
   );
+
+  test("says so while the search builds the search index, then returns to its label", async () => {
+    await renderLoader("tab-1", "Searching Imnadze's games…");
+    const status = () => container.querySelector('[role="status"]')?.textContent;
+    await emit({ progress: 0, phase: "searchIndex", revision: 1 });
+    expect(status()).toBe(
+      "Preparing the search index for this database. This happens once and can take a minute for a large database.",
+    );
+    expect(barValue()).toBe(100);
+    await emit({ progress: 0, phase: null, revision: 2 });
+    expect(status()).toBe("Searching Imnadze's games…");
+    await emit({ progress: 40, revision: 3 });
+    expect(status()).toBe("Searching Imnadze's games… 40%");
+  });
 
   test("shows the reported percentage while a search is running", async () => {
     await renderLoader("tab-1");

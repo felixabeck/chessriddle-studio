@@ -502,8 +502,14 @@ fn the_merged_database_names_its_sources_and_carries_no_catalog_release() {
         .collect::<Vec<_>>();
     assert_eq!(
         sources,
-        [Some("Base".to_owned()), None],
-        "a frame before every thousandth game, named by its source's title, then the final one"
+        [Some("Base".to_owned()), None, None],
+        "a frame before every thousandth game, named by its source's title, the search index \
+         phase, then the final one"
+    );
+    let phases = frames.iter().map(|frame| frame.phase).collect::<Vec<_>>();
+    assert_eq!(
+        phases,
+        [None, Some(crate::progress::WorkPhase::SearchIndex), None]
     );
     assert_eq!(frames.last().unwrap().imported_games, 2);
 }
@@ -839,4 +845,102 @@ fn a_source_game_without_a_stored_ply_count_is_compared_at_every_length() {
         Some("1-0"),
         "the duplicate was found and gave the base game its result"
     );
+}
+
+fn sidecar(path: &std::path::Path) -> std::path::PathBuf {
+    std::path::PathBuf::from(format!("{}.ecsi", path.display()))
+}
+
+/// The `phase` of every `ConvertProgress` frame of the merge, in order.
+fn merge_phases(case: &Case, request: MergeSources) -> (Result<(), Error>, Vec<Option<String>>) {
+    use tauri::Listener;
+    let frames = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = frames.clone();
+    let listener = case.app.listen_any(
+        <ConvertProgress as tauri_specta::Event>::NAME,
+        move |event| {
+            let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap();
+            if payload["id"] == "merge-progress" {
+                recorded
+                    .lock()
+                    .unwrap()
+                    .push(payload["phase"].as_str().map(str::to_owned));
+            }
+        },
+    );
+    let result = merge_with(case, request, &CancellationToken::new());
+    case.app.unlisten(listener);
+    let phases = frames.lock().unwrap().clone();
+    (result, phases)
+}
+
+#[test]
+fn a_merge_into_a_new_database_leaves_its_search_index_ready_and_reports_that_phase() {
+    let case = case(
+        &game("A", "B", "2024.01.01", "1-0", MOVES),
+        &game("C", "D", "2024.01.02", "0-1", MOVES),
+    );
+    let (result, phases) = merge_phases(&case, request(&case, vec![case.source.clone()]));
+    result.unwrap();
+    let building = phases
+        .iter()
+        .position(|phase| phase.as_deref() == Some("searchIndex"))
+        .expect("the index phase is reported");
+    assert_eq!(building, phases.len() - 2, "{phases:?}");
+    assert_eq!(
+        phases.last(),
+        Some(&None),
+        "the final frame carries no phase"
+    );
+
+    // The index is there and current: the next search loads it without generating a new one.
+    let index = sidecar(&case.target_path);
+    let built = std::fs::metadata(&index).unwrap().modified().unwrap();
+    let state = case.app.state::<AppState>();
+    let (_, loaded) = crate::db::search::load_search_index_cancellable(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        &case.target,
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(loaded.len(), 2);
+    assert_eq!(
+        std::fs::metadata(&index).unwrap().modified().unwrap(),
+        built
+    );
+}
+
+#[test]
+fn a_pgn_import_builds_the_index_of_a_new_database_but_not_of_an_existing_one() {
+    let case = case(&game("A", "B", "2024.01.01", "1-0", MOVES), "");
+    // `case` imported Base into the empty file it created.
+    assert!(sidecar(&case.base_path).exists());
+
+    std::fs::remove_file(sidecar(&case.base_path)).unwrap();
+    import(
+        &case.app,
+        case._dir.path(),
+        &case.base,
+        "Base again",
+        &game("E", "F", "2024.02.01", "1-0", MOVES),
+    );
+    assert!(
+        !sidecar(&case.base_path).exists(),
+        "an import into an existing database leaves the index to the next search"
+    );
+}
+
+#[test]
+fn a_failed_index_build_after_the_merge_keeps_the_merged_database() {
+    let case = case(&game("A", "B", "2024.01.01", "1-0", MOVES), "");
+    crate::db::import::CONVERSION_INDEX_FAILURE.with(|fail| fail.set(true));
+    merge_with(&case, request(&case, Vec::new()), &CancellationToken::new()).unwrap();
+    assert!(
+        !crate::db::import::CONVERSION_INDEX_FAILURE.with(std::cell::Cell::get),
+        "the merge reached the index build and failed it"
+    );
+    assert_eq!(target_game_count(&case), 1);
+    assert!(!sidecar(&case.target_path).exists());
 }

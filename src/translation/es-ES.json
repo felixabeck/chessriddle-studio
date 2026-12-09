@@ -2029,6 +2029,8 @@
     "Databases.Renumber.RefreshFailed": "No se pudo recargar la lista de partidas tras renumerar",
     "Databases.Renumber.Title": "Renumerar partidas",
     "Databases.Renumber.VersionNote": "Si el historial de versiones está activado para esta base de datos, primero se guarda su estado actual como versión.",
+    "Databases.SearchIndex.Building": "Preparando el índice de búsqueda…",
+    "Databases.SearchIndex.Preparing": "Preparando el índice de búsqueda de esta base de datos. Ocurre una sola vez y puede tardar un minuto en una base de datos grande.",
     "Databases.Selection.AllSelected": "Todos los resultados seleccionados",
     "Databases.Selection.Clear": "Quitar selección",
     "Databases.Selection.Copied_one": "{{count}} partida copiada a {{database}}.",

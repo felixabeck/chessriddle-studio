@@ -97,6 +97,21 @@ pub enum ProgressState {
     Cancelled,
 }
 
+// What a running job is doing when that differs from its usual work, so the renderer can say
+// why it waits (f-20261209-05). Shared by the progress store and `ConvertProgress`. Plain
+// comments: Specta copies doc comments into the bindings with trailing spaces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkPhase {
+    // Building a database's search index: a search waits for it before it scans, a conversion
+    // builds it after its games are committed.
+    SearchIndex,
+}
+
+fn is_first_revision(revision: &u32) -> bool {
+    *revision == 0
+}
+
 impl ProgressState {
     fn is_terminal(self) -> bool {
         !matches!(self, Self::Running)
@@ -205,6 +220,13 @@ pub struct ProgressItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub failure: Option<ErrorPayload>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub phase: Option<WorkPhase>,
+    // Starts at 0 and grows by one with every stored change of this job, so two items of one
+    // generation are ordered. Omitted while 0.
+    #[serde(default, skip_serializing_if = "is_first_revision")]
+    pub revision: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Type, Event)]
@@ -221,6 +243,13 @@ pub struct ProgressEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub failure: Option<ErrorPayload>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub phase: Option<WorkPhase>,
+    // Starts at 0 and grows by one with every stored change of this job, so two items of one
+    // generation are ordered. Omitted while 0.
+    #[serde(default, skip_serializing_if = "is_first_revision")]
+    pub revision: u32,
 }
 
 #[derive(Clone)]
@@ -336,6 +365,8 @@ impl ProgressStore {
             state: ProgressState::Running,
             count: initial_count,
             failure: None,
+            phase: None,
+            revision: 0,
         };
         state.entries.insert(
             id.clone(),
@@ -442,12 +473,23 @@ impl ProgressStore {
                 state,
                 count,
                 failure,
+                // A running job's phase changes only through `set_phase_at`; a terminal state
+                // clears it.
+                phase: if state.is_terminal() {
+                    None
+                } else {
+                    existing.phase
+                },
+                revision: existing.revision,
             }
         };
         let changed = item.progress != existing.progress
             || item.state != existing.state
-            || item.count != existing.count;
+            || item.count != existing.count
+            || item.phase != existing.phase;
+        let mut item = item;
         if changed {
+            item.revision = existing.revision.saturating_add(1);
             stored.item = item.clone();
             stored.updated_at = now;
         }
@@ -480,6 +522,37 @@ impl ProgressStore {
             count,
             Instant::now(),
         )
+    }
+
+    /// Sets or clears the phase of a running job without touching its progress or count. A phase
+    /// change is a change of its own: it is stored and reported even at progress 0.
+    fn set_phase_at(
+        &self,
+        lease: &ProgressLease,
+        phase: Option<WorkPhase>,
+        now: Instant,
+    ) -> Result<(ProgressItem, bool), Error> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| Error::Conflict("progress store poisoned".into()))?;
+        Self::purge_expired_at(&mut state, now);
+        let last_access = Self::tick_access(&mut state);
+        let stored = state
+            .entries
+            .get_mut(&lease.id)
+            .ok_or(Error::StaleProgressLease)?;
+        if stored.item.generation != lease.generation {
+            return Err(Error::StaleProgressLease);
+        }
+        stored.last_access = last_access;
+        if stored.item.state.is_terminal() || stored.item.phase == phase {
+            return Ok((stored.item.clone(), false));
+        }
+        stored.item.phase = phase;
+        stored.item.revision = stored.item.revision.saturating_add(1);
+        stored.updated_at = now;
+        Ok((stored.item.clone(), true))
     }
 
     fn get_at(&self, id: &str, now: Instant) -> Result<Option<ProgressItem>, Error> {
@@ -561,6 +634,8 @@ fn emit<R: tauri::Runtime>(
         cleared,
         count: item.count,
         failure: item.failure,
+        phase: item.phase,
+        revision: item.revision,
     }
     .emit(app)?;
     Ok(())
@@ -707,6 +782,29 @@ pub(crate) fn report_running_progress<R: tauri::Runtime>(
     let result = RUNNING_PROGRESS_OVERRIDE
         .with(|slot| slot.borrow_mut().as_mut().and_then(|f| f(&update)))
         .unwrap_or(result);
+    handle_running_progress_result(result, operation, lease, diagnosed, Some(cancellation))
+}
+
+/// Reports a running job's phase (or its end, with `None`) through
+/// `handle_running_progress_result`, like every running update.
+pub(crate) fn report_running_phase<R: tauri::Runtime>(
+    store: &ProgressStore,
+    app: &tauri::AppHandle<R>,
+    lease: &ProgressLease,
+    phase: Option<WorkPhase>,
+    operation: &str,
+    diagnosed: &AtomicBool,
+    cancellation: &CancellationToken,
+) -> Result<(), Error> {
+    let result = store
+        .set_phase_at(lease, phase, Instant::now())
+        .and_then(|(item, changed)| {
+            if changed {
+                emit(app, item, false)
+            } else {
+                Ok(())
+            }
+        });
     handle_running_progress_result(result, operation, lease, diagnosed, Some(cancellation))
 }
 
@@ -896,6 +994,8 @@ fn clear_progress_with(
         state: ProgressState::Cancelled,
         count: None,
         failure: None,
+        phase: None,
+        revision: 0,
     };
     if let Err(error) = emit_cleared(item) {
         log::warn!(
@@ -1043,6 +1143,8 @@ mod tests {
                 state: ProgressState::Running,
                 count: None,
                 failure: None,
+                phase: None,
+                revision: 0,
             };
             let event = ProgressEvent {
                 id: "job".into(),
@@ -1053,6 +1155,8 @@ mod tests {
                 cleared: false,
                 count: None,
                 failure: None,
+                phase: None,
+                revision: 0,
             };
             assert_eq!(serde_json::to_value(&item).unwrap()["generation"], digits);
             assert_generation_protocol_case(
@@ -2021,6 +2125,75 @@ mod tests {
                 Some(17)
             );
         }
+    }
+
+    #[test]
+    fn progress_store_phase_is_its_own_change_counted_by_revision_and_cleared_by_terminal() {
+        let store = ProgressStore::default();
+        let lease = store.start("phase-job".into()).unwrap();
+        let started = store.get("phase-job").unwrap().unwrap();
+        assert_eq!((started.phase, started.revision), (None, 0));
+
+        // A phase-only update at progress 0 is stored and reported (f-20261209-05).
+        let (item, changed) = store
+            .set_phase_at(&lease, Some(WorkPhase::SearchIndex), Instant::now())
+            .unwrap();
+        assert!(changed);
+        assert_eq!(
+            (item.phase, item.progress, item.revision),
+            (Some(WorkPhase::SearchIndex), 0.0, 1)
+        );
+        assert_eq!(store.get("phase-job").unwrap().unwrap(), item);
+
+        // Setting the same phase again is no change and keeps the revision.
+        let (item, changed) = store
+            .set_phase_at(&lease, Some(WorkPhase::SearchIndex), Instant::now())
+            .unwrap();
+        assert!(!changed);
+        assert_eq!(item.revision, 1);
+
+        // A percentage update leaves the phase alone and counts as one more revision.
+        let (item, changed) = store
+            .transition(&lease, 10.0, ProgressState::Running)
+            .unwrap();
+        assert!(changed);
+        assert_eq!(
+            (item.phase, item.revision),
+            (Some(WorkPhase::SearchIndex), 2)
+        );
+        let (item, changed) = store
+            .transition(&lease, 10.0, ProgressState::Running)
+            .unwrap();
+        assert!(!changed);
+        assert_eq!(item.revision, 2);
+
+        // Clearing is a change of its own.
+        let (item, changed) = store.set_phase_at(&lease, None, Instant::now()).unwrap();
+        assert!(changed);
+        assert_eq!((item.phase, item.revision), (None, 3));
+
+        // A terminal state clears a phase, and a finished job takes none.
+        store
+            .set_phase_at(&lease, Some(WorkPhase::SearchIndex), Instant::now())
+            .unwrap();
+        let (item, changed) = store
+            .transition(&lease, 100.0, ProgressState::Succeeded)
+            .unwrap();
+        assert!(changed);
+        assert_eq!((item.phase, item.revision), (None, 5));
+        let (item, changed) = store
+            .set_phase_at(&lease, Some(WorkPhase::SearchIndex), Instant::now())
+            .unwrap();
+        assert!(!changed);
+        assert_eq!(item.phase, None);
+
+        // A revoked lease is refused, which the search turns into its cancellation.
+        let other = store.start("phase-job".into()).unwrap();
+        assert!(matches!(
+            store.set_phase_at(&lease, None, Instant::now()),
+            Err(Error::StaleProgressLease)
+        ));
+        assert!(store.set_phase_at(&other, None, Instant::now()).is_ok());
     }
 
     #[test]

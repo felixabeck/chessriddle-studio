@@ -65,6 +65,7 @@ function successStatistics(dbMovesMap: TreeStatistics): PracticeStatistics {
     coverageMap: new Map(),
     retryStatistics: () => undefined,
     loadingProgress: null,
+    indexing: false,
     referenceDb: { id: { id: "reference" }, kind: "database" },
     selectedReference: { id: { id: "reference" }, kind: "database" },
     statisticsIdentity: "reference",

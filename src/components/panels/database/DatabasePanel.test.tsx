@@ -56,6 +56,7 @@ const mocks = vi.hoisted(() => ({
   lexPgn: vi.fn(),
   getDatabases: vi.fn(),
   searchPosition: vi.fn(),
+  getProgress: vi.fn(),
   collectionForDatabase: vi.fn(),
   clearGames: vi.fn(),
   getPlayer: vi.fn(),
@@ -114,6 +115,10 @@ vi.mock("@/platform/tauri", async () => {
       getPublicLichessJson: mocks.getPublicLichessJson,
       lexPgn: mocks.lexPgn,
       searchPosition: mocks.searchPosition,
+      getProgress: (...args: Parameters<typeof actual.tauri.getProgress>) =>
+        mocks.getProgress.getMockImplementation()
+          ? mocks.getProgress(...args)
+          : actual.tauri.getProgress(...args),
       collectionForDatabase: mocks.collectionForDatabase,
       clearGames: mocks.clearGames,
       getPlayer: mocks.getPlayer,
@@ -1278,9 +1283,16 @@ describe("DatabasePanel", () => {
       pin,
       list = [readable, corrInfo, third],
       failing,
-    }: { pin?: DatabaseHandle; list?: ManagedDatabaseInfo[]; failing?: DatabaseHandle } = {}) {
+      pending = false,
+    }: {
+      pin?: DatabaseHandle;
+      list?: ManagedDatabaseInfo[];
+      failing?: DatabaseHandle;
+      pending?: boolean;
+    } = {}) {
       mocks.getDatabases.mockResolvedValue(databaseList(list));
       mocks.searchPosition.mockImplementation(async (file: DatabaseHandle) => {
+        if (pending) return new Promise(() => {});
         if (failing && databaseHandleKey(file) === databaseHandleKey(failing)) {
           throw new Error("search failed");
         }
@@ -1527,6 +1539,33 @@ describe("DatabasePanel", () => {
           (source) => source.querySelector<HTMLInputElement>(".mantine-Select-input")?.value,
         ),
       ).toEqual(["Saved reference", "Correspondence"]);
+    });
+
+    test("every local column that builds its search index says so while it waits", async () => {
+      mocks.getProgress.mockImplementation(async (id: string) =>
+        id === tabId || id === `${tabId}:comparison`
+          ? {
+              id,
+              generation: "1",
+              progress: 0,
+              finished: false,
+              state: "running",
+              phase: "searchIndex",
+              revision: 1,
+            }
+          : null,
+      );
+      try {
+        await mountCompared({ pending: true });
+        await vi.waitFor(() => expect(searchesOf(corr)).not.toHaveLength(0));
+        await vi.waitFor(() =>
+          expect(container.textContent?.match(/Databases\.SearchIndex\.Preparing/g)).toHaveLength(
+            2,
+          ),
+        );
+      } finally {
+        mocks.getProgress.mockReset();
+      }
     });
 
     test("both databases are searched with their own filters and progress ids, side by side", async () => {
@@ -1912,15 +1951,20 @@ describe("DatabasePanel", () => {
           refHandle = third.file as DatabaseHandle | null,
           list = [readable, corrInfo, third] as ManagedDatabaseInfo[],
           savedRefFilters,
+          pendingReference = false,
         }: {
           withOnline?: boolean;
           refHandle?: DatabaseHandle | null;
           list?: ManagedDatabaseInfo[];
           savedRefFilters?: Record<string, unknown>;
+          pendingReference?: boolean;
         } = {}) => {
           mocks.getDatabases.mockResolvedValue(databaseList(list));
           mocks.searchPosition.mockImplementation(async (file: DatabaseHandle, query) => {
             const key = databaseHandleKey(file);
+            if (pendingReference && refHandle && key === databaseHandleKey(refHandle)) {
+              return new Promise(() => {});
+            }
             if (refHandle && key === databaseHandleKey(refHandle) && query.player1 !== 42) {
               return [refOpenings, []];
             }
@@ -1948,6 +1992,33 @@ describe("DatabasePanel", () => {
           await act(async () => {});
           return mounted;
         };
+
+        test("says so while the reference column's search builds its search index", async () => {
+          mocks.getProgress.mockImplementation(async (id: string) =>
+            id === `${tabId}:reference`
+              ? {
+                  id,
+                  generation: "1",
+                  progress: 0,
+                  finished: false,
+                  state: "running",
+                  phase: "searchIndex",
+                  revision: 1,
+                }
+              : null,
+          );
+          try {
+            await mountPrepBoard({ withOnline: false, pendingReference: true });
+            await vi.waitFor(() => expect(searchesOf(third.file)).not.toHaveLength(0));
+            await vi.waitFor(() =>
+              expect(
+                container.textContent?.match(/Databases\.SearchIndex\.Preparing/g),
+              ).toHaveLength(1),
+            );
+          } finally {
+            mocks.getProgress.mockReset();
+          }
+        });
 
         test("appears with online games (3 columns) and without online games (2 columns)", async () => {
           await mountPrepBoard({ withOnline: true });

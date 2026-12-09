@@ -54,10 +54,10 @@ const mocks = vi.hoisted(() => ({
   byPosition: { spy: null as null | ReturnType<typeof vi.fn> },
   findNextGap: vi.fn(),
   progress: {
-    item: null as null | { progress: number; finished: boolean },
+    item: null as null | { progress: number; finished: boolean; phase?: "searchIndex" },
     ids: [] as (string | null | undefined)[],
     listeners: new Set<() => void>(),
-    set(item: null | { progress: number; finished: boolean }) {
+    set(item: null | { progress: number; finished: boolean; phase?: "searchIndex" }) {
       this.item = item;
       for (const listener of this.listeners) listener();
     },
@@ -482,6 +482,14 @@ test("the coverage loading line shows the running request's percentage and the p
   mocks.progress.item = { progress: 42, finished: false };
   await act(async () => mocks.progress.set({ progress: 42, finished: false }));
   expect(host.textContent).toContain("Board.Practice.Build.LoadingProgress");
+
+  // While the reference database's search index is built, the line says so instead.
+  mocks.progress.item = { progress: 0, finished: false, phase: "searchIndex" };
+  await act(async () => mocks.progress.set({ progress: 0, finished: false, phase: "searchIndex" }));
+  expect(host.querySelector("[data-coverage-loading]")?.textContent).toContain(
+    "Databases.SearchIndex.Preparing",
+  );
+  expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
   await act(async () => fixture.calls[1].release());
   await flush();
   expect(host.querySelector("[data-coverage-loading]")).toBeNull();
@@ -672,6 +680,12 @@ test("while an edit's new position loads the older coverage stays, marked as upd
   mocks.progress.item = { progress: 42, finished: false };
   await act(async () => mocks.progress.set({ progress: 42, finished: false }));
   expect(host.textContent).toContain("Board.Practice.Build.UpdatingProgress");
+  // A refresh that waits for the reference database's search index says so instead.
+  await act(async () => mocks.progress.set({ progress: 0, finished: false, phase: "searchIndex" }));
+  expect(host.querySelector("[data-coverage-refreshing]")?.textContent).toContain(
+    "Databases.SearchIndex.Preparing",
+  );
+  await act(async () => mocks.progress.set({ progress: 42, finished: false }));
   // The gap still leads into the current tree.
   await act(async () => gap.click());
   await flush();

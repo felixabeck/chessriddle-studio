@@ -39,6 +39,8 @@ export function useConversionProgress() {
                               totalGames: payload.imported_games,
                               elapsedSeconds: payload.elapsed_ms / 1000,
                               sourceFileName: payload.source_file_name ?? entry.sourceFileName,
+                              // The final frame carries no phase; the index phase is the last one.
+                              phase: payload.phase ?? entry.phase,
                           }
                         : entry,
                 );

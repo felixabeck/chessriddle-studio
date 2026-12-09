@@ -33,6 +33,8 @@ type Progress = {
   state: "running" | "succeeded" | "failed" | "cancelled";
   cleared: boolean;
   count?: number | null;
+  phase?: "searchIndex" | null;
+  revision?: number;
 };
 
 let eventHandler: ((event: { payload: Progress }) => void) | undefined;
@@ -47,6 +49,7 @@ function Probe({ id }: { id: string | null | undefined }) {
       <output
         data-generation={state.item?.generation.toString() ?? "none"}
         data-count={count === null ? "none" : String(count)}
+        data-phase={state.item?.phase ?? "none"}
       >
         {state.progress}:{String(state.finished)}
       </output>
@@ -79,6 +82,34 @@ afterEach(async () => {
 });
 
 describe("useProgress", () => {
+  test("a later revision of one job wins, so a stale snapshot cannot drop its phase", async () => {
+    let resolveInitial!: (value: Progress) => void;
+    mocks.getProgress.mockReturnValue(
+      new Promise<Progress>((resolve) => {
+        resolveInitial = resolve;
+      }),
+    );
+    await act(async () => root.render(<Probe id="job" />));
+    const started: Progress = {
+      id: "job",
+      generation: "3",
+      progress: 0,
+      finished: false,
+      state: "running",
+      cleared: false,
+      revision: 0,
+    };
+    await act(async () =>
+      eventHandler?.({ payload: { ...started, phase: "searchIndex", revision: 1 } }),
+    );
+    await act(async () => resolveInitial(started));
+    const output = () => container.querySelector("output");
+    expect(output()?.dataset.phase).toBe("searchIndex");
+    await act(async () => eventHandler?.({ payload: { ...started, phase: null, revision: 2 } }));
+    expect(output()?.dataset.phase).toBe("none");
+    expect(output()?.textContent).toBe("0:false");
+  });
+
   test.each(["9007199254740993", "18446744073709551615"])(
     "a null fence hides %s and rejects old snapshots and malformed events",
     async (generation) => {

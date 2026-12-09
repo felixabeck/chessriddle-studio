@@ -65,7 +65,7 @@ pub async fn copy_games_to_database(
 pub(crate) fn copy_games_to_database_blocking<R: tauri::Runtime>(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     repository: &DatabaseRepository,
-    search_cache: &SearchCache,
+    search_cache: &Arc<SearchCache>,
     source: DatabaseHandle,
     query: GameQuery,
     target: DatabaseHandle,

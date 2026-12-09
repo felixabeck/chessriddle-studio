@@ -10048,7 +10048,7 @@ mod bound_sqlite_witnesses {
         tauri_specta::Builder::<tauri::test::MockRuntime>::new()
             .events(tauri_specta::collect_events![crate::db::ConvertProgress])
             .mount_events(&app);
-        let cache = crate::SearchCache::default();
+        let cache = Arc::new(crate::SearchCache::default());
         let mut authority =
             PathAuthority::open(root.path().join("authority.json"), vec![]).unwrap();
         let protected = DatabaseHandle::new(

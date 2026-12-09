@@ -75,6 +75,8 @@ export function DatabaseLibraryProgress({ library }: { library: DatabaseLibrary 
             ? `${t("Databases.Add.Convert")}: ${name}`
             : t("Databases.Add.Convert");
         const expectedGames = entry.build?.expectedGames ?? 0;
+        // The games are committed; the conversion now builds the database's search index.
+        const indexing = entry.phase === "searchIndex";
         return (
           <Fragment key={entry.id}>
             <Group
@@ -94,20 +96,28 @@ export function DatabaseLibraryProgress({ library }: { library: DatabaseLibrary 
                   {heading}
                 </Text>
               </Group>
-              {entry.totalGames > 0 && (
+              {indexing ? (
                 <Text size="xs" c="dimmed" className="wrap-anywhere">
-                  {expectedGames > 0
-                    ? t("Databases.Preparation.GamesOfTotal", {
-                        games: formatNumber(entry.totalGames, i18n.language),
-                        total: formatNumber(expectedGames, i18n.language),
-                      })
-                    : t("Files.GameCountSuffix", { number: entry.totalGames })}
-                  {entry.elapsedSeconds > 0
-                    ? ` • ${t("Databases.Add.GamesPerSecond", { rate: formatDecimal(entry.totalGames / entry.elapsedSeconds, i18n.language) })}`
-                    : ""}
+                  {t("Databases.SearchIndex.Building", {
+                    defaultValue: "Preparing the search index…",
+                  })}
                 </Text>
+              ) : (
+                entry.totalGames > 0 && (
+                  <Text size="xs" c="dimmed" className="wrap-anywhere">
+                    {expectedGames > 0
+                      ? t("Databases.Preparation.GamesOfTotal", {
+                          games: formatNumber(entry.totalGames, i18n.language),
+                          total: formatNumber(expectedGames, i18n.language),
+                        })
+                      : t("Files.GameCountSuffix", { number: entry.totalGames })}
+                    {entry.elapsedSeconds > 0
+                      ? ` • ${t("Databases.Add.GamesPerSecond", { rate: formatDecimal(entry.totalGames / entry.elapsedSeconds, i18n.language) })}`
+                      : ""}
+                  </Text>
+                )
               )}
-              {entry.cancel && (
+              {entry.cancel && !indexing && (
                 <Button
                   size="compact-xs"
                   variant="subtle"
@@ -125,7 +135,8 @@ export function DatabaseLibraryProgress({ library }: { library: DatabaseLibrary 
                 size="xs"
                 mx="xs"
                 mb={6}
-                value={Math.min(100, (entry.totalGames / expectedGames) * 100)}
+                animated={indexing}
+                value={indexing ? 100 : Math.min(100, (entry.totalGames / expectedGames) * 100)}
                 aria-label={heading}
               />
             )}

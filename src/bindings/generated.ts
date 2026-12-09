@@ -3543,7 +3543,7 @@ account: string | null; status: ConnectionStatus }
  * to divide by until it finishes, so this reports the counters the UI shows
  * rather than a percentage.
  */
-export type ConvertProgress = { id: string; imported_games: number; elapsed_ms: number; source_file_name: string | null }
+export type ConvertProgress = { id: string; imported_games: number; elapsed_ms: number; source_file_name: string | null; phase: WorkPhase | null }
 /**
  * Where "Restore as copy" creates the new file.
  */
@@ -4815,8 +4815,8 @@ export type ProfileField = "style" | "mentalGame" | "timeManagement" | "strength
  * A field that holds text, with who wrote it last and when.
  */
 export type ProfileFieldValue = { field: ProfileField; text: string; writer: NotebookEntryWriter; updatedAt: number }
-export type ProgressEvent = { id: string; generation: string; progress: number; finished: boolean; state: ProgressState; cleared: boolean; count?: number | null; failure?: ErrorPayload | null }
-export type ProgressItem = { id: string; generation: string; progress: number; finished: boolean; state: ProgressState; count?: number | null; failure?: ErrorPayload | null }
+export type ProgressEvent = { id: string; generation: string; progress: number; finished: boolean; state: ProgressState; cleared: boolean; count?: number | null; failure?: ErrorPayload | null; phase?: WorkPhase | null; revision?: number }
+export type ProgressItem = { id: string; generation: string; progress: number; finished: boolean; state: ProgressState; count?: number | null; failure?: ErrorPayload | null; phase?: WorkPhase | null; revision?: number }
 export type ProgressState = "running" | "succeeded" | "failed" | "cancelled"
 /**
  * One proposed notebook entry, within the notebook's bounds.
@@ -5362,6 +5362,7 @@ export type VersionSource = { kind: "file"; file: FileWorkspaceHandle } | { kind
  * A file that no longer exists, named by the bucket id Settings listed.
  */
 { kind: "removed"; bucket: string }
+export type WorkPhase = "searchIndex"
 export type WorkspaceChoice<D> = { status: "activated"; descriptor: D } | { status: "pending"; grant: FolderSwitchGrant; displayName: string; itemCount: number }
 export type WorkspaceEntry = { handle: FileWorkspaceHandle; kind: WorkspaceEntryKind; name: string; children: WorkspaceEntry[]; metadata: WorkspaceMetadata | null; readError: ErrorCategory | null; gameCount: number | null; lastModified: bigint }
 export type WorkspaceEntryKind = "file" | "directory"

@@ -259,6 +259,7 @@ vi.mock("./usePracticeStatistics", () => {
     coverageMap: undefined,
     retryStatistics: () => undefined,
     loadingProgress: null,
+    indexing: false,
     referenceDb: null,
     selectedReference: null,
     statisticsIdentity: null,

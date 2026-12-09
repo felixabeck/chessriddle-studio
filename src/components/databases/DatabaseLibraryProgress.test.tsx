@@ -85,6 +85,34 @@ test("a PGN conversion keeps its source-file label and has no total", async () =
   expect(host.querySelector('[role="progressbar"]')).toBeNull();
 });
 
+test("while the search index is built the row says so, runs its bar and offers no Cancel", async () => {
+  const cancel = vi.fn();
+  await render([
+    entry({
+      totalGames: 13_808_131,
+      elapsedSeconds: 600,
+      targetDatabaseTitle: "Reference database",
+      build: { expectedGames: 14_000_000 },
+      phase: "searchIndex",
+      cancel,
+    }),
+    entry({
+      id: "conversion:2",
+      totalGames: 42,
+      sourceFileName: "games.pgn",
+      phase: "searchIndex",
+    }),
+  ]);
+  const text = host.textContent ?? "";
+  expect(text.match(/Databases\.SearchIndex\.Building/g)).toHaveLength(2);
+  expect(text).not.toContain("GamesOfTotal");
+  expect(text).not.toContain("GameCountSuffix");
+  expect(text).not.toContain("Common.Cancel");
+  const bars = host.querySelectorAll('[role="progressbar"]');
+  expect(bars).toHaveLength(1);
+  expect(bars[0]?.getAttribute("aria-valuenow")).toBe("100");
+});
+
 test("nothing is rendered while no conversion runs", async () => {
   await render([]);
   expect(host.querySelector(".mantine-Stack-root")).toBeNull();

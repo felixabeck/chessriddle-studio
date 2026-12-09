@@ -21,6 +21,13 @@ function newestProgress(
     if (incoming.generation < current.generation) {
         return current;
     }
+    // The store counts every change of a job, so within one generation the later revision is
+    // the newer state, also when only its phase changed (a stale `getProgress` snapshot loses).
+    const currentRevision = current.revision ?? 0;
+    const incomingRevision = incoming.revision ?? 0;
+    if (incomingRevision !== currentRevision) {
+        return incomingRevision > currentRevision ? incoming : current;
+    }
     if (current.finished && !incoming.finished) {
         return current;
     }

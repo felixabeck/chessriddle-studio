@@ -5,6 +5,7 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { markErrorReported } from "@/platform/errors";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { useProgress } from "@/hooks/useProgress";
+import { isBuildingSearchIndex } from "@/components/panels/database/SearchIndexNotice";
 import { useDatabaseWriteRevision } from "@/platform/databaseWrites";
 import { isTreeViewDeferred, useSettledTree } from "@/state/deferredTreeView";
 import { coverageMinGamesAtom } from "@/state/atoms";
@@ -47,6 +48,8 @@ export type PracticeStatistics = {
   retryStatistics: () => void;
   /** Percent of the running statistics batch while loading or refreshing, null without a report. */
   loadingProgress: number | null;
+  /** The statistics wait for the reference database's search index to be built. */
+  indexing: boolean;
   referenceDb: DatabaseHandle | null;
   selectedReference: DatabaseHandle | null;
   /** The reference's content identity in the statistics store, null while there is none. */
@@ -194,6 +197,7 @@ export function usePracticeStatistics(): PracticeStatistics {
     retryStatistics: query.retry,
     loadingProgress:
       loading && progressItem && !progressItem.finished ? progressItem.progress : null,
+    indexing: loading && isBuildingSearchIndex(progressItem),
     referenceDb,
     selectedReference,
     statisticsIdentity: identity,

@@ -1859,6 +1859,8 @@
     "Databases.Renumber.RefreshFailed": "重新編號後無法重新載入對局清單",
     "Databases.Renumber.Title": "重新編號對局",
     "Databases.Renumber.VersionNote": "如果此資料庫已開啟版本紀錄，會先將其目前狀態儲存為一個版本。",
+    "Databases.SearchIndex.Building": "正在準備搜尋索引…",
+    "Databases.SearchIndex.Preparing": "正在為此資料庫準備搜尋索引。此作業只進行一次，大型資料庫可能需要一分鐘。",
     "Databases.Selection.AllSelected": "已選取全部結果",
     "Databases.Selection.Clear": "清除選取",
     "Databases.Selection.Copied_other": "已將 {{count}} 盤對局複製到 {{database}}。",

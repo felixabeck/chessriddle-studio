@@ -529,7 +529,7 @@ pub(crate) fn import_download_into_scratch(
 pub(crate) fn convert_pgn_blocking<R: tauri::Runtime>(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     repository: &DatabaseRepository,
-    search_cache: &SearchCache,
+    search_cache: &Arc<SearchCache>,
     files: Vec<FileWorkspaceHandle>,
     database: DatabaseHandle,
     account: Option<AccountImportContext>,
@@ -572,8 +572,8 @@ pub(crate) enum ImportSource {
 /// Games between two `ConvertProgress` frames.
 const CONVERSION_PROGRESS_INTERVAL: usize = 1000;
 
-/// The `ConvertProgress` frames of one conversion: one every `CONVERSION_PROGRESS_INTERVAL` games
-/// and a final one.
+/// The `ConvertProgress` frames of one conversion: one every `CONVERSION_PROGRESS_INTERVAL` games,
+/// one when a new database's search index is being built, and a final one.
 pub(crate) struct ConversionProgress<R: tauri::Runtime> {
     app: tauri::AppHandle<R>,
     id: String,
@@ -585,17 +585,18 @@ impl<R: tauri::Runtime> ConversionProgress<R> {
     /// Counts one game from `source`, reporting before every thousandth.
     pub(crate) fn record(&mut self, source: &Option<String>) {
         if self.games.is_multiple_of(CONVERSION_PROGRESS_INTERVAL) {
-            self.emit(source.clone());
+            self.emit(source.clone(), None);
         }
         self.games += 1;
     }
 
-    fn emit(&self, source_file_name: Option<String>) {
+    fn emit(&self, source_file_name: Option<String>, phase: Option<crate::progress::WorkPhase>) {
         let _ = ConvertProgress {
             id: self.id.clone(),
             imported_games: self.games as u32,
             elapsed_ms: self.start.elapsed().as_millis() as u32,
             source_file_name,
+            phase,
         }
         .emit(&self.app);
     }
@@ -604,13 +605,15 @@ impl<R: tauri::Runtime> ConversionProgress<R> {
 /// Writes into `database` in one transaction under its write lock: resolves it for
 /// `DatabaseCreate`, captures the version history, prepares Title/Description, runs `write`, creates
 /// the required indexes on a newly created database unless `write` already did, refreshes derived
-/// data and finishes the search cache. `guard` runs under the write lock before the connection
-/// opens. PGN import and database merge both go through here.
+/// data and finishes the search cache. A database this call created gets its search index right
+/// after the commit, so its first search does not have to build it (f-20261209-05). `guard` runs
+/// under the write lock before the connection opens. PGN import and database merge both go
+/// through here.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_into_database<R: tauri::Runtime, T>(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     repository: &DatabaseRepository,
-    search_cache: &SearchCache,
+    search_cache: &Arc<SearchCache>,
     database: &DatabaseHandle,
     app: tauri::AppHandle<R>,
     title: &str,
@@ -630,6 +633,7 @@ pub(crate) fn write_into_database<R: tauri::Runtime, T>(
     };
     let mut value = None;
     let mut content_validated = false;
+    let mut database_was_created = false;
     let result = repository.with_write_lock_cancellable(&target, cancellation, || {
         guard_database_mutation(authority, database, PathOperation::DatabaseCreate)?;
         // A brand-new empty database has no games table and is skipped by the capture.
@@ -647,11 +651,12 @@ pub(crate) fn write_into_database<R: tauri::Runtime, T>(
         let db = &mut *database_connection;
         db.transaction::<_, Error, _>(|db| {
             bump_revision_in_transaction(db, target.path(), cancellation, |db| {
-                let (database_was_created, validated) =
+                let (created, validated) =
                     migrations::prepare_database_with_validation(db, title, &description)?;
+                database_was_created = created;
                 content_validated = validated;
                 value = Some(write(db, &mut progress)?);
-                if database_was_created && !check_index_exists(db)? {
+                if created && !check_index_exists(db)? {
                     create_required_indexes(db)?;
                 }
                 refresh_derived_database_data(db)?;
@@ -670,8 +675,65 @@ pub(crate) fn write_into_database<R: tauri::Runtime, T>(
     #[cfg(test)]
     CONVERSION_AFTER_COMMIT.run(&progress.id);
 
-    progress.emit(None);
+    if database_was_created && progress.games > 0 {
+        progress.emit(None, Some(crate::progress::WorkPhase::SearchIndex));
+        build_search_index_after_commit(
+            authority,
+            repository,
+            search_cache,
+            database,
+            &target,
+            &progress.id,
+            cancellation,
+        );
+    }
+
+    progress.emit(None, None);
     value.ok_or_else(|| Error::InvalidInput("the conversion wrote nothing".into()))
+}
+
+/// Builds the search index of a database a conversion has just committed. The database is complete
+/// at this point, so a failure or a cancellation here only logs and the conversion still succeeds:
+/// returning an error would make the renderer delete the target as a failed conversion. The next
+/// search builds a missing index itself.
+fn build_search_index_after_commit(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    repository: &DatabaseRepository,
+    search_cache: &Arc<SearchCache>,
+    database: &DatabaseHandle,
+    target: &DatabaseFileTarget,
+    progress_id: &str,
+    cancellation: &CancellationToken,
+) {
+    #[cfg(test)]
+    let injected = CONVERSION_INDEX_FAILURE.with(|fail| fail.replace(false));
+    #[cfg(not(test))]
+    let injected = false;
+    let result = if injected {
+        Err(Error::InvalidInput("injected search index failure".into()))
+    } else {
+        super::search::load_search_index_cancellable(
+            authority,
+            repository,
+            search_cache,
+            database,
+            cancellation,
+        )
+        .map(|_| ())
+    };
+    if let Err(error) = result {
+        log::warn!(
+            "search index for {:?} was not built after conversion {progress_id}; the next search builds it: {error}",
+            target.path()
+        );
+    }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// Makes the next post-conversion index build fail, for the failure path's test.
+    pub(crate) static CONVERSION_INDEX_FAILURE: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
 }
 
 /// Imports every source into `database` in one transaction. `after_import` runs inside that
@@ -681,7 +743,7 @@ pub(crate) fn write_into_database<R: tauri::Runtime, T>(
 pub(crate) fn convert_sources_blocking<R: tauri::Runtime, T>(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     repository: &DatabaseRepository,
-    search_cache: &SearchCache,
+    search_cache: &Arc<SearchCache>,
     files: Vec<ImportSource>,
     database: DatabaseHandle,
     account: Option<AccountImportContext>,
@@ -971,6 +1033,8 @@ pub struct ConvertProgress {
     pub imported_games: u32,
     pub elapsed_ms: u32,
     pub source_file_name: Option<String>,
+    // Set while the conversion builds the new database's search index after its games are in.
+    pub phase: Option<crate::progress::WorkPhase>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Type, tauri_specta::Event)]

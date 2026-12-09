@@ -81,6 +81,7 @@ import { ChapterColorNotice } from "./ChapterColorNotice";
 import { ImportIntoRepertoireModal } from "./ImportIntoRepertoireModal";
 import classes from "./RepertoireInfo.module.css";
 import paneClasses from "@/components/common/PaneTabs.module.css";
+import { useSearchIndexText } from "@/components/panels/database/SearchIndexNotice";
 
 function numberedMoveText(
   halfMoves: number,
@@ -177,6 +178,7 @@ function RepertoireView() {
     coverageMap,
     retryStatistics: retryCoverage,
     loadingProgress,
+    indexing,
     referenceDb,
     selectedReference,
     statisticsIdentity,
@@ -573,6 +575,7 @@ function RepertoireView() {
             <CoverageFeedback
               status={coverageStatus}
               progress={loadingProgress}
+              indexing={indexing}
               onRetry={retryCoverage}
               nextGap={nextGap}
               biggestGap={biggestGap}
@@ -803,6 +806,7 @@ function MovesTable({
 function CoverageFeedback({
   status,
   progress,
+  indexing,
   onRetry,
   nextGap,
   biggestGap,
@@ -813,6 +817,7 @@ function CoverageFeedback({
 }: {
   status: CoverageStatus;
   progress: number | null;
+  indexing: boolean;
   onRetry: () => void;
   nextGap: number[] | null;
   biggestGap: number[] | null;
@@ -823,6 +828,7 @@ function CoverageFeedback({
 }) {
   const { t } = useTranslation();
   const formatSan = useFormatSan();
+  const searchIndexText = useSearchIndexText();
   const gapLabel = (gap: number[] | null) => {
     if (!gap) return null;
     const node = getNodeAtPath(root, gap);
@@ -834,9 +840,11 @@ function CoverageFeedback({
       <>
         <Divider />
         <ProgressLine marker={{ "data-coverage-loading": true }}>
-          {progress !== null
-            ? t("Board.Practice.Build.LoadingProgress", { percent: Math.floor(progress) })
-            : t("Board.Practice.Build.Loading")}
+          {indexing
+            ? searchIndexText
+            : progress !== null
+              ? t("Board.Practice.Build.LoadingProgress", { percent: Math.floor(progress) })
+              : t("Board.Practice.Build.Loading")}
         </ProgressLine>
       </>
     );
@@ -846,9 +854,11 @@ function CoverageFeedback({
   // The figures stay; a visible line says they are being updated for the latest moves.
   const updating = refreshing && (
     <ProgressLine marker={{ "data-coverage-refreshing": true }}>
-      {progress !== null
-        ? t("Board.Practice.Build.UpdatingProgress", { percent: Math.floor(progress) })
-        : t("Board.Practice.Build.Updating")}
+      {indexing
+        ? searchIndexText
+        : progress !== null
+          ? t("Board.Practice.Build.UpdatingProgress", { percent: Math.floor(progress) })
+          : t("Board.Practice.Build.Updating")}
     </ProgressLine>
   );
   if (nextGap || biggestGap) {

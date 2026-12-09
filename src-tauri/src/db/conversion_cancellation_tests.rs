@@ -210,6 +210,29 @@ async fn convert_pgn_committed_success_wins_late_ticket_cancellation() {
 }
 
 #[tokio::test]
+async fn convert_pgn_cancelled_while_building_the_new_index_keeps_the_database() {
+    let (_dir, app, database, file, path) = fixture_with_empty_target(true);
+    let registry = &app.state::<AppState>().operations;
+    let ticket = registry.prepare_conversion("main").unwrap();
+    let id = format!("indexing:{}", uuid::Uuid::new_v4());
+    // After the commit and before the index build: a cancel here stops only the index.
+    let (reached, release) = pause(&CONVERSION_AFTER_COMMIT, &id);
+    let task = tokio::spawn(convert(
+        app.clone(),
+        database,
+        file,
+        Some(ticket.clone()),
+        id,
+    ));
+    entered(reached).await;
+    assert!(registry.cancel_conversion(&ticket, "main").unwrap());
+    release.send(()).unwrap();
+    task.await.unwrap().unwrap();
+    assert_eq!(contents(&path).0, 1);
+    assert!(!std::path::PathBuf::from(format!("{}.ecsi", path.display())).exists());
+}
+
+#[tokio::test]
 async fn convert_pgn_abandoned_command_survives_reload_and_owner_destruction_until_shutdown() {
     let (_dir, app, database, file, path) = fixture();
     let registry = &app.state::<AppState>().operations;

@@ -103,7 +103,7 @@ pub async fn merge_databases(
 pub(crate) fn merge_databases_blocking<R: tauri::Runtime>(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     repository: &DatabaseRepository,
-    search_cache: &SearchCache,
+    search_cache: &Arc<SearchCache>,
     database: DatabaseHandle,
     request: MergeSources,
     app: tauri::AppHandle<R>,

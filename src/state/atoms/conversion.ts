@@ -1,6 +1,6 @@
 /** In-flight database conversions and their cancellable runner. */
 import { atom } from "jotai";
-import type { DatabaseHandle } from "@/bindings";
+import type { DatabaseHandle, WorkPhase } from "@/bindings";
 import { cancellationError, tauri, withConversionTicket } from "@/platform/tauri";
 
 export type DatabaseConversionEntry = {
@@ -16,6 +16,11 @@ export type DatabaseConversionEntry = {
      * counts towards `expectedGames`, the games of all its sources.
      */
     build?: { expectedGames: number };
+    /**
+     * Set once the games are in and the conversion builds the new database's search index; it
+     * stays until the entry is removed (f-20261209-05).
+     */
+    phase?: WorkPhase;
     cancel?: () => Promise<void>;
     cancelPending?: boolean;
 };

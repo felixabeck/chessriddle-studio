@@ -5859,7 +5859,10 @@ mod blocking_offload_scans {
             writer.contains("ConversionProgress {") && writer.contains("progress.emit("),
             "write_into_database must report ConvertProgress: {writer}"
         );
-        let emitter = body_at_indent(db, "fn emit(&self, source_file_name: Option<String>) {");
+        let emitter = body_at_indent(
+            db,
+            "fn emit(&self, source_file_name: Option<String>, phase: Option<crate::progress::WorkPhase>) {",
+        );
         assert!(
             emitter.contains("ConvertProgress {") && emitter.contains(".emit(&self.app)"),
             "ConversionProgress must emit ConvertProgress: {emitter}"

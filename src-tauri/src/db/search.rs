@@ -47,8 +47,8 @@ use crate::{
         },
     },
     progress::{
-        handle_running_progress_result, update_progress_with_state, JobProgress, ProgressLease,
-        ProgressState,
+        handle_running_progress_result, report_running_phase, update_progress_with_state,
+        JobProgress, ProgressLease, ProgressState, WorkPhase,
     },
     AppState, PositionStatsKey, SearchCache, SearchIndexIdentity, SearchResultKey,
 };
@@ -419,7 +419,29 @@ pub(crate) fn load_search_index_cancellable(
         handle,
         cancellation,
         IndexBuild::Allowed,
+        &|| Ok(()),
     )
+}
+
+/// Reports a search's phase on its progress lease: the search index build the user is waiting
+/// for, then its end (f-20261209-05). A revoked lease cancels the search, like any running report.
+fn lease_phase_reporter<'a, R: tauri::Runtime>(
+    app: &'a tauri::AppHandle<R>,
+    lease: &'a ProgressLease,
+    cancellation: &'a CancellationToken,
+) -> impl Fn(Option<WorkPhase>) -> Result<(), Error> + 'a {
+    let diagnosed = AtomicBool::new(false);
+    move |phase| {
+        report_running_phase(
+            &app.state::<AppState>().progress_state,
+            app,
+            lease,
+            phase,
+            "search index",
+            &diagnosed,
+            cancellation,
+        )
+    }
 }
 
 fn load_search_index_with_build(
@@ -429,6 +451,8 @@ fn load_search_index_with_build(
     handle: &DatabaseHandle,
     cancellation: &CancellationToken,
     build: IndexBuild,
+    // Called once, before waiting for the generation lock, when this load has to build the index.
+    on_generate: &dyn Fn() -> Result<(), Error>,
 ) -> Result<(SearchIndexIdentity, MmapSearchIndex), Error> {
     resolve_collection_for_read(authority, handle, cancellation)?;
     let probe_attempt =
@@ -457,6 +481,7 @@ fn load_search_index_with_build(
     if build == IndexBuild::Refused {
         return Err(Error::NotIndexed);
     }
+    on_generate()?;
 
     // Different queries for the same database may arrive concurrently. One
     // object-owned lock serializes generation across every authorized spelling.
@@ -1710,6 +1735,7 @@ fn search_positions_stats_blocking<R: tauri::Runtime>(
         &file,
         cancellation,
         build,
+        &lease_phase_reporter(&app, &lease, cancellation),
         |_db, identity, index, validate| {
             let mut results: HashMap<ExactPositionIdentity, Vec<PositionStats>> = HashMap::new();
             let mut misses = Vec::new();
@@ -1887,6 +1913,7 @@ fn search_positions_counts_blocking<R: tauri::Runtime>(
         &file,
         cancellation,
         IndexBuild::Allowed,
+        &lease_phase_reporter(&app, &lease, cancellation),
         |_db, identity, index, validate| {
             let found = store.get(&identity, &positions);
             let mut answers = HashMap::new();
@@ -2172,6 +2199,8 @@ fn with_search_index<T>(
     database_handle: &DatabaseHandle,
     cancellation: &CancellationToken,
     build: IndexBuild,
+    // The search's phase report: the index build it waits for, then `None` before its scan.
+    report_phase: &dyn Fn(Option<WorkPhase>) -> Result<(), Error>,
     search: impl FnOnce(
         &mut SqliteConnection,
         SearchIndexIdentity,
@@ -2189,6 +2218,7 @@ fn with_search_index<T>(
         authority,
         database_handle,
     )?;
+    let building = std::cell::Cell::new(false);
     let (identity, index) = load_search_index_with_build(
         authority,
         repository,
@@ -2196,7 +2226,14 @@ fn with_search_index<T>(
         database_handle,
         cancellation,
         build,
+        &|| {
+            building.set(true);
+            report_phase(Some(WorkPhase::SearchIndex))
+        },
     )?;
+    if building.get() {
+        report_phase(None)?;
+    }
     connection.transaction::<_, Error, _>(|db| {
         if super::repository::read_data_revision(db)? != index.source().revision {
             return Err(Error::StaleGame);
@@ -2270,6 +2307,7 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
         &database_handle,
         cancellation,
         IndexBuild::Allowed,
+        &lease_phase_reporter(&app, &lease, cancellation),
         |db, identity, mmap_index, validate| {
             let cache_key = SearchResultKey::new(query.clone(), identity);
             if let Some(result) = search_cache.get_result(&cache_key) {
@@ -7328,6 +7366,204 @@ mod tests {
         insert_white_win_e4_e5(&mut connection);
         drop(connection);
         (dir, app, handle, database)
+    }
+
+    /// The phases of the progress events of `progress_id` while `run` runs, in order.
+    fn recorded_phases(
+        app: &tauri::AppHandle<tauri::test::MockRuntime>,
+        progress_id: &str,
+        run: impl FnOnce(),
+    ) -> Vec<(Option<WorkPhase>, bool)> {
+        use tauri::Listener;
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let recorded = events.clone();
+        let id = progress_id.to_owned();
+        let listener = app.listen_any(
+            <crate::progress::ProgressEvent as tauri_specta::Event>::NAME,
+            move |event| {
+                let payload: crate::progress::ProgressEvent =
+                    serde_json::from_str(event.payload()).unwrap();
+                if payload.id == id {
+                    recorded
+                        .lock()
+                        .unwrap()
+                        .push((payload.phase, payload.finished));
+                }
+            },
+        );
+        run();
+        app.unlisten(listener);
+        let phases = events.lock().unwrap().clone();
+        phases
+    }
+
+    #[test]
+    fn a_search_that_builds_the_index_reports_that_phase_and_clears_it_before_its_result() {
+        let (_dir, app, handle, database) = filter_search_database(&[]);
+        let sidecar = PathBuf::from(format!("{}.ecsi", database.display()));
+        assert!(!sidecar.exists());
+
+        let phases = recorded_phases(&app, "index-phase", || {
+            run_position_search(
+                &app,
+                &handle,
+                exact_position_query(STARTING_FEN),
+                "index-phase",
+            )
+            .unwrap();
+        });
+        assert!(sidecar.exists());
+        let building = phases
+            .iter()
+            .position(|(phase, _)| *phase == Some(WorkPhase::SearchIndex))
+            .expect("the index build is reported");
+        let cleared = phases
+            .iter()
+            .skip(building)
+            .position(|(phase, finished)| phase.is_none() && !finished)
+            .expect("the phase ends before the search's result");
+        assert!(building + cleared < phases.len() - 1, "{phases:?}");
+        assert!(phases
+            .last()
+            .is_some_and(|(phase, finished)| *finished && phase.is_none()));
+
+        // With the index in place no search reports the phase.
+        let phases = recorded_phases(&app, "index-ready", || {
+            run_position_search(
+                &app,
+                &handle,
+                exact_position_query(STARTING_FEN),
+                "index-ready",
+            )
+            .unwrap();
+        });
+        assert!(
+            phases.iter().all(|(phase, _)| phase.is_none()),
+            "{phases:?}"
+        );
+    }
+
+    #[test]
+    fn a_search_waiting_for_another_index_build_reports_the_phase_while_it_waits() {
+        let (_dir, app, handle, _database) = filter_search_database(&[]);
+        let state = app.state::<AppState>();
+        let target = resolve_search_target(&state.pgn_path_authority, &handle).unwrap();
+        // Another load holds the generation lock, as one that is building the index would.
+        let lease = state.search_cache.generation_lock(&target);
+        let guard = lease.lock_cancellable(&CancellationToken::new()).unwrap();
+
+        use tauri::Listener;
+        let (seen_tx, seen_rx) = std::sync::mpsc::channel();
+        let listener = app.listen_any(
+            <crate::progress::ProgressEvent as tauri_specta::Event>::NAME,
+            move |event| {
+                let payload: crate::progress::ProgressEvent =
+                    serde_json::from_str(event.payload()).unwrap();
+                if payload.id == "waiting-search" && payload.phase == Some(WorkPhase::SearchIndex) {
+                    let _ = seen_tx.send(());
+                }
+            },
+        );
+        let search_app = app.clone();
+        let search_handle = handle.clone();
+        let search = std::thread::spawn(move || {
+            run_position_search(
+                &search_app,
+                &search_handle,
+                exact_position_query(STARTING_FEN),
+                "waiting-search",
+            )
+        });
+        seen_rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the phase is reported before the lock is free");
+        assert!(!search.is_finished());
+        drop(guard);
+        search.join().unwrap().unwrap();
+        app.unlisten(listener);
+    }
+
+    #[test]
+    fn the_stats_and_counts_searches_report_the_index_build_too() {
+        let fens = vec![STARTING_FEN.to_owned()];
+        let (_dir, app, handle, _database) = filter_search_database(&[]);
+        let phases = recorded_phases(&app, "stats-index", || {
+            let state = app.state::<AppState>();
+            let progress = JobProgress::new(app.clone(), "stats-index".into()).unwrap();
+            let permit = state.new_request.clone().try_acquire_owned().unwrap();
+            search_positions_stats_blocking(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                &state.search_cache,
+                permit,
+                progress.lease(),
+                app.clone(),
+                handle.clone(),
+                fens.clone(),
+                None,
+                IndexBuild::Allowed,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        });
+        assert!(
+            phases.contains(&(Some(WorkPhase::SearchIndex), false)),
+            "{phases:?}"
+        );
+
+        let (_dir, app, handle, _database) = filter_search_database(&[]);
+        let phases = recorded_phases(&app, "counts-index", || {
+            let state = app.state::<AppState>();
+            let progress = JobProgress::new(app.clone(), "counts-index".into()).unwrap();
+            let permit = state.new_request.clone().try_acquire_owned().unwrap();
+            search_positions_counts_blocking(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                &state.search_cache,
+                permit,
+                progress.lease(),
+                app.clone(),
+                handle.clone(),
+                fens.clone(),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        });
+        assert!(
+            phases.contains(&(Some(WorkPhase::SearchIndex), false)),
+            "{phases:?}"
+        );
+    }
+
+    #[test]
+    fn a_revoked_lease_while_announcing_the_index_build_cancels_the_search() {
+        let (_dir, app, handle, database) = filter_search_database(&[]);
+        let state = app.state::<AppState>();
+        let progress = JobProgress::new(app.clone(), "revoked-index".into()).unwrap();
+        let lease = progress.lease();
+        // Restarting the id revokes the search's lease before it reports the index build.
+        let _successor = JobProgress::new(app.clone(), "revoked-index".into()).unwrap();
+        let permit = state.new_request.clone().try_acquire_owned().unwrap();
+        let cancellation = CancellationToken::new();
+        let result = search_position_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &state.search_cache,
+            permit,
+            lease,
+            app.clone(),
+            handle,
+            exact_position_query(STARTING_FEN),
+            &cancellation,
+            None,
+        );
+        assert!(
+            matches!(result, Err(Error::Cancellation)),
+            "{:?}",
+            result.as_ref().err()
+        );
+        assert!(cancellation.is_cancelled());
+        assert!(!PathBuf::from(format!("{}.ecsi", database.display())).exists());
     }
 
     #[test]

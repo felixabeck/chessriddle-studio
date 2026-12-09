@@ -79,6 +79,7 @@ import { headerActionsPlacement, headerActionsReserveRem } from "./headerActions
 import PositionSearchControl from "./PositionSearchControl";
 import { useExplorerFilters } from "./useExplorerFilters";
 import { usePlayerName } from "./usePlayerName";
+import SearchIndexNotice from "./SearchIndexNotice";
 import { useLocalExplorer } from "./useLocalExplorer";
 import { type OnlineExplorerResult, useOnlineExplorer } from "./useOnlineExplorer";
 
@@ -288,6 +289,8 @@ function DatabasePanel() {
     referenceFurther !== undefined,
     tab?.value ? `${tab.value}:reference` : undefined,
   );
+  // Each local column's search runs on its own progress id; any of them may build the index.
+  const localExplorers = [localExplorer, comparisonExplorer, pinnedReferenceExplorer];
   const [storedGamesSource, setGamesSource] = useAtom(useTabAtom(explorerGamesSourceFamily));
   const [sort, setSort] = useAtom(useTabAtom(explorerSortFamily));
   const askOnline = (source: ExplorerOnlineSource) => {
@@ -997,6 +1000,14 @@ function DatabasePanel() {
                   data-expanded={gamesHidden ? "true" : undefined}
                   style={gamesHidden ? undefined : { flexBasis: `${statsBasisRem}rem` }}
                 >
+                  {localExplorers
+                    .filter((explorer) => explorer.loading)
+                    .map((explorer) => (
+                      <SearchIndexNotice
+                        key={explorer.progressId}
+                        progressId={explorer.progressId}
+                      />
+                    ))}
                   {statsSources ? (
                     <>
                       {missingOnlineAuth && signInNotice}
