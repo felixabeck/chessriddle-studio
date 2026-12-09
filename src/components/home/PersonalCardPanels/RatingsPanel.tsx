@@ -1,4 +1,4 @@
-import { Stack, Text } from "@mantine/core";
+import { Button, Group, Stack, Text } from "@mantine/core";
 import dayjs from "dayjs";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,6 +12,14 @@ import {
   YAxis,
 } from "recharts";
 import type { PlayerGameInfo } from "@/bindings";
+import type { RatingSystem } from "@/components/home/ratingSystems";
+import RatingHistoryChart from "@/components/home/ratingSystems/RatingHistoryChart";
+import {
+  RatingKindSwitch,
+  useShownRatingKind,
+} from "@/components/home/ratingSystems/RatingKindSwitch";
+import { monthStart } from "@/components/home/ratingSystems/ratingsTimeline";
+import { useLinkedRatingId, useRatingHistory } from "@/components/home/ratingSystems/useRatings";
 import DateRangeTabs, { DateRange } from "./DateRangeTabs";
 import { parseCompleteDailyDate, summarizeDailyStats } from "./dailyStatsSummary";
 import type { AccountSite } from "@/utils/session";
@@ -49,10 +57,17 @@ function RatingsPanel({
   info,
   isDatabase,
   onlineFilters,
+  officialRatings,
 }: {
   playerKey: string;
   info: PlayerGameInfo;
   isDatabase?: boolean;
+  /**
+   * The official rating system whose history is the main curve when `playerName` is linked to it;
+   * the games are then dots, and only the games of the chosen rating kind count. Absent, or
+   * without a link or published history, the curve is the games' ratings as before.
+   */
+  officialRatings?: { system: RatingSystem; playerName: string };
   /**
    * A database player's online games: ratings of different sites and time controls are different
    * scales, so the curve shows one site's one category, starting with the one with the most
@@ -78,13 +93,33 @@ function RatingsPanel({
     dates: number[];
   } | null>(null);
 
-  const dailyStats = useMemo(
-    () =>
-      filterPlayerStats(info, { website: website || "All websites", account, timeControl }).flatMap(
-        (site) => site.daily,
-      ),
-    [info, website, account, timeControl],
+  const officialSystem = officialRatings?.system;
+  const officialLookup = useRatingHistory(
+    officialSystem,
+    useLinkedRatingId(officialSystem, officialRatings?.playerName ?? ""),
   );
+  const officialHistory = officialLookup.data;
+  const {
+    kinds: officialKinds,
+    shown: officialKind,
+    choose: chooseOfficialKind,
+  } = useShownRatingKind(officialSystem, officialHistory);
+  const officialPoints = useMemo(
+    () => (officialKind && officialHistory?.[officialKind.id]) || [],
+    [officialKind, officialHistory],
+  );
+
+  const dailyStats = useMemo(() => {
+    const days = filterPlayerStats(info, {
+      website: website || "All websites",
+      account,
+      timeControl,
+    }).flatMap((site) => site.daily);
+    // Next to an official curve only the games of its kind count, as the system classifies
+    // their time control (FIDE counts a game without one as standard).
+    if (!officialSystem || !officialKind) return days;
+    return days.filter((day) => officialSystem.kindForGame(day.time_control) === officialKind.id);
+  }, [info, website, account, timeControl, officialSystem, officialKind]);
 
   const dates = useMemo(() => {
     // Match parseCompleteDailyDate's local-midnight convention.
@@ -95,9 +130,12 @@ function RatingsPanel({
         ...dailyStats
           .map((day) => parseCompleteDailyDate(day.date))
           .filter((date): date is number => date !== null),
+        ...officialPoints
+          .map((point) => monthStart(point.month))
+          .filter((date) => Number.isFinite(date)),
       ]),
     ).sort((a, b) => a - b);
-  }, [dailyStats]);
+  }, [dailyStats, officialPoints]);
 
   const timeRange = useMemo(() => {
     if (dateRange) {
@@ -157,6 +195,7 @@ function RatingsPanel({
           ],
           [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY],
         );
+  const formatDate = (date: number) => new Date(date).toLocaleDateString(i18n.language);
 
   return (
     <Stack>
@@ -180,6 +219,27 @@ function RatingsPanel({
           />
         </div>
       )}
+      <RatingKindSwitch
+        kinds={officialKinds}
+        shown={officialKind}
+        onChange={chooseOfficialKind}
+        ariaLabel={t("Home.Personal.Ratings.OfficialKind", { system: officialSystem?.label })}
+      />
+      {officialLookup.isLoading && (
+        <Text size="sm" c="dimmed" ta="center" data-official-ratings-loading>
+          {t("Home.Personal.Ratings.OfficialLoading", { system: officialSystem?.label })}
+        </Text>
+      )}
+      {officialLookup.error && !officialLookup.isLoading && (
+        <Group gap="xs" justify="center" data-official-ratings-error>
+          <Text size="sm" c="dimmed">
+            {t("Databases.FIDE.HistoryError")}
+          </Text>
+          <Button size="compact-sm" variant="subtle" onClick={() => void officialLookup.mutate()}>
+            {t("Common.Retry")}
+          </Button>
+        </Group>
+      )}
       <DateRangeTabs timeRange={dateRange} onTimeRangeChange={setDateRange} />
 
       <Text pt="md" fw="bold" fz="lg" ta="center">
@@ -190,41 +250,63 @@ function RatingsPanel({
           {summary.games > 0 && (
             <ResultsChart won={summary.won} draw={summary.draw} lost={summary.lost} size="2rem" />
           )}
-          <ResponsiveContainer width="100%" height={300}>
-            <AreaChart data={ratingData}>
-              <defs>
-                <linearGradient {...linearGradientProps}>
-                  {gradientStops.map((stopProps, index) => (
-                    <stop key={index} {...stopProps} />
-                  ))}
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3" vertical={false} />
-              <XAxis
-                dataKey="date"
-                domain={[dates[timeRange.start], dates[timeRange.end]]}
-                tickFormatter={(date) => new Date(date).toLocaleDateString(i18n.language)}
-                type="number"
-              />
-              {playerEloDomain == null && <YAxis />}
-              {playerEloDomain != null && <YAxis domain={playerEloDomain} />}
-              <Tooltip
-                contentStyle={tooltipContentStyle}
-                cursor={tooltipCursorStyle}
-                labelFormatter={(label) => new Date(label).toLocaleDateString(i18n.language)}
-              />
-              <Area
-                name={t("Home.Personal.Ratings.Rating")}
-                dataKey="player_elo"
-                type="monotone"
-                stroke="var(--cf-primary)"
-                strokeWidth={2}
-                strokeOpacity={1}
-                fillOpacity={0.25}
-                fill={`url(#${linearGradientProps.id})`}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
+          {officialKind && officialPoints.length > 0 ? (
+            <RatingHistoryChart
+              points={officialPoints}
+              name={t("Home.Personal.Ratings.Official", { system: officialSystem?.label })}
+              range={{
+                // A preset is a calendar period: the line starts at its first day with the
+                // rating then in effect, not at the first game or list inside it.
+                start:
+                  dateRange && dateRange !== DateRange.AllTime
+                    ? calculateEarliestDate(dateRange as DateRange, dates)
+                    : dates[timeRange.start],
+                end: dates[timeRange.end],
+              }}
+              games={{
+                name: t("Home.Personal.Ratings.InGames"),
+                ratings: ratingData.map(({ date, player_elo }) => ({ date, rating: player_elo })),
+              }}
+              formatDate={formatDate}
+              height={300}
+            />
+          ) : (
+            <ResponsiveContainer width="100%" height={300}>
+              <AreaChart data={ratingData}>
+                <defs>
+                  <linearGradient {...linearGradientProps}>
+                    {gradientStops.map((stopProps, index) => (
+                      <stop key={index} {...stopProps} />
+                    ))}
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3" vertical={false} />
+                <XAxis
+                  dataKey="date"
+                  domain={[dates[timeRange.start], dates[timeRange.end]]}
+                  tickFormatter={formatDate}
+                  type="number"
+                />
+                {playerEloDomain == null && <YAxis />}
+                {playerEloDomain != null && <YAxis domain={playerEloDomain} />}
+                <Tooltip
+                  contentStyle={tooltipContentStyle}
+                  cursor={tooltipCursorStyle}
+                  labelFormatter={(label) => formatDate(Number(label))}
+                />
+                <Area
+                  name={t("Home.Personal.Ratings.Rating")}
+                  dataKey="player_elo"
+                  type="monotone"
+                  stroke="var(--cf-primary)"
+                  strokeWidth={2}
+                  strokeOpacity={1}
+                  fillOpacity={0.25}
+                  fill={`url(#${linearGradientProps.id})`}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
           <TimeRangeSlider
             ratingDates={dates}
             dateRange={timeRange}

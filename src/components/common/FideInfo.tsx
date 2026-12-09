@@ -7,22 +7,25 @@ import {
   Divider,
   Group,
   Loader,
-  SegmentedControl,
   Stack,
   Text,
   TextInput,
 } from "@mantine/core";
 import { useAtom, useStore } from "jotai";
 import { ExternalLink, Search } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import useSWR from "swr/immutable";
 import { IconAction } from "@/components/common/IconAction";
 import { inlineFailureMessage } from "@/components/files/notifyError";
 import { RetryableLazyPanel } from "@/components/common/PanelErrorBoundary";
-import type { RatedPlayer, RatingHistory, RatingSystem } from "@/components/home/ratingSystems";
+import type { RatedPlayer, RatingSystem } from "@/components/home/ratingSystems";
 import { fideRatingSystem } from "@/components/home/ratingSystems/fide";
 import { ratingForGame } from "@/components/home/ratingSystems/ratingAtGame";
+import {
+  RatingKindSwitch,
+  useShownRatingKind,
+} from "@/components/home/ratingSystems/RatingKindSwitch";
 import {
   useLinkedRatingId,
   useLoadRatingHistory,
@@ -136,18 +139,11 @@ function CurrentRatings({ system, player }: { system: RatingSystem; player: Rate
   );
 }
 
-/** The kinds that have published ratings, in the system's order; the first is shown first. */
-function historyKinds(system: RatingSystem, history: RatingHistory) {
-  return system.kinds.filter((kind) => (history[kind.id]?.length ?? 0) > 0);
-}
-
 function RatingHistorySection({ system, id }: { system: RatingSystem; id: string }) {
   const { t } = useTranslation();
   const { data: history, error, isLoading, mutate } = useRatingHistory(system, id);
-  const kinds = useMemo(() => (history ? historyKinds(system, history) : []), [system, history]);
-  const [chosen, setChosen] = useState<string | null>(null);
+  const { kinds, shown, choose } = useShownRatingKind(system, history);
   if (!system.history) return null;
-  const shown = kinds.find((kind) => kind.id === chosen) ?? kinds[0];
   return (
     <Stack gap="xs" data-rating-history>
       <Text fw="bold">{t("Databases.FIDE.History")}</Text>
@@ -170,17 +166,10 @@ function RatingHistorySection({ system, id }: { system: RatingSystem; id: string
         </Text>
       ) : (
         <>
-          {kinds.length > 1 && (
-            <SegmentedControl
-              size="xs"
-              value={shown.id}
-              onChange={setChosen}
-              data={kinds.map((kind) => ({ value: kind.id, label: kind.label(t) }))}
-            />
-          )}
+          <RatingKindSwitch kinds={kinds} shown={shown} onChange={choose} />
           <RetryableLazyPanel
             load={loadHistoryChart}
-            panelProps={{ points: history?.[shown.id] ?? [] }}
+            panelProps={{ points: history?.[shown.id] ?? [], name: shown.label(t) }}
             operation="rating-history-chart-load"
             logLabel="Rating history chart failed to load"
             loadFailedText={t("Databases.FIDE.HistoryError")}

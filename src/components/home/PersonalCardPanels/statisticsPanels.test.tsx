@@ -7,7 +7,9 @@ import type { PlayerGameInfo } from "@/bindings";
 
 dayjs.extend(customParseFormat);
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en-US" } }),
+}));
 const mocks = vi.hoisted(() => ({
   getOpeningFromName: vi.fn(),
   treeProps: [] as { name: string; sources: unknown[] }[],
@@ -245,7 +247,12 @@ vi.mock("@tanstack/react-virtual", () => ({
       Array.from({ length: count }, (_, index) => ({ index, size: 120, start: index * 120 })),
   }),
 }));
-vi.mock("jotai", () => ({ useAtom: () => [[], vi.fn()], useAtomValue: () => 100 }));
+// Partial: the Ratings panel's rating-link store builds its atoms when imported.
+vi.mock("jotai", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("jotai")>()),
+  useAtom: () => [[], vi.fn()],
+  useAtomValue: () => 100,
+}));
 vi.mock("@/state/atoms", () => ({ fontSizeAtom: {}, tabsAtom: {} }));
 vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled: vi.fn() }));
 vi.mock("@/utils/chess", () => ({ parsePGN: vi.fn() }));

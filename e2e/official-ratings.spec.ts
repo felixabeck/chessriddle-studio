@@ -75,7 +75,7 @@ test("official ratings: pick the FIDE player, then see the record, history and c
 
     await rows.nth(1).getByRole("button", { name: "This is the player", exact: true }).click();
     const historySection = dialog.locator("[data-rating-history]");
-    await expect(historySection.locator(".recharts-line")).toBeVisible();
+    await expect(historySection.locator(".recharts-area")).toBeVisible();
     await expect(dialog).toContainText("White, First Junior");
     await expect(dialog).toContainText("Linked to First White");
     await expect(historySection.getByText("Standard", { exact: true })).toBeVisible();
@@ -310,4 +310,87 @@ test("official ratings: replace ratings with FIDE on the card", async ({ page, m
         playerId: 1,
         fills: [{ game_id: 101, side: "white", expected: 1850, elo: 1941 }],
     });
+});
+
+// Database player card, Ratings tab: with the player linked to FIDE, the official standard history
+// is the main curve, the standard games are dots on it, and only those games count. The 3+2 game
+// is a blitz game and is not counted next to the standard curve.
+test("official ratings: the Ratings tab draws the FIDE history with the games as dots", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.clock.setFixedTime(new Date("2024-12-09T12:00:00Z"));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() =>
+        localStorage.setItem(
+            "player-rating-links",
+            JSON.stringify([
+                { playerName: "First White", ids: [{ system: "fide", id: "4611578" }] },
+            ]),
+        ),
+    );
+    const day = (date: string, time_control: string, elo: number, won: number, lost: number) => ({
+        date,
+        time_control,
+        won,
+        drawn: 0,
+        lost,
+        max_player_elo: elo,
+    });
+    await mockScenario({
+        commands: {
+            ...commands,
+            get_public_lichess_json: {
+                byRequestKind: {
+                    fide: JSON.stringify(candidates[1]),
+                    fide_ratings: JSON.stringify(history),
+                },
+            },
+            get_players_game_info: {
+                result: {
+                    site_stats_data: [
+                        {
+                            site: "?",
+                            player: "First White",
+                            daily: [
+                                day("2023.03.12", "", 1902, 1, 0),
+                                day("2023.08.20", "5400+30", 1925, 0, 1),
+                                day("2024.02.15", "5400+30", 1960, 1, 0),
+                                day("2024.08.03", "", 1987, 1, 0),
+                                day("2024.05.01", "180+2", 1850, 0, 1),
+                            ],
+                            openings: [],
+                            colors: [],
+                            latest: [],
+                        },
+                    ],
+                },
+            },
+        },
+    });
+    await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+    await page.getByRole("tab", { name: "Players", exact: true }).click();
+    const players = page.getByRole("tabpanel", { name: "Players", exact: true });
+    await players
+        .locator('[data-database-pane="table"] tbody tr')
+        .filter({ hasText: "First White" })
+        .click();
+    const card = players.locator('[data-database-pane="preview"]');
+    await card.getByRole("tab", { name: "Ratings", exact: true }).click();
+    const ratings = card.getByRole("tabpanel", { name: "Ratings", exact: true });
+
+    await expect(ratings.getByText("Standard", { exact: true })).toBeVisible();
+    await expect(ratings.getByText("Rapid", { exact: true })).toBeVisible();
+    await expect(ratings).toContainText("4 Games");
+    await expect(ratings.locator(".recharts-area")).toBeVisible();
+    await expect(ratings.locator(".recharts-line-dot")).toHaveCount(4);
+    await expect(ratings).toContainText("FIDE rating");
+    await expect(ratings).toContainText("Rating in games");
+    await assertNoHorizontalOverflow();
+    await expect(card).toHaveScreenshot("official-ratings-ratings-tab.png");
+
+    await ratings.getByText("Rapid", { exact: true }).click();
+    await expect(ratings).toContainText("0 Games");
+    await expect(ratings.locator(".recharts-line-dot")).toHaveCount(0);
 });

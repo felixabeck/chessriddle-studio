@@ -11,10 +11,13 @@ import type { RatedPlayer, RatingHistory, RatingSystem } from "./index";
 // ID (or name) for the session, so the card line and the dialog share one request.
 const LOOKUP_OPTIONS = { shouldRetryOnError: false } as const;
 
-/** The ID the player is linked to in this rating system, if any. */
-export function useLinkedRatingId(system: RatingSystem, playerName: string): string | undefined {
+/** The ID the player is linked to in this rating system, if any; none without a system. */
+export function useLinkedRatingId(
+    system: RatingSystem | undefined,
+    playerName: string,
+): string | undefined {
     const links = useAtomValue(playerRatingLinksAtom);
-    return linkedRatingId(links, playerName, system.id);
+    return system === undefined ? undefined : linkedRatingId(links, playerName, system.id);
 }
 
 export function useRatedPlayer(system: RatingSystem, id: string | undefined) {
@@ -29,11 +32,11 @@ function ratingHistoryKey(system: RatingSystem, id: string) {
     return ["rating-history", system.id, id] as const;
 }
 
-/** Absent data and no request when the system publishes no history. */
-export function useRatingHistory(system: RatingSystem, id: string | undefined) {
-    const history = system.history;
+/** Absent data and no request without a system, without an ID, or when it publishes no history. */
+export function useRatingHistory(system: RatingSystem | undefined, id: string | undefined) {
+    const history = system?.history;
     return useSWR<RatingHistory>(
-        id === undefined || !history ? null : ratingHistoryKey(system, id),
+        system === undefined || id === undefined || !history ? null : ratingHistoryKey(system, id),
         () => history!(id!),
         LOOKUP_OPTIONS,
     );

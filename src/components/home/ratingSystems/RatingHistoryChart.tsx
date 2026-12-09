@@ -1,18 +1,31 @@
+import { useId } from "react";
 import {
+  Area,
   CartesianGrid,
+  ComposedChart,
+  Legend,
   Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
+import {
+  gradientStops,
+  linearGradientProps,
+  tooltipContentStyle,
+  tooltipCursorStyle,
+} from "@/components/home/PersonalCardPanels/RatingsPanel.styles";
 import type { MonthlyRating } from "./index";
+import { mergeRatingSeries, monthStart, officialRatingSeries } from "./ratingsTimeline";
 
 const HISTORY_CHART_HEIGHT = 200;
 /** Rating axis ends are rounded to this step, with at least `RATING_PADDING` beyond the data. */
 const RATING_STEP = 50;
 const RATING_PADDING = 10;
+const GAME_DOT_RADIUS = 4;
+/** The games' dots: blue, apart from the gold rating line in every colour scheme. */
+const GAME_COLOR = "var(--cf-chart-6)";
 
 /** The first month of every year in the history, so the time axis names each year once. */
 export function yearTicks(points: readonly MonthlyRating[]): string[] {
@@ -25,7 +38,7 @@ export function yearTicks(points: readonly MonthlyRating[]): string[] {
 }
 
 /** The rating axis, from a round value below the lowest rating to one above the highest. */
-export function ratingDomain(points: readonly MonthlyRating[]): [number, number] {
+export function ratingDomain<T extends { rating: number }>(points: readonly T[]): [number, number] {
   const ratings = points.map((point) => point.rating);
   const low = Math.min(...ratings) - RATING_PADDING;
   const high = Math.max(...ratings) + RATING_PADDING;
@@ -40,34 +53,118 @@ export function ratingTicks([low, high]: [number, number]): number[] {
   return ticks;
 }
 
+/** The first day of the month after a `YYYY-MM` month, so that month's step has its full width. */
+function monthAfter(month: string): number {
+  const start = new Date(monthStart(month));
+  return new Date(start.getFullYear(), start.getMonth() + 1, 1).getTime();
+}
+
+/** A date's month as `YYYY-MM`, the form the published lists are named in. */
+function monthLabel(date: number): string {
+  const day = new Date(date);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}`;
+}
+
 /**
- * One rating kind's published ratings by month. Loaded on demand by the official-ratings dialog,
- * so the chart library stays out of the board route's chunk.
+ * One rating kind's published ratings by month as a filled step curve: the rating holds until
+ * the next published month. The official-ratings dialog shows the whole history, named by year.
+ * The Ratings tab passes its date range, its date format and the player's game ratings, drawn as
+ * dots over the curve.
  */
-export default function RatingHistoryChart({ points }: { points: MonthlyRating[] }) {
-  const domain = ratingDomain(points);
+export default function RatingHistoryChart({
+  points,
+  name,
+  range,
+  games,
+  formatDate,
+  height = HISTORY_CHART_HEIGHT,
+}: {
+  points: MonthlyRating[];
+  /** The curve's name in the tooltip and the legend. */
+  name: string;
+  /** The dates shown; when absent, the first published month through the end of the last. */
+  range?: { start: number; end: number };
+  /** Ratings from games, one dot each, with their name in the legend. */
+  games?: { name: string; ratings: readonly { date: number; rating: number }[] };
+  /** Formats a date on the time axis and in the tooltip; years and months when absent. */
+  formatDate?: (date: number) => string;
+  height?: number;
+}) {
+  // A React id holds characters a `url(#…)` reference cannot carry unescaped.
+  const gradientId = `rating-history-${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
+  const start = range?.start ?? monthStart(points[0]?.month ?? "");
+  const end = range?.end ?? monthAfter(points[points.length - 1]?.month ?? "");
+  const series = officialRatingSeries(points, start, end);
+  const gameRatings = games?.ratings ?? [];
+  const rows = mergeRatingSeries(series, gameRatings);
+  const domain = rows.length > 0 ? ratingDomain([...series, ...gameRatings]) : undefined;
   return (
-    <ResponsiveContainer width="100%" height={HISTORY_CHART_HEIGHT}>
-      <LineChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" />
+    <ResponsiveContainer width="100%" height={height}>
+      <ComposedChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+        <defs>
+          {/* Its own id: the dialog's chart can be open over the Ratings tab's. */}
+          <linearGradient {...linearGradientProps} id={gradientId}>
+            {gradientStops.map((stopProps, index) => (
+              <stop key={index} {...stopProps} />
+            ))}
+          </linearGradient>
+        </defs>
+        <CartesianGrid strokeDasharray="3 3" vertical={false} />
         <XAxis
-          dataKey="month"
-          ticks={yearTicks(points)}
+          dataKey="date"
+          type="number"
+          domain={[start, end]}
+          ticks={formatDate ? undefined : yearTicks(points).map(monthStart)}
+          tickFormatter={(date: number) =>
+            formatDate ? formatDate(date) : String(new Date(date).getFullYear())
+          }
           interval="preserveStartEnd"
-          tickFormatter={(month: string) => month.slice(0, 4)}
           minTickGap={16}
         />
-        <YAxis domain={domain} ticks={ratingTicks(domain)} width={48} allowDecimals={false} />
-        <Tooltip />
-        <Line
-          type="monotone"
-          dataKey="rating"
+        <YAxis
+          domain={domain}
+          ticks={domain && ratingTicks(domain)}
+          width={48}
+          allowDecimals={false}
+        />
+        <Tooltip
+          contentStyle={tooltipContentStyle}
+          cursor={tooltipCursorStyle}
+          labelFormatter={(date) => (formatDate ?? monthLabel)(Number(date))}
+        />
+        {games && (
+          // The series colours mark the entries; their names keep the text colour, so they read
+          // at full contrast.
+          <Legend
+            formatter={(value: string) => (
+              <span style={{ color: "var(--mantine-color-text)" }}>{value}</span>
+            )}
+          />
+        )}
+        <Area
+          name={name}
+          dataKey="official"
+          type="stepAfter"
+          connectNulls
           stroke="var(--cf-primary)"
           strokeWidth={2}
-          dot={false}
+          fill={`url(#${gradientId})`}
+          fillOpacity={0.25}
           isAnimationActive={false}
         />
-      </LineChart>
+        {games && (
+          <Line
+            name={games.name}
+            dataKey="game"
+            stroke={GAME_COLOR}
+            strokeWidth={0}
+            legendType="circle"
+            dot={{ r: GAME_DOT_RADIUS, fill: GAME_COLOR, strokeWidth: 0 }}
+            activeDot={{ r: GAME_DOT_RADIUS + 1, fill: GAME_COLOR, strokeWidth: 0 }}
+            isAnimationActive={false}
+          />
+        )}
+      </ComposedChart>
     </ResponsiveContainer>
   );
 }

@@ -303,7 +303,16 @@ function PersonalPlayerCard({
               )}
             </OnlinePanel>
           ) : (
-            <RatingsPanel playerKey={playerKey ?? ""} info={info} isDatabase={isDatabase} />
+            <RatingsPanel
+              playerKey={playerKey ?? ""}
+              info={info}
+              isDatabase={isDatabase}
+              // A database's games are over-the-board games, on the official scale. The Personal
+              // card's games are online games, whose ratings are another scale.
+              officialRatings={
+                isDatabase ? { system: fideRatingSystem, playerName: name } : undefined
+              }
+            />
           )}
         </Tabs.Panel>
         {tournamentsTab && (
