@@ -257,7 +257,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         expect(earlierKeysSnapshot()).toEqual(EARLIER_KEYS.map(() => null));
     });
 
-    test("on under -v13 and not under the current key: changed", async () => {
+    test("on under -v14 and not under the current key: changed", async () => {
         localStorage.setItem(V14_KEY, JSON.stringify(["conn-1"]));
         const before = earlierKeysSnapshot();
         expect(await changedFor("conn-1")).toBe(true);
@@ -265,7 +265,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         expect(earlierKeysSnapshot()).toEqual(before);
     });
 
-    test("the newest earlier key decides: absent from -v13 but in -v8 is not changed", async () => {
+    test("the newest earlier key decides: absent from -v14 but in -v8 is not changed", async () => {
         localStorage.setItem(V14_KEY, JSON.stringify(["conn-2"]));
         localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
         const before = earlierKeysSnapshot();
@@ -273,7 +273,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         expect(earlierKeysSnapshot()).toEqual(before);
     });
 
-    test("an empty -v13 (turned off then) decides over -v8: not changed", async () => {
+    test("an empty -v14 (turned off then) decides over -v8: not changed", async () => {
         localStorage.setItem(V14_KEY, JSON.stringify([]));
         localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
         const before = earlierKeysSnapshot();
@@ -302,7 +302,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         }
     });
 
-    test("an invalid -v13 is passed over, unrepaired, for -v8", async () => {
+    test("an invalid -v14 is passed over, unrepaired, for -v8", async () => {
         for (const invalid of [
             "not json",
             JSON.stringify({ handles: ["conn-2"] }),

@@ -32,8 +32,9 @@ import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } fr
  * whose notice names the profile and the overview sent with every question and the repertoire,
  * practice and database look-ups, `-v11` of step 19, whose notice names the chess background in
  * the profile, `-v12` of step 20, whose notice names the calendar dates and training tasks,
- * `-v13` of step 21, and `-v14` of the tracking-sheet import, whose notice names the sheet's text
- * sent part by part.
+ * `-v13` of step 21, `-v14` of the tracking-sheet import, whose notice names the sheet's text
+ * sent part by part, and `-v15` of the pictures in the chat, whose notice names the pictures
+ * attached to a question.
  * The last entry is the current key; a new notice text appends one key here.
  * The earlier keys are read only by `newestEarlierNoticeAcceptance` (step 8b), never written and
  * never removed.
