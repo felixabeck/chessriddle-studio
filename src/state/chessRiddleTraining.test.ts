@@ -20,6 +20,9 @@ import {
     defaultTrainingSettings,
 } from "./chessRiddleTrainingSettings";
 import { createTrainingSummaryStore } from "./chessRiddleTrainingSummary";
+import { playSound } from "@/utils/sound";
+
+vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 
 const puzzle: TrainingPuzzle = {
     id: 1,
@@ -1355,3 +1358,90 @@ test.each(["next", "remove"] as const)(
         );
     },
 );
+
+test.each([
+    { showMoves: false, sounds: [] },
+    {
+        showMoves: true,
+        // e5, Nf3 entered; back and forward again; e5 entered again where it already is.
+        sounds: [
+            [false, false],
+            [false, false],
+            [false, false],
+            [false, false],
+        ],
+    },
+])(
+    "entered moves sound only while the board shows them, showMoves=$showMoves",
+    async ({ showMoves, sounds }) => {
+        const { sessions } = fixture({
+            chessriddleTrainingSettings: vi
+                .fn()
+                .mockResolvedValue({ ...defaultTrainingSettings, showMoves }),
+            chessriddleSaveTrainingSettings: vi.fn(),
+            chessriddleTrainingMotifs: vi.fn().mockResolvedValue([]),
+        });
+        await sessions.next("tab");
+        vi.mocked(playSound).mockClear();
+        const tree = () => sessions.get("tab")!.treeStore!.getState();
+        sessions.append("tab", "e7e5");
+        sessions.append("tab", "g1f3");
+        sessions.step("tab", "previous");
+        sessions.step("tab", "next");
+        sessions.step("tab", "first");
+        sessions.step("tab", "next");
+        // Back to the decision position, then the existing first move is entered again.
+        tree().goToMove([]);
+        sessions.append("tab", "e7e5");
+        expect(tree().position).toEqual([0]);
+        expect(vi.mocked(playSound).mock.calls).toEqual(sounds);
+        vi.mocked(playSound).mockClear();
+        // Clicking a move in the Variation Tree.
+        tree().goToMoveWithSound([0, 0]);
+        expect(vi.mocked(playSound)).toHaveBeenCalledTimes(showMoves ? 1 : 0);
+    },
+);
+
+test("after the verdict the board shows the moves and they sound, with Show moves off", async () => {
+    const { sessions } = fixture();
+    await sessions.next("tab");
+    fill(sessions);
+    await sessions.submit("tab");
+    expect(sessions.get("tab")?.phase).toBe("verdict");
+    vi.mocked(playSound).mockClear();
+    const tree = () => sessions.get("tab")!.treeStore!.getState();
+    tree().goToStart();
+    sessions.explore("tab", "d7d5");
+    tree().goToStart();
+    tree().goToNext();
+    expect(vi.mocked(playSound).mock.calls).toEqual([
+        [false, false],
+        [false, false],
+    ]);
+});
+
+test("a Show moves change takes effect on the open puzzle, and submitting stays silent", async () => {
+    const pending = deferred<TrainingVerdict>();
+    const { sessions, settings, api } = fixture();
+    await sessions.next("tab");
+    const tree = () => sessions.get("tab")!.treeStore!.getState();
+    vi.mocked(playSound).mockClear();
+    sessions.append("tab", "e7e5");
+    expect(playSound).not.toHaveBeenCalled();
+    settings.change({ showMoves: true });
+    sessions.append("tab", "g1f3");
+    expect(playSound).toHaveBeenCalledTimes(1);
+    settings.change({ showMoves: false });
+    sessions.append("tab", "b8c6");
+    expect(playSound).toHaveBeenCalledTimes(1);
+    api.chessriddleTrainingSubmit.mockReturnValueOnce(pending.promise);
+    const submitted = sessions.submit("tab");
+    expect(sessions.get("tab")?.phase).toBe("submitting");
+    tree().goToMove([0]);
+    sessions.step("tab", "next");
+    tree().goToMoveWithSound([0, 0, 0]);
+    expect(playSound).toHaveBeenCalledTimes(1);
+    pending.resolve(verdict);
+    await submitted;
+    expect(sessions.get("tab")?.phase).toBe("verdict");
+});

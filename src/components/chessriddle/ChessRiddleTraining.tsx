@@ -13,6 +13,7 @@ import { ChessRiddleAccountCard } from "@/components/home/ChessRiddleAccountCard
 import {
   chessRiddleTrainingSessions as sessions,
   trainingFetchMode,
+  trainingHidesLine,
 } from "@/state/chessRiddleTraining";
 import { trainingSettings } from "@/state/chessRiddleTrainingSettings";
 import { trainingSummary } from "@/state/chessRiddleTrainingSummary";
@@ -104,10 +105,9 @@ export default function ChessRiddleTraining({
   const position = atStart
     ? puzzle && positionFromFen(puzzle.preEntranceFen)[0]
     : node && positionFromFen(node.fen)[0];
-  // With the website's Show moves off, the board keeps the puzzle position until the verdict,
-  // while the moves are entered in the Variation Tree.
+  // The moves are entered in the Variation Tree while the board keeps the puzzle position.
   const stillPosition =
-    (solving || phase === "submitting") && !atStart && puzzle && !settings.values.showMoves
+    trainingHidesLine(phase, settings.values.showMoves) && !atStart && puzzle
       ? positionFromFen(puzzle.decisionFen)[0]
       : null;
   const lastMove = atStart

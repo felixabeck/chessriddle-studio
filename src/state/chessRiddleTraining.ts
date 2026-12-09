@@ -44,6 +44,14 @@ export function trainingFetchMode(source: TrainingSource, mode: TrainingMode): T
     return source === "tactics" ? mode : "tactic";
 }
 
+/**
+ * With the website's Show moves off, the board keeps the puzzle position while the line is being
+ * entered and submitted: nothing moves on it, so the entered moves make no sound either.
+ */
+export function trainingHidesLine(phase: TrainingSession["phase"], showMoves: boolean): boolean {
+    return (phase === "solving" || phase === "submitting") && !showMoves;
+}
+
 /** The server's answer to a mixed puzzle's type guess; its first guess wins. */
 export type TrainingClassificationResult = {
     classifiedAs: TrainingPuzzleType;
@@ -306,7 +314,12 @@ export function createChessRiddleTrainingSessions(
             if (puzzle) {
                 const tree = defaultTree(puzzle.decisionFen);
                 tree.headers.orientation = puzzle.sideToMove;
-                const store = createTreeStore(undefined, tree);
+                const store = createTreeStore(
+                    undefined,
+                    tree,
+                    undefined,
+                    () => !trainingHidesLine(entry.state.phase, settings.get().values.showMoves),
+                );
                 treeStore = store;
                 // Any move away from the decision position leaves the start position.
                 entry.unsubscribeTree = store.subscribe(() =>
@@ -513,7 +526,9 @@ export function createChessRiddleTrainingSessions(
                 });
                 return;
             }
-            if (gate.existing !== undefined) tree.goToMove([...tree.position, gate.existing]);
+            // A move already in the tree is entered again: it sounds as a new move would.
+            if (gate.existing !== undefined)
+                tree.goToMoveWithSound([...tree.position, gate.existing]);
             else if (gate.move) tree.makeMove({ payload: gate.move, changeHeaders: false });
             if (entry.state.inputNotice) publish(entry, { inputNotice: null });
         },

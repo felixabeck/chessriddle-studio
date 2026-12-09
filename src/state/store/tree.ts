@@ -139,7 +139,8 @@ export interface TreeStoreState extends TreeState {
     goToEnd: () => void;
     goToMove: (move: number[]) => void;
     /**
-     * goToMove for a move the user clicked: plays the landed move's sound, as stepping forward does.
+     * goToMove for a move the user clicked or entered again: plays the landed move's sound, as
+     * stepping forward does.
      * Silent when the cursor does not move or the path names no move.
      */
     goToMoveWithSound: (move: number[]) => void;
@@ -565,10 +566,11 @@ function stepIntoChild(
     path: number[],
     children: TreeNode[],
     index: number,
+    sound: boolean,
 ): Partial<TreeStoreState> {
     const child = children[index];
     if (!child?.move || !child.san) return {};
-    playMoveSound(child.san);
+    if (sound) playMoveSound(child.san);
     return { position: [...path, index] };
 }
 
@@ -579,6 +581,9 @@ function playMoveSound(san: string): void {
 
 type TreeSet = Parameters<StateCreator<TreeStoreState>>[0];
 type TreeGet = Parameters<StateCreator<TreeStoreState>>[1];
+/** Whether this store's move sounds are on now; asked each time a move is played or stepped into. */
+type MoveSoundEnabled = () => boolean;
+const MOVE_SOUND_ALWAYS_ENABLED: MoveSoundEnabled = () => true;
 
 type TreeNavigationActions = Pick<
     TreeStoreState,
@@ -673,7 +678,11 @@ function stepSibling(step: 1 | -1) {
 }
 
 /** Cursor movement. Never edits the tree, so none of these mark the document dirty. */
-function treeNavigationActions(set: TreeSet, get: TreeGet): TreeNavigationActions {
+function treeNavigationActions(
+    set: TreeSet,
+    get: TreeGet,
+    moveSoundEnabled: MoveSoundEnabled,
+): TreeNavigationActions {
     return {
         currentNode: () => getNodeAtPath(get().root, get().position),
         getNode: (path: number[]) => getNodeAtPath(get().root, path),
@@ -691,7 +700,7 @@ function treeNavigationActions(set: TreeSet, get: TreeGet): TreeNavigationAction
                 const c = nextContinuation(state);
                 if (!c) return {};
                 const index = practicePath === null ? 0 : practicePath[state.position.length];
-                return stepIntoChild(c.path, c.children, index);
+                return stepIntoChild(c.path, c.children, index, moveSoundEnabled());
             });
         },
         goToContinuation: (index) => {
@@ -699,7 +708,7 @@ function treeNavigationActions(set: TreeSet, get: TreeGet): TreeNavigationAction
                 if (state.practicePath !== null) return {};
                 const c = nextContinuation(state);
                 if (!c) return {};
-                return stepIntoChild(c.path, c.children, index);
+                return stepIntoChild(c.path, c.children, index, moveSoundEnabled());
             });
         },
         goToPrevious: () => {
@@ -778,7 +787,7 @@ function treeNavigationActions(set: TreeSet, get: TreeGet): TreeNavigationAction
                 moved && getResolvedPathLength(state.root, move) === move.length
                     ? getNodeAtPath(state.root, move).san
                     : null;
-            if (san) playMoveSound(san);
+            if (san && moveSoundEnabled()) playMoveSound(san);
             state.goToMove(move);
         },
         goToBranchStart: () => {
@@ -879,7 +888,12 @@ function treeNavigationActions(set: TreeSet, get: TreeGet): TreeNavigationAction
 }
 
 /** Tree edits; the node bookkeeping lives in the module-level helpers (`installRoot`, `makeMove`, `deleteMove`, `promoteVariation`). */
-function treeMutationActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMutationActions {
+function treeMutationActions(
+    set: TreeSet,
+    get: TreeGet,
+    moveSoundEnabled: MoveSoundEnabled,
+    tabId?: string,
+): TreeMutationActions {
     return {
         setFen: (fen) => {
             set(
@@ -911,6 +925,7 @@ function treeMutationActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMu
                         changeHeaders,
                         mainline,
                         clock,
+                        sound: moveSoundEnabled(),
                     });
                 }),
             );
@@ -919,7 +934,13 @@ function treeMutationActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMu
         appendMove: ({ payload, clock }) =>
             set(
                 produce((state) => {
-                    makeMove({ state, move: payload, last: true, clock });
+                    makeMove({
+                        state,
+                        move: payload,
+                        last: true,
+                        clock,
+                        sound: moveSoundEnabled(),
+                    });
                 }),
             ),
 
@@ -937,7 +958,7 @@ function treeMutationActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMu
                             move,
                             last: false,
                             mainline,
-                            sound: i === payload.length - 1,
+                            sound: i === payload.length - 1 && moveSoundEnabled(),
                             changeHeaders,
                         });
                     }
@@ -1481,7 +1502,12 @@ function editMergeKey(
  * action in `UNDOABLE_EDITS` records; the `NOT_UNDOABLE` actions write through the same setter
  * with no edit active, so they never record.
  */
-function recordingEditActions(set: TreeSet, get: TreeGet, tabId?: string): EditActions {
+function recordingEditActions(
+    set: TreeSet,
+    get: TreeGet,
+    moveSoundEnabled: MoveSoundEnabled,
+    tabId?: string,
+): EditActions {
     let active: UndoableEdit | null = null;
     const recordingSet = ((partial: Parameters<TreeSet>[0], replace?: boolean) =>
         set(
@@ -1498,7 +1524,7 @@ function recordingEditActions(set: TreeSet, get: TreeGet, tabId?: string): EditA
             replace as false | undefined,
         )) as TreeSet;
     const actions: EditActions = {
-        ...treeMutationActions(recordingSet, get, tabId),
+        ...treeMutationActions(recordingSet, get, moveSoundEnabled, tabId),
         ...treeMarkupActions(recordingSet, get, tabId),
     };
     const recorded: Record<string, unknown> = { ...actions };
@@ -1538,7 +1564,16 @@ function applyHistoryStep(
     };
 }
 
-export const createTreeStore = (id?: string, initTree?: CompleteTreeState, treeKey = id) => {
+/**
+ * `moveSoundEnabled` silences the store's move sounds while it returns false, for a board that does not
+ * show the tree's moves (the ChessRiddle training with Show moves off).
+ */
+export const createTreeStore = (
+    id?: string,
+    initTree?: CompleteTreeState,
+    treeKey = id,
+    moveSoundEnabled: MoveSoundEnabled = MOVE_SOUND_ALWAYS_ENABLED,
+) => {
     if (id) {
         const existing = treeStores.get(id);
         if (existing) return existing;
@@ -1648,8 +1683,8 @@ export const createTreeStore = (id?: string, initTree?: CompleteTreeState, treeK
             })),
         setLinkedSource: (linkedSource) => set({ linkedSource }),
 
-        ...treeNavigationActions(set, get),
-        ...recordingEditActions(set, get, id),
+        ...treeNavigationActions(set, get, moveSoundEnabled),
+        ...recordingEditActions(set, get, moveSoundEnabled, id),
     });
 
     if (id) {
