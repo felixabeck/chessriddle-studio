@@ -917,8 +917,9 @@ test("Prepare pins the player's downloaded online games as the board's second co
     { signal: expect.any(AbortSignal) },
   );
   expect(container.querySelectorAll("[data-explorer-source]")).toHaveLength(3);
-  // Each header names the player its column is filtered to, with the colour searched.
-  await vi.waitFor(() => expect(container.textContent).toContain("selected_online as White"));
+  // Each header names the player its column is filtered to, with the colour searched: the first
+  // column in its filter summary, the opponent column in its player tab.
+  await vi.waitFor(() => expect(container.textContent).toContain("selected_online (W)"));
   expect(container.textContent).toContain("Selected player as White");
   expect(container.textContent).not.toContain("Player ·");
 
@@ -926,7 +927,11 @@ test("Prepare pins the player's downloaded online games as the board's second co
   await click(button("Hide database settings"));
   expect(
     [...container.querySelectorAll("[data-explorer-source-detail]")].map((d) => d.textContent),
-  ).toEqual(["Selected player as White", "selected_online as White"]);
+  ).toEqual(["Selected player as White"]);
+  // The opponent's caption is its tab; with every result and no filter it needs no detail line.
+  expect(container.querySelectorAll("[data-explorer-source]")[1]?.textContent).toBe(
+    "selected_online (W)",
+  );
 });
 
 test("Prepare clicked while the card still looks up the online player asks once more and pins it", async () => {
