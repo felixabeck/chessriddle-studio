@@ -32801,7 +32801,7 @@ Fixed in cf864e22f: tests in `src-tauri/src/book/tests.rs` take the untested bra
 ## 2026-12-09 — filed through the inbox spool
 
 ### Linux CI: "Use website" without downloads intermittently leaves the file in Conflict
-* **ID:** f-20261209-02 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261209-02 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-09, CI wait after the reference-database push 2822a0291
@@ -32813,6 +32813,9 @@ Fixed in cf864e22f: tests in `src-tauri/src/book/tests.rs` take the untested bra
 * **Defect:** In this run the UseWebsite resolution left Alpha in Conflict with no recorded attempt for 120 s. Either the resolution raced the worker (for example a run in flight from `conflicted_device` that re-set the conflict after the resolution was applied, or `list_without_download` being set after the worker had already listed) or the attempt never started. Not yet known which; the same race in the product would leave a user's conflict unresolved after choosing Use website. f-20261208-03 (handled) was a different failure of the same test module (Windows read during replace).
 * **Fix:** find what consumes the resolution while a run started by `conflicted_device` is still in flight, and make the resolution survive that run (or the test wait for the worker to be idle before resolving if the product already queues it correctly).
 * **Proof:** a loop of the test (`cargo test --bins -- library_sync::worker::tests::without_downloads_on_the_website` many times under load) that reproduces the Conflict snapshot before the fix and never after it.
+* **Closed 2026-12-09 (Claude Code drain):** test-side race, no product defect. `conflicted_device` (and four other mid-sync edits) rewrote the file with `std::fs::write` while the worker scans every 40 ms; a scan between truncate and write hashed the empty file and published a conflict for that sha. The test answered it, the next run saw the real sha `0217…` and `resolutions.retain` dropped the answer as outdated — intended behaviour (`handle_resolve_conflict`, `both_changed_is_a_conflict_without_upload…`) — so the conflict stayed with `last_attempt: None`. Proof: widening the truncate→write gap to 150 ms reproduced the exact CI snapshot (7/7 runs). Fix 74bb1200c: `edit_while_syncing` stages bytes outside the synced folder and renames them in (retrying while Windows holds the file without share-delete). Stress also surfaced a second fixture race (5/240 module runs: `content_count == 1` from a pull between the website write and the edit); the assertion now counts from just before the answer. After both: 320/320 runs of `library_sync::worker::tests` on 2 pinned cores, green.
+* **Rejected:** making the resolution survive a later run with different local bytes, as the filed Fix suggested — it would carry out an answer the user gave for bytes the file no longer holds.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"811ade841741b7e2b03a749c0dc34bba79f474dc3b7de161051104f72d1abba2","header_sha256":"58a5a5e14ed9cf293ada36118121c9630681ad082fc92955c18e51897dbeea5c","header_status":"handled","input_sha256":"c13d22e208b22e2b3bff616720e190f6698767075021e817b78a11f55546fcd2","kind":"mutation-receipt","operation":"fe9fe95937d97476892ae96ca3df2c920bdce98dd2d45da8622cf55df3faa310","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-02"],"target":"f-20261209-02","v":1} -->
 
 ---
 
