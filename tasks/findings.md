@@ -32903,7 +32903,7 @@ Re-recorded `opponent-preparation-tab` and `online-opponent-preparation` in the 
 ## 2026-12-09 — filed through the inbox spool
 
 ### A newly merged or converted database has no search index, so its first search waits about a minute without saying why
-* **ID:** f-20261209-05 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261209-05 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Impact class:** ux
 * **Found by:** Claude Code 2026-12-09, Felix's report on the Openings tab of a 13-game player
@@ -32912,3 +32912,6 @@ Re-recorded `opponent-preparation-tab` and `online-opponent-preparation` in the 
 * **Defect:** a merge or conversion into a new database never builds the `.ecsi` search index, so the first search of any kind builds it lazily. The search reports no progress and no message while it builds the index.
 * **Fix:** build the index at the end of a conversion that created the database (reported as its own phase in the Library row); report a search-index phase through the search's progress item so the Openings tab, Preparation and the explorer say "Preparing the search index…".
 * **Proof:** Rust tests for the post-conversion index and the phase report; Vitest for the loader text and the Library row; `pnpm verify:app`.
+
+Handled 2026-12-09 (Claude Code, direct route in worktree merge-search-index; plan reviewed by Grok in two rounds, all ten round-1 issues closed; diff reviewed by nine Grok lenses, all approved, eight should-fix/nit points repaired and closed in a Grok closure round, one nit skipped). Commit 03b6740f8, decision d-20261209-03. A conversion that creates a database (merge, PGN into a new database) now builds the search index right after its commit, reported in the Library row as "Preparing the search index…" with Cancel hidden; a failed or cancelled build only logs. A search that has to build the index reports a SearchIndex progress phase, shown as "Preparing the search index for this database. This happens once and can take a minute for a large database." in the Openings tab, Preparation, every local explorer column and practice coverage. Proof: full Rust suite 5213 passed; related Vitest 9915 passed; real app (release build, throwaway profile seeded with a reflink copy of the 12.4M-game Mega Database 2027 without its .ecsi): Players → Pressler, Paul → Openings showed the sentence after 0.8 s, the tree after 65 s under concurrent load.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"b94981d17212e74d0e391529e35de18213d519c824b189a4a8c02c4ada801b19","header_sha256":"0a20c33810df6af6cc500cda4d07860c22f2bbc6884e8897b047548ffa92c113","header_status":"handled","input_sha256":"40d028adfe6752a23a46f178249073ba0fad4016a5f15b8806b229196de5e51e","kind":"mutation-receipt","operation":"54808abfd5d1abc1f6e76b8c5037ce20726882135134d318c4c69f5b02ccb961","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-05"],"target":"f-20261209-05","v":1} -->
