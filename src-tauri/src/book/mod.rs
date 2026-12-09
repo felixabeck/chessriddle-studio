@@ -148,6 +148,10 @@ fn map_helper_failure(failure: HelperFailure) -> Error {
         HelperFailure::Cancelled => Error::Cancellation,
         other => {
             log::warn!("book helper failed: {other}");
+            // The test binary installs no logger, so a failing test would otherwise lose which
+            // helper failure became `UnreadableBook` (f-20261209-01).
+            #[cfg(test)]
+            eprintln!("book helper failed: {other}");
             Error::UnreadableBook
         }
     }

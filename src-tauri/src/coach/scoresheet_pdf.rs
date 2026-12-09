@@ -66,9 +66,20 @@ pub(crate) const HELPER_MEMORY_CAP_BYTES: usize = 512 * 1024 * 1024;
 ///
 /// Measured on Linux against the real `chessriddle-studio` binary: a 5-page A4 300-dpi scan
 /// (4 pages rendered) takes ~0.25 s in release and ~13.1 s in an unoptimized debug binary; 30 s
-/// leaves ample margin across build profiles and slower machines while still bounding CPU-heavy
+/// leaves ample margin for release builds on slower machines while still bounding CPU-heavy
 /// content streams and macOS memory bombs.
+#[cfg(not(test))]
 pub(crate) const HELPER_DEADLINE: Duration = Duration::from_secs(30);
+
+/// The test binary's deadline. Its helper children are the unoptimized test binary itself, run
+/// beside thousands of parallel tests on a CI runner, so the release-calibrated 30 s is not a
+/// bound on correct work there: the book's page render (raster, JPEG, board search and
+/// recognition) measured ~3.3 s alone and ~8 s at 3× CPU oversubscription on an x86 desktop, and
+/// an intermittent `UnreadableBook` for one such render on the macOS runner (f-20261209-01) is
+/// consistent with the 30 s deadline firing there. Deadline
+/// behaviour itself is proven with explicit short deadlines and the watchdog's own test variable.
+#[cfg(test)]
+pub(crate) const HELPER_DEADLINE: Duration = Duration::from_secs(120);
 
 /// Poll interval used by the parent supervisor while waiting for the helper child to exit under
 /// [`HELPER_DEADLINE`]. Short enough to observe completion promptly without busy-spinning.
