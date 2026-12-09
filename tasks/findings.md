@@ -33006,3 +33006,19 @@ Fixed in 99cafe1b6: a player tab's form takes the popover's initial focus (`data
 
 Fixed by re-recording `game-import-saved-tab` (coach-page, coach-page-320) in cd9fd5d9b and `coach-8-notice-end` (coach-page-320) in ae1253f2d, in the e2e container. The container run reproduced the three reds first; each new image differs from the old one only by the tracking-sheet button and the shift below it (the notice end also by the pictures line of the chat-pictures build). Reviewed by an agy root-cause lens that compared old and new images: approved. Proof on push: the e2e (3/3) job of the push that carries cd9fd5d9b.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"61de3b54b64db481701148640280b2b44993de8e44c56d58952dca210b9bd2fc","header_sha256":"941b0e604ce9a9c0e446ec3b9ddd3cf641add112da175bdcaf43ad70eaf35c84","header_status":"handled","input_sha256":"c441f6fa62e69b63b2e444c686c01ea36e259e1b462769e2e608940b959c285b","kind":"mutation-receipt","operation":"4898eff1b0636c06e749ae1fd8d09475e3559257c24c5e223032adf6887c93f5","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-13"],"target":"f-20261209-13","v":1} -->
+
+---
+
+## 2026-12-09 — filed through the inbox spool
+
+### Library sync uploads a file the website rejected because the account is full again on every automatic run
+
+* **ID:** f-20261209-10 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Impact class:** behaviour
+* **Found by:** Claude Code 2026-12-09, from ChessRiddle/ChessRiddle#507 (felixabeck/chessriddle-studio#16, backend report by philippbeck)
+* **Where:** `src-tauri/src/library_sync/wire.rs` `LibraryRejectionCode::is_file_intrinsic`; `planner.rs` `plan_reconcile` (memoised rejection check); `worker.rs` `put_target` (Rejected arm), `periodic_scan_check` (remote check), `execute_sync_run` (run outcome).
+* **Failure scenario:** 2026-12-09 from 16:22 UTC one Studio account sent `PUT /api/v1/library/studio-files/3759b366-7dec-4a45-8e12-4b9ca934dfd5` (create, `If-None-Match: *`) every 1-5 minutes, about 220 times in 3 hours, each answered 422 after a 2.0-3.5 s server-side PGN parse. The account held 188,802 of 200,000 allowed moves, so the 422 was `account_storage_limit` (an invalid-PGN 422 would have been memoised and not repeated). The retries fired the website's non-engine API p95 latency alert 13 times.
+* **Defect:** only rejections that depend on the file's bytes are remembered (`is_file_intrinsic`). Account-capacity rejections (`account_storage_limit`, `account_file_limit`) and request rejections (`name_invalid`, `colour_required`, `invalid_kind`, unknown codes) are not, and the run that received them ends `Done`. The 60 s remote check then starts a full run from the 20 s scan, the planner plans the same create again, and the upload repeats about once a minute for as long as Studio runs. The existing test `rejection_422_and_account_file_limit_behave_per_spec` covers the first run and "Sync now", never an automatic run after the remote check interval.
+* **Fix:** remember every 422 per file: byte rejections against the content hash (as today), request rejections against hash, name and kind, capacity rejections against hash and a fingerprint of the account's website listing. Automatic runs skip a remembered rejection until its key changes; "Sync now" retries once. Show the remembered reason in the file row.
+* **Proof:** planner unit tests per rejection scope; a worker test with a short remote-check interval that fails on the current code (repeated PUTs) and passes after the fix (one PUT, one retry after a website row is removed).
