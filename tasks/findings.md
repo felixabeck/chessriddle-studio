@@ -32856,3 +32856,19 @@ Fixed in cf864e22f: tests in `src-tauri/src/book/tests.rs` take the untested bra
 
 Duplicate of f-20261209-03: the same red (CI run 48236436154, e2e (2/3), conversion-cancel-320-200) was already repaired by db1375e2b, which re-recorded both font-scaled-breakpoints conversion baselines in the container. This entry was filed from a ledger read before that commit was fetched. `pnpm test:e2e:container --project=font-scaled-breakpoints` on 9bb08977a: 29 passed.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d75478b06b83fe55bbfca230a542f58d62299b57832faf522b17500900b4078c","header_sha256":"aaac9d28cae138e83e88f17a42e14839f5b388bece72949f6206c78d798f550a","header_status":"handled","input_sha256":"7dd9aa21b00d3e5b69475e15a793452adbb82ac830b99c77624fafd5cf05712d","kind":"mutation-receipt","operation":"e774130755b49f0bc8b999aeb4bd66f149e3ab1f33957f1efea3dc6b61224b9d","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-04"],"target":"f-20261209-04","v":1} -->
+
+---
+
+## 2026-12-09 — filed through the inbox spool
+
+### Openings Inter fallback moved two Preparation tab e2e snapshots that were not re-recorded
+
+* **ID:** f-20261209-06 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Grok 2026-12-09, Test wait after `cdd13d196` / `f967ddbf1`
+* **CI run:** 48242277438
+* **Repair owner:** 01a25942-e653-7090-b03b-a20eb8e1c3a7 on tuxedo-atlas, 2026-12-09T08:06:01+01:00
+* **Where:** `e2e/opponent-preparation.spec.ts:54` (`opponent-preparation-tab.png`); `e2e/online-opponent.spec.ts:274` (`online-opponent-preparation.png`)
+* **Failure scenario:** Job `e2e (3/3)` of Test run 48242277438 on `f967ddbf1` (`docs(build-ledger): record the openings Start-position font run`) failed two screenshot assertions: `opponent-preparation-tab.png` (938 pixels, ratio 0.01) and `online-opponent-preparation.png` (838 pixels, ratio 0.01). Both capture `[data-database-pane="preview"]` on the Preparation tab. 309 passed, 2 failed, 52 skipped.
+* **Defect:** `cdd13d196` put the empty-line "Start position" fallback in Inter and left SAN in JetBrains Mono. The local container rewrite covered `player-openings-recency-database-files.png` and `openings-1440-100-board-accounts-puzzles-engines.png` and missed these two Preparation-tab goldens, which show the same fallback in the lines list.
+* **Proof:** `pnpm test:e2e:container --project=opponent-preparation --project=online-opponent` fails on those two screenshots before the container rewrite and passes after, with diffs only on the Start position glyphs.
