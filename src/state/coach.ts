@@ -124,6 +124,16 @@ export const pictureNoticeAcceptedAtom = createNoticeAcceptedAtom("picture-notic
 });
 
 /**
+ * The connections for which the user accepted the notice before the position of a picture
+ * attached to a Coach or Assistant question is read. Per connection handle, newest last; its own
+ * text says that Studio does not keep the picture, unlike the lesson picture's notice.
+ */
+export const chatPictureNoticeAcceptedAtom = createNoticeAcceptedAtom(
+    "chat-picture-notice-accepted",
+    { getOnInit: true },
+);
+
+/**
  * The connections for which the user accepted the notice before a chess book's picture is sent (a
  * diagram from the Book panel, or book pages for the book's moves). Per connection handle, newest
  * last; separate from the lesson picture's notice, which says something else.

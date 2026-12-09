@@ -1,0 +1,8 @@
+.picture {
+  display: block;
+  max-width: 20rem;
+  max-height: 20rem;
+  object-fit: contain;
+  border: 1px solid var(--cf-border);
+  border-radius: var(--mantine-radius-md);
+}

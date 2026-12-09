@@ -312,3 +312,9 @@ button.proposalTakeaway:focus-visible {
   border-radius: var(--mantine-radius-sm);
   color: var(--cf-text-dimmed);
 }
+
+.chatPictureRead {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+}

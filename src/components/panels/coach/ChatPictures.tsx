@@ -1,9 +1,16 @@
-import { ImageOff, X } from "lucide-react";
+import { ImageOff, ScanSearch, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PictureThumbnail } from "@/components/coach/PictureThumbnail";
 import { IconAction } from "@/components/common/IconAction";
+import { RetryableLazyPanel } from "@/components/common/PanelErrorBoundary";
 import classes from "./CoachPanel.module.css";
+
+// The board editor and the reading load with the first "Read the position".
+const loadChatPicturePositionDialog = () =>
+  import("./ChatPicturePosition").then((module) => ({
+    default: module.ChatPicturePositionDialog,
+  }));
 
 /** One picture of a question: small, larger on click. */
 function ChatPicture({ src, testId }: { src: string; testId: string }) {
@@ -83,9 +90,7 @@ export function ChatQuestionPictures({ pictures }: { pictures: readonly (string 
             <ImageOff size="1rem" aria-hidden />
           </div>
         ) : (
-          <div key={index} className={classes.chatPicture}>
-            <ChatPicture src={picture} testId="chat-question-picture" />
-          </div>
+          <QuestionPicture key={index} picture={picture} />
         ),
       )}
     </div>
@@ -109,5 +114,37 @@ export function ChatQuestion({
         {text}
       </div>
     </>
+  );
+}
+
+/** A kept picture of a question, with "Read the position" for a board it shows. */
+function QuestionPicture({ picture }: { picture: string }) {
+  const { t } = useTranslation();
+  const [positionOpen, setPositionOpen] = useState(false);
+  return (
+    <div className={classes.chatPicture}>
+      <ChatPicture src={picture} testId="chat-question-picture" />
+      <IconAction
+        label={t("Coach.ChatPictures.ReadPosition")}
+        size="xs"
+        radius="xl"
+        variant="default"
+        className={classes.chatPictureRead}
+        onClick={() => setPositionOpen(true)}
+        data-testid="chat-question-picture-read"
+      >
+        <ScanSearch size="0.75rem" aria-hidden />
+      </IconAction>
+      {positionOpen && (
+        <RetryableLazyPanel
+          load={loadChatPicturePositionDialog}
+          panelProps={{ picture, onClose: () => setPositionOpen(false) }}
+          operation="chat-picture-position-load"
+          logLabel="Chat picture position dialog failed to load"
+          loadFailedText={t("Coach.ChatPictures.Position.LoadFailed")}
+          retryLabel={t("Common.Retry")}
+        />
+      )}
+    </div>
   );
 }

@@ -7,7 +7,7 @@ import { type AiReadTarget, useAiRead } from "./useAiRead";
 
 /**
  * Reading one board picture's position with the chosen AI connection: the lesson dialog's
- * picture and a chess book's diagram. The caller owns the picture and what happens with the
+ * picture, a chess book's diagram and a picture attached to a chat question. The caller owns the picture and what happens with the
  * answer; {@link useAiRead} owns the model choice, the notice, the window's slot, Stop and the
  * error. A new picture ends a running reading and its "no board" line.
  */
