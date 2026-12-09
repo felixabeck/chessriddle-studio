@@ -1915,6 +1915,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_import_part,
             coach::coach_import_compare,
             coach::coach_read_game_note,
+            coach::coach_read_tracking_sheet_part,
             close_splashscreen,
             verify_signed_bytes,
             prepare_native_read,
@@ -2150,6 +2151,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_get_game_note,
             coach::notebook::notebook_save_game_note,
             coach::notebook::notebook_save_game_notes,
+            coach::notebook::notebook_import_game_notes,
             coach::notebook::notebook_delete_game_note,
             coach::notebook::notebook_list_game_notes,
             coach::notebook::notebook_mistake_tally,
@@ -7097,6 +7099,10 @@ mod blocking_offload_scans {
                 "sends one already-read annotated game to the Coach provider over HTTPS; touches no file root",
             ),
             (
+                "coach_read_tracking_sheet_part",
+                "sends one part of an already-read tracking sheet to the Coach provider over HTTPS; touches no file root",
+            ),
+            (
                 "coach_pick_document",
                 "reads one user-picked document through a one-shot DocumentRead dialog grant; no Database/Puzzle/Engine root",
             ),
@@ -7219,6 +7225,10 @@ mod blocking_offload_scans {
             (
                 "notebook_save_game_notes",
                 "creates imported game notes in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_import_game_notes",
+                "creates or merges imported game notes in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_get_game_note",

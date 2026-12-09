@@ -16,7 +16,16 @@ import {
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
-import { AlertCircle, Ellipsis, FileInput, FileOutput, Plus, Search, X } from "lucide-react";
+import {
+  AlertCircle,
+  Ellipsis,
+  FileInput,
+  FileOutput,
+  Plus,
+  Search,
+  Table2,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
@@ -40,6 +49,7 @@ import { COACH_NOTEBOOK_KINDS, type CoachNotebookKind } from "@/routes/coach";
 import { tabsAtom } from "@/state/atoms";
 import { coachEnabledAtom } from "@/state/coachAvailability";
 import { gameNoteImportOpenAtom } from "@/state/gameNoteImport";
+import { trackingSheetImportOpenAtom } from "@/state/trackingSheetImport";
 import { noteImportOpenAtom } from "@/state/noteImport";
 import {
   buildGameNoteAnalysisTree,
@@ -142,6 +152,7 @@ export function NotebookSection({
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const setNoteImportOpen = useSetAtom(noteImportOpenAtom);
   const setGameNoteImportOpen = useSetAtom(gameNoteImportOpenAtom);
+  const setSheetImportOpen = useSetAtom(trackingSheetImportOpenAtom);
   const visibleKinds = useMemo<readonly CoachNotebookKind[]>(
     () =>
       coachNotesOnly ? ["coachNote"] : COACH_NOTEBOOK_KINDS.filter((item) => item !== "coachNote"),
@@ -837,17 +848,30 @@ export function NotebookSection({
 
               <div className={classes.notebookToolbarActions}>
                 {isGameNoteTab && coachEnabled && (
-                  <Button
-                    variant="default"
-                    className={classes.notebookToolbarButton}
-                    leftSection={<FileInput size="1rem" strokeWidth={2} aria-hidden />}
-                    onClick={() => setGameNoteImportOpen(true)}
-                    data-testid="notebook-game-import-button"
-                  >
-                    <span className={classes.notebookToolbarButtonLabel}>
-                      {t("Coach.GameImport.Entry")}
-                    </span>
-                  </Button>
+                  <>
+                    <Button
+                      variant="default"
+                      className={classes.notebookToolbarButton}
+                      leftSection={<FileInput size="1rem" strokeWidth={2} aria-hidden />}
+                      onClick={() => setGameNoteImportOpen(true)}
+                      data-testid="notebook-game-import-button"
+                    >
+                      <span className={classes.notebookToolbarButtonLabel}>
+                        {t("Coach.GameImport.Entry")}
+                      </span>
+                    </Button>
+                    <Button
+                      variant="default"
+                      className={classes.notebookToolbarButton}
+                      leftSection={<Table2 size="1rem" strokeWidth={2} aria-hidden />}
+                      onClick={() => setSheetImportOpen(true)}
+                      data-testid="notebook-sheet-import-button"
+                    >
+                      <span className={classes.notebookToolbarButtonLabel}>
+                        {t("Coach.SheetImport.Entry")}
+                      </span>
+                    </Button>
+                  </>
                 )}
                 {!isGameNoteTab && (
                   <>

@@ -265,7 +265,7 @@ pub(crate) const MAX_IMPORT_PART_BYTES: usize = 12 * 1024;
 /// The last heading before a part: at most 300 characters.
 pub(crate) const MAX_IMPORT_PART_HEADING_CHARS: usize = 300;
 /// Parts of one import; 512 KiB in parts of 12 KiB is about 43.
-const MAX_IMPORT_PARTS: u32 = 1_000;
+pub(crate) const MAX_IMPORT_PARTS: u32 = 1_000;
 /// Part calls of one window's import running at the same time (step 11a, R5, D5).
 pub(crate) const MAX_PARTS_AT_ONCE: usize = 3;
 /// Model calls of imports running at the same time over all windows: two windows with three part
@@ -586,7 +586,7 @@ fn short_field(value: &str, max_chars: usize) -> Option<String> {
 }
 
 /// A single line cut to `max_chars`, control characters made spaces; `None` when empty.
-fn cut_line(value: &str, max_chars: usize) -> Option<(String, bool)> {
+pub(crate) fn cut_line(value: &str, max_chars: usize) -> Option<(String, bool)> {
     let line: String = value
         .chars()
         .map(|ch| if ch.is_control() { ' ' } else { ch })

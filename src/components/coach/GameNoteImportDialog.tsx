@@ -1,7 +1,6 @@
 import { Button, Group, Loader, Paper, Progress, Stack, Text } from "@mantine/core";
-import { useNavigate } from "@tanstack/react-router";
-import { useAtom, useAtomValue, useStore } from "jotai";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAtom, useStore } from "jotai";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   CoachConnectionHandle,
@@ -16,25 +15,18 @@ import {
   useAiModelSelection,
 } from "@/components/panels/coach/AiModelSelection";
 import { AiSelectionHint } from "@/components/panels/coach/AiSelectionHint";
-import SettingsSelect from "@/components/settings/SettingsSelect";
 import { useGameImportErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { notebookErrorCode } from "@/platform/coach";
-import { normalizeError } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
-import { ownGamesIdentityAtom, sessionsAtom } from "@/state/atoms";
 import {
   type GameNoteRun,
   gameNotesToSave,
   gameNoteAnswered,
   gameNoteFailed,
-  gameImportLastSourceAtom,
   gameNoteImportOpenAtom,
-  initialGameImportSource,
   startGameNoteRun,
   stopGameNoteRun,
 } from "@/state/gameNoteImport";
-import { effectiveOwnNames } from "@/state/ownGamesIdentity";
-import { coachRouteSearch } from "@/routes/coach";
 import {
   EMPTY_HISTORY_COUNTS,
   type HistoryCounts,
@@ -42,17 +34,17 @@ import {
   MAX_QUALIFYING_GAMES,
   scanGameHistory,
 } from "@/utils/coach/gameHistory";
-import { loadGameSources, resolveGameSourceCatalog } from "@/utils/coach/gameSources";
 import { parsePGN } from "@/utils/chess";
 import { CoachCallGate, DiscardQuestion } from "./CoachCallGate";
 import { createCoachCallQueue } from "./coachCallQueue";
 import classes from "./CoachPage.module.css";
-import {
-  coachNotebookRevisionAtom,
-  coachSectionAtom,
-  isNotebookStoreFatalError,
-} from "./coachPageState";
+import { coachNotebookRevisionAtom, isNotebookStoreFatalError } from "./coachPageState";
 import { formatHistoryReadError, ScanCounts } from "./GameImportCounts";
+import {
+  GameImportSourceSelect,
+  GameImportSourcesStatus,
+  useGameImportSources,
+} from "./GameImportSources";
 import { GameNoteImportReview } from "./GameNoteImportReview";
 import { getDefaultMistakeCategoryNames } from "./MistakeCategoriesDialog";
 import { formatNotebookFailureDetail } from "./NotebookEntryDialog";
@@ -455,13 +447,6 @@ function CategoriesStep({
   );
 }
 
-type SourcesState =
-  | { status: "loading" }
-  | { status: "failed"; error: unknown }
-  | { status: "ready"; sources: { sourceId: string; title: string; database: DatabaseRef }[] };
-
-type DatabaseRef = NonNullable<ReturnType<typeof resolveGameSourceCatalog>[number]["database"]>;
-
 type ScanState =
   | { status: "idle" }
   | { status: "scanning"; counts: HistoryCounts; found: number }
@@ -488,60 +473,14 @@ function SourceStep({
   ) => void;
 }) {
   const { t } = useTranslation();
-  const store = useStore();
-  const navigate = useNavigate();
   const errors = useGameImportErrorMessages();
   const modelSelection = useAiModelSelection();
   const { chosen } = modelSelection;
-  const identity = useAtomValue(ownGamesIdentityAtom);
-  const sessions = useAtomValue(sessionsAtom);
-  const ownNames = useMemo(() => effectiveOwnNames(identity.names, sessions), [identity, sessions]);
-  const [sources, setSources] = useState<SourcesState>({ status: "loading" });
-  const [sourcesAttempt, setSourcesAttempt] = useState(0);
-  const [chosenSource, setChosenSource] = useState<string | null>(null);
+  const sourcesState = useGameImportSources();
+  const { sources, chosenSource, source, ownNames, hasNames } = sourcesState;
   const [scanAttempt, setScanAttempt] = useState(0);
   const [scan, setScan] = useState<ScanState>({ status: "idle" });
   const controllerRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    let ended = false;
-    setSources({ status: "loading" });
-    loadGameSources()
-      .then((loaded) => {
-        if (ended) return;
-        const ready = resolveGameSourceCatalog({ ...loaded, sessions, identity }).flatMap((item) =>
-          item.active && item.status === "ready" && item.database
-            ? [{ sourceId: item.sourceId, title: item.title, database: item.database }]
-            : [],
-        );
-        setSources({ status: "ready", sources: ready });
-        // Step 8, R2.4: open on the source the player last read from while it is still listed.
-        setChosenSource((current) =>
-          current && ready.some((source) => source.sourceId === current)
-            ? current
-            : initialGameImportSource(
-                ready.map((source) => source.sourceId),
-                store.get(gameImportLastSourceAtom),
-              ),
-        );
-      })
-      .catch((error) => {
-        if (!ended) setSources({ status: "failed", error });
-      });
-    return () => {
-      ended = true;
-    };
-  }, [identity, sessions, sourcesAttempt, store]);
-
-  // Memoised so the listing below starts again only for a new choice or a new load.
-  const source = useMemo(
-    () =>
-      sources.status === "ready"
-        ? (sources.sources.find((item) => item.sourceId === chosenSource) ?? null)
-        : null,
-    [sources, chosenSource],
-  );
-  const hasNames = ownNames.size > 0;
 
   // The listing of the chosen source, under its own token.
   useEffect(() => {
@@ -587,65 +526,24 @@ function SourceStep({
     };
   }, [source, ownNames, hasNames, scanAttempt]);
 
-  const openMyGames = () => {
-    controllerRef.current?.abort();
-    onClose();
-    store.set(coachSectionAtom, "games");
-    void navigate({ to: "/coach", search: coachRouteSearch("games"), replace: true });
-  };
-
   const cancel = () => {
     controllerRef.current?.abort();
     onClose();
   };
 
-  if (sources.status === "loading") {
+  if (sources.status !== "ready" || !hasNames || sources.sources.length === 0) {
     return (
-      <Group gap="xs" data-testid="game-import-sources-loading">
-        <Loader size="xs" aria-hidden />
-        <Text size="sm" role="status">
-          {t("Coach.GameImport.SourcesLoading")}
-        </Text>
-      </Group>
-    );
-  }
-  if (sources.status === "failed") {
-    return (
-      <Stack gap="sm" data-testid="game-import-sources-failed">
-        <Text size="sm" c="danger" role="alert">
-          {t("Coach.GameImport.SourcesFailed")} {normalizeError(sources.error).message}
-        </Text>
-        <Group>
-          <Button variant="default" onClick={() => setSourcesAttempt((value) => value + 1)}>
-            {t("Coach.Import.TryAgain")}
-          </Button>
-        </Group>
-      </Stack>
-    );
-  }
-  if (!hasNames || sources.sources.length === 0) {
-    return (
-      <Stack gap="sm" align="flex-start" data-testid="game-import-no-games">
-        <Text size="sm">
-          {!hasNames ? t("Coach.GameImport.NoNames") : t("Coach.GameImport.NoSources")}
-        </Text>
-        <Button variant="default" onClick={openMyGames} data-testid="game-import-open-my-games">
-          {t("Coach.GameImport.OpenMyGames")}
-        </Button>
-      </Stack>
+      <GameImportSourcesStatus state={sourcesState} testIdPrefix="game-import" onClose={onClose} />
     );
   }
 
   const selectionHint = aiSelectionHint(modelSelection, errors, t);
   return (
     <Stack gap="md" data-testid="game-import-source">
-      <SettingsSelect
+      <GameImportSourceSelect
+        state={sourcesState}
         label={t("Coach.GameImport.SourceLabel")}
-        allowDeselect={false}
-        data={sources.sources.map((item) => ({ value: item.sourceId, label: item.title }))}
-        value={chosenSource}
-        onChange={(value) => value && setChosenSource(value)}
-        data-testid="game-import-source-select"
+        testId="game-import-source-select"
       />
       {scan.status === "scanning" && (
         <Stack gap="sm" data-testid="game-import-scanning">
@@ -700,7 +598,7 @@ function SourceStep({
               disabled={scan.outcome.games.length === 0 || !chosen.connection || !chosen.model}
               onClick={() => {
                 if (scan.outcome.status !== "done" || !chosen.connection || !chosen.model) return;
-                if (chosenSource) store.set(gameImportLastSourceAtom, chosenSource);
+                if (chosenSource) sourcesState.remember(chosenSource);
                 onStart(scan.outcome, categories, {
                   connection: chosen.connection.handle,
                   model: chosen.model.id,

@@ -8,11 +8,13 @@ import {
 } from "./notebook";
 import {
     type GameNoteProposalOverlay,
+    mergeConclusion,
     mergeProposal,
     proposalMoveIndex,
     resolveProposal,
 } from "./gameNoteProposal";
-// The cases the native `merge_takeaway` test reads as well (step 11b, T5).
+// The cases the native `merge_conclusion` and `merge_takeaway` tests read as well (step 11b, T5).
+import conclusionCases from "./gameNoteConclusionMergeCases.json";
 import mergeCases from "./gameNoteMergeCases.json";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -97,6 +99,43 @@ describe("mergeProposal (K4)", () => {
     test("puts the proposed conclusion below an existing one", () => {
         const merged = merge({ conclusion: "New." }, { conclusion: "Old." });
         expect(merged.conclusion).toBe("Old.\n\nNew.");
+        expect(merged.cut).toBe(false);
+    });
+
+    test("adds only the paragraphs of the proposed conclusion that the note does not hold", () => {
+        const merged = merge({ conclusion: "Old.\n\nNew." }, { conclusion: "Old." });
+        expect(merged.conclusion).toBe("Old.\n\nNew.");
+        expect(merge({ conclusion: "Old." }, { conclusion: "Old." }).conclusion).toBe("Old.");
+    });
+
+    test("merges conclusions by the cases the native import shares", () => {
+        expect(conclusionCases.length).toBeGreaterThanOrEqual(6);
+        // `{A4093}` stands for 4,093 letters a, so the case reaches the bound.
+        const fill = "a".repeat(GAME_NOTE_MAX_CONCLUSION_BYTES - 3);
+        for (const sample of conclusionCases) {
+            const first = sample.first.replace("{A4093}", fill);
+            const expected = sample.merged.replace("{A4093}", fill);
+            const merged = mergeConclusion(first, sample.later);
+            expect({ name: sample.name, text: merged.text }).toEqual({
+                name: sample.name,
+                text: expected,
+            });
+            expect(merged.cut).toBe(sample.name.includes("cut"));
+        }
+    });
+
+    test("a whole-game takeaway the note already holds adds nothing", () => {
+        const merged = merge(
+            { takeaways: [{ move: null, categoryName: null, text: "Druck aufgebaut" }] },
+            {
+                takeaways: [
+                    { text: "Gut: Druck aufgebaut", categoryId: "cat-calc", movesBefore: null },
+                ],
+            },
+        );
+        expect(merged.takeaways).toEqual([
+            { text: "Gut: Druck aufgebaut", categoryId: "cat-calc", movesBefore: null },
+        ]);
         expect(merged.cut).toBe(false);
     });
 

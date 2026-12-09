@@ -24,13 +24,17 @@ import {
  */
 export const gameNoteImportOpenAtom = atom(false);
 
-/** Storage key of the source the player last read annotated games from (step 8, R2.4). */
+/**
+ * Storage key of the source of games the player last read from (step 8, R2.4): annotated games,
+ * or the games a tracking sheet was matched against.
+ */
 export const GAME_IMPORT_LAST_SOURCE_KEY = "coach-game-import-last-source";
 /** A source's identifier is a prefix and a database file name or a collection id. */
 const MAX_GAME_IMPORT_SOURCE_ID_CHARS = 512;
 
 /**
- * The source the player last read annotated games from, by its identifier, or `null`. The dialog
+ * The source the player last read annotated games from or matched a tracking sheet against, by
+ * its identifier, or `null`. The dialog
  * opens on it while it is still listed; an unknown or no longer listed value means none, and the
  * dialog falls back to the first source without rewriting the stored value.
  */

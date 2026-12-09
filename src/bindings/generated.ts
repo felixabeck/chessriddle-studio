@@ -624,6 +624,18 @@ async coachReadGameNote(input: GameNoteReadInput, ticket: string | null) : Promi
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Reads one part of a tracking sheet with the chosen connection and answers the game entries
+ * found in it (tracking-sheet import, O1).
+ */
+async coachReadTrackingSheetPart(input: TrackingSheetPartInput, ticket: string | null) : Promise<Result<TrackingSheetPart, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_read_tracking_sheet_part", { input, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async closeSplashscreen() : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("close_splashscreen") };
@@ -2608,6 +2620,18 @@ async notebookSaveGameNotes(notes: SaveGameNoteInput[]) : Promise<Result<GameNot
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Stores a tracking-sheet import: a note for a game without one, the sheet's content merged into
+ * the note of a game that has one (O4).
+ */
+async notebookImportGameNotes(notes: SaveGameNoteInput[]) : Promise<Result<GameNotesImportResult, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_import_game_notes", { notes }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async notebookDeleteGameNote(analysisKey: string) : Promise<Result<null, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_delete_game_note", { analysisKey }) };
@@ -3830,6 +3854,11 @@ userSide: ProposedSide;
  */
 categories: string[] }
 export type GameNoteTakeaway = { id: string; movesBefore: number | null; positionFen: string | null; moveSan: string | null; moveLabel: string | null; categoryId: string | null; text: string }
+/**
+ * What a tracking-sheet import's save did: notes created for games without one, notes merged
+ * into, and notes the merge left as they were because they already held everything.
+ */
+export type GameNotesImportResult = { created: number; merged: number; unchanged: number }
 /**
  * What an import's save stored (Coach 5b, H3): the notes saved, and the notes left out because
  * their analysis key has a note by now or came twice in the save.
@@ -5055,6 +5084,10 @@ export type Segment = { type: "text"; text: string } |
  */
 export type SelectedGames = { kind: "all"; except: number[] } | { kind: "only"; ids: number[] }
 /**
+ * The player's result in a game, from their side.
+ */
+export type SheetResult = "win" | "draw" | "loss"
+/**
  * The result of a game from the player's side, as a game sheet stores it (step 4b L1).
  */
 export type SheetUserResult = "win" | "draw" | "loss" | 
@@ -5104,6 +5137,75 @@ export type TournamentSort = "name" | "date" | "players" | "games" | "avgElo"
  * A game the renderer refers to by number, with the stamp it holds for it, if any.
  */
 export type TrackedGame = { id: number; stamp?: string | null }
+/**
+ * One game as the sheet describes it, with the player's own words about it.
+ */
+export type TrackingSheetEntry = { 
+/**
+ * The day the sheet names, `YYYY-MM-DD`, or `None` when it names no readable day.
+ */
+day: string | null; 
+/**
+ * The date as the sheet writes it, for the review.
+ */
+dateText: string; 
+/**
+ * The opponent's name as written.
+ */
+opponent: string; 
+/**
+ * The player's colour when the sheet states it.
+ */
+color: ProposedSide | null; 
+/**
+ * The player's result when the sheet states it.
+ */
+result: SheetResult | null; 
+/**
+ * The event as written.
+ */
+event: string; 
+/**
+ * All of the player's summary text for the game, word for word.
+ */
+conclusion: string; 
+/**
+ * One takeaway per move the text names; never a kind of mistake.
+ */
+takeaways: ProposedTakeaway[] }
+/**
+ * What one part answered: its entries in document order, and how many were dropped over the
+ * part's bound.
+ */
+export type TrackingSheetPart = { entries: TrackingSheetEntry[]; dropped: number }
+/**
+ * What one part of a tracking sheet is read with. Unknown fields are refused.
+ */
+export type TrackingSheetPartInput = { connection: CoachConnectionHandle; model: string; 
+/**
+ * Absent sends no effort level: the provider's default applies.
+ */
+effort?: string | null; 
+/**
+ * The interface language, a BCP 47 tag such as `de-DE`.
+ */
+language: string; 
+/**
+ * The part's text, at most [`MAX_IMPORT_PART_BYTES`].
+ */
+part: string; 
+/**
+ * The last heading before the part, at most [`MAX_IMPORT_PART_HEADING_CHARS`].
+ */
+heading?: string | null; 
+/**
+ * The part's number, from 1.
+ */
+number: number; 
+/**
+ * How many parts the sheet has.
+ */
+total: number }
 export type TrainingArea = { id: string; name: string; weeklyTargetMinutes: number | null; sortOrder: number }
 export type TrainingAreaMinutes = { areaId: string; minutes: number }
 /**

@@ -2310,6 +2310,23 @@ describe("Notes from my annotated games on the Game notes tab (Coach 5b, H1)", (
     expect(store.get(gameNoteImportOpenAtom)).toBe(true);
   });
 
+  test("Notes from my tracking sheet opens its dialog on the Game notes tab while the Coach is available", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    const { trackingSheetImportOpenAtom } = await import("@/state/trackingSheetImport");
+    const store = createTestStore();
+    await renderNotebook(store);
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-sheet-import-button"]')).toBeNull();
+    await act(async () => store.set(coachNotebookKindAtom, "gameNote"));
+    await act(async () => {});
+    const button = host.querySelector(
+      '[data-testid="notebook-sheet-import-button"]',
+    ) as HTMLButtonElement;
+    expect(button?.textContent).toBe("Coach.SheetImport.Entry");
+    await act(async () => button.click());
+    expect(store.get(trackingSheetImportOpenAtom)).toBe(true);
+  });
+
   test("a change of the notebook's revision loads the tally again", async () => {
     mocks.coachAvailable.mockResolvedValue(true);
     const store = createTestStore();

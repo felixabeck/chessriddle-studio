@@ -35,6 +35,7 @@ pub(crate) use profile::PlayerProfile;
 
 use crate::{
     coach::{
+        game_note_proposal::{merge_conclusion, merge_takeaway_text},
         material_file::{
             remove_after_material_delete, summaries_or_unavailable, MaterialFileInfo,
             MaterialFileStore,
@@ -836,6 +837,16 @@ pub(crate) struct SaveGameNoteInput {
 pub(crate) struct GameNotesSaveResult {
     pub(crate) saved: u32,
     pub(crate) left_out: u32,
+}
+
+/// What a tracking-sheet import's save did: notes created for games without one, notes merged
+/// into, and notes the merge left as they were because they already held everything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GameNotesImportResult {
+    pub(crate) created: u32,
+    pub(crate) merged: u32,
+    pub(crate) unchanged: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -2767,6 +2778,81 @@ impl NotebookStore {
             }
             tx.commit()?;
             Ok(GameNotesSaveResult { saved, left_out })
+        })
+        .await
+    }
+
+    /// Stores the notes of a tracking-sheet import in one transaction (O4). Each input carries the
+    /// game and only the sheet's conclusion and takeaways: no principle marks and no kinds of
+    /// mistake (`InvalidInput` otherwise, as for a key that comes twice). A game without a note
+    /// gets the input as its note; a game with one gets the input merged into the note as stored
+    /// at this moment ([`merge_into_note`]), its marks, kinds of mistake, game fields and
+    /// creation time kept. A merge that changes nothing writes nothing. A refusal (bounds, the
+    /// notebook full) stores nothing.
+    pub(crate) async fn import_game_notes(
+        self: &Arc<Self>,
+        inputs: Vec<SaveGameNoteInput>,
+    ) -> Result<GameNotesImportResult, NotebookError> {
+        if inputs.is_empty() || inputs.len() > MAX_GAME_NOTES_PER_SAVE {
+            return Err(NotebookError::InvalidInput);
+        }
+        let notes = inputs
+            .into_iter()
+            .map(validate_game_note_input)
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut keys = std::collections::HashSet::with_capacity(notes.len());
+        for note in &notes {
+            if !note.principle_marks.is_empty()
+                || note.takeaways.iter().any(|t| t.category_id.is_some())
+                || !keys.insert(note.analysis_key.clone())
+            {
+                return Err(NotebookError::InvalidInput);
+            }
+        }
+        let max_game_notes = self.max_game_notes;
+        let now = self.now_ms();
+        let today = self.local_now().date();
+
+        self.run_db("import_game_notes", move |open, _max_entries, cancel| {
+            maybe_run_daily_backup(open, today, cancel);
+            let tx = open.connection.unchecked_transaction()?;
+            let mut result = GameNotesImportResult {
+                created: 0,
+                merged: 0,
+                unchanged: 0,
+            };
+            let mut writes: Vec<(ValidatedGameNote, i64)> = Vec::with_capacity(notes.len());
+            for note in notes {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                match fetch_game_note_by_key(&tx, &note.analysis_key, cancel)? {
+                    None => {
+                        result.created = result.created.saturating_add(1);
+                        writes.push((note, now));
+                    }
+                    Some(stored) => match merge_into_note(stored, note) {
+                        Some((merged, created_at)) => {
+                            result.merged = result.merged.saturating_add(1);
+                            writes.push((merged, created_at));
+                        }
+                        None => result.unchanged = result.unchanged.saturating_add(1),
+                    },
+                }
+            }
+            let count: i64 =
+                tx.query_row("SELECT COUNT(*) FROM GameNotes", [], |row| row.get(0))?;
+            if count + i64::from(result.created) > max_game_notes as i64 {
+                return Err(StoreOpError::Domain(NotebookError::Full));
+            }
+            for (note, created_at) in &writes {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                write_game_note(&tx, note, *created_at, now)?;
+            }
+            tx.commit()?;
+            Ok(result)
         })
         .await
     }
@@ -8221,6 +8307,72 @@ fn write_game_note(
     Ok(())
 }
 
+/// The stored note `stored` with an import's `incoming` content merged into it (O4): the
+/// conclusion by [`merge_conclusion`]; each takeaway into the stored takeaway of the same move by
+/// [`merge_takeaway_text`] (a whole-game takeaway only when no whole-game takeaway already
+/// contains it), any other appended while the note has room; the stored marks, kinds of mistake,
+/// game fields and creation time stay. `None` when the merge changes nothing.
+fn merge_into_note(
+    stored: GameNote,
+    incoming: ValidatedGameNote,
+) -> Option<(ValidatedGameNote, i64)> {
+    let conclusion = merge_conclusion(&stored.conclusion, &incoming.conclusion);
+    let mut changed = conclusion != stored.conclusion;
+    let mut takeaways: Vec<ValidatedTakeaway> = stored
+        .takeaways
+        .into_iter()
+        .map(|takeaway| ValidatedTakeaway {
+            moves_before: takeaway.moves_before,
+            position_fen: takeaway.position_fen,
+            move_san: takeaway.move_san,
+            move_label: takeaway.move_label,
+            category_id: takeaway.category_id,
+            text: takeaway.text,
+        })
+        .collect();
+    for takeaway in incoming.takeaways {
+        let same_move = takeaways
+            .iter()
+            .position(|existing| match takeaway.moves_before {
+                Some(_) => existing.moves_before == takeaway.moves_before,
+                None => existing.moves_before.is_none() && existing.text.contains(&takeaway.text),
+            });
+        if let Some(index) = same_move {
+            let text = merge_takeaway_text(&takeaways[index].text, &takeaway.text);
+            if text != takeaways[index].text {
+                takeaways[index].text = text;
+                changed = true;
+            }
+        } else if takeaways.len() < MAX_TAKEAWAYS_PER_NOTE {
+            takeaways.push(takeaway);
+            changed = true;
+        }
+    }
+    if !changed {
+        return None;
+    }
+    let created_at = stored.created_at as i64;
+    Some((
+        ValidatedGameNote {
+            analysis_key: stored.analysis_key,
+            white: stored.white,
+            black: stored.black,
+            date: stored.date,
+            date_key: stored.date_key,
+            result: stored.result,
+            event: stored.event,
+            mainline_plies: stored.mainline_plies,
+            start_fen: stored.start_fen,
+            orientation: stored.orientation,
+            mainline_san: stored.mainline_san,
+            conclusion,
+            principle_marks: stored.principle_marks,
+            takeaways,
+        },
+        created_at,
+    ))
+}
+
 fn validate_game_note_input(input: SaveGameNoteInput) -> Result<ValidatedGameNote, NotebookError> {
     if !is_valid_sha256_hex(&input.analysis_key) {
         return Err(NotebookError::InvalidInput);
@@ -8764,6 +8916,17 @@ pub(crate) async fn notebook_save_game_notes(
     state: tauri::State<'_, AppState>,
 ) -> Result<GameNotesSaveResult, NotebookError> {
     state.notebook.save_game_notes(notes).await
+}
+
+/// Stores a tracking-sheet import: a note for a game without one, the sheet's content merged into
+/// the note of a game that has one (O4).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_import_game_notes(
+    notes: Vec<SaveGameNoteInput>,
+    state: tauri::State<'_, AppState>,
+) -> Result<GameNotesImportResult, NotebookError> {
+    state.notebook.import_game_notes(notes).await
 }
 
 #[tauri::command]
@@ -11937,6 +12100,199 @@ mod tests {
             Some(category.as_str())
         );
         assert!(stored.principle_marks.is_empty());
+    }
+
+    /// A tracking-sheet proposal for `key`: the game, the sheet's conclusion and takeaways only.
+    fn sheet_note(
+        key: &str,
+        conclusion: &str,
+        takeaways: &[(Option<u32>, &str)],
+    ) -> SaveGameNoteInput {
+        let mut input = sample_game_note_input(sample_analysis_key(key));
+        input.principle_marks.clear();
+        input.conclusion = conclusion.into();
+        let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        input.takeaways = takeaways
+            .iter()
+            .map(|(moves_before, text)| match moves_before {
+                Some(n) => SaveGameNoteTakeawayInput {
+                    moves_before: Some(*n),
+                    position_fen: Some(start.into()),
+                    move_san: Some("e4".into()),
+                    move_label: Some("1. e4".into()),
+                    category_id: None,
+                    text: (*text).into(),
+                },
+                None => SaveGameNoteTakeawayInput {
+                    moves_before: None,
+                    position_fen: None,
+                    move_san: None,
+                    move_label: None,
+                    category_id: None,
+                    text: (*text).into(),
+                },
+            })
+            .collect();
+        input
+    }
+
+    #[tokio::test]
+    async fn a_sheet_import_creates_fresh_notes_and_merges_into_existing_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let categories = store
+            .list_mistake_categories(default_cat_names())
+            .await
+            .unwrap();
+        // The note written at the board: a conclusion, a takeaway with a kind of mistake, a mark.
+        let mut board = sample_game_note_input(sample_analysis_key("c1"));
+        board.conclusion = "Played too fast.".into();
+        board.takeaways[0].category_id = Some(categories[0].id.clone());
+        let before = store.save_game_note(board).await.unwrap();
+
+        let answer = store
+            .import_game_notes(vec![
+                sheet_note(
+                    "c1",
+                    "Zeiteinteilung mittel.\n\nBesser: schneller entscheiden",
+                    &[
+                        (Some(0), "24 min für den Zug"),
+                        (None, "Gut: Druck aufgebaut"),
+                    ],
+                ),
+                sheet_note("c2", "Eröffnung sehr gut.", &[]),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(
+            answer,
+            GameNotesImportResult {
+                created: 1,
+                merged: 1,
+                unchanged: 0
+            }
+        );
+        let merged = store
+            .get_game_note(sample_analysis_key("c1"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            merged.conclusion,
+            "Played too fast.\n\nZeiteinteilung mittel.\n\nBesser: schneller entscheiden"
+        );
+        assert_eq!(merged.principle_marks, before.principle_marks);
+        assert_eq!(merged.created_at, before.created_at);
+        assert_eq!(merged.white, before.white);
+        assert_eq!(merged.takeaways.len(), 2);
+        assert_eq!(
+            merged.takeaways[0].text,
+            "First move takeaway\n24 min für den Zug"
+        );
+        assert_eq!(
+            merged.takeaways[0].category_id,
+            Some(categories[0].id.clone())
+        );
+        assert_eq!(merged.takeaways[1].moves_before, None);
+        assert_eq!(merged.takeaways[1].text, "Gut: Druck aufgebaut");
+        let fresh = store
+            .get_game_note(sample_analysis_key("c2"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(fresh.conclusion, "Eröffnung sehr gut.");
+        assert!(fresh.principle_marks.is_empty());
+    }
+
+    #[tokio::test]
+    async fn reading_the_same_sheet_again_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let first = sheet_note("d1", "C1", &[(Some(0), "t"), (None, "whole game")]);
+        store.import_game_notes(vec![first.clone()]).await.unwrap();
+        let stored = store
+            .get_game_note(sample_analysis_key("d1"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            store.import_game_notes(vec![first]).await,
+            Ok(GameNotesImportResult {
+                created: 0,
+                merged: 0,
+                unchanged: 1
+            })
+        );
+        // An earlier save held only the first paragraph: only the new one is added.
+        let fuller = sheet_note("d1", "C1\n\nC2", &[(Some(0), "t"), (None, "whole game")]);
+        assert_eq!(
+            store.import_game_notes(vec![fuller.clone()]).await,
+            Ok(GameNotesImportResult {
+                created: 0,
+                merged: 1,
+                unchanged: 0
+            })
+        );
+        let after = store
+            .get_game_note(sample_analysis_key("d1"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(after.conclusion, "C1\n\nC2");
+        assert_eq!(after.takeaways.len(), stored.takeaways.len());
+        // A whole-game takeaway that a stored whole-game takeaway contains adds nothing.
+        assert_eq!(
+            store
+                .import_game_notes(vec![sheet_note("d1", "C2", &[(None, "game")])])
+                .await,
+            Ok(GameNotesImportResult {
+                created: 0,
+                merged: 0,
+                unchanged: 1
+            })
+        );
+        assert_eq!(
+            store.import_game_notes(vec![fuller]).await,
+            Ok(GameNotesImportResult {
+                created: 0,
+                merged: 0,
+                unchanged: 1
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_sheet_import_refuses_marks_kinds_and_repeated_keys_and_a_full_notebook_stores_nothing(
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 1);
+        let mut marked = sheet_note("e1", "c", &[]);
+        marked.principle_marks = sample_game_note_input(sample_analysis_key("e1")).principle_marks;
+        let mut kind = sheet_note("e1", "c", &[(Some(0), "t")]);
+        // Refused before the store is asked, whether or not the kind exists.
+        kind.takeaways[0].category_id = Some("c-1".into());
+        for inputs in [
+            vec![marked],
+            vec![kind],
+            vec![sheet_note("e1", "a", &[]), sheet_note("e1", "b", &[])],
+            Vec::new(),
+        ] {
+            assert_eq!(
+                store.import_game_notes(inputs).await,
+                Err(NotebookError::InvalidInput)
+            );
+        }
+        // One note fits; two fresh ones do not, and neither is stored.
+        assert_eq!(
+            store
+                .import_game_notes(vec![sheet_note("e1", "a", &[]), sheet_note("e2", "b", &[])])
+                .await,
+            Err(NotebookError::Full)
+        );
+        assert_eq!(
+            store.get_game_note(sample_analysis_key("e1")).await,
+            Ok(None)
+        );
     }
 
     #[tokio::test]

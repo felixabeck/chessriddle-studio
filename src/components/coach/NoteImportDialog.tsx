@@ -1,16 +1,9 @@
-import { Button, Group, Loader, Paper, Progress, Stack, Text, Textarea } from "@mantine/core";
+import { Button, Group, Loader, Paper, Progress, Stack, Text } from "@mantine/core";
 import { useAtom, useAtomValue, useStore } from "jotai";
-import { ClipboardPaste, FileText, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { CoachConnectionHandle, CoachError, NotebookError } from "@/bindings";
+import type { CoachError, NotebookError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
-import {
-  AiModelButton,
-  aiSelectionHint,
-  useAiModelSelection,
-} from "@/components/panels/coach/AiModelSelection";
-import { AiSelectionHint } from "@/components/panels/coach/AiSelectionHint";
 import { useImportErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -58,9 +51,9 @@ import {
   startReadAll,
 } from "@/state/noteImport";
 import { personalCoachNoticeAcceptedAtom } from "@/state/personalCoach";
-import { type ImportPart, MAX_IMPORT_TEXT_BYTES, splitIntoParts } from "@/utils/coach/importParts";
-import { utf8ByteLength } from "@/utils/coach/notebook";
+import type { ImportPart } from "@/utils/coach/importParts";
 import { CoachCallGate, DiscardQuestion } from "./CoachCallGate";
+import { DocumentSourceStep, type ImportTarget } from "./DocumentSourceStep";
 import { createCoachCallQueue } from "./coachCallQueue";
 import classes from "./CoachPage.module.css";
 import { coachNotebookRevisionAtom } from "./coachPageState";
@@ -74,27 +67,6 @@ import { trackPositionRead, usePositionReadUnsettled } from "./positionReads";
  * R5; see `createCoachCallQueue`).
  */
 const queueImportCall = createCoachCallQueue(MAX_PARTS_AT_ONCE);
-
-/**
- * The connection, model and effort an import reads with, fixed when the reading starts, and the
- * provider's name the buttons that send something name.
- */
-type ImportTarget = {
-  connection: CoachConnectionHandle;
-  model: string;
-  effort: string | null;
-  provider: string;
-};
-
-type SourceMode = "choose" | "paste";
-
-/** The codes the pick-and-read command answers with a text of their own. */
-const PICK_CODES: ReadonlySet<CoachError> = new Set([
-  "documentUnsupported",
-  "documentTooLarge",
-  "documentUnreadable",
-  "unavailable",
-]);
 
 /**
  * "Import notes…" (Coach step 5a): the dialog with the states of a place that needs a connection,
@@ -776,201 +748,15 @@ function NoteImportBody({
         testIdPrefix="note-import"
         onClose={onClose}
       >
-        {(provider) => <SourceStep provider={provider} onStart={onStart} />}
+        {(provider) => (
+          <DocumentSourceStep
+            provider={provider}
+            testIdPrefix="note-import"
+            readLabel={t("Coach.Import.Read", { provider })}
+            onStart={onStart}
+          />
+        )}
       </CoachCallGate>
-    </Stack>
-  );
-}
-
-function formatSize(bytes: number, language: string | undefined): string {
-  const kilobytes = Math.max(1, Math.round(bytes / 1024));
-  return new Intl.NumberFormat(language, { style: "unit", unit: "kilobyte" }).format(kilobytes);
-}
-
-function SourceStep({
-  provider,
-  onStart,
-}: {
-  provider: string;
-  onStart: (source: ImportSource, parts: ImportPart[], target: ImportTarget) => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const errors = useImportErrorMessages();
-  const modelSelection = useAiModelSelection();
-  const { chosen } = modelSelection;
-  const [mode, setMode] = useState<SourceMode>("choose");
-  const [source, setSource] = useState<ImportSource | null>(null);
-  const [pasted, setPasted] = useState("");
-  const [picking, setPicking] = useState(false);
-  const [pickError, setPickError] = useState<string | null>(null);
-  const controllerRef = useRef<AbortController | null>(null);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      controllerRef.current?.abort();
-    };
-  }, []);
-
-  const chooseFile = useCallback(async () => {
-    if (controllerRef.current) return;
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    setPicking(true);
-    setPickError(null);
-    try {
-      const document = await tauri.coachPickDocument({ signal: controller.signal });
-      if (!mountedRef.current || controller.signal.aborted) return;
-      setSource({
-        kind: "file",
-        name: document.name,
-        text: document.text,
-        cut: document.cut,
-        pictures: document.pictures,
-        picturesLeftOut: document.picturesLeftOut,
-      });
-      setMode("choose");
-    } catch (cause) {
-      if (!mountedRef.current || controller.signal.aborted) return;
-      const code = coachErrorCode(cause);
-      // A closed picker says nothing; any other failure keeps the earlier source. The reader's
-      // own codes and `unavailable` have their texts; any other code (such as the boundary's
-      // fallback for an answer outside the vocabulary) reads as a file that could not be opened,
-      // never as a provider's failure.
-      if (code === "cancelled") return;
-      setPickError(PICK_CODES.has(code) ? errors[code] : t("Coach.Import.PickFailed"));
-    } finally {
-      if (controllerRef.current === controller) controllerRef.current = null;
-      if (mountedRef.current) setPicking(false);
-    }
-  }, [errors, t]);
-
-  const pastedBytes = useMemo(() => utf8ByteLength(pasted), [pasted]);
-  const pastedTooLong = pastedBytes > MAX_IMPORT_TEXT_BYTES;
-  const shown = useMemo<ImportSource | null>(() => {
-    if (mode !== "paste") return source;
-    return pasted.trim() !== "" && !pastedTooLong ? { kind: "pasted", text: pasted } : null;
-  }, [mode, pasted, pastedTooLong, source]);
-  const parts = useMemo(() => (shown ? splitIntoParts(shown.text) : []), [shown]);
-  const selectionHint = aiSelectionHint(modelSelection, errors, t);
-
-  return (
-    <Stack gap="md" data-testid="note-import-source">
-      <Group gap="xs" wrap="wrap">
-        <Button
-          variant={mode === "choose" ? "default" : "subtle"}
-          leftSection={<FileText size="1rem" aria-hidden />}
-          loading={picking}
-          onClick={() => void chooseFile()}
-          data-testid="note-import-choose-file"
-        >
-          {source?.kind === "file"
-            ? t("Coach.Import.ChooseOtherFile")
-            : t("Coach.Import.ChooseFile")}
-        </Button>
-        <Button
-          variant={mode === "paste" ? "default" : "subtle"}
-          leftSection={<ClipboardPaste size="1rem" aria-hidden />}
-          disabled={picking}
-          onClick={() => setMode("paste")}
-          data-testid="note-import-paste-text"
-        >
-          {t("Coach.Import.PasteText")}
-        </Button>
-      </Group>
-      <Text size="xs" c="dimmed">
-        {t("Coach.Import.Formats")}
-      </Text>
-      {pickError && (
-        <Text size="sm" c="danger" role="alert" data-testid="note-import-pick-error">
-          {pickError}
-        </Text>
-      )}
-
-      {mode === "paste" && (
-        <Textarea
-          label={t("Coach.Import.PasteLabel")}
-          autosize
-          minRows={6}
-          maxRows={14}
-          value={pasted}
-          onChange={(event) => setPasted(event.currentTarget.value)}
-          error={
-            pastedTooLong
-              ? t("Coach.Import.PastedTooLong", {
-                  size: formatSize(MAX_IMPORT_TEXT_BYTES, i18n?.language),
-                })
-              : undefined
-          }
-          data-testid="note-import-paste-field"
-        />
-      )}
-
-      {mode === "choose" && source?.kind === "file" && (
-        <Paper variant="inset" withBorder radius="md" p="sm" data-testid="note-import-file">
-          <Group gap="xs" justify="space-between" wrap="nowrap" align="flex-start">
-            <Stack gap={2} style={{ minWidth: 0 }}>
-              <Text size="sm" fw={500} style={{ overflowWrap: "anywhere" }}>
-                {source.name}
-              </Text>
-              {source.cut && (
-                <Text size="xs" c="dimmed" data-testid="note-import-file-cut">
-                  {t("Coach.Import.FileCut", {
-                    size: formatSize(MAX_IMPORT_TEXT_BYTES, i18n?.language),
-                  })}
-                </Text>
-              )}
-            </Stack>
-            <Button
-              size="compact-sm"
-              variant="subtle"
-              color="gray"
-              leftSection={<X size="0.875rem" aria-hidden />}
-              style={{ flexShrink: 0 }}
-              onClick={() => setSource(null)}
-              data-testid="note-import-file-remove"
-            >
-              {t("Coach.Import.RemoveFile")}
-            </Button>
-          </Group>
-        </Paper>
-      )}
-
-      {shown && (
-        <Stack gap="sm" data-testid="note-import-ready">
-          <Text size="sm" data-testid="note-import-summary">
-            {parts.length === 0
-              ? t("Coach.Import.NoText")
-              : t("Coach.Import.Summary", {
-                  size: formatSize(utf8ByteLength(shown.text), i18n?.language),
-                  count: parts.length,
-                })}
-          </Text>
-          <Group gap="xs" wrap="wrap" justify="space-between">
-            <AiModelButton state={modelSelection} errors={errors} position="top-start" />
-            <Button
-              disabled={parts.length === 0 || !chosen.connection || !chosen.model}
-              onClick={() => {
-                if (!shown || !chosen.connection || !chosen.model) return;
-                onStart(shown, parts, {
-                  connection: chosen.connection.handle,
-                  model: chosen.model.id,
-                  effort: chosen.effort,
-                  provider,
-                });
-              }}
-              data-testid="note-import-read"
-            >
-              {t("Coach.Import.Read", { provider })}
-            </Button>
-          </Group>
-          {selectionHint && (
-            <AiSelectionHint text={selectionHint} onRetry={modelSelection.retryModels} />
-          )}
-        </Stack>
-      )}
     </Stack>
   );
 }

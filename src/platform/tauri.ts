@@ -81,6 +81,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["coachImportPart", CoachCommandError],
     ["coachImportCompare", CoachCommandError],
     ["coachReadGameNote", CoachCommandError],
+    ["coachReadTrackingSheetPart", CoachCommandError],
     ["coachAttachMaterialFile", CoachCommandError],
     ["coachRemoveMaterialFile", CoachCommandError],
     ["reviewCacheReconcileSource", ReviewCacheCommandError],
@@ -111,6 +112,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["notebookGetGameNote", NotebookCommandError],
     ["notebookSaveGameNote", NotebookCommandError],
     ["notebookSaveGameNotes", NotebookCommandError],
+    ["notebookImportGameNotes", NotebookCommandError],
     ["notebookDeleteGameNote", NotebookCommandError],
     ["notebookListGameNotes", NotebookCommandError],
     ["notebookMistakeTally", NotebookCommandError],
@@ -290,6 +292,7 @@ type NativeReadCommandName =
     | "coachImportPart"
     | "coachImportCompare"
     | "coachReadGameNote"
+    | "coachReadTrackingSheetPart"
     | "coachAttachMaterialFile"
     | "bookOpen"
     | "bookInfo"
@@ -355,6 +358,7 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     coachImportPart: 1,
     coachImportCompare: 1,
     coachReadGameNote: 1,
+    coachReadTrackingSheetPart: 1,
     coachAttachMaterialFile: 1,
     bookOpen: 0,
     bookInfo: 1,

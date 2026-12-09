@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: il tuo taccuino
 summary: Conserva i tuoi principi scacchistici, le lezioni con posizione, gli appunti di studio e le note di partita con il conteggio degli errori in Studio, con backup giornalieri ed esportazione in Markdown.
-source: 7de41c91e4795f11
+source: c446f07450b0f941
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) e passa a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) per tenere in un solo posto i tuoi principi scacchistici, le lezioni su posizione, gli appunti di studio e le note di partita. Il taccuino parte vuoto, resta su questo computer e funziona senza alcuna connessione AI.
@@ -51,6 +51,12 @@ Con una connessione IA, le partite che hai commentato tu stesso possono diventar
 - Il modello usa solo ciò che hai scritto nei tuoi commenti. Scrive una conclusione e degli insegnamenti con le tue parole e non aggiunge valutazioni o consigli propri. Un insegnamento riceve uno dei tuoi tipi di errore solo quando il tuo commento lo rende chiaro. Le partite vecchie non ricevono valutazioni dei principi.
 - In {{label:Coach.GameImport.Review.Title}}, attiva o disattiva ogni nota proposta e modificane la conclusione e gli insegnamenti. Gli elenchi sotto mostrano quali partite non contenevano nulla da annotare e quali non è stato possibile leggere.
 - Il pulsante di salvataggio salva insieme tutte le note attive. Prima non viene salvato nulla, una nota di partita esistente non viene mai sovrascritta e chiudere la revisione chiede conferma una volta. Il ciclo successivo prosegue con le partite che non hanno ancora una nota di partita.
+
+Con una connessione IA, anche un registro separato delle tue partite, per esempio una tabella con una riga per partita, può diventare note di partita:
+- Nella scheda {{label:Coach.Notebook.Tab.GameNotes}}, fai clic su {{label:Coach.SheetImport.Entry}}, scegli la fonte delle tue partite e poi un file Word, di testo o Markdown, oppure incolla il testo.
+- Non viene inviato nulla prima che tu faccia clic sul pulsante che nomina la tua connessione. Poi il foglio va a quel fornitore parte per parte. Il modello copia solo ciò che hai scritto su ogni partita: data, avversario, colore e risultato indicati, tutto il tuo testo sulla partita come conclusione e uno spunto per ogni mossa che il tuo testo nomina.
+- Studio trova ogni partita tra le tue partite su questo computer per data, avversario, colore e risultato; le tue partite non vengono inviate. Se più partite corrispondono, ne scegli una; una voce senza una tua partita non viene salvata.
+- In {{label:Coach.SheetImport.Review.Title}}, attiva o disattiva ogni nota e modificala. Se una partita ha già una nota, il testo viene aggiunto sotto e il controllo mostra il risultato. Il testo già presente nella nota non viene aggiunto di nuovo, e il resto della nota resta com'è.
 
 Usa la scheda {{label:Coach.Notebook.Tab.GameNotes}} per rivedere le note e individuare schemi ricorrenti:
 - Cerca per nomi dei giocatori, conclusione e testo degli spunti, modifica o elimina note, oppure mostra la posizione di uno spunto su una piccola scacchiera.

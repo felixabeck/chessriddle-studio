@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach : votre carnet
 summary: Conservez vos principes d'échecs, vos leçons liées à une position, vos notes d'étude et vos notes de partie avec un décompte des erreurs dans Studio, avec sauvegardes quotidiennes et export Markdown.
-source: 7de41c91e4795f11
+source: c446f07450b0f941
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position, notes d'étude et notes de partie. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA.
@@ -51,6 +51,12 @@ Avec une connexion IA, les parties que vous avez commentées vous-même peuvent 
 - Le modèle n'utilise que ce que vous avez écrit dans vos commentaires. Il rédige une conclusion et des enseignements avec vos propres mots et n'ajoute ni évaluation ni conseil de son cru. Un enseignement ne reçoit l'un de vos types d'erreur que lorsque votre commentaire l'indique clairement. Les anciennes parties ne reçoivent pas d'évaluation de principes.
 - Dans {{label:Coach.GameImport.Review.Title}}, activez ou désactivez chaque note proposée et modifiez sa conclusion et ses enseignements. Les listes en dessous montrent quelles parties ne contenaient rien à noter et lesquelles n'ont pas pu être lues.
 - Le bouton d'enregistrement enregistre d'un coup toutes les notes activées. Rien n'est enregistré avant, une note de partie existante n'est jamais écrasée, et fermer la relecture demande une confirmation. Le passage suivant reprend avec les parties qui n'ont pas encore de note de partie.
+
+Avec une connexion IA, un suivi séparé de tes parties, par exemple un tableau avec une ligne par partie, peut aussi devenir des notes de partie :
+- Dans l'onglet {{label:Coach.Notebook.Tab.GameNotes}}, clique sur {{label:Coach.SheetImport.Entry}}, choisis la source de tes parties, puis un fichier Word, texte ou Markdown, ou colle le texte.
+- Rien n'est envoyé avant que tu cliques sur le bouton qui nomme ta connexion. Ensuite le tableau part vers ce fournisseur partie par partie. Le modèle ne fait que reprendre ce que tu as écrit sur chaque partie : la date, l'adversaire, la couleur et le résultat indiqués, tout ton texte sur la partie comme conclusion, et un enseignement pour chaque coup que ton texte nomme.
+- Studio retrouve chaque partie parmi tes parties sur cet ordinateur, par date, adversaire, couleur et résultat ; tes parties ne sont pas envoyées. Si plusieurs parties correspondent, tu en choisis une ; une entrée sans partie à toi n'est pas enregistrée.
+- Dans {{label:Coach.SheetImport.Review.Title}}, active ou désactive chaque note et modifie-la. Si une partie a déjà une note, le texte est ajouté en dessous et la vérification montre le résultat. Un texte déjà présent dans la note n'est pas ajouté une seconde fois, et le reste de la note reste tel quel.
 
 Utilisez l'onglet {{label:Coach.Notebook.Tab.GameNotes}} pour relire vos notes et repérer des tendances :
 - Recherchez par noms de joueurs, conclusion et texte des enseignements, modifiez ou supprimez des notes, ou affichez la position d'un enseignement sur un petit échiquier.

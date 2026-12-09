@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: din notatbok
 summary: Hold styr på egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater med feiltelling i Studio, med daglige sikkerhetskopier og Markdown-eksport.
-source: 7de41c91e4795f11
+source: c446f07450b0f941
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) for å samle egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater på ett sted. Notatboken starter tom, blir på denne datamaskinen og fungerer uten KI-tilkobling.
@@ -51,6 +51,12 @@ Med en KI-tilkobling kan partier du har kommentert selv, bli partinotater uten a
 - Modellen bruker bare det du skrev i kommentarene dine. Den skriver en konklusjon og lærdommer med dine egne ord og legger ikke til egen vurdering eller egne råd. En lærdom får en av feiltypene dine bare når kommentaren din gjør det tydelig. Gamle partier får ingen prinsippvurderinger.
 - I {{label:Coach.GameImport.Review.Title}} slår du hvert foreslått notat på eller av og redigerer konklusjonen og lærdommene. Listene under viser hvilke partier som ikke hadde noe å notere, og hvilke som ikke kunne leses.
 - Lagre-knappen lagrer alle påslåtte notater på én gang. Ingenting lagres før det, et eksisterende partinotat overskrives aldri, og å lukke gjennomgangen spør én gang. Neste runde fortsetter med partiene som ennå ikke har et partinotat.
+
+Med en KI-tilkobling kan også en egen oversikt over partiene dine, for eksempel en tabell med én rad per parti, bli partinotater:
+- I fanen {{label:Coach.Notebook.Tab.GameNotes}} klikker du {{label:Coach.SheetImport.Entry}}, velger kilden til partiene dine og så en Word-, tekst- eller Markdown-fil, eller limer inn teksten.
+- Ingenting sendes før du klikker knappen som nevner tilkoblingen din. Deretter går oversikten til denne leverandøren del for del. Modellen kopierer bare det du skrev om hvert parti: dato, motstander, farge og resultat, all teksten din om partiet som konklusjon og en lærdom for hvert trekk teksten din nevner.
+- Studio finner hvert parti blant partiene dine på denne datamaskinen etter dato, motstander, farge og resultat; partiene dine sendes ikke. Passer flere partier, velger du ett; en oppføring uten et parti fra deg lagres ikke.
+- I {{label:Coach.SheetImport.Review.Title}} slår du hvert notat av eller på og redigerer det. Har et parti allerede et partinotat, legges teksten til under, og gjennomgangen viser resultatet. Tekst som allerede står i notatet, legges ikke til på nytt, og resten av notatet forblir som det er.
 
 Bruk fanen {{label:Coach.Notebook.Tab.GameNotes}} til å gå gjennom notater og se mønstre:
 - Søk etter spillernavn, konklusjon og tekst i lærdommer, rediger eller slett notater, eller vis stillingen for en lærdom på et lite brett.

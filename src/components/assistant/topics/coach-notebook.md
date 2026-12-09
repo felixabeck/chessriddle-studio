@@ -51,6 +51,12 @@ With an AI connection, games you annotated yourself can become game notes withou
 - In {{label:Coach.GameImport.Review.Title}}, switch each proposed note on or off and edit its conclusion and takeaways. The lists below show which games held nothing to note and which could not be read.
 - The save button stores every switched-on note at once. Nothing is saved before that, an existing game note is never overwritten, and closing the review asks once. The next run goes on with the games that have no game note yet.
 
+With an AI connection, a separate record of your games, such as a tracking sheet with one row per game, can become game notes as well:
+- In the {{label:Coach.Notebook.Tab.GameNotes}} tab, click {{label:Coach.SheetImport.Entry}}, choose the source of your games, then a Word, text or Markdown file, or paste the text.
+- Nothing is sent before you click the button that names your connection. Then the sheet goes to that provider part by part. The model only copies what you wrote about each game: the date, opponent, colour and result it names, all your text about the game as its conclusion, and a takeaway for each move your text names.
+- Studio finds each game among your games on this computer by date, opponent, colour and result; your games are not sent. When several games fit, you choose one; an entry without a game of yours is not saved.
+- In {{label:Coach.SheetImport.Review.Title}}, switch each note on or off and edit it. When a game already has a game note, the text is added below it and the review shows the result. Text that is already in the note is not added again, and the rest of the note stays as it is.
+
 Use the {{label:Coach.Notebook.Tab.GameNotes}} tab to review notes and spot patterns:
 - Search by player names, conclusion, and takeaway text, edit or delete notes, or show a takeaway's position on a small board.
 - Click {{label:Common.OpenGame}} to open a copy of the stored moves in a new analysis tab (not your own annotated game). Click {{label:Coach.Notebook.Action.OpenInAnalysis}} on a takeaway to open that copy at its move.

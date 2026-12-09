@@ -204,15 +204,43 @@ pub(crate) const HISTORY_LIMITS: ProposalLimits = ProposalLimits {
 /// renderer's `mergeProposal` applies the same rule when a proposal is laid over the player's
 /// note; `src/utils/coach/gameNoteMergeCases.json` pins both (step 11b, T5).
 fn merge_takeaway(first: &mut ProposedTakeaway, later: ProposedTakeaway) {
-    if !first.text.contains(later.text.as_str()) {
-        first.text = cut_to_bytes(
-            &format!("{}\n{}", first.text, later.text),
-            MAX_TAKEAWAY_TEXT_BYTES,
-        );
-    }
+    first.text = merge_takeaway_text(&first.text, &later.text);
     if first.category.is_none() {
         first.category = later.category;
     }
+}
+
+/// The text of a takeaway after a later text for the same move is merged into it: the later
+/// text on a new line unless it equals or is contained in the first's, cut at the takeaway's
+/// bound. `src/utils/coach/gameNoteMergeCases.json` pins it with the renderer.
+pub(crate) fn merge_takeaway_text(first: &str, later: &str) -> String {
+    if first.contains(later) {
+        return first.to_owned();
+    }
+    cut_to_bytes(&format!("{first}\n{later}"), MAX_TAKEAWAY_TEXT_BYTES)
+}
+
+/// A game note's conclusion after a later conclusion is laid under it, paragraph by paragraph:
+/// each paragraph of `later` (split at empty lines) that the result does not already contain goes
+/// below it after an empty line, in order, so laying the same text again, or a text of which an
+/// earlier merge kept only some paragraphs, repeats nothing; the result is cut at the conclusion's
+/// bound. The renderer's `mergeProposal` applies the same rule;
+/// `src/utils/coach/gameNoteConclusionMergeCases.json` pins both.
+pub(crate) fn merge_conclusion(first: &str, later: &str) -> String {
+    let mut merged = first.to_owned();
+    for paragraph in later.split("\n\n").map(str::trim).filter(|p| !p.is_empty()) {
+        if merged.contains(paragraph) {
+            continue;
+        }
+        if !merged.trim().is_empty() {
+            merged.push_str("\n\n");
+        }
+        merged.push_str(paragraph);
+    }
+    if merged == first {
+        return merged;
+    }
+    cut_to_bytes(&merged, MAX_CONCLUSION_BYTES)
 }
 
 fn error(message: &str) -> String {
@@ -736,6 +764,32 @@ mod tests {
             assert_eq!(first.category, case.merged.category, "{}", case.name);
             assert!(first.text.len() <= MAX_TAKEAWAY_TEXT_BYTES, "{}", case.name);
             assert!(first.text.starts_with(&case.first.text), "{}", case.name);
+        }
+    }
+
+    #[derive(serde::Deserialize)]
+    struct ConclusionCase {
+        name: String,
+        first: String,
+        later: String,
+        merged: String,
+    }
+
+    #[test]
+    fn merge_conclusion_follows_the_cases_the_renderer_shares() {
+        let cases: Vec<ConclusionCase> = serde_json::from_str(include_str!(
+            "../../../src/utils/coach/gameNoteConclusionMergeCases.json"
+        ))
+        .expect("the shared conclusion cases");
+        assert!(!cases.is_empty());
+        for case in cases {
+            // `{A4093}` stands for 4,093 letters a, so the case reaches the bound.
+            let fill = "a".repeat(MAX_CONCLUSION_BYTES - 3);
+            let first = case.first.replace("{A4093}", &fill);
+            let merged = case.merged.replace("{A4093}", &fill);
+            let result = merge_conclusion(&first, &case.later);
+            assert_eq!(result, merged, "{}", case.name);
+            assert!(result.len() <= MAX_CONCLUSION_BYTES, "{}", case.name);
         }
     }
 

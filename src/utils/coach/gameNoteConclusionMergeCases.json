@@ -1,0 +1,50 @@
+[
+  {
+    "name": "a later conclusion goes below the first after an empty line",
+    "first": "Played too fast.",
+    "later": "Zeiteinteilung mittel.",
+    "merged": "Played too fast.\n\nZeiteinteilung mittel."
+  },
+  {
+    "name": "a conclusion the first already contains adds nothing",
+    "first": "Played too fast.\n\nZeiteinteilung mittel.",
+    "later": "Zeiteinteilung mittel.",
+    "merged": "Played too fast.\n\nZeiteinteilung mittel."
+  },
+  {
+    "name": "only the paragraphs the first does not contain are added, in order",
+    "first": "C1",
+    "later": "C1\n\nC2\n\nC3",
+    "merged": "C1\n\nC2\n\nC3"
+  },
+  {
+    "name": "a paragraph held anywhere in the first is skipped",
+    "first": "Intro.\n\nC2 in the middle.\n\nEnd.",
+    "later": "C2 in the middle.\n\nNew.",
+    "merged": "Intro.\n\nC2 in the middle.\n\nEnd.\n\nNew."
+  },
+  {
+    "name": "white space around a contained conclusion does not make it new",
+    "first": "Zeiteinteilung mittel. Eröffnung sehr gut.",
+    "later": "  Eröffnung sehr gut.\n",
+    "merged": "Zeiteinteilung mittel. Eröffnung sehr gut."
+  },
+  {
+    "name": "an empty first takes the later one",
+    "first": "",
+    "later": "Gut: Druck aufgebaut.",
+    "merged": "Gut: Druck aufgebaut."
+  },
+  {
+    "name": "an empty later one changes nothing",
+    "first": "Kept.",
+    "later": "   ",
+    "merged": "Kept."
+  },
+  {
+    "name": "only the added text is cut at the conclusion's bound",
+    "first": "{A4093}",
+    "later": "xy z",
+    "merged": "{A4093}\n\nx"
+  }
+]

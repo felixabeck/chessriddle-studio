@@ -58,6 +58,7 @@ pub(crate) mod stats;
 #[cfg(test)]
 pub(crate) mod test_server;
 pub(crate) mod tools;
+pub(crate) mod tracking_sheet_import;
 pub(crate) mod turn;
 pub(crate) mod turn_usage;
 
@@ -190,6 +191,9 @@ pub(crate) struct Coach {
     note_imports: NoteImportPool,
     /// The model calls of game-note imports from annotated games: one per window, four overall.
     game_note_imports: Arc<TurnSlots<String, MAX_GAME_NOTE_IMPORT_CALLS>>,
+    /// The model calls of tracking-sheet imports: an own pool with the notes import's bounds,
+    /// of which only the parts door is used.
+    tracking_sheet_imports: NoteImportPool,
     chatgpt: Arc<ChatGpt>,
     grok: Arc<Grok>,
     /// The tokens of the signed-in connections.
@@ -615,6 +619,7 @@ impl Coach {
             position_reads: Arc::default(),
             note_imports: NoteImportPool::default(),
             game_note_imports: Arc::default(),
+            tracking_sheet_imports: NoteImportPool::default(),
             chatgpt,
             grok,
             sign_ins: Arc::default(),
@@ -1110,6 +1115,19 @@ pub(crate) async fn coach_read_game_note(
     window: tauri::WebviewWindow,
 ) -> Result<PersonalGameNoteProposal, CoachError> {
     game_note_import::read_game_note(input, ticket, &state, window.label()).await
+}
+
+/// Reads one part of a tracking sheet with the chosen connection and answers the game entries
+/// found in it (tracking-sheet import, O1).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_read_tracking_sheet_part(
+    input: tracking_sheet_import::TrackingSheetPartInput,
+    ticket: Option<String>,
+    state: tauri::State<'_, crate::AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<tracking_sheet_import::TrackingSheetPart, CoachError> {
+    tracking_sheet_import::read_part(input, ticket, &state, window.label()).await
 }
 
 /// Asks which proposals of an import say the same or contradict each other (Coach 5a, I4), and

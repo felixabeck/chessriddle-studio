@@ -1,0 +1,466 @@
+import { MantineProvider } from "@mantine/core";
+import { createStore, Provider } from "jotai";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type {
+  GameListQuery,
+  NormalizedGame,
+  SaveGameNoteInput,
+  TrackingSheetEntry,
+  TrackingSheetPart,
+} from "@/bindings";
+import { CoachCommandError, NotebookCommandError } from "@/platform/coach";
+import { lex } from "@/state/tests/lexPgn";
+import { installMatchMediaStub } from "@/tests/matchMedia";
+
+const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+const mocks = vi.hoisted(() => ({
+  getGames: vi.fn(),
+  getDbGame: vi.fn(),
+  notesExist: vi.fn(),
+  getNote: vi.fn(),
+  readPart: vi.fn(),
+  importNotes: vi.fn(),
+  loadGameSources: vi.fn(),
+  navigate: vi.fn(),
+  showPageTab: vi.fn(),
+}));
+
+vi.mock("@/platform/native", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/platform/native")>()),
+  warn: vi.fn(async () => {}),
+}));
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      params ? `${key}:${JSON.stringify(params)}` : key,
+    i18n: { language: "de-DE" },
+  }),
+}));
+
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => mocks.navigate,
+}));
+
+vi.mock("@/components/tabs/TabCommands", () => ({
+  useTabCommands: () => ({ showPageTab: mocks.showPageTab }),
+}));
+
+vi.mock("@/utils/coach/gameSources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/coach/gameSources")>()),
+  loadGameSources: mocks.loadGameSources,
+}));
+
+vi.mock("@/components/panels/coach/AiModelSelection", () => ({
+  useAiModelSelection: () => ({
+    connectionsState: { status: "ready", connections: [] },
+    connections: [{ handle: "conn-1" }],
+    reloadConnections: vi.fn(),
+    chosen: {
+      connection: { handle: "conn-1", label: "OpenAI" },
+      model: { id: "gpt-test", name: "GPT Test" },
+      effort: null,
+    },
+    retryModels: undefined,
+  }),
+  aiSelectionHint: () => null,
+  AiModelButton: () => <div data-testid="mock-model-button" />,
+  AiConnectionGate: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+
+// Every command the dialog calls is recorded, so a test can prove nothing else was sent.
+const called: string[] = [];
+vi.mock("@/platform/tauri", () => ({
+  tauri: new Proxy(
+    {},
+    {
+      get: (_target, command: string) => {
+        if (command === "then") return undefined;
+        return (...args: unknown[]) => {
+          called.push(command);
+          if (command === "getGames") return mocks.getGames(...args);
+          if (command === "getDbGame") return mocks.getDbGame(...args);
+          if (command === "lexPgn") return Promise.resolve(lex(args[0] as string));
+          if (command === "notebookGameNotesExist") return mocks.notesExist(...args);
+          if (command === "notebookGetGameNote") return mocks.getNote(...args);
+          if (command === "coachReadTrackingSheetPart") return mocks.readPart(...args);
+          if (command === "notebookImportGameNotes") return mocks.importNotes(...args);
+          throw new Error(`unexpected command ${command}`);
+        };
+      },
+    },
+  ),
+}));
+
+const { TrackingSheetImportDialog } = await import("./TrackingSheetImportDialog");
+const { trackingSheetImportOpenAtom } = await import("@/state/trackingSheetImport");
+const { gameImportLastSourceAtom } = await import("@/state/gameNoteImport");
+const { personalCoachNoticeAcceptedAtom } = await import("@/state/personalCoach");
+const { ownGamesIdentityAtom, sessionsAtom } = await import("@/state/atoms");
+const { coachNotebookRevisionAtom } = await import("./coachPageState");
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+installMatchMediaStub();
+Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
+let host: HTMLDivElement;
+let root: Root;
+let store: ReturnType<typeof createStore>;
+
+const DATABASE = { kind: "file", path: "/games/mine.db3" };
+
+/** The mandate game: Black against Prassas, won, without a single comment in the PGN. */
+function row(id: number, fields: Partial<NormalizedGame> = {}): NormalizedGame {
+  return {
+    id,
+    fen: START,
+    event: "Vereinsmeisterschaft",
+    event_id: 1,
+    site: "",
+    site_id: 1,
+    date: "2026.10.29",
+    white: "Prassas, Nikolaos",
+    white_id: 1,
+    black: "Beck, Felix",
+    black_id: 2,
+    result: "0-1",
+    moves: "e4 c6 d4 d5 Nc3 dxe4",
+    ...fields,
+  } as NormalizedGame;
+}
+
+function serveRows(rows: NormalizedGame[]) {
+  mocks.getGames.mockImplementation(async (_db: unknown, query: GameListQuery) => {
+    const page = query.options?.page ?? 1;
+    const pageSize = query.options?.pageSize ?? 100;
+    return { data: rows.slice((page - 1) * pageSize, page * pageSize), count: null };
+  });
+  mocks.getDbGame.mockImplementation(async (_db: unknown, id: number) => ({
+    kind: "found",
+    game: rows.find((item) => item.id === id),
+  }));
+}
+
+function entry(fields: Partial<TrackingSheetEntry> = {}): TrackingSheetEntry {
+  return {
+    day: "2026-10-29",
+    dateText: "29.10.26",
+    opponent: "Prassas 2005",
+    color: "black",
+    result: "win",
+    event: "Vereinsm FOR",
+    conclusion: "Zeiteinteilung mittel.",
+    takeaways: [{ moveNumber: 3, side: "black", category: null, text: "dxe4 sofort spielen" }],
+    ...fields,
+  };
+}
+
+const part = (entries: TrackingSheetEntry[]): TrackingSheetPart => ({ entries, dropped: 0 });
+
+/** A native call that runs until its reservation is cancelled, then rejects as cancelled. */
+function untilCancelled(signal: AbortSignal | undefined): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    signal?.addEventListener("abort", () => reject(new CoachCommandError("cancelled")));
+  });
+}
+
+async function show() {
+  store.set(trackingSheetImportOpenAtom, true);
+  await act(async () =>
+    root.render(
+      <Provider store={store}>
+        <MantineProvider env="test">
+          <TrackingSheetImportDialog />
+        </MantineProvider>
+      </Provider>,
+    ),
+  );
+  await settle();
+}
+
+async function settle() {
+  for (let index = 0; index < 20; index++) await act(async () => {});
+}
+
+const query = (testId: string) => document.querySelector(`[data-testid="${testId}"]`);
+const queryAll = (testId: string) => [...document.querySelectorAll(`[data-testid="${testId}"]`)];
+
+async function waitFor(testId: string) {
+  for (let index = 0; index < 300 && !query(testId); index++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+  if (!query(testId)) throw new Error(`${testId} was not shown`);
+}
+
+async function click(testId: string, index = 0) {
+  const element = queryAll(testId)[index] as HTMLElement | undefined;
+  if (!element) throw new Error(`${testId} is not shown`);
+  await act(async () => element.click());
+  await settle();
+}
+
+async function type(testId: string, value: string, index = 0) {
+  const field = queryAll(testId)[index] as HTMLTextAreaElement;
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+}
+
+/** Pastes a sheet and starts the reading. */
+async function readSheet(text = "29.10.26 | Prassas 2005 | S | 1 | Zeiteinteilung mittel.") {
+  await show();
+  await waitFor("sheet-import-paste-text");
+  await click("sheet-import-paste-text");
+  await type("sheet-import-paste-field", text);
+  await click("sheet-import-read");
+}
+
+beforeEach(() => {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  store = createStore();
+  localStorage.removeItem("coach-game-import-last-source");
+  store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+  store.set(sessionsAtom, []);
+  store.set(ownGamesIdentityAtom, {
+    names: ["Felix Beck"],
+    sources: [{ kind: "collection", id: "col-1" }],
+    excluded: [],
+  });
+  mocks.loadGameSources.mockReset().mockResolvedValue({
+    collectionsSupported: true,
+    collections: [
+      {
+        id: "col-1",
+        name: "Meine Partien",
+        file: { id: "f" },
+        database: DATABASE,
+        account: null,
+        status: "ready",
+        generation: "1",
+        omitted: 0,
+        retiredDatabase: null,
+        fetchSinceMs: null,
+      },
+    ],
+    databases: [],
+    unread: [],
+  });
+  mocks.getGames.mockReset();
+  mocks.getDbGame.mockReset();
+  mocks.notesExist.mockReset().mockImplementation(async (keys: string[]) => keys.map(() => false));
+  mocks.getNote.mockReset().mockResolvedValue(null);
+  mocks.readPart.mockReset().mockResolvedValue(part([entry()]));
+  mocks.importNotes.mockReset().mockResolvedValue({ created: 1, merged: 0, unchanged: 0 });
+  called.length = 0;
+  serveRows([row(1)]);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  document.body.innerHTML = "";
+});
+
+describe("starting the import", () => {
+  test("the source of the games and the button that names the provider; nothing is sent before it", async () => {
+    await show();
+    await waitFor("sheet-import-paste-text");
+    await click("sheet-import-paste-text");
+    await type("sheet-import-paste-field", "29.10.26 | Prassas | 1");
+    expect(query("sheet-import-source-select")).not.toBeNull();
+    expect(query("sheet-import-read")?.textContent).toBe(
+      'Coach.SheetImport.Read:{"provider":"OpenAI"}',
+    );
+    expect(called).not.toContain("coachReadTrackingSheetPart");
+    expect(called).not.toContain("getGames");
+    expect(store.get(gameImportLastSourceAtom)).toBeNull();
+  });
+
+  test("starting the reading sends the part and remembers the source (CR-1)", async () => {
+    mocks.readPart.mockImplementation((_input: unknown, options: { signal?: AbortSignal }) =>
+      untilCancelled(options.signal),
+    );
+    await readSheet();
+    await waitFor("sheet-import-reading");
+    expect(store.get(gameImportLastSourceAtom)).toBe("collection:col-1");
+    const [input] = mocks.readPart.mock.calls[0] as [Record<string, unknown>];
+    expect(input).toMatchObject({
+      connection: "conn-1",
+      model: "gpt-test",
+      language: "de-DE",
+      number: 1,
+      total: 1,
+    });
+    expect(input.part).toContain("Prassas 2005");
+  });
+});
+
+describe("the review and the save", () => {
+  test("an uncommented game is found, opened from Black's side, and its edited note is saved", async () => {
+    await readSheet();
+    await waitFor("sheet-import-review");
+    expect(query("sheet-import-summary")?.textContent).toBe(
+      'Coach.SheetImport.Summary:{"games":1,"matched":1}',
+    );
+    expect(query("sheet-import-item-game")?.textContent).toContain("Prassas, Nikolaos");
+    await type("sheet-import-item-conclusion", "Zeiteinteilung mittel. (geprüft)");
+    await click("sheet-import-save");
+    expect(mocks.importNotes).toHaveBeenCalledTimes(1);
+    const [notes] = mocks.importNotes.mock.calls[0] as [SaveGameNoteInput[]];
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({
+      conclusion: "Zeiteinteilung mittel. (geprüft)",
+      orientation: "black",
+      principleMarks: [],
+      white: "Prassas, Nikolaos",
+    });
+    expect(notes[0].takeaways).toEqual([
+      expect.objectContaining({ moveSan: "dxe4", text: "dxe4 sofort spielen", categoryId: null }),
+    ]);
+    expect(store.get(coachNotebookRevisionAtom)).toBe(1);
+    expect(query("sheet-import-item-saved")).not.toBeNull();
+    expect(query("sheet-import-saved")?.textContent).toContain('"created":1');
+  });
+
+  test("a game that has a note shows the merge; the save sends only the sheet's content", async () => {
+    mocks.notesExist.mockImplementation(async (keys: string[]) => keys.map(() => true));
+    mocks.getNote.mockResolvedValue({
+      conclusion: "Played too fast.",
+      takeaways: [],
+      principleMarks: [{ principleId: "p", principleTitle: "P", kept: true }],
+    });
+    await readSheet();
+    await waitFor("sheet-import-review");
+    expect(query("sheet-import-item-adds")).not.toBeNull();
+    expect(query("sheet-import-item-preview")?.textContent).toContain(
+      "Played too fast.\n\nZeiteinteilung mittel.",
+    );
+    await click("sheet-import-save");
+    const [notes] = mocks.importNotes.mock.calls[0] as [SaveGameNoteInput[]];
+    expect(notes[0].conclusion).toBe("Zeiteinteilung mittel.");
+    expect(notes[0].principleMarks).toEqual([]);
+  });
+
+  test("no game found and a game that cannot be opened are told apart", async () => {
+    serveRows([row(1, { moves: "" })]);
+    mocks.readPart.mockResolvedValue(part([entry(), entry({ opponent: "Niemand" })]));
+    await readSheet();
+    await waitFor("sheet-import-review");
+    expect(query("sheet-import-item-unopenable")).not.toBeNull();
+    expect(query("sheet-import-item-none")).not.toBeNull();
+    expect(query("sheet-import-save")?.hasAttribute("disabled")).toBe(true);
+  });
+
+  test("a failed part is listed, the review opens, and read again reads it", async () => {
+    mocks.readPart.mockRejectedValueOnce(new CoachCommandError("network"));
+    await readSheet();
+    await waitFor("sheet-import-review");
+    expect(query("sheet-import-not-read")?.textContent).toContain("Coach.SheetImport.NotRead");
+    expect(called).not.toContain("notebookImportGameNotes");
+    await click("sheet-import-read-again");
+    await waitFor("sheet-import-item");
+    expect(mocks.readPart).toHaveBeenCalledTimes(2);
+    expect(query("sheet-import-read-again")).toBeNull();
+  });
+
+  test("a failing listing is a failure with a retry, never no game found", async () => {
+    mocks.getGames.mockRejectedValue(new Error("the file is gone"));
+    await readSheet();
+    await waitFor("sheet-import-match-failed");
+    expect(query("sheet-import-item-none")).toBeNull();
+    serveRows([row(1)]);
+    await click("sheet-import-match-retry");
+    await waitFor("sheet-import-review");
+    expect(query("sheet-import-item-game")).not.toBeNull();
+  });
+
+  test("a refusal after notes were saved says so, and the next save sends only the rest", async () => {
+    serveRows([row(1), row(2, { date: "2026.11.15", white: "Boos, Michael", result: "1-0" })]);
+    mocks.readPart.mockResolvedValue(
+      part([entry(), entry({ day: "2026-11-15", opponent: "Boos", result: "loss" })]),
+    );
+    await readSheet();
+    await waitFor("sheet-import-review");
+    expect(queryAll("sheet-import-item-game")).toHaveLength(2);
+    // Save the first note alone, then the second one fails.
+    await click("sheet-import-item-include", 1);
+    await click("sheet-import-save");
+    expect(
+      (mocks.importNotes.mock.calls[0][0] as SaveGameNoteInput[]).map((note) => note.white),
+    ).toEqual(["Prassas, Nikolaos"]);
+    mocks.importNotes.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await click("sheet-import-item-include", 0);
+    await click("sheet-import-save");
+    expect(
+      (mocks.importNotes.mock.calls[1][0] as SaveGameNoteInput[]).map((note) => note.white),
+    ).toEqual(["Boos, Michael"]);
+    expect(query("sheet-import-save-error")?.textContent).toContain(
+      "Coach.SheetImport.SaveFailedAfter",
+    );
+    expect(query("sheet-import-saved")?.textContent).toContain('"created":1');
+  });
+
+  test("several fitting games are a choice; a failing note query for the chosen one is named", async () => {
+    serveRows([row(2, { moves: "d4 d5" }), row(1)]);
+    mocks.notesExist.mockRejectedValue(new NotebookCommandError("storage"));
+    mocks.readPart.mockResolvedValue(part([entry({ color: null, result: null })]));
+    await readSheet();
+    await waitFor("sheet-import-item-choose");
+    const input = query("sheet-import-item-choose") as HTMLInputElement;
+    await act(async () => input.click());
+    await settle();
+    const option = document.querySelector('[role="option"]') as HTMLElement | null;
+    if (!option) throw new Error("no game is offered");
+    await act(async () => option.click());
+    await waitFor("sheet-import-item-notes-failed");
+    expect(query("sheet-import-item-notes-failed")?.textContent).toContain(
+      "Coach.GameImport.NotesFailed",
+    );
+    expect(query("sheet-import-item-choose-failed")).toBeNull();
+    expect((query("sheet-import-item-choose") as HTMLInputElement).disabled).toBe(false);
+  });
+
+  test("a chosen game whose load ends asks to choose again and keeps the choice open", async () => {
+    serveRows([row(2, { moves: "d4 d5" }), row(1)]);
+    // A load that ends as cancelled must not leave the choice loading.
+    mocks.getDbGame.mockRejectedValue(new DOMException("aborted", "AbortError"));
+    mocks.readPart.mockResolvedValue(part([entry({ color: null, result: null })]));
+    await readSheet();
+    await waitFor("sheet-import-item-choose");
+    await act(async () => (query("sheet-import-item-choose") as HTMLInputElement).click());
+    await settle();
+    const option = document.querySelector('[role="option"]') as HTMLElement | null;
+    if (!option) throw new Error("no game is offered");
+    await act(async () => option.click());
+    await waitFor("sheet-import-item-choose-failed");
+    expect((query("sheet-import-item-choose") as HTMLInputElement).disabled).toBe(false);
+  });
+
+  test("a refused save keeps the review and names the error", async () => {
+    mocks.importNotes.mockRejectedValue(new NotebookCommandError("full"));
+    await readSheet();
+    await waitFor("sheet-import-review");
+    await click("sheet-import-save");
+    expect(query("sheet-import-save-error")?.textContent).toContain("Coach.GameImport.SaveFailed");
+    expect(query("sheet-import-review")).not.toBeNull();
+    expect(query("sheet-import-item-saved")).toBeNull();
+  });
+});

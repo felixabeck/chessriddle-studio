@@ -105,6 +105,26 @@ function mergeTakeaway(
     return { text, categoryId, cut: text !== joined };
 }
 
+/**
+ * A note's conclusion after a later conclusion is laid under it, paragraph by paragraph (the
+ * native `merge_conclusion`): each paragraph of `later` (split at empty lines) that the result
+ * does not already contain goes below it after an empty line, in order, and the result is cut at
+ * the conclusion's bound with the trailing white space removed. `cut` says that some of it did
+ * not fit. `gameNoteConclusionMergeCases.json` pins both sides.
+ */
+export function mergeConclusion(first: string, later: string): { text: string; cut: boolean } {
+    let merged = first;
+    for (const raw of later.split("\n\n")) {
+        const paragraph = raw.trim();
+        if (paragraph === "" || merged.includes(paragraph)) continue;
+        merged = merged.trim() === "" ? `${merged}${paragraph}` : `${merged}\n\n${paragraph}`;
+    }
+    if (merged === first) return { text: first, cut: false };
+    const fitted = truncateUtf8CodePoints(merged, GAME_NOTE_MAX_CONCLUSION_BYTES);
+    const text = fitted === merged ? merged : fitted.trimEnd();
+    return { text, cut: text !== merged };
+}
+
 /** What `mergeProposal` reads of a takeaway: its main-line move (`null` for the whole game). */
 type MergeableTakeaway = TakeawayTextAndKind & { movesBefore: number | null };
 
@@ -119,10 +139,11 @@ export type MergedGameNoteDraft<TTakeaway, TRating extends string> = {
 
 /**
  * Lays a proposal over the note that exists for the game (K4): the proposed conclusion goes below
- * an existing one and the result is cut to the conclusion's bound; a proposed takeaway for a move
+ * the existing one paragraph by paragraph, a paragraph the note already holds adding nothing
+ * (`mergeConclusion`); a proposed takeaway for a move
  * the note already has a takeaway for is merged into it by `mergeTakeaway` (step 11b, T5;
- * whole-game takeaways are never merged), any other follows the existing ones up to the takeaways'
- * bound, each kind of mistake matched to the player's
+ * whole-game takeaways are never merged, and one a whole-game takeaway of the note already holds
+ * adds nothing), any other follows the existing ones up to the takeaways' bound, each kind of mistake matched to the player's
  * categories by name without regard to case (otherwise none); proposed marks fill only principles
  * in focus that the note does not mark yet (a rating other than kept or broken is no mark), up to
  * the marks' bound. A mark for a principle that is
@@ -148,16 +169,9 @@ export function mergeProposal<
     focusedPrincipleIds: ReadonlySet<string>;
     makeTakeaway: (takeaway: ResolvedProposalTakeaway, categoryId: string | null) => TTakeaway;
 }): MergedGameNoteDraft<TTakeaway, TRating> {
-    let cut = false;
-    const joined =
-        existingConclusion.trim() === ""
-            ? proposal.conclusion
-            : proposal.conclusion.trim() === ""
-              ? existingConclusion
-              : `${existingConclusion}\n\n${proposal.conclusion}`;
-    const fitted = truncateUtf8CodePoints(joined, GAME_NOTE_MAX_CONCLUSION_BYTES);
-    const conclusion = fitted === joined ? joined : fitted.trimEnd();
-    if (conclusion !== joined) cut = true;
+    const merged = mergeConclusion(existingConclusion, proposal.conclusion);
+    let cut = merged.cut;
+    const conclusion = merged.text;
 
     const categoryByName = new Map(
         categories.map((category) => [category.name.toLowerCase(), category.id]),
@@ -170,9 +184,14 @@ export function mergeProposal<
         // The takeaway this move already has is looked for before the bound applies, so a merge
         // into a full note is not lost.
         const movesBefore = takeaway.move?.movesBefore ?? null;
+        // A whole-game takeaway is never merged into another, but one that a whole-game
+        // takeaway of the note already holds adds nothing (the native import's rule).
         const index =
             movesBefore === null
-                ? -1
+                ? takeaways.findIndex(
+                      (existing) =>
+                          existing.movesBefore === null && existing.text.includes(takeaway.text),
+                  )
                 : takeaways.findIndex((existing) => existing.movesBefore === movesBefore);
         if (index >= 0) {
             const existing = takeaways[index];

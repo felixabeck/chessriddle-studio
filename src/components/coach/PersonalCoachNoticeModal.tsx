@@ -84,6 +84,7 @@ export function PersonalCoachNoticeModal({
             items={[
               t("PersonalCoach.Notice.OnStart.ImportNotes"),
               t("PersonalCoach.Notice.OnStart.GameNotes"),
+              t("PersonalCoach.Notice.OnStart.TrackingSheet"),
               t("PersonalCoach.Notice.OnStart.Picture"),
             ]}
           />

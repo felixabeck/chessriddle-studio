@@ -15,6 +15,7 @@ import { type CoachNotebookKind, coachRouteSearch, type CoachSection, Route } fr
 import { coachEnabledAtom } from "@/state/coachAvailability";
 import { gameNoteImportOpenAtom } from "@/state/gameNoteImport";
 import { noteImportOpenAtom } from "@/state/noteImport";
+import { trackingSheetImportOpenAtom } from "@/state/trackingSheetImport";
 import { usePageContextProvider } from "@/state/pageContext";
 import {
   backgroundReviewPausedAtom,
@@ -67,6 +68,7 @@ import { ReviewedGamesCard, type ReviewedGameListItem } from "./ReviewedGamesCar
 import { ReviewStatusCard } from "./ReviewStatusCard";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { GameNoteImportDialog } from "./GameNoteImportDialog";
+import { TrackingSheetImportDialog } from "./TrackingSheetImportDialog";
 import { NoteImportDialog } from "./NoteImportDialog";
 import { TrainingReviewDialog, type TrainingReviewDialogTarget } from "./TrainingReviewDialog";
 import {
@@ -105,6 +107,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   const activeTrainingView = urlView ?? rememberedTrainingView;
   const setNoteImportOpen = useSetAtom(noteImportOpenAtom);
   const setGameNoteImportOpen = useSetAtom(gameNoteImportOpenAtom);
+  const setSheetImportOpen = useSetAtom(trackingSheetImportOpenAtom);
 
   // The import dialogs live on this page: when it goes away they close, so a later visit never
   // opens one (and starts reading a source) without a click.
@@ -112,8 +115,9 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
     () => () => {
       setNoteImportOpen(false);
       setGameNoteImportOpen(false);
+      setSheetImportOpen(false);
     },
-    [setNoteImportOpen, setGameNoteImportOpen],
+    [setNoteImportOpen, setGameNoteImportOpen, setSheetImportOpen],
   );
 
   useEffect(() => {
@@ -636,6 +640,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
 
         {coachEnabled && <NoteImportDialog />}
         {coachEnabled && <GameNoteImportDialog />}
+        {coachEnabled && <TrackingSheetImportDialog />}
 
         <TrainingReviewDialog
           target={reviewDialogTarget}

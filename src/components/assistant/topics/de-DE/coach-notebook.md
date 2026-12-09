@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: dein Notizbuch
 summary: Eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen mit Fehlerzählung direkt in Studio führen, mit täglichen Sicherungen und Markdown-Export.
-source: 7de41c91e4795f11
+source: c446f07450b0f941
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) und wechsle zu [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), um eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen an einem Ort zu sammeln. Das Notizbuch startet leer, bleibt auf diesem Computer und funktioniert ohne KI-Verbindung.
@@ -51,6 +51,12 @@ Mit einer KI-Verbindung werden Partien, die du selbst kommentiert hast, zu Parti
 - Das Modell verwendet nur, was du in deinen Kommentaren geschrieben hast. Es schreibt ein Fazit und Erkenntnisse in deinen eigenen Worten und fügt keine eigene Bewertung und keinen Rat hinzu. Eine Erkenntnis bekommt nur dann eine deiner Fehlerarten, wenn dein Kommentar sie eindeutig nennt. Alte Partien bekommen keine Prinzipien-Bewertungen.
 - Schalte in {{label:Coach.GameImport.Review.Title}} jede vorgeschlagene Notiz ein oder aus und bearbeite ihr Fazit und ihre Erkenntnisse. Die Listen darunter zeigen, welche Partien nichts zu notieren enthielten und welche nicht gelesen werden konnten.
 - Die Speichern-Schaltfläche speichert alle eingeschalteten Notizen auf einmal. Vorher wird nichts gespeichert, eine bestehende Partienotiz wird nie überschrieben, und das Schließen der Durchsicht fragt einmal nach. Der nächste Durchgang macht mit den Partien weiter, die noch keine Partienotiz haben.
+
+Mit einer KI-Verbindung wird auch eine eigene Übersicht deiner Partien, etwa eine Tabelle mit einer Zeile pro Partie, zu Partienotizen:
+- Klicke im Tab {{label:Coach.Notebook.Tab.GameNotes}} auf {{label:Coach.SheetImport.Entry}}, wähle die Quelle deiner Partien und dann eine Word-, Text- oder Markdown-Datei, oder füge den Text ein.
+- Vor dem Klick auf die Schaltfläche mit dem Namen deiner Verbindung wird nichts gesendet. Danach geht die Übersicht Teil für Teil an diesen Anbieter. Das Modell übernimmt nur, was du zu jeder Partie geschrieben hast: Datum, Gegner, Farbe und Ergebnis, deinen ganzen Text zur Partie als Fazit und eine Erkenntnis für jeden Zug, den dein Text nennt.
+- Studio findet jede Partie auf diesem Computer unter deinen Partien, nach Datum, Gegner, Farbe und Ergebnis; deine Partien werden nicht gesendet. Passen mehrere Partien, wählst du eine aus; ein Eintrag ohne passende Partie wird nicht gespeichert.
+- In {{label:Coach.SheetImport.Review.Title}} schaltest du jede Notiz ein oder aus und bearbeitest sie. Hat eine Partie schon eine Partienotiz, wird der Text darunter ergänzt, und die Prüfung zeigt das Ergebnis. Text, der schon in der Notiz steht, kommt nicht noch einmal dazu, und der Rest der Notiz bleibt, wie er ist.
 
 Nutze den Tab {{label:Coach.Notebook.Tab.GameNotes}}, um Notizen durchzusehen und Muster zu erkennen:
 - Suche nach Spielernamen, Fazit und Erkenntnistexten, bearbeite oder lösche Notizen oder zeige die Stellung einer Erkenntnis auf einem kleinen Brett.

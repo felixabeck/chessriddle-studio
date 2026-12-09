@@ -55,6 +55,7 @@ const mocks = vi.hoisted(() => ({
     coachImportPart: vi.fn(),
     coachImportCompare: vi.fn(),
     coachReadGameNote: vi.fn(),
+    coachReadTrackingSheetPart: vi.fn(),
     coachAttachMaterialFile: vi.fn(),
     coachRemoveMaterialFile: vi.fn(),
     reviewCacheReconcileSource: vi.fn(),
@@ -70,6 +71,7 @@ const mocks = vi.hoisted(() => ({
     notebookImportSave: vi.fn(),
     notebookGameNotesExist: vi.fn(),
     notebookSaveGameNotes: vi.fn(),
+    notebookImportGameNotes: vi.fn(),
     notebookUpdateEntry: vi.fn(),
     notebookSetEntryArchived: vi.fn(),
     notebookSetPrincipleFocus: vi.fn(),
@@ -357,6 +359,7 @@ test.each([
     "coachImportPart",
     "coachImportCompare",
     "coachReadGameNote",
+    "coachReadTrackingSheetPart",
     "coachAttachMaterialFile",
     "coachRemoveMaterialFile",
 ] as const)("%s uses the closed Coach boundary", async (command) => {
@@ -424,6 +427,8 @@ test.each([
                 return tauri.coachImportCompare({} as never);
             case "coachReadGameNote":
                 return tauri.coachReadGameNote({} as never);
+            case "coachReadTrackingSheetPart":
+                return tauri.coachReadTrackingSheetPart({} as never);
             case "coachAttachMaterialFile":
                 return tauri.coachAttachMaterialFile("material-1");
             case "coachRemoveMaterialFile":
@@ -566,6 +571,7 @@ test.each([
     "notebookGetGameNote",
     "notebookSaveGameNote",
     "notebookSaveGameNotes",
+    "notebookImportGameNotes",
     "notebookDeleteGameNote",
     "notebookListGameNotes",
     "notebookMistakeTally",
@@ -685,6 +691,8 @@ test.each([
                 return tauri.notebookGameNotesExist([key]);
             case "notebookSaveGameNotes":
                 return tauri.notebookSaveGameNotes([]);
+            case "notebookImportGameNotes":
+                return tauri.notebookImportGameNotes([]);
             case "notebookGetGameNote":
                 return tauri.notebookGetGameNote(key);
             case "notebookSaveGameNote":
@@ -1130,6 +1138,7 @@ vi.mock("@/bindings/generated", () => ({
         coachPickDocument: mocks.coachPickDocument,
         coachImportPart: mocks.coachImportPart,
         coachReadGameNote: mocks.coachReadGameNote,
+        coachReadTrackingSheetPart: mocks.coachReadTrackingSheetPart,
         coachAttachMaterialFile: mocks.coachAttachMaterialFile,
         coachRemoveMaterialFile: mocks.coachRemoveMaterialFile,
         coachImportCompare: mocks.coachImportCompare,
@@ -1145,6 +1154,7 @@ vi.mock("@/bindings/generated", () => ({
         notebookImportCheck: mocks.notebookImportCheck,
         notebookGameNotesExist: mocks.notebookGameNotesExist,
         notebookSaveGameNotes: mocks.notebookSaveGameNotes,
+        notebookImportGameNotes: mocks.notebookImportGameNotes,
         notebookImportSave: mocks.notebookImportSave,
         notebookUpdateEntry: mocks.notebookUpdateEntry,
         notebookSetEntryArchived: mocks.notebookSetEntryArchived,

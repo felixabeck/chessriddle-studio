@@ -16,7 +16,8 @@ const V9_KEY = "personal-coach-notice-accepted-v9";
 const V10_KEY = "personal-coach-notice-accepted-v10";
 const V11_KEY = "personal-coach-notice-accepted-v11";
 const V12_KEY = "personal-coach-notice-accepted-v12";
-const NEW_KEY = "personal-coach-notice-accepted-v13";
+const V13_KEY = "personal-coach-notice-accepted-v13";
+const NEW_KEY = "personal-coach-notice-accepted-v14";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -163,6 +164,12 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         expect(enUS.translation["PersonalCoach.Notice.OnStart.ImportNotes"]).toContain(
             "the text of your notes, part by part",
         );
+        expect(enUS.translation["PersonalCoach.Notice.OnStart.TrackingSheet"]).toContain(
+            "the text of your tracking sheet, part by part",
+        );
+        expect(enUS.translation["PersonalCoach.Notice.OnStart.TrackingSheet"]).toContain(
+            "your games are not sent",
+        );
     });
 
     test("the notice names the games the Coach looks up and everything at an analysis board", () => {
@@ -205,6 +212,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         V10_KEY,
         V11_KEY,
         V12_KEY,
+        V13_KEY,
     ];
 
     /** Every earlier key's stored string, to prove the helpers never write or remove one. */
@@ -225,7 +233,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         } = await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_KEYS).toEqual([...EARLIER_KEYS, NEW_KEY]);
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(PERSONAL_COACH_NOTICE_KEYS.at(-1));
-        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(13);
+        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(14);
     });
 
     test("without any earlier key nothing has changed", async () => {
@@ -317,7 +325,7 @@ describe("personal coach after a notice change (step 8b)", () => {
             turnOffPersonalCoachAtom,
             PERSONAL_COACH_NOTICE_TURNED_OFF_KEY,
         } = await loadPersonalCoachAfterRestart();
-        expect(PERSONAL_COACH_NOTICE_TURNED_OFF_KEY).toBe("personal-coach-notice-turned-off-v13");
+        expect(PERSONAL_COACH_NOTICE_TURNED_OFF_KEY).toBe("personal-coach-notice-turned-off-v14");
         const store = createStore();
         store.set(turnOffPersonalCoachAtom, "conn-1");
         expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-2"]);
