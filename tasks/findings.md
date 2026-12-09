@@ -32897,3 +32897,18 @@ Re-recorded `opponent-preparation-tab` and `online-opponent-preparation` in the 
 
 * **Duplicate of f-20261209-06:** the same red was filed and repaired concurrently by 213d4d4cd, which re-recorded the same two baselines. On rebase git dropped this run's identical commit 1957db877 as already applied, so the repair that stands is 213d4d4cd, not 1957db877.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"df42b92f2f9240ee9e03d9b0aec9e79bea095d2b9a06f714da1f8341b710c844","input_sha256":"132b0bc4fa2196e3135d8b8369a17b19cc1b3e63005a93a53ad0f7b6f5d0e531","kind":"mutation-receipt","operation":"bb56af4ad4922bfdfe5f41e12ab9a81d2790a68ddffa1e015def14fba284cc38","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-07"],"target":"f-20261209-07","v":1} -->
+
+---
+
+## 2026-12-09 — filed through the inbox spool
+
+### A newly merged or converted database has no search index, so its first search waits about a minute without saying why
+* **ID:** f-20261209-05 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+
+* **Impact class:** ux
+* **Found by:** Claude Code 2026-12-09, Felix's report on the Openings tab of a 13-game player
+* **Where:** `src-tauri/src/db/import.rs` `write_into_database` (shared by `merge_databases_blocking` and PGN conversion); `src-tauri/src/db/search.rs` `load_search_index_with_build`; `src/components/panels/database/DatabaseLoader.tsx`.
+* **Failure scenario:** 2026-12-09 05:21 UTC, first Openings tab load after the reference database "Reference Database (Lumbra + Lichess)" (13,808,131 games) was merged at 05:09. Log: "Search index is absent, corrupt, or stale; generating automatically..." → "Search index generated in 56.821626118s" → "finished search in 57.817386965s". The search itself took about 0.2 s. The tab showed "Searching Pressler's games…" with an animated bar for 57 s.
+* **Defect:** a merge or conversion into a new database never builds the `.ecsi` search index, so the first search of any kind builds it lazily. The search reports no progress and no message while it builds the index.
+* **Fix:** build the index at the end of a conversion that created the database (reported as its own phase in the Library row); report a search-index phase through the search's progress item so the Openings tab, Preparation and the explorer say "Preparing the search index…".
+* **Proof:** Rust tests for the post-conversion index and the phase report; Vitest for the loader text and the Library row; `pnpm verify:app`.
