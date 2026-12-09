@@ -32976,7 +32976,7 @@ Fixed in 99cafe1b6: a player tab's form takes the popover's initial focus (`data
 
 ### The repertoires Guide translations carry the old English source hash after a328c5f27, so the frontend CI job is red
 
-* **ID:** f-20261209-12 · **Status:** open · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261209-12 · **Status:** handled · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
 
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.5), CI wait after pushing a328c5f27 (feedback rows 66 and 69)
@@ -32986,3 +32986,5 @@ Fixed in 99cafe1b6: a player tab's form takes the popover's initial focus (`data
 * **Defect:** a328c5f27 added two bullets to the English `repertoires.md` and their translations, but left each translation's `source:` hash at the old English text (154e534740fc4152). The topics test compares it with the current English hash (2193efba11ecff3d).
 * **Failure scenario:** `Test` run 48395502167, job `frontend`: `src/components/assistant/topics.test.ts` "every required non-English locale translates every English topic with matching refs and source hash" fails with 14 "source hash 154e534740fc4152 does not match 2193efba11ecff3d" lines. Every other job is green. The push gate's related-tests lane did not run this test, because it selects tests by import graph from changed `.ts` files and a Markdown topic is not one.
 * **Fix:** set `source: 2193efba11ecff3d` in the 14 translated `repertoires.md` files (their text already carries the new bullets) and run `src/components/assistant/topics.test.ts`.
+* **Handled 2026-12-09 (Claude Code, Opus 5.5):** the 14 translated `repertoires.md` files carry `source: 2193efba11ecff3d`, the hash of the current English topic; their text already held the two bullets of a328c5f27. `src/components/assistant/topics.test.ts` 24 passed. Reviewed by Grok correctness and root-cause lenses (both APPROVED).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ce5b4c0d71c806372cb0b21adbcdd42917ca095acab09c41643e853e33ae5509","header_sha256":"568eb2f3a3117501270fcdd287230be9186ba681fd4cc95be34e88b65e2dfc26","header_status":"handled","input_sha256":"cfcc6bed61e04c2e7e6d799a49e67a78824c9cf474927adb8b60c2909d085515","kind":"mutation-receipt","operation":"513ecf887223699dd3a46a4423fbfa1c547de49567cf15529725459e955d7d40","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-12"],"target":"f-20261209-12","v":1} -->
