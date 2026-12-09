@@ -32863,7 +32863,7 @@ Duplicate of f-20261209-03: the same red (CI run 48236436154, e2e (2/3), convers
 
 ### Openings Inter fallback moved two Preparation tab e2e snapshots that were not re-recorded
 
-* **ID:** f-20261209-06 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261209-06 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Grok 2026-12-09, Test wait after `cdd13d196` / `f967ddbf1`
 * **CI run:** 48242277438
@@ -32872,3 +32872,5 @@ Duplicate of f-20261209-03: the same red (CI run 48236436154, e2e (2/3), convers
 * **Failure scenario:** Job `e2e (3/3)` of Test run 48242277438 on `f967ddbf1` (`docs(build-ledger): record the openings Start-position font run`) failed two screenshot assertions: `opponent-preparation-tab.png` (938 pixels, ratio 0.01) and `online-opponent-preparation.png` (838 pixels, ratio 0.01). Both capture `[data-database-pane="preview"]` on the Preparation tab. 309 passed, 2 failed, 52 skipped.
 * **Defect:** `cdd13d196` put the empty-line "Start position" fallback in Inter and left SAN in JetBrains Mono. The local container rewrite covered `player-openings-recency-database-files.png` and `openings-1440-100-board-accounts-puzzles-engines.png` and missed these two Preparation-tab goldens, which show the same fallback in the lines list.
 * **Proof:** `pnpm test:e2e:container --project=opponent-preparation --project=online-opponent` fails on those two screenshots before the container rewrite and passes after, with diffs only on the Start position glyphs.
+* **Closed 2026-12-09:** Re-recorded `opponent-preparation-tab` and `online-opponent-preparation` in the e2e container. Pre-rewrite diffs were SAN glyph edges in the Moves/Uncovered columns (938 and 838 pixels); Start position in the Line column and the rest of the card did not move. Only those two goldens rewrote. Container `--project=opponent-preparation --project=online-opponent` is 5/5 green. agy lenses correctness, root-cause, tests APPROVED. Proof on push: Test `e2e (3/3)`.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"3b0dd67aea069bf24fe926b1adbbeb9a24d4314175a843b3c089c342a7a59eb8","header_sha256":"a06fa615143cfdce26c3e689d28ea9c1d7d73926f7d9072ef751e37d28313112","header_status":"handled","input_sha256":"9b56e64e07e183106762341fff96fe5f771c2a48b11504f71e347cb25792924b","kind":"mutation-receipt","operation":"28111ea4bafc213049d06dc5a8582cc3ad1c16ba09e376d597b20643ab16bfdc","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-06"],"target":"f-20261209-06","v":1} -->
