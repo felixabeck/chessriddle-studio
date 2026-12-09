@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import {
@@ -6545,4 +6546,93 @@ test("Coach Training Calendar: add, tick and comment a task, add a tournament, a
     await expect(page).toHaveScreenshot("coach-training-month.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+});
+
+const CHAT_PICTURE = `data:image/jpeg;base64,${readFileSync(
+    new URL("./book-page.jpg", import.meta.url),
+).toString("base64")}`;
+
+test("Personal Coach: a picture attached to a question is sent with that question only and stays above it", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    await page.addInitScript((noticeKey) => {
+        localStorage.setItem(noticeKey, JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    }, PERSONAL_COACH_NOTICE_KEY);
+    const shoot = ["coach-page", "coach-page-320"].includes(testInfo.project.name);
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            coach_chat_choose_pictures: {
+                result: { photos: [{ dataUrl: CHAT_PICTURE }], skipped: 0, failed: 0 },
+            },
+            personal_turn: {
+                result: {
+                    type: "completed",
+                    text: "That is a diagram from a chess book.",
+                    segments: [{ type: "text", text: "That is a diagram from a chess book." }],
+                },
+                delay: 400,
+            },
+        },
+    });
+
+    await page.goto("/coach");
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
+    const panel = page.getByTestId("assistant-panel");
+    await expect(panel).toHaveAttribute("data-mode", "coach");
+
+    await panel.getByRole("button", { name: "Attach pictures" }).click();
+    await expect(panel.getByTestId("ai-composer-picture")).toHaveCount(1);
+    const composer = panel.getByRole("textbox", {
+        name: "Ask your Coach about your training, games or plan",
+    });
+    await composer.fill("What does this diagram show?");
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    if (shoot) await expect(panel).toHaveScreenshot("coach-personal-composer-picture.png");
+
+    const turns = () =>
+        page.evaluate(() =>
+            window.__E2E_TAURI__
+                .invocations()
+                .filter(({ command }) => command === "personal_turn")
+                .map(({ args }) => args as never),
+        ) as Promise<
+            {
+                turn: {
+                    question: string;
+                    pictures?: string[] | null;
+                    history: { role: string; pictures?: number | null }[];
+                };
+            }[]
+        >;
+
+    await composer.press("Enter");
+    await expect.poll(async () => (await turns()).length).toBe(1);
+    expect((await turns())[0]!.turn.pictures).toEqual([CHAT_PICTURE]);
+    await expect(panel.getByTestId("ai-composer-picture")).toHaveCount(0);
+    await expect(panel.getByTestId("personal-coach-answer")).toContainText(
+        "That is a diagram from a chess book.",
+    );
+    await expect(panel.getByTestId("chat-question-picture")).toHaveCount(1);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    if (shoot) await expect(panel).toHaveScreenshot("coach-personal-question-picture.png");
+
+    // The next question sends no picture; its history says the earlier question had one.
+    await composer.fill("And what should White play?");
+    await composer.press("Enter");
+    await expect.poll(async () => (await turns()).length).toBe(2);
+    const second = (await turns())[1]!.turn;
+    expect(second.pictures ?? []).toEqual([]);
+    expect(second.history.find((message) => message.role === "user")?.pictures).toBe(1);
 });

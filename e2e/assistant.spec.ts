@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type {
     AssistantTurnInput,
     AssistantTurnUpdate,
@@ -278,12 +279,13 @@ test("resize the Assistant dock by mouse and keyboard, clamp limits, reset, pers
         "20",
     );
 
-    // At the 20rem floor the composer's toolbar keeps the model button, New conversation and Send
+    // At the 20rem floor the composer's toolbar keeps the model button, New conversation, the paperclip and Send
     // on one line, in that order, inside the panel.
     const toolbarBoxes = await Promise.all(
         [
             panel.getByRole("button", { name: /^AI model: / }),
             panel.getByRole("button", { name: "New conversation", exact: true }),
+            panel.getByRole("button", { name: "Attach pictures", exact: true }),
             panel.getByRole("button", { name: "Send", exact: true }),
         ].map(async (control) => (await control.boundingBox())!),
     );
@@ -336,4 +338,98 @@ test("resize the Assistant dock by mouse and keyboard, clamp limits, reset, pers
     expect(await page.evaluate(() => window.localStorage.getItem("assistant-dock-width"))).toBe(
         "90",
     );
+});
+
+const PAGE_PICTURE = `data:image/jpeg;base64,${readFileSync(
+    new URL("./book-page.jpg", import.meta.url),
+).toString("base64")}`;
+
+test("attach a picture to a question, send it with that question, and open the position dialog for it", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+    assertAccessible,
+}, testInfo) => {
+    const isNarrow = testInfo.project.name === "assistant-narrow";
+    await mockScenario({
+        commands: {
+            ...commands,
+            coach_chat_choose_pictures: {
+                result: { photos: [{ dataUrl: PAGE_PICTURE }], skipped: 0, failed: 0 },
+            },
+        },
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Assistant", exact: true }).click();
+    const panel = page.getByTestId("assistant-panel");
+    await expect(panel).toBeVisible();
+    const modelButton = panel.getByRole("button", { name: /^AI model: / });
+    await modelButton.click();
+    await page.getByRole("textbox", { name: "Model" }).click();
+    await page.getByRole("option", { name: "Assistant model" }).click();
+    await expect(modelButton).toHaveText("Assistant model");
+
+    // The paperclip adds the picture as a removable preview.
+    await panel.getByRole("button", { name: "Attach pictures" }).click();
+    await expect(panel.getByTestId("ai-composer-picture")).toHaveCount(1);
+    await expect(panel.getByRole("button", { name: "Remove picture" })).toBeVisible();
+    const composer = panel.getByRole("textbox", { name: "Ask the Assistant" });
+    await composer.fill("What is shown on this page?");
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(panel).toHaveScreenshot("assistant-composer-picture.png");
+
+    await composer.press("Enter");
+    const notice = page.getByRole("dialog", { name: "Before you send" });
+    await expect(notice).toContainText(
+        "Pictures you attach to a question are sent with that question.",
+    );
+    await notice.getByRole("button", { name: "Send", exact: true }).click();
+
+    let sent: { id: string; turn: AssistantTurnInput } | undefined;
+    await expect
+        .poll(async () => {
+            sent = await page.evaluate(
+                () =>
+                    window.__E2E_TAURI__
+                        .invocations()
+                        .find(({ command }) => command === "assistant_turn")?.args as never,
+            );
+            return sent?.id;
+        })
+        .toBeTruthy();
+    expect(sent!.turn.message).toBe("What is shown on this page?");
+    expect(sent!.turn.pictures).toEqual([PAGE_PICTURE]);
+    await expect(panel.getByTestId("ai-composer-picture")).toHaveCount(0);
+
+    await emitTauriEvent({
+        event: "assistant-turn-event",
+        payload: {
+            turn: sent!.id,
+            update: {
+                type: "completed",
+                segments: [
+                    { type: "text", text: "This is a page of a chess book with a diagram." },
+                ],
+                feedbackDraft: null,
+            },
+        },
+    });
+    await expect(panel.getByTestId("assistant-answer")).toBeVisible();
+    await expect(panel.getByTestId("chat-question-picture")).toHaveCount(1);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(panel).toHaveScreenshot("assistant-question-picture.png");
+
+    // "Read the position" opens the confirmation dialog: the picture beside an empty board.
+    await panel.getByRole("button", { name: "Read the position" }).click();
+    const dialog = page.getByRole("dialog", { name: "Position from the picture" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("chat-picture-position-picture")).toBeVisible();
+    await expect(dialog.getByTestId("chat-picture-position-analyse")).toBeDisabled();
+    if (!isNarrow) {
+        await waitForTransitionsSettled(page);
+        await expect(dialog).toHaveScreenshot("assistant-picture-position.png");
+    }
 });

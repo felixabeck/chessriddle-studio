@@ -98,8 +98,18 @@ export function AiComposer({
             }
           }}
         />
-        <Group className={classes.composerToolbar} justify="space-between" gap={4} wrap="nowrap">
+        <Group
+          className={classes.composerToolbar}
+          justify="space-between"
+          gap={4}
+          wrap="nowrap"
+          data-attachments={attachments ? "" : undefined}
+        >
           <Group className={classes.composerControls} gap={4} wrap="nowrap">
+            {controls}
+          </Group>
+          {/* The paperclip sits beside Send, so the model button and its popover keep their place. */}
+          <Group gap={4} wrap="nowrap">
             {attachments && (
               <IconAction
                 label={t("Coach.ChatPictures.Attach")}
@@ -114,30 +124,29 @@ export function AiComposer({
                 <Paperclip size="1rem" aria-hidden />
               </IconAction>
             )}
-            {controls}
+            {running ? (
+              <IconAction
+                label={t("Coach.Stop")}
+                variant="default"
+                radius="xl"
+                disabled={stopping}
+                onClick={onStop}
+              >
+                <Square size="0.75rem" fill="currentColor" aria-hidden />
+              </IconAction>
+            ) : (
+              <IconAction
+                label={t("Coach.Send")}
+                type="submit"
+                variant="filled"
+                color={theme.primaryColor}
+                radius="xl"
+                disabled={!canSend || overLimit || Boolean(attachments?.busy)}
+              >
+                <ArrowUp size="1rem" aria-hidden />
+              </IconAction>
+            )}
           </Group>
-          {running ? (
-            <IconAction
-              label={t("Coach.Stop")}
-              variant="default"
-              radius="xl"
-              disabled={stopping}
-              onClick={onStop}
-            >
-              <Square size="0.75rem" fill="currentColor" aria-hidden />
-            </IconAction>
-          ) : (
-            <IconAction
-              label={t("Coach.Send")}
-              type="submit"
-              variant="filled"
-              color={theme.primaryColor}
-              radius="xl"
-              disabled={!canSend || overLimit || Boolean(attachments?.busy)}
-            >
-              <ArrowUp size="1rem" aria-hidden />
-            </IconAction>
-          )}
         </Group>
       </div>
       {length >= MAX_QUESTION_CHARS * COUNTER_FROM && (

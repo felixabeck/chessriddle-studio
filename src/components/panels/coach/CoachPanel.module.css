@@ -33,13 +33,17 @@
 
 /* Shortened beside "New conversation" and Send when the toolbar is too narrow for the full name.
    The reserve covers those two icon buttons (1.75rem each), the toolbar gaps and side padding,
-   and the box border. */
+   and the box border; a composer that takes pictures adds the paperclip and its gap. */
 .modelButton {
   --composer-toolbar-reserve: 5.5rem;
   flex: 0 1 auto;
   min-width: 0;
   max-width: calc(100cqi - var(--composer-toolbar-reserve));
   font-weight: 400;
+}
+
+.composerToolbar[data-attachments] .modelButton {
+  --composer-toolbar-reserve: 7.5rem;
 }
 
 .modelLabel {
