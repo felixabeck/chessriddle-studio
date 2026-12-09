@@ -1481,12 +1481,7 @@ async function verifyWorkspaceRestore(profileDirectory) {
     },
     { timeoutMs: FILES_PROBE_TIMEOUT_MS },
   );
-  const newTabButton = await reachableStableCoordinates(
-    first,
-    "New Tab",
-    `document.querySelector('header button[aria-label="New Tab"]')`,
-  );
-  await clickAt(first, newTabButton.x, newTabButton.y);
+  await clickNewTab(first);
   const twoTabs = await waitFor(
     "second tab opened and selected",
     async () => {
@@ -16328,12 +16323,7 @@ async function verifyPlayTabSwitch(screenshotDirectory) {
         const { tab } = await readActiveTabTree(session);
         if (tab?.type !== "play") throw new Error(`active tab is ${tab?.type}, not play`);
         const gameTabName = tab.name;
-        const newTab = await reachableStableCoordinates(
-          session,
-          "New Tab button",
-          `document.querySelector('header button[aria-label="New Tab"]')`,
-        );
-        await clickAt(session, newTab.x, newTab.y);
+        await clickNewTab(session);
         await waitFor(
           "the new tab",
           async () => (await readActiveTabTree(session)).tab?.type === "new",
@@ -16455,6 +16445,16 @@ async function chooseEndgameReplySpeed(session, speed) {
     [speed],
   );
   await clickAt(session, choice.x, choice.y);
+}
+
+/** Opens a new tab through the header's New Tab button. */
+async function clickNewTab(session) {
+  const point = await reachableStableCoordinates(
+    session,
+    "New Tab",
+    `document.querySelector('header button[aria-label="New Tab"]')`,
+  );
+  await clickAt(session, point.x, point.y);
 }
 
 /** Clicks the header tab whose text is `name`. */
@@ -16579,8 +16579,8 @@ async function verifyEndgameTabSwitch(profileDirectory, screenshotDirectory) {
     for (const [round, target, drag, speed, description] of [
       ["A", "blank", false, null, "a blank New Tab"],
       ["B", "play", false, null, "a new game against Stockfish"],
-      ["C", "existing", true, "Slow", "the aborted game, dragged, slow replies"],
-      ["D", "existing", true, "Instant", "the aborted game, dragged, instant replies"],
+      ["C", "existing", true, "Slow", "the running game, dragged, slow replies"],
+      ["D", "existing", true, "Instant", "the running game, dragged, instant replies"],
     ]) {
       await assertion(
         `ES2${round} a move, then ${description} and back: the trainer still takes the next move`,
@@ -16603,12 +16603,7 @@ async function verifyEndgameTabSwitch(profileDirectory, screenshotDirectory) {
             if (!play) throw new Error("no play tab to return to");
             await clickHeaderTab(session, play.name);
           } else {
-            const newTab = await reachableStableCoordinates(
-              session,
-              "New Tab",
-              `document.querySelector('header button[aria-label="New Tab"]')`,
-            );
-            await clickAt(session, newTab.x, newTab.y);
+            await clickNewTab(session);
           }
           if (target === "play") {
             await clickButton(session, "Play");
@@ -16669,7 +16664,7 @@ async function verifyEndgameTabSwitch(profileDirectory, screenshotDirectory) {
             }
             await screenshot(`round-${round}-play`);
           }
-          await new Promise((resolve) => setTimeout(resolve, TAB_SWITCH_SETTLE_MS));
+          await sleep(TAB_SWITCH_SETTLE_MS);
           await clickHeaderTab(session, "Endgames");
           const settled = await waitForJudged("the judged move", before, ["playing", "secured"]);
           console.log(`  .. back in phase ${settled.phase} (${settled.moves.length} plies)`);
@@ -16780,9 +16775,12 @@ async function verifyEndgameTabSwitch(profileDirectory, screenshotDirectory) {
         const { frames, sounds } = await session.execute(
           `return { frames: window.__endgameFrames, sounds: window.__endgameSounds };`,
         );
-        // From the first frame with the dropped piece on its square, for the watched window.
-        const first = frames.findIndex((frame) =>
-          frame.pieces.some((piece) => piece.key === dest && !piece.dragging),
+        // From the first frame with the dropped piece on its square and its own square empty (a
+        // captured piece stands on the target square before the drop), for the watched window.
+        const first = frames.findIndex(
+          (frame) =>
+            frame.pieces.some((piece) => piece.key === dest && !piece.dragging) &&
+            !frame.pieces.some((piece) => piece.key === orig),
         );
         if (first === -1) throw new Error(`the piece never reached ${dest}`);
         const watched = frames

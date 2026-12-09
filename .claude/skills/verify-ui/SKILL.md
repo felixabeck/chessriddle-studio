@@ -98,7 +98,7 @@ now does (proof 2 below).
    `pnpm verify:app --endgame-tab-switch` installs the catalog Stockfish, opens Endgames (on the rook
    family when this machine has `krpkr.tables` installed, copied read-only into the throwaway
    profile), then four times plays a move, leaves the tab while it is judged (a blank New Tab, a
-   new game against Stockfish, the aborted game with dragged moves at Slow and Instant replies),
+   new game against Stockfish, the still running game with dragged moves at Slow and Instant replies),
    returns and plays the next move (`ES2A`–`ES2D`). It then checks the notation's top bar and table
    view (`ES3`), and that a dragged move stays on its square frame by frame while the move and
    Studio's reply each play one sound (`ES4`). It needs the network for Stockfish.
