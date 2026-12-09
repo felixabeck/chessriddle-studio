@@ -82,7 +82,12 @@ import {
 import ExplorerSourceHeader, { ExplorerSourceCaption } from "./ExplorerSourceHeader";
 import FindPlayerPopover from "./FindPlayerPopover";
 import { PlayerTabButtons, PlayerTabStrip, playerResultLabel, playerTabLabel } from "./PlayerTabs";
-import { lichessFiltersActive, localFilterSummary, masterFiltersActive } from "./filterSummary";
+import {
+  lichessFiltersActive,
+  localFilterButtonLabel,
+  localFilterSummary,
+  masterFiltersActive,
+} from "./filterSummary";
 import GamesTable from "./GamesTable";
 import NoDatabaseWarning from "./NoDatabaseWarning";
 import OpeningsTable from "./OpeningsTable";
@@ -628,7 +633,7 @@ function DatabasePanel() {
               name: source.name,
             })
       }
-      filterLabel={localFilterSummary(source.binding.filters, t, source.playerName)}
+      filterLabel={localFilterButtonLabel(source.binding.filters, t, source.playerName)}
       filterDisabled={!source.database}
       filters={
         <LocalFiltersForm
@@ -660,7 +665,6 @@ function DatabasePanel() {
     <ExplorerSourceHeader
       key={source.key}
       select={source.select}
-      filterLabel={t("Board.Database.Filters")}
       filters={onlineFilters(source.online)}
       action={source.action}
     />
@@ -671,7 +675,7 @@ function DatabasePanel() {
     </IconAction>
   );
   // The players column's filters without the tab's own player and result: the tab, its buttons
-  // and the collapsed caption's lead name those, so the filter summaries leave them out.
+  // and the collapsed caption's lead name those, so the filter label and summary leave them out.
   const sharedComparisonFilters: ExplorerFilters = {
     ...comparisonFilters.filters,
     player: null,
@@ -700,7 +704,7 @@ function DatabasePanel() {
           )}
         />
       }
-      filterLabel={localFilterSummary(sharedComparisonFilters, t)}
+      filterLabel={localFilterButtonLabel(sharedComparisonFilters, t)}
       filters={
         <LocalFiltersForm
           database={selected.database}

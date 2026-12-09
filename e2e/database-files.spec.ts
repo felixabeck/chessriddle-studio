@@ -828,7 +828,7 @@ test("database-files: unreadable saved reference stays unselected and resumes se
     // The database select sits in the sources bar, above the view it would otherwise vanish with.
     const picker = page.getByPlaceholder("add a database", { exact: true });
     await expect(picker).toHaveValue("");
-    await expect(page.getByRole("button", { name: /^Filters: / })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^Filters(: |$)/ })).toBeDisabled();
     await expect(
         explorer.getByText("No reference database selected.", { exact: true }),
     ).toHaveCount(1);
@@ -910,7 +910,7 @@ test("database-files: the local explorer options keep their controls legible and
         gameOpeningFixture.databaseTitle,
     );
     await expect(page.getByRole("tab", { name: "Options", exact: true })).toHaveCount(0);
-    const filterButton = page.getByRole("button", { name: "Filters: No filter", exact: true });
+    const filterButton = page.getByRole("button", { name: "Filters", exact: true });
     await filterButton.click();
     const options = page.locator("[data-explorer-filters]");
     await page.keyboard.press("Escape");
@@ -4575,8 +4575,8 @@ test("database-files: the board explorer compares two databases side by side", a
     await expect(
         sources.nth(0).getByRole("button", { name: "Filters: Elo 1900–2500", exact: true }),
     ).toBeVisible();
-    const corrFilters = sources.nth(1).getByRole("button", { name: /^Filters: / });
-    await expect(corrFilters).toHaveAccessibleName("Filters: No filter");
+    const corrFilters = sources.nth(1).getByRole("button", { name: /^Filters(: |$)/ });
+    await expect(corrFilters).toHaveAccessibleName("Filters");
     await expect(page.getByRole("tab", { name: "Options", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Compare with a database" })).toHaveCount(0);
 
@@ -4612,6 +4612,25 @@ test("database-files: the board explorer compares two databases side by side", a
     await expectSourcesAligned();
     await expect(page.getByRole("tabpanel", { name: "Database", exact: true })).toHaveScreenshot(
         "explorer-two-databases.png",
+    );
+
+    // Chosen time classes are filled in the gold of the chosen "All", with their icons readable,
+    // and the filter button leaves them to the buttons instead of naming them again.
+    const corrClasses = sources.nth(1).getByRole("group", { name: "Time control", exact: true });
+    for (const name of ["Rapid", "Classical"]) {
+        await corrClasses.getByRole("button", { name, exact: true }).click();
+        await expect(corrClasses.getByRole("button", { name, exact: true })).toHaveAttribute(
+            "aria-pressed",
+            "true",
+        );
+    }
+    await expect(corrFilters).toHaveAccessibleName("Filters");
+    await page.mouse.move(0, 0);
+    await expect(sources.nth(1)).toHaveScreenshot("explorer-time-classes-chosen.png");
+    await corrClasses.getByRole("button", { name: "All", exact: true }).click();
+    await expect(corrClasses.getByRole("button", { name: "All", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true",
     );
 
     // Sorting by the second database's Total reorders the same rows.
@@ -5439,7 +5458,7 @@ test("database-files: Prepare on board shows a linked opponent's over-the-board,
     );
     expect(lookups.slice(-2)).toEqual(["FirstWhite", "first_white"]);
 
-    const comparisonFilters = sources.nth(1).getByRole("button", { name: /^Filters:/ });
+    const comparisonFilters = sources.nth(1).getByRole("button", { name: /^Filters(: |$)/ });
     await comparisonFilters.click();
     const filters = page.locator("[data-explorer-filters]");
     await page.keyboard.press("Escape");

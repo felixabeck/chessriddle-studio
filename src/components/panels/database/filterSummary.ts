@@ -16,6 +16,25 @@ export function localFilterSummary(
     t: TFunction,
     playerName?: string,
 ): string {
+    return localFilterParts(filters, t, playerName).join(" · ") || t("Board.Database.NoFilter");
+}
+
+/**
+ * The label of a local source's filter button: the active filters the time-class buttons beside
+ * it do not already show, or nothing while none is set (the button then reads "Filters").
+ */
+export function localFilterButtonLabel(
+    filters: ExplorerFilters,
+    t: TFunction,
+    playerName?: string,
+): string | undefined {
+    return (
+        localFilterParts({ ...filters, time_classes: undefined }, t, playerName).join(" · ") ||
+        undefined
+    );
+}
+
+function localFilterParts(filters: ExplorerFilters, t: TFunction, playerName?: string): string[] {
     const active = normalizeExplorerFilters(filters);
     const parts: string[] = [];
     if (active.player !== null) {
@@ -46,7 +65,7 @@ export function localFilterSummary(
             active.time_classes.map((timeClass) => t(TIME_CLASS_NAME_KEYS[timeClass])).join(", "),
         );
     }
-    return parts.length > 0 ? parts.join(" · ") : t("Board.Database.NoFilter");
+    return parts;
 }
 
 const sameMembers = (left: readonly unknown[] = [], right: readonly unknown[] = []) =>

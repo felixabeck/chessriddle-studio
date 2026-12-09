@@ -814,7 +814,7 @@ describe("DatabasePanel", () => {
 
   function filterButton() {
     return container.querySelector<HTMLButtonElement>(
-      '[data-explorer-source] button[aria-label^="Board.Database.FilterButton"]',
+      "[data-explorer-source] button[data-explorer-filter-button]",
     )!;
   }
 
@@ -1135,15 +1135,12 @@ describe("DatabasePanel", () => {
     expect(store.get(referenceDbAtom)).toEqual(reference);
   });
 
-  test("local: the filter button names the database's active filters", async () => {
+  test("local: the filter button names the active filters the time-class buttons do not show", async () => {
     mocks.getDatabases.mockResolvedValue(databaseList([readable]));
     await mountLocal();
+    // The time classes are left to the buttons beside it.
     expect(filterButton().textContent).toBe(
-      [
-        "Board.Database.Local.Elo 1800–2400",
-        "Board.Analysis.Tablebase.Draw",
-        "TimeControl.Rapid, TimeControl.Classical",
-      ].join(" · "),
+      ["Board.Database.Local.Elo 1800–2400", "Board.Analysis.Tablebase.Draw"].join(" · "),
     );
     expect(filterButton().getAttribute("aria-label")).toBe(
       `Board.Database.FilterButton ${filterButton().textContent}`,
@@ -1607,16 +1604,12 @@ describe("DatabasePanel", () => {
       ).toEqual(["Saved reference", "Correspondence"]);
       expect(
         sources().map(
-          (source) =>
-            source.querySelector("button[aria-label^='Board.Database.FilterButton']")?.textContent,
+          (source) => source.querySelector("button[data-explorer-filter-button]")?.textContent,
         ),
       ).toEqual([
-        [
-          "Board.Database.Local.Elo 1800–2400",
-          "Board.Analysis.Tablebase.Draw",
-          "TimeControl.Rapid, TimeControl.Classical",
-        ].join(" · "),
-        "Board.Database.NoFilter",
+        // The time classes are left to the buttons beside the filter button.
+        ["Board.Database.Local.Elo 1800–2400", "Board.Analysis.Tablebase.Draw"].join(" · "),
+        "Board.Database.Filters",
       ]);
       await vi.waitFor(() =>
         expect(
@@ -1808,7 +1801,7 @@ describe("DatabasePanel", () => {
       }
       const sourceFilters = async (index: number) => {
         const button = sources()[index].querySelector<HTMLButtonElement>(
-          "button[aria-label^='Board.Database.FilterButton']",
+          "button[data-explorer-filter-button]",
         )!;
         await act(async () => button.click());
         return vi.waitFor(() => {
@@ -1998,7 +1991,7 @@ describe("DatabasePanel", () => {
         expect(second.querySelector('[aria-label="Board.Database.Local.Result"]')).toBeNull();
         await act(async () =>
           sources()[1]
-            .querySelector<HTMLButtonElement>("button[aria-label^='Board.Database.FilterButton']")!
+            .querySelector<HTMLButtonElement>("button[data-explorer-filter-button]")!
             .click(),
         );
         await vi.waitFor(() =>

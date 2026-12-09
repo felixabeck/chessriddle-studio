@@ -5,7 +5,12 @@ import { defaultExplorerFilters, type ExplorerFilters } from "@/state/explorerFi
 import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
 import { DEFAULT_LICHESS_OPTIONS } from "@/state/atoms";
 import type { LichessGamesOptions, MasterGamesOptions } from "@/utils/lichess/explorer";
-import { lichessFiltersActive, localFilterSummary, masterFiltersActive } from "./filterSummary";
+import {
+    lichessFiltersActive,
+    localFilterButtonLabel,
+    localFilterSummary,
+    masterFiltersActive,
+} from "./filterSummary";
 
 const t = ((key: string, options?: Record<string, unknown>) =>
     [key, ...Object.values(options ?? {})].join(" ")) as unknown as TFunction;
@@ -78,6 +83,23 @@ test("a name without a player filter names nobody", () => {
     expect(localFilterSummary(defaultExplorerFilters(), t, "Bergmann, Thomas")).toBe(
         "Board.Database.NoFilter",
     );
+});
+
+describe("filter button label", () => {
+    const label = (change: Partial<ExplorerFilters>) =>
+        localFilterButtonLabel({ ...defaultExplorerFilters(), ...change }, t);
+
+    test("leaves the time classes to the buttons beside it", () => {
+        expect(label({ time_classes: ["rapid", "classical"] })).toBeUndefined();
+        expect(label({ time_classes: ["rapid"], elo: [1900, 2500] })).toBe(
+            "Board.Database.Local.Elo 1900–2500",
+        );
+    });
+
+    test("is absent with no filter, and the summary still names the time classes", () => {
+        expect(label({})).toBeUndefined();
+        expect(summary({ time_classes: ["rapid"] })).toBe("TimeControl.Rapid");
+    });
 });
 
 describe("explorer header catalogues", () => {

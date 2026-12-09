@@ -64,6 +64,9 @@ function TimeClassToggles({
             label={t(TIME_CLASS_NAME_KEYS[timeClass])}
             pressed={pressed}
             variant={pressed ? "filled" : "subtle"}
+            // ActionIcon's theme default is gray, whose filled fill hid the icon; a chosen class
+            // takes the gold of the chosen "All" button.
+            color={pressed ? "gold" : undefined}
             size="md"
             onClick={() => onChange(toggleTimeClass(chosen, timeClass))}
           >

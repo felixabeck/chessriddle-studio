@@ -1,10 +1,15 @@
-import { MantineProvider } from "@mantine/core";
+import { DEFAULT_THEME, MantineProvider, mergeMantineTheme } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { createAppTheme } from "@/styles/theme";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import type { ReviewTimeClass } from "@/utils/timeControl";
 import TimeClassToggles, { toggleTimeClass } from "./TimeClassToggles";
+
+// The app's theme: its ActionIcon default colour (gray) and filled-variant resolver are what the
+// chosen buttons' fill depends on.
+const theme = mergeMantineTheme(DEFAULT_THEME, createAppTheme({ spellCheck: true, fontSize: 100 }));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -50,7 +55,7 @@ describe("TimeClassToggles", () => {
   async function render(value: ReviewTimeClass[] | undefined, onChange = vi.fn()) {
     await act(async () => {
       root.render(
-        <MantineProvider>
+        <MantineProvider theme={theme}>
           <TimeClassToggles value={value} onChange={onChange} />
         </MantineProvider>,
       );
@@ -81,6 +86,18 @@ describe("TimeClassToggles", () => {
     expect(button("TimeControl.Rapid").getAttribute("aria-pressed")).toBe("true");
     expect(button("TimeControl.Classical").getAttribute("aria-pressed")).toBe("true");
     expect(button("TimeControl.Blitz").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("a chosen class takes the chosen all's fill and foreground, not the action icons' gray", async () => {
+    const chosenAll = () => button("Board.Database.TimeClasses.All").style;
+    await render(undefined);
+    const allFill = chosenAll().getPropertyValue("--button-bg");
+    const allForeground = chosenAll().getPropertyValue("--button-color");
+    expect(allForeground).toBe("var(--cf-primary-foreground)");
+    await render(["rapid"]);
+    const rapid = button("TimeControl.Rapid").style;
+    expect(rapid.getPropertyValue("--ai-bg")).toBe(allFill);
+    expect(rapid.getPropertyValue("--ai-color")).toBe(allForeground);
   });
 
   test("a click reports the next classes, and all clears them", async () => {

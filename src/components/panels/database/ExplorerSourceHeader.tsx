@@ -11,9 +11,9 @@ const SELECT_MAX_WIDTH = 200;
 const ACTION_ALLOWANCE = 30;
 
 /**
- * One explorer source in the sources bar: its database select, the button that names its active
- * filters and opens them, and the filters it offers in one click (`quickFilters`). A players
- * column puts its tabs on a row of their own above them (`tabs`).
+ * One explorer source in the sources bar: its database select, the button that opens its filters
+ * (labelled `filterLabel`, or plain "Filters" without one), and the filters it offers in one click
+ * (`quickFilters`). A players column puts its tabs on a row of their own above them (`tabs`).
  */
 function ExplorerSourceHeader({
   select,
@@ -25,7 +25,7 @@ function ExplorerSourceHeader({
   tabs,
 }: {
   select?: ReactNode;
-  filterLabel: string;
+  filterLabel?: string;
   filterDisabled?: boolean;
   filters: ReactNode;
   action?: ReactNode;
@@ -58,10 +58,15 @@ function ExplorerSourceHeader({
               miw={0}
               disabled={filterDisabled}
               leftSection={<ListFilter size="0.875rem" />}
-              aria-label={t("Board.Database.FilterButton", { summary: filterLabel })}
+              aria-label={
+                filterLabel
+                  ? t("Board.Database.FilterButton", { summary: filterLabel })
+                  : t("Board.Database.Filters")
+              }
               classNames={{ root: classes.filterButton, label: classes.filterLabel }}
+              data-explorer-filter-button
             >
-              {filterLabel}
+              {filterLabel ?? t("Board.Database.Filters")}
             </Button>
           </AppPopover.Target>
           <AppPopover.Dropdown className={classes.filters} data-explorer-filters>

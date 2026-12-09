@@ -255,7 +255,7 @@ for (const timezoneId of ["America/Los_Angeles", "Europe/Berlin"]) {
             await page.getByPlaceholder("add a database").click();
             await page.getByRole("option", { name: "Lichess All", exact: true }).click();
             await page.getByRole("button", { name: "Show database settings", exact: true }).click();
-            const filterButton = page.getByRole("button", { name: /^Filters: / });
+            const filterButton = page.getByRole("button", { name: /^Filters(: |$)/ });
             await filterButton.click();
             const options = page.locator("[data-explorer-filters]");
             const since = options.getByLabel("From", { exact: true });
