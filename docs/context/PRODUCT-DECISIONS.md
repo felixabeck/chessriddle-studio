@@ -1583,3 +1583,12 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-08):** "Do everything as you recommend."
 - **Decided by the implementing session (not Felix's words):** the empty board faces the chosen colour (White for Random); a tab that has not yet set up a position does so when a later choice or the download makes one possible. This replaces the earlier implementing-session detail "with no position on the board (before the first New position) a changed choice starts nothing".
 - **Date:** 2026-12-08.
+
+## 2026-12-09 — Every opened database gets its own tab
+
+- **Question:** Opening a database replaced the Library page with that database, so only one database could be looked at at a time, and going back to the Library ended it. Should the Library stay the home page, with each opened database in its own tab?
+- **Choice (Felix, 2026-12-09, accepting the recommendation):** The Library always shows the Library. Double-click, "Open database" and "Explore" (and every other way of opening a database) open a new closable database tab, also when that database is already open, so two players of one database can be looked at side by side. Each tab keeps its own Games, Players or Tournaments view, search, filters, sort, page and selected game. The tab is named after the database, plus the selected player on Players or the selected tournament on Tournaments. A single click in the Library keeps showing the details on the right. Database tabs come back after a restart like board tabs, and a game opened from a database tab returns there, marked, when its board closes.
+- **Felix's words (verbatim, 2026-12-09):** "I'm not sure if that's the best solution, because imagine that I want to compare two players or I want to look up two players at the same time in the same database. Then with your setup to only show one tab, this doesn't work, right? And about the single click and double click, I think this is fine." — then: "Do everything as you recommend."
+- **Ruled out:** One tab per database that is brought to the front on a second open (Felix: it blocks comparing two players of one database).
+- **Decided by the implementing session (not Felix's words):** at most 20 database tabs (the 21st open is refused with a notice), database tabs sit after the Settings/Guide page tabs and before the board tabs, the label shows the database while the Games tab is shown, a database deleted in the Library closes its tabs, and an opponent's "Update games" keeps its tabs on the new games. Technical record: d-20261209-02.
+- **Date:** 2026-12-09.
