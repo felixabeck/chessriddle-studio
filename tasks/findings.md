@@ -32838,7 +32838,7 @@ Fixed in cf864e22f: tests in `src-tauri/src/book/tests.rs` take the untested bra
 ## 2026-12-09 — filed through the inbox spool
 
 ### e2e: conversion Cancel snapshot at 320px/200% moved with the pinned Library progress rows
-* **ID:** f-20261209-04 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261209-04 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-09, CI wait after push 346154fe8
@@ -32850,3 +32850,6 @@ Fixed in cf864e22f: tests in `src-tauri/src/book/tests.rs` take the untested bra
 * **Defect:** `346154fe8` moved the Library conversion rows out of the scrolling list (`DatabaseLibraryProgress` above `[data-drag-scroll]`). The re-recorded snapshots covered only the `database-files` project; this `font-scaled-breakpoints` snapshot of the same rows was not predicted or run locally.
 * **Fix:** run the project in the container, confirm the diff is only the row placement, re-record that snapshot in the container.
 * **Proof:** `pnpm test:e2e:container --project=font-scaled-breakpoints` green, then CI `e2e` shards green.
+
+Duplicate of f-20261209-03: the same red (CI run 48236436154, e2e (2/3), conversion-cancel-320-200) was already repaired by db1375e2b, which re-recorded both font-scaled-breakpoints conversion baselines in the container. This entry was filed from a ledger read before that commit was fetched. `pnpm test:e2e:container --project=font-scaled-breakpoints` on 9bb08977a: 29 passed.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d75478b06b83fe55bbfca230a542f58d62299b57832faf522b17500900b4078c","header_sha256":"aaac9d28cae138e83e88f17a42e14839f5b388bece72949f6206c78d798f550a","header_status":"handled","input_sha256":"7dd9aa21b00d3e5b69475e15a793452adbb82ac830b99c77624fafd5cf05712d","kind":"mutation-receipt","operation":"e774130755b49f0bc8b999aeb4bd66f149e3ab1f33957f1efea3dc6b61224b9d","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-04"],"target":"f-20261209-04","v":1} -->
