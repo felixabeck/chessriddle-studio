@@ -32915,3 +32915,21 @@ Re-recorded `opponent-preparation-tab` and `online-opponent-preparation` in the 
 
 Handled 2026-12-09 (Claude Code, direct route in worktree merge-search-index; plan reviewed by Grok in two rounds, all ten round-1 issues closed; diff reviewed by nine Grok lenses, all approved, eight should-fix/nit points repaired and closed in a Grok closure round, one nit skipped). Commit 03b6740f8, decision d-20261209-03. A conversion that creates a database (merge, PGN into a new database) now builds the search index right after its commit, reported in the Library row as "Preparing the search index…" with Cancel hidden; a failed or cancelled build only logs. A search that has to build the index reports a SearchIndex progress phase, shown as "Preparing the search index for this database. This happens once and can take a minute for a large database." in the Openings tab, Preparation, every local explorer column and practice coverage. Proof: full Rust suite 5213 passed; related Vitest 9915 passed; real app (release build, throwaway profile seeded with a reflink copy of the 12.4M-game Mega Database 2027 without its .ecsi): Players → Pressler, Paul → Openings showed the sentence after 0.8 s, the tree after 65 s under concurrent load.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"b94981d17212e74d0e391529e35de18213d519c824b189a4a8c02c4ada801b19","header_sha256":"0a20c33810df6af6cc500cda4d07860c22f2bbc6884e8897b047548ffa92c113","header_status":"handled","input_sha256":"40d028adfe6752a23a46f178249073ba0fad4016a5f15b8806b229196de5e51e","kind":"mutation-receipt","operation":"54808abfd5d1abc1f6e76b8c5037ce20726882135134d318c4c69f5b02ccb961","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-05"],"target":"f-20261209-05","v":1} -->
+
+---
+
+## 2026-12-09 — filed through the inbox spool
+
+### A player tab's filters open with the From calendar already showing
+
+* **ID:** f-20261209-08 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Impact class:** ux
+* **Found by:** explorer-speeds-player-tabs build run (Claude Code), from the red `e2e (2/3)` job of its own push
+* **Where:** `src/components/panels/database/options/LocalFiltersForm.tsx` with `isPlayerTab`; workflow `Test`, job `e2e (2/3)`, `e2e/database-files.spec.ts` "Prepare on board shows a linked opponent's over-the-board, online, and reference databases side by side".
+* **Defect:** The filters popover traps focus and focuses its first tabbable field (Mantine `useFocusTrap`). A player tab's form has no player, colour or result field, so that field is the From `DateInput`, which opens its calendar on focus. Opening a player tab's filters therefore shows a calendar nobody asked for, and the first Escape closes only that calendar.
+* **Failure scenario:** Open the filters of a player tab (preparation board's opponent column, or any board's players column) and press Escape once: the filters stay open. The e2e expects them closed and fails when the focus timer has run before Escape (first red run 48332577570 on 7cd2f782a; also seen in a local full container run).
+* **CI run:** 48332577570
+* **Proof:** `pnpm vitest run src/components/panels/database/DatabasePanel.test.tsx -t "second column's filters offer no player"` with the new focus assertion fails on 7cd2f782a ("expected 'Common.StartDate' not to be 'Common.StartDate'").
+* **Fix:** the player tab's form root takes the initial focus (`data-autofocus`, `tabIndex={-1}`), so no field opens on its own; unit test and e2e assert the form has focus and no calendar is open.
+* **Repair owner:** explorer-speeds-player-tabs build run (Claude Code session 7e490b29), 2026-12-09.
