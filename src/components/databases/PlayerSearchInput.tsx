@@ -7,7 +7,7 @@ import { query_players } from "@/utils/db";
 import classes from "./SideInput.module.css";
 import { type DatabaseNameSearchSource, useDatabaseNameSearch } from "./useDatabaseNameSearch";
 
-const playerSource: DatabaseNameSearchSource<Player> = {
+export const playerSource: DatabaseNameSearchSource<Player> = {
   // `get_player` is not a cancellable native read; the hook's version guard drops a late answer.
   lookup: async (file, id) => (await tauri.getPlayer(file, id))?.name ?? undefined,
   search: async (file, name, signal) =>

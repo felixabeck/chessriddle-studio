@@ -2,7 +2,7 @@
 id: databases
 title: Database, esploratore, ricerca di posizione, giocatori e tornei
 summary: Aggiungi o scarica database di partite, scegli un database di riferimento, cerca posizioni nell’esploratore e sfoglia partite, giocatori e tornei.
-source: b0fbc9368f4ebbf4
+source: d6eb036326eaad88
 ---
 
 I database si trovano in [[page:library]] ({{label:SideBar.Library}}) insieme ai tuoi file PGN e sono archiviati in [[setting:databases-directory]].
@@ -38,5 +38,6 @@ Sulla scacchiera di analisi, apri {{label:Board.Tabs.Database}} per usare l’es
 - Scegli {{label:Board.Database.LichessAll}} o {{label:Board.Database.LichessMaster}} nel menu delle fonti e in {{label:Board.Database.CompareWith}} (gli esploratori online di Lichess richiedono un account Lichess connesso su [[page:accounts]]).
 - {{label:Board.Database.Stats}} (statistiche delle mosse) appare in alto e {{label:Board.Database.Games}} (partite corrispondenti) in basso; mentre entrambe le aree sono visibili, trascina il divisore tra di esse per ripartire l’altezza. Usa {{label:Board.Database.HideGames}} o {{label:Board.Database.ShowGames}} per nascondere o mostrare l’elenco delle partite e l’ingranaggio delle impostazioni per aprire o comprimere i controlli delle fonti — entrambi si trovano nell’intestazione del pannello quando è un riquadro separato e alla fine della riga delle fonti quando è nelle schede. La colonna {{label:Board.Area.Notation}} mostra le mosse dalla posizione sulla scacchiera, con la mossa successiva in grassetto.
 - Fai clic su {{label:Board.Database.CompareWith}} per affiancare due fonti, oppure apri {{label:Board.Database.Local.Position}} per passare dalla ricerca di posizione {{label:Board.Database.Local.Exact}} a {{label:Board.Database.Local.Partial}} (inclusa {{label:Board.Database.Local.SimilarStructure}} per la ricerca per struttura pedonale e {{label:Fen.Empty}} per schemi personalizzati).
+- Per seguire più giocatori insieme, scegli {{label:Board.Database.Players.FindMenu}} in {{label:Board.Database.CompareWith}}, scegli un database, scrivi un nome e fai clic su {{label:Board.Database.Players.WhiteShort}} o {{label:Board.Database.Players.BlackShort}}. Ogni giocatore riceve una scheda nella seconda colonna; {{label:Board.Database.Players.Add}} ne aggiunge un altro, fino a otto. I pulsanti sotto le schede cambiano con un clic il colore e il risultato del giocatore selezionato, e {{label:Board.Database.Games}} mostra le partite di quel giocatore.
 - Puoi anche mostrare {{label:Board.Tabs.Database}} come area dedicata sulla scacchiera di analisi e usare {{label:Board.Area.ReturnToTabs}} per riportarla tra le schede.
 - Quando {{label:Databases.OpeningTree.Prepare}} apre una scacchiera per un giocatore del database, l’esploratore parte dal database di riferimento come ulteriore colonna accanto alle partite dell’avversario; fai clic su {{label:Board.Database.RemoveReference}} per nascondere una colonna o su {{label:Board.Database.AddColumn}} per aggiungerne un’altra.

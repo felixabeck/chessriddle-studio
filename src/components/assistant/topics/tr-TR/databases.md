@@ -2,7 +2,7 @@
 id: databases
 title: Veritabanları, gezgin, konum arama, oyuncular ve turnuvalar
 summary: Oyun veritabanları ekleme veya indirme, referans veritabanı seçme, gezginde konum arama ve oyunları, oyuncuları ve turnuvaları inceleme.
-source: b0fbc9368f4ebbf4
+source: d6eb036326eaad88
 ---
 
 Veritabanları PGN dosyalarınızla birlikte [[page:library]] ({{label:SideBar.Library}}) içinde yer alır ve [[setting:databases-directory]] konumunda saklanır.
@@ -38,5 +38,6 @@ Analiz tahtasında açılış gezginini kullanmak için {{label:Board.Tabs.Datab
 - Kaynak menüsünde ve {{label:Board.Database.CompareWith}} içinde {{label:Board.Database.LichessAll}} veya {{label:Board.Database.LichessMaster}} seçin (Lichess çevrimiçi gezginleri için [[page:accounts]] sayfasında oturum açılmış bir Lichess hesabı gerekir).
 - {{label:Board.Database.Stats}} (hamle istatistikleri) üstte, {{label:Board.Database.Games}} (eşleşen oyunlar) altta görünür; her iki bölge de gösterilirken yüksekliği paylaşmak için aradaki ayırıcıyı sürükleyin. Oyun listesini gizlemek veya göstermek için {{label:Board.Database.HideGames}} ya da {{label:Board.Database.ShowGames}} düğmesini, kaynak denetimlerini açıp kapatmak için ise ayarlar dişlisini kullanın — her ikisi de panel kendi kutucuğu olarak açıldığında panel başlığında, sekmelerdeyken kaynak satırının sonunda yer alır. {{label:Board.Area.Notation}} sütunu tahta konumundan itibaren hamleleri gösterir ve sıradaki hamleyi kalın yazar.
 - İki kaynağı yan yana görmek üzere {{label:Board.Database.CompareWith}} düğmesine tıklayın veya {{label:Board.Database.Local.Exact}} ve {{label:Board.Database.Local.Partial}} konum aramaları (piyon yapısı araması için {{label:Board.Database.Local.SimilarStructure}} ve özel kalıplar için {{label:Fen.Empty}} dahil) arasında geçiş yapmak üzere {{label:Board.Database.Local.Position}} menüsünü açın.
+- Birkaç oyuncuyu aynı anda izlemek için {{label:Board.Database.CompareWith}} içinde {{label:Board.Database.Players.FindMenu}} seçin, bir veritabanı seçin, bir ad yazın ve {{label:Board.Database.Players.WhiteShort}} ya da {{label:Board.Database.Players.BlackShort}} düğmesine tıklayın. Her oyuncu ikinci sütunda bir sekme alır; {{label:Board.Database.Players.Add}} sekiz oyuncuya kadar bir tane daha ekler. Sekmelerin altındaki düğmeler seçili oyuncunun rengini ve sonucunu tek tıkla değiştirir, {{label:Board.Database.Games}} ise o oyuncunun oyunlarını gösterir.
 - Analiz tahtasında {{label:Board.Tabs.Database}} panelini ayrı bir alan olarak da gösterebilir ve {{label:Board.Area.ReturnToTabs}} ile sekmelere geri döndürebilirsiniz.
 - {{label:Databases.OpeningTree.Prepare}} bir veritabanı oyuncusu için tahta açtığında gezgin referans veritabanınızla rakibin oyunlarının yanında ek bir sütun olarak başlar; bir sütunu gizlemek için {{label:Board.Database.RemoveReference}}, başka bir sütun eklemek için {{label:Board.Database.AddColumn}} düğmesine tıklayın.

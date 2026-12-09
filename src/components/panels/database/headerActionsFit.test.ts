@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { headerActionsPlacement, headerActionsReserveRem } from "./headerActionsFit";
+import {
+    headerActionsPlacement,
+    headerActionsReserveRem,
+    sourcesStacked,
+} from "./headerActionsFit";
 
 const base = { collapsed: false, sourceCount: 1, iconCount: 4, rootFontPx: 16 };
 
@@ -61,5 +65,23 @@ describe("headerActionsPlacement", () => {
         expect(headerActionsPlacement({ ...fixed, iconCount: 2 })).toBe("overlay");
         expect(headerActionsPlacement({ ...fixed, iconCount: 3 })).toBe("overlay");
         expect(headerActionsPlacement({ ...fixed, iconCount: 4 })).toBe("line");
+    });
+});
+
+describe("sourcesStacked", () => {
+    test("one source or an unmeasured wrapper never stacks", () => {
+        expect(sourcesStacked({ wrapperWidthPx: 50, sourceCount: 1, rootFontPx: 32 })).toBe(false);
+        expect(sourcesStacked({ wrapperWidthPx: 0, sourceCount: 3, rootFontPx: 32 })).toBe(false);
+    });
+
+    test("sources stack when a table column is narrower than 4rem", () => {
+        // Two sources: (wrapper − 12px strip − 100px move column) / 2 against 4 × 16 = 64px.
+        expect(sourcesStacked({ wrapperWidthPx: 240, sourceCount: 2, rootFontPx: 16 })).toBe(false);
+        expect(sourcesStacked({ wrapperWidthPx: 239, sourceCount: 2, rootFontPx: 16 })).toBe(true);
+        // Three sources use the 72px compact move column: (276 − 12 − 72) / 3 = 64px.
+        expect(sourcesStacked({ wrapperWidthPx: 276, sourceCount: 3, rootFontPx: 16 })).toBe(false);
+        expect(sourcesStacked({ wrapperWidthPx: 275, sourceCount: 3, rootFontPx: 16 })).toBe(true);
+        // A 320px window at 200% text: about 270px of header for two sources.
+        expect(sourcesStacked({ wrapperWidthPx: 270, sourceCount: 2, rootFontPx: 32 })).toBe(true);
     });
 });

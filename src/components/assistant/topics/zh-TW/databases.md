@@ -2,7 +2,7 @@
 id: databases
 title: 資料庫、開局探索器、局面搜尋、棋手與賽事
 summary: 新增或下載棋局資料庫、選取參考資料庫、在探索器中搜尋局面，以及瀏覽對局、棋手與賽事。
-source: b0fbc9368f4ebbf4
+source: d6eb036326eaad88
 ---
 
 資料庫與您的 PGN 檔案一同位在 [[page:library]] ({{label:SideBar.Library}}) 中，並儲存於 [[setting:databases-directory]]。
@@ -38,5 +38,6 @@ source: b0fbc9368f4ebbf4
 - 在來源下拉選單和 {{label:Board.Database.CompareWith}} 中選擇 {{label:Board.Database.LichessAll}} 或 {{label:Board.Database.LichessMaster}}（Lichess 線上探索器需要在 [[page:accounts]] 登入 Lichess 帳戶）。
 - 上方顯示 {{label:Board.Database.Stats}}（著法統計），下方顯示 {{label:Board.Database.Games}}（相符對局）；當兩個區域同時顯示時，可拖曳中間的分隔線分配高度。使用 {{label:Board.Database.HideGames}} 或 {{label:Board.Database.ShowGames}} 隱藏或顯示對局清單，使用設定齒輪展開或摺疊來源控制項——當面板為獨立區塊時，這兩個圖示位於面板標頭中；當其位於分頁中時，位於來源列的末尾。{{label:Board.Area.Notation}} 欄會顯示從目前棋盤局面開始的後續著法，並將下一步著法加粗。
 - 點擊 {{label:Board.Database.CompareWith}} 可並排檢視兩個來源，或開啟 {{label:Board.Database.Local.Position}} 在 {{label:Board.Database.Local.Exact}} 與 {{label:Board.Database.Local.Partial}} 局面搜尋之間切換（包括用於兵型結構搜尋的 {{label:Board.Database.Local.SimilarStructure}} 與用於自訂樣式的 {{label:Fen.Empty}}）。
+- 要同時關注多名棋手，在 {{label:Board.Database.CompareWith}} 中選擇 {{label:Board.Database.Players.FindMenu}}，選好資料庫，輸入姓名，然後點擊 {{label:Board.Database.Players.WhiteShort}} 或 {{label:Board.Database.Players.BlackShort}}。每名棋手在第二欄中有一個分頁；{{label:Board.Database.Players.Add}} 可再新增一名，最多八名。分頁下方的按鈕一鍵切換所選棋手的顏色和結果，{{label:Board.Database.Games}} 顯示該棋手的對局。
 - 你也可以在分析棋盤上將 {{label:Board.Tabs.Database}} 顯示為獨立區域，並使用 {{label:Board.Area.ReturnToTabs}} 將其放回分頁中。
 - 當透過 {{label:Databases.OpeningTree.Prepare}} 為資料庫棋手開啟棋盤時，探索器會先把參考資料庫作為額外一欄顯示在對手對局旁；點擊 {{label:Board.Database.RemoveReference}} 可隱藏一欄，點擊 {{label:Board.Database.AddColumn}} 可再新增一欄。

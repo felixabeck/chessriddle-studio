@@ -992,6 +992,158 @@ test("database-files: the local explorer options keep their controls legible and
     await expect(page.getByText(/Unexpected Tauri IPC command:/)).toHaveCount(0);
 });
 
+for (const surface of [
+    { name: "wide", width: 1440, scale: "100" },
+    { name: "narrow", width: 320, scale: "200" },
+] as const) {
+    test(`database-files: player tabs are added with Find player and switched with one click at ${surface.name}`, async ({
+        page,
+        mockScenario,
+    }) => {
+        const reference = { id: { id: gameOpeningFixture.databaseId }, kind: "database" };
+        await page.addInitScript(
+            ({ saved, scale }) => {
+                localStorage.setItem("reference-database", JSON.stringify(saved));
+                localStorage.setItem("font-size", scale);
+            },
+            { saved: reference, scale: surface.scale },
+        );
+        await page.setViewportSize({ width: surface.width, height: 1000 });
+        const giri = { id: 4, name: "Giri, Anish", elo: 2760, game_count: 1200 };
+        await mockScenario({
+            commands: filesWorkspaceCommands([[]], {
+                ...gameOpeningCommands,
+                get_progress: { result: null },
+                linked_collections_supported: { result: true },
+                list_linked_collections: { result: [] },
+                search_position: { result: [[], []] },
+                get_players: { result: { data: [giri], count: null } },
+                get_player: { result: giri },
+            }),
+        });
+        await page.goto("/library");
+        await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+        await expect(
+            page.getByRole("button", { name: "Open database", exact: true }),
+        ).toBeVisible();
+        // The text size is the one this surface asks for, so the fit below is measured at it.
+        await expect(page.locator("html")).toHaveCSS(
+            "font-size",
+            surface.scale === "100" ? "16px" : "32px",
+        );
+        await goToBoards(page);
+        await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+        await page.getByRole("tab", { name: "Database", exact: true }).click();
+        await page.getByRole("button", { name: "Show database settings", exact: true }).click();
+
+        // Compare with → Find player…: the board's database, a name, then W.
+        await page.getByRole("button", { name: "Compare with a database", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Find player…", exact: true }).click();
+        const find = page.locator("[data-find-player]");
+        await expect(find).toBeVisible();
+        await find.getByRole("textbox", { name: "Player name", exact: true }).fill("Giri");
+        await find.getByRole("button", { name: "Add Giri, Anish as White", exact: true }).click();
+        await expect(find).toHaveCount(0);
+
+        const tabs = page.getByRole("group", { name: "Players", exact: true });
+        await expect(
+            tabs.getByRole("button", { name: "Giri, Anish (W)", exact: true }),
+        ).toHaveAttribute("aria-pressed", "true");
+        const results = page.getByRole("group", { name: "Result", exact: true });
+        await results.getByRole("button", { name: "Won", exact: true }).click();
+        await expect(results.getByRole("button", { name: "Won", exact: true })).toHaveAttribute(
+            "aria-pressed",
+            "true",
+        );
+        // Black moves the same tab to Black and keeps it selected.
+        await page
+            .getByRole("group", { name: "Color", exact: true })
+            .getByRole("button", { name: "Black", exact: true })
+            .click();
+        await expect(
+            tabs.getByRole("button", { name: "Giri, Anish (B)", exact: true }),
+        ).toHaveAttribute("aria-pressed", "true");
+
+        // A second tab of the same player as White; the games list follows the selected tab.
+        await tabs.getByRole("button", { name: "Add a player", exact: true }).click();
+        await find.getByRole("textbox", { name: "Player name", exact: true }).fill("Giri");
+        await find.getByRole("button", { name: "Add Giri, Anish as White", exact: true }).click();
+        await expect(tabs.locator("[data-player-tab]")).toHaveCount(2);
+        await expect(
+            tabs.getByRole("button", { name: "Giri, Anish (W)", exact: true }),
+        ).toHaveAttribute("aria-pressed", "true");
+        await expect(page.locator('[aria-label="Games from"]')).toContainText("Giri, Anish (W)");
+
+        // Every control of both columns stays inside its column, at this width and text size.
+        const column = page.locator("[data-explorer-source]").nth(1);
+        const fit = await page.locator("[data-explorer-source]").evaluateAll((cells) =>
+            cells.map((cell) => {
+                const bounds = cell.getBoundingClientRect();
+                return {
+                    sideways: cell.scrollWidth - cell.clientWidth,
+                    outside: [...cell.querySelectorAll("button")].filter((button) => {
+                        const box = button.getBoundingClientRect();
+                        return box.left < bounds.left - 1 || box.right > bounds.right + 1;
+                    }).length,
+                };
+            }),
+        );
+        expect(fit).toEqual([
+            { sideways: 0, outside: 0 },
+            { sideways: 0, outside: 0 },
+        ]);
+        if (surface.name === "wide") {
+            await page.mouse.move(0, 0);
+            await expect(column).toHaveScreenshot("explorer-player-tabs.png");
+
+            // A panel too narrow for two columns but wide enough for the icons beside a source:
+            // the sources stack and the icons sit over the first one, which keeps their room.
+            const sourcesGrid = page.locator("[data-sources]");
+            await sourcesGrid.evaluate((grid) => {
+                const panel = grid.parentElement?.parentElement;
+                if (panel) panel.style.width = "236px";
+            });
+            await expect(sourcesGrid).toHaveAttribute("data-stacked", "");
+            await expect(sourcesGrid).toHaveAttribute("data-overlay-actions", "true");
+            const clash = await sourcesGrid.evaluate((grid) => {
+                const icons = [
+                    ...(grid.parentElement?.querySelectorAll(
+                        ":scope > :not([data-sources]) button",
+                    ) ?? []),
+                ].map((icon) => icon.getBoundingClientRect());
+                const first = grid.querySelector("[data-explorer-source]");
+                const controls = [...(first?.querySelectorAll("button, input") ?? [])].map(
+                    (control) => control.getBoundingClientRect(),
+                );
+                const overlaps = (a: DOMRect, b: DOMRect) =>
+                    a.left < b.right - 0.5 &&
+                    b.left < a.right - 0.5 &&
+                    a.top < b.bottom - 0.5 &&
+                    b.top < a.bottom - 0.5;
+                return {
+                    icons: icons.length,
+                    controls: controls.length,
+                    overlapping: icons.filter((icon) =>
+                        controls.some((control) => overlaps(icon, control)),
+                    ).length,
+                };
+            });
+            expect(clash.icons).toBeGreaterThan(0);
+            expect(clash.controls).toBeGreaterThan(0);
+            expect(clash.overlapping).toBe(0);
+            // The last source, on a later line, keeps only the padding every source has.
+            const paddings = await sourcesGrid.evaluate((grid) =>
+                [...grid.querySelectorAll(":scope > [data-explorer-source]")].map((cell) =>
+                    Number.parseFloat(getComputedStyle(cell).paddingRight),
+                ),
+            );
+            expect(paddings).toHaveLength(2);
+            expect(paddings[1]).toBeLessThan(paddings[0]);
+        }
+        await expect(page.getByText(/Unexpected Tauri IPC command:/)).toHaveCount(0);
+    });
+}
+
 function linkedLibraryFixture() {
     const file = { ...gameOpeningFixture.file, metadata: { type: "game", tags: [] } };
     const database = { id: { id: gameOpeningFixture.databaseId }, kind: "database" };
@@ -4517,7 +4669,11 @@ test("database-files: a local database sits beside Lichess All with Lichess tota
     await page.getByRole("button", { name: "Show database settings", exact: true }).click();
     await page.mouse.move(0, 0);
     await page.getByRole("button", { name: "Compare with a database" }).click();
-    await expect(page.getByRole("menuitem")).toHaveText(["Lichess All", "Lichess Masters"]);
+    await expect(page.getByRole("menuitem")).toHaveText([
+        "Lichess All",
+        "Lichess Masters",
+        "Find player…",
+    ]);
     await page.getByRole("menuitem", { name: "Lichess All", exact: true }).click();
 
     const sources = page.locator("[data-explorer-source]");
@@ -5238,12 +5394,15 @@ test("database-files: Prepare on board shows a linked opponent's over-the-board,
 
     const sources = page.locator("[data-explorer-source]");
     await expect(sources).toHaveCount(3);
-    // The first column can be exchanged; online games and reference database are fixed titles.
+    // The first column can be exchanged; the opponent is the first player tab, and the reference
+    // database a fixed title.
     await expect(sources.nth(0).getByRole("textbox")).toHaveValue(gameOpeningFixture.databaseTitle);
-    await expect(sources.nth(1)).toContainText("First White (online)");
+    await expect(
+        sources.nth(1).getByRole("button", { name: "First White (W)", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
     await expect(sources.nth(1).getByRole("textbox")).toHaveCount(0);
     await expect(
-        sources.nth(1).getByRole("button", { name: "Remove comparison database", exact: true }),
+        sources.nth(1).getByRole("button", { name: "Close First White (W)", exact: true }),
     ).toBeVisible();
     await expect(sources.nth(2)).toContainText("Mega Reference");
     await expect(sources.nth(2).getByRole("textbox")).toHaveCount(0);
@@ -5286,17 +5445,30 @@ test("database-files: Prepare on board shows a linked opponent's over-the-board,
     await page.keyboard.press("Escape");
     await expect(filters).toHaveCount(0);
     await comparisonFilters.click();
-    await expect(filters.getByRole("radio", { name: "White", exact: true })).toBeChecked();
+    // The tab's colour is its own one-click button; the filters offer no colour or player.
+    await expect(filters.getByRole("radio")).toHaveCount(0);
     await expect(filters.getByRole("textbox", { name: "Search" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(filters).toHaveCount(0);
     await expect(page.getByText(/Unexpected Tauri IPC command:/)).toHaveCount(0);
-    // All three headers end on one line: the titled columns are as tall as the selectable one.
-    const bottoms = await sources.evaluateAll((cells) =>
-        cells.map((cell) => Math.round(cell.getBoundingClientRect().bottom)),
+    await expect(
+        sources
+            .nth(1)
+            .getByRole("group", { name: "Color", exact: true })
+            .getByRole("button", { name: "White", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    // Every header's controls stay inside its column: the buttons wrap rather than run under the
+    // next column or the header's icons.
+    const fit = await sources.evaluateAll((cells) =>
+        cells.map((cell) => {
+            const bounds = cell.getBoundingClientRect();
+            return [...cell.querySelectorAll("button")].filter((button) => {
+                const box = button.getBoundingClientRect();
+                return box.left < bounds.left - 1 || box.right > bounds.right + 1;
+            }).length;
+        }),
     );
-    expect(bottoms[1]).toBe(bottoms[0]);
-    expect(bottoms[2]).toBe(bottoms[0]);
+    expect(fit).toEqual([0, 0, 0]);
     const assertTableFitsPanel = async () => {
         const overflow = await page.evaluate(() => {
             const table = document.querySelector<HTMLElement>(".mantine-datatable-table");

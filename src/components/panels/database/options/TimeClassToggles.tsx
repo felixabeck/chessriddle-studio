@@ -45,7 +45,8 @@ function TimeClassToggles({
   const { t } = useTranslation();
   const chosen = normalizeTimeClasses(value);
   return (
-    <Group gap={2} wrap="nowrap" role="group" aria-label={t("Board.Database.TimeClasses")}>
+    // In a narrow column the buttons wrap instead of running past its edge.
+    <Group gap={2} wrap="wrap" role="group" aria-label={t("Board.Database.TimeClasses")}>
       <Button
         size="compact-sm"
         variant={chosen ? "subtle" : "filled"}

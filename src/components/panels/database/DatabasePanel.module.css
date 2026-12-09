@@ -35,6 +35,17 @@
   grid-column-start: 2;
 }
 
+/* Too narrow for the table's columns (`sourcesStacked`): each source takes the full width, so
+   the first one no longer skips the Move column. */
+.sources[data-sources][data-stacked] {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--mantine-spacing-xs);
+}
+
+.sources[data-sources][data-stacked] > [data-explorer-source]:first-of-type {
+  grid-column-start: auto;
+}
+
 /* The header's actions sit over the end of the sources' first line, collapsed (captions) and
    expanded (source controls) alike, so the grid keeps the table's full width. */
 .header {
@@ -50,6 +61,18 @@
    count (`headerActionsReserveRem`). */
 .sources[data-overlay-actions="true"] > [data-explorer-source]:last-child {
   padding-inline-end: var(--explorer-actions-reserve);
+}
+
+/* Stacked, the icons sit over the first source's line: the first source keeps their room, and
+   the last source, on a later line, gets back the padding every source has. */
+.sources[data-sources][data-stacked][data-overlay-actions="true"]
+  > [data-explorer-source]:first-of-type {
+  padding-inline-end: var(--explorer-actions-reserve);
+}
+
+.sources[data-sources][data-stacked][data-overlay-actions="true"]
+  > [data-explorer-source]:last-child {
+  padding-inline-end: var(--mantine-spacing-xs);
 }
 
 .actions {

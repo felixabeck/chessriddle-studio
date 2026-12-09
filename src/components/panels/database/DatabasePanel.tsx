@@ -8,11 +8,13 @@ import { ChevronDown, Plus, Settings, X } from "lucide-react";
 import {
   type CSSProperties,
   memo,
+  type ReactElement,
   type ReactNode,
   useCallback,
   useContext,
   useEffect,
   useRef,
+  useState,
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -21,7 +23,7 @@ import { useDragResize } from "@/hooks/useDragResize";
 import { useMeasuredElementSize } from "@/hooks/useMeasuredElementSize";
 import { useRootFontPx } from "@/hooks/useRootFontPx";
 import { useStore } from "zustand";
-import type { DatabaseHandle, NormalizedGame } from "@/bindings";
+import type { DatabaseHandle, NormalizedGame, Player } from "@/bindings";
 import { PanelAreaChromeContext } from "@/components/boards/PanelArea";
 import { IconAction } from "@/components/common/IconAction";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
@@ -57,16 +59,29 @@ import {
 } from "@/state/atoms";
 import { roundRem } from "@/state/remPreference";
 import { databaseHandleFromKey, databaseHandleKey, type Opening } from "@/utils/db";
-import { playerResultFilter } from "@/state/explorerPlayers";
+import {
+  type PlayerDatabaseStatus,
+  type PlayerEntry,
+  type PlayersComparison,
+  playerResultFilter,
+  withoutPlayer,
+  withPlayerAdded,
+  withPlayerSelected,
+  withSelectedPlayerChanged,
+} from "@/state/explorerPlayers";
+import { MAX_SHOWN_PLAYERS, playerIdentity } from "@/utils/pathCapabilities";
 import classes from "./DatabasePanel.module.css";
 import {
   addFurtherColumn,
   comparisonState,
   furtherColumnChoices,
   pinnedReferenceState,
+  playerDatabaseStatus,
   shownFurtherColumns,
 } from "./explorerComparison";
 import ExplorerSourceHeader, { ExplorerSourceCaption } from "./ExplorerSourceHeader";
+import FindPlayerPopover from "./FindPlayerPopover";
+import { PlayerTabButtons, PlayerTabStrip, playerResultLabel, playerTabLabel } from "./PlayerTabs";
 import { lichessFiltersActive, localFilterSummary, masterFiltersActive } from "./filterSummary";
 import GamesTable from "./GamesTable";
 import NoDatabaseWarning from "./NoDatabaseWarning";
@@ -78,7 +93,11 @@ import { type ExplorerFilters, isDefaultExplorerFilters } from "@/state/explorer
 import { useCollectionCurrency } from "@/state/linkedCollections";
 import { failureUnlessCancelled } from "@/platform/errors";
 import MasterOptionsPanel from "./options/MastersOptionsPanel";
-import { headerActionsPlacement, headerActionsReserveRem } from "./headerActionsFit";
+import {
+  headerActionsPlacement,
+  headerActionsReserveRem,
+  sourcesStacked,
+} from "./headerActionsFit";
 import PositionSearchControl from "./PositionSearchControl";
 import { useExplorerFilters } from "./useExplorerFilters";
 import { usePlayerName } from "./usePlayerName";
@@ -301,12 +320,7 @@ function DatabasePanel() {
   // A player filter is named in each header, so a board says whose games it shows.
   const primaryPlayerName = usePlayerName(effectiveReferenceDatabase, localFilters.player);
   const comparisonPlayerName = usePlayerName(comparisonDatabase, comparisonFilters.filters.player);
-  /** A player tab's name with the colour searched, e.g. "Gukesh D (B)". */
-  const playerTabLabel = (name: string | undefined, color: "white" | "black") =>
-    t(color === "white" ? "Board.Database.Players.TabWhite" : "Board.Database.Players.TabBlack", {
-      name: name || t("Board.Database.Local.Player"),
-    });
-  const playerTabTitle = playerTab ? playerTabLabel(comparisonPlayerName, playerTab.color) : "";
+  const playerTabTitle = playerTab ? playerTabLabel(t, comparisonPlayerName, playerTab.color) : "";
   const pinnedReferencePlayerName = usePlayerName(
     pinnedReferenceDatabase,
     pinnedReferenceFilters.filters.player,
@@ -498,7 +512,67 @@ function DatabasePanel() {
     !pinned &&
     firstSet &&
     comparison.kind === "none" &&
-    (comparisonLocalChoices.length > 0 || comparisonOnlineChoices.length > 0);
+    (comparisonLocalChoices.length > 0 ||
+      comparisonOnlineChoices.length > 0 ||
+      readableDatabases.length > 0);
+
+  // The player tabs are written where they live: a pinned tab's own, else the app-wide comparison,
+  // whose database or Lichess choice they replace. Until the database list has answered, a tab's
+  // database cannot be judged, so nothing is written.
+  const playerStatus = listedDatabases ? playerDatabaseStatus(listedDatabases) : null;
+  const updatePlayers = (
+    update: (
+      current: PlayersComparison | null,
+      status: (entry: PlayerEntry) => PlayerDatabaseStatus,
+    ) => PlayersComparison | null,
+  ) => {
+    if (!playerStatus) return;
+    if (pinned) {
+      setPinnedComparison((current) => update(current, playerStatus));
+      return;
+    }
+    setStoredComparison((current) =>
+      update(isPlayersComparisonSource(current) ? current : null, playerStatus),
+    );
+  };
+  const [findPlayerOpen, setFindPlayerOpen] = useState(false);
+  const canAddPlayer =
+    (comparison.kind === "players" ? comparison.shown.length : 0) < MAX_SHOWN_PLAYERS;
+  const addPlayer = (database: DatabaseHandle, player: Player, color: PlayerEntry["color"]) => {
+    clearSearchCache();
+    updatePlayers((current, status) =>
+      withPlayerAdded(current, { database, player: player.id, color, result: "any" }, status),
+    );
+    setGamesSource("comparison");
+  };
+  const selectPlayer = (entry: PlayerEntry) => {
+    updatePlayers(
+      (current, status) => current && withPlayerSelected(current, playerIdentity(entry), status),
+    );
+    setGamesSource("comparison");
+  };
+  const closePlayer = (entry: PlayerEntry) =>
+    updatePlayers(
+      (current, status) => current && withoutPlayer(current, playerIdentity(entry), status),
+    );
+  const changeSelectedPlayer = (change: Partial<Pick<PlayerEntry, "color" | "result">>) => {
+    if (comparison.kind !== "players") return;
+    const target = comparison.selected;
+    updatePlayers(
+      (current, status) => current && withSelectedPlayerChanged(current, target, change, status),
+    );
+  };
+  const findPlayerPopover = (target: ReactElement, defaultDatabase: DatabaseHandle | null) => (
+    <FindPlayerPopover
+      target={target}
+      opened={findPlayerOpen}
+      onClose={() => setFindPlayerOpen(false)}
+      databases={readableDatabases}
+      defaultDatabase={defaultDatabase}
+      canAdd={canAddPlayer}
+      onPick={addPlayer}
+    />
+  );
   const canAddFurther = pinned && furtherChoices.length > 0;
 
   const titledSource = (title: string) => (
@@ -539,8 +613,6 @@ function DatabasePanel() {
     name?: string;
     /** A source that cannot be exchanged shows this title instead of the select. */
     fixedTitle?: string;
-    /** A player tab: its player, colour and result are its own, so the form offers none. */
-    isPlayerTab?: boolean;
     binding: Pick<ReturnType<typeof useExplorerFilters>, "filters" | "setFilters">;
     playerName: string | undefined;
     action?: ReactNode;
@@ -565,7 +637,6 @@ function DatabasePanel() {
           database={source.database}
           filters={source.binding.filters}
           setFilters={source.binding.setFilters}
-          isPlayerTab={source.isPlayerTab}
         />
       }
       action={source.action}
@@ -601,6 +672,58 @@ function DatabasePanel() {
       <X size="0.875rem" />
     </IconAction>
   );
+  // The players column's filters without the tab's own player and result: the tab, its buttons
+  // and the collapsed caption's lead name those, so the filter summaries leave them out.
+  const sharedComparisonFilters: ExplorerFilters = {
+    ...comparisonFilters.filters,
+    player: null,
+    result: "any",
+  };
+  const playersHeader = (shown: PlayerEntry[], selected: PlayerEntry) => (
+    <ExplorerSourceHeader
+      key="comparison"
+      tabs={
+        <PlayerTabStrip
+          shown={shown}
+          selected={selected}
+          onSelect={selectPlayer}
+          // Each tab closes itself, and closing the last one removes the column.
+          onClose={closePlayer}
+          actions={findPlayerPopover(
+            <IconAction
+              label={t("Board.Database.Players.Add")}
+              variant="subtle"
+              size="sm"
+              onClick={() => setFindPlayerOpen((open) => !open)}
+            >
+              <Plus size="0.875rem" />
+            </IconAction>,
+            selected.database,
+          )}
+        />
+      }
+      filterLabel={localFilterSummary(sharedComparisonFilters, t)}
+      filters={
+        <LocalFiltersForm
+          database={selected.database}
+          filters={comparisonFilters.filters}
+          setFilters={comparisonFilters.setFilters}
+          isPlayerTab
+        />
+      }
+      quickFilters={
+        <>
+          <PlayerTabButtons entry={selected} onChange={changeSelectedPlayer} />
+          <TimeClassToggles
+            value={comparisonFilters.filters.time_classes}
+            onChange={(time_classes) =>
+              comparisonFilters.setFilters((current) => ({ ...current, time_classes }))
+            }
+          />
+        </>
+      }
+    />
+  );
   const firstHeader =
     firstSource === "local"
       ? localSourceHeader({
@@ -633,15 +756,7 @@ function DatabasePanel() {
           action: removeAction(t("Board.Database.RemoveComparison"), removeComparison),
         })
       : comparison.kind === "players"
-        ? localSourceHeader({
-            key: "comparison",
-            database: comparison.selected.database,
-            fixedTitle: playerTabTitle,
-            isPlayerTab: true,
-            binding: comparisonFilters,
-            playerName: comparisonPlayerName,
-            action: removeAction(t("Board.Database.RemoveComparison"), removeComparison),
-          })
+        ? playersHeader(comparison.shown, comparison.selected)
         : comparison.kind === "online"
           ? onlineSourceHeader({
               key: "comparison",
@@ -699,11 +814,14 @@ function DatabasePanel() {
     name: string;
     filters: ExplorerFilters;
     playerName: string | undefined;
+    /** What the source narrows before its filters, e.g. a player tab's result. */
+    lead?: string | null;
   }) => (
     <ExplorerSourceCaption
       key={source.key}
       name={source.name}
       detail={[
+        source.lead ?? null,
         isDefaultExplorerFilters(source.filters)
           ? null
           : localFilterSummary(source.filters, t, source.playerName),
@@ -740,8 +858,12 @@ function DatabasePanel() {
       localCaption({
         key: "comparison",
         name: playerTabTitle,
-        filters: comparisonFilters.filters,
-        playerName: comparisonPlayerName,
+        lead:
+          comparison.selected.result === "any"
+            ? null
+            : playerResultLabel(t, comparison.selected.result),
+        filters: sharedComparisonFilters,
+        playerName: undefined,
       }),
     comparison.kind === "online" && onlineCaption("comparison", comparison.source),
     ...furtherShown.map((column) =>
@@ -801,6 +923,7 @@ function DatabasePanel() {
     local: SelectItem[],
     online: SelectItem[],
     choose: (value: string) => void,
+    findPlayerItem?: ReactNode,
   ) => (
     <Menu position="bottom-end" withinPortal>
       <Menu.Target>
@@ -808,7 +931,10 @@ function DatabasePanel() {
           <Plus size="0.875rem" />
         </IconAction>
       </Menu.Target>
-      <Menu.Dropdown>{groupedMenu(local, online, choose)}</Menu.Dropdown>
+      <Menu.Dropdown>
+        {groupedMenu(local, online, choose)}
+        {findPlayerItem}
+      </Menu.Dropdown>
     </Menu>
   );
 
@@ -884,11 +1010,25 @@ function DatabasePanel() {
       {showsPositionSearch && <PositionSearchControl boardFen={debouncedFen} />}
       {showsAddSource &&
         (canCompare
-          ? addSourceMenu(
-              t("Board.Database.CompareWith"),
-              comparisonLocalChoices,
-              comparisonOnlineChoices,
-              chooseComparison,
+          ? findPlayerPopover(
+              // The menu is no element to anchor to, so Find player opens below this wrapper.
+              <Box component="span" display="inline-flex">
+                {addSourceMenu(
+                  t("Board.Database.CompareWith"),
+                  comparisonLocalChoices,
+                  comparisonOnlineChoices,
+                  chooseComparison,
+                  readableDatabases.length > 0 && (
+                    <>
+                      <Menu.Label>{t("Board.Database.Players.Tabs")}</Menu.Label>
+                      <Menu.Item onClick={() => setFindPlayerOpen(true)}>
+                        {t("Board.Database.Players.FindMenu")}
+                      </Menu.Item>
+                    </>
+                  ),
+                )}
+              </Box>,
+              effectiveReferenceDatabase,
             )
           : addSourceMenu(
               t("Board.Database.AddColumn"),
@@ -931,10 +1071,16 @@ function DatabasePanel() {
   );
   const rootFont = useRootFontPx();
   const { ref: headerRef, width: headerWidthPx } = useMeasuredElementSize<HTMLDivElement>();
+  const stacked = sourcesStacked({
+    wrapperWidthPx: headerWidthPx,
+    sourceCount: statsSources?.length ?? 1,
+    rootFontPx: rootFont,
+  });
   const actionsPlacement = headerActionsPlacement({
     collapsed,
     wrapperWidthPx: headerWidthPx,
-    sourceCount: statsSources?.length ?? 1,
+    // Stacked, each source has the full width, as a single source has.
+    sourceCount: stacked ? 1 : (statsSources?.length ?? 1),
     iconCount: headerIconCount,
     rootFontPx: rootFont,
   });
@@ -1031,6 +1177,7 @@ function DatabasePanel() {
         <div
           className={classes.sources}
           data-sources={statsSources ? String(statsSources.length) : undefined}
+          data-stacked={stacked ? "" : undefined}
           data-collapsed={collapsed ? "" : undefined}
           data-overlay-actions={overlayActions ? "true" : undefined}
         >

@@ -2,7 +2,7 @@
 id: databases
 title: Bases de datos, explorador, búsqueda de posición, jugadores y torneos
 summary: Añade o descarga bases de datos de partidas, elige una base de referencia, busca posiciones en el explorador y consulta partidas, jugadores y torneos.
-source: b0fbc9368f4ebbf4
+source: d6eb036326eaad88
 ---
 
 Las bases de datos viven en [[page:library]] ({{label:SideBar.Library}}) junto a tus archivos PGN y se guardan en [[setting:databases-directory]].
@@ -38,5 +38,6 @@ En el tablero de análisis, abre {{label:Board.Tabs.Database}} para usar el expl
 - Elige {{label:Board.Database.LichessAll}} o {{label:Board.Database.LichessMaster}} en el menú de fuentes y en {{label:Board.Database.CompareWith}} (los exploradores en línea de Lichess requieren una cuenta de Lichess con sesión iniciada en [[page:accounts]]).
 - {{label:Board.Database.Stats}} (estadísticas de jugadas) aparece arriba y {{label:Board.Database.Games}} (partidas coincidentes) debajo; mientras se muestran ambas regiones, arrastra el divisor entre ellas para repartir la altura. Usa {{label:Board.Database.HideGames}} o {{label:Board.Database.ShowGames}} para ocultar o mostrar la lista de partidas, y el engranaje de ajustes para desplegar o plegar los controles de fuentes — ambos están en la cabecera del panel cuando es un mosaico propio y al final de la fila de fuentes cuando está en las pestañas. La columna {{label:Board.Area.Notation}} muestra las jugadas desde la posición del tablero, con la siguiente jugada en negrita.
 - Haz clic en {{label:Board.Database.CompareWith}} para ver dos fuentes lado a lado, o abre {{label:Board.Database.Local.Position}} para alternar entre búsqueda de posición {{label:Board.Database.Local.Exact}} y {{label:Board.Database.Local.Partial}} (incluida {{label:Board.Database.Local.SimilarStructure}} para buscar por estructura de peones y {{label:Fen.Empty}} para patrones personalizados).
+- Para seguir a varios jugadores a la vez, elige {{label:Board.Database.Players.FindMenu}} en {{label:Board.Database.CompareWith}}, escoge una base de datos, escribe un nombre y pulsa {{label:Board.Database.Players.WhiteShort}} o {{label:Board.Database.Players.BlackShort}}. Cada jugador recibe una pestaña en la segunda columna; {{label:Board.Database.Players.Add}} añade otro, hasta ocho. Los botones bajo las pestañas cambian con un clic el color y el resultado del jugador seleccionado, y {{label:Board.Database.Games}} muestra las partidas de ese jugador.
 - También puedes mostrar {{label:Board.Tabs.Database}} como su propia área en el tablero de análisis y usar {{label:Board.Area.ReturnToTabs}} para devolverla a las pestañas.
 - Cuando {{label:Databases.OpeningTree.Prepare}} abre un tablero para un jugador de la base de datos, el explorador empieza con tu base de referencia como columna adicional junto a las partidas del rival; haz clic en {{label:Board.Database.RemoveReference}} para ocultar una columna o en {{label:Board.Database.AddColumn}} para añadir otra.

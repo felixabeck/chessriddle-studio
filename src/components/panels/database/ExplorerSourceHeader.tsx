@@ -12,7 +12,8 @@ const ACTION_ALLOWANCE = 30;
 
 /**
  * One explorer source in the sources bar: its database select, the button that names its active
- * filters and opens them, and the filters it offers in one click (`quickFilters`).
+ * filters and opens them, and the filters it offers in one click (`quickFilters`). A players
+ * column puts its tabs on a row of their own above them (`tabs`).
  */
 function ExplorerSourceHeader({
   select,
@@ -21,6 +22,7 @@ function ExplorerSourceHeader({
   filters,
   action,
   quickFilters,
+  tabs,
 }: {
   select?: ReactNode;
   filterLabel: string;
@@ -28,10 +30,12 @@ function ExplorerSourceHeader({
   filters: ReactNode;
   action?: ReactNode;
   quickFilters?: ReactNode;
+  tabs?: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
-    <Stack gap={0} miw={0} flex={1} data-explorer-source>
+    <Stack gap={4} miw={0} flex={1} data-explorer-source>
+      {tabs}
       {/* In a narrow cell the filter button moves below the select instead of squeezing its name. */}
       <Group gap="xs" wrap="wrap">
         {(select || action) && (

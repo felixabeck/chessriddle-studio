@@ -2,7 +2,7 @@
 id: databases
 title: Базы данных, обозреватель, поиск позиций, игроки и турниры
 summary: Добавление и загрузка баз партий, выбор справочной базы, поиск позиций в обозревателе, а также просмотр партий, игроков и турниров.
-source: b0fbc9368f4ebbf4
+source: d6eb036326eaad88
 ---
 
 Базы данных находятся в [[page:library]] ({{label:SideBar.Library}}) рядом с вашими PGN-файлами и хранятся в каталоге [[setting:databases-directory]].
@@ -38,5 +38,6 @@ source: b0fbc9368f4ebbf4
 - Выберите {{label:Board.Database.LichessAll}} или {{label:Board.Database.LichessMaster}} в меню источников и в {{label:Board.Database.CompareWith}} (онлайн-обозреватели Lichess требуют авторизованного аккаунта Lichess на странице [[page:accounts]]).
 - {{label:Board.Database.Stats}} (статистика ходов) отображается сверху, а {{label:Board.Database.Games}} (подходящие партии) — снизу; пока показаны обе области, перетащите разделитель между ними, чтобы распределить высоту. Используйте {{label:Board.Database.HideGames}} или {{label:Board.Database.ShowGames}}, чтобы скрыть или показать список партий, и значок шестерёнки настроек, чтобы развернуть или свернуть элементы управления источниками — обе кнопки находятся в заголовке панели, когда она открыта как отдельная плитка, и в конце строки источников, когда она находится во вкладках. Столбец {{label:Board.Area.Notation}} показывает ходы от позиции на доске, выделяя следующий ход полужирным.
 - Нажмите {{label:Board.Database.CompareWith}}, чтобы сравнить два источника рядом, или откройте {{label:Board.Database.Local.Position}} для переключения между режимами поиска позиции {{label:Board.Database.Local.Exact}} и {{label:Board.Database.Local.Partial}} (включая {{label:Board.Database.Local.SimilarStructure}} для поиска по пешечной структуре и {{label:Fen.Empty}} для произвольных шаблонов).
+- Чтобы следить сразу за несколькими игроками, выберите {{label:Board.Database.Players.FindMenu}} в {{label:Board.Database.CompareWith}}, выберите базу, введите имя и нажмите {{label:Board.Database.Players.WhiteShort}} или {{label:Board.Database.Players.BlackShort}}. Каждый игрок получает вкладку во втором столбце; {{label:Board.Database.Players.Add}} добавляет ещё одного, до восьми. Кнопки под вкладками одним нажатием меняют цвет и результат выбранного игрока, а {{label:Board.Database.Games}} показывает его партии.
 - Вы также можете отобразить {{label:Board.Tabs.Database}} как отдельную область на доске анализа и использовать {{label:Board.Area.ReturnToTabs}}, чтобы вернуть её во вкладки.
 - Когда кнопка {{label:Databases.OpeningTree.Prepare}} открывает доску для игрока базы данных, обозреватель начинает со справочной базы как дополнительного столбца рядом с партиями соперника; нажмите {{label:Board.Database.RemoveReference}}, чтобы скрыть столбец, или {{label:Board.Database.AddColumn}}, чтобы добавить ещё один.
