@@ -1297,6 +1297,61 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
     });
   });
 
+  test.each([
+    {
+      kind: "material" as const,
+      action: "written" as const,
+      section: "training",
+      search: { section: "training", kind: undefined, view: "materials" },
+      view: "materials",
+      showArchived: false,
+    },
+    {
+      kind: "coachNote" as const,
+      action: "archived" as const,
+      section: "profile",
+      search: { section: "profile", kind: undefined, view: undefined },
+      view: "week",
+      showArchived: true,
+    },
+  ])(
+    "Open on a $kind change goes to its own place (step 21)",
+    async ({ kind, action, section, search, view, showArchived }) => {
+      const store = createStore();
+      await store.set(coachConnectionsAtom);
+      store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+      store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+      store.set(coachNotebookShowArchivedAtom, false);
+      const change = makeChange({
+        id: "chg-routed",
+        action,
+        entryKind: kind,
+        entryId: "e-routed",
+        entryTitle: "Routed",
+      });
+      store.set(personalConversationAtom, {
+        id: "conv-routed",
+        messages: [
+          { id: "u1", role: "user", text: "Save this" },
+          {
+            id: "a1",
+            role: "assistant",
+            text: "Saved.",
+            state: "completed",
+            turnId: "turn-routed",
+            changes: { status: "loaded", changes: [change] },
+          },
+        ],
+      });
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      await click(el.querySelector('[data-testid="coach-change-open-chg-routed"]'));
+      expect(store.get(coachSectionAtom)).toBe(section);
+      expect(mocks.navigate).toHaveBeenCalledWith({ to: "/coach", search });
+      expect(store.get(coachTrainingViewAtom)).toBe(view);
+      expect(store.get(coachNotebookShowArchivedAtom)).toBe(showArchived);
+    },
+  );
+
   test("undoing a later change of the same entry in one turn re-reads the log and restores Undo on the earlier write", async () => {
     const store = createStore();
     await store.set(coachConnectionsAtom);

@@ -32,7 +32,22 @@ vi.mock("@/platform/tauri", () => ({
   },
 }));
 
+// The Coach-notes list is the Notebook's own component (tested in NotebookSection.test.tsx); here
+// only where and when the Profile section shows it.
+vi.mock("./NotebookSection", () => ({
+  NotebookSection: (props: { coachNotesOnly?: boolean }) => (
+    <div data-testid="stub-notebook-section" data-coach-notes-only={String(props.coachNotesOnly)} />
+  ),
+}));
+
+vi.mock("@/state/coachAvailability", async () => {
+  const { atom } = await import("jotai");
+  return { coachEnabledAtom: atom(false) };
+});
+
 const { ProfileSection } = await import("./ProfileSection");
+const { coachEnabledAtom } = await import("@/state/coachAvailability");
+const { getDefaultStore } = await import("jotai");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -109,7 +124,7 @@ describe("ProfileSection", () => {
     expect(host.textContent).toContain("Coach.Profile.Saved");
   });
 
-  test("the background comes first, takes a long text whole and is not saved over its limit", async () => {
+  test("the background comes last, takes a long text whole and is not saved over its limit", async () => {
     mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
     mocks.notebookSetPlayerProfileField.mockImplementation(
       async (_field: string, text: string) => ({
@@ -119,8 +134,14 @@ describe("ProfileSection", () => {
     await render();
 
     const fields = [...host.querySelectorAll('[data-testid^="coach-profile-field-"]')];
-    expect(fields[0].getAttribute("data-testid")).toBe("coach-profile-field-background");
+    expect(fields[0].getAttribute("data-testid")).toBe("coach-profile-field-style");
+    expect(fields.at(-1)?.getAttribute("data-testid")).toBe("coach-profile-field-background");
     expect(fields).toHaveLength(7);
+    expect(
+      host.querySelector(
+        '[data-testid="coach-profile-background"] [data-testid="coach-profile-field-background"]',
+      ),
+    ).not.toBeNull();
     // Nothing is cut: no `maxLength` on any field.
     expect(field("background").hasAttribute("maxlength")).toBe(false);
     expect(field("style").hasAttribute("maxlength")).toBe(false);
@@ -185,7 +206,15 @@ describe("ProfileSection", () => {
     await act(async () => {
       field("other").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
     });
-    expect(host.querySelector('[data-testid="coach-profile-save-error"]')).not.toBeNull();
+    // A short field's failure shows in the short fields' card, not the background's (step 21).
+    expect(
+      host.querySelector('[data-testid="coach-profile"] [data-testid="coach-profile-save-error"]'),
+    ).not.toBeNull();
+    expect(
+      host.querySelector(
+        '[data-testid="coach-profile-background"] [data-testid="coach-profile-save-error"]',
+      ),
+    ).toBeNull();
   });
 
   test("a new revision reloads, a cancelled save stays silent and a fatal store shows its card", async () => {
@@ -310,5 +339,49 @@ describe("ProfileSection", () => {
       retry?.click();
     });
     expect(field("style").value).toBe("");
+  });
+
+  test("the Coach's notes sit between the profile and the background while the Coach is on (step 21)", async () => {
+    mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
+    const store = getDefaultStore();
+    store.set(coachEnabledAtom as unknown as import("jotai").PrimitiveAtom<boolean>, false);
+    await render();
+    expect(host.querySelector('[data-testid="coach-profile-notes"]')).toBeNull();
+
+    await act(async () => {
+      store.set(coachEnabledAtom as unknown as import("jotai").PrimitiveAtom<boolean>, true);
+    });
+    const notes = host.querySelector('[data-testid="coach-profile-notes"]');
+    expect(notes).not.toBeNull();
+    const stub = notes?.querySelector('[data-testid="stub-notebook-section"]');
+    expect(stub?.getAttribute("data-coach-notes-only")).toBe("true");
+    const order = [
+      ...host.querySelectorAll(
+        '[data-testid="coach-profile"], [data-testid="coach-profile-notes"], [data-testid="coach-profile-background"]',
+      ),
+    ].map((element) => element.getAttribute("data-testid"));
+    expect(order).toEqual(["coach-profile", "coach-profile-notes", "coach-profile-background"]);
+    expect(host.textContent).toContain("Coach.Profile.CoachNotesTitle");
+    await act(async () => {
+      store.set(coachEnabledAtom as unknown as import("jotai").PrimitiveAtom<boolean>, false);
+    });
+  });
+
+  test("a failed save of the background shows in the background's card (step 21)", async () => {
+    mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
+    mocks.notebookSetPlayerProfileField.mockRejectedValue(new NotebookCommandError("writeFailed"));
+    await render();
+    await type(field("background"), "Seit 1998.");
+    await act(async () => {
+      field("background").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(
+      host.querySelector(
+        '[data-testid="coach-profile-background"] [data-testid="coach-profile-save-error"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      host.querySelector('[data-testid="coach-profile"] [data-testid="coach-profile-save-error"]'),
+    ).toBeNull();
   });
 });

@@ -486,8 +486,12 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
 
   const handleOpenChange = useCallback(
     (change: CoachChangeRecord) => {
-      if (change.entryKind === "profile") {
+      // The profile and the Coach's notes share the Profile section (step 21).
+      if (change.entryKind === "profile" || change.entryKind === "coachNote") {
         atoms.set(coachSectionAtom, "profile");
+        if (change.entryKind === "coachNote" && change.action === "archived" && !change.undone) {
+          atoms.set(coachNotebookShowArchivedAtom, true);
+        }
         atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
         void navigate({ to: "/coach", search: coachRouteSearch("profile") });
         return;

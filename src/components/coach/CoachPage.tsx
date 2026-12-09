@@ -11,7 +11,7 @@ import { useTabCommands } from "@/components/tabs/TabCommands";
 import { notebookErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
-import { coachRouteSearch, type CoachSection, Route } from "@/routes/coach";
+import { type CoachNotebookKind, coachRouteSearch, type CoachSection, Route } from "@/routes/coach";
 import { coachEnabledAtom } from "@/state/coachAvailability";
 import { gameNoteImportOpenAtom } from "@/state/gameNoteImport";
 import { noteImportOpenAtom } from "@/state/noteImport";
@@ -93,10 +93,14 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   const [rememberedSection, setRememberedSection] = useAtom(coachSectionAtom);
   const [rememberedKind, setRememberedKind] = useAtom(coachNotebookKindAtom);
   const [rememberedTrainingView, setRememberedTrainingView] = useAtom(coachTrainingViewAtom);
-  const activeSection: CoachSection = urlSection ?? rememberedSection;
-  const effectiveUrlKind = !coachEnabled && urlKind === "coachNote" ? undefined : urlKind;
-  const effectiveRememberedKind =
-    !coachEnabled && rememberedKind === "coachNote" ? "principle" : rememberedKind;
+  // Step 21: the Coach's notes live on the Profile section. A link that still names them lands
+  // there; a remembered kind that names them opens the Notebook on Principles.
+  const coachNotesLink = urlKind === "coachNote";
+  const activeSection: CoachSection = coachNotesLink
+    ? "profile"
+    : (urlSection ?? rememberedSection);
+  const effectiveUrlKind = coachNotesLink ? undefined : urlKind;
+  const effectiveRememberedKind = rememberedKind === "coachNote" ? "principle" : rememberedKind;
   const activeNotebookKind = effectiveUrlKind ?? effectiveRememberedKind;
   const activeTrainingView = urlView ?? rememberedTrainingView;
   const setNoteImportOpen = useSetAtom(noteImportOpenAtom);
@@ -113,10 +117,13 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   );
 
   useEffect(() => {
-    if (urlSection) {
+    if (coachNotesLink) {
+      setRememberedSection("profile");
+      void navigate({ to: "/coach", search: coachRouteSearch("profile"), replace: true });
+    } else if (urlSection) {
       setRememberedSection(urlSection);
     }
-  }, [urlSection, setRememberedSection]);
+  }, [coachNotesLink, navigate, urlSection, setRememberedSection]);
 
   useEffect(() => {
     if (effectiveUrlKind) {
@@ -143,7 +150,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   );
 
   const handleSelectNotebookKind = useCallback(
-    (next: typeof activeNotebookKind) => {
+    (next: CoachNotebookKind) => {
       setRememberedKind(next);
       if (urlKind !== undefined) {
         void navigate({

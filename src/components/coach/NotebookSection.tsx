@@ -122,27 +122,36 @@ function formatChangeTimestamp(timestampMs: number, locale: string | undefined):
 }
 
 export function NotebookSection({
-  activeKind,
-  onKindChange: setKind,
+  activeKind = "principle",
+  onKindChange,
   onNavigateToBoard,
+  coachNotesOnly = false,
 }: {
-  activeKind: CoachNotebookKind;
-  onKindChange: (next: CoachNotebookKind) => void;
+  /** The Notebook's tab; ignored with `coachNotesOnly`. */
+  activeKind?: CoachNotebookKind;
+  /** Called when the player picks another tab; the Coach-notes mode has no tabs. */
+  onKindChange?: (next: CoachNotebookKind) => void;
   onNavigateToBoard?: () => void | Promise<unknown>;
+  /**
+   * The Coach's notes alone, with their change history, as the Profile section shows them (step
+   * 21); the Notebook itself shows only the player's kinds.
+   */
+  coachNotesOnly?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const setNoteImportOpen = useSetAtom(noteImportOpenAtom);
   const setGameNoteImportOpen = useSetAtom(gameNoteImportOpenAtom);
-  const visibleKinds = useMemo(
+  const visibleKinds = useMemo<readonly CoachNotebookKind[]>(
     () =>
-      coachEnabled
-        ? COACH_NOTEBOOK_KINDS
-        : COACH_NOTEBOOK_KINDS.filter((item) => item !== "coachNote"),
-    [coachEnabled],
+      coachNotesOnly ? ["coachNote"] : COACH_NOTEBOOK_KINDS.filter((item) => item !== "coachNote"),
+    [coachNotesOnly],
   );
-  const kind: CoachNotebookKind =
-    !coachEnabled && activeKind === "coachNote" ? "principle" : activeKind;
+  const kind: CoachNotebookKind = coachNotesOnly
+    ? "coachNote"
+    : activeKind === "coachNote"
+      ? "principle"
+      : activeKind;
   const [showArchived, setShowArchived] = useAtom(coachNotebookShowArchivedAtom);
   const notebookRevision = useAtomValue(coachNotebookRevisionAtom);
   const setTabs = useSetAtom(tabsAtom);
@@ -598,6 +607,9 @@ export function NotebookSection({
 
   const setNotebookSnapshot = useSetAtom(coachNotebookSnapshotAtom);
   useEffect(() => {
+    // The snapshot tells the Coach what the Notebook shows; the Coach-notes list on the Profile
+    // section is not the Notebook.
+    if (coachNotesOnly) return;
     const items: NotebookContextItem[] = isGameNoteTab
       ? gameNotes.map((note) => ({
           id: note.analysisKey,
@@ -618,6 +630,7 @@ export function NotebookSection({
       storeFatal,
     });
   }, [
+    coachNotesOnly,
     entries,
     gameNotes,
     gameNotesTotal,
@@ -647,7 +660,8 @@ export function NotebookSection({
     ? loadedGameNotes?.queryKey === currentQueryKey
     : loadedPage?.queryKey === currentQueryKey;
   const totalAcrossKinds =
-    counts.principles + counts.lessons + counts.notes + counts.coachNotes + counts.gameNotes;
+    // The Coach's notes live on the Profile section (step 21): they do not make the Notebook non-empty.
+    counts.principles + counts.lessons + counts.notes + counts.gameNotes;
   const isWholeNotebookEmpty =
     !isGameNoteTab &&
     !isCoachNoteTab &&
@@ -724,7 +738,11 @@ export function NotebookSection({
   );
 
   return (
-    <Stack gap="md" className={classes.notebookSection} data-testid="coach-notebook-section">
+    <Stack
+      gap="md"
+      className={classes.notebookSection}
+      data-testid={coachNotesOnly ? "coach-notes-section" : "coach-notebook-section"}
+    >
       <Tabs
         value={kind}
         onChange={(value) => {
@@ -732,10 +750,9 @@ export function NotebookSection({
             value === "principle" ||
             value === "lesson" ||
             value === "note" ||
-            value === "gameNote" ||
-            (coachEnabled && value === "coachNote")
+            value === "gameNote"
           ) {
-            setKind(value);
+            onKindChange?.(value);
           }
         }}
         variant="pills"
@@ -745,44 +762,48 @@ export function NotebookSection({
           tab: classes.notebookTab,
         }}
       >
-        <Tabs.List>
-          {visibleKinds.map((tabKind) => (
-            <Tooltip
-              key={tabKind}
-              label={notebookKindDescription(t, tabKind)}
-              {...VIEWPORT_CLAMPED_TOOLTIP_PROPS}
-              openDelay={400}
-              events={{ hover: true, focus: true, touch: false }}
-            >
-              <Tabs.Tab
-                value={tabKind}
-                aria-describedby={notebookKindDescriptionId(kindDescriptionIdPrefix, tabKind)}
-                data-testid={`notebook-tab-${tabKind}`}
+        {!coachNotesOnly && (
+          <Tabs.List>
+            {visibleKinds.map((tabKind) => (
+              <Tooltip
+                key={tabKind}
+                label={notebookKindDescription(t, tabKind)}
+                {...VIEWPORT_CLAMPED_TOOLTIP_PROPS}
+                openDelay={400}
+                events={{ hover: true, focus: true, touch: false }}
               >
-                <span className={classes.notebookTabContent}>
-                  <span>{tabLabels[tabKind]}</span>
-                  <Badge
-                    size="sm"
-                    variant="light"
-                    color="gray"
-                    className={`${classes.tabular} ${classes.notebookTabBadge}`}
-                  >
-                    {tabCounts[tabKind]}
-                  </Badge>
-                </span>
-              </Tabs.Tab>
-            </Tooltip>
-          ))}
-        </Tabs.List>
+                <Tabs.Tab
+                  value={tabKind}
+                  aria-describedby={notebookKindDescriptionId(kindDescriptionIdPrefix, tabKind)}
+                  data-testid={`notebook-tab-${tabKind}`}
+                >
+                  <span className={classes.notebookTabContent}>
+                    <span>{tabLabels[tabKind]}</span>
+                    <Badge
+                      size="sm"
+                      variant="light"
+                      color="gray"
+                      className={`${classes.tabular} ${classes.notebookTabBadge}`}
+                    >
+                      {tabCounts[tabKind]}
+                    </Badge>
+                  </span>
+                </Tabs.Tab>
+              </Tooltip>
+            ))}
+          </Tabs.List>
+        )}
 
-        <NotebookKindDescription
-          kinds={visibleKinds}
-          active={kind}
-          idPrefix={kindDescriptionIdPrefix}
-          testId="notebook-kind-description"
-        />
+        {!coachNotesOnly && (
+          <NotebookKindDescription
+            kinds={visibleKinds}
+            active={kind}
+            idPrefix={kindDescriptionIdPrefix}
+            testId="notebook-kind-description"
+          />
+        )}
 
-        <Tabs.Panel value={kind} pt="sm">
+        <Tabs.Panel value={kind} pt={coachNotesOnly ? 0 : "sm"}>
           <Stack gap="md">
             <div className={classes.notebookToolbar}>
               <TextInput
@@ -836,55 +857,59 @@ export function NotebookSection({
                       onChange={(event) => setShowArchived(event.currentTarget.checked)}
                       data-testid="notebook-show-archived"
                     />
-                    <Button
-                      leftSection={<Plus size="1rem" strokeWidth={2} aria-hidden />}
-                      onClick={() => setDialogState({ opened: true, mode: "create" })}
-                      data-testid="notebook-new-button"
-                    >
-                      {t("Coach.Notebook.Action.New")}
-                    </Button>
+                    {!coachNotesOnly && (
+                      <Button
+                        leftSection={<Plus size="1rem" strokeWidth={2} aria-hidden />}
+                        onClick={() => setDialogState({ opened: true, mode: "create" })}
+                        data-testid="notebook-new-button"
+                      >
+                        {t("Coach.Notebook.Action.New")}
+                      </Button>
+                    )}
                   </>
                 )}
-                <Menu position="bottom-end" withinPortal>
-                  <Menu.Target>
-                    <IconAction
-                      variant="default"
-                      size="lg"
-                      label={t("Coach.Notebook.Menu.Label")}
-                      disabled={exporting}
-                      data-testid="notebook-menu-trigger"
-                    >
-                      <Ellipsis size="1rem" strokeWidth={2} aria-hidden />
-                    </IconAction>
-                  </Menu.Target>
-                  <Menu.Dropdown data-testid="notebook-menu-dropdown">
-                    <Menu.Item
-                      leftSection={<FileOutput size="0.875rem" strokeWidth={2} aria-hidden />}
-                      disabled={exporting}
-                      onClick={() => void handleExport()}
-                      data-testid="notebook-menu-export"
-                    >
-                      {t("Coach.Notebook.Menu.Export")}
-                    </Menu.Item>
-                    {coachEnabled && (
-                      <Menu.Item
-                        leftSection={<FileInput size="0.875rem" strokeWidth={2} aria-hidden />}
-                        onClick={() => setNoteImportOpen(true)}
-                        data-testid="notebook-menu-import"
+                {!coachNotesOnly && (
+                  <Menu position="bottom-end" withinPortal>
+                    <Menu.Target>
+                      <IconAction
+                        variant="default"
+                        size="lg"
+                        label={t("Coach.Notebook.Menu.Label")}
+                        disabled={exporting}
+                        data-testid="notebook-menu-trigger"
                       >
-                        {t("Coach.Notebook.Menu.Import")}
+                        <Ellipsis size="1rem" strokeWidth={2} aria-hidden />
+                      </IconAction>
+                    </Menu.Target>
+                    <Menu.Dropdown data-testid="notebook-menu-dropdown">
+                      <Menu.Item
+                        leftSection={<FileOutput size="0.875rem" strokeWidth={2} aria-hidden />}
+                        disabled={exporting}
+                        onClick={() => void handleExport()}
+                        data-testid="notebook-menu-export"
+                      >
+                        {t("Coach.Notebook.Menu.Export")}
                       </Menu.Item>
-                    )}
-                    <Menu.Divider />
-                    <Menu.Label data-testid="notebook-menu-backup-date">
-                      {latestBackupDate
-                        ? t("Coach.Notebook.Menu.LatestBackup", {
-                            date: formatCalendarDate(latestBackupDate, i18n?.language),
-                          })
-                        : t("Coach.Notebook.Menu.NoBackupYet")}
-                    </Menu.Label>
-                  </Menu.Dropdown>
-                </Menu>
+                      {coachEnabled && (
+                        <Menu.Item
+                          leftSection={<FileInput size="0.875rem" strokeWidth={2} aria-hidden />}
+                          onClick={() => setNoteImportOpen(true)}
+                          data-testid="notebook-menu-import"
+                        >
+                          {t("Coach.Notebook.Menu.Import")}
+                        </Menu.Item>
+                      )}
+                      <Menu.Divider />
+                      <Menu.Label data-testid="notebook-menu-backup-date">
+                        {latestBackupDate
+                          ? t("Coach.Notebook.Menu.LatestBackup", {
+                              date: formatCalendarDate(latestBackupDate, i18n?.language),
+                            })
+                          : t("Coach.Notebook.Menu.NoBackupYet")}
+                      </Menu.Label>
+                    </Menu.Dropdown>
+                  </Menu>
+                )}
               </div>
             </div>
 
@@ -1236,7 +1261,7 @@ export function NotebookSection({
         onSaved={(saved) => {
           setDialogState({ opened: false });
           if (saved.kind !== kind) {
-            setKind(saved.kind);
+            onKindChange?.(saved.kind);
           } else {
             setReloadNonce((n) => n + 1);
           }

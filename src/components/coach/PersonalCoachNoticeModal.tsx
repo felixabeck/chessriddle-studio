@@ -61,6 +61,7 @@ export function PersonalCoachNoticeModal({
             title={t("PersonalCoach.Notice.LookUp.Title")}
             items={[
               t("PersonalCoach.Notice.LookUp.Notebook"),
+              t("PersonalCoach.Notice.LookUp.Background"),
               t("PersonalCoach.Notice.LookUp.Games"),
               t("PersonalCoach.Notice.LookUp.Repertoire"),
               t("PersonalCoach.Notice.LookUp.Databases"),

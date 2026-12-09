@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 與 AI 連線
 summary: 連線 AI 供應商或本機模型，以啟用分析棋盤上的 Coach 與 Assistant。
-source: 8941637d7a7f8bbd
+source: 877adaf6772975bc
 ---
 
 AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的連線。
@@ -34,5 +34,5 @@ AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[setting
 - 當你第一次以 {{label:PersonalCoach.Title}} 模式開啟側邊欄、而 Coach 還沒有關於你的筆記時，一張卡片會提議讓 Coach 了解你：{{label:PersonalCoach.Setup.Start}} 會開始幾個簡短的問題，關於你的目標、你的時間以及你的訓練方式，每個問題都可以跳過，之後 Coach 可以為你建議一份訓練計畫。{{label:PersonalCoach.Setup.NotNow}} 會收起這張卡片，{{label:PersonalCoach.Setup.Button}} 可以稍後開始這些問題。
 - 在 [[page:coach]] → {{label:Coach.Section.MyGames}} 中，{{label:Coach.Insights.AskCoach}} 會詢問教練該區塊所顯示的對局（依其時間範圍與篩選條件）中有什麼重複出現；教練接著會讀取每盤一行，最多 100 盤。在 [[page:coach-training]] 中最新的每週回顧和最新的月度回顧上，{{label:Coach.Training.Review.Discuss}} 可以和教練討論這份回顧。兩者都只在開啟個人教練時出現。
 - 您可以向教練詢問自己下過的對局，例如最近的對局、與某人的對局、某個開局或某段時間的對局：它會在您的已覆盤對局中查找，並讀取問題需要的對局，包括您的註解、覆盤和對局筆記。工作時，它會顯示何時在瀏覽您的對局以及正在讀取哪盤對局。只有已覆盤對局才能被找到：足夠長、不過長並且在覆盤時間範圍內的對局。教練在回答中提到您的某盤對局時，旁邊的按鈕會打開這盤對局及其覆盤。
-- Coach 會在 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) 的 {{label:Coach.Notebook.Tab.CoachNotes}} 分頁中記錄筆記，並標示「{{label:Coach.Notebook.Badge.WrittenByCoach}}」。點擊回覆下方或 {{label:Coach.Notebook.Tab.CoachNotes}} 中的 {{label:Coach.Notebook.Changes.Action.Undo}} 可復原變更。
+- 教練把它對你的記憶保存在 [[page:coach]] → {{label:Coach.Section.Profile}}（{{label:Coach.Profile.Title}}）中：你的個人資料和{{label:Coach.Profile.CoachNotesTitle}}，它會主動保持更新，並在每次提問時讀取。你的西洋棋經歷也在那裡；教練會在問題需要時讀取它。當你要求時，或在你們討論之後，教練也會修改你自己的筆記本條目，並標記為「{{label:Coach.Notebook.Badge.ChangedByCoach}}」，它還會用你傳給它的文字建立訓練資料。在回答下方或{{label:Coach.Profile.CoachNotesTitle}}下方點擊{{label:Coach.Notebook.Changes.Action.Undo}}即可復原變更。
 - 它只會提出訓練計畫建議；點擊回覆下方的 {{label:PersonalCoach.Proposal.Review}} 即可在 [[page:coach-training]] ({{label:Coach.Section.Training}}) 中開啟，並由您自己儲存。關閉視窗後對話不會保留。

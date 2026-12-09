@@ -334,7 +334,10 @@ export function TrainingSection({
 
         <Tabs.Panel value="materials" pt="md">
           {activeView === "materials" && (
-            <TrainingMaterialsView reloadKey={reloadNonce} onStoreFatal={setStoreFatal} />
+            <TrainingMaterialsView
+              reloadKey={reloadNonce + notebookRevision}
+              onStoreFatal={setStoreFatal}
+            />
           )}
         </Tabs.Panel>
 

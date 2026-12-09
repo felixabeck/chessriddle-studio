@@ -47,6 +47,9 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     "personal-coach-notice-accepted-v10",
     "personal-coach-notice-accepted-v11",
     "personal-coach-notice-accepted-v12",
+    // Step 21: the background moved to the look-ups, the notebook map and the Coach's wider
+    // memory (changes of the player's entries, materials from the player's text) were added.
+    "personal-coach-notice-accepted-v13",
 ] as const;
 
 /** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */

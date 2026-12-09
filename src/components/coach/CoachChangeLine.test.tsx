@@ -126,6 +126,31 @@ describe("CoachChangeLine", () => {
     expect(host.textContent).not.toContain("Chess background");
   });
 
+  test.each([
+    { entryKind: "material" as const, label: "Coach.Notebook.Changes.Kind.Material" },
+    { entryKind: "lesson" as const, label: "Coach.Notebook.Kind.Lesson" },
+  ])(
+    "a $entryKind change names its kind beside its title (step 21)",
+    async ({ entryKind, label }) => {
+      const change = makeChange({
+        id: `chg-${entryKind}`,
+        entryKind,
+        entryTitle: "Michel's notes",
+      });
+      await act(async () => {
+        root.render(
+          <MantineProvider>
+            <CoachChangeLine change={change} />
+          </MantineProvider>,
+        );
+      });
+      expect(
+        host.querySelector(`[data-testid="coach-change-kind-chg-${entryKind}"]`)?.textContent,
+      ).toBe(label);
+      expect(host.textContent).toContain("Michel's notes");
+    },
+  );
+
   test("disables Undo while running and transitions to undone on success", async () => {
     const pending = deferred<null>();
     mocks.notebookUndoCoachChange.mockReturnValueOnce(pending.promise);

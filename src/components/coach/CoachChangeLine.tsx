@@ -7,7 +7,7 @@ import { tauri } from "@/platform/tauri";
 import classes from "./CoachPage.module.css";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
-import { PROFILE_FIELDS, useProfileFieldLabel } from "./ProfileSection";
+import { PROFILE_FIELDS, useProfileFieldLabel } from "./profileFields";
 
 type UndoState =
   | { status: "idle" }
@@ -44,8 +44,8 @@ export type CoachChangeLineProps = {
 
 /**
  * Shared single-line view of a Coach notebook change with its undo state machine (C6, C7).
- * Used in the Notebook's "Coach's notes" tab (with timestamp) and under personal-coach answers
- * (with "Open").
+ * Used in the Coach's notes on the Profile section (with timestamp) and under personal-coach
+ * answers (with "Open").
  */
 export function CoachChangeLine({
   change,
@@ -133,6 +133,13 @@ export function CoachChangeLine({
           <Badge size="sm" variant="light" color="gray">
             {formatChangeAction(t, change.action)}
           </Badge>
+          {(change.entryKind === "material" || change.entryKind === "lesson") && (
+            <Text size="sm" c="dimmed" data-testid={`coach-change-kind-${change.id}`}>
+              {change.entryKind === "material"
+                ? t("Coach.Notebook.Changes.Kind.Material")
+                : t("Coach.Notebook.Kind.Lesson")}
+            </Text>
+          )}
           <Text size="sm" fw={500} className={classes.coachChangeLineTitle}>
             {profileField ? profileLabel(profileField) : change.entryTitle}
           </Text>

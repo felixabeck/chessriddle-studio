@@ -362,6 +362,18 @@ describe("TrainingSection", () => {
     expect(container.querySelector('[data-testid="training-setup-card"]')).not.toBeNull();
   });
 
+  test("the materials read again when a Coach turn changes the notebook (step 21)", async () => {
+    const store = await renderTraining("materials");
+    await act(async () => {
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    });
+    const reads = () => mocks.notebookListMaterials.mock.calls.length;
+    const before = reads();
+    expect(before).toBeGreaterThan(0);
+    await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
+    await vi.waitFor(() => expect(reads()).toBeGreaterThan(before));
+  });
+
   test("the calendar reads again after a task is added, after a Coach write, and shows a requested day", async () => {
     const store = await renderTraining("week");
     await act(async () => {

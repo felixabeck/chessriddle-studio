@@ -96,6 +96,16 @@ export function NotebookEntryCard({
                   {t("Coach.Notebook.Badge.WrittenByCoach")}
                 </Badge>
               )}
+              {entry.coachChanged && (
+                <Badge
+                  size="sm"
+                  variant="light"
+                  color="primary"
+                  data-testid={`notebook-coach-changed-badge-${entry.id}`}
+                >
+                  {t("Coach.Notebook.Badge.ChangedByCoach")}
+                </Badge>
+              )}
               {entry.archived && (
                 <Badge size="sm" variant="light" color="gray">
                   {t("Coach.Notebook.Badge.Archived")}

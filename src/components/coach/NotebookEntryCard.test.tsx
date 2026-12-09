@@ -200,3 +200,17 @@ describe("a lesson card's picture when it cannot be shown or changes", () => {
     );
   });
 });
+
+describe("an entry the Coach changed (step 21)", () => {
+  test("shows Changed by the Coach while the mark is set, and no Written by the Coach on a player's entry", async () => {
+    vi.stubGlobal("IntersectionObserver", TestIntersectionObserver);
+    await show(lesson({ id: "n-1", kind: "note", pictureId: null, coachChanged: true }));
+    expect(query("notebook-coach-changed-badge-n-1")?.textContent).toBe(
+      "Coach.Notebook.Badge.ChangedByCoach",
+    );
+    expect(query("notebook-coach-badge-n-1")).toBeNull();
+
+    await show(lesson({ id: "n-2", kind: "note", pictureId: null, coachChanged: false }));
+    expect(query("notebook-coach-changed-badge-n-2")).toBeNull();
+  });
+});

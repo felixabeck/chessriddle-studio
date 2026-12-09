@@ -2038,7 +2038,7 @@ describe("CoachPage states (O9)", () => {
     expect(mocks.notebookTrainingReviewOfferFacts).toHaveBeenCalledTimes(3);
   });
 
-  test("falls back to Notebook default tab when URL names kind=coachNote while Coach is unavailable", async () => {
+  test("a link to kind=coachNote lands on the Profile section, where the Coach's notes are (step 21)", async () => {
     mocks.routeSearch.mockReturnValue({ section: "notebook", kind: "coachNote" });
     const store = createTestStore();
 
@@ -2046,14 +2046,28 @@ describe("CoachPage states (O9)", () => {
     await act(async () => {});
     await act(async () => {});
 
-    expect(host.querySelector('[data-testid="coach-notebook-section"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="coach-notebook-section"]')).toBeNull();
+    expect(store.get(coachSectionAtom)).toBe("profile");
+    expect(mocks.navigate).toHaveBeenCalledWith({
+      to: "/coach",
+      search: { section: "profile", kind: undefined, view: undefined },
+      replace: true,
+    });
+  });
+
+  test("a remembered Coach-notes kind opens the Notebook on Principles", async () => {
+    mocks.routeSearch.mockReturnValue({ section: "notebook" });
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "coachNote");
+
+    await renderCoach(store);
+    await act(async () => {});
+    await act(async () => {});
+
     expect(host.querySelector('[data-testid="notebook-tab-coachNote"]')).toBeNull();
     expect(
       host.querySelector('[data-testid="notebook-tab-principle"]')?.getAttribute("aria-selected"),
     ).toBe("true");
-    expect(mocks.notebookListEntries).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "principle" }),
-    );
   });
 });
 

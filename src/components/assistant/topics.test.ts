@@ -480,6 +480,13 @@ describe("help topics", () => {
 
     test("the Guide says how the personal Coach reads ratings and materials and repeats the notice list", () => {
         const aiConnections = englishTopicSources["./topics/ai-connections.md"];
+        // Step 21: the Coach's memory lives on the Profile section, not in a Notebook tab.
+        expect(aiConnections).toContain(
+            "The Coach keeps its memory of you in [[page:coach]] → {{label:Coach.Section.Profile}} ({{label:Coach.Profile.Title}})",
+        );
+        expect(aiConnections).toContain("{{label:Coach.Notebook.Badge.ChangedByCoach}}");
+        expect(aiConnections).toContain("it creates training materials from text you send it");
+        expect(aiConnections).not.toContain("Coach.Notebook.Tab.CoachNotes");
         expect(aiConnections).toContain(
             "For your rating it uses the newest rated game of each site and time control among the reviewed games it reads, each with the date of that game, so an old rating shows as old.",
         );

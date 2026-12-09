@@ -164,20 +164,27 @@ function createTestStore() {
   return store;
 }
 
-function ControlledNotebookSection({ onNavigateToBoard }: { onNavigateToBoard?: () => void }) {
+function ControlledNotebookSection({
+  onNavigateToBoard,
+  coachNotesOnly,
+}: {
+  onNavigateToBoard?: () => void;
+  coachNotesOnly?: boolean;
+}) {
   const [kind, setKind] = useAtom(coachNotebookKindAtom);
   return (
     <NotebookSection
       activeKind={kind}
       onKindChange={setKind}
       onNavigateToBoard={onNavigateToBoard}
+      coachNotesOnly={coachNotesOnly}
     />
   );
 }
 
 async function renderNotebook(
   store = createTestStore(),
-  props: { onNavigateToBoard?: () => void } = {},
+  props: { onNavigateToBoard?: () => void; coachNotesOnly?: boolean } = {},
 ) {
   await act(async () => {
     root.render(
@@ -1854,29 +1861,45 @@ describe("NotebookSection kind descriptions", () => {
 });
 
 describe("Coach's notes tab and writer badge", () => {
-  test("hides Coach's notes tab and falls back to Principles when Coach is unavailable", async () => {
-    mocks.coachAvailable.mockResolvedValue(false);
+  test("a notebook with only the Coach's notes shows the Notebook's onboarding (step 21)", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
     mocks.notebookListEntries.mockResolvedValue(
       makeListResult({
-        entries: [makeEntry({ id: "p-1", title: "Default principle" })],
-        total: 1,
-        counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        entries: [],
+        total: 0,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 3, gameNotes: 0 },
       }),
     );
-
-    const store = createTestStore();
-    store.set(coachNotebookKindAtom, "coachNote");
-    await renderNotebook(store);
-
-    expect(host.querySelector('[data-testid="notebook-tab-coachNote"]')).toBeNull();
-    expect(host.querySelector('[data-testid="notebook-tab-principle"]')).not.toBeNull();
-    expect(mocks.notebookListEntries).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "principle" }),
-    );
-    expect(mocks.notebookListCoachChanges).not.toHaveBeenCalled();
+    await renderNotebook();
+    expect(host.querySelector('[data-testid="notebook-empty"]')).not.toBeNull();
   });
 
-  test("shows Coach's notes tab with mark, change list, failed list retry beside intact notes, undo reload, and mark removal after edit", async () => {
+  test.each([true, false])(
+    "the Notebook never shows a Coach's notes tab and a remembered Coach-notes kind falls back to Principles (Coach available: %s)",
+    async (available) => {
+      mocks.coachAvailable.mockResolvedValue(available);
+      mocks.notebookListEntries.mockResolvedValue(
+        makeListResult({
+          entries: [makeEntry({ id: "p-1", title: "Default principle" })],
+          total: 1,
+          counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 2, gameNotes: 0 },
+        }),
+      );
+
+      const store = createTestStore();
+      store.set(coachNotebookKindAtom, "coachNote");
+      await renderNotebook(store);
+
+      expect(host.querySelector('[data-testid="notebook-tab-coachNote"]')).toBeNull();
+      expect(host.querySelector('[data-testid="notebook-tab-principle"]')).not.toBeNull();
+      expect(mocks.notebookListEntries).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "principle" }),
+      );
+      expect(mocks.notebookListCoachChanges).not.toHaveBeenCalled();
+    },
+  );
+
+  test("the Coach-notes mode shows the notes with mark, change list, failed list retry beside intact notes, undo reload, and mark removal after edit", async () => {
     mocks.coachAvailable.mockResolvedValue(true);
 
     const coachNoteEntry = makeEntry({
@@ -1918,11 +1941,13 @@ describe("Coach's notes tab and writer badge", () => {
     mocks.notebookUndoCoachChange.mockResolvedValueOnce(null);
 
     const store = createTestStore();
-    store.set(coachNotebookKindAtom, "coachNote");
-    await renderNotebook(store);
+    await renderNotebook(store, { coachNotesOnly: true });
     await act(async () => {});
 
-    expect(host.querySelector('[data-testid="notebook-tab-coachNote"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="coach-notes-section"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-tab-coachNote"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-new-button"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-menu-trigger"]')).toBeNull();
     expect(host.querySelector('[data-testid="notebook-entry-card-cn-1"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="notebook-coach-badge-cn-1"]')?.textContent).toBe(
       "Coach.Notebook.Badge.WrittenByCoach",
@@ -2014,8 +2039,7 @@ describe("Coach's notes tab and writer badge", () => {
       .mockRejectedValueOnce(new NotebookCommandError("cancelled"));
 
     const store = createTestStore();
-    store.set(coachNotebookKindAtom, "coachNote");
-    await renderNotebook(store);
+    await renderNotebook(store, { coachNotesOnly: true });
     await act(async () => {});
 
     expect(host.querySelector('[data-testid="notebook-coach-changes-empty"]')).toBeNull();
@@ -2043,7 +2067,7 @@ describe("Coach's notes tab and writer badge", () => {
     expect(host.querySelector('[data-testid="coach-change-line-chg-keep"]')).not.toBeNull();
   });
 
-  test("ignores late coach-changes responses across retry, tab switch, and unmount", async () => {
+  test("ignores late coach-changes responses across retry, reload, and unmount", async () => {
     mocks.coachAvailable.mockResolvedValue(true);
     mocks.notebookListEntries.mockResolvedValue(
       makeListResult({
@@ -2097,17 +2121,12 @@ describe("Coach's notes tab and writer badge", () => {
       .mockReturnValueOnce(unmountRejectPromise);
 
     const store = createTestStore();
-    store.set(coachNotebookKindAtom, "coachNote");
-    await renderNotebook(store);
+    await renderNotebook(store, { coachNotesOnly: true });
     await act(async () => {});
 
-    // 1) Leave tab while first request is still pending, then return so a newer request starts.
+    // 1) While the first request is still pending, a revision bump starts a newer one.
     await act(async () => {
-      (host.querySelector('[data-testid="notebook-tab-principle"]') as HTMLButtonElement).click();
-    });
-    await act(async () => {});
-    await act(async () => {
-      (host.querySelector('[data-testid="notebook-tab-coachNote"]') as HTMLButtonElement).click();
+      store.set(coachNotebookRevisionAtom, (n) => n + 1);
     });
     await act(async () => {});
 
@@ -2124,20 +2143,12 @@ describe("Coach's notes tab and writer badge", () => {
     // 2) An earlier request that REJECTS late while mounted after a newer load succeeded must NOT
     // overwrite the fresh list or show an error.
     await act(async () => {
-      (host.querySelector('[data-testid="notebook-tab-principle"]') as HTMLButtonElement).click();
+      store.set(coachNotebookRevisionAtom, (n) => n + 1);
     });
     await act(async () => {});
+    // Now staleRejectPromise is in flight; another bump makes a newer load succeed.
     await act(async () => {
-      (host.querySelector('[data-testid="notebook-tab-coachNote"]') as HTMLButtonElement).click();
-    });
-    await act(async () => {});
-    // Now staleRejectPromise is in flight; switch away and back so a newer load succeeds.
-    await act(async () => {
-      (host.querySelector('[data-testid="notebook-tab-principle"]') as HTMLButtonElement).click();
-    });
-    await act(async () => {});
-    await act(async () => {
-      (host.querySelector('[data-testid="notebook-tab-coachNote"]') as HTMLButtonElement).click();
+      store.set(coachNotebookRevisionAtom, (n) => n + 1);
     });
     await act(async () => {});
     expect(host.querySelector('[data-testid="coach-change-line-chg-fresh"]')).not.toBeNull();
@@ -2152,11 +2163,7 @@ describe("Coach's notes tab and writer badge", () => {
 
     // 3) Unmount before an in-flight request rejects.
     await act(async () => {
-      (host.querySelector('[data-testid="notebook-tab-principle"]') as HTMLButtonElement).click();
-    });
-    await act(async () => {});
-    await act(async () => {
-      (host.querySelector('[data-testid="notebook-tab-coachNote"]') as HTMLButtonElement).click();
+      store.set(coachNotebookRevisionAtom, (n) => n + 1);
     });
     await act(async () => {});
     await act(async () => {
@@ -2184,8 +2191,7 @@ describe("Coach's notes tab and writer badge", () => {
       mocks.notebookListCoachChanges.mockRejectedValueOnce(new NotebookCommandError(fatalCode));
 
       const store = createTestStore();
-      store.set(coachNotebookKindAtom, "coachNote");
-      await renderNotebook(store);
+      await renderNotebook(store, { coachNotesOnly: true });
       await act(async () => {});
 
       const expectedTestId =
@@ -2220,8 +2226,7 @@ describe("Coach's notes tab and writer badge", () => {
     mocks.notebookListCoachChanges.mockResolvedValue([]);
 
     const store = createTestStore();
-    store.set(coachNotebookKindAtom, "coachNote");
-    await renderNotebook(store);
+    await renderNotebook(store, { coachNotesOnly: true });
     await act(async () => {});
 
     expect(host.querySelector('[data-testid="notebook-entry-card-cn-initial"]')).not.toBeNull();

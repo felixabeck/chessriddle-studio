@@ -104,7 +104,7 @@ function commands() {
 /** Accepts the Coach notice for the mocked connection, selects its model and seeds one engine. */
 async function prepareCoach(page: Page) {
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v12", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v13", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
