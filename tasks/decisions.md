@@ -20065,3 +20065,43 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the requested feature's state, view and text. Reversal path: lower the total again when a later change removes text or code.
 * **Decided by:** Claude Code build run explorer-speeds-player-tabs, 2026-12-09 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"3018e355f1aceec4fab0726a54363331ba3d9cff6446f3a201dbf7b7d604987c","input_sha256":"e9b28ea83e7b6fc9cd1e26ae1fc4d9f6665ee8937d84460b59e4e33d73d7ec84","kind":"mutation-receipt","operation":"36978082747d8b0535d152e001a9d3adf109b1872fa099b4832ab812ef33a1a2","options":{"section":null},"request_id_sha256":null,"results":["d-20261209-06"],"target":"decisions-ledger","v":1} -->
+
+### d-20261209-07 — May the personal Coach change or archive entries the player wrote?
+
+* **Question:** Coach step 21 (plan `tasks/plans/2026-12-09-coach-memory-core.md`, R5): Felix wants the Coach to change his own notes after they discussed it, instead of editing them himself.
+* **Governs:** src-tauri/src/coach/notebook.rs, src-tauri/src/coach/personal_tools.rs
+* **Supersedes:** d-20261129-47 in its rejection of the Coach editing or archiving the user's own entries.
+* **Chosen:** `change_note` and `archive_note` act on active principles, lessons and notes by either writer (a lesson's position, line and picture untouched; a principle in focus is never archived by the Coach). The entry stays the player's (`Writer = 'user'`); `Entries.CoachChangeId` (schema 9) marks the newest Coach change, any player write clears it, undo restores the previous text and mark while the mark still names that change. The prompt allows it only when the player asked or agreed in the conversation.
+* **Rejected:** Flipping the writer to the Coach (would make the player's entry the Coach's and break the lesson CHECK and imports); a setting to allow it (Felix asked for it directly).
+* **Reason:** Felix, 2026-12-09: "we should also give the coach the freedom to change entries that I wrote myself ... it would be only additional friction for me to change it myself". Reversal path: restore `require_mutable_coach_entry`'s writer check; the column stays unused.
+* **Decided by:** Felix (2026-12-09), mechanism by Claude Code (Opus 5.5), plan agy-reviewed in three rounds · **Superseded-by:** -
+
+### d-20261209-08 — What does the personal Coach carry with every question, and where does the chess background go?
+
+* **Question:** Coach step 21 (R2): Felix wants a small always-present picture of himself plus knowing where to look, and is "not sure if it's worth making the always present core too small" (2026-12-09); the size was left to plan review.
+* **Governs:** src-tauri/src/coach/personal_briefing.rs, src-tauri/src/coach/personal_tools.rs
+* **Supersedes:** d-20261203-18 in its 8 KiB notes budget; d-20261205-01 in sending the chess background with every question.
+* **Chosen:** Core = the six profile fields (4 KiB) and the Coach's notes with a 16 KiB budget; a notebook map (kinds, groups and counts, 2 KiB) in the stable block; the chess background leaves the briefing and becomes one line (length, last change, `read_background`), read in pages of 20 KiB by `read_background`; the prompt has the Coach bring the core up to date when the background is newer.
+* **Rejected:** Keeping the 40 KiB background in every question; an 8 KiB core (too small for what the background held); listing entry titles in the map (grows with the notebook).
+* **Reason:** The briefing shrinks by about 30 KiB while the core doubles. Reversal path: restore `format_background_part` and the 8 KiB constant.
+* **Decided by:** Claude Code (Opus 5.5), full auto ordered by Felix 2026-12-09, sizes agy-reviewed · **Superseded-by:** -
+
+### d-20261209-09 — How does the Coach turn pasted text into a training material, and how is it undone?
+
+* **Question:** Coach step 21 (R3): the Coach creates a training material whose content is text the player pasted.
+* **Governs:** src-tauri/src/coach/personal_tools.rs, src-tauri/src/coach/notebook.rs, src-tauri/src/coach/material_file.rs
+* **Supersedes:** d-20261129-48 in its rejection of the Coach writing materials (creation only; changing materials stays the player's).
+* **Chosen:** `create_material` copies the text from the player's message of the turn (the whole message or between two anchors that each occur once), never retyped by the model; the material and its change record are written first, then the file; a failed file store removes both. `TrainingMaterials.CoachChangeId` marks a Coach material; a player edit, finish, attach or removal clears it; undo deletes the material and its file while marked and unused by sessions and tasks.
+* **Rejected:** Model-retyped text (cost, alterations); storing the file first (the sweep could remove it before the material exists).
+* **Reason:** Precedent `save_background` (copies the player's message). Reversal path: remove the tool; the column stays unused.
+* **Decided by:** Claude Code (Opus 5.5), full auto ordered by Felix 2026-12-09, agy-reviewed · **Superseded-by:** -
+
+### d-20261209-10 — When does the Coach save on its own, and where does the player see its memory?
+
+* **Question:** Coach step 21 (R1, R4): Felix chose "save directly" and "suggest saving only" clearly lasting content, and wants the Coach to update its memory "without even asking for permission" (2026-12-09).
+* **Governs:** src-tauri/src/coach/prompt.rs, src/components/coach/ProfileSection.tsx
+* **Chosen:** The core (profile fields, Coach's notes) is updated on the Coach's own initiative and named in one line with undo; the player's notebook entries and materials are written directly when asked and otherwise offered in one sentence only for clearly lasting content. The Coach's notes move from the Notebook's tab to the Profile section, "What the Coach knows about you", beside the profile and the background.
+* **Rejected:** Saving notebook entries unasked (fills the training notebook); a hidden memory file (the player must be able to see and correct what is sent with every question).
+* **Reason:** Felix's answers of 2026-12-09. Reversal path: the prompt sentences; render the Coach-notes mode back in the Notebook.
+* **Decided by:** Felix (2026-12-09), wording by Claude Code (Opus 5.5) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":38,"effect_sha256":"299b12d1c83e6a11355a7285e8d0d02e5483419e914591496de76b9c34ad5ce8","input_sha256":"1f8db5f607122dce90b08fbf31b4563ea0e572c3dca8dc09927895746d7d05d4","kind":"mutation-receipt","operation":"7506dcdccf78c4ef60073b1d46dbceb5cd09806b1f1237b295d3197c7e643eee","options":{"section":null},"request_id_sha256":null,"results":["d-20261209-07","d-20261209-08","d-20261209-09","d-20261209-10"],"target":"decisions-ledger","v":1} -->
