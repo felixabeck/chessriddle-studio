@@ -9,6 +9,7 @@ import { PlainMarkupBody } from "@/components/assistant/guide/GuideTopicBody";
 import { IconAction } from "@/components/common/IconAction";
 import { MiniBoard } from "@/components/common/MiniBoard";
 import { buildGameNoteAnalysisTree, validateLessonPosition } from "@/utils/coach/notebook";
+import { CoachAuthorBadges } from "./CoachAuthorBadges";
 import classes from "./CoachPage.module.css";
 
 function TakeawayRow({
@@ -141,9 +142,17 @@ export function GameNoteCard({
       <Stack gap="xs">
         <div className={classes.notebookCardHeader}>
           <Stack gap={4} className={classes.notebookCardTitleBlock}>
-            <Title order={3} size="h5" className={classes.notebookCardTitle}>
-              {note.white || "?"} – {note.black || "?"}
-            </Title>
+            <Group gap="xs" align="center" wrap="wrap">
+              <Title order={3} size="h5" className={classes.notebookCardTitle}>
+                {note.white || "?"} – {note.black || "?"}
+              </Title>
+              <CoachAuthorBadges
+                writer={note.writer}
+                coachChanged={note.coachChanged}
+                testIdPrefix="game-note"
+                id={note.analysisKey}
+              />
+            </Group>
             {metaLine && (
               <Text size="xs" c="dimmed" className={classes.tabular}>
                 {metaLine}

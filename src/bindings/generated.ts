@@ -2881,6 +2881,14 @@ async notebookUndoCoachChange(changeId: string) : Promise<Result<null, NotebookE
     else return { status: "error", error: e  as any };
 }
 },
+async notebookUndoCoachTurn(turnId: string) : Promise<Result<CoachTurnUndoResult, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_undo_coach_turn", { turnId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async notebookGetPlayerProfile() : Promise<Result<PlayerProfile, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_get_player_profile") };
@@ -3347,7 +3355,11 @@ export type CoachChangeKind = "principle" | "lesson" | "note" | "coachNote" | "p
 /**
  * A training material the Coach created (step 21); `entry_id` is the material's id.
  */
-"material"
+"material" | 
+/**
+ * A game note (Coach write access, area 1); `entry_id` is the note's analysis key.
+ */
+"gameNote"
 /**
  * One record from the Coach's change log (C2, C7).
  */
@@ -3524,6 +3536,10 @@ export type CoachTurnEvent = { tab: string;
  * The turn's id: the ticket of its analysis operation.
  */
 turn: string; update: TurnUpdate }
+/**
+ * What the renderer's "Undo all" learns (area 1).
+ */
+export type CoachTurnUndoResult = { undone: number; skipped: number }
 export type CollectionDescriptor = { id: string; name: string; file: FileWorkspaceHandle; database: DatabaseHandle | null; account: AccountIdentity | null; status: CollectionStatus; generation: string; omitted: number; retiredDatabase: DatabaseHandle | null; fetchSinceMs: string | null; pendingBatch?: FileWorkspaceHandle | null }
 export type CollectionEdit = { kind: "delete"; games: LinkedGameLocator[] } | { kind: "cleanup"; empty: boolean; duplicates: boolean } | { kind: "renamePlayer"; from: string; to: string }
 export type CollectionStatus = "ready" | "stale" | "missing" | "retired" | "preservedOriginal" | "unavailable" | "trashed"
@@ -3856,7 +3872,15 @@ clock: bigint | null; whiteTime: bigint | null; blackTime: bigint | null }
 export type GameMoveEvent = { gameId: string; session: bigint; revision: bigint; moves: GameMove[]; fen: string; whiteTime: bigint | null; blackTime: bigint | null }
 export type GameMoveKind = "line" | "section"
 export type GameMoveResult = { changed: boolean; start: number; order: number[] }
-export type GameNote = { analysisKey: string; white: string; black: string; date: string; dateKey: string | null; result: string; event: string; mainlinePlies: number; startFen: string; orientation: BoardOrientation; mainlineSan: string[]; conclusion: string; principleMarks: GameNotePrincipleMark[]; takeaways: GameNoteTakeaway[]; createdAt: number; updatedAt: number }
+export type GameNote = { analysisKey: string; white: string; black: string; date: string; dateKey: string | null; result: string; event: string; mainlinePlies: number; startFen: string; orientation: BoardOrientation; mainlineSan: string[]; conclusion: string; principleMarks: GameNotePrincipleMark[]; takeaways: GameNoteTakeaway[]; createdAt: number; updatedAt: number; 
+/**
+ * Who wrote the note: the Coach until the player saves it (schema 10).
+ */
+writer: NotebookEntryWriter; 
+/**
+ * The player's note carries a Coach change the player has not saved over (schema 10).
+ */
+coachChanged: boolean }
 export type GameNoteFactsCategoryCount = { categoryId: string | null; categoryName: string | null; count: number }
 export type GameNoteFactsQuery = { startDateKey: string; endDateKey: string }
 export type GameNoteFactsSummary = { noteCount: number; takeawaysByCategory: GameNoteFactsCategoryCount[]; principlesKept: number; principlesBroken: number }

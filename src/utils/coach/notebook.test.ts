@@ -1193,6 +1193,8 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
     test("buildGameNoteSnapshotFromNote reconstructs mainline move options without a board tree", () => {
         const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
         const snapshot = buildGameNoteSnapshotFromNote({
+            writer: "user",
+            coachChanged: false,
             analysisKey: "a".repeat(64),
             white: "Felix",
             black: "Elena",

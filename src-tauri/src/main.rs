@@ -2182,6 +2182,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_game_note_facts_summary,
             coach::notebook::notebook_list_coach_changes,
             coach::notebook::notebook_undo_coach_change,
+            coach::notebook::notebook_undo_coach_turn,
             coach::notebook::profile::notebook_get_player_profile,
             coach::notebook::profile::notebook_set_player_profile_field,
             coach::notebook::calendar::notebook_list_calendar,
@@ -7354,11 +7355,15 @@ mod blocking_offload_scans {
             ),
             (
                 "notebook_list_coach_changes",
-                "lists Coach change log records (for one turn or newest 50) in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+                "lists Coach change log records (all of one turn or newest 50) in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_undo_coach_change",
                 "undoes one Coach change log record in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_undo_coach_turn",
+                "undoes every Coach change of one turn in app-owned Coach root (notebook.db3) and removes the files of Coach-created materials it removed in the app-owned material store only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_get_player_profile",

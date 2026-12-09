@@ -30,6 +30,90 @@ function formatChangeAction(
   }
 }
 
+type UndoAllState =
+  | { status: "idle" }
+  | { status: "running" }
+  | { status: "done"; skipped: number }
+  | { status: "failed"; code: NotebookError };
+
+/**
+ * "Undo all" under an answer (Coach write access, area 1): undoes every change of the answer's
+ * turn that can still be undone, says how many could not, and lets the host reload the lists.
+ * Shown only while two or more of the answer's changes can be undone. A failed undo changed
+ * nothing (the store undoes a turn in one transaction), so it shows its error and reloads
+ * nothing.
+ */
+export function CoachUndoAll({
+  turnId,
+  changes,
+  onUndone,
+}: {
+  turnId: string;
+  changes: readonly CoachChangeRecord[];
+  onUndone: () => void;
+}) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<UndoAllState>({ status: "idle" });
+  const mountedRef = useRef(true);
+  const requestTokenRef = useRef(0);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestTokenRef.current += 1;
+    };
+  }, []);
+  useEffect(() => {
+    requestTokenRef.current += 1;
+    setState({ status: "idle" });
+  }, [turnId]);
+  const undoable = changes.filter((change) => change.canUndo && !change.undone).length;
+
+  const handleUndoAll = useCallback(async () => {
+    const token = ++requestTokenRef.current;
+    setState({ status: "running" });
+    try {
+      const result = await tauri.notebookUndoCoachTurn(turnId);
+      if (!mountedRef.current || requestTokenRef.current !== token) return;
+      setState({ status: "done", skipped: result.skipped });
+      onUndone();
+    } catch (error) {
+      if (!mountedRef.current || requestTokenRef.current !== token) return;
+      const code = notebookErrorCode(error);
+      setState(code === "cancelled" ? { status: "idle" } : { status: "failed", code });
+    }
+  }, [onUndone, turnId]);
+
+  const skippedNote = state.status === "done" && state.skipped > 0;
+  if (undoable < 2 && !skippedNote && state.status !== "failed") return null;
+  return (
+    <Group gap="xs" align="center" wrap="wrap" data-testid="coach-changes-undo-all">
+      {undoable >= 2 && (
+        <Button
+          size="xs"
+          variant="default"
+          disabled={state.status === "running"}
+          loading={state.status === "running"}
+          onClick={() => void handleUndoAll()}
+          data-testid="coach-changes-undo-all-button"
+        >
+          {t("Coach.Notebook.Changes.Action.UndoAll")}
+        </Button>
+      )}
+      {skippedNote && (
+        <Text size="xs" c="dimmed" data-testid="coach-changes-undo-all-skipped">
+          {t("Coach.Notebook.Changes.UndoAllSkipped", { skipped: state.skipped })}
+        </Text>
+      )}
+      {state.status === "failed" && (
+        <Text size="xs" c="danger" data-testid="coach-changes-undo-all-failed">
+          {formatNotebookErrorMessage(t, state.code)}
+        </Text>
+      )}
+    </Group>
+  );
+}
+
 export type CoachChangeLineProps = {
   change: CoachChangeRecord;
   /** Formatted timestamp shown beside the line (used by the Notebook's change list). */
@@ -133,11 +217,15 @@ export function CoachChangeLine({
           <Badge size="sm" variant="light" color="gray">
             {formatChangeAction(t, change.action)}
           </Badge>
-          {(change.entryKind === "material" || change.entryKind === "lesson") && (
+          {(change.entryKind === "material" ||
+            change.entryKind === "lesson" ||
+            change.entryKind === "gameNote") && (
             <Text size="sm" c="dimmed" data-testid={`coach-change-kind-${change.id}`}>
               {change.entryKind === "material"
                 ? t("Coach.Notebook.Changes.Kind.Material")
-                : t("Coach.Notebook.Kind.Lesson")}
+                : change.entryKind === "gameNote"
+                  ? t("Coach.Notebook.Changes.Kind.GameNote")
+                  : t("Coach.Notebook.Kind.Lesson")}
             </Text>
           )}
           <Text size="sm" fw={500} className={classes.coachChangeLineTitle}>

@@ -404,6 +404,7 @@ fn coach_write_field(
             previous_group: None,
             previous_writer: previous.as_ref().map(|p| p.writer),
             previous_coach_change_id: None,
+            previous_game_note: None,
         },
         #[cfg(test)]
         false,
@@ -412,16 +413,24 @@ fn coach_write_field(
     Ok(())
 }
 
-/// Reverts a Coach change of a profile field: the field gets its previous text and writer back, or
+/// Reverts a Coach change of a profile field inside the caller's transaction (the caller marks the
+/// change undone): the field gets its previous text and writer back, or
 /// is cleared when it had none. Refused (`InvalidInput`) when the player has edited the field since,
 /// or a later change of the field is not undone; `NotFound` when the field no longer exists.
 pub(super) fn undo_profile_change(
     conn: &Connection,
     record: &StoredCoachChangeRow,
+    change_id: &str,
     now: i64,
 ) -> Result<(), StoreOpError<NotebookError>> {
-    let field = ProfileField::parse(&record.entry_id)
-        .ok_or(StoreOpError::Domain(NotebookError::Storage))?;
+    let Some(field) = ProfileField::parse(&record.entry_id) else {
+        log::warn!(
+            "notebook: coach change record {change_id} of turn {} names an unknown profile field {} (category=coach_change_corrupt)",
+            record.turn_id,
+            record.entry_id
+        );
+        return Err(StoreOpError::Domain(NotebookError::Storage));
+    };
     let current = read_field(conn, field)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
     if current.writer != NotebookEntryWriter::Coach {
         return Err(StoreOpError::Domain(NotebookError::InvalidInput));
@@ -438,23 +447,17 @@ pub(super) fn undo_profile_change(
         return Err(StoreOpError::Domain(NotebookError::InvalidInput));
     }
     let previous_text = record.previous_body.as_deref().unwrap_or("");
-    let tx = conn.unchecked_transaction()?;
     match record.previous_writer {
         // The field existed before the change: it gets its text and writer back, an empty row the
         // Coach had cleared included.
-        Some(writer) => write_field(&tx, field, previous_text, writer, now)?,
+        Some(writer) => write_field(conn, field, previous_text, writer, now)?,
         None => {
-            tx.execute(
+            conn.execute(
                 "DELETE FROM PlayerProfile WHERE Field = ?1",
                 params![field.as_str()],
             )?;
         }
     }
-    tx.execute(
-        "UPDATE CoachChanges SET Undone = 1 WHERE Seq = ?1",
-        params![record.seq],
-    )?;
-    tx.commit()?;
     Ok(())
 }
 

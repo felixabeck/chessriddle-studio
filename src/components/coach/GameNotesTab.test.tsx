@@ -13,7 +13,11 @@ import type {
 } from "@/bindings";
 import { NotebookCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
-import { coachNotebookKindAtom, coachNotebookShowArchivedAtom } from "./coachPageState";
+import {
+  coachGameNoteOpenRequestAtom,
+  coachNotebookKindAtom,
+  coachNotebookShowArchivedAtom,
+} from "./coachPageState";
 import { moveNotationTypeAtom } from "@/state/atoms";
 
 const mocks = vi.hoisted(() => ({
@@ -155,6 +159,8 @@ const SAMPLE_CATEGORIES: MistakeCategory[] = [
 
 function makeGameNote(overrides: Partial<GameNote> = {}): GameNote {
   return {
+    writer: "user",
+    coachChanged: false,
     analysisKey: "a".repeat(64),
     white: "Felix",
     black: "Elena",
@@ -352,6 +358,89 @@ describe("Game notes tab (G5, G7)", () => {
       retryBtn.click();
     });
     expect(host.querySelector(`[data-testid="game-note-card-${note.analysisKey}"]`)).not.toBeNull();
+  });
+
+  test("a note the Coach wrote and a note of the player's the Coach changed carry their badges (area 1)", async () => {
+    const coachNote = makeGameNote({ analysisKey: "c".repeat(64), writer: "coach" });
+    const changed = makeGameNote({ analysisKey: "d".repeat(64), coachChanged: true });
+    const mine = makeGameNote({ analysisKey: "e".repeat(64) });
+    mocks.notebookListGameNotes.mockResolvedValue(
+      makeGameNotesList({ notes: [coachNote, changed, mine], total: 3 }),
+    );
+    await renderSection("gameNote");
+    const key = (k: string) => k.repeat(64);
+    expect(
+      host.querySelector(`[data-testid="game-note-coach-badge-${key("c")}"]`)?.textContent,
+    ).toBe("Coach.Notebook.Badge.WrittenByCoach");
+    expect(
+      host.querySelector(`[data-testid="game-note-coach-changed-badge-${key("d")}"]`)?.textContent,
+    ).toBe("Coach.Notebook.Badge.ChangedByCoach");
+    expect(host.querySelector(`[data-testid="game-note-coach-badge-${key("e")}"]`)).toBeNull();
+    expect(
+      host.querySelector(`[data-testid="game-note-coach-changed-badge-${key("e")}"]`),
+    ).toBeNull();
+  });
+
+  test("a change line's Open request opens that game note and is cleared (area 1)", async () => {
+    const note = makeGameNote();
+    mocks.notebookListGameNotes.mockResolvedValue(makeGameNotesList({ notes: [note], total: 1 }));
+    mocks.notebookGetGameNote.mockResolvedValue(note);
+    const store = createStore();
+    store.set(coachNotebookKindAtom, "gameNote");
+    store.set(coachGameNoteOpenRequestAtom, note.analysisKey);
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <Provider store={store}>
+            <ControlledNotebookSection />
+          </Provider>
+        </MantineProvider>,
+      );
+    });
+    await act(async () => {});
+    expect(mocks.notebookGetGameNote).toHaveBeenCalledWith(note.analysisKey);
+    expect(store.get(coachGameNoteOpenRequestAtom)).toBeNull();
+    expect(document.querySelector('[data-testid="game-note-dialog"]')).not.toBeNull();
+  });
+
+  test("a failed Open read is reported, and a late read after leaving the tab opens nothing (area 1)", async () => {
+    const note = makeGameNote();
+    mocks.notebookListGameNotes.mockResolvedValue(makeGameNotesList({ notes: [note], total: 1 }));
+    mocks.notebookGetGameNote.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    const store = createStore();
+    store.set(coachNotebookKindAtom, "gameNote");
+    store.set(coachGameNoteOpenRequestAtom, note.analysisKey);
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <Provider store={store}>
+            <ControlledNotebookSection />
+          </Provider>
+        </MantineProvider>,
+      );
+    });
+    await act(async () => {});
+    expect(mocks.notificationsShow).toHaveBeenCalledWith(
+      expect.objectContaining({ color: "danger" }),
+    );
+    expect(document.querySelector('[data-testid="game-note-dialog"]')).toBeNull();
+
+    let resolveRead!: (value: GameNote | null) => void;
+    mocks.notebookGetGameNote.mockReturnValueOnce(
+      new Promise<GameNote | null>((resolve) => {
+        resolveRead = resolve;
+      }),
+    );
+    await act(async () => {
+      store.set(coachGameNoteOpenRequestAtom, note.analysisKey);
+    });
+    await act(async () => {
+      store.set(coachNotebookKindAtom, "principle");
+    });
+    await act(async () => {
+      resolveRead(note);
+    });
+    expect(document.querySelector('[data-testid="game-note-dialog"]')).toBeNull();
   });
 
   test("a principle chip shows the title, then Kept or Broken as its own coloured mark, no colon", async () => {

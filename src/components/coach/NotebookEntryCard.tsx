@@ -8,6 +8,7 @@ import { PlainMarkupBody } from "@/components/assistant/guide/GuideTopicBody";
 import { IconAction } from "@/components/common/IconAction";
 import { MiniBoard } from "@/components/common/MiniBoard";
 import { formatLessonLine, replayLessonLine, validateLessonPosition } from "@/utils/coach/notebook";
+import { CoachAuthorBadges } from "./CoachAuthorBadges";
 import { ProportionBar } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
 import { PictureThumbnail } from "./PictureThumbnail";
@@ -86,26 +87,12 @@ export function NotebookEntryCard({
               <Title order={4} size="h5" className={classes.notebookCardTitle}>
                 {entry.title}
               </Title>
-              {entry.writer === "coach" && (
-                <Badge
-                  size="sm"
-                  variant="light"
-                  color="primary"
-                  data-testid={`notebook-coach-badge-${entry.id}`}
-                >
-                  {t("Coach.Notebook.Badge.WrittenByCoach")}
-                </Badge>
-              )}
-              {entry.coachChanged && (
-                <Badge
-                  size="sm"
-                  variant="light"
-                  color="primary"
-                  data-testid={`notebook-coach-changed-badge-${entry.id}`}
-                >
-                  {t("Coach.Notebook.Badge.ChangedByCoach")}
-                </Badge>
-              )}
+              <CoachAuthorBadges
+                writer={entry.writer}
+                coachChanged={entry.coachChanged}
+                testIdPrefix="notebook"
+                id={entry.id}
+              />
               {entry.archived && (
                 <Badge size="sm" variant="light" color="gray">
                   {t("Coach.Notebook.Badge.Archived")}

@@ -78,7 +78,8 @@ const SCHEMA_VERSION_V5: i32 = 5;
 const SCHEMA_VERSION_V6: i32 = 6;
 const SCHEMA_VERSION_V7: i32 = 7;
 const SCHEMA_VERSION_V8: i32 = 8;
-const SCHEMA_VERSION: i32 = 9;
+const SCHEMA_VERSION_V9: i32 = 9;
+const SCHEMA_VERSION: i32 = 10;
 const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -140,6 +141,9 @@ const NOTEBOOK_V7_REQUIRED_TABLES: &[&str] = &[
 /// Schema 9 adds columns and rebuilds a table under the same name, so version 8 requires the
 /// same tables.
 const NOTEBOOK_V8_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+/// Schema 10 adds columns and rebuilds a table under the same name, so version 9 requires the
+/// same tables.
+const NOTEBOOK_V9_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -174,8 +178,17 @@ const MIGRATION_V8_BACKUP_NAME: &str = "notebook-before-v8.db3";
 const MIGRATION_V8_TMP_NAME: &str = "notebook-before-v8.tmp";
 const MIGRATION_V9_BACKUP_NAME: &str = "notebook-before-v9.db3";
 const MIGRATION_V9_TMP_NAME: &str = "notebook-before-v9.tmp";
-/// Maximum store changes the Coach may make in a single turn (C2).
+const MIGRATION_V10_BACKUP_NAME: &str = "notebook-before-v10.db3";
+const MIGRATION_V10_TMP_NAME: &str = "notebook-before-v10.tmp";
+/// Maximum store changes of entries, profile fields and materials the Coach may make in a single
+/// turn (C2); game notes have their own cap.
 pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 6;
+/// Maximum game-note changes the Coach may make in a single turn (Coach write access, area 1): a
+/// batch of 20 notes per call fits the turn's rounds.
+pub(crate) const MAX_COACH_GAME_NOTE_CHANGES_PER_TURN: usize = 60;
+/// Maximum changes one undo by ids takes: every change a turn may make.
+pub(crate) const MAX_COACH_UNDO_IDS: usize =
+    MAX_COACH_CHANGES_PER_TURN + MAX_COACH_GAME_NOTE_CHANGES_PER_TURN;
 /// Maximum number of Coach change log records retained; older records are pruned (C2).
 pub(crate) const MAX_COACH_CHANGES_LOG: usize = 500;
 /// Maximum number of Coach change log records returned in a single list query (C2, C7).
@@ -491,6 +504,8 @@ pub(crate) enum CoachChangeKind {
     Profile,
     /// A training material the Coach created (step 21); `entry_id` is the material's id.
     Material,
+    /// A game note (Coach write access, area 1); `entry_id` is the note's analysis key.
+    GameNote,
 }
 
 impl CoachChangeKind {
@@ -502,6 +517,7 @@ impl CoachChangeKind {
             Self::CoachNote => "coachNote",
             Self::Profile => "profile",
             Self::Material => "material",
+            Self::GameNote => "gameNote",
         }
     }
 
@@ -513,6 +529,7 @@ impl CoachChangeKind {
             "coachNote" => Ok(Self::CoachNote),
             "profile" => Ok(Self::Profile),
             "material" => Ok(Self::Material),
+            "gameNote" => Ok(Self::GameNote),
             other => Err(rusqlite::Error::FromSqlConversionFailure(
                 5,
                 rusqlite::types::Type::Text,
@@ -809,6 +826,10 @@ pub(crate) struct GameNote {
     pub(crate) takeaways: Vec<GameNoteTakeaway>,
     pub(crate) created_at: f64,
     pub(crate) updated_at: f64,
+    /// Who wrote the note: the Coach until the player saves it (schema 10).
+    pub(crate) writer: NotebookEntryWriter,
+    /// The player's note carries a Coach change the player has not saved over (schema 10).
+    pub(crate) coach_changed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -2774,7 +2795,7 @@ impl NotebookStore {
                 if cancel.is_cancelled() {
                     return Err(StoreOpError::Cancelled);
                 }
-                write_game_note(&tx, note, now, now)?;
+                write_game_note(&tx, note, now, now, GameNoteOwner::PLAYER)?;
             }
             tx.commit()?;
             Ok(GameNotesSaveResult { saved, left_out })
@@ -2849,7 +2870,7 @@ impl NotebookStore {
                 if cancel.is_cancelled() {
                     return Err(StoreOpError::Cancelled);
                 }
-                write_game_note(&tx, note, *created_at, now)?;
+                write_game_note(&tx, note, *created_at, now, GameNoteOwner::PLAYER)?;
             }
             tx.commit()?;
             Ok(result)
@@ -2907,7 +2928,7 @@ impl NotebookStore {
 
             let created_at = existing_created_at.unwrap_or(now);
             let tx = open.connection.unchecked_transaction()?;
-            write_game_note(&tx, &validated, created_at, now)?;
+            write_game_note(&tx, &validated, created_at, now, GameNoteOwner::PLAYER)?;
             let saved = fetch_game_note_by_key(&tx, &validated.analysis_key, cancel)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             tx.commit()?;
@@ -2942,18 +2963,7 @@ impl NotebookStore {
             maybe_run_daily_backup(open, today, cancel);
 
             let tx = open.connection.unchecked_transaction()?;
-            tx.execute(
-                "DELETE FROM GameNoteTakeaways WHERE AnalysisKey = ?1",
-                params![&analysis_key],
-            )?;
-            tx.execute(
-                "DELETE FROM GameNotePrincipleMarks WHERE AnalysisKey = ?1",
-                params![&analysis_key],
-            )?;
-            let affected = tx.execute(
-                "DELETE FROM GameNotes WHERE AnalysisKey = ?1",
-                params![&analysis_key],
-            )?;
+            let affected = delete_game_note_rows(&tx, &analysis_key)?;
             if affected == 0 {
                 return Err(StoreOpError::Domain(NotebookError::NotFound));
             }
@@ -4478,6 +4488,7 @@ impl NotebookStore {
                     previous_group: None,
                     previous_writer: None,
                     previous_coach_change_id: None,
+                    previous_game_note: None,
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4571,6 +4582,7 @@ impl NotebookStore {
                     previous_group: existing.group.as_deref(),
                     previous_writer: None,
                     previous_coach_change_id: mark.as_deref(),
+                    previous_game_note: None,
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4635,6 +4647,7 @@ impl NotebookStore {
                     previous_group: None,
                     previous_writer: None,
                     previous_coach_change_id: mark.as_deref(),
+                    previous_game_note: None,
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4720,6 +4733,7 @@ impl NotebookStore {
                         previous_group: None,
                         previous_writer: None,
                         previous_coach_change_id: None,
+                        previous_game_note: None,
                     },
                     #[cfg(test)]
                     false,
@@ -4840,6 +4854,7 @@ impl NotebookStore {
                          AND ((e.Id IS NOT NULL \
                                AND (e.Writer = 'coach' OR e.CoachChangeId = c.Id)) \
                               OR (pp.Field IS NOT NULL AND pp.Writer = 'coach') \
+                              OR (gn.AnalysisKey IS NOT NULL AND gn.CoachChangeId = c.Id) \
                               OR (m.Id IS NOT NULL AND m.CoachChangeId = c.Id \
                                   AND NOT EXISTS ( \
                                       SELECT 1 FROM TrainingSessionNotes s \
@@ -4858,17 +4873,24 @@ impl NotebookStore {
                     END AS CanUndo \
                  FROM CoachChanges c \
                  LEFT JOIN Entries e \
-                     ON c.EntryKind NOT IN ('profile', 'material') AND e.Id = c.EntryId \
+                     ON c.EntryKind NOT IN ('profile', 'material', 'gameNote') \
+                    AND e.Id = c.EntryId \
                  LEFT JOIN PlayerProfile pp ON c.EntryKind = 'profile' AND pp.Field = c.EntryId \
                  LEFT JOIN TrainingMaterials m ON c.EntryKind = 'material' AND m.Id = c.EntryId \
+                 LEFT JOIN GameNotes gn \
+                     ON c.EntryKind = 'gameNote' AND gn.AnalysisKey = c.EntryId \
                  WHERE (?1 IS NULL OR c.TurnId = ?1) \
                  ORDER BY c.Seq DESC \
                  LIMIT ?2",
             )?;
-            let rows = stmt.query_map(
-                params![turn_id.as_deref(), MAX_COACH_CHANGES_LIST_LIMIT as i64],
-                row_to_coach_change,
-            )?;
+            // One turn's list holds every change of the turn (bounded by the two per-turn caps);
+            // the list across turns keeps its limit. A negative LIMIT is none in SQLite.
+            let limit = if turn_id.is_some() {
+                -1
+            } else {
+                MAX_COACH_CHANGES_LIST_LIMIT as i64
+            };
+            let rows = stmt.query_map(params![turn_id.as_deref(), limit], row_to_coach_change)?;
             let mut changes = Vec::new();
             for row in rows {
                 if cancel.is_cancelled() {
@@ -4881,10 +4903,11 @@ impl NotebookStore {
         .await
     }
 
-    /// Reverts a single Coach change log record (C2; step 21):
-    /// - `written` -> deletes the entry, or the Coach-created material (its id is returned so the
-    ///   caller removes the material's file);
-    /// - `changed` -> restores the recorded previous title, body, and group;
+    /// Reverts a single Coach change log record (C2; step 21; area 1):
+    /// - `written` -> deletes the entry, the game note, or the Coach-created material (its id is
+    ///   returned so the caller removes the material's file);
+    /// - `changed` -> restores the recorded previous title, body, and group, or the complete
+    ///   previous game note;
     /// - `archived` -> restores the entry (`Archived = 0`).
     ///
     /// A change or archive restores the mark the change replaced. Already undone -> succeeds as a
@@ -4899,145 +4922,267 @@ impl NotebookStore {
         let today = self.local_now().date();
 
         self.run_db("undo_coach_change", move |open, _max_entries, cancel| {
-            let record: Option<StoredCoachChangeRow> = open
-                .connection
-                .query_row(
-                    "SELECT Seq, Action, EntryId, PreviousTitle, PreviousBody, PreviousGroup, Undone, \
-                            EntryKind, PreviousWriter, PreviousCoachChangeId \
-                     FROM CoachChanges WHERE Id = ?1",
-                    params![&change_id],
-                    |row| {
-                        let action_raw: String = row.get(1)?;
-                        let undone_raw: i32 = row.get(6)?;
-                        let kind_raw: String = row.get(7)?;
-                        let previous_writer: Option<String> = row.get(8)?;
-                        Ok(StoredCoachChangeRow {
-                            seq: row.get(0)?,
-                            action: CoachChangeAction::from_db(&action_raw)?,
-                            entry_id: row.get(2)?,
-                            previous_title: row.get(3)?,
-                            previous_body: row.get(4)?,
-                            previous_group: row.get(5)?,
-                            undone: undone_raw != 0,
-                            kind: CoachChangeKind::from_db(&kind_raw)?,
-                            previous_writer: previous_writer
-                                .as_deref()
-                                .map(NotebookEntryWriter::from_db)
-                                .transpose()?,
-                            previous_coach_change_id: row.get(9)?,
-                        })
-                    },
-                )
-                .optional()?;
-
-            let Some(record) = record else {
-                return Err(StoreOpError::Domain(NotebookError::NotFound));
-            };
-            if record.undone {
-                return Ok(None);
-            }
-            if record.kind == CoachChangeKind::Profile {
-                maybe_run_daily_backup(open, today, cancel);
-                return profile::undo_profile_change(&open.connection, &record, now).map(|()| None);
-            }
-            if record.kind == CoachChangeKind::Material {
-                return undo_coach_material(open, &record, &change_id, today, cancel).map(Some);
-            }
-
-            let existing = fetch_entry_by_id(&open.connection, &record.entry_id)?
-                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
-            let mark = entry_coach_mark(&open.connection, &record.entry_id)?.flatten();
-            // A Coach-written entry is the Coach's until the player touches it; an entry the
-            // player wrote carries the mark of the newest Coach change, which a player write
-            // clears (step 21).
-            let still_as_changed = match existing.writer {
-                NotebookEntryWriter::Coach => true,
-                NotebookEntryWriter::User => mark.as_deref() == Some(change_id.as_str()),
-            };
-            if !still_as_changed {
-                return Err(StoreOpError::Domain(NotebookError::InvalidInput));
-            }
-
-            let has_later_change: bool = open.connection.query_row(
-                "SELECT EXISTS( \
-                    SELECT 1 FROM CoachChanges \
-                    WHERE EntryId = ?1 AND Seq > ?2 AND Undone = 0 \
-                 )",
-                params![&record.entry_id, record.seq],
-                |row| row.get(0),
-            )?;
-            if has_later_change {
-                return Err(StoreOpError::Domain(NotebookError::InvalidInput));
-            }
-
-            let prev_for_change = match record.action {
-                CoachChangeAction::Changed => {
-                    let (Some(prev_title), Some(prev_body)) =
-                        (record.previous_title, record.previous_body)
-                    else {
-                        log::warn!(
-                            "notebook: coach change record {} for entry {} is missing previous title/body (category=coach_change_corrupt)",
-                            change_id,
-                            record.entry_id
-                        );
-                        return Err(StoreOpError::Domain(NotebookError::Storage));
-                    };
-                    Some((prev_title, prev_body, record.previous_group))
-                }
-                CoachChangeAction::Written | CoachChangeAction::Archived => None,
-            };
-
             maybe_run_daily_backup(open, today, cancel);
-
             let tx = open.connection.unchecked_transaction()?;
-            match record.action {
-                CoachChangeAction::Written => {
-                    tx.execute("DELETE FROM Entries WHERE Id = ?1", params![&record.entry_id])?;
+            let outcome = undo_one_coach_change(&tx, &change_id, now)?;
+            tx.commit()?;
+            Ok(match outcome {
+                UndoOne::AlreadyUndone => None,
+                UndoOne::Undone { material_id } => material_id,
+            })
+        })
+        .await
+    }
+
+    /// Reverts a set of Coach changes in one transaction (area 1): the changes of one turn, the
+    /// changes the Coach names by id, or the changes of the most recent earlier turn that still
+    /// has one to undo. The set is deduplicated and undone newest first, so a change and a later
+    /// change of the same item both revert. A change that can no longer be undone (the player
+    /// changed the item since, the item or the record is gone) is skipped; a corrupt record
+    /// rolls the whole undo back (`Storage`). The returned material ids are for the caller to
+    /// remove the materials' files after the commit.
+    pub(crate) async fn undo_coach_changes(
+        self: &Arc<Self>,
+        selection: CoachUndoSelection,
+    ) -> Result<CoachUndoOutcome, NotebookError> {
+        match &selection {
+            CoachUndoSelection::Turn(turn_id) => validate_id(turn_id)?,
+            CoachUndoSelection::LastAnswer { current_turn_id } => validate_id(current_turn_id)?,
+            CoachUndoSelection::Ids(ids) => {
+                if ids.is_empty() || ids.len() > MAX_COACH_UNDO_IDS {
+                    return Err(NotebookError::InvalidInput);
                 }
-                CoachChangeAction::Changed => {
-                    if let Some((prev_title, prev_body, prev_group)) = prev_for_change {
-                        let search_text = build_search_text(
-                            &prev_title,
-                            &prev_body,
-                            prev_group.as_deref(),
-                            existing.source.as_deref(),
-                        );
-                        tx.execute(
-                            "UPDATE Entries \
-                             SET Title = ?1, Body = ?2, GroupName = ?3, SearchText = ?4, \
-                                 UpdatedAt = ?5, CoachChangeId = ?6 \
-                             WHERE Id = ?7",
-                            params![
-                                &prev_title,
-                                &prev_body,
-                                prev_group.as_deref(),
-                                &search_text,
-                                now,
-                                record.previous_coach_change_id.as_deref(),
-                                &record.entry_id,
-                            ],
-                        )?;
+                for id in ids {
+                    validate_id(id)?;
+                }
+            }
+        }
+        let now = self.now_ms();
+        let today = self.local_now().date();
+
+        self.run_db("undo_coach_changes", move |open, _max_entries, cancel| {
+            maybe_run_daily_backup(open, today, cancel);
+            let tx = open.connection.unchecked_transaction()?;
+            let mut outcome = CoachUndoOutcome::default();
+            match selection {
+                CoachUndoSelection::Turn(turn_id) => {
+                    let ids = coach_change_ids_of_turn(&tx, &turn_id)?;
+                    undo_coach_change_set(&tx, &ids, now, cancel, &mut outcome)?;
+                }
+                CoachUndoSelection::Ids(ids) => {
+                    let ordered = order_coach_change_ids(&tx, &ids, &mut outcome)?;
+                    undo_coach_change_set(&tx, &ordered, now, cancel, &mut outcome)?;
+                }
+                CoachUndoSelection::LastAnswer { current_turn_id } => {
+                    let turns = recent_turns_with_live_changes(&tx, &current_turn_id)?;
+                    for turn_id in turns {
+                        let ids = coach_change_ids_of_turn(&tx, &turn_id)?;
+                        let mut attempt = CoachUndoOutcome::default();
+                        undo_coach_change_set(&tx, &ids, now, cancel, &mut attempt)?;
+                        if attempt.undone() > 0 {
+                            outcome = attempt;
+                            outcome.turn_id = Some(turn_id);
+                            break;
+                        }
                     }
                 }
-                CoachChangeAction::Archived => {
-                    tx.execute(
-                        "UPDATE Entries SET Archived = 0, UpdatedAt = ?1, CoachChangeId = ?2 \
-                         WHERE Id = ?3",
-                        params![
-                            now,
-                            record.previous_coach_change_id.as_deref(),
-                            &record.entry_id
-                        ],
-                    )?;
-                }
             }
-
-            tx.execute(
-                "UPDATE CoachChanges SET Undone = 1 WHERE Seq = ?1",
-                params![record.seq],
-            )?;
             tx.commit()?;
-            Ok(None)
+            Ok(outcome)
+        })
+        .await
+    }
+
+    /// Writes a game note for the Coach (Coach write access, area 1) in one transaction: a game
+    /// without a note gets one (the Coach's); a game with one gets the incoming content added
+    /// ([`GameNoteWriteMode::Add`], through [`merge_into_note`]) or replaces the note's content
+    /// ([`GameNoteWriteMode::Replace`]), which a note of the player's takes only with
+    /// `player_agreed`. Every write records a `gameNote` change with the complete previous note
+    /// and marks the note with that change; a write that changes nothing records nothing. Kinds of
+    /// mistake and principle marks are checked on the incoming items only. A refusal stores
+    /// nothing and is an outcome; only store-wide failures are errors.
+    // Called by the Coach's `write_game_notes` tool (the next phase of the area-1 plan).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) async fn coach_write_game_note(
+        self: &Arc<Self>,
+        input: CoachGameNoteWrite,
+    ) -> Result<CoachGameNoteOutcome, NotebookError> {
+        validate_id(&input.turn_id)?;
+        let max_game_notes = self.max_game_notes;
+        let now = self.now_ms();
+        let today = self.local_now().date();
+
+        self.run_db("coach_write_game_note", move |open, _max_entries, cancel| {
+            use CoachGameNoteRefusal as Refusal;
+            let refused = |refusal: Refusal| -> Result<CoachGameNoteOutcome, StoreOpError<NotebookError>> {
+                Ok(CoachGameNoteOutcome::Refused(refusal))
+            };
+            if !coach_turn_has_game_note_capacity(&open.connection, &input.turn_id)? {
+                return refused(Refusal::TurnLimit);
+            }
+            let mut takeaways = Vec::with_capacity(input.takeaways.len());
+            for takeaway in input.takeaways {
+                let category_id = match takeaway.category.as_deref().map(str::trim) {
+                    None | Some("") => None,
+                    Some(name) => {
+                        let id: Option<String> = open
+                            .connection
+                            .query_row(
+                                "SELECT Id FROM MistakeCategories WHERE NameLower = ?1",
+                                params![name.to_lowercase()],
+                                |row| row.get(0),
+                            )
+                            .optional()?;
+                        match id {
+                            Some(id) => Some(id),
+                            None => return refused(Refusal::UnknownCategory),
+                        }
+                    }
+                };
+                takeaways.push(SaveGameNoteTakeawayInput {
+                    moves_before: takeaway.moves_before,
+                    position_fen: takeaway.position_fen,
+                    move_san: takeaway.move_san,
+                    move_label: takeaway.move_label,
+                    category_id,
+                    text: takeaway.text,
+                });
+            }
+            let mut principle_marks = Vec::with_capacity(input.principle_marks.len());
+            for mark in input.principle_marks {
+                let title: Option<String> = open
+                    .connection
+                    .query_row(
+                        "SELECT Title FROM Entries \
+                         WHERE Id = ?1 AND Kind = 'principle' AND Archived = 0 AND InFocus = 1",
+                        params![&mark.principle_id],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                let Some(principle_title) = title else {
+                    return refused(Refusal::PrincipleNotInFocus);
+                };
+                principle_marks.push(GameNotePrincipleMark {
+                    principle_id: mark.principle_id,
+                    principle_title,
+                    kept: mark.kept,
+                });
+            }
+            let header = input.header;
+            let mut incoming = match validate_game_note_input(SaveGameNoteInput {
+                analysis_key: header.analysis_key,
+                white: header.white,
+                black: header.black,
+                date: header.date,
+                date_key: header.date_key,
+                result: header.result,
+                event: header.event,
+                mainline_plies: header.mainline_plies,
+                start_fen: header.start_fen,
+                orientation: header.orientation,
+                mainline_san: header.mainline_san,
+                conclusion: input.conclusion,
+                principle_marks,
+                takeaways,
+            }) {
+                Ok(note) => note,
+                Err(NotebookError::InvalidInput) => return refused(Refusal::Invalid),
+                Err(other) => return Err(StoreOpError::Domain(other)),
+            };
+            // Whole-game takeaways after the move takeaways, as a note is ordered when read.
+            incoming
+                .takeaways
+                .sort_by_key(|takeaway| (takeaway.moves_before.is_none(), takeaway.moves_before));
+
+            let stored = fetch_game_note_by_key(&open.connection, &incoming.analysis_key, cancel)?;
+            let change_id = Uuid::new_v4().to_string();
+            let (write, created_at, writer, previous) = match stored {
+                None => {
+                    let count: i64 = open.connection.query_row(
+                        "SELECT COUNT(*) FROM GameNotes",
+                        [],
+                        |row| row.get(0),
+                    )?;
+                    if count >= max_game_notes as i64 {
+                        return refused(Refusal::Full);
+                    }
+                    (incoming, now, NotebookEntryWriter::Coach, None)
+                }
+                Some(stored) => {
+                    let (write, created_at) = match input.mode {
+                        GameNoteWriteMode::Add => match merge_into_note(stored.clone(), incoming) {
+                            Some(merged) => merged,
+                            None => return Ok(CoachGameNoteOutcome::Unchanged { note: stored }),
+                        },
+                        GameNoteWriteMode::Replace => {
+                            if stored.writer == NotebookEntryWriter::User && !input.player_agreed {
+                                return refused(Refusal::PlayersNote);
+                            }
+                            if game_note_content_equals(&stored, &incoming) {
+                                return Ok(CoachGameNoteOutcome::Unchanged { note: stored });
+                            }
+                            (incoming, stored.created_at as i64)
+                        }
+                    };
+                    let mark = game_note_coach_mark(&open.connection, &stored.analysis_key)?.flatten();
+                    let writer = stored.writer;
+                    let snapshot = serde_json::to_string(&GameNoteSnapshot {
+                        note: stored,
+                        coach_change_id: mark,
+                    })
+                    .map_err(|err| {
+                        log::warn!("notebook: game note snapshot did not serialize: {err}");
+                        StoreOpError::Domain(NotebookError::Storage)
+                    })?;
+                    (write, created_at, writer, Some(snapshot))
+                }
+            };
+
+            let entry_title = game_note_change_title(&write.white, &write.black, &write.date);
+            maybe_run_daily_backup(open, today, cancel);
+            let tx = open.connection.unchecked_transaction()?;
+            write_game_note(
+                &tx,
+                &write,
+                created_at,
+                now,
+                GameNoteOwner {
+                    writer,
+                    coach_change_id: Some(&change_id),
+                },
+            )?;
+            record_coach_change(
+                &tx,
+                NewCoachChange {
+                    change_id: &change_id,
+                    changed_at: now,
+                    turn_id: &input.turn_id,
+                    action: if previous.is_some() {
+                        CoachChangeAction::Changed
+                    } else {
+                        CoachChangeAction::Written
+                    },
+                    entry_id: &write.analysis_key,
+                    entry_kind: CoachChangeKind::GameNote,
+                    entry_title: &entry_title,
+                    previous_title: None,
+                    previous_body: None,
+                    previous_group: None,
+                    previous_writer: None,
+                    previous_coach_change_id: None,
+                    previous_game_note: previous.as_deref(),
+                },
+                #[cfg(test)]
+                false,
+            )?;
+            let note = fetch_game_note_by_key(&tx, &write.analysis_key, cancel)?
+                .ok_or(StoreOpError::Domain(NotebookError::Storage))?;
+            tx.commit()?;
+            Ok(if previous.is_some() {
+                CoachGameNoteOutcome::Updated { note, change_id }
+            } else {
+                CoachGameNoteOutcome::Created { note, change_id }
+            })
         })
         .await
     }
@@ -5770,6 +5915,50 @@ const V9_ADDITIONS_SQL: &str = "\
     CREATE INDEX CoachChangesByEntry \
         ON CoachChanges(EntryId, Seq DESC);";
 
+/// Schema 10 (Coach write access, area 1): who wrote a game note (`Writer`) and the mark of the
+/// newest Coach change on it (`CoachChangeId`, cleared by any save of the player), and
+/// `CoachChanges` rebuilt so that a Coach change of a game note is recorded with the complete note
+/// it replaced (`PreviousGameNote`, JSON). SQLite cannot widen a CHECK in place.
+const V10_ADDITIONS_SQL: &str = "\
+    ALTER TABLE GameNotes ADD COLUMN Writer TEXT NOT NULL DEFAULT 'user' \
+        CHECK (Writer IN ('user', 'coach')); \
+    ALTER TABLE GameNotes ADD COLUMN CoachChangeId TEXT; \
+    CREATE TABLE CoachChanges_v10 ( \
+        Seq INTEGER PRIMARY KEY AUTOINCREMENT, \
+        Id TEXT NOT NULL UNIQUE, \
+        ChangedAt INTEGER NOT NULL, \
+        TurnId TEXT NOT NULL, \
+        Action TEXT NOT NULL CHECK (Action IN ('written', 'changed', 'archived')), \
+        EntryId TEXT NOT NULL, \
+        EntryKind TEXT NOT NULL CHECK (EntryKind IN ( \
+            'principle', 'lesson', 'note', 'coachNote', 'profile', 'material', 'gameNote' \
+        )), \
+        EntryTitle TEXT NOT NULL, \
+        PreviousTitle TEXT, \
+        PreviousBody TEXT, \
+        PreviousGroup TEXT, \
+        PreviousWriter TEXT CHECK (PreviousWriter IS NULL OR PreviousWriter IN ('user', 'coach')), \
+        PreviousCoachChangeId TEXT, \
+        PreviousGameNote TEXT, \
+        Undone INTEGER NOT NULL DEFAULT 0 CHECK (Undone IN (0, 1)) \
+    ); \
+    INSERT INTO CoachChanges_v10 ( \
+        Seq, Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+        PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
+        PreviousGameNote, Undone \
+    ) \
+    SELECT \
+        Seq, Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+        PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
+        NULL, Undone \
+    FROM CoachChanges; \
+    DROP TABLE CoachChanges; \
+    ALTER TABLE CoachChanges_v10 RENAME TO CoachChanges; \
+    CREATE INDEX CoachChangesByTurn \
+        ON CoachChanges(TurnId, Seq DESC); \
+    CREATE INDEX CoachChangesByEntry \
+        ON CoachChanges(EntryId, Seq DESC);";
+
 fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
@@ -5785,6 +5974,7 @@ fn notebook_schema_sql() -> String {
          {V7_ADDITIONS_SQL} \
          {V8_ADDITIONS_SQL} \
          {V9_ADDITIONS_SQL} \
+         {V10_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
@@ -5848,6 +6038,27 @@ fn notebook_v7_schema_sql() -> String {
          {V6_ADDITIONS_SQL} \
          {V7_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION_V7}; \
+         COMMIT;"
+    )
+}
+
+#[cfg(test)]
+fn notebook_v9_schema_sql() -> String {
+    format!(
+        "PRAGMA journal_mode=DELETE; \
+         PRAGMA synchronous=NORMAL; \
+         PRAGMA temp_store=FILE; \
+         BEGIN IMMEDIATE; \
+         {V1_ENTRIES_SCHEMA_SQL} \
+         {V2_ADDITIONS_SQL} \
+         {V3_ADDITIONS_SQL} \
+         {V4_ADDITIONS_SQL} \
+         {V5_ADDITIONS_SQL} \
+         {V6_ADDITIONS_SQL} \
+         {V7_ADDITIONS_SQL} \
+         {V8_ADDITIONS_SQL} \
+         {V9_ADDITIONS_SQL} \
+         PRAGMA user_version = {SCHEMA_VERSION_V9}; \
          COMMIT;"
     )
 }
@@ -5990,11 +6201,19 @@ const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V8,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V9,
         from_required_tables: NOTEBOOK_V8_REQUIRED_TABLES,
         additions_sql: V9_ADDITIONS_SQL,
         backup_name: MIGRATION_V9_BACKUP_NAME,
         tmp_name: MIGRATION_V9_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V9,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V9_REQUIRED_TABLES,
+        additions_sql: V10_ADDITIONS_SQL,
+        backup_name: MIGRATION_V10_BACKUP_NAME,
+        tmp_name: MIGRATION_V10_TMP_NAME,
     },
 ];
 
@@ -6311,7 +6530,7 @@ fn open_notebook_store(
                 found:
                     found @ (SCHEMA_VERSION_V1 | SCHEMA_VERSION_V2 | SCHEMA_VERSION_V3
                     | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5 | SCHEMA_VERSION_V6
-                    | SCHEMA_VERSION_V7 | SCHEMA_VERSION_V8),
+                    | SCHEMA_VERSION_V7 | SCHEMA_VERSION_V8 | SCHEMA_VERSION_V9),
                 ..
             }) => migrate_notebook_from(
                 dir,
@@ -7713,6 +7932,9 @@ struct StoredCoachChangeRow {
     kind: CoachChangeKind,
     previous_writer: Option<NotebookEntryWriter>,
     previous_coach_change_id: Option<String>,
+    previous_game_note: Option<String>,
+    entry_title: String,
+    turn_id: String,
 }
 
 fn row_to_coach_change(row: &rusqlite::Row<'_>) -> rusqlite::Result<CoachChangeRecord> {
@@ -7750,6 +7972,8 @@ struct NewCoachChange<'a> {
     previous_writer: Option<NotebookEntryWriter>,
     /// The mark (`CoachChangeId`) this change replaced on an entry the player wrote (step 21).
     previous_coach_change_id: Option<&'a str>,
+    /// The complete game note a Coach change of a game note replaced, as JSON (schema 10).
+    previous_game_note: Option<&'a str>,
 }
 
 /// What the Coach is about to do with an entry (step 21, D): only an archive is refused for a
@@ -7784,24 +8008,565 @@ fn require_mutable_coach_entry(
     Ok(Ok((existing, mark)))
 }
 
-/// Undoes the Coach's creation of a material (step 21, C): allowed while the material still
-/// carries this change's mark and no session note or task uses it; deletes the material and
-/// answers its id, whose file the caller removes.
-fn undo_coach_material(
-    open: &mut OpenNotebook,
+/// The game fields of a Coach write of a game note (area 1), resolved from the game itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GameNoteHeader {
+    pub(crate) analysis_key: String,
+    pub(crate) white: String,
+    pub(crate) black: String,
+    pub(crate) date: String,
+    pub(crate) date_key: Option<String>,
+    pub(crate) result: String,
+    pub(crate) event: String,
+    pub(crate) mainline_plies: u32,
+    pub(crate) start_fen: String,
+    pub(crate) orientation: BoardOrientation,
+    pub(crate) mainline_san: Vec<String>,
+}
+
+/// A takeaway of a Coach write: its move already resolved on the game's main line, its kind of
+/// mistake by the name the Coach gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CoachGameNoteTakeaway {
+    pub(crate) moves_before: Option<u32>,
+    pub(crate) position_fen: Option<String>,
+    pub(crate) move_san: Option<String>,
+    pub(crate) move_label: Option<String>,
+    pub(crate) category: Option<String>,
+    pub(crate) text: String,
+}
+
+/// A principle mark of a Coach write, by the principle's id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CoachGameNoteMark {
+    pub(crate) principle_id: String,
+    pub(crate) kept: bool,
+}
+
+/// How a Coach write treats a game note that exists already (area 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Chosen by the Coach's `write_game_notes` tool (the next phase of the area-1 plan).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) enum GameNoteWriteMode {
+    /// Adds what the note does not hold yet; the stored content stays.
+    Add,
+    /// Replaces the note's content; a note of the player's only with the player's agreement.
+    Replace,
+}
+
+/// Input for [`NotebookStore::coach_write_game_note`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CoachGameNoteWrite {
+    pub(crate) turn_id: String,
+    pub(crate) header: GameNoteHeader,
+    pub(crate) conclusion: String,
+    pub(crate) takeaways: Vec<CoachGameNoteTakeaway>,
+    pub(crate) principle_marks: Vec<CoachGameNoteMark>,
+    pub(crate) mode: GameNoteWriteMode,
+    pub(crate) player_agreed: bool,
+}
+
+/// Why the store refused a Coach write of a game note; nothing is stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CoachGameNoteRefusal {
+    /// A replace of a note the player wrote, without the player's agreement.
+    PlayersNote,
+    /// The turn has made its [`MAX_COACH_GAME_NOTE_CHANGES_PER_TURN`] game-note changes.
+    TurnLimit,
+    /// The notebook holds [`MAX_GAME_NOTES`] notes; a new one does not fit.
+    Full,
+    /// A kind of mistake the player does not have.
+    UnknownCategory,
+    /// A mark of a principle that is not in focus (or not a principle).
+    PrincipleNotInFocus,
+    /// Content outside the bounds of a game note, or no content at all.
+    Invalid,
+}
+
+/// What a Coach write of a game note did.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum CoachGameNoteOutcome {
+    Created {
+        note: GameNote,
+        change_id: String,
+    },
+    Updated {
+        note: GameNote,
+        change_id: String,
+    },
+    /// The note already held everything; nothing was written or recorded.
+    Unchanged {
+        note: GameNote,
+    },
+    Refused(CoachGameNoteRefusal),
+}
+
+/// Which Coach changes an undo of several takes (area 1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+// `Ids` and `LastAnswer` are the Coach's `undo_changes` tool (the next phase of the area-1 plan).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) enum CoachUndoSelection {
+    /// Every change of one turn (the answer's "Undo all").
+    Turn(String),
+    /// The changes the Coach names by id.
+    Ids(Vec<String>),
+    /// The most recent turn other than the current one that still has a change to undo.
+    LastAnswer { current_turn_id: String },
+}
+
+/// One change an undo of several looked at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CoachUndoItem {
+    pub(crate) change_id: String,
+    pub(crate) entry_kind: Option<CoachChangeKind>,
+    pub(crate) entry_title: Option<String>,
+    pub(crate) undone: bool,
+}
+
+/// What an undo of several did: the changes undone and skipped, newest first, the materials whose
+/// files the caller removes, and for [`CoachUndoSelection::LastAnswer`] the turn it undid.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CoachUndoOutcome {
+    pub(crate) items: Vec<CoachUndoItem>,
+    pub(crate) material_ids: Vec<String>,
+    pub(crate) turn_id: Option<String>,
+}
+
+impl CoachUndoOutcome {
+    pub(crate) fn undone(&self) -> u32 {
+        u32::try_from(self.items.iter().filter(|item| item.undone).count()).unwrap_or(u32::MAX)
+    }
+
+    pub(crate) fn skipped(&self) -> u32 {
+        u32::try_from(self.items.iter().filter(|item| !item.undone).count()).unwrap_or(u32::MAX)
+    }
+}
+
+/// What the renderer's "Undo all" learns (area 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CoachTurnUndoResult {
+    pub(crate) undone: u32,
+    pub(crate) skipped: u32,
+}
+
+/// The complete game note a Coach change replaced, as recorded in `PreviousGameNote`.
+#[derive(Serialize, Deserialize)]
+struct GameNoteSnapshot {
+    note: GameNote,
+    coach_change_id: Option<String>,
+}
+
+/// What undoing one change in an open transaction did.
+enum UndoOne {
+    AlreadyUndone,
+    Undone { material_id: Option<String> },
+}
+
+/// The title a game-note change shows: the players and the date.
+fn game_note_change_title(white: &str, black: &str, date: &str) -> String {
+    format!("{white} – {black}, {date}")
+}
+
+/// Whether a stored note already holds exactly this content (conclusion, marks, takeaways).
+fn game_note_content_equals(stored: &GameNote, note: &ValidatedGameNote) -> bool {
+    stored.conclusion == note.conclusion
+        && stored.principle_marks == note.principle_marks
+        && stored.takeaways.len() == note.takeaways.len()
+        && stored.takeaways.iter().zip(&note.takeaways).all(|(a, b)| {
+            a.moves_before == b.moves_before
+                && a.position_fen == b.position_fen
+                && a.move_san == b.move_san
+                && a.move_label == b.move_label
+                && a.category_id == b.category_id
+                && a.text == b.text
+        })
+}
+
+/// The `CoachChangeId` of a game note: `None` when the note is missing, `Some(None)` unmarked.
+fn game_note_coach_mark(
+    conn: &Connection,
+    analysis_key: &str,
+) -> rusqlite::Result<Option<Option<String>>> {
+    conn.query_row(
+        "SELECT CoachChangeId FROM GameNotes WHERE AnalysisKey = ?1",
+        params![analysis_key],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+fn read_coach_change_row(
+    conn: &Connection,
+    change_id: &str,
+) -> rusqlite::Result<Option<StoredCoachChangeRow>> {
+    conn.query_row(
+        "SELECT Seq, Action, EntryId, PreviousTitle, PreviousBody, PreviousGroup, Undone, \
+                EntryKind, PreviousWriter, PreviousCoachChangeId, PreviousGameNote, EntryTitle, \
+                TurnId \
+         FROM CoachChanges WHERE Id = ?1",
+        params![change_id],
+        |row| {
+            let action_raw: String = row.get(1)?;
+            let undone_raw: i32 = row.get(6)?;
+            let kind_raw: String = row.get(7)?;
+            let previous_writer: Option<String> = row.get(8)?;
+            Ok(StoredCoachChangeRow {
+                seq: row.get(0)?,
+                action: CoachChangeAction::from_db(&action_raw)?,
+                entry_id: row.get(2)?,
+                previous_title: row.get(3)?,
+                previous_body: row.get(4)?,
+                previous_group: row.get(5)?,
+                undone: undone_raw != 0,
+                kind: CoachChangeKind::from_db(&kind_raw)?,
+                previous_writer: previous_writer
+                    .as_deref()
+                    .map(NotebookEntryWriter::from_db)
+                    .transpose()?,
+                previous_coach_change_id: row.get(9)?,
+                previous_game_note: row.get(10)?,
+                entry_title: row.get(11)?,
+                turn_id: row.get(12)?,
+            })
+        },
+    )
+    .optional()
+}
+
+fn has_later_live_change(
+    conn: &Connection,
+    record: &StoredCoachChangeRow,
+) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS( \
+            SELECT 1 FROM CoachChanges \
+            WHERE EntryId = ?1 AND Seq > ?2 AND Undone = 0 \
+         )",
+        params![&record.entry_id, record.seq],
+        |row| row.get(0),
+    )
+}
+
+/// Undoes one change inside the caller's open transaction (C2; step 21; area 1). `NotFound` and
+/// `InvalidInput` mean the change can no longer be undone; `Storage` means a corrupt record.
+fn undo_one_coach_change(
+    conn: &Connection,
+    change_id: &str,
+    now: i64,
+) -> Result<UndoOne, StoreOpError<NotebookError>> {
+    let Some(record) = read_coach_change_row(conn, change_id)? else {
+        return Err(StoreOpError::Domain(NotebookError::NotFound));
+    };
+    if record.undone {
+        return Ok(UndoOne::AlreadyUndone);
+    }
+    let material_id = match record.kind {
+        CoachChangeKind::Profile => {
+            profile::undo_profile_change(conn, &record, change_id, now)?;
+            None
+        }
+        CoachChangeKind::Material => Some(undo_coach_material(conn, &record, change_id)?),
+        CoachChangeKind::GameNote => {
+            undo_coach_game_note(conn, &record, change_id)?;
+            None
+        }
+        CoachChangeKind::Principle
+        | CoachChangeKind::Lesson
+        | CoachChangeKind::Note
+        | CoachChangeKind::CoachNote => {
+            undo_coach_entry(conn, &record, change_id, now)?;
+            None
+        }
+    };
+    conn.execute(
+        "UPDATE CoachChanges SET Undone = 1 WHERE Seq = ?1",
+        params![record.seq],
+    )?;
+    Ok(UndoOne::Undone { material_id })
+}
+
+/// Reverts a Coach change of an entry (C2; step 21) inside the caller's transaction.
+fn undo_coach_entry(
+    conn: &Connection,
     record: &StoredCoachChangeRow,
     change_id: &str,
-    today: NaiveDate,
+    now: i64,
+) -> Result<(), StoreOpError<NotebookError>> {
+    let existing = fetch_entry_by_id(conn, &record.entry_id)?
+        .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+    let mark = entry_coach_mark(conn, &record.entry_id)?.flatten();
+    // A Coach-written entry is the Coach's until the player touches it; an entry the player
+    // wrote carries the mark of the newest Coach change, which a player write clears (step 21).
+    let still_as_changed = match existing.writer {
+        NotebookEntryWriter::Coach => true,
+        NotebookEntryWriter::User => mark.as_deref() == Some(change_id),
+    };
+    if !still_as_changed || has_later_live_change(conn, record)? {
+        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+    }
+    match record.action {
+        CoachChangeAction::Written => {
+            conn.execute(
+                "DELETE FROM Entries WHERE Id = ?1",
+                params![&record.entry_id],
+            )?;
+        }
+        CoachChangeAction::Changed => {
+            let (Some(prev_title), Some(prev_body)) = (
+                record.previous_title.as_deref(),
+                record.previous_body.as_deref(),
+            ) else {
+                log::warn!(
+                    "notebook: coach change record {} of turn {} for entry {} is missing previous title/body (category=coach_change_corrupt)",
+                    change_id,
+                    record.turn_id,
+                    record.entry_id
+                );
+                return Err(StoreOpError::Domain(NotebookError::Storage));
+            };
+            let search_text = build_search_text(
+                prev_title,
+                prev_body,
+                record.previous_group.as_deref(),
+                existing.source.as_deref(),
+            );
+            conn.execute(
+                "UPDATE Entries \
+                 SET Title = ?1, Body = ?2, GroupName = ?3, SearchText = ?4, \
+                     UpdatedAt = ?5, CoachChangeId = ?6 \
+                 WHERE Id = ?7",
+                params![
+                    prev_title,
+                    prev_body,
+                    record.previous_group.as_deref(),
+                    &search_text,
+                    now,
+                    record.previous_coach_change_id.as_deref(),
+                    &record.entry_id,
+                ],
+            )?;
+        }
+        CoachChangeAction::Archived => {
+            conn.execute(
+                "UPDATE Entries SET Archived = 0, UpdatedAt = ?1, CoachChangeId = ?2 \
+                 WHERE Id = ?3",
+                params![
+                    now,
+                    record.previous_coach_change_id.as_deref(),
+                    &record.entry_id
+                ],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Reverts a Coach change of a game note (area 1) inside the caller's transaction: a written
+/// note is deleted with its takeaways and marks; a changed note gets its complete previous
+/// content, writer and mark back, a kind of mistake deleted since dropped from its takeaways.
+fn undo_coach_game_note(
+    conn: &Connection,
+    record: &StoredCoachChangeRow,
+    change_id: &str,
+) -> Result<(), StoreOpError<NotebookError>> {
+    let Some(mark) = game_note_coach_mark(conn, &record.entry_id)? else {
+        return Err(StoreOpError::Domain(NotebookError::NotFound));
+    };
+    if mark.as_deref() != Some(change_id) || has_later_live_change(conn, record)? {
+        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+    }
+    match record.action {
+        CoachChangeAction::Written => {
+            delete_game_note_rows(conn, &record.entry_id)?;
+        }
+        CoachChangeAction::Changed => {
+            let corrupt = |reason: &str| {
+                log::warn!(
+                    "notebook: coach change record {change_id} of turn {} for game note {}: {reason} (category=coach_change_corrupt)",
+                    record.turn_id,
+                    record.entry_id
+                );
+                StoreOpError::Domain(NotebookError::Storage)
+            };
+            let Some(raw) = record.previous_game_note.as_deref() else {
+                return Err(corrupt("no previous note recorded"));
+            };
+            let snapshot: GameNoteSnapshot = serde_json::from_str(raw)
+                .map_err(|err| corrupt(&format!("previous note unreadable: {err}")))?;
+            if snapshot.note.analysis_key != record.entry_id {
+                return Err(corrupt("previous note is of another game"));
+            }
+            let GameNoteSnapshot {
+                mut note,
+                coach_change_id,
+            } = snapshot;
+            let stored_takeaways = std::mem::take(&mut note.takeaways);
+            let mut category = conn.prepare("SELECT 1 FROM MistakeCategories WHERE Id = ?1")?;
+            let mut takeaways = Vec::with_capacity(stored_takeaways.len());
+            for takeaway in stored_takeaways {
+                let category_id = match takeaway.category_id {
+                    Some(id) if category.exists(params![&id])? => Some(id),
+                    _ => None,
+                };
+                takeaways.push(ValidatedTakeaway {
+                    moves_before: takeaway.moves_before,
+                    position_fen: takeaway.position_fen,
+                    move_san: takeaway.move_san,
+                    move_label: takeaway.move_label,
+                    category_id,
+                    text: takeaway.text,
+                });
+            }
+            let restored = ValidatedGameNote {
+                analysis_key: note.analysis_key,
+                white: note.white,
+                black: note.black,
+                date: note.date,
+                date_key: note.date_key,
+                result: note.result,
+                event: note.event,
+                mainline_plies: note.mainline_plies,
+                start_fen: note.start_fen,
+                orientation: note.orientation,
+                mainline_san: note.mainline_san,
+                conclusion: note.conclusion,
+                principle_marks: note.principle_marks,
+                takeaways,
+            };
+            write_game_note(
+                conn,
+                &restored,
+                note.created_at as i64,
+                note.updated_at as i64,
+                GameNoteOwner {
+                    writer: note.writer,
+                    coach_change_id: coach_change_id.as_deref(),
+                },
+            )?;
+        }
+        CoachChangeAction::Archived => {
+            log::warn!(
+                "notebook: coach change record {change_id} of turn {} archives game note {} (category=coach_change_corrupt)",
+                record.turn_id,
+                record.entry_id
+            );
+            return Err(StoreOpError::Domain(NotebookError::Storage));
+        }
+    }
+    Ok(())
+}
+
+/// The change ids of one turn, newest first.
+fn coach_change_ids_of_turn(conn: &Connection, turn_id: &str) -> rusqlite::Result<Vec<String>> {
+    let mut stmt =
+        conn.prepare("SELECT Id FROM CoachChanges WHERE TurnId = ?1 ORDER BY Seq DESC")?;
+    let rows = stmt.query_map(params![turn_id], |row| row.get(0))?;
+    rows.collect()
+}
+
+/// The ids the Coach named, deduplicated and newest first; an id without a record is skipped.
+fn order_coach_change_ids(
+    conn: &Connection,
+    ids: &[String],
+    outcome: &mut CoachUndoOutcome,
+) -> rusqlite::Result<Vec<String>> {
+    let mut seen = std::collections::HashSet::with_capacity(ids.len());
+    let mut found: Vec<(i64, String)> = Vec::with_capacity(ids.len());
+    for id in ids {
+        if !seen.insert(id.as_str()) {
+            continue;
+        }
+        let seq: Option<i64> = conn
+            .query_row(
+                "SELECT Seq FROM CoachChanges WHERE Id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match seq {
+            Some(seq) => found.push((seq, id.clone())),
+            None => outcome.items.push(CoachUndoItem {
+                change_id: id.clone(),
+                entry_kind: None,
+                entry_title: None,
+                undone: false,
+            }),
+        }
+    }
+    found.sort_by_key(|(seq, _)| std::cmp::Reverse(*seq));
+    Ok(found.into_iter().map(|(_, id)| id).collect())
+}
+
+/// The turns other than `current_turn_id` with a change not undone, most recent first; bounded
+/// by the log's retention.
+fn recent_turns_with_live_changes(
+    conn: &Connection,
+    current_turn_id: &str,
+) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT TurnId FROM CoachChanges \
+         WHERE Undone = 0 AND TurnId != ?1 \
+         GROUP BY TurnId ORDER BY MAX(Seq) DESC",
+    )?;
+    let rows = stmt.query_map(params![current_turn_id], |row| row.get(0))?;
+    rows.collect()
+}
+
+/// Undoes `ids` (already newest first) in the caller's transaction, recording each in `outcome`.
+fn undo_coach_change_set(
+    conn: &Connection,
+    ids: &[String],
+    now: i64,
     cancel: &CancellationToken,
+    outcome: &mut CoachUndoOutcome,
+) -> Result<(), StoreOpError<NotebookError>> {
+    for id in ids {
+        if cancel.is_cancelled() {
+            return Err(StoreOpError::Cancelled);
+        }
+        let record = read_coach_change_row(conn, id)?;
+        let (entry_kind, entry_title) = match &record {
+            Some(record) => (Some(record.kind), Some(record.entry_title.clone())),
+            None => (None, None),
+        };
+        let undone = match undo_one_coach_change(conn, id, now) {
+            Ok(UndoOne::AlreadyUndone) => continue,
+            Ok(UndoOne::Undone { material_id }) => {
+                outcome.material_ids.extend(material_id);
+                true
+            }
+            Err(StoreOpError::Domain(NotebookError::NotFound | NotebookError::InvalidInput)) => {
+                false
+            }
+            Err(other) => return Err(other),
+        };
+        outcome.items.push(CoachUndoItem {
+            change_id: id.clone(),
+            entry_kind,
+            entry_title,
+            undone,
+        });
+    }
+    Ok(())
+}
+
+/// Undoes the Coach's creation of a material (step 21, C): allowed while the material still
+/// carries this change's mark and no session note or task uses it; deletes the material inside the
+/// caller's transaction and answers its id, whose file the caller removes.
+fn undo_coach_material(
+    conn: &Connection,
+    record: &StoredCoachChangeRow,
+    change_id: &str,
 ) -> Result<String, StoreOpError<NotebookError>> {
     if record.action != CoachChangeAction::Written {
         log::warn!(
-            "notebook: coach change record {change_id} of a material is not a creation (category=coach_change_corrupt)"
+            "notebook: coach change record {change_id} of turn {} for a material is not a creation (category=coach_change_corrupt)",
+            record.turn_id
         );
         return Err(StoreOpError::Domain(NotebookError::Storage));
     }
-    let mark: Option<Option<String>> = open
-        .connection
+    let mark: Option<Option<String>> = conn
         .query_row(
             "SELECT CoachChangeId FROM TrainingMaterials WHERE Id = ?1",
             params![&record.entry_id],
@@ -7814,7 +8579,7 @@ fn undo_coach_material(
     if mark.as_deref() != Some(change_id) {
         return Err(StoreOpError::Domain(NotebookError::InvalidInput));
     }
-    let used: bool = open.connection.query_row(
+    let used: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM TrainingSessionNotes WHERE MaterialId = ?1) \
              OR EXISTS(SELECT 1 FROM TrainingTasks WHERE MaterialId = ?1)",
         params![&record.entry_id],
@@ -7823,19 +8588,10 @@ fn undo_coach_material(
     if used {
         return Err(StoreOpError::Domain(NotebookError::InvalidInput));
     }
-
-    maybe_run_daily_backup(open, today, cancel);
-
-    let tx = open.connection.unchecked_transaction()?;
-    tx.execute(
+    conn.execute(
         "DELETE FROM TrainingMaterials WHERE Id = ?1",
         params![&record.entry_id],
     )?;
-    tx.execute(
-        "UPDATE CoachChanges SET Undone = 1 WHERE Seq = ?1",
-        params![record.seq],
-    )?;
-    tx.commit()?;
     Ok(record.entry_id.clone())
 }
 
@@ -7862,8 +8618,8 @@ fn record_coach_change(
         "INSERT INTO CoachChanges ( \
             Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
             PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
-            Undone \
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0)",
+            PreviousGameNote, Undone \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0)",
         params![
             change.change_id,
             change.changed_at,
@@ -7877,6 +8633,7 @@ fn record_coach_change(
             change.previous_group,
             change.previous_writer.map(NotebookEntryWriter::as_str),
             change.previous_coach_change_id,
+            change.previous_game_note,
         ],
     )?;
     prune_coach_changes_log(tx)?;
@@ -7888,7 +8645,7 @@ fn ensure_coach_turn_change_capacity(
     turn_id: &str,
 ) -> Result<(), StoreOpError<NotebookError>> {
     let count: i64 = tx.query_row(
-        "SELECT COUNT(*) FROM CoachChanges WHERE TurnId = ?1",
+        "SELECT COUNT(*) FROM CoachChanges WHERE TurnId = ?1 AND EntryKind != 'gameNote'",
         params![turn_id],
         |row| row.get(0),
     )?;
@@ -7896,6 +8653,17 @@ fn ensure_coach_turn_change_capacity(
         return Err(StoreOpError::Domain(NotebookError::Full));
     }
     Ok(())
+}
+
+/// Whether the turn may still change a game note: game-note changes have their own per-turn cap
+/// ([`MAX_COACH_GAME_NOTE_CHANGES_PER_TURN`]), apart from the other kinds' cap.
+fn coach_turn_has_game_note_capacity(tx: &Connection, turn_id: &str) -> rusqlite::Result<bool> {
+    let count: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM CoachChanges WHERE TurnId = ?1 AND EntryKind = 'gameNote'",
+        params![turn_id],
+        |row| row.get(0),
+    )?;
+    Ok(count < MAX_COACH_GAME_NOTE_CHANGES_PER_TURN as i64)
 }
 
 fn prune_coach_changes_log(tx: &Connection) -> rusqlite::Result<()> {
@@ -8206,14 +8974,31 @@ struct ValidatedGameNote {
     takeaways: Vec<ValidatedTakeaway>,
 }
 
+/// Who a game-note write stores as the note's writer and Coach mark (schema 10).
+#[derive(Clone, Copy, Debug)]
+struct GameNoteOwner<'a> {
+    writer: NotebookEntryWriter,
+    coach_change_id: Option<&'a str>,
+}
+
+impl GameNoteOwner<'static> {
+    /// Every save of the player: the note is the player's and carries no Coach mark.
+    const PLAYER: Self = Self {
+        writer: NotebookEntryWriter::User,
+        coach_change_id: None,
+    };
+}
+
 /// Writes one validated game note with its takeaways and marks inside `tx`, as a note from the
 /// board is stored (G2): the note row (replacing the row of the same analysis key), then its
-/// takeaways and its marks in their order. Shared by the board's save and an import's save.
+/// takeaways and its marks in their order. Shared by the board's save, an import's save, the
+/// Coach's write and an undo's restore; `owner` says whose note it is afterwards.
 fn write_game_note(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &Connection,
     note: &ValidatedGameNote,
     created_at: i64,
     now: i64,
+    owner: GameNoteOwner<'_>,
 ) -> rusqlite::Result<()> {
     let mainline_san_db = if note.mainline_san.is_empty() {
         None
@@ -8226,8 +9011,9 @@ fn write_game_note(
     tx.execute(
         "INSERT INTO GameNotes ( \
             AnalysisKey, White, Black, Date, DateKey, Result, Event, MainlinePlies, \
-            StartFen, Orientation, MainlineSan, Conclusion, SearchText, CreatedAt, UpdatedAt \
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) \
+            StartFen, Orientation, MainlineSan, Conclusion, SearchText, CreatedAt, UpdatedAt, \
+            Writer, CoachChangeId \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
          ON CONFLICT(AnalysisKey) DO UPDATE SET \
             White = excluded.White, \
             Black = excluded.Black, \
@@ -8241,7 +9027,9 @@ fn write_game_note(
             MainlineSan = excluded.MainlineSan, \
             Conclusion = excluded.Conclusion, \
             SearchText = excluded.SearchText, \
-            UpdatedAt = excluded.UpdatedAt",
+            UpdatedAt = excluded.UpdatedAt, \
+            Writer = excluded.Writer, \
+            CoachChangeId = excluded.CoachChangeId",
         params![
             &note.analysis_key,
             &note.white,
@@ -8258,6 +9046,8 @@ fn write_game_note(
             &search_text,
             created_at,
             now,
+            owner.writer.as_str(),
+            owner.coach_change_id,
         ],
     )?;
 
@@ -8307,11 +9097,29 @@ fn write_game_note(
     Ok(())
 }
 
+/// Deletes a game note with its takeaways and marks; the notebook runs without foreign-key
+/// enforcement, so the children are deleted explicitly. Returns the note rows deleted.
+fn delete_game_note_rows(tx: &Connection, analysis_key: &str) -> rusqlite::Result<usize> {
+    tx.execute(
+        "DELETE FROM GameNoteTakeaways WHERE AnalysisKey = ?1",
+        params![analysis_key],
+    )?;
+    tx.execute(
+        "DELETE FROM GameNotePrincipleMarks WHERE AnalysisKey = ?1",
+        params![analysis_key],
+    )?;
+    tx.execute(
+        "DELETE FROM GameNotes WHERE AnalysisKey = ?1",
+        params![analysis_key],
+    )
+}
+
 /// The stored note `stored` with an import's `incoming` content merged into it (O4): the
 /// conclusion by [`merge_conclusion`]; each takeaway into the stored takeaway of the same move by
 /// [`merge_takeaway_text`] (a whole-game takeaway only when no whole-game takeaway already
 /// contains it), any other appended while the note has room; the stored marks, kinds of mistake,
-/// game fields and creation time stay. `None` when the merge changes nothing.
+/// game fields and creation time stay, and an incoming mark of a principle the note does not mark
+/// yet is added while the note has room. `None` when the merge changes nothing.
 fn merge_into_note(
     stored: GameNote,
     incoming: ValidatedGameNote,
@@ -8348,6 +9156,17 @@ fn merge_into_note(
             changed = true;
         }
     }
+    let mut principle_marks = stored.principle_marks;
+    for mark in incoming.principle_marks {
+        if principle_marks.len() < MAX_PRINCIPLE_MARKS_PER_NOTE
+            && !principle_marks
+                .iter()
+                .any(|existing| existing.principle_id == mark.principle_id)
+        {
+            principle_marks.push(mark);
+            changed = true;
+        }
+    }
     if !changed {
         return None;
     }
@@ -8366,7 +9185,7 @@ fn merge_into_note(
             orientation: stored.orientation,
             mainline_san: stored.mainline_san,
             conclusion,
-            principle_marks: stored.principle_marks,
+            principle_marks,
             takeaways,
         },
         created_at,
@@ -8620,7 +9439,8 @@ fn fetch_game_note_by_key(
     let header_row = conn
         .query_row(
             "SELECT AnalysisKey, White, Black, Date, DateKey, Result, Event, MainlinePlies, \
-                    StartFen, Orientation, MainlineSan, Conclusion, CreatedAt, UpdatedAt \
+                    StartFen, Orientation, MainlineSan, Conclusion, CreatedAt, UpdatedAt, \
+                    Writer, CoachChangeId \
              FROM GameNotes WHERE AnalysisKey = ?1",
             params![analysis_key],
             |row| {
@@ -8643,6 +9463,9 @@ fn fetch_game_note_by_key(
                 let mainline_plies: i64 = row.get(7)?;
                 let created_at: i64 = row.get(12)?;
                 let updated_at: i64 = row.get(13)?;
+                let writer_raw: String = row.get(14)?;
+                let writer = NotebookEntryWriter::from_db(&writer_raw)?;
+                let coach_change_id: Option<String> = row.get(15)?;
                 Ok(GameNote {
                     analysis_key: row.get(0)?,
                     white: row.get(1)?,
@@ -8660,6 +9483,8 @@ fn fetch_game_note_by_key(
                     takeaways: Vec::new(),
                     created_at: created_at as f64,
                     updated_at: updated_at as f64,
+                    writer,
+                    coach_changed: writer == NotebookEntryWriter::User && coach_change_id.is_some(),
                 })
             },
         )
@@ -9751,6 +10576,39 @@ pub(crate) async fn notebook_undo_coach_change(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), NotebookError> {
     undo_coach_change_with_file(&state.notebook, &state.material_files, change_id).await
+}
+
+/// Undoes a set of Coach changes ([`CoachUndoSelection`]: one turn's "Undo all", the Coach's ids,
+/// or the last answer; area 1) and then removes the files of the Coach-created materials it
+/// removed, like [`undo_coach_change_with_file`].
+pub(crate) async fn undo_coach_changes_with_files(
+    notebook: &Arc<NotebookStore>,
+    files: &MaterialFileStore,
+    selection: CoachUndoSelection,
+) -> Result<CoachUndoOutcome, NotebookError> {
+    let outcome = notebook.undo_coach_changes(selection).await?;
+    for material_id in &outcome.material_ids {
+        remove_after_material_delete(files, material_id.clone()).await;
+    }
+    Ok(outcome)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_undo_coach_turn(
+    turn_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<CoachTurnUndoResult, NotebookError> {
+    let outcome = undo_coach_changes_with_files(
+        &state.notebook,
+        &state.material_files,
+        CoachUndoSelection::Turn(turn_id),
+    )
+    .await?;
+    Ok(CoachTurnUndoResult {
+        undone: outcome.undone(),
+        skipped: outcome.skipped(),
+    })
 }
 
 /// Undoes a Coach change and, when it removed a Coach-created material, then removes that
@@ -17910,5 +18768,688 @@ mod tests {
             store.undo_coach_change(planned.change_id).await,
             Err(NotebookError::InvalidInput)
         );
+    }
+
+    // ---- Coach write access, area 1: the Coach writes game notes ----
+
+    /// A 64-hex analysis key from a short hex pattern.
+    fn note_key(pattern: &str) -> String {
+        pattern.repeat(64 / pattern.len())
+    }
+
+    fn coach_note_header(key: &str) -> GameNoteHeader {
+        let input = sample_game_note_input(note_key(key));
+        GameNoteHeader {
+            analysis_key: input.analysis_key,
+            white: input.white,
+            black: input.black,
+            date: input.date,
+            date_key: input.date_key,
+            result: input.result,
+            event: input.event,
+            mainline_plies: input.mainline_plies,
+            start_fen: input.start_fen,
+            orientation: input.orientation,
+            mainline_san: input.mainline_san,
+        }
+    }
+
+    fn coach_takeaway(moves_before: Option<u32>, text: &str) -> CoachGameNoteTakeaway {
+        match moves_before {
+            Some(n) => CoachGameNoteTakeaway {
+                moves_before: Some(n),
+                position_fen: Some(
+                    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+                ),
+                move_san: Some("e4".into()),
+                move_label: Some("1. e4".into()),
+                category: None,
+                text: text.into(),
+            },
+            None => CoachGameNoteTakeaway {
+                moves_before: None,
+                position_fen: None,
+                move_san: None,
+                move_label: None,
+                category: None,
+                text: text.into(),
+            },
+        }
+    }
+
+    fn coach_note_write(turn: &str, key: &str, conclusion: &str) -> CoachGameNoteWrite {
+        CoachGameNoteWrite {
+            turn_id: turn.into(),
+            header: coach_note_header(key),
+            conclusion: conclusion.into(),
+            takeaways: Vec::new(),
+            principle_marks: Vec::new(),
+            mode: GameNoteWriteMode::Add,
+            player_agreed: false,
+        }
+    }
+
+    fn created_change(outcome: CoachGameNoteOutcome) -> (GameNote, String) {
+        match outcome {
+            CoachGameNoteOutcome::Created { note, change_id }
+            | CoachGameNoteOutcome::Updated { note, change_id } => (note, change_id),
+            other => panic!("expected a write, got {other:?}"),
+        }
+    }
+
+    async fn stored_note(store: &Arc<NotebookStore>, key: &str) -> Option<GameNote> {
+        store.get_game_note(note_key(key)).await.unwrap()
+    }
+
+    /// Area 1: the Coach creates a note (its own), adds to it, a repeated write changes and records
+    /// nothing, and both changes undo in order back to no note.
+    #[tokio::test]
+    async fn the_coach_creates_and_adds_to_a_game_note_and_a_retry_records_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let (note, created) = created_change(
+            store
+                .coach_write_game_note(coach_note_write("t1", "a", "Played too fast."))
+                .await
+                .unwrap(),
+        );
+        assert_eq!(note.writer, NotebookEntryWriter::Coach);
+        assert!(!note.coach_changed);
+        let mut more = coach_note_write("t1", "a", "Played too fast.\n\nMissed 21...g4.");
+        more.takeaways = vec![coach_takeaway(Some(0), "Think first.")];
+        let (note, added) =
+            created_change(store.coach_write_game_note(more.clone()).await.unwrap());
+        assert_eq!(note.conclusion, "Played too fast.\n\nMissed 21...g4.");
+        assert_eq!(note.takeaways.len(), 1);
+        assert!(matches!(
+            store.coach_write_game_note(more).await.unwrap(),
+            CoachGameNoteOutcome::Unchanged { .. }
+        ));
+        let changes = store.list_coach_changes(Some("t1".into())).await.unwrap();
+        assert_eq!(changes.len(), 2, "the retry recorded nothing");
+        assert_eq!(changes[0].entry_kind, CoachChangeKind::GameNote);
+        assert_eq!(changes[0].entry_title, "Carlsen – Caruana, 2026.11.28");
+        assert!(changes[0].can_undo);
+        assert!(
+            !changes[1].can_undo,
+            "a later change blocks the earlier one"
+        );
+
+        store.undo_coach_change(added).await.unwrap();
+        assert_eq!(
+            stored_note(&store, "a").await.unwrap().conclusion,
+            "Played too fast."
+        );
+        store.undo_coach_change(created).await.unwrap();
+        assert!(stored_note(&store, "a").await.is_none());
+    }
+
+    /// Area 1: undoing the creation of a note with takeaways and marks deletes them with it (the
+    /// notebook enforces no foreign keys), and an addition merges a mark of a principle the note
+    /// does not mark yet beside the stored one.
+    #[tokio::test]
+    async fn undoing_a_created_note_deletes_its_takeaways_and_marks_and_adds_merge_marks() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let mut principle_ids = Vec::new();
+        for title in ["Calm", "Candidate moves"] {
+            let principle = store.create_entry(principle_input(title)).await.unwrap();
+            store
+                .set_principle_focus(principle.id.clone(), true)
+                .await
+                .unwrap();
+            principle_ids.push(principle.id);
+        }
+        let mut first = coach_note_write("t1", "a", "Kept calm.");
+        first.takeaways = vec![coach_takeaway(Some(0), "Think first.")];
+        first.principle_marks = vec![CoachGameNoteMark {
+            principle_id: principle_ids[0].clone(),
+            kept: true,
+        }];
+        let (_, created) = created_change(store.coach_write_game_note(first).await.unwrap());
+        let mut more = coach_note_write("t2", "a", "Kept calm.");
+        more.principle_marks = vec![
+            CoachGameNoteMark {
+                principle_id: principle_ids[0].clone(),
+                kept: false,
+            },
+            CoachGameNoteMark {
+                principle_id: principle_ids[1].clone(),
+                kept: false,
+            },
+        ];
+        let (note, added) = created_change(store.coach_write_game_note(more).await.unwrap());
+        assert_eq!(note.principle_marks.len(), 2);
+        assert!(
+            note.principle_marks[0].kept,
+            "the stored mark is not overwritten"
+        );
+        assert_eq!(note.principle_marks[1].principle_id, principle_ids[1]);
+
+        store.undo_coach_change(added).await.unwrap();
+        store.undo_coach_change(created).await.unwrap();
+        let conn = Connection::open(dir.path().join("coach").join(NOTEBOOK_FILE_NAME)).unwrap();
+        for table in ["GameNoteTakeaways", "GameNotePrincipleMarks"] {
+            let left: i64 = conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(left, 0, "{table} went with the note");
+        }
+    }
+
+    /// Area 1: content outside a note's bounds or no content at all is refused, and a new note
+    /// does not fit a full notebook; neither stores anything.
+    #[tokio::test]
+    async fn an_empty_write_and_a_full_notebook_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 1);
+        assert_eq!(
+            store
+                .coach_write_game_note(coach_note_write("t1", "a", "   "))
+                .await
+                .unwrap(),
+            CoachGameNoteOutcome::Refused(CoachGameNoteRefusal::Invalid)
+        );
+        created_change(
+            store
+                .coach_write_game_note(coach_note_write("t1", "a", "One."))
+                .await
+                .unwrap(),
+        );
+        assert_eq!(
+            store
+                .coach_write_game_note(coach_note_write("t1", "b", "Two."))
+                .await
+                .unwrap(),
+            CoachGameNoteOutcome::Refused(CoachGameNoteRefusal::Full)
+        );
+        assert!(stored_note(&store, "b").await.is_none());
+    }
+
+    /// Area 1: a more recent turn whose changes the player has overtaken is passed over for the
+    /// next turn that still has one to undo.
+    #[tokio::test]
+    async fn undoing_the_last_answer_passes_over_a_turn_the_player_overtook() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        store
+            .coach_write_game_note(coach_note_write("t1", "a", "Older."))
+            .await
+            .unwrap();
+        let mut mine = sample_game_note_input(note_key("b"));
+        mine.principle_marks.clear();
+        store.save_game_note(mine.clone()).await.unwrap();
+        store
+            .coach_write_game_note(coach_note_write("t2", "b", "Added."))
+            .await
+            .unwrap();
+        store.save_game_note(mine).await.unwrap();
+        let outcome = store
+            .undo_coach_changes(CoachUndoSelection::LastAnswer {
+                current_turn_id: "t3".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(outcome.turn_id.as_deref(), Some("t1"));
+        assert_eq!(outcome.undone(), 1);
+        assert!(stored_note(&store, "a").await.is_none());
+    }
+
+    /// Area 1: the player's note takes additions (staying the player's, marked as changed by the
+    /// Coach); a replace needs the player's agreement and keeps the note the player's; a save of
+    /// the player clears the mark and the undo.
+    #[tokio::test]
+    async fn a_players_note_is_added_to_and_replaced_only_with_agreement() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let mut mine = sample_game_note_input(note_key("b"));
+        mine.principle_marks.clear();
+        store.save_game_note(mine.clone()).await.unwrap();
+
+        let (note, added) = created_change(
+            store
+                .coach_write_game_note(coach_note_write("t1", "b", "The Coach adds this."))
+                .await
+                .unwrap(),
+        );
+        assert_eq!(note.writer, NotebookEntryWriter::User);
+        assert!(note.coach_changed);
+        assert!(note
+            .conclusion
+            .starts_with("Calculate forcing lines to the end."));
+
+        let mut replace = coach_note_write("t1", "b", "Only this.");
+        replace.mode = GameNoteWriteMode::Replace;
+        assert_eq!(
+            store.coach_write_game_note(replace.clone()).await.unwrap(),
+            CoachGameNoteOutcome::Refused(CoachGameNoteRefusal::PlayersNote)
+        );
+        replace.player_agreed = true;
+        let (note, replaced) =
+            created_change(store.coach_write_game_note(replace.clone()).await.unwrap());
+        assert_eq!(note.conclusion, "Only this.");
+        assert_eq!(
+            note.writer,
+            NotebookEntryWriter::User,
+            "a replace keeps it the player's"
+        );
+        replace.player_agreed = false;
+        replace.conclusion = "Again.".into();
+        assert_eq!(
+            store.coach_write_game_note(replace).await.unwrap(),
+            CoachGameNoteOutcome::Refused(CoachGameNoteRefusal::PlayersNote),
+            "every later replace needs agreement again"
+        );
+
+        store.undo_coach_change(replaced).await.unwrap();
+        let back = stored_note(&store, "b").await.unwrap();
+        assert!(back.conclusion.ends_with("The Coach adds this."));
+        assert!(
+            back.coach_changed,
+            "the mark of the earlier change came back"
+        );
+
+        store.save_game_note(mine).await.unwrap();
+        let saved = stored_note(&store, "b").await.unwrap();
+        assert!(!saved.coach_changed);
+        assert_eq!(saved.writer, NotebookEntryWriter::User);
+        assert_eq!(
+            store.undo_coach_change(added).await,
+            Err(NotebookError::InvalidInput),
+            "the player's save ends the Coach's undo"
+        );
+    }
+
+    /// Area 1: a note the Coach wrote is replaced freely; identical content is unchanged.
+    #[tokio::test]
+    async fn a_coach_note_is_replaced_freely_and_identical_content_is_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        store
+            .coach_write_game_note(coach_note_write("t1", "c", "First."))
+            .await
+            .unwrap();
+        let mut replace = coach_note_write("t1", "c", "Second.");
+        replace.mode = GameNoteWriteMode::Replace;
+        let (note, _) = created_change(store.coach_write_game_note(replace.clone()).await.unwrap());
+        assert_eq!(note.conclusion, "Second.");
+        assert_eq!(note.writer, NotebookEntryWriter::Coach);
+        assert!(matches!(
+            store.coach_write_game_note(replace).await.unwrap(),
+            CoachGameNoteOutcome::Unchanged { .. }
+        ));
+    }
+
+    /// Area 1: kinds of mistake and principle marks are checked on the incoming items only: a mark
+    /// the note holds of a principle no longer in focus does not stop an addition; an incoming
+    /// unfocused principle or unknown kind is refused and stores nothing.
+    #[tokio::test]
+    async fn only_incoming_marks_and_kinds_are_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let principle = store.create_entry(principle_input("Calm")).await.unwrap();
+        store
+            .set_principle_focus(principle.id.clone(), true)
+            .await
+            .unwrap();
+        let mut marked = coach_note_write("t1", "d", "Kept calm.");
+        marked.principle_marks = vec![CoachGameNoteMark {
+            principle_id: principle.id.clone(),
+            kept: true,
+        }];
+        let (note, _) = created_change(store.coach_write_game_note(marked).await.unwrap());
+        assert_eq!(note.principle_marks[0].principle_title, "Calm");
+        store
+            .set_principle_focus(principle.id.clone(), false)
+            .await
+            .unwrap();
+
+        let (note, _) = created_change(
+            store
+                .coach_write_game_note(coach_note_write("t1", "d", "More."))
+                .await
+                .unwrap(),
+        );
+        assert_eq!(note.principle_marks.len(), 1, "the stored mark stays");
+
+        let mut unfocused = coach_note_write("t1", "d", "Even more.");
+        unfocused.principle_marks = vec![CoachGameNoteMark {
+            principle_id: principle.id,
+            kept: false,
+        }];
+        assert_eq!(
+            store.coach_write_game_note(unfocused).await.unwrap(),
+            CoachGameNoteOutcome::Refused(CoachGameNoteRefusal::PrincipleNotInFocus)
+        );
+        let mut unknown = coach_note_write("t1", "d", "Even more.");
+        let mut takeaway = coach_takeaway(None, "Time trouble.");
+        takeaway.category = Some("No such kind".into());
+        unknown.takeaways = vec![takeaway];
+        assert_eq!(
+            store.coach_write_game_note(unknown).await.unwrap(),
+            CoachGameNoteOutcome::Refused(CoachGameNoteRefusal::UnknownCategory)
+        );
+        assert!(!stored_note(&store, "d")
+            .await
+            .unwrap()
+            .conclusion
+            .contains("Even more"));
+    }
+
+    /// Area 1: a kind of mistake is named case-insensitively; one deleted after a Coach change is
+    /// dropped from the restored note on undo instead of coming back dangling.
+    #[tokio::test]
+    async fn an_undo_drops_a_kind_of_mistake_deleted_since() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let kind = store
+            .create_mistake_category("Rushed decision".into())
+            .await
+            .unwrap();
+        let mut first = coach_note_write("t1", "e", "First.");
+        let mut takeaway = coach_takeaway(Some(0), "Too fast.");
+        takeaway.category = Some("rushed DECISION".into());
+        first.takeaways = vec![takeaway];
+        let (note, _) = created_change(store.coach_write_game_note(first).await.unwrap());
+        assert_eq!(
+            note.takeaways[0].category_id.as_deref(),
+            Some(kind.id.as_str())
+        );
+        let (_, second) = created_change(
+            store
+                .coach_write_game_note(coach_note_write("t2", "e", "Second."))
+                .await
+                .unwrap(),
+        );
+        store.delete_mistake_category(kind.id).await.unwrap();
+        store.undo_coach_change(second).await.unwrap();
+        let restored = stored_note(&store, "e").await.unwrap();
+        assert_eq!(restored.conclusion, "First.");
+        assert_eq!(restored.takeaways[0].category_id, None);
+    }
+
+    /// Area 1: game notes have their own per-turn cap; six of them do not block a note of the
+    /// Coach in the same turn, and the turn's list holds all its changes beyond the list limit.
+    #[tokio::test]
+    async fn game_notes_have_their_own_turn_cap_and_the_turn_list_holds_them_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        for i in 0..MAX_COACH_GAME_NOTE_CHANGES_PER_TURN {
+            let key = format!("{i:02x}");
+            created_change(
+                store
+                    .coach_write_game_note(coach_note_write("t1", &key, "Note."))
+                    .await
+                    .unwrap(),
+            );
+        }
+        assert_eq!(
+            store
+                .coach_write_game_note(coach_note_write("t1", "ff", "One too many."))
+                .await
+                .unwrap(),
+            CoachGameNoteOutcome::Refused(CoachGameNoteRefusal::TurnLimit)
+        );
+        store
+            .coach_write_entry(CoachWriteEntryInput {
+                turn_id: "t1".into(),
+                kind: NotebookEntryKind::CoachNote,
+                title: "Plays fast".into(),
+                body: "Seen in many games.".into(),
+                group: None,
+            })
+            .await
+            .unwrap();
+        let changes = store.list_coach_changes(Some("t1".into())).await.unwrap();
+        assert_eq!(changes.len(), MAX_COACH_GAME_NOTE_CHANGES_PER_TURN + 1);
+        assert!(changes.len() > MAX_COACH_CHANGES_LIST_LIMIT);
+        assert_eq!(
+            store.list_coach_changes(None).await.unwrap().len(),
+            MAX_COACH_CHANGES_LIST_LIMIT
+        );
+    }
+
+    /// Area 1: "Undo all" over a turn with every kind: newest first, a change the player has
+    /// overtaken skipped, the material's file removed after the commit.
+    #[tokio::test]
+    async fn undoing_a_turn_reverts_every_kind_newest_first_and_skips_the_overtaken() {
+        use crate::coach::material_file::{parts_from_text, MaterialFileKind};
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+        let entry = store
+            .coach_write_entry(CoachWriteEntryInput {
+                turn_id: "t1".into(),
+                kind: NotebookEntryKind::CoachNote,
+                title: "Plays fast".into(),
+                body: "Seen often.".into(),
+                group: None,
+            })
+            .await
+            .unwrap();
+        store
+            .coach_update_profile("t1".into(), ProfileField::Style, "Positional".into())
+            .await
+            .unwrap();
+        let material = store
+            .coach_create_material(coach_material_input("t1", "Pasted"))
+            .await
+            .unwrap();
+        files
+            .store_file(
+                material.material.id.clone(),
+                "Pasted.txt".into(),
+                5,
+                parts_from_text("# One\nText", MaterialFileKind::Text),
+            )
+            .await
+            .unwrap();
+        store
+            .coach_write_game_note(coach_note_write("t1", "a", "First."))
+            .await
+            .unwrap();
+        store
+            .coach_write_game_note(coach_note_write("t1", "a", "Second."))
+            .await
+            .unwrap();
+        let mut mine = sample_game_note_input(note_key("b"));
+        mine.principle_marks.clear();
+        store.save_game_note(mine.clone()).await.unwrap();
+        store
+            .coach_write_game_note(coach_note_write("t1", "b", "Added."))
+            .await
+            .unwrap();
+        store.save_game_note(mine).await.unwrap();
+
+        let outcome =
+            undo_coach_changes_with_files(&store, &files, CoachUndoSelection::Turn("t1".into()))
+                .await
+                .unwrap();
+        assert_eq!(outcome.undone(), 5);
+        assert_eq!(
+            outcome.skipped(),
+            1,
+            "the change the player saved over stays"
+        );
+        assert!(
+            stored_note(&store, "a").await.is_none(),
+            "both changes of one note undone"
+        );
+        assert!(stored_note(&store, "b").await.is_some());
+        assert!(store
+            .list_entries_for_test(NotebookEntryKind::CoachNote)
+            .await
+            .iter()
+            .all(|e| e.id != entry.id));
+        assert!(files.file_summaries(&store, None).await.unwrap().is_empty());
+        assert_eq!(store.material_titles().await.unwrap().len(), 0);
+    }
+
+    /// Area 1: an undo by ids takes them in any order and repeated, newest first; an id without a
+    /// record is skipped.
+    #[tokio::test]
+    async fn an_undo_by_ids_given_oldest_first_undoes_both_changes_of_a_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let (_, first) = created_change(
+            store
+                .coach_write_game_note(coach_note_write("t1", "a", "First."))
+                .await
+                .unwrap(),
+        );
+        let (_, second) = created_change(
+            store
+                .coach_write_game_note(coach_note_write("t2", "a", "Second."))
+                .await
+                .unwrap(),
+        );
+        let outcome = store
+            .undo_coach_changes(CoachUndoSelection::Ids(vec![
+                first.clone(),
+                second,
+                first,
+                "missing-change".into(),
+            ]))
+            .await
+            .unwrap();
+        assert_eq!(outcome.undone(), 2);
+        assert_eq!(outcome.skipped(), 1);
+        assert!(stored_note(&store, "a").await.is_none());
+        assert_eq!(
+            store
+                .undo_coach_changes(CoachUndoSelection::Ids(Vec::new()))
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+    }
+
+    /// Area 1: "undo the last batch" takes the most recent other turn that still has a change to
+    /// undo, never the current turn; with nothing left it undoes nothing.
+    #[tokio::test]
+    async fn undoing_the_last_answer_takes_the_most_recent_other_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        store
+            .coach_write_game_note(coach_note_write("t1", "a", "Older."))
+            .await
+            .unwrap();
+        store
+            .coach_write_game_note(coach_note_write("t2", "b", "Newer."))
+            .await
+            .unwrap();
+        store
+            .coach_write_game_note(coach_note_write("t3", "c", "Current."))
+            .await
+            .unwrap();
+        let last = CoachUndoSelection::LastAnswer {
+            current_turn_id: "t3".into(),
+        };
+        let outcome = store.undo_coach_changes(last.clone()).await.unwrap();
+        assert_eq!(outcome.turn_id.as_deref(), Some("t2"));
+        assert!(stored_note(&store, "b").await.is_none());
+        assert!(stored_note(&store, "c").await.is_some());
+        let outcome = store.undo_coach_changes(last.clone()).await.unwrap();
+        assert_eq!(outcome.turn_id.as_deref(), Some("t1"));
+        let outcome = store.undo_coach_changes(last).await.unwrap();
+        assert_eq!(outcome.undone(), 0);
+        assert_eq!(outcome.turn_id, None);
+    }
+
+    /// Area 1: a game-note change without its previous note is corrupt; the turn's undo rolls back
+    /// as a whole instead of skipping it.
+    #[tokio::test]
+    async fn a_corrupt_change_rolls_the_turn_undo_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        for (key, conclusion) in [("a", "Note a."), ("b", "First."), ("b", "Second.")] {
+            store
+                .coach_write_game_note(coach_note_write("t1", key, conclusion))
+                .await
+                .unwrap();
+        }
+        // The newest change is undone first, before the corrupt one is reached.
+        store
+            .coach_write_game_note(coach_note_write("t1", "c", "Newest."))
+            .await
+            .unwrap();
+        {
+            let conn = Connection::open(dir.path().join("coach").join(NOTEBOOK_FILE_NAME)).unwrap();
+            conn.execute(
+                "UPDATE CoachChanges SET PreviousGameNote = NULL WHERE Action = 'changed'",
+                [],
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            store
+                .undo_coach_changes(CoachUndoSelection::Turn("t1".into()))
+                .await,
+            Err(NotebookError::Storage)
+        );
+        assert!(
+            stored_note(&store, "c").await.is_some(),
+            "the newest undo rolled back"
+        );
+        assert!(
+            stored_note(&store, "a").await.is_some(),
+            "nothing was undone"
+        );
+        let changes = store.list_coach_changes(Some("t1".into())).await.unwrap();
+        assert!(changes.iter().all(|change| !change.undone));
+    }
+
+    /// Area 1: a v9 notebook migrates to v10: notes become the player's, the log keeps its records
+    /// and admits game-note changes with their previous note.
+    #[tokio::test]
+    async fn migrates_a_v9_notebook_keeping_notes_and_the_change_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v9_schema_sql()).unwrap();
+            conn.execute_batch(&format!(
+                "INSERT INTO GameNotes ( \
+                    AnalysisKey, White, Black, Date, DateKey, Result, Event, MainlinePlies, \
+                    StartFen, Orientation, MainlineSan, Conclusion, SearchText, CreatedAt, \
+                    UpdatedAt \
+                 ) VALUES ('{key}', 'A', 'B', '2026.01.01', '20260101', '1-0', 'Club', 2, \
+                    'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'white', \
+                    'e4 e5', 'Mine.', 'mine', 1000, 1000); \
+                 INSERT INTO Entries ( \
+                    Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt \
+                 ) VALUES ('e-v9', 'coachNote', 'coach', 'Kept', 'Body', NULL, NULL, 0, 0, \
+                    NULL, NULL, NULL, 'kept', 1000, 1000); \
+                 INSERT INTO CoachChanges ( \
+                    Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, Undone \
+                 ) VALUES ('c-v9', 1000, 'turn-v9', 'written', 'e-v9', 'coachNote', 'Kept', 0);",
+                key = note_key("9")
+            ))
+            .unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let note = stored_note(&store, "9").await.unwrap();
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        assert_eq!(note.writer, NotebookEntryWriter::User);
+        assert!(!note.coach_changed);
+        let changes = store
+            .list_coach_changes(Some("turn-v9".into()))
+            .await
+            .unwrap();
+        assert!(changes[0].can_undo, "a v9 Coach entry keeps its undo");
+        let (_, added) = created_change(
+            store
+                .coach_write_game_note(coach_note_write("t1", "9", "The Coach adds."))
+                .await
+                .unwrap(),
+        );
+        store.undo_coach_change(added).await.unwrap();
+        assert_eq!(stored_note(&store, "9").await.unwrap().conclusion, "Mine.");
+        let backup = coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V10_BACKUP_NAME);
+        assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V9);
     }
 }

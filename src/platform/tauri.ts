@@ -143,6 +143,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["notebookGameNoteFactsSummary", NotebookCommandError],
     ["notebookListCoachChanges", NotebookCommandError],
     ["notebookUndoCoachChange", NotebookCommandError],
+    ["notebookUndoCoachTurn", NotebookCommandError],
     ["notebookGetPlayerProfile", NotebookCommandError],
     ["notebookSetPlayerProfileField", NotebookCommandError],
     ["notebookListCalendar", NotebookCommandError],

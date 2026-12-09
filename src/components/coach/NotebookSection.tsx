@@ -70,6 +70,7 @@ import classes from "./CoachPage.module.css";
 import { CoachChangeLine } from "./CoachChangeLine";
 import type { NotebookContextItem } from "./coachPageContext";
 import {
+  coachGameNoteOpenRequestAtom,
   coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
   coachNotebookSnapshotAtom,
@@ -199,6 +200,7 @@ export function NotebookSection({
   );
   const [categories, setCategories] = useState<MistakeCategory[]>([]);
   const [editingGameNote, setEditingGameNote] = useState<GameNote | null>(null);
+  const [gameNoteOpenRequest, setGameNoteOpenRequest] = useAtom(coachGameNoteOpenRequestAtom);
 
   const [pendingEntryId, setPendingEntryId] = useState<string | null>(null);
   const [dialogState, setDialogState] = useState<
@@ -227,6 +229,7 @@ export function NotebookSection({
   const trimmedSearch = search.trim();
   const searchError = validateNotebookSearch(search);
   const isGameNoteTab = kind === "gameNote";
+
   const isCoachNoteTab = kind === "coachNote";
   const currentQueryKey = useMemo(
     () => JSON.stringify([kind, showArchived, trimmedSearch]),
@@ -417,6 +420,30 @@ export function NotebookSection({
     },
     [t],
   );
+
+  // A change line's "Open" names a game note (Coach write access, area 1): open it once the
+  // Game notes tab shows. Each request and each change of tab gets a new token, so a late read
+  // never opens a note over another tab or over a later request; a note gone meanwhile is not
+  // opened, and a failed read is reported like a card action's.
+  const gameNoteOpenTokenRef = useRef(0);
+  useEffect(() => {
+    gameNoteOpenTokenRef.current += 1;
+  }, [isGameNoteTab]);
+  useEffect(() => {
+    if (!isGameNoteTab || gameNoteOpenRequest === null) return;
+    const analysisKey = gameNoteOpenRequest;
+    const token = ++gameNoteOpenTokenRef.current;
+    setGameNoteOpenRequest(null);
+    const current = () => mountedRef.current && gameNoteOpenTokenRef.current === token;
+    tauri.notebookGetGameNote(analysisKey).then(
+      (note) => {
+        if (current() && note) setEditingGameNote(note);
+      },
+      (error: unknown) => {
+        if (current()) handleCardActionError(error);
+      },
+    );
+  }, [gameNoteOpenRequest, handleCardActionError, isGameNoteTab, setGameNoteOpenRequest]);
 
   /** Runs one card action; by default reloads the list afterwards, or applies `onDone` instead. */
   const runCardMutation = useCallback(

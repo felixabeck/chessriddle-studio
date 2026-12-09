@@ -178,6 +178,8 @@ function principlesList(entries: NotebookEntry[] = [FOCUSED_PRINCIPLE]): Noteboo
 
 function makeExistingNote(overrides: Partial<GameNote> = {}): GameNote {
   return {
+    writer: "user",
+    coachChanged: false,
     analysisKey: KEY_1,
     white: "Carlsen",
     black: "Caruana",

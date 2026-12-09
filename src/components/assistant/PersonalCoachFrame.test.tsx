@@ -12,6 +12,7 @@ import type {
   TrainingPlanState,
 } from "@/bindings";
 import {
+  coachGameNoteOpenRequestAtom,
   coachNotebookKindAtom,
   coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
@@ -1351,6 +1352,46 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
       expect(store.get(coachNotebookShowArchivedAtom)).toBe(showArchived);
     },
   );
+
+  test("Open on a game-note change opens that note in the Game notes tab; two undoable changes offer Undo all (area 1)", async () => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    const key = "a".repeat(64);
+    const first = makeChange({
+      id: "chg-note",
+      action: "written",
+      entryKind: "gameNote",
+      entryId: key,
+      entryTitle: "Beck – Boos, 2026.10.29",
+    });
+    const second = makeChange({ id: "chg-note-2", entryKind: "gameNote", entryId: "b".repeat(64) });
+    store.set(personalConversationAtom, {
+      id: "conv-note",
+      messages: [
+        { id: "u1", role: "user", text: "Write the notes" },
+        {
+          id: "a1",
+          role: "assistant",
+          text: "Written.",
+          state: "completed",
+          turnId: "turn-note",
+          changes: { status: "loaded", changes: [first, second] },
+        },
+      ],
+    });
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    expect(el.querySelector('[data-testid="coach-changes-undo-all-button"]')).not.toBeNull();
+    await click(el.querySelector('[data-testid="coach-change-open-chg-note"]'));
+    expect(store.get(coachSectionAtom)).toBe("notebook");
+    expect(store.get(coachNotebookKindAtom)).toBe("gameNote");
+    expect(store.get(coachGameNoteOpenRequestAtom)).toBe(key);
+    expect(mocks.navigate).toHaveBeenCalledWith({
+      to: "/coach",
+      search: { section: "notebook", kind: "gameNote", view: undefined },
+    });
+  });
 
   test("undoing a later change of the same entry in one turn re-reads the log and restores Undo on the earlier write", async () => {
     const store = createStore();

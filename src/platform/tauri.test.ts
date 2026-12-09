@@ -115,6 +115,7 @@ const mocks = vi.hoisted(() => ({
     notebookGameNoteFactsSummary: vi.fn(),
     notebookListCoachChanges: vi.fn(),
     notebookUndoCoachChange: vi.fn(),
+    notebookUndoCoachTurn: vi.fn(),
     notebookGetPlayerProfile: vi.fn(),
     notebookSetPlayerProfileField: vi.fn(),
     notebookListCalendar: vi.fn(),
@@ -600,6 +601,7 @@ test.each([
     "notebookGameNoteFactsSummary",
     "notebookListCoachChanges",
     "notebookUndoCoachChange",
+    "notebookUndoCoachTurn",
     "notebookGetPlayerProfile",
     "notebookSetPlayerProfileField",
     "notebookListCalendar",
@@ -841,6 +843,8 @@ test.each([
                 return tauri.notebookListCoachChanges(null);
             case "notebookUndoCoachChange":
                 return tauri.notebookUndoCoachChange("change-1");
+            case "notebookUndoCoachTurn":
+                return tauri.notebookUndoCoachTurn("turn-1");
             case "notebookGetPlayerProfile":
                 return tauri.notebookGetPlayerProfile();
             case "notebookSetPlayerProfileField":
@@ -1199,6 +1203,7 @@ vi.mock("@/bindings/generated", () => ({
         notebookGameNoteFactsSummary: mocks.notebookGameNoteFactsSummary,
         notebookListCoachChanges: mocks.notebookListCoachChanges,
         notebookUndoCoachChange: mocks.notebookUndoCoachChange,
+        notebookUndoCoachTurn: mocks.notebookUndoCoachTurn,
         notebookGetPlayerProfile: mocks.notebookGetPlayerProfile,
         notebookSetPlayerProfileField: mocks.notebookSetPlayerProfileField,
         notebookListCalendar: mocks.notebookListCalendar,

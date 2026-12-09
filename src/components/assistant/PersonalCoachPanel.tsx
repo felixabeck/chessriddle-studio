@@ -12,8 +12,9 @@ import type {
   PersonalSegment,
   TrainingPlan,
 } from "@/bindings";
-import { CoachChangeLine } from "@/components/coach/CoachChangeLine";
+import { CoachChangeLine, CoachUndoAll } from "@/components/coach/CoachChangeLine";
 import {
+  coachGameNoteOpenRequestAtom,
   coachNotebookKindAtom,
   coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
@@ -246,6 +247,13 @@ const Answer = memo(function Answer({
               onUndone={() => onChangeUndone(message.id, message.turnId)}
             />
           ))}
+          {message.turnId && (
+            <CoachUndoAll
+              turnId={message.turnId}
+              changes={loadedChanges}
+              onUndone={() => onChangeUndone(message.id, message.turnId)}
+            />
+          )}
         </div>
       )}
       {message.changes?.status === "failed" && (
@@ -511,6 +519,10 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
       }
       atoms.set(coachSectionAtom, "notebook");
       atoms.set(coachNotebookKindAtom, change.entryKind);
+      // A game note opens itself in the Game notes tab (area 1).
+      if (change.entryKind === "gameNote" && !change.undone) {
+        atoms.set(coachGameNoteOpenRequestAtom, change.entryId);
+      }
       if (change.action === "archived" && !change.undone) {
         atoms.set(coachNotebookShowArchivedAtom, true);
       }

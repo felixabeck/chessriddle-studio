@@ -41,6 +41,12 @@ export const coachNotebookShowArchivedAtom = atom<boolean>(false);
 export const coachNotebookRevisionAtom = atom<number>(0);
 
 /**
+ * A game note to open in the Game notes tab (its analysis key), set by a change line's "Open"
+ * (Coach write access, area 1); the Notebook section opens it and clears the request.
+ */
+export const coachGameNoteOpenRequestAtom = atom<string | null>(null);
+
+/**
  * Session-only active view tab in the Coach Training section (T5).
  */
 export const coachTrainingViewAtom = atom<CoachTrainingView>(DEFAULT_COACH_TRAINING_VIEW);
