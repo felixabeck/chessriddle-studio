@@ -32995,7 +32995,7 @@ Fixed in 99cafe1b6: a player tab's form takes the popover's initial focus (`data
 
 ### The tracking-sheet import's new toolbar button and notice line moved two committed coach-page snapshots, so e2e (3/3) is red after 5ab836866
 
-* **ID:** f-20261209-13 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261209-13 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-09, Test run of e55408575
 * **CI run:** 48409402332
@@ -33003,3 +33003,6 @@ Fixed in 99cafe1b6: a player tab's form takes the popover's initial focus (`data
 * **Failure scenario:** 5ab836866 adds "Notes from my tracking sheet…" beside "Notes from my annotated games…" on the Game notes tab and a tracking-sheet line to the personal Coach notice. The two screenshots still show the toolbar without the button and the notice end before the new line, so the three tests fail in the e2e (3/3) job of run 48409402332.
 * **Defect:** The committed snapshots predate the intended toolbar button and notice line. The pages themselves are correct.
 * **Open question:** none; the chat-pictures build (worktree coach-chat-pictures) re-records the three snapshots in the e2e container, where the diff shows only the new button (and, for the notice, the tracking-sheet and pictures lines).
+
+Fixed by re-recording `game-import-saved-tab` (coach-page, coach-page-320) in cd9fd5d9b and `coach-8-notice-end` (coach-page-320) in ae1253f2d, in the e2e container. The container run reproduced the three reds first; each new image differs from the old one only by the tracking-sheet button and the shift below it (the notice end also by the pictures line of the chat-pictures build). Reviewed by an agy root-cause lens that compared old and new images: approved. Proof on push: the e2e (3/3) job of the push that carries cd9fd5d9b.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"61de3b54b64db481701148640280b2b44993de8e44c56d58952dca210b9bd2fc","header_sha256":"941b0e604ce9a9c0e446ec3b9ddd3cf641add112da175bdcaf43ad70eaf35c84","header_status":"handled","input_sha256":"c441f6fa62e69b63b2e444c686c01ea36e259e1b462769e2e608940b959c285b","kind":"mutation-receipt","operation":"4898eff1b0636c06e749ae1fd8d09475e3559257c24c5e223032adf6887c93f5","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-13"],"target":"f-20261209-13","v":1} -->
