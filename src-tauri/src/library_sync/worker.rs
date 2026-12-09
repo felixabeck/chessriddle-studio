@@ -12,7 +12,10 @@ use crate::{
         },
     },
     library_sync::{
-        planner::{plan_reconcile, RejectedUploadPolicy, SyncAction, SyncDecision},
+        planner::{
+            account_listing_fingerprint, plan_reconcile, RejectedUploadPolicy, SyncAction,
+            SyncDecision,
+        },
         rejected_game::rejected_game_header,
         scan::{
             has_unmatched_entries, match_candidates_to_entries, read_candidate_bytes_blocking,
@@ -20,7 +23,8 @@ use crate::{
             DatabaseExportPolicy, ScanHashCache, ScanResult, ScannedCandidate,
         },
         state::{
-            FileRejection, StoredLocator, SyncBase, SyncEntry, SyncMode, SyncSource, SyncState,
+            FileRejection, RejectedRequest, StoredLocator, SyncBase, SyncEntry, SyncMode,
+            SyncSource, SyncState,
         },
         transfer::{self, TransferContext, TransferOutcome},
         wire::{
@@ -120,9 +124,7 @@ fn candidate_file_status(
         return status.clone();
     }
     if let Some(rej) = entry.and_then(|e| e.last_rejection.as_ref()) {
-        if candidate.content_sha256.as_deref() == Some(rej.content_sha256.as_str())
-            && rej.code.is_file_intrinsic()
-        {
+        if candidate.content_sha256.as_deref() == Some(rej.content_sha256.as_str()) {
             return rej.file_status();
         }
     }
@@ -785,8 +787,8 @@ struct SyncActor {
     run_requested: bool,
     /// Set by "Sync now" and taken by the next plan: retry files the website rejected before.
     retry_rejected_uploads: bool,
-    /// Files a retrying run plans to upload while they carry a file-intrinsic rejection (bytes
-    /// changed since or not) and the website has not answered yet. Any left when the run ends
+    /// Files a retrying run plans to upload while they carry a remembered rejection (bytes
+    /// changed since or not) and the run has not reached a final answer for them yet. Any left when the run ends
     /// re-arm `retry_rejected_uploads` for the next run.
     unanswered_retried_uploads: HashSet<String>,
     paused_until_trigger: bool,
@@ -2022,8 +2024,7 @@ impl SyncActor {
                     self.state
                         .entries
                         .get(id.as_str())
-                        .and_then(|entry| entry.last_rejection.as_ref())
-                        .is_some_and(|rejection| rejection.code.is_file_intrinsic())
+                        .is_some_and(|entry| entry.last_rejection.is_some())
                 })
                 .cloned()
                 .collect();
@@ -2217,6 +2218,9 @@ impl SyncActor {
                     let is_create = matches!(precondition, LibraryPrecondition::Create);
                     if is_create {
                         if let Some(status) = capacity_stop.clone() {
+                            // The website answered for the whole account this run: a "Sync now"
+                            // retry of this file is spent, not carried into the automatic runs.
+                            self.unanswered_retried_uploads.remove(&studio_file_id);
                             self.file_statuses.insert(studio_file_id, status);
                             done = done.saturating_add(1);
                             self.overall_state = LibrarySyncState::Syncing { done, total };
@@ -2254,6 +2258,9 @@ impl SyncActor {
                             if is_create && capacity {
                                 capacity_stop = Some(status.clone());
                             }
+                            // A final answer for this run (also a local read failure): the retry
+                            // is spent.
+                            self.unanswered_retried_uploads.remove(&studio_file_id);
                             self.file_statuses.insert(studio_file_id, status);
                             done = done.saturating_add(1);
                         }
@@ -3170,18 +3177,23 @@ impl SyncActor {
                             game_number,
                         )
                         .await,
+                    request: Some(RejectedRequest {
+                        name: target.name.clone(),
+                        kind: target.kind,
+                    }),
+                    account_listing: Some(account_listing_fingerprint(&list.files)),
                 };
                 let status = rejection.file_status();
-                if code.is_file_intrinsic() {
-                    let mut next_state = self.state.clone();
-                    if let Some(entry) = next_state.entries.get_mut(&target.studio_file_id) {
-                        entry.last_rejection = Some(rejection);
-                    }
-                    if self.persist_state(next_state.clone()).await.is_err() {
-                        return PutStepOutcome::AbortRun(self.enter_local_error());
-                    }
-                    self.state = next_state;
+                // Every rejection is remembered under its key, so automatic runs do not send the
+                // same upload again (f-20261209-10); "Sync now" retries it once.
+                let mut next_state = self.state.clone();
+                if let Some(entry) = next_state.entries.get_mut(&target.studio_file_id) {
+                    entry.last_rejection = Some(rejection);
                 }
+                if self.persist_state(next_state.clone()).await.is_err() {
+                    return PutStepOutcome::AbortRun(self.enter_local_error());
+                }
+                self.state = next_state;
                 PutStepOutcome::FileStatus {
                     status,
                     capacity: code.is_account_capacity(),
@@ -3425,6 +3437,8 @@ mod tests {
         fail_delete_404: AtomicBool,
         fail_next_put_with_lost_answer: AtomicBool,
         reject_invalid_pgn_name: Mutex<Option<String>>,
+        /// Answers every PUT of the file with this name with a `name_invalid` 422 while set.
+        reject_name_invalid_name: Mutex<Option<String>>,
         enforce_file_limit: AtomicU32,
         force_always_401: AtomicBool,
         list_oversized: AtomicBool,
@@ -3457,6 +3471,7 @@ mod tests {
                 fail_delete_404: AtomicBool::new(false),
                 fail_next_put_with_lost_answer: AtomicBool::new(false),
                 reject_invalid_pgn_name: Mutex::new(None),
+                reject_name_invalid_name: Mutex::new(None),
                 enforce_file_limit: AtomicU32::new(0),
                 force_always_401: AtomicBool::new(false),
                 list_oversized: AtomicBool::new(false),
@@ -3638,6 +3653,18 @@ mod tests {
         let file_bytes = extract_multipart_part(&body, "file").unwrap_or_default();
         let sha = format!("{:x}", Sha256::digest(&file_bytes));
 
+        if s.reject_name_invalid_name.lock().unwrap().as_deref() == Some(name.as_str()) {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "details": { "error_code": "name_invalid" }
+                    }
+                })),
+            )
+                .into_response();
+        }
         if s.reject_invalid_pgn_name
             .lock()
             .unwrap()
@@ -3771,6 +3798,27 @@ mod tests {
         headers.insert("etag", format!("\"{version}\"").parse().unwrap());
         headers.insert("x-content-sha256", hash.parse().unwrap());
         response
+    }
+
+    /// How many PUTs the mock received for the file with this name.
+    fn puts_named(server: &MockServerState, name: &str) -> usize {
+        server
+            .recorded_puts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|put| {
+                extract_multipart_part(&put.body, "name").as_deref() == Some(name.as_bytes())
+            })
+            .count()
+    }
+
+    /// The status of the snapshot's file with this name, if it lists one.
+    fn status_named(snap: &LibrarySyncSnapshot, name: &str) -> Option<LibrarySyncFileStatus> {
+        snap.files
+            .iter()
+            .find(|f| f.name == name)
+            .map(|f| f.status.clone())
     }
 
     /// Stores `bytes` as the website's newest version of `id`, as another device's upload would.
@@ -4390,6 +4438,8 @@ mod tests {
                 game_number: Some(65),
                 problem: Some(LibrarySyncGameProblem::IllegalMove),
                 header: Some(header.clone()),
+                request: None,
+                account_listing: None,
             }),
             base: None,
             removed_by_deselect: false,
@@ -4422,6 +4472,250 @@ mod tests {
             ),
             LibrarySyncFileStatus::Pending
         );
+
+        // A remembered account-full or request rejection shows its reason too, also after a
+        // restart, where the run has not answered it again (f-20261209-10).
+        for (code, status) in [
+            (
+                LibraryRejectionCode::AccountStorageLimit,
+                LibrarySyncFileStatus::StorageFull,
+            ),
+            (
+                LibraryRejectionCode::AccountFileLimit,
+                LibrarySyncFileStatus::LibraryFull,
+            ),
+            (
+                LibraryRejectionCode::NameInvalid,
+                LibrarySyncFileStatus::Rejected,
+            ),
+        ] {
+            let remembered = SyncEntry {
+                last_rejection: Some(FileRejection {
+                    content_sha256: "sha-bad".into(),
+                    code,
+                    game_number: None,
+                    problem: None,
+                    header: None,
+                    request: Some(RejectedRequest {
+                        name: "Bad".into(),
+                        kind: LibraryFileKind::Games,
+                    }),
+                    account_listing: Some("listing".into()),
+                }),
+                ..entry.clone()
+            };
+            assert_eq!(
+                candidate_file_status(
+                    &changed.clone(),
+                    true,
+                    Some(&remembered),
+                    None,
+                    LibrarySyncFileStatus::Synced
+                ),
+                LibrarySyncFileStatus::Synced,
+                "other bytes are not the rejected upload"
+            );
+            let same = ScannedCandidate {
+                content_sha256: Some("sha-bad".into()),
+                ..changed.clone()
+            };
+            assert_eq!(
+                candidate_file_status(
+                    &same,
+                    true,
+                    Some(&remembered),
+                    None,
+                    LibrarySyncFileStatus::Synced
+                ),
+                status
+            );
+        }
+    }
+
+    /// f-20261209-10: a create the website refused because the account is full is not sent
+    /// again by the automatic runs the remote check starts, only after the account changed or on
+    /// "Sync now", and a "Sync now" retry is spent once the run answered every file.
+    #[tokio::test]
+    async fn account_full_rejection_is_not_resent_by_automatic_runs() {
+        const OTHER_DEVICE_ID: &str = "77777777-7777-4777-8777-777777777777";
+        let server = MockServerState::new("acct-1");
+        server.enforce_file_limit.store(2, Ordering::SeqCst);
+        mock_remote_write(
+            &server,
+            OTHER_DEVICE_ID,
+            "Other device",
+            LibraryFileKind::Games,
+            Some(LibrarySource::File),
+            b"1. e4 c5 *\n",
+        );
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let mut cfg = fast_config();
+        cfg.scan_interval = Duration::from_millis(30);
+        cfg.remote_check_interval = Duration::from_millis(30);
+        let harness = build_harness_with_config(
+            &origin,
+            SyncState::off(),
+            true,
+            &[
+                ("A_Fits.pgn", b"1. e4 e5 *\n"),
+                ("B_Full.pgn", b"1. d4 d5 *\n"),
+                ("C_Full.pgn", b"1. c4 c5 *\n"),
+            ],
+            cfg,
+        )
+        .await;
+        let status_of = status_named;
+        let puts_named = |name: &str| puts_named(&server, name);
+        let full = Some(LibrarySyncFileStatus::LibraryFull);
+
+        harness
+            .owner
+            .turn_on(harness.workspace.clone(), vec![])
+            .await
+            .unwrap();
+        // The first run sends B (refused) and skips C behind the full account; the next
+        // automatic run sends C once, which is refused too.
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            status_of(s, "A_Fits") == Some(LibrarySyncFileStatus::Synced)
+                && status_of(s, "B_Full") == full
+                && status_of(s, "C_Full") == full
+                && puts_named("C_Full") == 1
+        })
+        .await;
+
+        // Several automatic runs, each started by the remote check, send nothing again and keep
+        // the reason on the rows.
+        wait_for_lists(&harness, &server, 4).await;
+        let snap = harness
+            .owner
+            .snapshot(harness.workspace.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            puts_named("B_Full"),
+            1,
+            "an automatic run resent the refused file"
+        );
+        assert_eq!(
+            puts_named("C_Full"),
+            1,
+            "an automatic run resent the refused file"
+        );
+        assert_eq!(status_of(&snap, "B_Full"), full);
+        assert_eq!(status_of(&snap, "C_Full"), full);
+        assert!(matches!(
+            snap.state,
+            LibrarySyncState::Attention { count: 2 }
+        ));
+
+        // "Sync now" tries B once more and skips C behind the full account; the automatic runs
+        // after it send neither again.
+        harness
+            .owner
+            .sync_now(harness.workspace.clone())
+            .await
+            .unwrap();
+        wait_for_state(&harness.owner, &harness.workspace, |_| {
+            puts_named("B_Full") == 2
+        })
+        .await;
+        wait_for_lists(&harness, &server, 4).await;
+        assert_eq!(
+            puts_named("B_Full"),
+            2,
+            "an automatic run after Sync now resent B"
+        );
+        assert_eq!(
+            puts_named("C_Full"),
+            1,
+            "an automatic run after Sync now resent C"
+        );
+
+        // A "Sync now" whose run stops before the website answered B (busy past every in-run
+        // retry) keeps its retry for one automatic run, and no more.
+        server
+            .fail_next_put_503_count
+            .store(MAX_TRANSIENT_RETRIES + 1, Ordering::SeqCst);
+        harness
+            .owner
+            .sync_now(harness.workspace.clone())
+            .await
+            .unwrap();
+        let expected_b = 2 + MAX_TRANSIENT_RETRIES as usize + 2;
+        wait_for_state(&harness.owner, &harness.workspace, |_| {
+            puts_named("B_Full") >= expected_b
+        })
+        .await;
+        wait_for_lists(&harness, &server, 4).await;
+        assert_eq!(puts_named("B_Full"), expected_b);
+        assert_eq!(puts_named("C_Full"), 1);
+
+        // Another device removes its file: the account changed, so both are sent once more; B
+        // fits, C is refused again and then left alone.
+        server.files.lock().unwrap().remove(OTHER_DEVICE_ID);
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            status_of(s, "B_Full") == Some(LibrarySyncFileStatus::Synced)
+                && puts_named("C_Full") == 2
+        })
+        .await;
+        wait_for_lists(&harness, &server, 4).await;
+        assert_eq!(puts_named("B_Full"), expected_b + 1);
+        assert_eq!(puts_named("C_Full"), 2);
+        let snap = harness
+            .owner
+            .snapshot(harness.workspace.clone())
+            .await
+            .unwrap();
+        assert_eq!(status_of(&snap, "C_Full"), full);
+        harness.owner.shutdown().await;
+    }
+
+    /// f-20261209-10: a name the website refused is not sent again until the file is renamed.
+    #[tokio::test]
+    async fn name_rejection_is_not_resent_until_the_file_is_renamed() {
+        let server = MockServerState::new("acct-1");
+        *server.reject_name_invalid_name.lock().unwrap() = Some("Refused".into());
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let mut cfg = fast_config();
+        cfg.scan_interval = Duration::from_millis(30);
+        cfg.remote_check_interval = Duration::from_millis(30);
+        let harness = build_harness_with_config(
+            &origin,
+            SyncState::off(),
+            true,
+            &[("Refused.pgn", b"1. e4 e5 *\n")],
+            cfg,
+        )
+        .await;
+        let status_of = status_named;
+        harness
+            .owner
+            .turn_on(harness.workspace.clone(), vec![])
+            .await
+            .unwrap();
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            status_of(s, "Refused") == Some(LibrarySyncFileStatus::Rejected)
+        })
+        .await;
+        wait_for_lists(&harness, &server, 4).await;
+        assert_eq!(
+            puts_named(&server, "Refused"),
+            1,
+            "an automatic run resent the name"
+        );
+
+        std::fs::rename(
+            harness.workspace_dir.join("Refused.pgn"),
+            harness.workspace_dir.join("Accepted.pgn"),
+        )
+        .unwrap();
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            status_of(s, "Accepted") == Some(LibrarySyncFileStatus::Synced)
+        })
+        .await;
+        assert_eq!(puts_named(&server, "Accepted"), 1);
+        assert_eq!(puts_named(&server, "Refused"), 1);
+        harness.owner.shutdown().await;
     }
 
     #[tokio::test]
@@ -4569,17 +4863,7 @@ mod tests {
 
         // A "Sync now" whose run answers B_Bad (422) and then stops on a later busy file does
         // not upload B_Bad again in the automatic backoff runs that follow.
-        let puts_named = |name: &str| {
-            server
-                .recorded_puts
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|put| {
-                    extract_multipart_part(&put.body, "name").as_deref() == Some(name.as_bytes())
-                })
-                .count()
-        };
+        let puts_named = |name: &str| puts_named(&server, name);
         std::fs::write(harness.workspace_dir.join("C_Full1.pgn"), b"1. c4 e5 *\n").unwrap();
         *server.busy_put_name.lock().unwrap() = Some("C_Full1".into());
         let bad_puts_before = puts_named("B_Bad");

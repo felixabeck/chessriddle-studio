@@ -2,10 +2,11 @@
 
 use crate::library_sync::{
     scan::ScannedCandidate,
-    state::{SyncBase, SyncSource, SyncState},
+    state::{SyncBase, SyncEntry, SyncSource, SyncState},
     wire::{LibraryFileKind, LibraryPrecondition, StudioLibraryFile},
     LibrarySyncHandle, ABSENCE_DELETE_THRESHOLD,
 };
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,13 +52,32 @@ pub(crate) struct ReconcilePlan {
     pub decisions: Vec<SyncDecision>,
 }
 
-/// Whether files whose current bytes the website already rejected are uploaded again.
+/// Whether an upload the website already rejected is sent again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RejectedUploadPolicy {
-    /// Automatic runs: a memoised file-intrinsic rejection holds until the bytes change.
+    /// Automatic runs: a remembered rejection holds until its key changes
+    /// ([`crate::library_sync::state::FileRejection::holds`]).
     Skip,
-    /// An explicit "Sync now": the website may accept the same bytes now, so retry them once.
+    /// An explicit "Sync now": the website may accept the same upload now, so retry it once.
     Retry,
+}
+
+/// Fingerprint of the account's website files, the key an account-capacity rejection is
+/// remembered under: removing a row, replacing its content or adding one changes it, so the
+/// upload is retried once after the account changed and not otherwise.
+pub(crate) fn account_listing_fingerprint(files: &[StudioLibraryFile]) -> String {
+    let mut rows: Vec<&StudioLibraryFile> = files.iter().collect();
+    rows.sort_by(|a, b| a.studio_file_id.cmp(&b.studio_file_id));
+    let mut hasher = Sha256::new();
+    for row in rows {
+        hasher.update(row.studio_file_id.as_bytes());
+        hasher.update([0]);
+        hasher.update(row.version.to_be_bytes());
+        hasher.update([0]);
+        hasher.update(row.content_sha256.as_deref().unwrap_or("").as_bytes());
+        hasher.update(b"\n");
+    }
+    format!("{:x}", hasher.finalize())
 }
 
 /// The server row changed since the base: a new version, or (both known) other bytes. The hash
@@ -94,12 +114,12 @@ pub(crate) fn base_from(
 ///    another device re-created after this device removed it on deselection.
 /// 2. Pulls in path order: the website changed and the local item did not.
 /// 3. Creates in path order (selected, readable, within caps, not deferred, and not
-///    memoised-rejected).
+///    remembered as rejected).
 /// 4. Replaces in path order: the local item changed and the website did not.
 ///
 /// Both sides changed → a conflict decision, no request. A local item without a hash (deferred,
 /// unreadable, over a cap) gets no decision. Under [`RejectedUploadPolicy::Retry`] the
-/// memoised-rejected exclusion is lifted for uploads.
+/// remembered-rejection exclusion is lifted for uploads.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn plan_reconcile(
     candidates: &[ScannedCandidate],
@@ -122,6 +142,15 @@ pub(crate) fn plan_reconcile(
         .collect();
 
     let mut plan = ReconcilePlan::default();
+    let account_listing = account_listing_fingerprint(server_files);
+    // Under `Skip`, an upload the website already rejected for the same key is not sent again.
+    let remembered_rejection = |entry: &SyncEntry, sha: &str, name: &str, kind: LibraryFileKind| {
+        rejected_uploads == RejectedUploadPolicy::Skip
+            && entry
+                .last_rejection
+                .as_ref()
+                .is_some_and(|rejection| rejection.holds(sha, name, kind, &account_listing))
+    };
 
     // 1. Deletes first.
     for (id, entry) in &state.entries {
@@ -165,13 +194,8 @@ pub(crate) fn plan_reconcile(
         let Some(sha) = candidate.content_sha256.as_ref() else {
             continue;
         };
-        let memoised_rejection = rejected_uploads == RejectedUploadPolicy::Skip
-            && entry
-                .last_rejection
-                .as_ref()
-                .is_some_and(|rej| rej.content_sha256 == *sha && rej.code.is_file_intrinsic());
         let Some(server_file) = server_by_id.get(id.as_str()) else {
-            if !memoised_rejection {
+            if !remembered_rejection(entry, sha, &candidate.normalized_name, candidate.kind) {
                 creates.push(SyncAction::Put {
                     studio_file_id: id.clone(),
                     handle: candidate.handle.clone(),
@@ -210,21 +234,25 @@ pub(crate) fn plan_reconcile(
         let name_changed = candidate.normalized_name != base.local_name;
         let kind_changed = candidate.kind != base.local_kind;
         if !server_changed(base, server_file) {
-            if (bytes_changed || name_changed || kind_changed) && !memoised_rejection {
+            // A name or kind changed on another device stays unless it changed here.
+            let name = if name_changed {
+                &candidate.normalized_name
+            } else {
+                &server_file.name
+            };
+            let kind = if kind_changed {
+                candidate.kind
+            } else {
+                server_file.kind
+            };
+            if (bytes_changed || name_changed || kind_changed)
+                && !remembered_rejection(entry, sha, name, kind)
+            {
                 replaces.push(SyncAction::Put {
                     studio_file_id: id.clone(),
                     handle: candidate.handle.clone(),
-                    // A name or kind changed on another device stays unless it changed here.
-                    name: if name_changed {
-                        candidate.normalized_name.clone()
-                    } else {
-                        server_file.name.clone()
-                    },
-                    kind: if kind_changed {
-                        candidate.kind
-                    } else {
-                        server_file.kind
-                    },
+                    name: name.clone(),
+                    kind,
                     precondition: LibraryPrecondition::Replace(server_file.version),
                 });
             }
@@ -268,7 +296,7 @@ mod tests {
         infra::path_authority::{FileWorkspaceHandle, PathRef},
         library_sync::{
             scan::normalize_library_name,
-            state::{FileRejection, SyncEntry, SyncSource},
+            state::{FileRejection, RejectedRequest, SyncSource},
             wire::LibraryRejectionCode,
         },
     };
@@ -456,6 +484,8 @@ mod tests {
             game_number: Some(2),
             problem: None,
             header: None,
+            request: None,
+            account_listing: None,
         });
         state.entries.insert("id-bad".into(), entry);
 
@@ -514,6 +544,8 @@ mod tests {
             game_number: Some(2),
             problem: None,
             header: None,
+            request: None,
+            account_listing: None,
         });
         state.entries.insert("id-bad".into(), entry);
         let same_bytes = vec![make_cand(
@@ -541,8 +573,224 @@ mod tests {
         );
     }
 
+    fn other_row(id: &str, version: u32, sha: &str) -> StudioLibraryFile {
+        StudioLibraryFile {
+            studio_file_id: id.into(),
+            ..row(version, sha, id)
+        }
+    }
+
+    /// Plans one create for `candidate` (entry `id-new`, no website row) and returns how many
+    /// uploads the planner chose.
+    fn creates_for(
+        rejection: FileRejection,
+        candidate: ScannedCandidate,
+        server: &[StudioLibraryFile],
+        policy: RejectedUploadPolicy,
+    ) -> usize {
+        let mut state = SyncState::off();
+        let mut entry = make_entry("new.pgn", true, 0);
+        entry.last_rejection = Some(rejection);
+        state.entries.insert("id-new".into(), entry);
+        plan_reconcile(
+            &[candidate],
+            &[Some("id-new".into())],
+            &state,
+            server,
+            true,
+            true,
+            true,
+            policy,
+            true,
+        )
+        .actions
+        .len()
+    }
+
     #[test]
-    fn non_intrinsic_rejection_is_retried() {
+    fn account_capacity_rejection_holds_until_the_account_listing_or_bytes_change() {
+        let server = vec![
+            other_row("row-a", 1, "sha-a"),
+            other_row("row-b", 2, "sha-b"),
+        ];
+        let rejection = FileRejection {
+            content_sha256: "sha-new".into(),
+            code: LibraryRejectionCode::AccountStorageLimit,
+            game_number: None,
+            problem: None,
+            header: None,
+            request: Some(RejectedRequest {
+                name: "new".into(),
+                kind: LibraryFileKind::Games,
+            }),
+            account_listing: Some(account_listing_fingerprint(&server)),
+        };
+        let cand = |sha: &str| make_cand("h1", "new.pgn", LibraryFileKind::Games, sha);
+        let skip = RejectedUploadPolicy::Skip;
+
+        // Same bytes, same account (rows in another order): not sent again.
+        let reordered = vec![server[1].clone(), server[0].clone()];
+        assert_eq!(
+            creates_for(rejection.clone(), cand("sha-new"), &reordered, skip),
+            0
+        );
+        // A renamed file does not free space either.
+        assert_eq!(
+            creates_for(
+                rejection.clone(),
+                make_cand("h1", "renamed.pgn", LibraryFileKind::Games, "sha-new"),
+                &server,
+                skip
+            ),
+            0
+        );
+        // A website row removed, or replaced by other content: retried.
+        assert_eq!(
+            creates_for(rejection.clone(), cand("sha-new"), &server[..1], skip),
+            1
+        );
+        let replaced = vec![server[0].clone(), other_row("row-b", 3, "sha-b2")];
+        assert_eq!(
+            creates_for(rejection.clone(), cand("sha-new"), &replaced, skip),
+            1
+        );
+        // Other bytes: retried.
+        assert_eq!(
+            creates_for(rejection.clone(), cand("sha-edited"), &server, skip),
+            1
+        );
+        // "Sync now": retried.
+        assert_eq!(
+            creates_for(
+                rejection,
+                cand("sha-new"),
+                &server,
+                RejectedUploadPolicy::Retry
+            ),
+            1
+        );
+    }
+
+    #[test]
+    fn request_rejection_holds_until_the_name_kind_or_bytes_change() {
+        let rejection = FileRejection {
+            content_sha256: "sha-new".into(),
+            code: LibraryRejectionCode::NameInvalid,
+            game_number: None,
+            problem: None,
+            header: None,
+            request: Some(RejectedRequest {
+                name: normalize_library_name("new.pgn"),
+                kind: LibraryFileKind::Games,
+            }),
+            account_listing: Some(account_listing_fingerprint(&[])),
+        };
+        let skip = RejectedUploadPolicy::Skip;
+        let cand = |name: &str, kind: LibraryFileKind, sha: &str| make_cand("h1", name, kind, sha);
+
+        assert_eq!(
+            creates_for(
+                rejection.clone(),
+                cand("new.pgn", LibraryFileKind::Games, "sha-new"),
+                &[],
+                skip
+            ),
+            0
+        );
+        // The account changing does not make the name acceptable.
+        assert_eq!(
+            creates_for(
+                rejection.clone(),
+                cand("new.pgn", LibraryFileKind::Games, "sha-new"),
+                &[other_row("row-a", 1, "sha-a")],
+                skip
+            ),
+            0
+        );
+        assert_eq!(
+            creates_for(
+                rejection.clone(),
+                cand("renamed.pgn", LibraryFileKind::Games, "sha-new"),
+                &[],
+                skip
+            ),
+            1
+        );
+        assert_eq!(
+            creates_for(
+                rejection.clone(),
+                cand("new.pgn", LibraryFileKind::Repertoire, "sha-new"),
+                &[],
+                skip
+            ),
+            1
+        );
+        assert_eq!(
+            creates_for(
+                rejection,
+                cand("new.pgn", LibraryFileKind::Games, "sha-edited"),
+                &[],
+                skip
+            ),
+            1
+        );
+    }
+
+    #[test]
+    fn a_remembered_replace_rejection_compares_the_name_the_replace_would_send() {
+        // Synced as "old"; renamed here to "new" and the website refused the name. The replace
+        // would send the local name, so the rejection holds; the server row is unchanged.
+        let mut state = SyncState::off();
+        let mut entry = make_entry("new.pgn", true, 0);
+        entry.base = Some(SyncBase {
+            server_version: 4,
+            server_sha256: Some("sha-x".into()),
+            local_sha256: "sha-x".into(),
+            local_name: "old".into(),
+            local_kind: LibraryFileKind::Games,
+        });
+        entry.last_rejection = Some(FileRejection {
+            content_sha256: "sha-x".into(),
+            code: LibraryRejectionCode::NameInvalid,
+            game_number: None,
+            problem: None,
+            header: None,
+            request: Some(RejectedRequest {
+                name: "new".into(),
+                kind: LibraryFileKind::Games,
+            }),
+            account_listing: None,
+        });
+        state.entries.insert("id-x".into(), entry);
+        let server = vec![StudioLibraryFile {
+            studio_file_id: "id-x".into(),
+            name: "old".into(),
+            kind: LibraryFileKind::Games,
+            version: 4,
+            content_sha256: Some("sha-x".into()),
+            source: None,
+        }];
+        let plan = |name: &str| {
+            plan_reconcile(
+                &[make_cand("h1", name, LibraryFileKind::Games, "sha-x")],
+                &[Some("id-x".into())],
+                &state,
+                &server,
+                true,
+                true,
+                true,
+                RejectedUploadPolicy::Skip,
+                true,
+            )
+            .actions
+            .len()
+        };
+        assert_eq!(plan("new.pgn"), 0);
+        assert_eq!(plan("newer.pgn"), 1);
+    }
+
+    #[test]
+    fn a_rejection_without_its_recorded_key_is_retried() {
         let mut state = SyncState::off();
         let mut entry = make_entry("ok.pgn", true, 0);
         entry.last_rejection = Some(FileRejection {
@@ -551,6 +799,8 @@ mod tests {
             game_number: None,
             problem: None,
             header: None,
+            request: None,
+            account_listing: None,
         });
         state.entries.insert("id-ok".into(), entry);
         let candidates = vec![make_cand("h1", "ok.pgn", LibraryFileKind::Games, "sha-ok")];
@@ -782,6 +1032,8 @@ mod tests {
             game_number: None,
             problem: None,
             header: None,
+            request: None,
+            account_listing: None,
         });
         let plan = plan_one(entry, "bad", row(3, "s2", "x"));
         assert!(matches!(

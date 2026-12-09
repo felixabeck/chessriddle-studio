@@ -4,7 +4,7 @@ use crate::{
     error::Error,
     infra::path_authority::{AuthorizedDir, FileWorkspaceHandle},
     library_sync::{
-        wire::{is_valid_studio_file_id, LibraryFileKind, LibraryRejectionCode},
+        wire::{is_valid_studio_file_id, LibraryFileKind, LibraryRejectionCode, RejectionScope},
         LibrarySyncFileStatus, LibrarySyncGameHeader, LibrarySyncGameProblem, LibrarySyncHandle,
     },
 };
@@ -42,12 +42,52 @@ pub(crate) struct FileRejection {
     /// Absent in state written before Studio read the rejected game's header.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub header: Option<LibrarySyncGameHeader>,
+    /// The name and kind the rejected upload sent. Absent in state written before Studio
+    /// remembered request rejections.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<RejectedRequest>,
+    /// Fingerprint of the account's website files the rejected upload ran against
+    /// ([`crate::library_sync::planner::account_listing_fingerprint`]). Absent in state written
+    /// before Studio remembered account-capacity rejections.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_listing: Option<String>,
+}
+
+/// What a rejected upload sent besides the bytes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RejectedRequest {
+    pub name: String,
+    pub kind: LibraryFileKind,
 }
 
 impl FileRejection {
     pub(crate) fn file_status(&self) -> LibrarySyncFileStatus {
         self.code
             .to_file_status(self.game_number, self.problem, self.header.clone())
+    }
+
+    /// The website would answer an upload of these bytes, with this name and kind, against this
+    /// account listing the same way, so an automatic run does not send it again. A key the
+    /// rejection did not record never holds: the upload is retried rather than skipped forever.
+    pub(crate) fn holds(
+        &self,
+        content_sha256: &str,
+        name: &str,
+        kind: LibraryFileKind,
+        account_listing: &str,
+    ) -> bool {
+        if self.content_sha256 != content_sha256 {
+            return false;
+        }
+        match self.code.memo_scope() {
+            RejectionScope::Bytes => true,
+            RejectionScope::Request => self
+                .request
+                .as_ref()
+                .is_some_and(|request| request.name == name && request.kind == kind),
+            RejectionScope::Account => self.account_listing.as_deref() == Some(account_listing),
+        }
     }
 }
 
@@ -328,6 +368,11 @@ mod tests {
                     game_number: Some(2),
                     problem: None,
                     header: None,
+                    request: Some(RejectedRequest {
+                        name: "Sicilian".into(),
+                        kind: LibraryFileKind::Repertoire,
+                    }),
+                    account_listing: Some("listing-fingerprint".into()),
                 }),
                 base: None,
                 removed_by_deselect: false,
@@ -381,6 +426,11 @@ mod tests {
                 game_number: Some(2),
                 problem: None,
                 header: None,
+                request: Some(RejectedRequest {
+                    name: "Sicilian".into(),
+                    kind: LibraryFileKind::Repertoire,
+                }),
+                account_listing: Some("listing-fingerprint".into()),
             })
         );
         let db_entry = loaded
@@ -389,6 +439,18 @@ mod tests {
             .unwrap();
         assert_eq!(db_entry.source, SyncSource::Database);
         assert_eq!(db_entry.locator, vec![OsString::from("personal.db3")]);
+    }
+
+    #[test]
+    fn a_rejection_stored_before_its_keys_existed_still_loads_and_holds_by_bytes() {
+        let stored: FileRejection = serde_json::from_str(
+            r#"{"contentSha256":"deadbeef","code":"invalid_pgn","gameNumber":2}"#,
+        )
+        .unwrap();
+        assert_eq!(stored.request, None);
+        assert_eq!(stored.account_listing, None);
+        assert!(stored.holds("deadbeef", "Any", LibraryFileKind::Games, "any-listing"));
+        assert!(!stored.holds("other", "Any", LibraryFileKind::Games, "any-listing"));
     }
 
     #[test]

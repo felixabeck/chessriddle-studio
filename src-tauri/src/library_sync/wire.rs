@@ -103,6 +103,17 @@ impl LibraryPrecondition {
     }
 }
 
+/// What a remembered upload rejection depends on besides the file's bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RejectionScope {
+    /// Only the bytes (size, games, moves, PGN validity).
+    Bytes,
+    /// The bytes plus the name and kind the upload sent.
+    Request,
+    /// The bytes plus the account's other website files (file count, storage).
+    Account,
+}
+
 /// The thirteen server `LibraryErrorCode` values plus `Other` for unknown future codes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -143,23 +154,27 @@ impl LibraryRejectionCode {
         }
     }
 
-    /// Only rejections that depend purely on the file's bytes are memoised against `content_sha256`.
-    pub(crate) fn is_file_intrinsic(self) -> bool {
-        matches!(
-            self,
+    /// What else besides the file's bytes the rejection depends on, so a remembered rejection
+    /// holds until exactly that changes. Exhaustive on purpose: a new code must choose.
+    pub(crate) fn memo_scope(self) -> RejectionScope {
+        match self {
             Self::PgnTooLarge
-                | Self::EmptyPgn
-                | Self::TooManyGames
-                | Self::TooManyMoves
-                | Self::PgnTooComplex
-                | Self::CommentTooLong
-                | Self::InvalidPgn
-                | Self::UnsupportedVariant
-        )
+            | Self::EmptyPgn
+            | Self::TooManyGames
+            | Self::TooManyMoves
+            | Self::PgnTooComplex
+            | Self::CommentTooLong
+            | Self::InvalidPgn
+            | Self::UnsupportedVariant => RejectionScope::Bytes,
+            Self::NameInvalid | Self::ColourRequired | Self::InvalidKind | Self::Other => {
+                RejectionScope::Request
+            }
+            Self::AccountFileLimit | Self::AccountStorageLimit => RejectionScope::Account,
+        }
     }
 
     pub(crate) fn is_account_capacity(self) -> bool {
-        matches!(self, Self::AccountFileLimit | Self::AccountStorageLimit)
+        self.memo_scope() == RejectionScope::Account
     }
 
     pub(crate) fn to_file_status(
@@ -646,7 +661,7 @@ mod tests {
 
     #[test]
     fn rejection_code_classification_matches_plan() {
-        for intrinsic in [
+        for bytes in [
             LibraryRejectionCode::PgnTooLarge,
             LibraryRejectionCode::EmptyPgn,
             LibraryRejectionCode::TooManyGames,
@@ -656,21 +671,25 @@ mod tests {
             LibraryRejectionCode::InvalidPgn,
             LibraryRejectionCode::UnsupportedVariant,
         ] {
-            assert!(intrinsic.is_file_intrinsic());
-            assert!(!intrinsic.is_account_capacity());
+            assert_eq!(bytes.memo_scope(), RejectionScope::Bytes);
+            assert!(!bytes.is_account_capacity());
         }
-        for non_intrinsic in [
-            LibraryRejectionCode::AccountFileLimit,
-            LibraryRejectionCode::AccountStorageLimit,
+        for request in [
             LibraryRejectionCode::NameInvalid,
             LibraryRejectionCode::ColourRequired,
             LibraryRejectionCode::InvalidKind,
             LibraryRejectionCode::Other,
         ] {
-            assert!(!non_intrinsic.is_file_intrinsic());
+            assert_eq!(request.memo_scope(), RejectionScope::Request);
+            assert!(!request.is_account_capacity());
         }
-        assert!(LibraryRejectionCode::AccountFileLimit.is_account_capacity());
-        assert!(LibraryRejectionCode::AccountStorageLimit.is_account_capacity());
+        for account in [
+            LibraryRejectionCode::AccountFileLimit,
+            LibraryRejectionCode::AccountStorageLimit,
+        ] {
+            assert_eq!(account.memo_scope(), RejectionScope::Account);
+            assert!(account.is_account_capacity());
+        }
     }
 
     #[test]
