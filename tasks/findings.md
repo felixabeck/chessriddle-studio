@@ -32874,3 +32874,20 @@ Duplicate of f-20261209-03: the same red (CI run 48236436154, e2e (2/3), convers
 * **Proof:** `pnpm test:e2e:container --project=opponent-preparation --project=online-opponent` fails on those two screenshots before the container rewrite and passes after, with diffs only on the Start position glyphs.
 * **Closed 2026-12-09:** Re-recorded `opponent-preparation-tab` and `online-opponent-preparation` in the e2e container. Pre-rewrite diffs were SAN glyph edges in the Moves/Uncovered columns (938 and 838 pixels); Start position in the Line column and the rest of the card did not move. Only those two goldens rewrote. Container `--project=opponent-preparation --project=online-opponent` is 5/5 green. agy lenses correctness, root-cause, tests APPROVED. Proof on push: Test `e2e (3/3)`.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"3b0dd67aea069bf24fe926b1adbbeb9a24d4314175a843b3c089c342a7a59eb8","header_sha256":"a06fa615143cfdce26c3e689d28ea9c1d7d73926f7d9072ef751e37d28313112","header_status":"handled","input_sha256":"9b56e64e07e183106762341fff96fe5f771c2a48b11504f71e347cb25792924b","kind":"mutation-receipt","operation":"28111ea4bafc213049d06dc5a8582cc3ad1c16ba09e376d597b20643ab16bfdc","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-06"],"target":"f-20261209-06","v":1} -->
+
+---
+
+## 2026-12-09 — filed through the inbox spool
+
+### Preparation snapshots red on master after the SAN font change
+* **ID:** f-20261209-07 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Impact class:** tooling
+* **Found by:** database-tabs build run (Claude Code), while re-running database e2e specs
+* **Where:** workflow `Test`, job `e2e (3/3)`; `e2e/opponent-preparation.spec.ts` and `e2e/online-opponent.spec.ts`.
+* **Defect:** cdd13d196 moved SAN cells of the Preparation tables to JetBrains Mono and re-recorded `player-openings-recency` and `openings-1440-100-board`, but not `opponent-preparation-tab-opponent-preparation.png` and `online-opponent-preparation-online-opponent.png`. Both element screenshots now differ only in the move-text font.
+* **Failure scenario:** every push since cdd13d196 has a red `e2e (3/3)`; first red run 48241932751 on cdd13d196.
+* **CI run:** 48241932751
+* **Proof:** `node scripts/run-e2e-container.mjs e2e/opponent-preparation.spec.ts e2e/online-opponent.spec.ts` on origin/master fcf06c55d: 2 failed, 5 passed; diff images show only the SAN glyphs changing.
+* **Fix:** re-record the two baselines in the container (targeted `--update-snapshots=changed --grep`).
+* **Repair owner:** the database-tabs build run (Claude Code session 1dc32718), 2026-12-09.
