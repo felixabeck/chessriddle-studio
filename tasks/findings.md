@@ -32952,3 +32952,20 @@ Fixed in 99cafe1b6: a player tab's form takes the popover's initial focus (`data
 * **Failure scenario:** `pnpm verify:app` on d7c6f24fa (release build of the main checkout): 185 ok, 15 failed — LU2, GO3–GO7, DS2, AO1, AO2, PO1–PO6. Each failure is "timed out waiting for opened database route" (or setup of the same), with renderer state showing `"path":"/database-tabs/<uuid>"`. The workspace-restore, Files, citation and folder checks pass.
 * **Proof:** log of that run, renderer state of GO3: `{"selected":[],"controls":[{"disabled":true,"text":"Open game"}],"path":"/database-tabs/fc99aff2-97eb-427f-9dce-e8e9bbe7f5ee","currentGameRows":[]}`.
 * **Fix:** wait for the database tab route the app now uses (the tab id comes from the opened tab, not the database id) and read the database from that tab, in every route wait of the verifier; then rerun `pnpm verify:app` to green.
+
+---
+
+## 2026-12-09 — filed through the inbox spool
+
+### The Endgames tab took no move after a game in a Play vs Stockfish tab; not reproduced in eight real-app rounds
+
+* **ID:** f-20261209-11 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** felix-repro-details
+
+* **Impact class:** behaviour
+* **Found by:** Felix, reported 2026-12-09 to the endgame-trainer-align run (Claude Code)
+* **Where:** `src/state/endgameTraining.ts` (`judge`, `play`), `src/components/endgames/EndgameTraining.tsx` (`canPlay`), `src/components/puzzles/PuzzleBoardSurface.tsx`.
+* **Defect:** Felix made a move in the Endgames tab, switched to a Play vs Stockfish tab, played some moves there and came back: the Endgames board took no move. The Play tab froze at the same time for its own known cause (BoardGame's unmount cleanup aborts the native game on every tab switch), which another session repairs.
+* **Failure scenario:** As reported above; the trigger is not known.
+* **Proof:** `pnpm verify:app --endgame-tab-switch` (added by this run) did not reproduce it on 63e396e54. Eight rounds, each a move, then another tab, then back and one more move: a blank New Tab, a new Play tab against the catalog Stockfish with two engine replies, the existing Play tab after its game was aborted, with click and drag moves, Normal, Slow and Instant reply speeds, on a pawn exercise and on a rook exercise judged by the installed `krpkr.tables` (slowest judgement 250 ms). Every round left the tab while the move was still `judging`; every judgement settled and the next move was taken. Felix's app log records no endgame call, so it neither shows nor rules out a judgement that never answered (the guess from the code read).
+* **Fix:** Not known until the trigger is. Needed from Felix: which endgame and reply speed, what the panel showed on return (the "Checking the move" line, a verdict, an error, or nothing), whether the board showed the last move, and whether New position worked.
+* **Repair owner:** unassigned.
