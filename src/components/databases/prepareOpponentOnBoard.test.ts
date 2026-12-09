@@ -1,4 +1,5 @@
 import { MantineProvider } from "@mantine/core";
+import { playersComparisonOf } from "@/state/explorerPlayers";
 import { INITIAL_FEN } from "chessops/fen";
 import { createStore, Provider } from "jotai";
 import { act, createElement } from "react";
@@ -99,7 +100,12 @@ describe("prepareOpponentOnBoard", () => {
         expect(tab.name).toBe("Carlsen, Magnus");
         expect(tab.explorer).toEqual({
             pinned: cardDb,
-            comparison: { database: onlineDb, player: 55 },
+            comparison: playersComparisonOf({
+                database: onlineDb,
+                player: 55,
+                color: "black",
+                result: "any",
+            }),
             further: ["reference"],
             options: {
                 player: 12,
@@ -110,10 +116,9 @@ describe("prepareOpponentOnBoard", () => {
             },
         });
         expect(store.get(pinnedExplorerDatabaseFamily(id!))).toEqual(cardDb);
-        expect(store.get(pinnedExplorerComparisonFamily(id!))).toEqual({
-            database: onlineDb,
-            player: 55,
-        });
+        expect(store.get(pinnedExplorerComparisonFamily(id!))).toEqual(
+            playersComparisonOf({ database: onlineDb, player: 55, color: "black", result: "any" }),
+        );
         expect(store.get(pinnedExplorerFurtherColumnsFamily(id!))).toEqual(["reference"]);
         expect(store.get(localOptionsFamily(id!))).toMatchObject({
             player: 12,
@@ -294,7 +299,12 @@ describe("usePrepareOpponentOnBoard", () => {
         expect(tabs).toHaveLength(1);
         expect(tabs[0].explorer).toEqual({
             pinned: cardDb,
-            comparison: { database: onlineDb, player: 88 },
+            comparison: playersComparisonOf({
+                database: onlineDb,
+                player: 88,
+                color: "white",
+                result: "any",
+            }),
             further: ["reference"],
             options: {
                 player: 7,

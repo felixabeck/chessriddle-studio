@@ -322,6 +322,8 @@
     "Board.Database.NoReference3": "sonra referans olarak işaretleyin.",
     "Board.Database.NoTargets": "Kullanılabilir dosya veya veritabanı yok.",
     "Board.Database.Online": "Çevrimiçi",
+    "Board.Database.Players.TabBlack": "{{name}} (S)",
+    "Board.Database.Players.TabWhite": "{{name}} (B)",
     "Board.Database.PositionMode": "Pozisyon: {{mode}}",
     "Board.Database.RemoveColumn": "Sütunu kaldır",
     "Board.Database.RemoveComparison": "Karşılaştırma veritabanını kaldır",

@@ -6,6 +6,7 @@ import { useSetAtom, useStore } from "jotai";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DatabaseHandle } from "@/bindings";
+import { playersComparisonOf } from "@/state/explorerPlayers";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { failureUnlessCancelled } from "@/platform/errors";
 import { tabsAtom } from "@/state/atoms";
@@ -87,7 +88,14 @@ export async function prepareOpponentOnBoard({
         explorer = {
             pinned: pin.file,
             ...(online && onlinePlayer !== undefined
-                ? { comparison: { database: online.file, player: onlinePlayer } }
+                ? {
+                      comparison: playersComparisonOf({
+                          database: online.file,
+                          player: onlinePlayer,
+                          color: pin.color,
+                          result: "any",
+                      }),
+                  }
                 : {}),
             ...(includeReference ? { further: ["reference"] } : {}),
             ...(options ? { options } : {}),

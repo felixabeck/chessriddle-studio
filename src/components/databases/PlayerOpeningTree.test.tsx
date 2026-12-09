@@ -1,4 +1,5 @@
 import type { Config } from "@lichess-org/chessground/config";
+import { playersComparisonOf } from "@/state/explorerPlayers";
 import { MantineProvider, type SelectProps } from "@mantine/core";
 import { INITIAL_FEN } from "chessops/fen";
 import { createStore, Provider } from "jotai";
@@ -863,7 +864,7 @@ test("Prepare pins the player's downloaded online games as the board's second co
   expect(mocks.showNotification).not.toHaveBeenCalled();
   const expectedExplorer = {
     pinned: file,
-    comparison: { database: online, player: 5 },
+    comparison: playersComparisonOf({ database: online, player: 5, color: "white", result: "any" }),
     further: ["reference"],
     options: {
       player: 42,
@@ -882,10 +883,9 @@ test("Prepare pins the player's downloaded online games as the board's second co
   expect(store.get(pinnedExplorerDatabaseFamily(tab.value))).toEqual(file);
   expect(store.get(pinnedExplorerFurtherColumnsFamily(tab.value))).toEqual(["reference"]);
   // Usernames that stayed separate players: the board follows the first one.
-  expect(store.get(pinnedExplorerComparisonFamily(tab.value))).toEqual({
-    database: online,
-    player: 5,
-  });
+  expect(store.get(pinnedExplorerComparisonFamily(tab.value))).toEqual(
+    playersComparisonOf({ database: online, player: 5, color: "white", result: "any" }),
+  );
   expect(store.get(localOptionsFamily(tab.value))).toMatchObject({
     player: 42,
     player_database: databaseHandleKey(file),
@@ -941,10 +941,9 @@ test("Prepare clicked while the card still looks up the online player asks once 
   expect(mocks.onlinePlayers).toHaveBeenCalledTimes(2);
   expect(mocks.showNotification).not.toHaveBeenCalled();
   const tab = store.get(tabsAtom).at(-1)!;
-  expect(store.get(pinnedExplorerComparisonFamily(tab.value))).toEqual({
-    database: online,
-    player: 5,
-  });
+  expect(store.get(pinnedExplorerComparisonFamily(tab.value))).toEqual(
+    playersComparisonOf({ database: online, player: 5, color: "white", result: "any" }),
+  );
 });
 
 test.each([

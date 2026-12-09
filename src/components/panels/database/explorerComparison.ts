@@ -5,7 +5,13 @@ import type {
     ExplorerFurtherColumn,
     ExplorerOnlineSource,
 } from "@/state/atoms";
-import { isDatabaseComparisonSource } from "@/utils/pathCapabilities";
+import {
+    isDatabaseComparisonSource,
+    isPlayersComparisonSource,
+    type PlayerEntry,
+    type PlayersComparison,
+} from "@/utils/pathCapabilities";
+import { type PlayerDatabaseStatus, selectedPlayer, shownPlayers } from "@/state/explorerPlayers";
 import { databaseHandleKey, type ManagedDatabaseInfo } from "@/utils/db";
 
 /** Three columns in total: the first column, the opponent column when shown, and further columns. */
@@ -15,7 +21,45 @@ export type ComparisonState =
     | { kind: "none" }
     | { kind: "database"; database: DatabaseHandle; title: string }
     | { kind: "online"; source: ExplorerOnlineSource }
-    | { kind: "unreadable"; name: string };
+    | { kind: "unreadable"; name: string }
+    | {
+          kind: "players";
+          value: PlayersComparison;
+          /** The tabs shown, in stored order (`shownPlayers`). */
+          shown: PlayerEntry[];
+          /** The searched tab (`selectedPlayer`). */
+          selected: PlayerEntry;
+      };
+
+/** Whether a player tab's database is readable, listed but unreadable, or gone from the list. */
+export function playerDatabaseStatus(
+    databases: readonly ManagedDatabaseInfo[],
+): (entry: PlayerEntry) => PlayerDatabaseStatus {
+    return (entry) => {
+        const key = databaseHandleKey(entry.database);
+        const listed = databases.find((database) => databaseHandleKey(database.file) === key);
+        if (!listed) return "unlisted";
+        return listed.type === "success" ? "readable" : "unreadable";
+    };
+}
+
+/**
+ * Player tabs as a comparison: only tabs whose database is readable are shown, and one of them may
+ * use the first column's own database (two players of the reference database is the common case).
+ */
+function playersState(
+    value: PlayersComparison,
+    databases: readonly ManagedDatabaseInfo[],
+): ComparisonState {
+    // Each shown tab carries the list's own handle, not the stored copy, like a database source.
+    const shown = shownPlayers(value, playerDatabaseStatus(databases)).map((entry) => {
+        const key = databaseHandleKey(entry.database);
+        const listed = databases.find((database) => databaseHandleKey(database.file) === key);
+        return listed ? { ...entry, database: listed.file } : entry;
+    });
+    const selected = selectedPlayer(shown, value.selected);
+    return selected ? { kind: "players", value, shown, selected } : { kind: "none" };
+}
 
 function listedSource(
     candidate: DatabaseHandle,
@@ -49,21 +93,22 @@ export function comparisonState({
     pinned: boolean;
     primary: DatabaseHandle | null;
     stored: ComparisonSource;
-    pinnedComparison: DatabaseHandle | null;
+    pinnedComparison: PlayersComparison | null;
     databases: readonly ManagedDatabaseInfo[] | undefined;
 }): ComparisonState {
     if (pinned) {
         if (first !== "local" || !primary || !pinnedComparison || !databases) {
             return { kind: "none" };
         }
-        if (databaseHandleKey(pinnedComparison) === databaseHandleKey(primary)) {
-            return { kind: "none" };
-        }
-        return listedSource(pinnedComparison, databases);
+        return playersState(pinnedComparison, databases);
     }
 
     const firstSet = first !== "local" || primary !== null;
     if (!firstSet || stored == null) return { kind: "none" };
+
+    if (isPlayersComparisonSource(stored)) {
+        return databases ? playersState(stored, databases) : { kind: "none" };
+    }
 
     if (!isDatabaseComparisonSource(stored)) {
         if (first === stored) return { kind: "none" };

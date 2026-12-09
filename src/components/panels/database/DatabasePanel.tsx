@@ -42,6 +42,7 @@ import {
   type ExplorerGamesSourceRole,
   type ExplorerOnlineSource,
   isDatabaseComparisonSource,
+  isPlayersComparisonSource,
   localOptionsFamily,
   MIN_EXPLORER_GAMES_HEIGHT_REM,
   MIN_EXPLORER_STATS_HEIGHT_REM,
@@ -56,6 +57,7 @@ import {
 } from "@/state/atoms";
 import { roundRem } from "@/state/remPreference";
 import { databaseHandleFromKey, databaseHandleKey, type Opening } from "@/utils/db";
+import { playerResultFilter } from "@/state/explorerPlayers";
 import classes from "./DatabasePanel.module.css";
 import {
   addFurtherColumn,
@@ -131,6 +133,18 @@ function useCollectionDatabase(
   return currency;
 }
 
+/** Follows the collection of one player tab's database; renders nothing. */
+function FollowCollection({
+  database,
+  replaced,
+}: {
+  database: DatabaseHandle;
+  replaced: (from: DatabaseHandle, to: DatabaseHandle) => void;
+}) {
+  useCollectionDatabase(database, replaced);
+  return null;
+}
+
 function failedGameLabels(failures: OnlineExplorerResult["gameFailures"]): string {
   return (
     failures
@@ -204,11 +218,14 @@ function DatabasePanel() {
     pinned,
     primary: effectiveReferenceDatabase,
     stored: storedComparison,
-    pinnedComparison: pinnedComparison?.database ?? null,
+    pinnedComparison,
     databases: listedDatabases,
   });
-  const comparisonDatabase = comparison.kind === "database" ? comparison.database : null;
-  const comparisonShown = comparison.kind === "database" || comparison.kind === "online";
+  const playerTab = comparison.kind === "players" ? comparison.selected : null;
+  const comparisonDatabase =
+    comparison.kind === "database" ? comparison.database : (playerTab?.database ?? null);
+  const comparisonShown =
+    comparison.kind === "database" || comparison.kind === "online" || comparison.kind === "players";
   const availableReference = pinnedReferenceState({
     pinned,
     primary: effectiveReferenceDatabase,
@@ -231,6 +248,7 @@ function DatabasePanel() {
   const showingLocalSource =
     firstSource === "local" ||
     comparison.kind === "database" ||
+    comparison.kind === "players" ||
     furtherShown.some((column) => column.id === "reference");
 
   useEffect(() => {
@@ -251,8 +269,11 @@ function DatabasePanel() {
     options: effectiveLocalOptions,
   } = useExplorerFilters(effectiveReferenceDatabase);
 
-  // The pinned second column searches for its own player and shares the tab's other filters.
-  const comparisonPlayer = pinned ? (pinnedComparison?.player ?? null) : null;
+  // The players column searches its selected tab's player, colour and result; the other filters
+  // are the tab's own on a pinned tab and the database's saved ones otherwise.
+  const playerTabFilters = playerTab
+    ? { player: playerTab.player, color: playerTab.color, result: playerResultFilter(playerTab) }
+    : null;
   // The stored choice is followed, not the shown one: a database its collection already replaced
   // is no longer in the list, and only its collection still knows the successor.
   useCollectionDatabase(
@@ -260,12 +281,32 @@ function DatabasePanel() {
     replaceStored,
   );
   useCollectionDatabase(pinned ? referenceDatabase : null, replaceStored);
-  const comparisonFilters = useExplorerFilters(comparisonDatabase, comparisonPlayer);
+  // Each app-wide player tab's database is followed too: a replacement drops its tabs, because
+  // player ids are database-local (`replaceExplorerDatabaseAtom`). A pinned tab's player tabs keep
+  // the pinned board's rule and wait for "Prepare on board" (d-20261122-23).
+  const followedPlayerDatabases =
+    !pinned && isPlayersComparisonSource(storedComparison)
+      ? [
+          ...new Map(
+            storedComparison.entries.map((entry) => [
+              databaseHandleKey(entry.database),
+              entry.database,
+            ]),
+          ).values(),
+        ]
+      : [];
+  const comparisonFilters = useExplorerFilters(comparisonDatabase, playerTabFilters);
   const pinnedReferenceDatabase = referenceFurther?.database ?? null;
   const pinnedReferenceFilters = useExplorerFilters(pinnedReferenceDatabase, null, { saved: true });
   // A player filter is named in each header, so a board says whose games it shows.
   const primaryPlayerName = usePlayerName(effectiveReferenceDatabase, localFilters.player);
   const comparisonPlayerName = usePlayerName(comparisonDatabase, comparisonFilters.filters.player);
+  /** A player tab's name with the colour searched, e.g. "Gukesh D (B)". */
+  const playerTabLabel = (name: string | undefined, color: "white" | "black") =>
+    t(color === "white" ? "Board.Database.Players.TabWhite" : "Board.Database.Players.TabBlack", {
+      name: name || t("Board.Database.Local.Player"),
+    });
+  const playerTabTitle = playerTab ? playerTabLabel(comparisonPlayerName, playerTab.color) : "";
   const pinnedReferencePlayerName = usePlayerName(
     pinnedReferenceDatabase,
     pinnedReferenceFilters.filters.player,
@@ -282,7 +323,7 @@ function DatabasePanel() {
   // Its own progress id: a job on the primary's id would supersede the primary's progress.
   const comparisonExplorer = useLocalExplorer(
     comparisonFilters.options,
-    comparison.kind === "database",
+    comparison.kind === "database" || comparison.kind === "players",
     tab?.value ? `${tab.value}:comparison` : undefined,
   );
   const pinnedReferenceExplorer = useLocalExplorer(
@@ -366,9 +407,16 @@ function DatabasePanel() {
   const comparisonColumn: StatsColumn | null =
     comparison.kind === "database"
       ? localColumn("comparison", comparison.title, comparisonExplorer, comparison.database)
-      : comparison.kind === "online"
-        ? onlineColumn("comparison", comparison.source)
-        : null;
+      : comparison.kind === "players"
+        ? localColumn(
+            "comparison",
+            playerTabTitle,
+            comparisonExplorer,
+            comparison.selected.database,
+          )
+        : comparison.kind === "online"
+          ? onlineColumn("comparison", comparison.source)
+          : null;
   // A further Lichess column's identity is the source it shows, so it is passed as both.
   const furtherColumnsStats: StatsColumn[] = furtherShown.map((column) =>
     column.id === "reference"
@@ -491,7 +539,8 @@ function DatabasePanel() {
     name?: string;
     /** A source that cannot be exchanged shows this title instead of the select. */
     fixedTitle?: string;
-    fixedPlayer?: boolean;
+    /** A player tab: its player, colour and result are its own, so the form offers none. */
+    isPlayerTab?: boolean;
     binding: Pick<ReturnType<typeof useExplorerFilters>, "filters" | "setFilters">;
     playerName: string | undefined;
     action?: ReactNode;
@@ -516,7 +565,7 @@ function DatabasePanel() {
           database={source.database}
           filters={source.binding.filters}
           setFilters={source.binding.setFilters}
-          fixedPlayer={source.fixedPlayer}
+          isPlayerTab={source.isPlayerTab}
         />
       }
       action={source.action}
@@ -579,26 +628,33 @@ function DatabasePanel() {
           database: comparison.database,
           choose: chooseComparison,
           name: t("Board.Database.CompareWith"),
-          ...(pinned
-            ? { fixedTitle: comparison.title, fixedPlayer: comparisonPlayer !== null }
-            : {}),
           binding: comparisonFilters,
           playerName: comparisonPlayerName,
           action: removeAction(t("Board.Database.RemoveComparison"), removeComparison),
         })
-      : comparison.kind === "online"
-        ? onlineSourceHeader({
+      : comparison.kind === "players"
+        ? localSourceHeader({
             key: "comparison",
-            online: comparison.source,
-            select: sourceSelect({
-              data: comparisonSelectData,
-              value: comparison.source,
-              choose: chooseComparison,
-              name: t("Board.Database.CompareWith"),
-            }),
+            database: comparison.selected.database,
+            fixedTitle: playerTabTitle,
+            isPlayerTab: true,
+            binding: comparisonFilters,
+            playerName: comparisonPlayerName,
             action: removeAction(t("Board.Database.RemoveComparison"), removeComparison),
           })
-        : false;
+        : comparison.kind === "online"
+          ? onlineSourceHeader({
+              key: "comparison",
+              online: comparison.source,
+              select: sourceSelect({
+                data: comparisonSelectData,
+                value: comparison.source,
+                choose: chooseComparison,
+                name: t("Board.Database.CompareWith"),
+              }),
+              action: removeAction(t("Board.Database.RemoveComparison"), removeComparison),
+            })
+          : false;
   const furtherHeaders = furtherShown.map((column) =>
     column.id === "reference"
       ? localSourceHeader({
@@ -677,6 +733,13 @@ function DatabasePanel() {
       localCaption({
         key: "comparison",
         name: comparison.title,
+        filters: comparisonFilters.filters,
+        playerName: comparisonPlayerName,
+      }),
+    comparison.kind === "players" &&
+      localCaption({
+        key: "comparison",
+        name: playerTabTitle,
         filters: comparisonFilters.filters,
         playerName: comparisonPlayerName,
       }),
@@ -943,6 +1006,13 @@ function DatabasePanel() {
       display="flex"
       style={{ flexDirection: "column", overflow: "hidden" }}
     >
+      {followedPlayerDatabases.map((database) => (
+        <FollowCollection
+          key={databaseHandleKey(database)}
+          database={database}
+          replaced={replaceStored}
+        />
+      ))}
       {panelChrome?.slot ? createPortal(headerActions, panelChrome.slot) : null}
       {!inPanelTile && actionsPlacement === "line" && (
         <Group gap={4} wrap="nowrap" justify="flex-end" className={classes.actionsLine}>

@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+import { playersComparisonOf } from "./explorerPlayers";
 import {
     canonicalTabExplorerOptions,
     newWorkspaceId,
@@ -80,10 +81,12 @@ test("valid tab explorer state round-trips unchanged and invalid explorer fails 
         explorer: {
             firstSource: "lch_all" as const,
             pinned: { kind: "database" as const, id: { id: "db-a" } },
-            comparison: {
+            comparison: playersComparisonOf({
                 database: { kind: "database" as const, id: { id: "db-b" } },
                 player: 42,
-            },
+                color: "black",
+                result: "any",
+            }),
             further: ["reference" as const, "lch_master" as const],
             options: {
                 player: 7,
@@ -219,4 +222,58 @@ test("a tab's book parses to itself; a corrupt book fails the strict schema and 
         expect(restored).not.toHaveProperty("book");
         expect(restored.name).toBe("Endgame manual");
     }
+});
+
+test("restoring a pinned tab converts its one-player comparison and keeps the rest of the explorer", () => {
+    const online = { kind: "database" as const, id: { id: "db-online" } };
+    const base = {
+        name: "Prep",
+        value: "tab",
+        type: "analysis" as const,
+        gameOrigin: { kind: "none" as const },
+    };
+    const legacy = (options?: Record<string, unknown>) => ({
+        ...base,
+        explorer: {
+            pinned: { kind: "database" as const, id: { id: "db-main" } },
+            comparison: { database: online, player: 11 },
+            ...(options ? { options } : {}),
+        },
+    });
+    // The strict schema accepts the old shape as it is, for the startup owner snapshot.
+    expect(tabSchema.parse(legacy())).toEqual(legacy());
+    const black = { player: 42, player_database: "db-main", color: "black", result: "any" };
+    expect(storedTabSchema.parse(legacy(black)).explorer?.comparison).toEqual(
+        playersComparisonOf({ database: online, player: 11, color: "black", result: "any" }),
+    );
+    // Without options the tab is White (CR-2), not dropped.
+    expect(storedTabSchema.parse(legacy()).explorer?.comparison).toEqual(
+        playersComparisonOf({ database: online, player: 11, color: "white", result: "any" }),
+    );
+});
+
+test("restoring player tabs drops a bad tab alone, and a wholly bad comparison alone", () => {
+    const online = { kind: "database" as const, id: { id: "db-online" } };
+    const good = { database: online, player: 3, color: "white" as const, result: "won" as const };
+    const tab = (comparison: unknown) => ({
+        name: "Prep",
+        value: "tab",
+        type: "analysis" as const,
+        gameOrigin: { kind: "none" as const },
+        explorer: { pinned: { kind: "database" as const, id: { id: "db-main" } }, comparison },
+    });
+    const restored = storedTabSchema.parse(
+        tab({
+            kind: "players",
+            entries: [{ ...good, player: "x" }, good],
+            selected: { database: "db-online", player: 99, color: "white" },
+        }),
+    );
+    expect(restored.explorer?.comparison).toEqual({
+        kind: "players",
+        entries: [good],
+        selected: { database: "db-online", player: 99, color: "white" },
+    });
+    const dropped = storedTabSchema.parse(tab({ kind: "players", entries: [{ player: "x" }] }));
+    expect(dropped.explorer).toEqual({ pinned: { kind: "database", id: { id: "db-main" } } });
 });

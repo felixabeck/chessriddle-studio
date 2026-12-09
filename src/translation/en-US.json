@@ -322,6 +322,8 @@
     "Board.Database.NoReference3": "first and mark it as the reference.",
     "Board.Database.NoTargets": "No files or databases are available.",
     "Board.Database.Online": "Online",
+    "Board.Database.Players.TabBlack": "{{name}} (B)",
+    "Board.Database.Players.TabWhite": "{{name}} (W)",
     "Board.Database.PositionMode": "Position: {{mode}}",
     "Board.Database.RemoveColumn": "Remove column",
     "Board.Database.RemoveComparison": "Remove comparison database",

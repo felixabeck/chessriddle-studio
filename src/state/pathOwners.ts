@@ -22,6 +22,7 @@ import {
     fileWorkspaceHandleSchema,
     fileWorkspaceKey,
     isDatabaseComparisonSource,
+    isPlayersComparisonSource,
     pathRefKey,
     pathRefSchema,
 } from "@/utils/pathCapabilities";
@@ -153,6 +154,10 @@ function collectOriginalSnapshots(local?: Storage, session?: Storage): OriginalO
         comparisonSourceSchema,
         (value) => {
             if (isDatabaseComparisonSource(value)) ids.add(pathRefKey(value.id));
+            // Every player tab's database, shown or hidden.
+            if (isPlayersComparisonSource(value)) {
+                value.entries.forEach((entry) => ids.add(pathRefKey(entry.database.id)));
+            }
         },
     );
     // A remembered game-list sort keeps its database's id too, or the next start would mint the
@@ -206,8 +211,11 @@ function collectOriginalSnapshots(local?: Storage, session?: Storage): OriginalO
             if (tab.explorer?.pinned) {
                 ids.add(pathRefKey(tab.explorer.pinned.id));
             }
-            if (tab.explorer?.comparison) {
-                ids.add(pathRefKey(tab.explorer.comparison.database.id));
+            const comparison = tab.explorer?.comparison;
+            if (comparison && "kind" in comparison) {
+                comparison.entries.forEach((entry) => ids.add(pathRefKey(entry.database.id)));
+            } else if (comparison) {
+                ids.add(pathRefKey(comparison.database.id));
             }
             if (tab.book) {
                 ids.add(pathRefKey(tab.book.handle.id));

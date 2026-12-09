@@ -135,6 +135,8 @@ vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 import PanelArea, { PanelAreaChromeContext } from "@/components/boards/PanelArea";
 import DatabasePanel from "./DatabasePanel";
 import { fetchOnlineOpening } from "./useOnlineExplorer";
+import { playersComparisonOf } from "@/state/explorerPlayers";
+import type { ComparisonSource, PlayersComparison } from "@/utils/pathCapabilities";
 
 /** The header button of one time class in the first explorer source inside `scope`. */
 function timeClassButton(scope: ParentNode, name: "Bullet" | "Blitz" | "Rapid" | "Classical") {
@@ -1790,7 +1792,11 @@ describe("DatabasePanel", () => {
         localStorage.setItem("comparison-database", JSON.stringify(third.file));
         const mounted = await mountLocal(reference, 42);
         await act(async () =>
-          mounted.store.set(pinnedExplorerComparisonFamily(tabId), { database: corr, player: 7 }),
+          mounted.store.set(
+            pinnedExplorerComparisonFamily(tabId),
+            // The tab searches draws; the player tab searches its own colour and result.
+            playersComparisonOf({ database: corr, player: 7, color: "white", result: "draw" }),
+          ),
         );
         await act(async () => {});
         return mounted;
@@ -1835,13 +1841,13 @@ describe("DatabasePanel", () => {
         });
       });
 
-      test("the second column is named by its database and offers no other one", async () => {
+      test("the second column is named by its player tab and offers no database select", async () => {
         await mountPinnedPair();
         await vi.waitFor(() => expect(sources()).toHaveLength(2));
 
         expect(sources()[0].querySelector(".mantine-Select-input")).not.toBeNull();
         expect(sources()[1].querySelector(".mantine-Select-input")).toBeNull();
-        expect(sources()[1].textContent).toContain("Correspondence");
+        expect(sources()[1].textContent).toContain("Board.Database.Players.TabWhite");
         expect(compareButton()).toBeUndefined();
       });
 
@@ -1859,13 +1865,44 @@ describe("DatabasePanel", () => {
         expect(store.get(pinnedExplorerDatabaseFamily(tabId))).toEqual(reference);
       });
 
-      test("the second column's filters have no player input, the first column's keep theirs", async () => {
+      test("a time-class click on the second column writes only the tab's time classes", async () => {
+        const mounted = await mountPinnedPair();
+        await act(async () =>
+          mounted.store.set(
+            pinnedExplorerComparisonFamily(tabId),
+            playersComparisonOf({ database: corr, player: 7, color: "black", result: "won" }),
+          ),
+        );
+        await vi.waitFor(() => expect(sources()).toHaveLength(2));
+        await act(async () => timeClassButton(sources()[1], "Bullet").click());
+
+        await vi.waitFor(() =>
+          expect(mounted.store.get(localOptionsFamily(tabId))).toMatchObject({
+            time_classes: ["bullet", "rapid", "classical"],
+          }),
+        );
+        // The player tab's player, colour and result stay out of the tab's own options.
+        expect(mounted.store.get(localOptionsFamily(tabId))).toMatchObject({
+          player: 42,
+          player_database: databaseHandleKey(reference),
+          color: "white",
+          result: "draw",
+        });
+        expect(searchesOf(corr).at(-1)![1]).toMatchObject({
+          player2: 7,
+          wantedResult: "blackwon",
+          timeClasses: ["bullet", "rapid", "classical"],
+        });
+      });
+
+      test("the second column's filters offer no player, colour or result; the first column's keep theirs", async () => {
         await mountPinnedPair();
         await vi.waitFor(() => expect(sources()).toHaveLength(2));
 
         const second = await sourceFilters(1);
         expect(second.querySelector(".mantine-Autocomplete-input")).toBeNull();
-        expect(second.querySelector('input[type="radio"]')).not.toBeNull();
+        expect(second.querySelector('input[type="radio"]')).toBeNull();
+        expect(second.querySelector('[aria-label="Board.Database.Local.Result"]')).toBeNull();
         await act(async () =>
           sources()[1].querySelector<HTMLButtonElement>("button[aria-haspopup='dialog']")!.click(),
         );
@@ -1874,60 +1911,46 @@ describe("DatabasePanel", () => {
         );
         const first = await sourceFilters(0);
         expect(first.querySelector(".mantine-Autocomplete-input")).not.toBeNull();
+        expect(first.querySelector('input[type="radio"]')).not.toBeNull();
       });
 
-      test("a colour chosen in the second column reaches both searches and keeps the first column's player", async () => {
+      test("the first column's colour leaves the player tab's own colour and result alone", async () => {
         const { store } = await mountPinnedPair();
         await vi.waitFor(() => expect(sources()).toHaveLength(2));
-        const filters = await sourceFilters(1);
+        const filters = await sourceFilters(0);
         const black = Array.from(
           filters.querySelectorAll<HTMLInputElement>('input[type="radio"]'),
         ).find((radio) => radio.value === "black")!;
-        expect(black.disabled).toBe(false);
         mocks.searchPosition.mockClear();
         await act(async () => black.click());
 
-        expect(store.get(localOptionsFamily(tabId))).toMatchObject({
-          color: "black",
-          player: 42,
-          player_database: databaseHandleKey(reference),
-        });
-        await vi.waitFor(() => expect(searchesOf(corr).at(-1)?.[1]).toMatchObject({ player2: 7 }));
-        expect(searchesOf(corr).at(-1)![1].player1 ?? null).toBeNull();
         await vi.waitFor(() =>
           expect(searchesOf(reference).at(-1)?.[1]).toMatchObject({ player2: 42 }),
         );
-        expect(store.get(pinnedExplorerComparisonFamily(tabId))).toEqual({
-          database: corr,
-          player: 7,
-        });
+        // Every search of the player tab, before and after, is player 7 as White with its own result.
+        for (const [, query] of searchesOf(corr)) {
+          expect(query).toMatchObject({ player1: 7, wantedResult: "draw" });
+          expect(query.player2 ?? null).toBeNull();
+        }
+        expect(store.get(pinnedExplorerComparisonFamily(tabId))).toEqual(
+          playersComparisonOf({ database: corr, player: 7, color: "white", result: "draw" }),
+        );
       });
 
-      test("an unreadable second database is named, and removing it clears the tab's choice only", async () => {
+      test("a player tab of an unreadable database is hidden without a warning and kept on the tab", async () => {
         const { store } = await mountPinnedPair([readable, { ...unreadable, file: corr }]);
-        const alert = await vi.waitFor(() => {
-          const found = Array.from(container.querySelectorAll<HTMLElement>('[role="alert"]')).find(
-            (item) => item.textContent?.startsWith("Board.Database.ComparisonUnreadable"),
-          );
-          expect(found).toBeDefined();
-          return found!;
-        });
+        await vi.waitFor(() => expect(searchesOf(reference)).not.toHaveLength(0));
+
         expect(sources()).toHaveLength(1);
         expect(searchesOf(corr)).toHaveLength(0);
-        await act(async () =>
-          alert
-            .querySelector<HTMLButtonElement>(
-              'button[aria-label="Board.Database.RemoveComparison"]',
-            )!
-            .click(),
-        );
-
-        expect(store.get(pinnedExplorerComparisonFamily(tabId))).toBeNull();
-        expectGlobalChoiceUntouched(store);
         expect(container.textContent).not.toContain("Board.Database.ComparisonUnreadable");
+        expect(store.get(pinnedExplorerComparisonFamily(tabId))).toEqual(
+          playersComparisonOf({ database: corr, player: 7, color: "white", result: "draw" }),
+        );
+        expectGlobalChoiceUntouched(store);
       });
 
-      test("a second database that is no longer listed shows one column and no warning", async () => {
+      test("a player tab whose database is no longer listed shows one column and no warning", async () => {
         const { store } = await mountPinnedPair([readable, third]);
         await vi.waitFor(() => expect(searchesOf(reference)).not.toHaveLength(0));
 
@@ -1935,10 +1958,9 @@ describe("DatabasePanel", () => {
         expect(searchesOf(corr)).toHaveLength(0);
         expect(searchesOf(third.file)).toHaveLength(0);
         expect(container.textContent).not.toContain("Board.Database.ComparisonUnreadable");
-        expect(store.get(pinnedExplorerComparisonFamily(tabId))).toEqual({
-          database: corr,
-          player: 7,
-        });
+        expect(store.get(pinnedExplorerComparisonFamily(tabId))).toEqual(
+          playersComparisonOf({ database: corr, player: 7, color: "white", result: "draw" }),
+        );
       });
 
       describe("with the reference database enabled", () => {
@@ -1982,10 +2004,10 @@ describe("DatabasePanel", () => {
               ]);
             }
             if (withOnline) {
-              mounted.store.set(pinnedExplorerComparisonFamily(tabId), {
-                database: corr,
-                player: 7,
-              });
+              mounted.store.set(
+                pinnedExplorerComparisonFamily(tabId),
+                playersComparisonOf({ database: corr, player: 7, color: "white", result: "any" }),
+              );
             }
             mounted.store.set(pinnedExplorerFurtherColumnsFamily(tabId), ["reference"]);
           });
@@ -2150,6 +2172,17 @@ describe("DatabasePanel", () => {
             player: 42,
             player_database: databaseHandleKey(reference),
           });
+        });
+
+        test("player tabs take the second of three places: the second further source stays hidden", async () => {
+          const { store } = await mountPrepBoard({ withOnline: true });
+          await act(async () =>
+            store.set(pinnedExplorerFurtherColumnsFamily(tabId), ["reference", "lch_all"]),
+          );
+          await vi.waitFor(() => expect(sources()).toHaveLength(3));
+          expect(sources()[1].textContent).toContain("Board.Database.Players.TabWhite");
+          expect(sources()[2].textContent).toContain("Third database");
+          expect(container.textContent).not.toContain("Board.Database.LichessAll");
         });
 
         test("adds, removes, and limits further Lichess columns through one control", async () => {
@@ -2536,7 +2569,7 @@ describe("DatabasePanel", () => {
 
     async function mountMixed({
       first = "local" as "local" | "lch_all" | "lch_master",
-      comparison = "lch_all" as string | DatabaseHandle | null,
+      comparison = "lch_all" as ComparisonSource,
       session = true,
       list = [readable, corrInfo, third] as ManagedDatabaseInfo[],
       rejectedIds = [] as string[],
@@ -2698,6 +2731,159 @@ describe("DatabasePanel", () => {
           ["Board.Database.StatsTable.Total", "200", "140"],
         ]),
       );
+    });
+
+    describe("with player tabs", () => {
+      const tab = (
+        database: DatabaseHandle,
+        player: number,
+        color: "white" | "black",
+        result: "any" | "won" | "lost" | "draw",
+      ) => ({ database, player, color, result });
+      const twoPlayers: PlayersComparison = {
+        kind: "players",
+        entries: [tab(corr, 7, "black", "won"), tab(corr, 8, "white", "any")],
+        selected: { database: databaseHandleKey(corr), player: 7, color: "black" },
+      };
+
+      test("the selected tab searches its player, colour and result with the database's saved filters", async () => {
+        const { store } = await mountMixed({
+          comparison: twoPlayers,
+        });
+        await act(async () =>
+          store.set(explorerDatabaseFiltersAtom, [
+            ...store.get(explorerDatabaseFiltersAtom),
+            {
+              database: databaseHandleKey(corr),
+              filters: {
+                player: 99,
+                color: "white",
+                result: "draw",
+                elo: [2000, 2800],
+                time_classes: ["blitz"],
+              },
+            },
+          ]),
+        );
+        await vi.waitFor(() => expect(sources()).toHaveLength(2));
+        await vi.waitFor(() => expect(searchesOf(corr)).not.toHaveLength(0));
+        const [, query, progress] = searchesOf(corr).at(-1)!;
+        expect(query).toMatchObject({
+          player2: 7,
+          wantedResult: "blackwon",
+          range1: [2000, 2800],
+          timeClasses: ["blitz"],
+        });
+        expect(query.player1 ?? null).toBeNull();
+        expect(progress).toBe(`${tabId}:comparison`);
+        expect(sources()[1].textContent).toContain("Board.Database.Players.TabBlack");
+
+        // Selecting the other tab searches the other player, White, every result.
+        mocks.searchPosition.mockClear();
+        await act(async () =>
+          store.set(comparisonDbAtom, {
+            ...twoPlayers,
+            selected: { database: databaseHandleKey(corr), player: 8, color: "white" },
+          }),
+        );
+        await vi.waitFor(() => expect(searchesOf(corr).at(-1)?.[1]).toMatchObject({ player1: 8 }));
+        expect(searchesOf(corr).at(-1)![1]).not.toHaveProperty("wantedResult");
+        // The saved filters keep their own player, colour and result.
+        expect(
+          store
+            .get(explorerDatabaseFiltersAtom)
+            .find((entry) => entry.database === databaseHandleKey(corr))?.filters,
+        ).toMatchObject({
+          player: 99,
+          color: "white",
+          result: "draw",
+        });
+
+        // A time-class click on the player column writes only the time classes.
+        await act(async () => timeClassButton(sources()[1], "Bullet").click());
+        await vi.waitFor(() =>
+          expect(
+            store
+              .get(explorerDatabaseFiltersAtom)
+              .find((entry) => entry.database === databaseHandleKey(corr))?.filters,
+          ).toMatchObject({
+            player: 99,
+            color: "white",
+            result: "draw",
+            time_classes: ["bullet", "blitz"],
+          }),
+        );
+      });
+
+      test("player tabs beside a Lichess first column search the board position", async () => {
+        await mountMixed({
+          first: "lch_all",
+          comparison: twoPlayers,
+        });
+        await vi.waitFor(() => expect(sources()).toHaveLength(2));
+        await vi.waitFor(() => expect(searchesOf(corr)).not.toHaveLength(0));
+        await act(async () => treeStore.getState().makeMove({ payload: "e4" }));
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 80)));
+        await vi.waitFor(() =>
+          expect(searchesOf(corr).at(-1)?.[1].position.fen).toBe(
+            treeStore.getState().currentNode().fen,
+          ),
+        );
+      });
+
+      test("a collection that replaces a player tab's database drops that tab", async () => {
+        const current: DatabaseHandle = { id: { id: "regenerated-corr" }, kind: "database" };
+        mocks.collectionForDatabase.mockImplementation(async (file: DatabaseHandle) =>
+          databaseHandleKey(file) === databaseHandleKey(corr)
+            ? {
+                id: "66666666-6666-4666-8666-666666666666",
+                name: "Online",
+                file: { id: { id: "library" }, kind: "fileWorkspace" },
+                database: current,
+                account: null,
+                status: "ready",
+                generation: "g2",
+                omitted: 0,
+                retiredDatabase: corr,
+                fetchSinceMs: null,
+              }
+            : null,
+        );
+        const { store } = await mountMixed({
+          comparison: {
+            kind: "players",
+            entries: [tab(corr, 7, "white", "any"), tab(reference, 5, "black", "any")],
+            // The follower runs for every tab's database, not only the selected tab's.
+            selected: { database: databaseHandleKey(reference), player: 5, color: "black" },
+          },
+          list: [readable, corrInfo, { ...corrInfo, file: current }],
+        });
+        await vi.waitFor(() =>
+          expect(store.get(comparisonDbAtom)).toEqual({
+            kind: "players",
+            entries: [tab(reference, 5, "black", "any")],
+            selected: { database: databaseHandleKey(reference), player: 5, color: "black" },
+          }),
+        );
+      });
+
+      test("a player tab of the first column's own database is shown", async () => {
+        await mountMixed({
+          comparison: {
+            kind: "players",
+            entries: [tab(reference, 5, "white", "any")],
+            selected: { database: databaseHandleKey(reference), player: 5, color: "white" },
+          },
+        });
+        await vi.waitFor(() => expect(sources()).toHaveLength(2));
+        await vi.waitFor(() =>
+          expect(
+            mocks.searchPosition.mock.calls.some(
+              ([, query, progress]) => progress === `${tabId}:comparison` && query.player1 === 5,
+            ),
+          ).toBe(true),
+        );
+      });
     });
 
     test("both Lichess sources sit side by side while the database list is pending", async () => {

@@ -322,6 +322,8 @@
     "Board.Database.NoReference3": "und markiere sie als Referenz.",
     "Board.Database.NoTargets": "Es sind keine Dateien oder Datenbanken verfügbar.",
     "Board.Database.Online": "Online",
+    "Board.Database.Players.TabBlack": "{{name}} (Schwarz)",
+    "Board.Database.Players.TabWhite": "{{name}} (Weiß)",
     "Board.Database.PositionMode": "Stellung: {{mode}}",
     "Board.Database.RemoveColumn": "Spalte entfernen",
     "Board.Database.RemoveComparison": "Vergleichsdatenbank entfernen",

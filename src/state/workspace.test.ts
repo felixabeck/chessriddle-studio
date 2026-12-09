@@ -8,6 +8,7 @@ import { getTabTreeKey, type Tab } from "./workspaceTypes";
 import { deserializeStorageValue, serializeStorageValue } from "./store/debouncedStorage";
 import { tabStorage } from "./store/tabStorage";
 import { createTreeStore } from "./store/tree";
+import { playersComparisonOf } from "./explorerPlayers";
 import type { Puzzle } from "./puzzleSession";
 import {
     defaultWorkspace,
@@ -3360,10 +3361,12 @@ test("tab explorer state round-trips on live writes, rejects invalid live writes
         explorer: {
             firstSource: "lch_master",
             pinned: { kind: "database", id: { id: "db-main" } },
-            comparison: {
+            comparison: playersComparisonOf({
                 database: { kind: "database", id: { id: "db-online" } },
                 player: 11,
-            },
+                color: "black",
+                result: "any",
+            }),
             further: ["reference", "lch_all"],
             options: {
                 player: 42,

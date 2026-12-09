@@ -320,6 +320,8 @@
     "Board.Database.NoReference3": "하고 참조 데이터베이스로 지정하세요.",
     "Board.Database.NoTargets": "사용 가능한 파일 또는 데이터베이스가 없습니다.",
     "Board.Database.Online": "온라인",
+    "Board.Database.Players.TabBlack": "{{name}} (흑)",
+    "Board.Database.Players.TabWhite": "{{name}} (백)",
     "Board.Database.PositionMode": "포지션: {{mode}}",
     "Board.Database.RemoveColumn": "열 제거",
     "Board.Database.RemoveComparison": "비교 데이터베이스 제거",

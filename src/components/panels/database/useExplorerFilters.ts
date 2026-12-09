@@ -50,19 +50,26 @@ function localSourceOptions(
 }
 
 /**
+ * A player tab's own filters: whose games, as which colour, and the search's result filter
+ * (`playerResultFilter`, from White's side), not the tab's won or lost.
+ */
+export type PlayerTabFilters = Pick<ExplorerFilters, "color" | "result"> & { player: number };
+
+/**
  * Binds a local source's filters to where they live: the database's saved filters, or the tab's
  * own options while the tab is pinned to a database.
  *
- * `fixedPlayer` is the player of a pinned tab's second column. That column shares every other
- * filter with the tab, searches `database` for its own player, and never changes the tab's
- * player.
+ * `playerTabFilters` belong to the selected tab of the players column, which searches `database`
+ * for its own player, colour and result; only the tab itself changes them. The dates, Elo and
+ * time classes are the tab's own options on a pinned tab and the database's saved filters
+ * otherwise, and an edit here writes only those.
  *
  * `saved` forces the database's saved filters even on a pinned tab (the reference source on a
  * preparation board), editing only those saved filters and never the tab's own options.
  */
 export function useExplorerFilters(
     database: DatabaseHandle | null,
-    fixedPlayer: number | null = null,
+    playerTabFilters: PlayerTabFilters | null = null,
     { saved = false }: { saved?: boolean } = {},
 ): {
     filters: ExplorerFilters;
@@ -76,23 +83,39 @@ export function useExplorerFilters(
     const saveFilters = useSetAtom(setExplorerFiltersAtom);
     const key = database ? databaseHandleKey(database) : null;
 
-    if (!saved && pinned && fixedPlayer !== null) {
-        const shared = (options: LocalOptions): ExplorerFilters => ({
-            ...tabFilters(options, database),
-            player: fixedPlayer,
+    if (!saved && playerTabFilters !== null) {
+        const own = (shared: ExplorerFilters): ExplorerFilters => ({
+            ...shared,
+            ...playerTabFilters,
         });
+        const sharedOnly = (update: ExplorerFilters) => {
+            const { player: _player, color: _color, result: _result, ...shared } = update;
+            return shared;
+        };
+        const savedFilters = explorerFiltersFor(entries, key);
+        const base = pinned ? tabFilters(tabOptions, database) : savedFilters;
         return {
-            filters: shared(tabOptions),
-            setFilters: (update) =>
-                setTabOptions((current) => {
-                    const { player: _fixed, ...rest } = update(shared(current));
-                    return { ...current, ...rest };
-                }),
+            filters: own(base),
+            setFilters: (update) => {
+                if (pinned) {
+                    setTabOptions((current) => ({
+                        ...current,
+                        ...sharedOnly(update(own(tabFilters(current, database)))),
+                    }));
+                } else if (database) {
+                    saveFilters({
+                        database,
+                        update: (current) => ({ ...current, ...sharedOnly(update(own(current))) }),
+                    });
+                }
+            },
             options: {
-                ...tabOptions,
+                ...(pinned ? tabOptions : localSourceOptions(tabOptions, database, savedFilters)),
                 path: database,
-                player: fixedPlayer,
+                player: playerTabFilters.player,
                 player_database: key ?? undefined,
+                color: playerTabFilters.color,
+                result: playerTabFilters.result,
             },
         };
     }

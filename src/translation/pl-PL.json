@@ -326,6 +326,8 @@
     "Board.Database.NoReference3": "i oznacz ją jako bazę odniesienia.",
     "Board.Database.NoTargets": "Brak dostępnych plików lub baz danych.",
     "Board.Database.Online": "Online",
+    "Board.Database.Players.TabBlack": "{{name}} (C)",
+    "Board.Database.Players.TabWhite": "{{name}} (B)",
     "Board.Database.PositionMode": "Pozycja: {{mode}}",
     "Board.Database.RemoveColumn": "Usuń kolumnę",
     "Board.Database.RemoveComparison": "Usuń bazę porównawczą",

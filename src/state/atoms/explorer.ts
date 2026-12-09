@@ -5,6 +5,8 @@ import { atom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { z } from "zod";
 import type { DatabaseHandle } from "@/bindings";
+import type { PlayersComparison } from "@/utils/pathCapabilities";
+import { playersComparisonOf } from "../explorerPlayers";
 import type { LocalOptions } from "@/utils/db";
 import {
     type LichessGamesOptions,
@@ -132,18 +134,21 @@ export const pinnedExplorerDatabaseFamily = tabAtomFamily((tab: string) =>
     }),
 );
 
-/** A second database with its own player, shown beside a tab's pinned database. */
-export type PinnedExplorerComparison = { database: DatabaseHandle; player: number };
-
 /**
- * The second column of a tab pinned to a database. It lives and ends with the pin and the tab,
- * stored on the tab record and apart from the app-wide `comparisonDbAtom`.
+ * The player tabs of a tab pinned to a database (its second column). They live and end with the
+ * pin and the tab, stored on the tab record and apart from the app-wide `comparisonDbAtom`.
  */
 export const pinnedExplorerComparisonFamily = tabAtomFamily((tab: string) =>
-    tabExplorerAtom<PinnedExplorerComparison | null, "comparison">({
+    tabExplorerAtom<PlayersComparison | null, "comparison">({
         tabId: tab,
         field: "comparison",
         fallback: null,
+        // Restore converts the one-player shape (`storedTabSchema`); one that reaches memory
+        // another way is read as a White tab, never from the live options.
+        fromRecord: (stored) => {
+            if ("kind" in stored) return stored;
+            return playersComparisonOf({ ...stored, color: "white", result: "any" });
+        },
         toRecord: (value) => value ?? undefined,
     }),
 );

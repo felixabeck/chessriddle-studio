@@ -1,4 +1,5 @@
 import { MantineProvider } from "@mantine/core";
+import { playersComparisonOf } from "@/state/explorerPlayers";
 import { createStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -1693,7 +1694,12 @@ describe("PlayerPreparation", () => {
       expect(tab.name).toBe(player.name);
       expect(tab.explorer).toEqual({
         pinned: cardDb,
-        comparison: { database: onlineDb, player: 99 },
+        comparison: playersComparisonOf({
+          database: onlineDb,
+          player: 99,
+          color: "black",
+          result: "any",
+        }),
         further: ["reference"],
         options: {
           player: player.id,
@@ -1704,10 +1710,9 @@ describe("PlayerPreparation", () => {
         },
       });
       expect(store.get(pinnedExplorerDatabaseFamily(tab.value))).toEqual(cardDb);
-      expect(store.get(pinnedExplorerComparisonFamily(tab.value))).toEqual({
-        database: onlineDb,
-        player: 99,
-      });
+      expect(store.get(pinnedExplorerComparisonFamily(tab.value))).toEqual(
+        playersComparisonOf({ database: onlineDb, player: 99, color: "black", result: "any" }),
+      );
       expect(store.get(pinnedExplorerFurtherColumnsFamily(tab.value))).toEqual(["reference"]);
       expect(store.get(tabFamily(tab.value))).toBe("database");
       const tree = createTreeStore(tab.value).getState();
@@ -1722,7 +1727,12 @@ describe("PlayerPreparation", () => {
       const allGamesTab = store.get(tabsAtom).at(-1)!;
       expect(allGamesTab.explorer).toEqual({
         pinned: cardDb,
-        comparison: { database: onlineDb, player: 99 },
+        comparison: playersComparisonOf({
+          database: onlineDb,
+          player: 99,
+          color: "black",
+          result: "any",
+        }),
         further: ["reference"],
         options: {
           player: player.id,

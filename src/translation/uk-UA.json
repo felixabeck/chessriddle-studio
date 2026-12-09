@@ -326,6 +326,8 @@
     "Board.Database.NoReference3": "спочатку і позначте її як довідкову.",
     "Board.Database.NoTargets": "Немає доступних файлів або баз даних.",
     "Board.Database.Online": "Онлайн",
+    "Board.Database.Players.TabBlack": "{{name}} (Ч)",
+    "Board.Database.Players.TabWhite": "{{name}} (Б)",
     "Board.Database.PositionMode": "Позиція: {{mode}}",
     "Board.Database.RemoveColumn": "Прибрати стовпець",
     "Board.Database.RemoveComparison": "Прибрати базу для порівняння",

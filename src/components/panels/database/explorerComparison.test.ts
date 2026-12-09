@@ -2,6 +2,8 @@ import { expect, test } from "vitest";
 import type { DatabaseHandle } from "@/bindings";
 import type { ComparisonSource } from "@/state/atoms";
 import type { ManagedDatabaseInfo as DatabaseInfo } from "@/utils/db";
+import { playersComparisonOf } from "@/state/explorerPlayers";
+import { type PlayerEntry, playerIdentity, type PlayersComparison } from "@/utils/pathCapabilities";
 import {
     addFurtherColumn,
     comparisonState,
@@ -35,16 +37,32 @@ const shown = {
     pinned: false,
     primary: handle("mega"),
     stored: handle("corr") as ComparisonSource,
-    pinnedComparison: null as DatabaseHandle | null,
+    pinnedComparison: null as PlayersComparison | null,
     databases: [readable("mega"), readable("corr", "Correspondence")],
 };
-/** A tab pinned to the primary with its own second database; the app-wide choice is another one. */
+const onlinePlayer: PlayerEntry = {
+    database: handle("online"),
+    player: 7,
+    color: "white",
+    result: "any",
+};
+/** A tab pinned to the primary with its own player tabs; the app-wide choice is another one. */
 const pinnedPair = {
     ...shown,
     pinned: true,
-    pinnedComparison: handle("online") as DatabaseHandle | null,
+    pinnedComparison: playersComparisonOf(onlinePlayer) as PlayersComparison | null,
     databases: [...shown.databases, readable("online", "Online games")],
 };
+const playersOf = (
+    value: PlayersComparison,
+    shownEntries: PlayerEntry[],
+    selected: PlayerEntry,
+) => ({
+    kind: "players",
+    value,
+    shown: shownEntries,
+    selected,
+});
 
 test("a readable stored database beside another primary is the second source", () => {
     expect(comparisonState(shown)).toEqual({
@@ -96,37 +114,55 @@ test.each<[string, Partial<typeof shown>]>([
     expect(comparisonState({ ...shown, databases, ...change })).toEqual({ kind: "none" });
 });
 
-test("a pinned tab compares against its own second database, not the app-wide choice", () => {
-    expect(comparisonState(pinnedPair)).toEqual({
-        kind: "database",
-        database: handle("online"),
-        title: "Online games",
-    });
-    expect(comparisonState({ ...pinnedPair, stored: null })).toEqual({
-        kind: "database",
-        database: handle("online"),
-        title: "Online games",
-    });
-    expect(comparisonState({ ...pinnedPair, stored: "lch_all" })).toEqual({
-        kind: "database",
-        database: handle("online"),
-        title: "Online games",
-    });
+test("a pinned tab compares against its own player tabs, not the app-wide choice", () => {
+    const value = pinnedPair.pinnedComparison!;
+    for (const stored of [handle("corr"), null, "lch_all"] as ComparisonSource[]) {
+        expect(comparisonState({ ...pinnedPair, stored })).toEqual(
+            playersOf(value, [onlinePlayer], onlinePlayer),
+        );
+    }
 });
 
-test("a pinned tab's listed but unreadable second database is reported as unreadable", () => {
+test("a pinned tab's player tab of an unreadable database is hidden, so no column shows", () => {
     expect(
         comparisonState({
             ...pinnedPair,
             databases: [...shown.databases, unreadable("online")],
         }),
-    ).toEqual({ kind: "unreadable", name: "online.db3" });
+    ).toEqual({ kind: "none" });
+});
+
+test("a player tab may use the first column's own database", () => {
+    const own: PlayerEntry = { ...onlinePlayer, database: handle("mega") };
+    const value = playersComparisonOf(own);
+    expect(comparisonState({ ...pinnedPair, pinnedComparison: value })).toEqual(
+        playersOf(value, [own], own),
+    );
+    expect(comparisonState({ ...shown, stored: value })).toEqual(playersOf(value, [own], own));
+});
+
+test("only readable tabs show, at most eight, and a hidden selection searches the first shown tab", () => {
+    const entries: PlayerEntry[] = Array.from({ length: 10 }, (_, index) => ({
+        ...onlinePlayer,
+        database: handle(index === 0 ? "locked" : "online"),
+        player: index,
+    }));
+    const value: PlayersComparison = {
+        kind: "players",
+        entries,
+        selected: playerIdentity(entries[0]),
+    };
+    const state = comparisonState({
+        ...shown,
+        stored: value,
+        databases: [...shown.databases, readable("online"), unreadable("locked")],
+    });
+    expect(state).toEqual(playersOf(value, entries.slice(1, 9), entries[1]));
 });
 
 test.each<[string, Partial<typeof pinnedPair>]>([
-    ["a second database missing from the list", { databases: shown.databases }],
-    ["a second database equal to the pinned one", { pinnedComparison: handle("mega") }],
-    ["no second database of its own", { pinnedComparison: null }],
+    ["a player tab missing from the list", { databases: shown.databases }],
+    ["no player tabs of its own", { pinnedComparison: null }],
     ["a pending or failed list", { databases: undefined }],
 ])("a pinned tab with %s shows no comparison", (_name, change) => {
     expect(comparisonState({ ...pinnedPair, ...change })).toEqual({ kind: "none" });

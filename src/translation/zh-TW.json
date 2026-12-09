@@ -320,6 +320,8 @@
     "Board.Database.NoReference3": "並將其設為參考資料庫。",
     "Board.Database.NoTargets": "沒有可用的檔案或資料庫。",
     "Board.Database.Online": "線上",
+    "Board.Database.Players.TabBlack": "{{name}} (黑)",
+    "Board.Database.Players.TabWhite": "{{name}} (白)",
     "Board.Database.PositionMode": "局面：{{mode}}",
     "Board.Database.RemoveColumn": "移除欄",
     "Board.Database.RemoveComparison": "移除對比資料庫",

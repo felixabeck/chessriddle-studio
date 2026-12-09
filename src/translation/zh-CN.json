@@ -320,6 +320,8 @@
     "Board.Database.NoReference3": "并将其标记为参考数据库",
     "Board.Database.NoTargets": "没有可用的文件或数据库。",
     "Board.Database.Online": "在线",
+    "Board.Database.Players.TabBlack": "{{name}} (黑)",
+    "Board.Database.Players.TabWhite": "{{name}} (白)",
     "Board.Database.PositionMode": "局面：{{mode}}",
     "Board.Database.RemoveColumn": "移除列",
     "Board.Database.RemoveComparison": "移除对比数据库",

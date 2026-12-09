@@ -335,6 +335,53 @@ describe("collectOriginalPathOwners", () => {
             expect.arrayContaining([path("tab-pinned-db"), path("tab-comparison-db")]),
         );
 
+        // A tab saved with player tabs retains every tab's database too.
+        sessionStorage.setItem(
+            "workspace",
+            serializeStorageValue({
+                version: 1,
+                tabs: [
+                    {
+                        name: "Prep",
+                        value: id,
+                        type: "analysis",
+                        gameOrigin: { kind: "none" },
+                        explorer: {
+                            pinned: databaseHandle("tab-pinned-db"),
+                            comparison: {
+                                kind: "players",
+                                entries: [
+                                    {
+                                        database: databaseHandle("tab-player-a"),
+                                        player: 5,
+                                        color: "black",
+                                        result: "won",
+                                    },
+                                    {
+                                        database: databaseHandle("tab-player-b"),
+                                        player: 6,
+                                        color: "white",
+                                        result: "any",
+                                    },
+                                ],
+                                selected: { database: "tab-player-b", player: 6, color: "white" },
+                            },
+                        },
+                    },
+                ],
+                activeTab: id,
+            }),
+        );
+        const players = collectOriginalPathOwners(localStorage, sessionStorage);
+        expect(players.trustedFamilies).toContain("sessionWorkspace");
+        expect(players.retainedIds).toEqual(
+            expect.arrayContaining([
+                path("tab-pinned-db"),
+                path("tab-player-a"),
+                path("tab-player-b"),
+            ]),
+        );
+
         sessionStorage.setItem(
             "workspace",
             serializeStorageValue({
@@ -642,6 +689,26 @@ describe("collectOriginalPathOwners", () => {
         const owners = collectOriginalPathOwners(localStorage, sessionStorage);
         expect(owners.trustedFamilies).not.toContain("referenceDatabase");
         expect(owners.retainedIds).toContainEqual(path("reference"));
+    });
+
+    test("retains every player tab's database of the app-wide comparison, shown or hidden", () => {
+        setJson(localStorage, "reference-database", databaseHandle("reference"));
+        const tab = (id: string, player: number) => ({
+            database: databaseHandle(id),
+            player,
+            color: "white",
+            result: "any",
+        });
+        setJson(localStorage, "comparison-database", {
+            kind: "players",
+            entries: [tab("players-a", 1), tab("players-b", 2)],
+            selected: { database: "players-b", player: 2, color: "white" },
+        });
+        const owners = collectOriginalPathOwners(localStorage, sessionStorage);
+        expect(owners.trustedFamilies).toContain("referenceDatabase");
+        expect(owners.retainedIds).toEqual(
+            expect.arrayContaining([path("reference"), path("players-a"), path("players-b")]),
+        );
     });
 
     test("no stored comparison database keeps the reference family trusted", () => {

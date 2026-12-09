@@ -190,6 +190,54 @@ test("the comparison database persists and follows its replacement", () => {
     expect(reloaded.get(comparisonDbAtom)).toEqual(handle("new"));
 });
 
+test("player tabs persist, read back after a reload, and lose the tabs of a replaced or deleted database", () => {
+    const tab = (id: string, player: number) => ({
+        database: handle(id),
+        player,
+        color: "white" as const,
+        result: "any" as const,
+    });
+    const store = createStore();
+    store.set(comparisonDbAtom, {
+        kind: "players",
+        entries: [tab("old", 1), tab("mega", 2), tab("corr", 3)],
+        selected: { database: "old", player: 1, color: "white" },
+    });
+    const reloaded = createStore();
+    reloaded.sub(comparisonDbAtom, () => {});
+    expect(reloaded.get(comparisonDbAtom)).toEqual(store.get(comparisonDbAtom));
+
+    // Player ids are database-local: a replaced database's tabs go instead of following.
+    store.set(replaceExplorerDatabaseAtom, { from: handle("old"), to: handle("new") });
+    expect(store.get(comparisonDbAtom)).toEqual({
+        kind: "players",
+        entries: [tab("mega", 2), tab("corr", 3)],
+        selected: { database: "mega", player: 2, color: "white" },
+    });
+    store.set(forgetExplorerDatabaseAtom, handle("mega"));
+    store.set(forgetExplorerDatabaseAtom, handle("corr"));
+    expect(store.get(comparisonDbAtom)).toBeNull();
+});
+
+test("one damaged stored player tab is dropped alone on reload", () => {
+    const good = { database: handle("mega"), player: 2, color: "black", result: "won" };
+    localStorage.setItem(
+        "comparison-database",
+        JSON.stringify({
+            kind: "players",
+            entries: [{ ...good, player: "x" }, good],
+            selected: { database: "mega", player: 9, color: "black" },
+        }),
+    );
+    const store = createStore();
+    store.sub(comparisonDbAtom, () => {});
+    expect(store.get(comparisonDbAtom)).toEqual({
+        kind: "players",
+        entries: [good],
+        selected: { database: "mega", player: 9, color: "black" },
+    });
+});
+
 test("replacing the reference leaves another comparison database alone", () => {
     const store = createStore();
     store.set(referenceDbAtom, handle("old"));

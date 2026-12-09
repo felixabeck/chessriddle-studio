@@ -326,6 +326,8 @@
     "Board.Database.NoReference3": "спачатку і адзначце яе як даведачную.",
     "Board.Database.NoTargets": "Няма даступных файлаў або баз даных.",
     "Board.Database.Online": "Анлайн",
+    "Board.Database.Players.TabBlack": "{{name}} (Ч)",
+    "Board.Database.Players.TabWhite": "{{name}} (Б)",
     "Board.Database.PositionMode": "Пазіцыя: {{mode}}",
     "Board.Database.RemoveColumn": "Прыбраць слупок",
     "Board.Database.RemoveComparison": "Прыбраць базу для параўнання",

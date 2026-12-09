@@ -24,14 +24,17 @@ import {
     replaceGameListSortDatabase,
     withoutGameListSort,
 } from "../gameListSort";
+import { withoutPlayerDatabase } from "../explorerPlayers";
 import { replaceLastOpenedDatabase, withoutLastOpenedDatabase } from "../lastOpened";
 import { type OpponentLink, opponentLinksSchema } from "../opponentLinks";
 import {
     fileWorkspaceHandleSchema,
     databaseHandleSchema,
     comparisonSourceSchema,
+    comparisonSourceReadSchema,
     type ComparisonSource,
     isDatabaseComparisonSource,
+    isPlayersComparisonSource,
     fileWorkspaceKey,
     capabilityKey,
     pathRefSchema,
@@ -158,17 +161,18 @@ export const opponentLinksAtom = documentPreferences.atomWithStorage<OpponentLin
 export const opponentImportsAtom = atom<ReadonlyMap<string, string | null>>(new Map());
 
 export type { ComparisonSource };
-export { comparisonSourceSchema, isDatabaseComparisonSource };
+export { comparisonSourceSchema, isDatabaseComparisonSource, isPlayersComparisonSource };
 
 /**
  * The app-wide second source of the board explorer, shown beside the first column. What a panel
  * shows is derived from it on read; the stored choice is never reset by that derivation. A handle
- * and `null` keep their present shape; a value that does not parse becomes `null`.
+ * and `null` keep their present shape; player tabs are read leniently (a bad tab drops alone); a
+ * value that does not parse becomes `null`.
  */
 export const comparisonDbAtom = documentPreferences.atomWithStorage<ComparisonSource>(
     "comparison-database",
     null,
-    createZodStorage(comparisonSourceSchema, localStorage),
+    createZodStorage(comparisonSourceReadSchema, localStorage),
 );
 
 export const setExplorerFiltersAtom = atom(
@@ -218,6 +222,11 @@ export const replaceExplorerDatabaseAtom = atom(
         if (isDatabaseComparisonSource(comparison) && capabilityKey(comparison) === from) {
             set(comparisonDbAtom, change.to);
         }
+        // Player ids are database-local: tabs of the replaced database go instead of following.
+        if (isPlayersComparisonSource(comparison)) {
+            const kept = withoutPlayerDatabase(comparison, from);
+            if (kept !== comparison) set(comparisonDbAtom, kept);
+        }
     },
 );
 
@@ -231,6 +240,10 @@ export const forgetExplorerDatabaseAtom = atom(null, (get, set, database: Databa
     const comparison = get(comparisonDbAtom);
     if (isDatabaseComparisonSource(comparison) && capabilityKey(comparison) === key) {
         set(comparisonDbAtom, null);
+    }
+    if (isPlayersComparisonSource(comparison)) {
+        const kept = withoutPlayerDatabase(comparison, key);
+        if (kept !== comparison) set(comparisonDbAtom, kept);
     }
     const sorts = get(gameListSortsAtom);
     const remainingSorts = withoutGameListSort(sorts, key);

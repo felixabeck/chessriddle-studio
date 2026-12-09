@@ -19,13 +19,13 @@ function LocalFiltersForm({
   database,
   filters,
   setFilters,
-  fixedPlayer = false,
+  isPlayerTab = false,
 }: {
   database: DatabaseHandle | null;
   filters: ExplorerFilters;
   setFilters: (update: (current: ExplorerFilters) => ExplorerFilters) => void;
-  /** The source's player is given and cannot be chosen here, so the form offers no player input. */
-  fixedPlayer?: boolean;
+  /** A player tab: its player, colour and result are set on the tab itself, so the form offers none. */
+  isPlayerTab?: boolean;
 }) {
   const { t } = useTranslation();
   const databaseKey = database ? databaseHandleKey(database) : undefined;
@@ -34,28 +34,27 @@ function LocalFiltersForm({
   return (
     <Stack>
       <SimpleGrid cols={2}>
-        {!fixedPlayer && (
-          <FilterField label={t("Board.Database.Local.Player")}>
-            {database && (
-              <PlayerSearchInput
-                key={databaseKey}
-                label={t("Common.Search")}
-                value={filters.player ?? undefined}
-                file={database}
-                setValue={(v) => setFilters((q) => ({ ...q, player: v ?? null }))}
-                withinPortal={false}
-              />
-            )}
-          </FilterField>
+        {!isPlayerTab && (
+          <>
+            <FilterField label={t("Board.Database.Local.Player")}>
+              {database && (
+                <PlayerSearchInput
+                  key={databaseKey}
+                  label={t("Common.Search")}
+                  value={filters.player ?? undefined}
+                  file={database}
+                  setValue={(v) => setFilters((q) => ({ ...q, player: v ?? null }))}
+                  withinPortal={false}
+                />
+              )}
+            </FilterField>
+            <PlaysAsControl
+              value={filters.color}
+              onChange={(color) => setFilters((q) => ({ ...q, color }))}
+              hasPlayer={filters.player !== null}
+            />
+          </>
         )}
-        {/* Without the player cell the control takes the row, so From and To stay side by side. */}
-        <div style={fixedPlayer ? { gridColumn: "1 / -1" } : undefined}>
-          <PlaysAsControl
-            value={filters.color}
-            onChange={(color) => setFilters((q) => ({ ...q, color }))}
-            hasPlayer={filters.player !== null}
-          />
-        </div>
 
         <FilterField label={t("Common.From")}>
           <DateInput
@@ -91,35 +90,37 @@ function LocalFiltersForm({
           />
         </FilterField>
 
-        <FilterField label={t("Board.Database.Local.Result")}>
-          <Select
-            // Mantine's non-searchable Select does not assign the combobox role or expanded state.
-            role="combobox"
-            aria-label={t("Board.Database.Local.Result")}
-            attributes={{ input: { "aria-expanded": resultDropdownOpened } }}
-            onDropdownOpen={() => setResultDropdownOpened(true)}
-            onDropdownClose={() => setResultDropdownOpened(false)}
-            data={[
-              { value: "any", label: t("Board.Database.Local.Result.Any") },
-              {
-                value: "whitewon",
-                label: t("Board.Database.Local.Result.WhiteWon"),
-              },
-              { value: "draw", label: t("Board.Analysis.Tablebase.Draw") },
-              {
-                value: "blackwon",
-                label: t("Board.Database.Local.Result.BlackWon"),
-              },
-            ]}
-            value={filters.result}
-            onChange={(v) => {
-              if (v === "any" || v === "whitewon" || v === "draw" || v === "blackwon")
-                setFilters((q) => ({ ...q, result: v }));
-            }}
-            allowDeselect={false}
-            comboboxProps={NESTED}
-          />
-        </FilterField>
+        {!isPlayerTab && (
+          <FilterField label={t("Board.Database.Local.Result")}>
+            <Select
+              // Mantine's non-searchable Select does not assign the combobox role or expanded state.
+              role="combobox"
+              aria-label={t("Board.Database.Local.Result")}
+              attributes={{ input: { "aria-expanded": resultDropdownOpened } }}
+              onDropdownOpen={() => setResultDropdownOpened(true)}
+              onDropdownClose={() => setResultDropdownOpened(false)}
+              data={[
+                { value: "any", label: t("Board.Database.Local.Result.Any") },
+                {
+                  value: "whitewon",
+                  label: t("Board.Database.Local.Result.WhiteWon"),
+                },
+                { value: "draw", label: t("Board.Analysis.Tablebase.Draw") },
+                {
+                  value: "blackwon",
+                  label: t("Board.Database.Local.Result.BlackWon"),
+                },
+              ]}
+              value={filters.result}
+              onChange={(v) => {
+                if (v === "any" || v === "whitewon" || v === "draw" || v === "blackwon")
+                  setFilters((q) => ({ ...q, result: v }));
+              }}
+              allowDeselect={false}
+              comboboxProps={NESTED}
+            />
+          </FilterField>
+        )}
       </SimpleGrid>
 
       <FilterField label={t("Board.Database.Local.Elo")}>

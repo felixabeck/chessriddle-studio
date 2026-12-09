@@ -324,6 +324,8 @@
     "Board.Database.NoReference3": "e contrassegnarlo come riferimento",
     "Board.Database.NoTargets": "Nessun file o database disponibile.",
     "Board.Database.Online": "Online",
+    "Board.Database.Players.TabBlack": "{{name}} (N)",
+    "Board.Database.Players.TabWhite": "{{name}} (B)",
     "Board.Database.PositionMode": "Posizione: {{mode}}",
     "Board.Database.RemoveColumn": "Rimuovi colonna",
     "Board.Database.RemoveComparison": "Rimuovi il database di confronto",

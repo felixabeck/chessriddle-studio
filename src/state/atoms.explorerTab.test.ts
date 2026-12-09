@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DatabaseHandle } from "@/bindings";
 import { serializeStorageValue } from "./store/debouncedStorage";
 import { readStoredWorkspaceValue, WORKSPACE_STORAGE_KEY } from "./workspace";
+import { playersComparisonOf } from "./explorerPlayers";
 import type { Tab } from "./workspaceTypes";
 
 const persistError = vi.hoisted(() => ({ reportPersistError: vi.fn() }));
@@ -39,7 +40,12 @@ test("tab explorer atoms read from the stored tab record before first write and 
             explorer: {
                 firstSource: "lch_all",
                 pinned: pinnedDb,
-                comparison: { database: onlineDb, player: 9 },
+                comparison: playersComparisonOf({
+                    database: onlineDb,
+                    player: 9,
+                    color: "white",
+                    result: "any",
+                }),
                 further: ["reference", "lch_master"],
                 options: {
                     player: 42,
@@ -58,10 +64,9 @@ test("tab explorer atoms read from the stored tab record before first write and 
 
     expect(store.get(atoms.dbTypeFamily(tabId))).toBe("lch_all");
     expect(store.get(atoms.pinnedExplorerDatabaseFamily(tabId))).toEqual(pinnedDb);
-    expect(store.get(atoms.pinnedExplorerComparisonFamily(tabId))).toEqual({
-        database: onlineDb,
-        player: 9,
-    });
+    expect(store.get(atoms.pinnedExplorerComparisonFamily(tabId))).toEqual(
+        playersComparisonOf({ database: onlineDb, player: 9, color: "white", result: "any" }),
+    );
     expect(store.get(atoms.pinnedExplorerFurtherColumnsFamily(tabId))).toEqual([
         "reference",
         "lch_master",
@@ -108,6 +113,37 @@ test("tab explorer atoms read from the stored tab record before first write and 
     }));
     expect(store.get(atoms.tabsAtom)[0]!.explorer).toBeUndefined();
     expect("explorer" in store.get(atoms.tabsAtom)[0]!).toBe(false);
+});
+
+test("a one-player comparison that reaches memory unconverted reads as a White tab (CR-3)", async () => {
+    const tabId = crypto.randomUUID();
+    const onlineDb = dbHandle("online-db");
+    seedWorkspace([
+        { name: "Board", value: tabId, type: "analysis", gameOrigin: { kind: "none" } },
+    ]);
+    vi.resetModules();
+    const atoms = await import("./atoms");
+    const store = createStore();
+    const [tab] = store.get(atoms.tabsAtom);
+    store.set(atoms.tabsAtom, [
+        {
+            ...tab!,
+            explorer: {
+                pinned: dbHandle("pinned-db"),
+                comparison: { database: onlineDb, player: 9 },
+                options: { player: 42, color: "black", result: "any" },
+            },
+        },
+    ]);
+    expect(store.get(atoms.tabsAtom)[0]!.explorer?.comparison).toEqual({
+        database: onlineDb,
+        player: 9,
+    });
+
+    // Restore would take Black from the options; the atom never reads the live options.
+    expect(store.get(atoms.pinnedExplorerComparisonFamily(tabId))).toEqual(
+        playersComparisonOf({ database: onlineDb, player: 9, color: "white", result: "any" }),
+    );
 });
 
 test("fen, path, type, and default-only writes perform no workspace write", async () => {
@@ -168,7 +204,12 @@ test("a prepared tab with non-default explorer state writes no workspace on fen/
             gameOrigin: { kind: "none" },
             explorer: {
                 pinned: pinnedDb,
-                comparison: { database: onlineDb, player: 17 },
+                comparison: playersComparisonOf({
+                    database: onlineDb,
+                    player: 17,
+                    color: "white",
+                    result: "any",
+                }),
                 further: ["reference", "lch_all"],
                 options: {
                     player: 42,
@@ -201,10 +242,15 @@ test("a prepared tab with non-default explorer state writes no workspace on fen/
     }));
     store.set(atoms.pinnedExplorerFurtherColumnsFamily(tabId), ["reference", "lch_all"]);
     store.set(atoms.pinnedExplorerDatabaseFamily(tabId), dbHandle("prep-db"));
-    store.set(atoms.pinnedExplorerComparisonFamily(tabId), {
-        database: dbHandle("online-db"),
-        player: 17,
-    });
+    store.set(
+        atoms.pinnedExplorerComparisonFamily(tabId),
+        playersComparisonOf({
+            database: dbHandle("online-db"),
+            player: 17,
+            color: "white",
+            result: "any",
+        }),
+    );
 
     expect(setItem).not.toHaveBeenCalled();
     expect(sessionStorage.getItem(WORKSPACE_STORAGE_KEY)).toBe(beforeRaw);
@@ -284,10 +330,10 @@ test("cold module reload over the same sessionStorage restores all persisted tab
     const first = await import("./atoms");
     const store1 = createStore();
     store1.set(first.pinnedExplorerDatabaseFamily(tabId), pinnedDb);
-    store1.set(first.pinnedExplorerComparisonFamily(tabId), {
-        database: onlineDb,
-        player: 17,
-    });
+    store1.set(
+        first.pinnedExplorerComparisonFamily(tabId),
+        playersComparisonOf({ database: onlineDb, player: 17, color: "black", result: "won" }),
+    );
     store1.set(first.pinnedExplorerFurtherColumnsFamily(tabId), ["reference", "lch_all"]);
     store1.set(first.dbTypeFamily(tabId), "lch_master");
     store1.set(first.localOptionsFamily(tabId), (prev) => ({
@@ -308,7 +354,12 @@ test("cold module reload over the same sessionStorage restores all persisted tab
                 explorer: {
                     firstSource: "lch_master",
                     pinned: pinnedDb,
-                    comparison: { database: onlineDb, player: 17 },
+                    comparison: playersComparisonOf({
+                        database: onlineDb,
+                        player: 17,
+                        color: "black",
+                        result: "won",
+                    }),
                     further: ["reference", "lch_all"],
                     options: {
                         player: 42,
@@ -326,10 +377,9 @@ test("cold module reload over the same sessionStorage restores all persisted tab
     const reloaded = await import("./atoms");
     const store2 = createStore();
     expect(store2.get(reloaded.pinnedExplorerDatabaseFamily(tabId))).toEqual(pinnedDb);
-    expect(store2.get(reloaded.pinnedExplorerComparisonFamily(tabId))).toEqual({
-        database: onlineDb,
-        player: 17,
-    });
+    expect(store2.get(reloaded.pinnedExplorerComparisonFamily(tabId))).toEqual(
+        playersComparisonOf({ database: onlineDb, player: 17, color: "black", result: "won" }),
+    );
     expect(store2.get(reloaded.pinnedExplorerFurtherColumnsFamily(tabId))).toEqual([
         "reference",
         "lch_all",

@@ -5,8 +5,13 @@ import {
     explorerOnlineSourceSchema,
     linkedGameLocatorSchema,
     pdfBookHandleSchema,
+    type PlayerEntry,
+    type PlayersComparison,
+    playersComparisonSchema,
+    readPlayersComparison,
 } from "@/utils/pathCapabilities";
 import type { LocalOptions } from "@/utils/db";
+import { playersComparisonOf } from "./explorerPlayers";
 import {
     explorerFiltersObject,
     isDefaultExplorerFilters,
@@ -99,6 +104,14 @@ const tabExplorerOptionsSchema = explorerFiltersObject
     // (`collectOne` in `pathOwners.ts`). `localOptionsFamily` reads the old switch as classes.
     .strict();
 
+/** A pinned tab's second column before player tabs: one database-local player. */
+const legacyPinnedComparisonSchema = z
+    .object({
+        database: databaseHandleSchema,
+        player: z.number().int(),
+    })
+    .strict();
+
 const explorerFurtherColumnSchema = z.union([z.literal("reference"), explorerOnlineSourceSchema]);
 const MAX_EXPLORER_FURTHER_COLUMNS = 1 + explorerOnlineSourceSchema.options.length;
 
@@ -106,13 +119,9 @@ const tabExplorerSchema = z
     .object({
         firstSource: explorerOnlineSourceSchema.optional(),
         pinned: databaseHandleSchema.optional(),
-        comparison: z
-            .object({
-                database: databaseHandleSchema,
-                player: z.number().int(),
-            })
-            .strict()
-            .optional(),
+        // The preparation board's player tabs. The one-player shape before them stays valid here,
+        // because this schema parses to itself; only `storedTabSchema` converts it.
+        comparison: z.union([legacyPinnedComparisonSchema, playersComparisonSchema]).optional(),
         further: z
             .array(explorerFurtherColumnSchema)
             .min(1)
@@ -195,11 +204,38 @@ function withoutInvalidDatabaseList(value: unknown): unknown {
 }
 
 /**
+ * A pinned tab's player tabs as they are restored: the one-player shape becomes one tab with the
+ * colour the tab's options search (White without options), a bad tab is dropped on its own, and a
+ * comparison with no parseable tab is dropped alone, so the pin and options survive.
+ */
+function withRestoredComparison(value: unknown): unknown {
+    if (!isRecord(value) || !isRecord(value.explorer)) return value;
+    const explorer = value.explorer;
+    if (!Object.hasOwn(explorer, "comparison")) return value;
+    const legacy = legacyPinnedComparisonSchema.safeParse(explorer.comparison);
+    let comparison: PlayersComparison | null;
+    if (legacy.success) {
+        const options = isRecord(explorer.options) ? explorer.options : undefined;
+        const entry: PlayerEntry = {
+            database: legacy.data.database,
+            player: legacy.data.player,
+            color: options?.color === "black" ? "black" : "white",
+            result: "any",
+        };
+        comparison = playersComparisonOf(entry);
+    } else {
+        comparison = readPlayersComparison(explorer.comparison);
+    }
+    const { comparison: _dropped, ...rest } = explorer;
+    return { ...value, explorer: comparison ? { ...rest, comparison } : rest };
+}
+
+/**
  * Lenient tab schema for reading stored workspaces: drops only an invalid `explorer`, an invalid
- * database `list` or an invalid `book`.
+ * database `list` or an invalid `book`, and restores a pinned tab's player tabs.
  */
 export const storedTabSchema: z.ZodType<Tab, z.ZodTypeDef, unknown> = z.preprocess(
-    (value) => withoutInvalidBook(withoutInvalidDatabaseList(value)),
+    (value) => withRestoredComparison(withoutInvalidBook(withoutInvalidDatabaseList(value))),
     buildTabSchema(tabExplorerSchema.optional().catch(undefined)).transform((tab) => {
         if (tab.explorer !== undefined) return tab;
         const { explorer: _dropped, ...rest } = tab;
