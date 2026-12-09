@@ -32832,3 +32832,21 @@ Fixed in cf864e22f: tests in `src-tauri/src/book/tests.rs` take the untested bra
 * **Repair owner:** 30c8197a-fbf6-4777-866e-36f73d5e4193 on tuxedo-atlas, 2026-12-09T05:48:39Z
 * **Closed 2026-12-09:** The only red in run 48236436154 was `font-scaled-breakpoints: conversion Cancel remains reachable at 320px and 200%` (toHaveScreenshot). 346154fe8 moved `DatabaseLibraryProgress` above the scrolling list Box (`mih="8rem"`), so the empty list box now shows under the Cancel row. That commit re-recorded the database-files baselines but not these two. Re-recorded `conversion-cancel-320-200` and `conversion-cancel-pending-320-200` in the container in db1375e2b. The reachability and overflow assertions pass. The review-root-cause lens confirmed no product defect was baked in. Rejected: changing the list's minimum height, because the empty box is the intended layout that 346154fe8 already accepted at 800px.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"9882b3e820c614f7a826aaa7314aa2b10c72309f49bcdbc9fe32f40d2cf07142","header_sha256":"cc8e83bb9803e133eb4dfc7f960ec6458854174c876dc3d53d67e89975da7102","header_status":"handled","input_sha256":"a2d60b1a415fbceb8569a18e20e9c525b8a5b93e119017bb2b7a5036d6d223d6","kind":"mutation-receipt","operation":"28b0f2e2eec3e6b838ba805eb33a46f97a68f018fb8a79a393d9940117d827e8","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-03"],"target":"f-20261209-03","v":1} -->
+
+---
+
+## 2026-12-09 — filed through the inbox spool
+
+### e2e: conversion Cancel snapshot at 320px/200% moved with the pinned Library progress rows
+* **ID:** f-20261209-04 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-09, CI wait after push 346154fe8
+* **CI run:** 48236436154
+* **Repair owner:** Claude Code session f9cb5366 on tuxedo-atlas, 2026-12-09T06:45Z
+* **First red:** Test run 48236436154 on `346154fe8` (job 148072604797, `e2e (2/3)`).
+* **Where:** `e2e/font-scaled-breakpoints.spec.ts:356`, snapshot `conversion-cancel-320-200-font-scaled-breakpoints.png`.
+* **Failure scenario:** CI log: "expect(page).toHaveScreenshot(conversion-cancel-320-200.png) failed — 4085 pixels (ratio 0.02 of all image pixels) are different"; 362 passed, 1 failed.
+* **Defect:** `346154fe8` moved the Library conversion rows out of the scrolling list (`DatabaseLibraryProgress` above `[data-drag-scroll]`). The re-recorded snapshots covered only the `database-files` project; this `font-scaled-breakpoints` snapshot of the same rows was not predicted or run locally.
+* **Fix:** run the project in the container, confirm the diff is only the row placement, re-record that snapshot in the container.
+* **Proof:** `pnpm test:e2e:container --project=font-scaled-breakpoints` green, then CI `e2e` shards green.
