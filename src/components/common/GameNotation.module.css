@@ -195,6 +195,11 @@
   color: var(--cf-foreground);
 }
 
+/* The chevron keeps its size; a name too long for the row truncates the name alone. */
+.foldToggle > svg {
+  flex: none;
+}
+
 .foldToggle:hover {
   background: var(--cf-interactive-hover);
 }
