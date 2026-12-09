@@ -20165,3 +20165,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Felix, 2026-12-09: "Do everything as you recommend" after the recommendation that the sheet's analysis belongs in the game's conclusion. Reversal path: switch the save to `save_game_notes`' leave-out semantics and drop the merge helper.
 * **Decided by:** Claude Code build run tracking-sheet-notes, 2026-12-09 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"5282bee5f19facaa32ce6ca3a747b6f8f919c6b79d9b2bf91ef72d7b7bd80acc","input_sha256":"0c67ea719517078e61b539823c0f338fded4cb6696912f3c46cb53cee8668eba","kind":"mutation-receipt","operation":"7c13f39590ff770f8de334e85297783b208edbf84d2742c4b7f48f9aad17b7cd","options":{"section":null},"request_id_sha256":null,"results":["d-20261209-19"],"target":"decisions-ledger","v":1} -->
+
+### d-20261209-20 — Which total ceiling holds the tracking-sheet import once its Guide section is added?
+
+* **Question:** d-20261209-18 measured the tracking-sheet import before its section in the notebook's Guide topic (English and 14 translations). With that section the candidate's total leaves less than 5,000 B under d-20261209-18's total ceiling of 3,840,000 B. What does the change measure now, and which total replaces it?
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Same route, base and method as d-20261209-18 (base `63e396e54`: 719,804 B Entry, 705,655 B largest lazy, 3,810,557 B total); the candidate with the Guide section measured 720,564 B Entry, 705,561 B largest lazy and 3,835,542 B total. Deltas are +760 B Entry, -94 B largest lazy and +24,985 B total. Entry 730,000 B (d-20261209-18) and largest lazy 710,000 B stay; the total becomes 3,850,000 B, the next multiple of 10,000 B leaving at least 5,000 B of margin (14,458 B). This supersedes d-20261209-18's total ceiling.
+* **Rejected:** Leaving out the Guide section (the in-app Guide documents every visible feature).
+* **Reason:** The growth is the requested feature's help text in every Guide language. Reversal path: lower the total again when a later change removes text or code.
+* **Decided by:** Claude Code build run tracking-sheet-notes, 2026-12-09 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"1095d3e7080c365666b49d4f062dcbe9f21d442837168543c6aa94896e953590","input_sha256":"6b9890c121f011db19bfe17ec8ec20815a99b5eb7845f66e58b10aaf28d9cd85","kind":"mutation-receipt","operation":"7577fe8a1d51cd566444e8ecda2ca80a743dd031050f5a1c2182eba89f5f5b6b","options":{"section":null},"request_id_sha256":null,"results":["d-20261209-20"],"target":"decisions-ledger","v":1} -->
