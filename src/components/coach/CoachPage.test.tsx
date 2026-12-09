@@ -354,7 +354,7 @@ afterEach(async () => {
 });
 
 describe("CoachPage states (O9)", () => {
-  test("renders notStarted phase honestly (never 'idle' before first pass), empty setup, and triggers pass on mount", async () => {
+  test("renders notStarted phase honestly (never 'idle' before first pass), the first step, and triggers pass on mount", async () => {
     const store = createTestStore();
     const initialTrigger = store.get(backgroundReviewTriggerAtom);
 
@@ -364,7 +364,15 @@ describe("CoachPage states (O9)", () => {
     expect(host.querySelector('[data-testid="coach-review-status-text"]')?.textContent).toBe(
       "Coach.Status.Phase.NotStarted",
     );
-    expect(host.textContent).toContain("Coach.YourGames.EmptySetup");
+    const start = host.querySelector('[data-testid="coach-own-games-start"]');
+    // Above both columns, so it comes first also when they stack.
+    const setup = host.querySelector('[data-testid="coach-games-setup"]')!;
+    expect(
+      start?.closest('[data-testid="coach-games-setup"], [data-testid="coach-games-main"]'),
+    ).toBeNull();
+    expect(start!.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(start?.textContent).toContain("Coach.Start.Body");
+    expect(start?.textContent).toContain("Coach.Start.FirstStep");
     expect(host.querySelector('[data-testid="coach-insights-not-enough"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="coach-reviewed-games-empty"]')).not.toBeNull();
   });
@@ -691,13 +699,82 @@ describe("CoachPage states (O9)", () => {
     await renderCoach(store);
 
     // No name is known, and the account's collection is the only source.
-    expect(host.textContent).not.toContain("Coach.YourGames.EmptySetup");
+    expect(host.querySelector('[data-testid="coach-own-games-start"]')).toBeNull();
     await act(async () => {
       host
         .querySelector<HTMLInputElement>('input[type="checkbox"][aria-label*="Lichess Games"]')!
         .click();
     });
-    expect(host.textContent).toContain("Coach.YourGames.EmptySetup");
+    expect(host.querySelector('[data-testid="coach-own-games-start"]')).not.toBeNull();
+  });
+
+  test("the first step opens Accounts and focuses the player-name field, and goes away once a name is added", async () => {
+    const store = createTestStore();
+    await renderCoach(store);
+
+    const start = host.querySelector<HTMLElement>('[data-testid="coach-own-games-start"]')!;
+    expect(start.textContent).toContain("Coach.Start.Title");
+    const buttons = Array.from(start.querySelectorAll("button"));
+    const connect = buttons.find((b) => b.textContent === "Coach.Start.ConnectAccount")!;
+    const addName = buttons.find((b) => b.textContent === "Coach.Start.AddName")!;
+
+    await act(async () => connect.click());
+    expect(mocks.showPageTab).toHaveBeenCalledWith("accounts");
+
+    const nameInput = host.querySelector<HTMLInputElement>(
+      'input[aria-label="Coach.YourGames.AddNamePlaceholder"]',
+    )!;
+    const scrollIntoView = vi.fn();
+    nameInput.scrollIntoView = scrollIntoView;
+    await act(async () => addName.click());
+    expect(document.activeElement).toBe(nameInput);
+    expect(scrollIntoView).toHaveBeenCalledOnce();
+
+    await act(async () => setInputValue(nameInput, "Felix Beck"));
+    await act(async () => {
+      nameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(host.querySelector('[data-testid="coach-own-games-start"]')).toBeNull();
+  });
+
+  test("the first step shows when listing the game sources failed", async () => {
+    const store = createTestStore();
+    mocks.getDatabases.mockRejectedValue(new Error("disk busy"));
+    await renderCoach(store);
+    expect(host.textContent).toContain("Coach.YourGames.SourcesLoadFailed");
+    expect(host.querySelector('[data-testid="coach-own-games-start"]')).not.toBeNull();
+  });
+
+  test("a connected account or alias alone hides the first step", async () => {
+    for (const session of [
+      { updatedAt: 1, lichess: { username: "Alice", account: {} as never } },
+      { updatedAt: 1, chessCom: { username: "Bob", stats: {} } },
+      { updatedAt: 1, alias: "ClubPlayer" },
+    ]) {
+      const store = createTestStore();
+      store.set(sessionsAtom, [session]);
+      await renderCoach(store);
+      expect(host.querySelector('[data-testid="coach-own-games-start"]')).toBeNull();
+    }
+  });
+
+  test("a remembered source whose file is missing does not count as set up", async () => {
+    const store = createTestStore();
+    store.set(ownGamesIdentityAtom, {
+      excluded: [],
+      names: [],
+      sources: [{ kind: "database", fileName: "gone.db3" }],
+    });
+    await renderCoach(store);
+    expect(host.textContent).toContain("gone.db3");
+    expect(host.querySelector('[data-testid="coach-own-games-start"]')).not.toBeNull();
+  });
+
+  test("the first step waits until the game sources are listed", async () => {
+    const store = createTestStore();
+    mocks.getDatabases.mockReturnValue(new Promise(() => {}));
+    await renderCoach(store);
+    expect(host.querySelector('[data-testid="coach-own-games-start"]')).toBeNull();
   });
 
   test("every switch row on the page flips from anywhere on the row, and Remove only removes", async () => {

@@ -11,7 +11,7 @@ import {
   Title,
 } from "@mantine/core";
 import { AlertCircle, Plus, TriangleAlert, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { type RefObject, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
 import { SwitchRow, SwitchRowLayout } from "@/components/common/SwitchRow";
@@ -33,6 +33,7 @@ import type { CatalogGameSource } from "@/utils/coach/gameSources";
 import { collectNameSuggestions, SUGGESTION_MIN_SHARE } from "@/utils/coach/nameSuggestion";
 import type { Session } from "@/utils/session";
 import classes from "./CoachPage.module.css";
+import { accountLabels } from "./ownGamesSetup";
 
 interface YourGamesCardProps {
   sessions: readonly Session[];
@@ -42,29 +43,8 @@ interface YourGamesCardProps {
   sourceStatuses: Record<string, BackgroundReviewSourceStatus>;
   sourcesLoadError: unknown;
   onRetrySources: () => void;
-}
-
-function accountLabels(sessions: readonly Session[]): string[] {
-  const labels: string[] = [];
-  const seen = new Set<string>();
-  const push = (label: string) => {
-    if (!seen.has(label)) {
-      seen.add(label);
-      labels.push(label);
-    }
-  };
-  for (const session of sessions) {
-    if (session.lichess?.username) {
-      push(`${session.lichess.username} (Lichess)`);
-    }
-    if (session.chessCom?.username) {
-      push(`${session.chessCom.username} (Chess.com)`);
-    }
-    if (!session.lichess?.username && !session.chessCom?.username && session.alias) {
-      push(session.alias);
-    }
-  }
-  return labels;
+  /** The player-name field, which the page's first step also focuses. */
+  nameInputRef: RefObject<HTMLInputElement | null>;
 }
 
 export function YourGamesCard({
@@ -75,16 +55,13 @@ export function YourGamesCard({
   sourceStatuses,
   sourcesLoadError,
   onRetrySources,
+  nameInputRef,
 }: YourGamesCardProps) {
   const { t } = useTranslation();
   const [nameDraft, setNameDraft] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
-  const nameInputRef = useRef<HTMLInputElement>(null);
 
   const accounts = accountLabels(sessions);
-  const hasAnyName = accounts.length > 0 || identity.names.length > 0;
-  const activeSources = sources.filter((s) => s.active && s.status !== "missing");
-  const hasAnySource = activeSources.length > 0;
 
   let totalUnmatched = 0;
   for (const status of Object.values(sourceStatuses)) {
@@ -152,12 +129,6 @@ export function YourGamesCard({
             {t("Coach.YourGames.Title")}
           </Title>
         </div>
-
-        {!hasAnyName && !hasAnySource && (
-          <Alert color="info" variant="light" icon={<AlertCircle size="1rem" />}>
-            <Text size="sm">{t("Coach.YourGames.EmptySetup")}</Text>
-          </Alert>
-        )}
 
         <Stack gap="xs">
           <Text size="sm" fw={500}>

@@ -1592,3 +1592,12 @@ finding ids and date.
 - **Ruled out:** One tab per database that is brought to the front on a second open (Felix: it blocks comparing two players of one database).
 - **Decided by the implementing session (not Felix's words):** at most 20 database tabs (the 21st open is refused with a notice), database tabs sit after the Settings/Guide page tabs and before the board tabs, the label shows the database while the Games tab is shown, a database deleted in the Library closes its tabs, and an opponent's "Update games" keeps its tabs on the new games. Technical record: d-20261209-02.
 - **Date:** 2026-12-09.
+
+## 2026-12-09 — The Coach tab stays pinned, with a first step for players without their games
+
+- **Question:** The Coach tab is pinned for every user. Should it be taken out of the tab bar for players without an AI connection, so it does not look strange to players who rarely use the Coach?
+- **Choice (Felix, 2026-12-09, accepting the recommendation):** The Coach tab stays pinned for everyone, because its game review, Insights, Notebook and Training work without AI. While Studio does not know which games are the player's (no connected account, no player name, no game source it reads), the Coach page shows a first step above "Your games" and Insights: what the page does with the player's chess engine and without an AI connection, a "Connect an account" button that opens Accounts, and an "Add your player name" button that moves to the name field of "Your games". It replaces the earlier one-line notice in "Your games".
+- **Felix's words (verbatim, 2026-12-09):** "Is the Coach tab pinned for all users? Because imagine that someone doesn't have an AI connection, then he can't use the coach very usefully, right? Or does it still give important information, even without AI? Because I think about not fixing this to not make it strange for players who don't use the coach that much. What do you recommend?" — then: "Do everything as you recommend."
+- **Ruled out:** Unpinning the Coach tab for players without AI (it would hide the engine review from the players least likely to look for it). Not built now: a "Hide from tab bar" option (only if players ask for it) and renaming the tab.
+- **Decided by the implementing session (not Felix's words):** the card's wording in 16 languages, its place above both columns (so it comes first also when they stack), and that it appears only once the game sources are listed or failed to list, so it never flashes. Technical record: d-20261209-04 (bundle ceiling).
+- **Date:** 2026-12-09.

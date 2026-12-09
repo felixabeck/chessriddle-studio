@@ -78,6 +78,8 @@ import { ProfileSection } from "./ProfileSection";
 import { TrainingSection } from "./TrainingSection";
 import { useOpenReviewedGame } from "./useOpenReviewedGame";
 import { YourGamesCard } from "./YourGamesCard";
+import { OwnGamesStartCard } from "./OwnGamesStartCard";
+import { isOwnGamesSetupMissing } from "./ownGamesSetup";
 
 const RECENT_GAMES_HALF_COUNT = 25; // Count(25) -> up to 50 newest reviewed games (O9)
 
@@ -446,6 +448,19 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
     [openGame],
   );
 
+  // The page's first step focuses the player-name field of "Your games".
+  const ownNameInputRef = useRef<HTMLInputElement>(null);
+  const focusOwnNameInput = useCallback(() => {
+    const input = ownNameInputRef.current;
+    if (!input) return;
+    input.scrollIntoView({ block: "center", behavior: "smooth" });
+    input.focus({ preventScroll: true });
+  }, []);
+  // Shown once the sources are listed (or failed to list), so the card never flashes.
+  const sourcesSettled = loadedSources !== null || sourcesLoadError !== null;
+  const showOwnGamesStart =
+    sourcesSettled && isOwnGamesSetupMissing(sessions, identity, sourceItems);
+
   const cacheUnavailable =
     reviewState.phase === "storeUnavailable" || insightsCacheUnavailable || gamesCacheUnavailable;
 
@@ -544,6 +559,13 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
                 </Alert>
               )}
 
+              {showOwnGamesStart && (
+                <OwnGamesStartCard
+                  onConnectAccount={() => void showPageTab("accounts")}
+                  onAddName={focusOwnNameInput}
+                />
+              )}
+
               <div className={classes.gamesLayout}>
                 <div className={classes.gamesColumn} data-testid="coach-games-setup">
                   <YourGamesCard
@@ -554,6 +576,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
                     sourceStatuses={reviewState.sources}
                     sourcesLoadError={sourcesLoadError}
                     onRetrySources={() => setSourcesNonce((n) => n + 1)}
+                    nameInputRef={ownNameInputRef}
                   />
 
                   <LookupsCard
