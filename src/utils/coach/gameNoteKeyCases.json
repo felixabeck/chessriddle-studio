@@ -1,0 +1,753 @@
+[
+  {
+    "name": "castling on both wings",
+    "fen": "",
+    "moves": "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6 5. d3 O-O *",
+    "tokens": [
+      {
+        "type": "San",
+        "value": "e4"
+      },
+      {
+        "type": "San",
+        "value": "e5"
+      },
+      {
+        "type": "San",
+        "value": "Nf3"
+      },
+      {
+        "type": "San",
+        "value": "Nc6"
+      },
+      {
+        "type": "San",
+        "value": "Bc4"
+      },
+      {
+        "type": "San",
+        "value": "Bc5"
+      },
+      {
+        "type": "San",
+        "value": "O-O"
+      },
+      {
+        "type": "San",
+        "value": "Nf6"
+      },
+      {
+        "type": "San",
+        "value": "d3"
+      },
+      {
+        "type": "San",
+        "value": "O-O"
+      },
+      {
+        "type": "Outcome",
+        "value": "*"
+      }
+    ],
+    "date": "2026.10.29",
+    "dateKey": "20261029",
+    "analysisKey": "912c02fd37ec2430af7691b7d744431c46c90774793bbf2d6ffd262968004e2b",
+    "rootFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "plies": 10,
+    "nativeRefuses": false,
+    "takeaways": [
+      {
+        "moveNumber": 1,
+        "side": "white",
+        "resolved": {
+          "movesBefore": 0,
+          "positionFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+          "moveSan": "e4",
+          "moveLabel": "1. e4"
+        }
+      },
+      {
+        "moveNumber": 4,
+        "side": "white",
+        "resolved": {
+          "movesBefore": 6,
+          "positionFen": "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+          "moveSan": "O-O",
+          "moveLabel": "4. O-O"
+        }
+      },
+      {
+        "moveNumber": 5,
+        "side": "black",
+        "resolved": {
+          "movesBefore": 9,
+          "positionFen": "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQ1RK1 b kq - 0 5",
+          "moveSan": "O-O",
+          "moveLabel": "5... O-O"
+        }
+      },
+      {
+        "moveNumber": 40,
+        "side": "white",
+        "resolved": null
+      }
+    ]
+  },
+  {
+    "name": "queenside castling",
+    "fen": "",
+    "moves": "1. d4 d5 2. Nc3 Nc6 3. Bf4 Bf5 4. Qd2 Qd7 5. O-O-O O-O-O 1-0",
+    "tokens": [
+      {
+        "type": "San",
+        "value": "d4"
+      },
+      {
+        "type": "San",
+        "value": "d5"
+      },
+      {
+        "type": "San",
+        "value": "Nc3"
+      },
+      {
+        "type": "San",
+        "value": "Nc6"
+      },
+      {
+        "type": "San",
+        "value": "Bf4"
+      },
+      {
+        "type": "San",
+        "value": "Bf5"
+      },
+      {
+        "type": "San",
+        "value": "Qd2"
+      },
+      {
+        "type": "San",
+        "value": "Qd7"
+      },
+      {
+        "type": "San",
+        "value": "O-O-O"
+      },
+      {
+        "type": "San",
+        "value": "O-O-O"
+      },
+      {
+        "type": "Outcome",
+        "value": "1-0"
+      }
+    ],
+    "date": "2026.??.15",
+    "dateKey": "20260000",
+    "analysisKey": "1bbbc5fab56860577a624882a8459729a70b9de79be65d9f61563399a70e7744",
+    "rootFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "plies": 10,
+    "nativeRefuses": false,
+    "takeaways": [
+      {
+        "moveNumber": 5,
+        "side": "white",
+        "resolved": {
+          "movesBefore": 8,
+          "positionFen": "r3kbnr/pppqpppp/2n5/3p1b2/3P1B2/2N5/PPPQPPPP/R3KBNR w KQkq - 6 5",
+          "moveSan": "O-O-O",
+          "moveLabel": "5. O-O-O"
+        }
+      },
+      {
+        "moveNumber": 5,
+        "side": "black",
+        "resolved": {
+          "movesBefore": 9,
+          "positionFen": "r3kbnr/pppqpppp/2n5/3p1b2/3P1B2/2N5/PPPQPPPP/2KR1BNR b kq - 7 5",
+          "moveSan": "O-O-O",
+          "moveLabel": "5... O-O-O"
+        }
+      }
+    ]
+  },
+  {
+    "name": "promotion with check",
+    "fen": "8/P6k/8/8/8/8/6K1/8 w - - 0 1",
+    "moves": "1. a8=Q Kg6 2. Qg8+ Kf6 *",
+    "tokens": [
+      {
+        "type": "San",
+        "value": "a8=Q"
+      },
+      {
+        "type": "San",
+        "value": "Kg6"
+      },
+      {
+        "type": "San",
+        "value": "Qg8+"
+      },
+      {
+        "type": "San",
+        "value": "Kf6"
+      },
+      {
+        "type": "Outcome",
+        "value": "*"
+      }
+    ],
+    "date": "2026.10.??",
+    "dateKey": "20261000",
+    "analysisKey": "d26eb39bc931c36168c9a6468c60a9e43e40f99a839d813cd5db9581ad323363",
+    "rootFen": "8/P6k/8/8/8/8/6K1/8 w - - 0 1",
+    "plies": 4,
+    "nativeRefuses": false,
+    "takeaways": [
+      {
+        "moveNumber": 1,
+        "side": "white",
+        "resolved": {
+          "movesBefore": 0,
+          "positionFen": "8/P6k/8/8/8/8/6K1/8 w - - 0 1",
+          "moveSan": "a8=Q",
+          "moveLabel": "1. a8=Q"
+        }
+      },
+      {
+        "moveNumber": 2,
+        "side": "white",
+        "resolved": {
+          "movesBefore": 2,
+          "positionFen": "Q7/8/6k1/8/8/8/6K1/8 w - - 1 2",
+          "moveSan": "Qg8+",
+          "moveLabel": "2. Qg8+"
+        }
+      }
+    ]
+  },
+  {
+    "name": "dead en-passant square in the start",
+    "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq e6 0 1",
+    "moves": "1. e4 e5 *",
+    "tokens": [
+      {
+        "type": "San",
+        "value": "e4"
+      },
+      {
+        "type": "San",
+        "value": "e5"
+      },
+      {
+        "type": "Outcome",
+        "value": "*"
+      }
+    ],
+    "date": "2026.13.01",
+    "dateKey": null,
+    "analysisKey": "22f2dd60d331d964b4b993e8bc106281bd4ae2bd562510eb25fb762a36a83b1d",
+    "rootFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "plies": 2,
+    "nativeRefuses": false,
+    "takeaways": [
+      {
+        "moveNumber": 1,
+        "side": "white",
+        "resolved": {
+          "movesBefore": 0,
+          "positionFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+          "moveSan": "e4",
+          "moveLabel": "1. e4"
+        }
+      },
+      {
+        "moveNumber": 1,
+        "side": "black",
+        "resolved": {
+          "movesBefore": 1,
+          "positionFen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+          "moveSan": "e5",
+          "moveLabel": "1... e5"
+        }
+      }
+    ]
+  },
+  {
+    "name": "pseudo-legal en-passant square nobody can take",
+    "fen": "rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq e6 0 2",
+    "moves": "2. Nf3 Nc6 *",
+    "tokens": [
+      {
+        "type": "San",
+        "value": "Nf3"
+      },
+      {
+        "type": "San",
+        "value": "Nc6"
+      },
+      {
+        "type": "Outcome",
+        "value": "*"
+      }
+    ],
+    "date": "26.10.29",
+    "dateKey": null,
+    "analysisKey": "542bc4c29b97d0efc7761f3d7808477cd1ff15b74a57c033d4eaf7d68395da3f",
+    "rootFen": "rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq e6 0 2",
+    "plies": 2,
+    "nativeRefuses": false,
+    "takeaways": [
+      {
+        "moveNumber": 2,
+        "side": "white",
+        "resolved": {
+          "movesBefore": 0,
+          "positionFen": "rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 2",
+          "moveSan": "Nf3",
+          "moveLabel": "2. Nf3"
+        }
+      },
+      {
+        "moveNumber": 2,
+        "side": "black",
+        "resolved": {
+          "movesBefore": 1,
+          "positionFen": "rnbqkbnr/pppp1ppp/8/4p3/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 2",
+          "moveSan": "Nc6",
+          "moveLabel": "2... Nc6"
+        }
+      }
+    ]
+  },
+  {
+    "name": "pinned en-passant capture",
+    "fen": "4k3/8/8/K2Pp2r/8/8/8/8 w - e6 0 2",
+    "moves": "2. Kb4 Ke7 *",
+    "tokens": [
+      {
+        "type": "San",
+        "value": "Kb4"
+      },
+      {
+        "type": "San",
+        "value": "Ke7"
+      },
+      {
+        "type": "Outcome",
+        "value": "*"
+      }
+    ],
+    "date": "2026.1.5",
+    "dateKey": "20260105",
+    "analysisKey": "2e9016a1012f69989426c461bbdbd9552d04b634403956f90d575c4af794e93c",
+    "rootFen": "4k3/8/8/K2Pp2r/8/8/8/8 w - e6 0 2",
+    "plies": 2,
+    "nativeRefuses": false,
+    "takeaways": [
+      {
+        "moveNumber": 2,
+        "side": "white",
+        "resolved": {
+          "movesBefore": 0,
+          "positionFen": "4k3/8/8/K2Pp2r/8/8/8/8 w - - 0 2",
+          "moveSan": "Kb4",
+          "moveLabel": "2. Kb4"
+        }
+      }
+    ]
+  },
+  {
+    "name": "stale castling rights",
+    "fen": "r3k2r/8/8/8/8/8/8/4K3 w KQkq - 0 1",
+    "moves": "1. Kd2 O-O *",
+    "tokens": [
+      {
+        "type": "San",
+        "value": "Kd2"
+      },
+      {
+        "type": "San",
+        "value": "O-O"
+      },
+      {
+        "type": "Outcome",
+        "value": "*"
+      }
+    ],
+    "date": "2026.10.29",
+    "dateKey": "20261029",
+    "analysisKey": "44ad1527715b567fc5e48cf8bafd2eb47ecc4e46586b441c9f59469b5decccf2",
+    "rootFen": "r3k2r/8/8/8/8/8/8/4K3 w KQkq - 0 1",
+    "plies": 2,
+    "nativeRefuses": false,
+    "takeaways": [
+      {
+        "moveNumber": 1,
+        "side": "black",
+        "resolved": {
+          "movesBefore": 1,
+          "positionFen": "r3k2r/8/8/8/8/8/3K4/8 b kq - 1 1",
+          "moveSan": "O-O",
+          "moveLabel": "1... O-O"
+        }
+      }
+    ]
+  },
+  {
+    "name": "black to move at the start",
+    "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+    "moves": "1... e5 2. Nf3 Nc6 *",
+    "tokens": [
+      {
+        "type": "San",
+        "value": "e5"
+      },
+      {
+        "type": "San",
+        "value": "Nf3"
+      },
+      {
+        "type": "San",
+        "value": "Nc6"
+      },
+      {
+        "type": "Outcome",
+        "value": "*"
+      }
+    ],
+    "date": "2026.10.29",
+    "dateKey": "20261029",
+    "analysisKey": "2eaa0d88c5ee5bbc55c9081eafda02d0aeda8efb79a3991a28a035d87db05564",
+    "rootFen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+    "plies": 3,
+    "nativeRefuses": false,
+    "takeaways": [
+      {
+        "moveNumber": 1,
+        "side": "white",
+        "resolved": null
+      },
+      {
+        "moveNumber": 1,
+        "side": "black",
+        "resolved": {
+          "movesBefore": 0,
+          "positionFen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+          "moveSan": "e5",
+          "moveLabel": "1... e5"
+        }
+      },
+      {
+        "moveNumber": 2,
+        "side": "white",
+        "resolved": {
+          "movesBefore": 1,
+          "positionFen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+          "moveSan": "Nf3",
+          "moveLabel": "2. Nf3"
+        }
+      },
+      {
+        "moveNumber": 2,
+        "side": "black",
+        "resolved": {
+          "movesBefore": 2,
+          "positionFen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+          "moveSan": "Nc6",
+          "moveLabel": "2... Nc6"
+        }
+      }
+    ]
+  },
+  {
+    "name": "Chess960 castling",
+    "fen": "r1k2r2/pppppppp/8/8/8/8/PPPPPPPP/R1K2R2 w FAfa - 0 1",
+    "moves": "1. O-O O-O *",
+    "tokens": [
+      {
+        "type": "San",
+        "value": "O-O"
+      },
+      {
+        "type": "San",
+        "value": "O-O"
+      },
+      {
+        "type": "Outcome",
+        "value": "*"
+      }
+    ],
+    "date": "2026.10.29",
+    "dateKey": "20261029",
+    "analysisKey": "3366c74e05a8586b08b1fa4c5da9c88fd3bfa44479103c78884d13d723cdf826",
+    "rootFen": "r1k2r2/pppppppp/8/8/8/8/PPPPPPPP/R1K2R2 w FAfa - 0 1",
+    "plies": 2,
+    "nativeRefuses": false,
+    "takeaways": [
+      {
+        "moveNumber": 1,
+        "side": "white",
+        "resolved": {
+          "movesBefore": 0,
+          "positionFen": "r1k2r2/pppppppp/8/8/8/8/PPPPPPPP/R1K2R2 w KQkq - 0 1",
+          "moveSan": "O-O",
+          "moveLabel": "1. O-O"
+        }
+      },
+      {
+        "moveNumber": 1,
+        "side": "black",
+        "resolved": {
+          "movesBefore": 1,
+          "positionFen": "r1k2r2/pppppppp/8/8/8/8/PPPPPPPP/R4RK1 b kq - 1 1",
+          "moveSan": "O-O",
+          "moveLabel": "1... O-O"
+        }
+      }
+    ]
+  },
+  {
+    "name": "variations, comments with parentheses, NAGs",
+    "fen": "",
+    "moves": "1. e4 {center (open)} (1. d4 d5) 1... e5 2. Nf3 $1 (2. f4 exf4 (2... d5)) 2... Nc6 *",
+    "tokens": [
+      {
+        "type": "San",
+        "value": "e4"
+      },
+      {
+        "type": "Comment",
+        "value": "center (open)"
+      },
+      {
+        "type": "ParenOpen"
+      },
+      {
+        "type": "San",
+        "value": "d4"
+      },
+      {
+        "type": "San",
+        "value": "d5"
+      },
+      {
+        "type": "ParenClose"
+      },
+      {
+        "type": "San",
+        "value": "e5"
+      },
+      {
+        "type": "San",
+        "value": "Nf3"
+      },
+      {
+        "type": "Nag",
+        "value": "$1"
+      },
+      {
+        "type": "ParenOpen"
+      },
+      {
+        "type": "San",
+        "value": "f4"
+      },
+      {
+        "type": "San",
+        "value": "exf4"
+      },
+      {
+        "type": "ParenOpen"
+      },
+      {
+        "type": "San",
+        "value": "d5"
+      },
+      {
+        "type": "ParenClose"
+      },
+      {
+        "type": "ParenClose"
+      },
+      {
+        "type": "San",
+        "value": "Nc6"
+      },
+      {
+        "type": "Outcome",
+        "value": "*"
+      }
+    ],
+    "date": "2026.10.29",
+    "dateKey": "20261029",
+    "analysisKey": "d3533e569467302fc28fd2f90a78756a0aa8f8e4f429359be38e99ca8d3ffda6",
+    "rootFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "plies": 4,
+    "nativeRefuses": false,
+    "takeaways": [
+      {
+        "moveNumber": 2,
+        "side": "white",
+        "resolved": {
+          "movesBefore": 2,
+          "positionFen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+          "moveSan": "Nf3",
+          "moveLabel": "2. Nf3"
+        }
+      },
+      {
+        "moveNumber": 2,
+        "side": "black",
+        "resolved": {
+          "movesBefore": 3,
+          "positionFen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+          "moveSan": "Nc6",
+          "moveLabel": "2... Nc6"
+        }
+      }
+    ]
+  },
+  {
+    "name": "an unplayable move is skipped",
+    "fen": "",
+    "moves": "1. e4 e5 2. Ke3 Nc6 3. Nf3 *",
+    "tokens": [
+      {
+        "type": "San",
+        "value": "e4"
+      },
+      {
+        "type": "San",
+        "value": "e5"
+      },
+      {
+        "type": "San",
+        "value": "Ke3"
+      },
+      {
+        "type": "San",
+        "value": "Nc6"
+      },
+      {
+        "type": "San",
+        "value": "Nf3"
+      },
+      {
+        "type": "Outcome",
+        "value": "*"
+      }
+    ],
+    "date": "2026.10.29",
+    "dateKey": "20261029",
+    "analysisKey": "c4a01856d778e9706bd18082ae3946dfa29e0b487ecb1f718ad514d58d5a6d3e",
+    "rootFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "plies": 3,
+    "nativeRefuses": false,
+    "takeaways": [
+      {
+        "moveNumber": 2,
+        "side": "white",
+        "resolved": {
+          "movesBefore": 2,
+          "positionFen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+          "moveSan": "Nf3",
+          "moveLabel": "2. Nf3"
+        }
+      }
+    ]
+  },
+  {
+    "name": "the outcome ends the game",
+    "fen": "",
+    "moves": "1. e4 e5 1-0",
+    "tokens": [
+      {
+        "type": "San",
+        "value": "e4"
+      },
+      {
+        "type": "San",
+        "value": "e5"
+      },
+      {
+        "type": "Outcome",
+        "value": "1-0"
+      }
+    ],
+    "date": "2026.10.29",
+    "dateKey": "20261029",
+    "analysisKey": "22f2dd60d331d964b4b993e8bc106281bd4ae2bd562510eb25fb762a36a83b1d",
+    "rootFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "plies": 2,
+    "nativeRefuses": false,
+    "takeaways": [
+      {
+        "moveNumber": 1,
+        "side": "black",
+        "resolved": {
+          "movesBefore": 1,
+          "positionFen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+          "moveSan": "e5",
+          "moveLabel": "1... e5"
+        }
+      },
+      {
+        "moveNumber": 2,
+        "side": "white",
+        "resolved": null
+      }
+    ]
+  },
+  {
+    "name": "no moves",
+    "fen": "",
+    "moves": "*",
+    "tokens": [
+      {
+        "type": "Outcome",
+        "value": "*"
+      }
+    ],
+    "date": "2026.10.29",
+    "dateKey": "20261029",
+    "analysisKey": null,
+    "rootFen": null,
+    "plies": 0,
+    "nativeRefuses": true,
+    "takeaways": []
+  },
+  {
+    "name": "a variation before the first move",
+    "fen": "",
+    "moves": "( 1. d4 ) 1. e4 *",
+    "tokens": [
+      {
+        "type": "ParenOpen"
+      },
+      {
+        "type": "San",
+        "value": "d4"
+      },
+      {
+        "type": "ParenClose"
+      },
+      {
+        "type": "San",
+        "value": "e4"
+      },
+      {
+        "type": "Outcome",
+        "value": "*"
+      }
+    ],
+    "date": "2026.10.29",
+    "dateKey": "20261029",
+    "analysisKey": "5af9e6e2b3bc49d5fa3836ee55a9e1ccc3c8f9d79278cdab499ed93a46234756",
+    "rootFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "plies": 1,
+    "nativeRefuses": true,
+    "takeaways": []
+  }
+]
