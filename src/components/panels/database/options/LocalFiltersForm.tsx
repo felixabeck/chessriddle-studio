@@ -1,4 +1,4 @@
-import { Select, SimpleGrid, Stack, Switch, Text } from "@mantine/core";
+import { Select, SimpleGrid, Stack, Text } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import dayjs from "dayjs";
 import { useState } from "react";
@@ -133,18 +133,6 @@ function LocalFiltersForm({
           onCommit={(value) => setFilters((q) => ({ ...q, elo: value }))}
         />
       </FilterField>
-
-      <Switch
-        // Mantine's label element also wraps the description; keep the accessible name to the label.
-        aria-label={t("Board.Database.Local.ExcludeFastEvents")}
-        label={t("Board.Database.Local.ExcludeFastEvents")}
-        description={t("Board.Database.Local.ExcludeFastEvents.Description")}
-        checked={filters.exclude_fast_events ?? false}
-        onChange={(event) => {
-          const checked = event.currentTarget.checked;
-          setFilters((q) => ({ ...q, exclude_fast_events: checked }));
-        }}
-      />
     </Stack>
   );
 }

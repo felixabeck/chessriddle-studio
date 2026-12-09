@@ -4752,7 +4752,11 @@ export type PositionReading = { status: "position"; fen: string; orientation: Bo
  * Only these filters are accepted by position search, which has no pagination
  * and returns at most 500 sample games (`MAX_SAMPLES`).
  */
-export type PositionSearchQuery = { player1?: number | null; player2?: number | null; startDate?: string | null; endDate?: string | null; range1?: [number, number] | null; range2?: [number, number] | null; position?: PositionQueryJs | null; wantedResult?: string | null; excludeFastEvents?: boolean | null; includeUnknownResults?: boolean | null; sampleOrder?: SampleOrder | null; 
+export type PositionSearchQuery = { player1?: number | null; player2?: number | null; startDate?: string | null; endDate?: string | null; range1?: [number, number] | null; range2?: [number, number] | null; position?: PositionQueryJs | null; wantedResult?: string | null; 
+/**
+ * The time classes a game must count as; see `GameQuery::time_classes`.
+ */
+timeClasses?: ReviewTimeClass[] | null; includeUnknownResults?: boolean | null; sampleOrder?: SampleOrder | null; 
 /**
  * Allow-list of verbatim `TimeControl` values; see `GameQuery::time_controls`.
  */

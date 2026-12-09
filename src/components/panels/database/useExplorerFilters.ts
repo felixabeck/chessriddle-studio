@@ -19,7 +19,7 @@ function tabFilters(options: LocalOptions, database: DatabaseHandle | null): Exp
         end_date: options.end_date,
         result: options.result,
         elo: options.elo,
-        exclude_fast_events: options.exclude_fast_events,
+        time_classes: options.time_classes,
     };
 }
 

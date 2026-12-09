@@ -212,8 +212,10 @@ pub struct GameQuery {
     pub position: Option<PositionQueryJs>,
     #[specta(optional)]
     pub wanted_result: Option<String>,
+    /// Position search only: the time classes a game must count as (`db::time_class`); at
+    /// least one. `None` applies no filter.
     #[specta(optional)]
-    pub exclude_fast_events: Option<bool>,
+    pub time_classes: Option<Vec<crate::coach::review_cache::ReviewTimeClass>>,
     #[specta(optional)]
     pub include_unknown_results: Option<bool>,
     #[specta(optional)]

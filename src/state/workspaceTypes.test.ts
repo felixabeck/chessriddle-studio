@@ -92,12 +92,24 @@ test("valid tab explorer state round-trips unchanged and invalid explorer fails 
                 start_date: "2024.01.01",
                 result: "draw" as const,
                 elo: [2000, 2600] as [number, number],
-                exclude_fast_events: true as const,
+                time_classes: ["blitz" as const, "rapid" as const],
             },
         },
     };
     expect(tabSchema.parse(tab)).toEqual(tab);
     expect(storedTabSchema.parse(tab)).toEqual(tab);
+    // A tab saved with the replaced fast-events switch still parses to itself, so the startup
+    // path-owner snapshot trusts it; `localOptionsFamily` reads the switch as time classes.
+    const { time_classes: _classes, ...withoutClasses } = tab.explorer.options;
+    const legacy = {
+        ...tab,
+        explorer: {
+            ...tab.explorer,
+            options: { ...withoutClasses, exclude_fast_events: true as const },
+        },
+    };
+    expect(tabSchema.parse(legacy)).toEqual(legacy);
+    expect(storedTabSchema.parse(legacy)).toEqual(legacy);
 
     const invalidCases = [
         {},
@@ -105,6 +117,7 @@ test("valid tab explorer state round-trips unchanged and invalid explorer fails 
         { further: [] },
         { further: ["reference", "reference"] },
         { options: { player: null, color: "white", result: "any", exclude_fast_events: false } },
+        { options: { player: null, color: "white", result: "any", time_classes: [] } },
         { unknownKey: true },
     ];
     for (const explorer of invalidCases) {

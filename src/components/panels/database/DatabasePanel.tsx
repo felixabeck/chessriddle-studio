@@ -71,6 +71,7 @@ import NoDatabaseWarning from "./NoDatabaseWarning";
 import OpeningsTable from "./OpeningsTable";
 import LichessOptionsPanel from "./options/LichessOptionsPanel";
 import LocalFiltersForm from "./options/LocalFiltersForm";
+import TimeClassToggles from "./options/TimeClassToggles";
 import { type ExplorerFilters, isDefaultExplorerFilters } from "@/state/explorerFilters";
 import { useCollectionCurrency } from "@/state/linkedCollections";
 import { failureUnlessCancelled } from "@/platform/errors";
@@ -519,6 +520,17 @@ function DatabasePanel() {
         />
       }
       action={source.action}
+      quickFilters={
+        // Without a database there is nothing to filter, so the buttons stay away.
+        source.database && (
+          <TimeClassToggles
+            value={source.binding.filters.time_classes}
+            onChange={(time_classes) =>
+              source.binding.setFilters((current) => ({ ...current, time_classes }))
+            }
+          />
+        )
+      }
     />
   );
   const onlineSourceHeader = (source: {

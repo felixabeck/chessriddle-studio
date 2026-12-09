@@ -70,8 +70,9 @@ import { databaseHandleKey, NAME_SEARCH_DEBOUNCE_MS, searchPosition } from "@/ut
 import { useExplorerFilters } from "../useExplorerFilters";
 import LocalFiltersForm from "./LocalFiltersForm";
 import PositionSearchEditor from "./PositionSearchEditor";
+import TimeClassToggles from "./TimeClassToggles";
 
-/** The form and the position editor bound the way the board panel binds them. */
+/** The form, the time-class buttons and the position editor bound the way the board panel binds them. */
 function LocalOptionsPanel({
   boardFen,
   database,
@@ -82,6 +83,12 @@ function LocalOptionsPanel({
   const { filters, setFilters } = useExplorerFilters(database);
   return (
     <>
+      {database && (
+        <TimeClassToggles
+          value={filters.time_classes}
+          onChange={(time_classes) => setFilters((current) => ({ ...current, time_classes }))}
+        />
+      )}
       <LocalFiltersForm database={database} filters={filters} setFilters={setFilters} />
       <PositionSearchEditor boardFen={boardFen} />
     </>
@@ -128,6 +135,10 @@ describe("local explorer filters and position", () => {
         </JotaiProvider>,
       );
     });
+  }
+
+  function blitzButton() {
+    return container.querySelector<HTMLButtonElement>('button[aria-label="TimeControl.Blitz"]')!;
   }
 
   function playerInput() {
@@ -406,22 +417,17 @@ describe("local explorer filters and position", () => {
     expect(store.get(localOptionsFamily(tabId)).player).toBe(42);
   });
 
-  test("labels the exclude switch without rapid, shows name-based helper, and sends true", async () => {
-    const input = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    const accessibleName = input.getAttribute("aria-label") ?? "";
-    expect(accessibleName).toBe("Board.Database.Local.ExcludeFastEvents");
-    expect(accessibleName.toLowerCase()).not.toContain("rapid");
-    expect(container.querySelector(".mantine-Switch-description")?.textContent).toBe(
-      "Board.Database.Local.ExcludeFastEvents.Description",
-    );
+  test("the form no longer offers the fast-event switch; the Blitz button reaches the search", async () => {
+    expect(container.querySelector('input[type="checkbox"]')).toBeNull();
 
     await act(async () => {
-      input.click();
+      blitzButton().click();
     });
 
-    expect(store.get(localOptionsFamily(tabId)).exclude_fast_events).toBe(true);
+    expect(store.get(localOptionsFamily(tabId)).time_classes).toEqual(["blitz"]);
+    expect(blitzButton().getAttribute("aria-pressed")).toBe("true");
     await searchPosition(store.get(localOptionsFamily(tabId)), tabId);
-    expect(mocks.searchPosition.mock.calls[0][1].excludeFastEvents).toBe(true);
+    expect(mocks.searchPosition.mock.calls[0][1].timeClasses).toEqual(["blitz"]);
   });
 
   test("the 3-year preset sets start_date to today minus three years and leaves end_date", async () => {
@@ -448,27 +454,26 @@ describe("local explorer filters and position", () => {
 
     test("an edit is saved for the database and leaves the tab's options alone", async () => {
       const tabOptions = store.get(localOptionsFamily(tabId));
-      const input = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-      await act(async () => input.click());
-      expect(saved(databaseA).exclude_fast_events).toBe(true);
-      expect(saved(databaseB).exclude_fast_events).toBeUndefined();
+      await act(async () => blitzButton().click());
+      expect(saved(databaseA).time_classes).toEqual(["blitz"]);
+      expect(saved(databaseB).time_classes).toBeUndefined();
       expect(store.get(localOptionsFamily(tabId))).toBe(tabOptions);
       expect(JSON.parse(localStorage.getItem("explorer-database-filters")!)).toEqual([
         {
           database: databaseHandleKey(databaseA),
-          filters: { player: null, color: "white", result: "any", exclude_fast_events: true },
+          filters: { player: null, color: "white", result: "any", time_classes: ["blitz"] },
         },
       ]);
     });
 
     test("each database shows its own saved filters", async () => {
-      const input = () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-      await act(async () => input().click());
-      expect(input().checked).toBe(true);
+      const pressed = () => blitzButton().getAttribute("aria-pressed");
+      await act(async () => blitzButton().click());
+      expect(pressed()).toBe("true");
       await renderPanel(databaseB);
-      expect(input().checked).toBe(false);
+      expect(pressed()).toBe("false");
       await renderPanel(databaseA);
-      expect(input().checked).toBe(true);
+      expect(pressed()).toBe("true");
     });
 
     test("a selected player is saved for its database and reaches the search", async () => {
@@ -484,17 +489,15 @@ describe("local explorer filters and position", () => {
     });
 
     test("clearing the last filter removes the database's saved entry", async () => {
-      const input = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-      await act(async () => input.click());
-      await act(async () => input.click());
+      await act(async () => blitzButton().click());
+      await act(async () => blitzButton().click());
       expect(store.get(explorerDatabaseFiltersAtom)).toEqual([]);
       expect(localStorage.getItem("explorer-database-filters")).toBe("[]");
     });
 
     test("without a database nothing is saved", async () => {
       await renderPanel(null);
-      const input = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-      await act(async () => input.click());
+      expect(container.querySelector('button[aria-label="TimeControl.Blitz"]')).toBeNull();
       expect(store.get(explorerDatabaseFiltersAtom)).toEqual([]);
     });
   });

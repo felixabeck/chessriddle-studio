@@ -76,6 +76,7 @@ pub(crate) use search_index::{
 };
 pub(crate) mod sqlite_cancellation;
 pub(crate) mod sync_export;
+pub(crate) mod time_class;
 
 /// Shared with the non-engine start positions of `engine::parse_fen_to_position`, which keeps
 /// its FEN text through `database_fen_to_chess`.
@@ -3289,7 +3290,7 @@ mod tests {
             "endDate": "2026.12.31",
             "tournamentId": 42,
             "wantedResult": "draw",
-            "excludeFastEvents": true,
+            "timeClasses": ["blitz", "rapid"],
             "includeUnknownResults": false,
             "sampleOrder": "date"
         }))
@@ -3299,7 +3300,13 @@ mod tests {
         assert_eq!(query.end_date.as_deref(), Some("2026.12.31"));
         assert_eq!(query.tournament_id, Some(42));
         assert_eq!(query.wanted_result.as_deref(), Some("draw"));
-        assert_eq!(query.exclude_fast_events, Some(true));
+        assert_eq!(
+            query.time_classes,
+            Some(vec![
+                crate::coach::review_cache::ReviewTimeClass::Blitz,
+                crate::coach::review_cache::ReviewTimeClass::Rapid,
+            ])
+        );
         assert_eq!(query.include_unknown_results, Some(false));
         assert_eq!(query.sample_order, Some(SampleOrder::Date));
         for invalid in [json!({ "player_name": "Carlsen" }), json!({ "typo": true })] {
@@ -4651,6 +4658,7 @@ mod tests {
                 black_elo: 0,
                 fen: None,
                 moves: vec![],
+                time_classes: crate::db::time_class::NO_CLUE_TIME_CLASSES,
             }],
         }
         .write_to(&index_path)

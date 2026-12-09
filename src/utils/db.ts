@@ -20,6 +20,7 @@ import type {
     PositionSearchQuery,
     PuzzleDatabaseInfo,
     QueryResponse,
+    ReviewTimeClass,
 } from "@/bindings";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { collectSequential } from "@/utils/collectSequential";
@@ -762,8 +763,11 @@ export type LocalOptions = {
     result: "any" | "whitewon" | "draw" | "blackwon";
     /** Elo band both players must satisfy, with the full band meaning no filter. */
     elo?: [number, number];
-    /** Drop games whose event name contains blitz, bullet, or armageddon. */
-    exclude_fast_events?: boolean;
+    /**
+     * The time classes a game must count as (`src-tauri/src/db/time_class.rs`); absent for every
+     * game. A game without a readable time control counts by its event name, else as classical.
+     */
+    time_classes?: ReviewTimeClass[];
     include_unknown_results?: boolean;
     sample_order?: NonNullable<PositionSearchQuery["sampleOrder"]>;
     /** Verbatim TimeControl values a game must carry; "" also matches a missing value. */
@@ -854,7 +858,7 @@ export async function searchPosition(options: LocalOptions, tab: string, signal?
             endDate: options.end_date,
             ...(options.result !== "any" ? { wantedResult: options.result } : {}),
             ...(elo ? { range1: elo, range2: elo } : {}),
-            ...(options.exclude_fast_events ? { excludeFastEvents: true } : {}),
+            ...(options.time_classes ? { timeClasses: options.time_classes } : {}),
             ...(options.include_unknown_results !== undefined
                 ? { includeUnknownResults: options.include_unknown_results }
                 : {}),

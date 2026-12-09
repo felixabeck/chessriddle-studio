@@ -12,6 +12,7 @@ import {
     type MasterGamesOptions,
     masterOptionsSchema,
 } from "@/utils/lichess/explorer";
+import { readFastEventsSwitchAsTimeClasses } from "../explorerFilters";
 import { createPositiveRemStorage } from "../remPreference";
 import { createZodStorage } from "../utils";
 import { canonicalTabExplorerOptions, type Tab, type TabExplorer } from "../workspaceTypes";
@@ -114,7 +115,10 @@ export const localOptionsFamily = tabAtomFamily((tab: string) =>
         tabId: tab,
         field: "options",
         fallback: DEFAULT_LOCAL_OPTIONS,
-        fromRecord: (stored) => ({ ...DEFAULT_LOCAL_OPTIONS, ...stored }),
+        fromRecord: (stored) => ({
+            ...DEFAULT_LOCAL_OPTIONS,
+            ...readFastEventsSwitchAsTimeClasses(stored),
+        }),
         toRecord: canonicalTabExplorerOptions,
     }),
 );

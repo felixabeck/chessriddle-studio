@@ -8,7 +8,7 @@ import {
 } from "@/utils/pathCapabilities";
 import type { LocalOptions } from "@/utils/db";
 import {
-    explorerFiltersSchema,
+    explorerFiltersObject,
     isDefaultExplorerFilters,
     MAX_DATABASE_KEY_LENGTH,
     normalizeExplorerFilters,
@@ -91,10 +91,12 @@ const gameOriginSchema = z.discriminatedUnion("kind", [
     }),
 ]);
 
-const tabExplorerOptionsSchema = explorerFiltersSchema
+const tabExplorerOptionsSchema = explorerFiltersObject
     .extend({
         player_database: z.string().min(1).max(MAX_DATABASE_KEY_LENGTH).optional(),
     })
+    // Not transformed: a stored record must parse to itself for the startup path-owner snapshot
+    // (`collectOne` in `pathOwners.ts`). `localOptionsFamily` reads the old switch as classes.
     .strict();
 
 const explorerFurtherColumnSchema = z.union([z.literal("reference"), explorerOnlineSourceSchema]);
@@ -216,7 +218,7 @@ export function canonicalTabExplorerOptions(
         | "end_date"
         | "result"
         | "elo"
-        | "exclude_fast_events"
+        | "time_classes"
     >,
 ): TabExplorerOptions | undefined {
     const filters = normalizeExplorerFilters({
@@ -226,13 +228,11 @@ export function canonicalTabExplorerOptions(
         end_date: options.end_date,
         result: options.result,
         elo: options.elo,
-        exclude_fast_events: options.exclude_fast_events,
+        time_classes: options.time_classes,
     });
     if (isDefaultExplorerFilters(filters)) return undefined;
-    const { exclude_fast_events, ...rest } = filters;
     return {
-        ...rest,
-        ...(exclude_fast_events ? { exclude_fast_events: true as const } : {}),
+        ...filters,
         ...(filters.player !== null && options.player_database
             ? { player_database: options.player_database }
             : {}),

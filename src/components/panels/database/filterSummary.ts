@@ -3,6 +3,7 @@ import type { ExplorerFilters } from "@/state/explorerFilters";
 import { normalizeExplorerFilters } from "@/state/explorerFilters";
 import { DEFAULT_LICHESS_OPTIONS } from "@/state/atoms";
 import type { LichessGamesOptions, MasterGamesOptions } from "@/utils/lichess/explorer";
+import { TIME_CLASS_NAME_KEYS } from "@/utils/timeControl";
 
 const displayDate = (pgnDate: string) => pgnDate.replaceAll(".", "-");
 
@@ -40,7 +41,11 @@ export function localFilterSummary(
     if (active.result === "whitewon") parts.push(t("Board.Database.Local.Result.WhiteWon"));
     if (active.result === "draw") parts.push(t("Board.Analysis.Tablebase.Draw"));
     if (active.result === "blackwon") parts.push(t("Board.Database.Local.Result.BlackWon"));
-    if (active.exclude_fast_events) parts.push(t("Board.Database.FilterSummary.NoFastEvents"));
+    if (active.time_classes) {
+        parts.push(
+            active.time_classes.map((timeClass) => t(TIME_CLASS_NAME_KEYS[timeClass])).join(", "),
+        );
+    }
     return parts.length > 0 ? parts.join(" · ") : t("Board.Database.NoFilter");
 }
 

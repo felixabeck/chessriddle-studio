@@ -28,7 +28,7 @@ use std::io::Read;
 use crate::infra::fs::atomic_replace;
 
 const MAGIC: &[u8; 4] = b"ECSI";
-const VERSION: u32 = 9;
+const VERSION: u32 = 10;
 const ARCHIVE_ALIGNMENT: usize = 16;
 const HEADER_SIZE: usize = 32;
 const CHUNK_HEADER_SIZE: usize = 16;
@@ -327,6 +327,8 @@ pub struct SearchGameEntry {
     pub black_elo: i16,
     pub fen: Option<String>,
     pub moves: Vec<u8>,
+    /// The time classes the game counts as, a never-empty bit set (`db::time_class`).
+    pub time_classes: u8,
 }
 
 #[derive(Clone, Debug, Archive, Serialize, Deserialize)]
@@ -907,6 +909,7 @@ pub struct SearchGameEntryRef<'a> {
     pub black_elo: i16,
     pub fen: Option<&'a str>,
     pub moves: &'a [u8],
+    pub time_classes: u8,
 }
 
 impl<'a> From<&'a SearchGameEntry> for SearchGameEntryRef<'a> {
@@ -922,6 +925,7 @@ impl<'a> From<&'a SearchGameEntry> for SearchGameEntryRef<'a> {
             black_elo: entry.black_elo,
             fen: entry.fen.as_deref(),
             moves: &entry.moves,
+            time_classes: entry.time_classes,
         }
     }
 }
@@ -945,6 +949,7 @@ impl<'a> From<&'a ArchivedSearchGameEntry> for SearchGameEntryRef<'a> {
             black_elo: entry.black_elo.into(),
             fen: entry.fen.as_ref().map(|fen| fen.as_str()),
             moves: &entry.moves,
+            time_classes: entry.time_classes,
         }
     }
 }
@@ -962,6 +967,8 @@ pub struct SearchGameData {
     pub black_material: i32,
     pub white_elo: Option<i32>,
     pub black_elo: Option<i32>,
+    pub time_control: Option<String>,
+    pub event_name: Option<String>,
 }
 
 /// Import stores any rating that parses as an `i32`. Saturating it, instead of failing the
@@ -1014,6 +1021,10 @@ impl SearchGameEntry {
             black_elo: clamp_elo(data.black_elo),
             fen: data.fen,
             moves: data.moves,
+            time_classes: crate::db::time_class::game_time_class_mask(
+                data.time_control.as_deref(),
+                data.event_name.as_deref(),
+            ),
         })
     }
 }
@@ -1952,6 +1963,7 @@ mod tests {
                 black_elo: 2650,
                 fen: None,
                 moves: vec![12, 12, 9, 9], // e4 e5 Nf3 Nc6
+                time_classes: crate::db::time_class::NO_CLUE_TIME_CLASSES,
             },
             SearchGameEntry {
                 id: 2,
@@ -1968,6 +1980,7 @@ mod tests {
                     "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2".to_string(),
                 ),
                 moves: vec![15, 10],
+                time_classes: crate::db::time_class::NO_CLUE_TIME_CLASSES,
             },
         ];
 
@@ -2054,6 +2067,7 @@ mod tests {
                     None
                 },
                 moves: vec![12, 12, 9, 9],
+                time_classes: crate::db::time_class::NO_CLUE_TIME_CLASSES,
             });
         }
         index.write_to(&path).unwrap();
@@ -2089,6 +2103,7 @@ mod tests {
                 black_elo: 0,
                 fen: None,
                 moves: vec![],
+                time_classes: crate::db::time_class::NO_CLUE_TIME_CLASSES,
             });
         }
         index.write_to(&path).unwrap();
@@ -2114,6 +2129,7 @@ mod tests {
             black_elo: 2_000,
             fen: None,
             moves,
+            time_classes: crate::db::time_class::NO_CLUE_TIME_CLASSES,
         }
     }
 
@@ -2553,6 +2569,8 @@ mod tests {
             black_material: 39,
             white_elo: Some(2_000),
             black_elo: Some(2_000),
+            time_control: None,
+            event_name: None,
         })
         .unwrap_err();
         assert!(matches!(error, Error::InvalidInput(_)));
@@ -2574,6 +2592,8 @@ mod tests {
                 black_material: 39,
                 white_elo,
                 black_elo,
+                time_control: None,
+                event_name: None,
             })
             .unwrap()
         };
@@ -2866,15 +2886,16 @@ mod tests {
         assert_eq!(first, second);
     }
 
-    /// Version 8 files carry no signature segments; like v7 they are regenerated, never read.
+    /// Versions 7 and 8 lack the signature segments and version 9 the per-entry time classes:
+    /// all three are regenerated, never read.
     #[test]
-    fn version_7_and_8_headers_are_rejected() {
-        for version in [7_u32, 8] {
+    fn version_7_to_9_headers_are_rejected() {
+        for version in [7_u32, 8, 9] {
             let dir = tempdir().unwrap();
             let path = dir.path().join("old.ecsi");
             SearchIndexChunk::default().write_to(&path).unwrap();
             let mut bytes = std::fs::read(&path).unwrap();
-            assert_eq!(&bytes[4..8], &9_u32.to_le_bytes());
+            assert_eq!(&bytes[4..8], &VERSION.to_le_bytes());
             bytes[4..8].copy_from_slice(&version.to_le_bytes());
             std::fs::write(&path, bytes).unwrap();
             let error = MmapSearchIndex::open(&path).expect_err("an old version must be rejected");

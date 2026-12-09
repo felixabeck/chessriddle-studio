@@ -46,7 +46,7 @@ test("tab explorer atoms read from the stored tab record before first write and 
                     player_database: "pinned-db",
                     color: "black",
                     result: "draw",
-                    exclude_fast_events: true,
+                    time_classes: ["blitz"],
                 },
             },
         },
@@ -74,13 +74,13 @@ test("tab explorer atoms read from the stored tab record before first write and 
         player_database: "pinned-db",
         color: "black",
         result: "draw",
-        exclude_fast_events: true,
+        time_classes: ["blitz"],
     });
 
-    // Unchecking exclude_fast_events removes only that field while keeping the rest.
+    // Choosing every time class again removes only that field while keeping the rest.
     store.set(atoms.localOptionsFamily(tabId), (prev) => ({
         ...prev,
-        exclude_fast_events: false,
+        time_classes: undefined,
     }));
     const afterUncheck = store.get(atoms.tabsAtom)[0]!;
     expect(afterUncheck.explorer?.options).toEqual({
@@ -89,7 +89,7 @@ test("tab explorer atoms read from the stored tab record before first write and 
         color: "black",
         result: "draw",
     });
-    expect("exclude_fast_events" in (afterUncheck.explorer?.options ?? {})).toBe(false);
+    expect("time_classes" in (afterUncheck.explorer?.options ?? {})).toBe(false);
 
     // Clearing individual members removes only those members; clearing the last removes `explorer`.
     store.set(atoms.pinnedExplorerComparisonFamily(tabId), null);
@@ -142,7 +142,7 @@ test("fen, path, type, and default-only writes perform no workspace write", asyn
     store.set(atoms.localOptionsFamily(tabId), (prev) => ({
         ...prev,
         elo: [0, 3000],
-        exclude_fast_events: false,
+        time_classes: ["bullet", "blitz", "rapid", "classical"],
     }));
     store.set(atoms.dbTypeFamily(tabId), "local");
     store.set(atoms.pinnedExplorerDatabaseFamily(tabId), null);
@@ -345,4 +345,34 @@ test("cold module reload over the same sessionStorage restores all persisted tab
         start_date: "2025.01.01",
         result: "any",
     });
+});
+
+test("a tab stored with the replaced fast-events switch reads it as rapid and classical", async () => {
+    const tabId = crypto.randomUUID();
+    seedWorkspace([
+        {
+            name: "Board",
+            value: tabId,
+            type: "analysis",
+            gameOrigin: { kind: "none" },
+            explorer: {
+                pinned: dbHandle("pinned-db"),
+                options: {
+                    player: 42,
+                    player_database: "pinned-db",
+                    color: "white",
+                    result: "any",
+                    exclude_fast_events: true,
+                },
+            },
+        },
+    ]);
+
+    vi.resetModules();
+    const atoms = await import("./atoms");
+    const store = createStore();
+
+    const options = store.get(atoms.localOptionsFamily(tabId));
+    expect(options.time_classes).toEqual(["rapid", "classical"]);
+    expect(options).not.toHaveProperty("exclude_fast_events");
 });

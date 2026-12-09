@@ -938,6 +938,9 @@ pub(super) struct SearchIndexGameRecord {
     black_material: i32,
     white_elo: Option<i32>,
     black_elo: Option<i32>,
+    time_control: Option<String>,
+    /// `None` both for an unnamed event and for a game whose event row is missing.
+    event_name: Option<String>,
 }
 
 pub(super) fn generate_search_index_locked(
@@ -971,7 +974,9 @@ pub(super) fn generate_search_index_locked(
         Some(cancellation),
     )?)?;
     let outcome = sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
+        // A left join, so a game whose event row is missing still reaches the index.
         let rows = games::table
+            .left_join(events::table)
             .select((
                 games::id,
                 games::white_id,
@@ -985,6 +990,8 @@ pub(super) fn generate_search_index_locked(
                 games::black_material,
                 games::white_elo,
                 games::black_elo,
+                games::time_control,
+                events::name.nullable(),
             ))
             .load_iter::<SearchIndexGameRecord, DefaultLoadingMode>(db)?
             .map(|row| {
@@ -1004,6 +1011,8 @@ pub(super) fn generate_search_index_locked(
                         black_material: game.black_material,
                         white_elo: game.white_elo,
                         black_elo: game.black_elo,
+                        time_control: game.time_control,
+                        event_name: game.event_name,
                     },
                     cancellation,
                 )

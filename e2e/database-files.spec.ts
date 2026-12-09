@@ -925,32 +925,36 @@ test("database-files: the local explorer options keep their controls legible and
         options.locator(".mantine-SegmentedControl-label[data-disabled]").first(),
     ).toHaveCSS("cursor", "not-allowed");
 
-    const toggle = options.getByRole("switch", {
-        name: "Exclude blitz, bullet, and armageddon tournaments",
-        exact: true,
-    });
-    await toggle.scrollIntoViewIfNeeded();
+    // The time-control buttons replaced the fast-event switch: they sit in the header, not here.
+    await expect(options.getByRole("switch")).toHaveCount(0);
+    const timeClasses = page.getByRole("group", { name: "Time control", exact: true });
+    await expect(timeClasses.getByRole("button", { name: "All", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+    );
+    await expect(timeClasses.getByRole("button", { name: "Blitz", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+    );
     const layout = await options.evaluate((panel) => {
         const box = (selector: string) =>
             [...panel.querySelectorAll(selector)].map((node) => node.getBoundingClientRect());
         const marks = box(".mantine-RangeSlider-markLabel");
-        const track = panel.querySelector<HTMLElement>(".mantine-Switch-track")!;
+        const bounds = panel.getBoundingClientRect();
         return {
             markCount: marks.length,
             marksBottom: Math.max(...marks.map((mark) => mark.bottom)),
             marksRight: Math.max(...marks.map((mark) => mark.right)),
-            switchTop: box(".mantine-Switch-root")[0].top,
-            viewportRight: panel.getBoundingClientRect().right,
+            panelBottom: bounds.bottom,
+            viewportRight: bounds.right,
             sidewaysOverflow: panel.scrollWidth - panel.clientWidth,
-            switchCursor: getComputedStyle(track).cursor,
         };
     });
     // Without marks the comparisons below would pass vacuously.
     expect(layout.markCount).toBe(3);
-    expect(layout.marksBottom).toBeLessThan(layout.switchTop);
+    expect(layout.marksBottom).toBeLessThanOrEqual(layout.panelBottom);
     expect(layout.marksRight).toBeLessThanOrEqual(layout.viewportRight);
     expect(layout.sidewaysOverflow).toBe(0);
-    expect(layout.switchCursor).toBe("pointer");
 
     // Escape closes only an open DateInput calendar, and the next Escape closes the filters.
     await options.getByPlaceholder("Start date", { exact: true }).click();

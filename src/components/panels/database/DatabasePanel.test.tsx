@@ -38,6 +38,7 @@ import {
 } from "@/state/atoms";
 import { explorerFiltersFor } from "@/state/explorerFilters";
 import type { DatabaseHandle } from "@/bindings";
+import type { ReviewTimeClass } from "@/utils/timeControl";
 import { databaseHandleKey, type DatabaseList, type ManagedDatabaseInfo } from "@/utils/db";
 import { DATABASE_LIST_KEY } from "@/hooks/useDatabaseList";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -134,6 +135,15 @@ vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 import PanelArea, { PanelAreaChromeContext } from "@/components/boards/PanelArea";
 import DatabasePanel from "./DatabasePanel";
 import { fetchOnlineOpening } from "./useOnlineExplorer";
+
+/** The header button of one time class in the first explorer source inside `scope`. */
+function timeClassButton(scope: ParentNode, name: "Bullet" | "Blitz" | "Rapid" | "Classical") {
+  const button = scope.querySelector<HTMLButtonElement>(
+    `[data-explorer-source] button[aria-label="TimeControl.${name}"]`,
+  );
+  expect(button).not.toBeNull();
+  return button!;
+}
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 class MockResizeObserver {
@@ -713,7 +723,7 @@ describe("DatabasePanel", () => {
       color: "white" as const,
       result: "draw" as const,
       elo: [1800, 2400] as [number, number],
-      exclude_fast_events: true,
+      time_classes: ["rapid", "classical"] as ReviewTimeClass[],
     };
     // A pinned tab owns its filters; every other tab reads the database's saved ones.
     if (!pin) {
@@ -833,7 +843,7 @@ describe("DatabasePanel", () => {
           wantedResult: "draw",
           range1: [1800, 2400],
           range2: [1800, 2400],
-          excludeFastEvents: true,
+          timeClasses: ["rapid", "classical"],
         }),
         tabId,
         { signal: expect.any(AbortSignal) },
@@ -994,14 +1004,12 @@ describe("DatabasePanel", () => {
     const first = await mountLocal();
     localStorage.removeItem("explorer-database-filters");
     await act(async () => first.store.set(explorerDatabaseFiltersAtom, []));
-    const toggle = (await openFilters())!.querySelector<HTMLInputElement>(
-      'input[type="checkbox"]',
-    )!;
-    expect(toggle.checked).toBe(false);
+    const toggle = timeClassButton(container, "Blitz");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
     await act(async () => toggle.click());
-    expect(savedFilters(first.store, reference).exclude_fast_events).toBe(true);
+    expect(savedFilters(first.store, reference).time_classes).toEqual(["blitz"]);
     // The tab's own options carry no filter: they are the database's, not the tab's.
-    expect(first.store.get(localOptionsFamily(tabId)).exclude_fast_events).toBeUndefined();
+    expect(first.store.get(localOptionsFamily(tabId)).time_classes).toBeUndefined();
     await act(async () => root.render(null));
 
     // Nothing but localStorage connects the two mounts.
@@ -1019,7 +1027,7 @@ describe("DatabasePanel", () => {
     await vi.waitFor(() =>
       expect(mocks.searchPosition).toHaveBeenLastCalledWith(
         reference,
-        expect.objectContaining({ excludeFastEvents: true }),
+        expect.objectContaining({ timeClasses: ["blitz"] }),
         secondTabId,
         { signal: expect.any(AbortSignal) },
       ),
@@ -1041,12 +1049,10 @@ describe("DatabasePanel", () => {
       wantedResult: "draw",
       range1: [1800, 2400],
     });
-    const toggle = (await openFilters())!.querySelector<HTMLInputElement>(
-      'input[type="checkbox"]',
-    )!;
-    expect(toggle.checked).toBe(true);
+    const toggle = timeClassButton(container, "Rapid");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
     await act(async () => toggle.click());
-    expect(store.get(localOptionsFamily(tabId)).exclude_fast_events).toBe(false);
+    expect(store.get(localOptionsFamily(tabId)).time_classes).toEqual(["classical"]);
     expect(store.get(explorerDatabaseFiltersAtom)).toEqual(saved);
     expect(JSON.parse(localStorage.getItem("explorer-database-filters")!)).toEqual(saved);
   });
@@ -1082,7 +1088,7 @@ describe("DatabasePanel", () => {
           color: "white",
           result: "draw",
           elo: [1800, 2400],
-          exclude_fast_events: true,
+          time_classes: ["rapid", "classical"],
         },
       },
     ]);
@@ -1130,7 +1136,7 @@ describe("DatabasePanel", () => {
       [
         "Board.Database.Local.Elo 1800–2400",
         "Board.Analysis.Tablebase.Draw",
-        "Board.Database.FilterSummary.NoFastEvents",
+        "TimeControl.Rapid, TimeControl.Classical",
       ].join(" · "),
     );
     expect(filterButton().getAttribute("aria-label")).toBe(
@@ -1363,7 +1369,7 @@ describe("DatabasePanel", () => {
       // The saved reference carries filters, the comparison none.
       expect(sources()[0].firstElementChild?.textContent).toBe("Saved reference");
       expect(sources()[0].querySelector("[data-explorer-source-detail]")?.textContent).toBe(
-        "Board.Database.Local.Elo 1800–2400 · Board.Analysis.Tablebase.Draw · Board.Database.FilterSummary.NoFastEvents",
+        "Board.Database.Local.Elo 1800–2400 · Board.Analysis.Tablebase.Draw · TimeControl.Rapid, TimeControl.Classical",
       );
       expect(sources()[1].textContent).toBe("Correspondence");
       expect(sources()[1].querySelector("[data-explorer-source-detail]")).toBeNull();
@@ -1483,6 +1489,10 @@ describe("DatabasePanel", () => {
       await mountCompared({ list: [] });
       await vi.waitFor(() => expect(settingsButton().disabled).toBe(true));
       expect(container.querySelector(".mantine-Select-input")).not.toBeNull();
+      // Without a database there is nothing to filter: no time-control buttons.
+      expect(
+        container.querySelector('[role="group"][aria-label="Board.Database.TimeClasses"]'),
+      ).toBeNull();
       expect(settingsButton().getAttribute("aria-label")).toBe("Board.Database.HideSettings");
       expect(localStorage.getItem(HEADER_COLLAPSED_KEY)).toBe("true");
     });
@@ -1579,7 +1589,7 @@ describe("DatabasePanel", () => {
       for (const [, query, progress] of searchesOf(corr)) {
         expect(query).not.toHaveProperty("wantedResult");
         expect(query).not.toHaveProperty("range1");
-        expect(query).not.toHaveProperty("excludeFastEvents");
+        expect(query).not.toHaveProperty("timeClasses");
         expect(query.position).toEqual(searchesOf(reference)[0][1].position);
         expect(progress).toBe(`${tabId}:comparison`);
       }
@@ -1597,7 +1607,7 @@ describe("DatabasePanel", () => {
         [
           "Board.Database.Local.Elo 1800–2400",
           "Board.Analysis.Tablebase.Draw",
-          "Board.Database.FilterSummary.NoFastEvents",
+          "TimeControl.Rapid, TimeControl.Classical",
         ].join(" · "),
         "Board.Database.NoFilter",
       ]);
@@ -1616,23 +1626,13 @@ describe("DatabasePanel", () => {
 
     test("a filter set on the comparison source is saved for that database only", async () => {
       const { store } = await mountCompared();
-      const button = sources()[1].querySelector<HTMLButtonElement>(
-        "button[aria-haspopup='dialog']",
-      )!;
-      await act(async () => button.click());
-      const toggle = await vi.waitFor(() => {
-        const found = document.querySelector<HTMLInputElement>(
-          '[data-explorer-filters] input[type="checkbox"]',
-        );
-        expect(found).not.toBeNull();
-        return found!;
-      });
+      const toggle = timeClassButton(sources()[1], "Blitz");
       mocks.searchPosition.mockClear();
       await act(async () => toggle.click());
-      expect(savedFilters(store, corr)).toMatchObject({ exclude_fast_events: true, result: "any" });
+      expect(savedFilters(store, corr)).toMatchObject({ time_classes: ["blitz"], result: "any" });
       expect(savedFilters(store, reference)).toMatchObject({ result: "draw", elo: [1800, 2400] });
       await vi.waitFor(() =>
-        expect(searchesOf(corr).at(-1)?.[1]).toMatchObject({ excludeFastEvents: true }),
+        expect(searchesOf(corr).at(-1)?.[1]).toMatchObject({ timeClasses: ["blitz"] }),
       );
       expect(searchesOf(reference)).toHaveLength(0);
     });
@@ -1821,7 +1821,7 @@ describe("DatabasePanel", () => {
           player1: 7,
           wantedResult: "draw",
           range1: [1800, 2400],
-          excludeFastEvents: true,
+          timeClasses: ["rapid", "classical"],
         });
         expect(progress).toBe(`${tabId}:comparison`);
         expect(searchesOf(reference).at(-1)![1].player1).toBe(42);

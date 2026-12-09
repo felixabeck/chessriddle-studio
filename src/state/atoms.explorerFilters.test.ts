@@ -67,12 +67,12 @@ test("an update function receives the database's current filters", () => {
     });
     store.set(setExplorerFiltersAtom, {
         database,
-        update: (filters) => ({ ...filters, exclude_fast_events: true }),
+        update: (filters) => ({ ...filters, time_classes: ["blitz"] }),
     });
     expect(explorerFiltersFor(store.get(explorerDatabaseFiltersAtom), "mega")).toEqual({
         ...defaultExplorerFilters(),
         result: "draw",
-        exclude_fast_events: true,
+        time_classes: ["blitz"],
     });
 });
 

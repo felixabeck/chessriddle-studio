@@ -12,7 +12,7 @@ const ACTION_ALLOWANCE = 30;
 
 /**
  * One explorer source in the sources bar: its database select, the button that names its active
- * filters and opens them.
+ * filters and opens them, and the filters it offers in one click (`quickFilters`).
  */
 function ExplorerSourceHeader({
   select,
@@ -20,12 +20,14 @@ function ExplorerSourceHeader({
   filterDisabled = false,
   filters,
   action,
+  quickFilters,
 }: {
   select?: ReactNode;
   filterLabel: string;
   filterDisabled?: boolean;
   filters: ReactNode;
   action?: ReactNode;
+  quickFilters?: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
@@ -62,6 +64,7 @@ function ExplorerSourceHeader({
             {filters}
           </AppPopover.Dropdown>
         </AppPopover>
+        {quickFilters}
       </Group>
     </Stack>
   );

@@ -115,7 +115,7 @@ it("sends camelCase game filters without snake_case keys", async () => {
     for (const field of [
         "position",
         "wantedResult",
-        "excludeFastEvents",
+        "timeClasses",
         "includeUnknownResults",
         "sampleOrder",
     ]) {
@@ -1524,7 +1524,7 @@ describe("searchPosition query mapping", () => {
                 start_date: "2020.01.01",
                 end_date: "2026.12.31",
                 result: "draw",
-                exclude_fast_events: true,
+                time_classes: ["rapid", "classical"],
                 include_unknown_results: true,
                 sample_order: "date",
             }),
@@ -1533,7 +1533,7 @@ describe("searchPosition query mapping", () => {
             startDate: "2020.01.01",
             endDate: "2026.12.31",
             wantedResult: "draw",
-            excludeFastEvents: true,
+            timeClasses: ["rapid", "classical"],
             includeUnknownResults: true,
             sampleOrder: "date",
         });
@@ -1633,16 +1633,15 @@ describe("searchPosition query mapping", () => {
         expect(query).not.toHaveProperty("wantedResult");
     });
 
-    it("omits exclude_fast_events when off and sends true when on", async () => {
-        for (const off of [undefined, false]) {
-            mocks.searchPosition.mockClear();
-            const query = await sentQuery(localOptions({ exclude_fast_events: off }));
-            expect(query).not.toHaveProperty("excludeFastEvents");
-        }
+    it("omits the time classes when every game counts and sends them when chosen", async () => {
+        mocks.searchPosition.mockClear();
+        expect(await sentQuery(localOptions({ time_classes: undefined }))).not.toHaveProperty(
+            "timeClasses",
+        );
 
         mocks.searchPosition.mockClear();
-        const query = await sentQuery(localOptions({ exclude_fast_events: true }));
-        expect(query.excludeFastEvents).toBe(true);
+        const query = await sentQuery(localOptions({ time_classes: ["blitz"] }));
+        expect(query.timeClasses).toEqual(["blitz"]);
     });
 });
 

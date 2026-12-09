@@ -2,6 +2,13 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## Unreleased
+
+### Databases
+
+- The opening explorer of a database on your computer has time-control buttons in its header: All, Bullet, Blitz, Rapid and Classical. One click shows only that kind of game; click more to combine them, or All to show every game again. A game counts by its time control. A game without one counts by its tournament's name, so a "Rapid & Blitz" event counts as both, and a game with no clue at all counts as Classical. The buttons replace the "Exclude blitz, bullet, and armageddon tournaments" switch; if it was on, Rapid and Classical are chosen.
+- The first search in each database after this update prepares its search index again, once.
+
 ## 1.9.0
 
 This release opens chess books as PDFs beside the board and reads their diagrams, brings the website's Positional and Mixed puzzles to the Puzzles tab, opens every database in its own tab, and shows the official FIDE rating history on player cards.

@@ -54,6 +54,7 @@ use crate::{
 };
 
 use super::{GameQuery, SampleOrder};
+use crate::coach::review_cache::ReviewTimeClass;
 
 const MAX_SAMPLES: usize = 500;
 
@@ -78,8 +79,9 @@ pub struct PositionSearchQuery {
     pub position: Option<PositionQueryJs>,
     #[specta(optional)]
     pub wanted_result: Option<String>,
+    /// The time classes a game must count as; see `GameQuery::time_classes`.
     #[specta(optional)]
-    pub exclude_fast_events: Option<bool>,
+    pub time_classes: Option<Vec<ReviewTimeClass>>,
     #[specta(optional)]
     pub include_unknown_results: Option<bool>,
     #[specta(optional)]
@@ -100,7 +102,7 @@ impl From<PositionSearchQuery> for GameQuery {
             range2: query.range2,
             position: query.position,
             wanted_result: query.wanted_result,
-            exclude_fast_events: query.exclude_fast_events,
+            time_classes: query.time_classes,
             include_unknown_results: query.include_unknown_results,
             sample_order: query.sample_order,
             time_controls: query.time_controls,
@@ -877,9 +879,6 @@ fn elo_in_range(elo: i16, range: Option<(i32, i32)>) -> bool {
     range.is_none_or(|(min, max)| elo >= min && elo <= max)
 }
 
-/// Case-insensitive event-name substrings of fast events. Rapid is kept on purpose.
-const FAST_EVENT_NAME_TOKENS: [&str; 3] = ["blitz", "bullet", "armageddon"];
-
 #[cfg(test)]
 thread_local! {
     // Per thread, not per process: search_position_blocking reads it on the calling test's
@@ -896,36 +895,16 @@ static PROCESS_ENTRY_CALLS: AtomicUsize = AtomicUsize::new(0);
 #[cfg(test)]
 static MAINLINE_REPLAYS: std::sync::LazyLock<Mutex<HashMap<i32, usize>>> =
     std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
-#[cfg(test)]
-static EXCLUDE_FAST_SQL_COMPLETED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(test)]
 type GameIdLoadHook = Box<dyn FnOnce() -> Option<Result<HashSet<i32>, Error>>>;
 
 #[cfg(test)]
 thread_local! {
-    // Runs at the start of load_excluded_fast_game_ids and load_time_control_game_ids,
-    // inside the SQLite cancellation scope. Some(result) replaces the whole load.
+    // Runs at the start of load_time_control_game_ids, inside the SQLite cancellation scope.
+    // Some(result) replaces the whole load.
     static GAME_ID_LOAD_HOOK: std::cell::RefCell<Option<GameIdLoadHook>> =
         const { std::cell::RefCell::new(None) };
-}
-
-/// Ids of games whose event name contains a fast-event token. Runs as the
-/// entire body of one `with_sqlite_cancellation` scope.
-fn load_excluded_fast_game_ids(db: &mut SqliteConnection) -> Result<HashSet<i32>, Error> {
-    #[cfg(test)]
-    if let Some(result) = take_game_id_load_hook() {
-        return result;
-    }
-    let mut fast_events = events::table.select(events::id).into_boxed();
-    for token in FAST_EVENT_NAME_TOKENS {
-        fast_events = fast_events.or_filter(events::name.like(format!("%{token}%")));
-    }
-    let ids: Vec<i32> = games::table
-        .filter(games::event_id.eq_any(fast_events))
-        .select(games::id)
-        .load(db)?;
-    Ok(ids.into_iter().collect())
 }
 
 #[cfg(test)]
@@ -938,6 +917,28 @@ fn take_game_id_load_hook() -> Option<Result<HashSet<i32>, Error>> {
 /// Bounds of the renderer-supplied time-control allow-list.
 const MAX_TIME_CONTROLS: usize = 1024;
 const MAX_TIME_CONTROL_BYTES: usize = 64;
+
+/// The cache-key form of a time-class filter: an empty list is refused (the renderer sends none
+/// instead), the rest is sorted and de-duplicated so equivalent lists share one collision lock and
+/// one cache entry, and every class, the same search as no filter, becomes none.
+fn canonical_time_class_filter(
+    time_classes: &mut Option<Vec<ReviewTimeClass>>,
+) -> Result<(), Error> {
+    let Some(classes) = time_classes else {
+        return Ok(());
+    };
+    if classes.is_empty() {
+        return Err(Error::InvalidInput(
+            "time class filter names no time class".into(),
+        ));
+    }
+    classes.sort_unstable();
+    classes.dedup();
+    if classes.len() == crate::db::time_class::TIME_CLASSES.len() {
+        *time_classes = None;
+    }
+    Ok(())
+}
 
 /// Refuses an oversized allow-list, then sorts and de-duplicates it so
 /// equivalent lists share one collision lock and one cache entry.
@@ -1004,7 +1005,7 @@ fn matches_search_metadata(
     entry: SearchGameEntryRef<'_>,
     query: &GameQuery,
     wanted_result: Option<GameResult>,
-    excluded_fast_game_ids: Option<&HashSet<i32>>,
+    time_class_mask: Option<u8>,
     time_control_game_ids: Option<&HashSet<i32>>,
 ) -> bool {
     query.player1.is_none_or(|id| id == entry.white_id)
@@ -1023,7 +1024,7 @@ fn matches_search_metadata(
         )
         && elo_in_range(entry.white_elo, query.range1)
         && elo_in_range(entry.black_elo, query.range2)
-        && !excluded_fast_game_ids.is_some_and(|ids| ids.contains(&entry.id))
+        && time_class_mask.is_none_or(|mask| entry.time_classes & mask != 0)
         && time_control_game_ids.is_none_or(|ids| ids.contains(&entry.id))
 }
 
@@ -2280,9 +2281,6 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
     let moves_override = SEARCH_ENTRY_MOVES_OVERRIDE.take();
     // Omitted and explicit false are the same query and must share a cache key.
     let mut query = query;
-    if query.exclude_fast_events == Some(false) {
-        query.exclude_fast_events = None;
-    }
     if query.include_unknown_results == Some(false) {
         query.include_unknown_results = None;
     }
@@ -2290,6 +2288,7 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
         query.sample_order = None;
     }
     // Refused before the collision lock, the index or a connection is touched.
+    canonical_time_class_filter(&mut query.time_classes)?;
     normalize_time_controls(&mut query.time_controls)?;
     let database_handle = file;
     let target = resolve_search_target(authority, &database_handle)?;
@@ -2342,20 +2341,10 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
 
             let wanted_result = parse_wanted_result(query.wanted_result.as_deref())?;
 
-            let excluded_fast_game_ids: Option<HashSet<i32>> =
-                if query.exclude_fast_events == Some(true) {
-                    let ids =
-                        super::sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
-                            load_excluded_fast_game_ids(db)
-                        })?;
-                    #[cfg(test)]
-                    if instrument {
-                        EXCLUDE_FAST_SQL_COMPLETED.store(true, Ordering::SeqCst);
-                    }
-                    Some(ids)
-                } else {
-                    None
-                };
+            let time_class_mask = query
+                .time_classes
+                .as_deref()
+                .map(crate::db::time_class::time_class_mask);
 
             let time_control_game_ids: Option<HashSet<i32>> = match &query.time_controls {
                 Some(allowed) => Some(super::sqlite_cancellation::with_sqlite_cancellation(
@@ -2399,7 +2388,7 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
                     entry,
                     &query,
                     wanted_result,
-                    excluded_fast_game_ids.as_ref(),
+                    time_class_mask,
                     time_control_game_ids.as_ref(),
                 ) {
                     return Ok(());
@@ -2925,6 +2914,7 @@ mod progress_error_tests {
                 black_elo: 0,
                 fen: None,
                 moves: vec![],
+                time_classes: crate::db::time_class::NO_CLUE_TIME_CLASSES,
             })
             .collect();
         let (dir, app, handle, database, target, _source) =
@@ -5671,7 +5661,7 @@ mod tests {
             "startDate": "2020.01.01", "endDate": "2026.12.31",
             "range1": [1000, 2000], "range2": [1500, 2500],
             "position": { "fen": "startpos", "type_": "exact" },
-            "wantedResult": "draw", "excludeFastEvents": true,
+            "wantedResult": "draw", "timeClasses": ["rapid"],
             "includeUnknownResults": false, "sampleOrder": "date",
             "timeControls": ["600+5", ""]
         }))
@@ -5688,7 +5678,7 @@ mod tests {
                 type_: "exact".into(),
             }),
             wanted_result: Some("draw".into()),
-            exclude_fast_events: Some(true),
+            time_classes: Some(vec![ReviewTimeClass::Rapid]),
             include_unknown_results: Some(false),
             sample_order: Some(SampleOrder::Date),
             time_controls: Some(vec!["600+5".into(), String::new()]),
@@ -5749,6 +5739,7 @@ mod tests {
                         black_elo: 0,
                         fen: None,
                         moves: vec![],
+                        time_classes: crate::db::time_class::NO_CLUE_TIME_CLASSES,
                     }],
                 },
             );
@@ -7766,7 +7757,6 @@ mod tests {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             PROCESS_ENTRY_CALLS.store(0, Ordering::SeqCst);
             MAINLINE_REPLAYS.lock().unwrap().clear();
-            EXCLUDE_FAST_SQL_COMPLETED.store(false, Ordering::SeqCst);
             SEARCH_POSITION_INSTRUMENT.set(true);
             Self { _lock: lock }
         }
@@ -7816,9 +7806,9 @@ mod tests {
         let mut black_elo = base.clone();
         black_elo.range2 = Some((1, 100));
         queries.push(black_elo);
-        let mut fast = base.clone();
-        fast.exclude_fast_events = Some(true);
-        queries.push(fast);
+        let mut classical = base.clone();
+        classical.time_classes = Some(vec![ReviewTimeClass::Classical]);
+        queries.push(classical);
         for (i, query) in queries.into_iter().enumerate() {
             // A malformed sentinel makes any premature stream validation fail.
             // The same sentinel must fail replay for a metadata candidate below.
@@ -7897,7 +7887,7 @@ mod tests {
     }
 
     #[test]
-    fn position_search_exclude_fast_events_is_name_based() {
+    fn position_search_time_classes_follow_the_event_name_without_a_tag() {
         let (_dir, app, handle, _database) = filter_search_database(&[
             (
                 ("Firouzja", Some(2750)),
@@ -7912,149 +7902,75 @@ mod tests {
                 "Armageddon Final",
             ),
         ]);
-        assert!(FAST_EVENT_NAME_TOKENS.contains(&"blitz"));
-        assert!(!FAST_EVENT_NAME_TOKENS
-            .iter()
-            .any(|token| "rapid open".contains(token)));
-
-        let off = run_position_search(
-            &app,
-            &handle,
-            exact_position_query(STARTING_FEN),
-            "fast-off",
-        )
-        .unwrap();
-        assert_eq!(counted_games(&off), 5);
+        let search = |classes: Vec<ReviewTimeClass>, id: &str| {
+            let mut query = exact_position_query(STARTING_FEN);
+            query.time_classes = Some(classes);
+            sample_events(&run_position_search(&app, &handle, query, id).unwrap())
+        };
         assert_eq!(
-            sample_events(&off),
-            vec![
-                "Armageddon Final",
-                "Bullet Cup",
-                "Candidates",
-                "Rapid Open",
-                "World BLITZ Championship",
-            ]
-        );
-
-        let mut on_query = exact_position_query(STARTING_FEN);
-        on_query.exclude_fast_events = Some(true);
-        let on = run_position_search(&app, &handle, on_query, "fast-on").unwrap();
-        assert_eq!(counted_games(&on), 2);
-        assert_eq!(on.0[0].move_, "e4");
-        assert_eq!(sample_events(&on), vec!["Candidates", "Rapid Open"]);
-    }
-
-    #[test]
-    fn position_search_exclude_fast_events_sql_failure_is_an_error() {
-        let (_dir, app, handle, _database) = filter_search_database(&[(
-            ("Firouzja", Some(2750)),
-            ("So", Some(2750)),
-            "Titled Blitz Arena",
-        )]);
-        // Build the index first so the failure can only come from the exclude pass.
-        let built = run_position_search(
-            &app,
-            &handle,
-            exact_position_query(STARTING_FEN),
-            "sql-built",
-        )
-        .unwrap();
-        assert_eq!(counted_games(&built), 2);
-
-        let instrument = SearchInstrument::start();
-        GAME_ID_LOAD_HOOK.with(|hook| {
-            *hook.borrow_mut() = Some(Box::new(|| {
-                Some(Err(Error::InvalidInput(
-                    "injected exclude-fast SQL failure".into(),
-                )))
-            }));
-        });
-        let mut query = exact_position_query(STARTING_FEN);
-        query.exclude_fast_events = Some(true);
-        let result = run_position_search(&app, &handle, query, "sql-failure");
-        assert!(
-            matches!(
-                &result,
-                Err(Error::InvalidInput(message)) if message == "injected exclude-fast SQL failure"
+            search(
+                vec![ReviewTimeClass::Rapid, ReviewTimeClass::Classical],
+                "slow"
             ),
-            "{:?}",
-            result.as_ref().err()
+            vec!["Candidates", "Rapid Open"]
         );
-        assert!(!EXCLUDE_FAST_SQL_COMPLETED.load(Ordering::SeqCst));
-        assert_eq!(PROCESS_ENTRY_CALLS.load(Ordering::SeqCst), 0);
-        drop(instrument);
+        assert_eq!(
+            search(vec![ReviewTimeClass::Blitz], "blitz"),
+            vec!["Armageddon Final", "World BLITZ Championship"]
+        );
+        assert_eq!(
+            search(vec![ReviewTimeClass::Bullet], "bullet"),
+            vec!["Bullet Cup"]
+        );
+        assert_eq!(
+            search(vec![ReviewTimeClass::Classical], "classical"),
+            vec!["Candidates"]
+        );
     }
 
     #[test]
-    fn position_search_exclude_fast_events_cancels_during_event_sql_without_cache_publication() {
-        let (_dir, app, handle, _database) = filter_search_database(&[(
-            ("Firouzja", Some(2750)),
-            ("So", Some(2750)),
-            "Armageddon Final",
-        )]);
-        let state = app.state::<AppState>();
-        load_search_index(
-            &state.pgn_path_authority,
-            &state.database_repository,
-            &state.search_cache,
-            &handle,
-        )
-        .unwrap();
-        assert!(state
-            .search_cache
-            .results
-            .lock()
-            .unwrap()
-            .entries
-            .values
-            .is_empty());
+    fn position_search_time_classes_follow_a_parsed_tag_before_the_event_name() {
+        let (_dir, app, handle, database) = time_control_search_database();
+        // The 300+0 game's event names another speed: its tag must win over that name.
+        let mut db = SqliteConnection::establish(database.to_str().unwrap()).unwrap();
+        diesel::update(events::table.filter(events::name.eq("Blitz Game")))
+            .set(events::name.eq("Rapid Cup"))
+            .execute(&mut db)
+            .unwrap();
+        let search = |classes: Vec<ReviewTimeClass>, id: &str| {
+            let mut query = exact_position_query(STARTING_FEN);
+            query.time_classes = Some(classes);
+            sample_events(&run_position_search(&app, &handle, query, id).unwrap())
+        };
+        // "Rapid Game" is tagged 600+5 and "Rapid Cup" 300+0; "Empty Game" has an empty tag
+        // and a name that names no speed, so it counts as classical with the untagged game.
+        assert_eq!(
+            search(vec![ReviewTimeClass::Rapid], "tag-rapid"),
+            vec!["Rapid Game"]
+        );
+        assert_eq!(
+            search(vec![ReviewTimeClass::Blitz], "tag-blitz"),
+            vec!["Rapid Cup"]
+        );
+        assert_eq!(
+            search(vec![ReviewTimeClass::Classical], "tag-classical"),
+            vec!["Candidates", "Empty Game"]
+        );
+    }
 
-        let instrument = SearchInstrument::start();
-        let cancellation = CancellationToken::new();
-        let hook_token = cancellation.clone();
-        GAME_ID_LOAD_HOOK.with(|hook| {
-            *hook.borrow_mut() = Some(Box::new(move || {
-                hook_token.cancel();
-                None
-            }));
-        });
+    #[test]
+    fn position_search_refuses_an_empty_time_class_list() {
+        let (_dir, app, handle, _database) = filter_search_database(&[]);
         let mut query = exact_position_query(STARTING_FEN);
-        query.exclude_fast_events = Some(true);
-        let progress = JobProgress::new(app.clone(), "fast-cancel".into()).unwrap();
-        let permit = state.new_request.clone().try_acquire_owned().unwrap();
-        let result = search_position_blocking(
-            &state.pgn_path_authority,
-            &state.database_repository,
-            &state.search_cache,
-            permit,
-            progress.lease(),
-            app.clone(),
-            handle.clone(),
-            query,
-            &cancellation,
-            None,
-        );
-        assert!(
-            matches!(result, Err(Error::Cancellation)),
-            "{:?}",
-            result.as_ref().err()
-        );
-        assert!(cancellation.is_cancelled());
-        assert!(state
-            .search_cache
-            .results
-            .lock()
-            .unwrap()
-            .entries
-            .values
-            .is_empty());
-        assert_eq!(PROCESS_ENTRY_CALLS.load(Ordering::SeqCst), 0);
-        assert!(!EXCLUDE_FAST_SQL_COMPLETED.load(Ordering::SeqCst));
-        drop(instrument);
+        query.time_classes = Some(vec![]);
+        assert!(matches!(
+            run_position_search(&app, &handle, query, "classes-empty"),
+            Err(Error::InvalidInput(message)) if message.contains("names no time class")
+        ));
     }
 
     #[test]
-    fn position_search_exclude_fast_events_false_and_omitted_share_cache_key() {
+    fn position_search_equivalent_time_class_lists_share_cache_key() {
         let (_dir, app, handle, _database) = filter_search_database(&[]);
         let instrument = SearchInstrument::start();
 
@@ -8065,10 +7981,30 @@ mod tests {
         assert!(PROCESS_ENTRY_CALLS.load(Ordering::SeqCst) > 0);
         PROCESS_ENTRY_CALLS.store(0, Ordering::SeqCst);
 
-        let mut explicit_false = exact_position_query(STARTING_FEN);
-        explicit_false.exclude_fast_events = Some(false);
-        let cached = run_position_search(&app, &handle, explicit_false, "explicit-false").unwrap();
+        // Every class, permuted and repeated, is the same search as no filter.
+        let mut every = exact_position_query(STARTING_FEN);
+        every.time_classes = Some(vec![
+            ReviewTimeClass::Classical,
+            ReviewTimeClass::Bullet,
+            ReviewTimeClass::Rapid,
+            ReviewTimeClass::Blitz,
+            ReviewTimeClass::Bullet,
+        ]);
+        let cached = run_position_search(&app, &handle, every, "every-class").unwrap();
         assert_eq!(counted_games(&cached), 1);
+        assert_eq!(PROCESS_ENTRY_CALLS.load(Ordering::SeqCst), 0);
+
+        let mut slow = exact_position_query(STARTING_FEN);
+        slow.time_classes = Some(vec![ReviewTimeClass::Rapid, ReviewTimeClass::Classical]);
+        run_position_search(&app, &handle, slow, "slow").unwrap();
+        PROCESS_ENTRY_CALLS.store(0, Ordering::SeqCst);
+        let mut slow_permuted = exact_position_query(STARTING_FEN);
+        slow_permuted.time_classes = Some(vec![
+            ReviewTimeClass::Classical,
+            ReviewTimeClass::Rapid,
+            ReviewTimeClass::Classical,
+        ]);
+        run_position_search(&app, &handle, slow_permuted, "slow-permuted").unwrap();
         assert_eq!(PROCESS_ENTRY_CALLS.load(Ordering::SeqCst), 0);
         drop(instrument);
     }
@@ -8955,6 +8891,7 @@ mod signature_scan_tests {
             black_elo: 2000,
             fen: fen.map(str::to_owned),
             moves,
+            time_classes: crate::db::time_class::NO_CLUE_TIME_CLASSES,
         };
         (entry, positions)
     }

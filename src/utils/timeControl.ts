@@ -3,6 +3,14 @@ import { parseTimeControl } from "./clock";
 export const REVIEW_TIME_CLASSES = ["bullet", "blitz", "rapid", "classical"] as const;
 export type ReviewTimeClass = (typeof REVIEW_TIME_CLASSES)[number];
 
+/** The translation key of each class's name. */
+export const TIME_CLASS_NAME_KEYS = {
+    bullet: "TimeControl.Bullet",
+    blitz: "TimeControl.Blitz",
+    rapid: "TimeControl.Rapid",
+    classical: "TimeControl.Classical",
+} as const satisfies Record<ReviewTimeClass, string>;
+
 /**
  * Classifies a PGN `TimeControl` tag for stored game reviews and Coach insights (O6).
  *

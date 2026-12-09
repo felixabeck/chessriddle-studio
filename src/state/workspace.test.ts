@@ -3370,7 +3370,7 @@ test("tab explorer state round-trips on live writes, rejects invalid live writes
                 player_database: "db-main",
                 color: "black",
                 result: "any",
-                exclude_fast_events: true,
+                time_classes: ["rapid", "classical"],
             },
         },
     };

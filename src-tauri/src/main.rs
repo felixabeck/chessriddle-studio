@@ -2854,6 +2854,7 @@ mod search_cache_tests {
             black_elo: 0,
             fen: None,
             moves: vec![],
+            time_classes: crate::db::time_class::NO_CLUE_TIME_CLASSES,
         });
         changed
             .write_to(db::get_index_path(&second_database))

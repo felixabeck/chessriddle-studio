@@ -9,6 +9,7 @@ import {
     explorerFiltersFor,
     isDefaultExplorerFilters,
     normalizeExplorerFilters,
+    normalizeTimeClasses,
     replaceExplorerFilterDatabase,
     withExplorerFilters,
     withoutExplorerFilters,
@@ -29,10 +30,23 @@ test("a valid stored list parses to itself, so a read never rewrites it", () => 
             start_date: "2020.01.01",
             end_date: "2024.12.31",
             result: "draw",
-            exclude_fast_events: true,
+            time_classes: ["rapid", "classical"],
         }),
     ];
     expect(explorerFilterEntriesSchema.parse(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
+});
+
+test("the replaced fast-events switch reads as the rapid and classical time classes", () => {
+    const legacy = { ...elo, exclude_fast_events: true };
+    expect(explorerFilterEntriesSchema.parse([{ database: "a", filters: legacy }])).toEqual([
+        entry("a", { ...elo, time_classes: ["rapid", "classical"] }),
+    ]);
+    // Classes stored beside the switch win over it.
+    expect(
+        explorerFilterEntriesSchema.parse([
+            { database: "a", filters: { ...legacy, time_classes: ["blitz"] } },
+        ]),
+    ).toEqual([entry("a", { ...elo, time_classes: ["blitz"] })]);
 });
 
 test("an invalid or repeated element is dropped and the valid ones are kept", () => {
@@ -43,6 +57,8 @@ test("an invalid or repeated element is dropped and the valid ones are kept", ()
         { database: "extra-key", filters: elo, name: "Mega" },
         { database: "bad-date", filters: { ...elo, start_date: "2020-01-01" } },
         { database: "off-switch", filters: { ...elo, exclude_fast_events: false } },
+        { database: "no-classes", filters: { ...elo, time_classes: [] } },
+        { database: "bad-class", filters: { ...elo, time_classes: ["daily"] } },
         "not an entry",
         null,
         entry("a", defaultExplorerFilters()),
@@ -75,7 +91,7 @@ test("the owner schema keeps a database id whose filters the read schema would d
     expect(explorerFilterOwnersSchema.safeParse({ a: elo }).success).toBe(false);
 });
 
-test("the normal form drops a full Elo band, an unset switch and a colour without a player", () => {
+test("the normal form drops a full Elo band, every time class and a colour without a player", () => {
     expect(
         normalizeExplorerFilters({
             player: null,
@@ -84,7 +100,7 @@ test("the normal form drops a full Elo band, an unset switch and a colour withou
             end_date: undefined,
             result: "any",
             elo: [0, 3000],
-            exclude_fast_events: false,
+            time_classes: ["classical", "blitz", "rapid", "bullet"],
         }),
     ).toEqual(defaultExplorerFilters());
     expect(
@@ -97,22 +113,33 @@ test("the normal form drops a full Elo band, an unset switch and a colour withou
         end_date: "2024.12.31",
         result: "whitewon",
         elo: [0, 2990],
-        exclude_fast_events: true,
+        time_classes: ["blitz", "classical"],
     };
     expect(normalizeExplorerFilters(kept)).toEqual(kept);
+});
+
+test.each<
+    [string, Parameters<typeof normalizeTimeClasses>[0], ReturnType<typeof normalizeTimeClasses>]
+>([
+    ["absent", undefined, undefined],
+    ["empty", [], undefined],
+    ["every class", ["rapid", "bullet", "classical", "blitz"], undefined],
+    ["out of order and repeated", ["classical", "blitz", "classical"], ["blitz", "classical"]],
+])("time classes %s normalise", (_name, classes, expected) => {
+    expect(normalizeTimeClasses(classes)).toEqual(expected);
 });
 
 test.each<[string, Partial<ExplorerFilters>, boolean]>([
     ["nothing set", {}, true],
     ["a full Elo band", { elo: [0, 3000] }, true],
     ["a colour without a player", { color: "black" }, true],
-    ["an unset switch", { exclude_fast_events: false }, true],
+    ["every time class", { time_classes: ["bullet", "blitz", "rapid", "classical"] }, true],
     ["a player", { player: 1 }, false],
     ["a result", { result: "draw" }, false],
     ["a start date", { start_date: "2020.01.01" }, false],
     ["an end date", { end_date: "2020.01.01" }, false],
     ["an Elo band", { elo: [1, 3000] }, false],
-    ["the switch", { exclude_fast_events: true }, false],
+    ["a time class", { time_classes: ["blitz"] }, false],
 ])("filters with %s are default: %s", (_name, change, expected) => {
     expect(isDefaultExplorerFilters({ ...defaultExplorerFilters(), ...change })).toBe(expected);
 });

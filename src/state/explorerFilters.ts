@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { databaseKeyedEntriesSchema, databaseKeyedOwnersSchema } from "./databaseKeyedEntries";
 import type { LocalOptions } from "@/utils/db";
+import { REVIEW_TIME_CLASSES, type ReviewTimeClass } from "@/utils/timeControl";
 
 export const ELO_FILTER_MAX = 3000;
 
@@ -15,7 +16,7 @@ export function normalizeRange(range?: [number, number] | null): [number, number
 /** The board explorer's filters of one local database: every field its filter form can edit. */
 export type ExplorerFilters = Pick<
     LocalOptions,
-    "player" | "color" | "start_date" | "end_date" | "result" | "elo" | "exclude_fast_events"
+    "player" | "color" | "start_date" | "end_date" | "result" | "elo" | "time_classes"
 >;
 
 export type ExplorerFilterEntry = { database: string; filters: ExplorerFilters };
@@ -28,7 +29,11 @@ export const MAX_DATABASE_KEY_LENGTH = 512;
 
 const PGN_DATE = /^\d{4}\.\d{2}\.\d{2}$/;
 
-export const explorerFiltersSchema = z
+/**
+ * The stored filter fields. `exclude_fast_events` is the switch the time-class buttons replaced
+ * (2026-12-09); it is still read, and `readFastEventsSwitchAsTimeClasses` turns it into their equivalent.
+ */
+export const explorerFiltersObject = z
     .object({
         player: z.number().int().nullable(),
         color: z.enum(["white", "black"]),
@@ -36,9 +41,30 @@ export const explorerFiltersSchema = z
         end_date: z.string().regex(PGN_DATE).optional(),
         result: z.enum(["any", "whitewon", "draw", "blackwon"]),
         elo: z.tuple([z.number().finite(), z.number().finite()]).optional(),
+        time_classes: z
+            .array(z.enum(REVIEW_TIME_CLASSES))
+            .min(1)
+            .max(REVIEW_TIME_CLASSES.length)
+            .optional(),
         exclude_fast_events: z.literal(true).optional(),
     })
     .strict();
+
+/** The time classes the old "exclude blitz, bullet and armageddon" switch kept. */
+export const TIME_CLASSES_KEPT_BY_FAST_EVENTS_SWITCH: ReviewTimeClass[] = ["rapid", "classical"];
+
+/** Replaces the old switch with the time classes it kept; classes stored beside it win. */
+export function readFastEventsSwitchAsTimeClasses<
+    T extends { exclude_fast_events?: true; time_classes?: ReviewTimeClass[] },
+>(stored: T): Omit<T, "exclude_fast_events"> {
+    const { exclude_fast_events, ...filters } = stored;
+    if (!exclude_fast_events || filters.time_classes) return filters;
+    return { ...filters, time_classes: [...TIME_CLASSES_KEPT_BY_FAST_EVENTS_SWITCH] };
+}
+
+export const explorerFiltersSchema = explorerFiltersObject.transform(
+    readFastEventsSwitchAsTimeClasses,
+);
 
 const entrySchema = z
     .object({
@@ -60,12 +86,23 @@ export function defaultExplorerFilters(): ExplorerFilters {
 }
 
 /**
- * The one form filters are compared and stored in: a full Elo band is no Elo filter, an unset
- * fast-event switch is absent, and the colour is the default while no player is set.
+ * The time classes in display order without repeats; none or every class is no filter.
+ */
+export function normalizeTimeClasses(
+    classes: readonly ReviewTimeClass[] | undefined,
+): ReviewTimeClass[] | undefined {
+    const chosen = REVIEW_TIME_CLASSES.filter((timeClass) => classes?.includes(timeClass));
+    return chosen.length === 0 || chosen.length === REVIEW_TIME_CLASSES.length ? undefined : chosen;
+}
+
+/**
+ * The one form filters are compared and stored in: a full Elo band is no Elo filter, no or every
+ * time class is no time-class filter, and the colour is the default while no player is set.
  */
 export function normalizeExplorerFilters(filters: ExplorerFilters): ExplorerFilters {
     const player = filters.player ?? null;
     const elo = normalizeRange(filters.elo);
+    const timeClasses = normalizeTimeClasses(filters.time_classes);
     return {
         player,
         color: player === null ? "white" : filters.color,
@@ -73,7 +110,7 @@ export function normalizeExplorerFilters(filters: ExplorerFilters): ExplorerFilt
         ...(filters.end_date ? { end_date: filters.end_date } : {}),
         result: filters.result,
         ...(elo ? { elo: [elo[0], elo[1]] as [number, number] } : {}),
-        ...(filters.exclude_fast_events ? { exclude_fast_events: true } : {}),
+        ...(timeClasses ? { time_classes: timeClasses } : {}),
     };
 }
 
@@ -85,7 +122,7 @@ export function isDefaultExplorerFilters(filters: ExplorerFilters): boolean {
         normal.start_date === undefined &&
         normal.end_date === undefined &&
         normal.elo === undefined &&
-        normal.exclude_fast_events === undefined
+        normal.time_classes === undefined
     );
 }
 

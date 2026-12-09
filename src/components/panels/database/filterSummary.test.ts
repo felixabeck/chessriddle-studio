@@ -16,7 +16,7 @@ test.each<[string, Partial<ExplorerFilters>]>([
     ["nothing set", {}],
     ["a full Elo band", { elo: [0, 3000] }],
     ["a colour without a player", { color: "black" }],
-    ["an unset fast-event switch", { exclude_fast_events: false }],
+    ["every time class", { time_classes: ["bullet", "blitz", "rapid", "classical"] }],
 ])("filters with %s read as no filter", (_name, change) => {
     expect(summary(change)).toBe("Board.Database.NoFilter");
 });
@@ -35,7 +35,8 @@ test.each<[Partial<ExplorerFilters>, string]>([
     [{ result: "whitewon" }, "Board.Database.Local.Result.WhiteWon"],
     [{ result: "draw" }, "Board.Analysis.Tablebase.Draw"],
     [{ result: "blackwon" }, "Board.Database.Local.Result.BlackWon"],
-    [{ exclude_fast_events: true }, "Board.Database.FilterSummary.NoFastEvents"],
+    [{ time_classes: ["blitz"] }, "TimeControl.Blitz"],
+    [{ time_classes: ["classical", "rapid"] }, "TimeControl.Rapid, TimeControl.Classical"],
 ])("%j is summarised as %s", (change, expected) => {
     expect(summary(change)).toBe(expected);
 });
@@ -43,7 +44,7 @@ test.each<[Partial<ExplorerFilters>, string]>([
 test("several active filters are joined in a fixed order", () => {
     expect(
         summary({
-            exclude_fast_events: true,
+            time_classes: ["rapid", "classical"],
             result: "draw",
             end_date: "2024.12.01",
             elo: [1900, 2500],
@@ -55,7 +56,7 @@ test("several active filters are joined in a fixed order", () => {
             "Board.Database.Local.Elo 1900–2500",
             "Board.Database.FilterSummary.Until 2024-12-01",
             "Board.Analysis.Tablebase.Draw",
-            "Board.Database.FilterSummary.NoFastEvents",
+            "TimeControl.Rapid, TimeControl.Classical",
         ].join(" · "),
     );
 });
@@ -93,7 +94,8 @@ describe("explorer header catalogues", () => {
     const plain = {
         "Board.Database.Filters": "Filters",
         "Board.Database.NoFilter": "No filter",
-        "Board.Database.FilterSummary.NoFastEvents": "no blitz",
+        "Board.Database.TimeClasses": "Time control",
+        "Board.Database.TimeClasses.All": "All",
         "Board.Database.CompareWith": "Compare with a database",
         "Board.Database.RemoveComparison": "Remove comparison database",
         "Board.Database.GamesSource": "Games from",
@@ -128,7 +130,7 @@ describe("explorer header catalogues", () => {
                     start_date: "2020.01.31",
                     result: "draw",
                     elo: [1900, 2500],
-                    exclude_fast_events: true,
+                    time_classes: ["rapid", "classical"],
                 },
                 instance.t,
             );
