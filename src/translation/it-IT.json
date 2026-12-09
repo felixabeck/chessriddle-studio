@@ -2644,6 +2644,7 @@
     "Home.Personal.Ratings.Official": "Punteggio {{system}}",
     "Home.Personal.Ratings.OfficialKind": "Tipo di punteggio {{system}}",
     "Home.Personal.Ratings.OfficialLoading": "Caricamento dello storico del punteggio {{system}}…",
+    "Home.Personal.Ratings.OfficialOnly": "Il punteggio ufficiale {{system}}. Nessuna partita viene conteggiata.",
     "Home.Personal.Ratings.Rating": "Punteggio",
     "Home.PuzzleTraining": "Allenamento puzzles",
     "Home.RecentFiles.UntitledGame": "Partita senza titolo",

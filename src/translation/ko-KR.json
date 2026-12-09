@@ -2450,6 +2450,7 @@
     "Home.Personal.Ratings.Official": "{{system}} 레이팅",
     "Home.Personal.Ratings.OfficialKind": "{{system}} 레이팅 종류",
     "Home.Personal.Ratings.OfficialLoading": "{{system}} 레이팅 기록을 불러오는 중…",
+    "Home.Personal.Ratings.OfficialOnly": "공식 {{system}} 레이팅입니다. 대국은 집계되지 않습니다.",
     "Home.Personal.Ratings.Rating": "레이팅",
     "Home.PuzzleTraining": "퍼즐 훈련",
     "Home.RecentFiles.UntitledGame": "제목 없는 기보",

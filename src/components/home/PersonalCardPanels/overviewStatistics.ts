@@ -51,6 +51,11 @@ export type OverviewStatistics = {
 /** The Website and Account filter values that select everything. */
 export const ALL_WEBSITES = "All websites";
 export const ALL_ACCOUNTS = "All accounts";
+/**
+ * The Website filter's value for an official rating system's history: it names no site, so no
+ * game matches it.
+ */
+export const officialRatingWebsite = (systemId: string) => `rating-system:${systemId}`;
 
 /** The account provider behind each single-website filter value. */
 export const WEBSITE_SITE: Record<string, AccountSite> = {

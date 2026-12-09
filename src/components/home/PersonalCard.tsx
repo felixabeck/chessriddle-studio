@@ -309,9 +309,11 @@ function PersonalPlayerCard({
               isDatabase={isDatabase}
               // A database's games are over-the-board games, on the official scale. The Personal
               // card's games are online games, whose ratings are another scale.
-              officialRatings={
-                isDatabase ? { system: fideRatingSystem, playerName: name } : undefined
-              }
+              officialRatings={{
+                system: fideRatingSystem,
+                playerName: name,
+                placement: isDatabase ? "overTheBoard" : "websiteFilter",
+              }}
             />
           )}
         </Tabs.Panel>

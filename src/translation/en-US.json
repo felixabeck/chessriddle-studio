@@ -2547,6 +2547,7 @@
     "Home.Personal.Ratings.Official": "{{system}} rating",
     "Home.Personal.Ratings.OfficialKind": "{{system}} rating type",
     "Home.Personal.Ratings.OfficialLoading": "Loading {{system}} rating history…",
+    "Home.Personal.Ratings.OfficialOnly": "The official {{system}} rating. No games are counted.",
     "Home.Personal.Ratings.Rating": "Rating",
     "Home.PuzzleTraining": "Puzzle Training",
     "Home.RecentFiles.UntitledGame": "Untitled game",

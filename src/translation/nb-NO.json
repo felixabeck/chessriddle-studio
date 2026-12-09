@@ -2547,6 +2547,7 @@
     "Home.Personal.Ratings.Official": "{{system}}-rating",
     "Home.Personal.Ratings.OfficialKind": "{{system}}-ratingtype",
     "Home.Personal.Ratings.OfficialLoading": "Laster {{system}}-ratinghistorikk…",
+    "Home.Personal.Ratings.OfficialOnly": "Den offisielle {{system}}-ratingen. Ingen partier telles.",
     "Home.Personal.Ratings.Rating": "Rating",
     "Home.PuzzleTraining": "Oppgavetrening",
     "Home.RecentFiles.UntitledGame": "Parti uten tittel",

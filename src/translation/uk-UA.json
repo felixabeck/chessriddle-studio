@@ -2741,6 +2741,7 @@
     "Home.Personal.Ratings.Official": "Рейтинг {{system}}",
     "Home.Personal.Ratings.OfficialKind": "Тип рейтингу {{system}}",
     "Home.Personal.Ratings.OfficialLoading": "Завантаження історії рейтингу {{system}}…",
+    "Home.Personal.Ratings.OfficialOnly": "Офіційний рейтинг {{system}}. Партії не враховуються.",
     "Home.Personal.Ratings.Rating": "Рейтинг",
     "Home.PuzzleTraining": "Тренування задач",
     "Home.RecentFiles.UntitledGame": "Партія без назви",

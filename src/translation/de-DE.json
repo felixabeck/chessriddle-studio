@@ -2547,6 +2547,7 @@
     "Home.Personal.Ratings.Official": "{{system}}-Wertung",
     "Home.Personal.Ratings.OfficialKind": "{{system}}-Wertungsart",
     "Home.Personal.Ratings.OfficialLoading": "{{system}}-Wertungsverlauf wird geladen…",
+    "Home.Personal.Ratings.OfficialOnly": "Die offizielle {{system}}-Wertung. Es werden keine Partien gezählt.",
     "Home.Personal.Ratings.Rating": "Wertung",
     "Home.PuzzleTraining": "Puzzletraining",
     "Home.RecentFiles.UntitledGame": "Unbenannte Partie",

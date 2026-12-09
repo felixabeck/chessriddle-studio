@@ -2741,6 +2741,7 @@
     "Home.Personal.Ratings.Official": "Рейтинг {{system}}",
     "Home.Personal.Ratings.OfficialKind": "Тип рейтинга {{system}}",
     "Home.Personal.Ratings.OfficialLoading": "Загрузка истории рейтинга {{system}}…",
+    "Home.Personal.Ratings.OfficialOnly": "Официальный рейтинг {{system}}. Партии не учитываются.",
     "Home.Personal.Ratings.Rating": "Рейтинг",
     "Home.PuzzleTraining": "Тренировка задач",
     "Home.RecentFiles.UntitledGame": "Партия без названия",

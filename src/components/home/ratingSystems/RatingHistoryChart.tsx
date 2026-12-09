@@ -68,8 +68,8 @@ function monthLabel(date: number): string {
 /**
  * One rating kind's published ratings by month as a filled step curve: the rating holds until
  * the next published month. The official-ratings dialog shows the whole history, named by year.
- * The Ratings tab passes its date range, its date format and the player's game ratings, drawn as
- * dots over the curve.
+ * The Ratings tab passes its date range and date format, and next to over-the-board games the
+ * player's game ratings, drawn as dots over the curve.
  */
 export default function RatingHistoryChart({
   points,
@@ -124,7 +124,8 @@ export default function RatingHistoryChart({
         <YAxis
           domain={domain}
           ticks={domain && ratingTicks(domain)}
-          width={48}
+          // Sized to its labels, which grow with the text-size setting.
+          width="auto"
           allowDecimals={false}
         />
         <Tooltip

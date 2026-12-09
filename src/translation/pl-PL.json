@@ -2741,6 +2741,7 @@
     "Home.Personal.Ratings.Official": "Ranking {{system}}",
     "Home.Personal.Ratings.OfficialKind": "Rodzaj rankingu {{system}}",
     "Home.Personal.Ratings.OfficialLoading": "Wczytywanie historii rankingu {{system}}…",
+    "Home.Personal.Ratings.OfficialOnly": "Oficjalny ranking {{system}}. Partie nie są liczone.",
     "Home.Personal.Ratings.Rating": "Ranking",
     "Home.PuzzleTraining": "Trening zadań",
     "Home.RecentFiles.UntitledGame": "Partia bez tytułu",

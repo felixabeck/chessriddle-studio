@@ -1180,6 +1180,85 @@ test("accounts-puzzles-engines: home summary retains mixed-case owner games afte
     await capture("home-summary-exact-player-account-selected");
 });
 
+// The Personal card's games are online games, another scale than FIDE: a player linked to FIDE gets
+// FIDE as one more Website choice, which shows the official history alone, without games.
+test("accounts-puzzles-engines: home Ratings offers the linked FIDE history as a Website choice", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.clock.setFixedTime(new Date("2024-12-09T12:00:00Z"));
+    await page.setViewportSize({ width: 1440, height: 1600 });
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "sessions",
+            JSON.stringify([
+                {
+                    player: "Alex",
+                    updatedAt: Date.UTC(2026, 9, 4),
+                    lichess: {
+                        username: "alex",
+                        account: { id: "alex", username: "alex", perfs: {} },
+                    },
+                },
+            ]),
+        );
+        localStorage.setItem(
+            "player-rating-links",
+            JSON.stringify([{ playerName: "Alex", ids: [{ system: "fide", id: "4611578" }] }]),
+        );
+    });
+    await mockScenario({
+        commands: {
+            list_workspace_databases: { result: { entries: [summaryLichessDatabase], unread: [] } },
+            get_db_info: { result: summaryLichessInfo },
+            get_players: { result: { data: [{ id: 7, name: "alex", elo: 1500 }], count: 1 } },
+            get_players_game_info: { result: homeSummaryPlayerStatisticsFixture("alex", 3) },
+            get_public_lichess_json: {
+                byRequestKind: {
+                    fide: JSON.stringify({
+                        id: 4611578,
+                        name: "Alex, Sample",
+                        federation: "AUT",
+                        year: 2004,
+                        standard: 1987,
+                        rapid: 2011,
+                    }),
+                    // Lichess packs each monthly rating as YYYYMM followed by the 4-digit rating.
+                    fide_ratings: JSON.stringify({
+                        standard: [2023011902, 2023071948, 2024011941, 2024071987],
+                        rapid: [2023061990, 2024012011],
+                        blitz: [],
+                    }),
+                },
+            },
+        },
+    });
+    await page.goto("/accounts");
+    await page.getByRole("tab", { name: "Ratings", exact: true }).click();
+    const ratings = page.getByRole("tabpanel", { name: "Ratings", exact: true });
+    await expect(ratings.getByText("3 Games", { exact: true })).toBeVisible();
+
+    await ratings.getByRole("textbox", { name: "Website", exact: true }).click();
+    await page.getByRole("option", { name: "FIDE", exact: true }).click();
+    await expect(
+        ratings.getByText("The official FIDE rating. No games are counted.", { exact: true }),
+    ).toBeVisible();
+    await expect(ratings.getByText("Standard", { exact: true })).toBeVisible();
+    await expect(ratings.getByText("Rapid", { exact: true })).toBeVisible();
+    await expect(ratings.locator(".recharts-area")).toBeVisible();
+    await expect(ratings.locator(".recharts-line-dot")).toHaveCount(0);
+    await expect(ratings.getByRole("textbox", { name: "Time control", exact: true })).toHaveCount(
+        0,
+    );
+    await assertNoHorizontalOverflow();
+    await expect(ratings).toHaveScreenshot("home-ratings-fide-website.png");
+
+    await ratings.getByRole("textbox", { name: "Website", exact: true }).click();
+    await page.getByRole("option", { name: "Lichess", exact: true }).click();
+    await expect(ratings.getByText("3 Games", { exact: true })).toBeVisible();
+});
+
 for (const corner of [
     { width: 1440, scale: 100, locale: "en-US", copy: english.translation },
     { width: 800, scale: 100, locale: "en-US", copy: english.translation },

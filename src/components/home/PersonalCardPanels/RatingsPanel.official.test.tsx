@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   lookup: { isLoading: false, mutate: () => {} } as Lookup,
   linkedId: "123" as string | undefined,
   calls: [] as { system: unknown; playerName: string }[],
+  historyRequests: [] as unknown[],
 }));
 
 vi.mock("react-i18next", () => ({
@@ -33,8 +34,10 @@ vi.mock("@/components/home/ratingSystems/useRatings", () => ({
     mocks.calls.push({ system, playerName });
     return system ? mocks.linkedId : undefined;
   },
-  useRatingHistory: (system: unknown, id: string | undefined) =>
-    system && id ? mocks.lookup : { isLoading: false, mutate: () => {} },
+  useRatingHistory: (system: unknown, id: string | undefined) => {
+    if (system && id) mocks.historyRequests.push(system);
+    return system && id ? mocks.lookup : { isLoading: false, mutate: () => {} };
+  },
 }));
 vi.mock("@mantine/core", () => {
   const Container = ({ children, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
@@ -141,6 +144,33 @@ vi.mock("./TimeRangeSlider", () => ({
   ),
 }));
 
+vi.mock("./WebsiteAccountSelector", () => ({
+  default: ({
+    onWebsiteChange,
+    extraWebsites,
+  }: {
+    onWebsiteChange: (value: string) => void;
+    extraWebsites?: { value: string; label: string }[];
+  }) => (
+    <>
+      <button data-website="Lichess" onClick={() => onWebsiteChange("Lichess")} />
+      {extraWebsites?.map((option) => (
+        <button
+          key={option.value}
+          data-website={option.value}
+          onClick={() => onWebsiteChange(option.value)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </>
+  ),
+}));
+vi.mock("./TimeControlSelector", () => ({
+  default: () => <div data-testid="time-control-selector" />,
+}));
+
+import { officialRatingWebsite } from "./overviewStatistics";
 import RatingsPanel from "./RatingsPanel";
 
 const info: PlayerGameInfo = {
@@ -193,6 +223,7 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   mocks.calls = [];
+  mocks.historyRequests = [];
   mocks.linkedId = "123";
   mocks.lookup = { data: history, isLoading: false, mutate: vi.fn() };
 });
@@ -210,7 +241,9 @@ async function render(official: boolean) {
         info={info}
         isDatabase
         officialRatings={
-          official ? { system: fideRatingSystem, playerName: "Pressler, Paul" } : undefined
+          official
+            ? { system: fideRatingSystem, playerName: "Pressler, Paul", placement: "overTheBoard" }
+            : undefined
         }
       />,
     );
@@ -350,4 +383,109 @@ test("a narrowed slider clips the FIDE line, the dots and the counts to the wind
     { date: to, official: 1710, game: 1720 },
   ]);
   expect(byTestId("result-counts")?.textContent).toBe("0:1:0");
+});
+
+// The Personal card on Home: online games, another scale, so FIDE is a Website choice of its own.
+const onlineInfo: PlayerGameInfo = {
+  site_stats_data: [
+    {
+      site: "Lichess",
+      player: "Felix",
+      colors: [],
+      latest: [],
+      openings: [],
+      daily: [
+        // 3+2 online: blitz for FIDE, but online games are never filtered by FIDE kind.
+        {
+          date: "2012.03.10",
+          time_control: "180+2",
+          won: 1,
+          drawn: 0,
+          lost: 0,
+          max_player_elo: 2100,
+        },
+      ],
+    },
+  ],
+};
+
+async function renderPersonal() {
+  await act(async () => {
+    root.render(
+      <RatingsPanel
+        playerKey="Felix"
+        info={onlineInfo}
+        officialRatings={{
+          system: fideRatingSystem,
+          playerName: "Felix",
+          placement: "websiteFilter",
+        }}
+      />,
+    );
+  });
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>("[data-website='Lichess']")!.click();
+  });
+}
+
+test("on the Personal card FIDE is a Website choice, requested only when chosen", async () => {
+  await renderPersonal();
+
+  const fide = container.querySelector<HTMLButtonElement>(
+    `[data-website='${officialRatingWebsite("fide")}']`,
+  );
+  expect(fide?.textContent).toBe("FIDE");
+  // Lichess shows its own curve, every game counted, and FIDE is not requested.
+  expect(mocks.historyRequests).toEqual([]);
+  expect(byTestId("official-chart")).toBeNull();
+  expect(
+    JSON.parse(byTestId("game-chart")!.textContent!).map(
+      (row: { player_elo: number }) => row.player_elo,
+    ),
+  ).toEqual([2100]);
+  expect(byTestId("result-counts")?.textContent).toBe("1:0:0");
+
+  await act(async () => fide!.click());
+
+  expect(mocks.historyRequests.at(-1)).toBe(fideRatingSystem);
+  const rows = officialRows();
+  expect(rows[0]).toEqual({ date: monthStart("2010-01"), official: 1500 });
+  // The history alone: no games series, no results, no time control filter.
+  expect(rows.every((row) => row.game === undefined)).toBe(true);
+  expect(byTestId("line")).toBeNull();
+  expect(byTestId("result-counts")).toBeNull();
+  expect(byTestId("time-control-selector")).toBeNull();
+  expect(container.querySelector("[data-official-ratings-only]")?.textContent).toBe(
+    "Home.Personal.Ratings.OfficialOnly",
+  );
+  expect(container.querySelectorAll("[data-kind]")).toHaveLength(2);
+});
+
+test("without a FIDE link the Personal card offers no FIDE choice", async () => {
+  mocks.linkedId = undefined;
+  await renderPersonal();
+
+  expect(container.querySelector(`[data-website='${officialRatingWebsite("fide")}']`)).toBeNull();
+  expect(byTestId("time-control-selector")).not.toBeNull();
+  expect(mocks.historyRequests).toEqual([]);
+});
+
+test("on the Personal card a FIDE history still loading or failed shows its state instead", async () => {
+  mocks.lookup = { isLoading: true, mutate: vi.fn() };
+  await renderPersonal();
+  const fide = `[data-website='${officialRatingWebsite("fide")}']`;
+  await act(async () => container.querySelector<HTMLButtonElement>(fide)!.click());
+
+  expect(container.querySelector("[data-official-ratings-loading]")).not.toBeNull();
+  expect(byTestId("official-chart")).toBeNull();
+
+  const mutate = vi.fn();
+  mocks.lookup = { error: new Error("offline"), isLoading: false, mutate };
+  await renderPersonal();
+  await act(async () => container.querySelector<HTMLButtonElement>(fide)!.click());
+  expect(container.querySelector("[data-official-ratings-error]")).not.toBeNull();
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>("[data-testid='retry']")!.click(),
+  );
+  expect(mutate).toHaveBeenCalledTimes(1);
 });

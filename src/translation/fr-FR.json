@@ -2644,6 +2644,7 @@
     "Home.Personal.Ratings.Official": "Classement {{system}}",
     "Home.Personal.Ratings.OfficialKind": "Type de classement {{system}}",
     "Home.Personal.Ratings.OfficialLoading": "Chargement de l’historique du classement {{system}}…",
+    "Home.Personal.Ratings.OfficialOnly": "Le classement officiel {{system}}. Aucune partie n’est comptée.",
     "Home.Personal.Ratings.Rating": "Classement",
     "Home.PuzzleTraining": "Problèmes d'entrainement",
     "Home.RecentFiles.UntitledGame": "Partie sans titre",

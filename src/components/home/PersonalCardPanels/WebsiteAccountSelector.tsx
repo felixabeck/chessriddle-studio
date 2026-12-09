@@ -17,6 +17,8 @@ interface WebsiteAccountSelectorProps {
   sites?: AccountSite[];
   /** The website selected first instead of the first one offered. */
   initialWebsite?: string;
+  /** Rating sources offered after the sites, such as the linked official rating; no accounts. */
+  extraWebsites?: readonly { value: string; label: string }[];
 }
 
 const WebsiteAccountSelector = ({
@@ -26,6 +28,7 @@ const WebsiteAccountSelector = ({
   allowAll,
   sites: givenSites,
   initialWebsite,
+  extraWebsites,
 }: WebsiteAccountSelectorProps) => {
   const { t } = useTranslation();
   const sessions = useAtomValue(sessionsAtom);
@@ -46,8 +49,9 @@ const WebsiteAccountSelector = ({
     if (allowAll) {
       availableWebsites.unshift({ value: ALL_WEBSITES, label: t("Home.Accounts.AllWebsites") });
     }
+    availableWebsites.push(...(extraWebsites ?? []));
     return availableWebsites;
-  }, [allowAll, sites, t]);
+  }, [allowAll, sites, t, extraWebsites]);
   // The logos a Website filter value stands for; "All websites" shows every site the player has.
   const filterLogoSites = (value: string | null): AccountSite[] =>
     value === ALL_WEBSITES ? sites : value && WEBSITE_SITE[value] ? [WEBSITE_SITE[value]] : [];
@@ -106,7 +110,12 @@ const WebsiteAccountSelector = ({
         }}
         data={websites}
         allowDeselect={false}
-        leftSection={<SiteLogos sites={filterLogoSites(website)} decorative />}
+        // A rating source without a site logo, such as FIDE, keeps its label at the left edge.
+        leftSection={
+          filterLogoSites(website).length > 0 ? (
+            <SiteLogos sites={filterLogoSites(website)} decorative />
+          ) : undefined
+        }
         leftSectionWidth={siteLogosWidth(filterLogoSites(website).length) || undefined}
         renderOption={({ option }) => (
           <Group gap="xs" wrap="nowrap">

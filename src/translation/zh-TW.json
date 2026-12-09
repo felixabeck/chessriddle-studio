@@ -2450,6 +2450,7 @@
     "Home.Personal.Ratings.Official": "{{system}} 等級分",
     "Home.Personal.Ratings.OfficialKind": "{{system}} 等級分類型",
     "Home.Personal.Ratings.OfficialLoading": "正在載入 {{system}} 等級分歷史…",
+    "Home.Personal.Ratings.OfficialOnly": "官方 {{system}} 等級分。不統計對局。",
     "Home.Personal.Ratings.Rating": "等级分",
     "Home.PuzzleTraining": "谜题训练",
     "Home.RecentFiles.UntitledGame": "未命名棋局",

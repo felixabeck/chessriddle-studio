@@ -23,7 +23,7 @@ import { useLinkedRatingId, useRatingHistory } from "@/components/home/ratingSys
 import DateRangeTabs, { DateRange } from "./DateRangeTabs";
 import { parseCompleteDailyDate, summarizeDailyStats } from "./dailyStatsSummary";
 import type { AccountSite } from "@/utils/session";
-import { filterPlayerStats } from "./overviewStatistics";
+import { filterPlayerStats, officialRatingWebsite } from "./overviewStatistics";
 import {
   gradientStops,
   linearGradientProps,
@@ -63,11 +63,18 @@ function RatingsPanel({
   info: PlayerGameInfo;
   isDatabase?: boolean;
   /**
-   * The official rating system whose history is the main curve when `playerName` is linked to it;
-   * the games are then dots, and only the games of the chosen rating kind count. Absent, or
-   * without a link or published history, the curve is the games' ratings as before.
+   * The official rating system `playerName` may be linked to. Absent, or without a link or
+   * published history, the curve is the games' ratings as before. With a link:
+   * - `overTheBoard`: its history is the main curve for over-the-board games, which are dots, and
+   *   only the games of the chosen rating kind count.
+   * - `websiteFilter`: online games are another scale, so the system is one more choice in the Website
+   *   filter, showing its history alone.
    */
-  officialRatings?: { system: RatingSystem; playerName: string };
+  officialRatings?: {
+    system: RatingSystem;
+    playerName: string;
+    placement: "overTheBoard" | "websiteFilter";
+  };
   /**
    * A database player's online games: ratings of different sites and time controls are different
    * scales, so the curve shows one site's one category, starting with the one with the most
@@ -93,11 +100,26 @@ function RatingsPanel({
     dates: number[];
   } | null>(null);
 
-  const officialSystem = officialRatings?.system;
-  const officialLookup = useRatingHistory(
-    officialSystem,
-    useLinkedRatingId(officialSystem, officialRatings?.playerName ?? ""),
+  const officialId = useLinkedRatingId(officialRatings?.system, officialRatings?.playerName ?? "");
+  // The Website filter's value for the official rating, offered only once the player is linked.
+  const officialWebsite =
+    officialRatings?.placement === "websiteFilter" && officialId !== undefined
+      ? officialRatingWebsite(officialRatings.system.id)
+      : undefined;
+  const officialWebsites = useMemo(
+    () =>
+      officialWebsite && officialRatings
+        ? [{ value: officialWebsite, label: officialRatings.system.label }]
+        : undefined,
+    [officialWebsite, officialRatings],
   );
+  const officialOnly = officialWebsite !== undefined && website === officialWebsite;
+  // The history is requested only where it is shown.
+  const officialSystem =
+    officialRatings?.placement === "overTheBoard" || officialOnly
+      ? officialRatings?.system
+      : undefined;
+  const officialLookup = useRatingHistory(officialSystem, officialId);
   const officialHistory = officialLookup.data;
   const {
     kinds: officialKinds,
@@ -209,14 +231,17 @@ function RatingsPanel({
               allowAll={false}
               sites={onlineFilters?.sites}
               initialWebsite={onlineFilters?.initial?.website}
+              extraWebsites={officialWebsites}
             />
           )}
-          <TimeControlSelector
-            onTimeControlChange={setTimeControl}
-            website={website}
-            allowAll={false}
-            initialTimeControl={onlineFilters?.initial?.timeControl}
-          />
+          {!officialOnly && (
+            <TimeControlSelector
+              onTimeControlChange={setTimeControl}
+              website={website}
+              allowAll={false}
+              initialTimeControl={onlineFilters?.initial?.timeControl}
+            />
+          )}
         </div>
       )}
       <RatingKindSwitch
@@ -242,9 +267,15 @@ function RatingsPanel({
       )}
       <DateRangeTabs timeRange={dateRange} onTimeRangeChange={setDateRange} />
 
-      <Text pt="md" fw="bold" fz="lg" ta="center">
-        {summary.games} {t("Common.Games")}
-      </Text>
+      {officialOnly ? (
+        <Text pt="md" c="dimmed" ta="center" data-official-ratings-only>
+          {t("Home.Personal.Ratings.OfficialOnly", { system: officialSystem?.label })}
+        </Text>
+      ) : (
+        <Text pt="md" fw="bold" fz="lg" ta="center">
+          {summary.games} {t("Common.Games")}
+        </Text>
+      )}
       {dates.length > 1 && (
         <>
           {summary.games > 0 && (
@@ -263,10 +294,17 @@ function RatingsPanel({
                     : dates[timeRange.start],
                 end: dates[timeRange.end],
               }}
-              games={{
-                name: t("Home.Personal.Ratings.InGames"),
-                ratings: ratingData.map(({ date, player_elo }) => ({ date, rating: player_elo })),
-              }}
+              games={
+                officialOnly
+                  ? undefined
+                  : {
+                      name: t("Home.Personal.Ratings.InGames"),
+                      ratings: ratingData.map(({ date, player_elo }) => ({
+                        date,
+                        rating: player_elo,
+                      })),
+                    }
+              }
               formatDate={formatDate}
               height={300}
             />

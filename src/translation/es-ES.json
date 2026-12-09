@@ -2644,6 +2644,7 @@
     "Home.Personal.Ratings.Official": "Puntuación {{system}}",
     "Home.Personal.Ratings.OfficialKind": "Tipo de puntuación {{system}}",
     "Home.Personal.Ratings.OfficialLoading": "Cargando el historial de puntuación {{system}}…",
+    "Home.Personal.Ratings.OfficialOnly": "La puntuación oficial {{system}}. No se cuentan partidas.",
     "Home.Personal.Ratings.Rating": "Valoración",
     "Home.PuzzleTraining": "Entrenamiento de puzles",
     "Home.RecentFiles.UntitledGame": "Partida sin título",

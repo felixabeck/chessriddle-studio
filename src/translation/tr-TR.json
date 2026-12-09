@@ -2547,6 +2547,7 @@
     "Home.Personal.Ratings.Official": "{{system}} puanı",
     "Home.Personal.Ratings.OfficialKind": "{{system}} puan türü",
     "Home.Personal.Ratings.OfficialLoading": "{{system}} puan geçmişi yükleniyor…",
+    "Home.Personal.Ratings.OfficialOnly": "Resmî {{system}} puanı. Oyunlar sayılmaz.",
     "Home.Personal.Ratings.Rating": "Puan",
     "Home.PuzzleTraining": "Bulmaca çalışması",
     "Home.RecentFiles.UntitledGame": "Adsız oyun",
