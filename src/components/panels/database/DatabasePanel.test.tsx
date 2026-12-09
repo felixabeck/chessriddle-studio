@@ -1787,7 +1787,7 @@ describe("DatabasePanel", () => {
       expect(store.get(comparisonDbAtom)).toEqual(corr);
     });
 
-    describe("a pinned tab with a second database of its own", () => {
+    describe("a pinned tab with player tabs of its own", () => {
       /** Pinned to the reference with player 42; the app-wide comparison is the third database. */
       async function mountPinnedPair(list: ManagedDatabaseInfo[] = [readable, corrInfo, third]) {
         mocks.getDatabases.mockResolvedValue(databaseList(list));
@@ -1856,7 +1856,7 @@ describe("DatabasePanel", () => {
         expect(compareButton()).toBeUndefined();
       });
 
-      test("closing its last tab clears the tab's second database and nothing app-wide", async () => {
+      test("closing its last tab clears the tab's players and nothing app-wide", async () => {
         const { store } = await mountPinnedPair();
         await vi.waitFor(() => expect(sources()).toHaveLength(2));
         // The column has no remove button of its own: its tabs close it.
@@ -2859,7 +2859,7 @@ describe("DatabasePanel", () => {
         });
         expect(query.player1 ?? null).toBeNull();
         expect(progress).toBe(`${tabId}:comparison`);
-        expect(sources()[1].textContent).toContain("Board.Database.Players.TabBlack");
+        expect(selectedTab()?.textContent).toContain("Board.Database.Players.TabBlack");
 
         // Selecting the other tab searches the other player, White, every result.
         mocks.searchPosition.mockClear();
@@ -2993,12 +2993,29 @@ describe("DatabasePanel", () => {
 
       test("the tabs select, switch colour and result with one click, and close", async () => {
         const { store } = await mountMixed({ comparison: twoPlayers });
+        // Each player's games differ, so the games list shows whose search it is.
+        mocks.searchPosition.mockImplementation(
+          async (file: DatabaseHandle, query: { player1?: number; player2?: number }) =>
+            databaseHandleKey(file) === databaseHandleKey(corr)
+              ? [
+                  [],
+                  [
+                    game(
+                      query.player1 ?? query.player2 ?? 0,
+                      `Player ${query.player1 ?? query.player2}`,
+                    ),
+                  ],
+                ]
+              : [[], []],
+        );
         await vi.waitFor(() => expect(playerTabs()).toHaveLength(2));
         expect(selectedTab()?.textContent).toContain("Board.Database.Players.TabBlack");
 
         // Another tab: its player is searched and the games list follows it.
         await act(async () => playerTabs()[1].click());
         await vi.waitFor(() => expect(lastComparisonSearch()).toMatchObject({ player1: 8 }));
+        await vi.waitFor(() => expect(regionPanel("games").textContent).toContain("Player 8"));
+        expect(regionPanel("games").textContent).not.toContain("Player 7");
         expect(store.get(explorerGamesSourceFamily(tabId))).toBe("comparison");
         expect(
           regionPanel("games").querySelector('[aria-label="Board.Database.GamesSource"]')
@@ -3087,7 +3104,10 @@ describe("DatabasePanel", () => {
         expect(databaseSelect.value).toBe("Correspondence");
         await typeName("Carl");
         const [row] = await findResults();
+        // Each result names the player, the rating and the number of games.
         expect(row.textContent).toContain("Carlsen");
+        expect(row.textContent).toContain("2830");
+        expect(row.textContent).toContain("Files.GameCountSuffix 12");
         await act(async () =>
           row
             .querySelector<HTMLButtonElement>(
@@ -3105,6 +3125,45 @@ describe("DatabasePanel", () => {
         expect(store.get(explorerGamesSourceFamily(tabId))).toBe("comparison");
         await vi.waitFor(() => expect(lastComparisonSearch()).toMatchObject({ player1: 31 }));
         await vi.waitFor(() => expect(document.querySelector("[data-find-player]")).toBeNull());
+      });
+
+      test("with sixteen tabs stored and seven shown, an add drops the oldest hidden tab", async () => {
+        const locked: DatabaseHandle = { id: { id: "locked" }, kind: "database" };
+        mocks.queryPlayers.mockResolvedValue({
+          data: [{ id: 99, name: "Newcomer", elo: 2500, game_count: 4 }],
+          count: null,
+        });
+        const hidden = Array.from({ length: 9 }, (_, i) => tab(locked, 50 + i, "white", "any"));
+        const shown = Array.from({ length: 7 }, (_, i) => tab(corr, i + 1, "white", "any"));
+        const { store } = await mountMixed({
+          comparison: {
+            kind: "players",
+            entries: [...hidden, ...shown],
+            selected: { database: databaseHandleKey(corr), player: 1, color: "white" },
+          },
+          list: [readable, corrInfo, third, { ...unreadable, file: locked }],
+        });
+        await vi.waitFor(() => expect(playerTabs()).toHaveLength(7));
+        await act(async () =>
+          sources()[1]
+            .querySelector<HTMLButtonElement>('button[aria-label="Board.Database.Players.Add"]')!
+            .click(),
+        );
+        await typeName("New");
+        const [row] = await findResults();
+        await act(async () =>
+          row
+            .querySelector<HTMLButtonElement>(
+              'button[aria-label="Board.Database.Players.AddAsWhite Newcomer"]',
+            )!
+            .click(),
+        );
+        await vi.waitFor(() => expect(playerTabs()).toHaveLength(8));
+        const stored = store.get(comparisonDbAtom) as PlayersComparison;
+        expect(stored.entries).toHaveLength(16);
+        expect(stored.entries).not.toContainEqual(hidden[0]);
+        expect(stored.entries.slice(0, 8)).toEqual(hidden.slice(1));
+        expect(stored.entries.at(-1)).toEqual(tab(corr, 99, "white", "any"));
       });
 
       test("with eight tabs shown Find player adds nothing, and a hidden tab is kept through every write", async () => {

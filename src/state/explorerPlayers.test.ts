@@ -89,7 +89,7 @@ describe("writes", () => {
         expect(
             withSelectedPlayerChanged(
                 stored,
-                entry(3),
+                playerIdentity(entry(3)),
                 { result: "won" },
                 statusOf(["locked"], ["gone"]),
             )?.entries,
@@ -128,13 +128,48 @@ describe("writes", () => {
 
     test("a colour change moves the selection with the tab, or selects the existing tab", () => {
         const stored = value([entry(1), entry(2)], entry(2));
-        expect(withSelectedPlayerChanged(stored, entry(2), { color: "black" }, statusOf())).toEqual(
-            value([entry(1), entry(2, "mega", "black")], entry(2, "mega", "black")),
-        );
+        expect(
+            withSelectedPlayerChanged(
+                stored,
+                playerIdentity(entry(2)),
+                { color: "black" },
+                statusOf(),
+            ),
+        ).toEqual(value([entry(1), entry(2, "mega", "black")], entry(2, "mega", "black")));
         const both = value([entry(2), entry(2, "mega", "black")], entry(2));
-        expect(withSelectedPlayerChanged(both, entry(2), { color: "black" }, statusOf())).toEqual(
-            value([entry(2), entry(2, "mega", "black")], entry(2, "mega", "black")),
-        );
+        expect(
+            withSelectedPlayerChanged(
+                both,
+                playerIdentity(entry(2)),
+                { color: "black" },
+                statusOf(),
+            ),
+        ).toEqual(value([entry(2), entry(2, "mega", "black")], entry(2, "mega", "black")));
+    });
+
+    test("a change writes the stored entry, and a tab no longer stored changes nothing", () => {
+        // The shown tab may carry the list's own handle; the stored copy is what is written.
+        const storedHandle = {
+            ...entry(2),
+            database: { ...handle("mega"), stored: true } as never,
+        };
+        const stored = value([entry(1), storedHandle], entry(2));
+        expect(
+            withSelectedPlayerChanged(
+                stored,
+                playerIdentity(entry(2)),
+                { result: "won" },
+                statusOf(),
+            )?.entries[1],
+        ).toEqual({ ...storedHandle, result: "won" });
+        expect(
+            withSelectedPlayerChanged(
+                stored,
+                playerIdentity(entry(9)),
+                { result: "won" },
+                statusOf(),
+            ),
+        ).toEqual(stored);
     });
 
     test("closing tabs moves the selection, and the last tab leaves none", () => {

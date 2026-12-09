@@ -82,17 +82,19 @@ export function withPlayerSelected(
 }
 
 /**
- * Changes the selected tab's colour or result. A colour change moves the selection with the
- * entry; if the player already has a tab of that colour, that tab is selected instead.
+ * Changes the colour or result of the tab `from` names, as it is stored. A colour change moves
+ * the selection with the entry; if the player already has a tab of that colour, that tab is
+ * selected instead. A tab that is no longer stored changes nothing.
  */
 export function withSelectedPlayerChanged(
     value: PlayersComparison,
-    target: PlayerEntry,
+    from: PlayerIdentity,
     change: Partial<Pick<PlayerEntry, "color" | "result">>,
     status: (entry: PlayerEntry) => PlayerDatabaseStatus,
 ): PlayersComparison | null {
     const entries = withoutUnlisted(value.entries, status);
-    const from = playerIdentity(target);
+    const target = entries.find((entry) => samePlayerIdentity(playerIdentity(entry), from));
+    if (!target) return players(entries, value.selected);
     const next = { ...target, ...change };
     const to = playerIdentity(next);
     if (!samePlayerIdentity(from, to)) {

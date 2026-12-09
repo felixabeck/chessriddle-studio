@@ -512,9 +512,7 @@ function DatabasePanel() {
     !pinned &&
     firstSet &&
     comparison.kind === "none" &&
-    (comparisonLocalChoices.length > 0 ||
-      comparisonOnlineChoices.length > 0 ||
-      readableDatabases.length > 0);
+    (comparisonLocalChoices.length > 0 || comparisonOnlineChoices.length > 0);
 
   // The player tabs are written where they live: a pinned tab's own, else the app-wide comparison,
   // whose database or Lichess choice they replace. Until the database list has answered, a tab's
@@ -557,9 +555,9 @@ function DatabasePanel() {
     );
   const changeSelectedPlayer = (change: Partial<Pick<PlayerEntry, "color" | "result">>) => {
     if (comparison.kind !== "players") return;
-    const target = comparison.selected;
+    const from = playerIdentity(comparison.selected);
     updatePlayers(
-      (current, status) => current && withSelectedPlayerChanged(current, target, change, status),
+      (current, status) => current && withSelectedPlayerChanged(current, from, change, status),
     );
   };
   const findPlayerPopover = (target: ReactElement, defaultDatabase: DatabaseHandle | null) => (
