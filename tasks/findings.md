@@ -32780,7 +32780,7 @@ Fixed in cf864e22f: tests in `src-tauri/src/book/tests.rs` take the untested bra
 ## 2026-12-09 — filed through the inbox spool
 
 ### macOS CI: an opened book's page render intermittently answers UnreadableBook
-* **ID:** f-20261209-01 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261209-01 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 
 * **Impact class:** tooling
 * **Found by:** endgames row 61 push 279a11282, CI wait (Claude Code)
@@ -32791,6 +32791,10 @@ Fixed in cf864e22f: tests in `src-tauri/src/book/tests.rs` take the untested bra
 * **Proof:** job 147823146605 log (attempt 1); attempt 2 of the same run green.
 * **CI run:** 48163812714
 * **Fix:** find what `render_page` mapped to UnreadableBook on macOS (helper exit, timeout or decode error) and either fix the cause or give the test the helper deadline the product uses; the book-pdf build session owns the area.
+* **Handled 2026-12-09 (drain, Claude Code):** commit 3e3cb0626. The CI log carried no helper failure variant (map_helper_failure logs through `log::warn!`, and the test binary installs no logger), so the cause is the most plausible mechanism rather than a proven one. Measured locally on the debug test binary: the whole test takes 7.4 s alone (info calls ~0.4 s each, page and region ~3.3 s each) and 17.7 s pinned to 3 cores beside 6 busy loops. Optimizing every dependency (opt-level 2) only brought it to 4.6 s, because the crate's own unoptimized board search and recognition dominate. A 3-core contended run of all book/scoresheet/pdf_text tests did not reproduce. The helper children in tests are the unoptimized test binary itself, so the release-calibrated 30 s deadline (release render ~0.25 s) is a thin bound under the macOS runner's load. Fix: `HELPER_DEADLINE` is 120 s under `cfg(test)` and stays 30 s in release and dev builds. Deadline behaviour stays proven by the explicit short-deadline and watchdog tests. `map_helper_failure` now also prints the failure under `cfg(test)`, so a recurrence names its variant. If this test fails again with a non-Deadline variant, that points at a real macOS render failure and needs a new finding.
+* **Rejected:** optimizing dependencies in the dev profile (only about 1.6x faster, and a broad build change); raising the main crate's test opt-level (compile time and memory cost for every test build).
+* **Proof:** `cargo test --bins -- book:: coach::scoresheet coach::pdf_text` gave 257 passed; after the review notes, `book::` gave 145 passed; `pnpm checks:pre-review` green. Review: review-correctness APPROVED, review-root-cause APPROVED. Both of root-cause's notes (doc wording and the failure diagnostic) were adopted.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"ab1a3f6842688a7c5c5f3f9dfce125f981d0089e7d54c457be842ef73e8ae258","header_sha256":"ced597ce62ebb50b9e77ec702bf7c888e19e57a8947a099054217acf9cdffb28","header_status":"handled","input_sha256":"a8b4b798ba6e6898b0b5bd21aae63b94fe8fe0574fc98e98ed0a94ebf0435b66","kind":"mutation-receipt","operation":"eac7894c6f9bcdc8f97d92871d91db9878d9d40afeb226c10b5cbfbe8ca0095f","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-01"],"target":"f-20261209-01","v":1} -->
 
 ---
 
