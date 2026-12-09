@@ -32922,7 +32922,7 @@ Handled 2026-12-09 (Claude Code, direct route in worktree merge-search-index; pl
 
 ### A player tab's filters open with the From calendar already showing
 
-* **ID:** f-20261209-08 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261209-08 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 
 * **Impact class:** ux
 * **Found by:** explorer-speeds-player-tabs build run (Claude Code), from the red `e2e (2/3)` job of its own push
@@ -32933,3 +32933,6 @@ Handled 2026-12-09 (Claude Code, direct route in worktree merge-search-index; pl
 * **Proof:** `pnpm vitest run src/components/panels/database/DatabasePanel.test.tsx -t "second column's filters offer no player"` with the new focus assertion fails on 7cd2f782a ("expected 'Common.StartDate' not to be 'Common.StartDate'").
 * **Fix:** the player tab's form root takes the initial focus (`data-autofocus`, `tabIndex={-1}`), so no field opens on its own; unit test and e2e assert the form has focus and no calendar is open.
 * **Repair owner:** explorer-speeds-player-tabs build run (Claude Code session 7e490b29), 2026-12-09.
+
+Fixed in 99cafe1b6: a player tab's form takes the popover's initial focus (`data-autofocus`, `tabIndex={-1}`) and moves Tab/Shift+Tab to its first or last control, so no calendar opens on its own and focus stays in the popover. Unit tests (focus on the form, Shift+Tab inside, first column still focuses its player field) fail without the change; the container e2e passed 3/3 repeats of the preparation-board, player-tab and local-options tests. Reviewed by Grok root-cause, correctness and tests lenses (r1 two should-fix adopted, r2 all APPROVED).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"fc06208552b5a2caf555313e219f9c82906e55fc0574c2bc2855f9b5ec576ba2","header_sha256":"11e72281ba214b808980712cca0cec7a4261451bcc59988bca8901258797e1ad","header_status":"handled","input_sha256":"77534ebabce4e6836b212baccdf97ccb87541cd6f891b20f70e846e6970c3375","kind":"mutation-receipt","operation":"cce7ac4ef5f4624ddd076b6f70a195d105bd8fc15a8d28bbe5c1e1781e297f4d","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-08"],"target":"f-20261209-08","v":1} -->
