@@ -2,12 +2,45 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
-## Unreleased
+## 1.9.0
+
+This release opens chess books as PDFs beside the board and reads their diagrams, brings the website's Positional and Mixed puzzles to the Puzzles tab, opens every database in its own tab, and shows the official FIDE rating history on player cards.
+
+### New: chess books
+
+- Open a chess book (PDF) with "Open book" on the New Tab page or File → Open Book (PDF). The book opens in a Book panel beside the board of the same tab and is still there after a restart. If its file was moved, renamed or changed, "Open again…" opens it again.
+- Studio finds the diagrams on each page and reads their positions on this computer. Click a diagram to see the position beside the book's picture of it: correct a square, turn the board around for a diagram printed from Black's side, and set the side to move and castling. "Analyze" puts the position on the board as a new game, and the book stays open. For a diagram without an outline, use "Select diagram" and draw a box around it.
+- With an AI connection, the model can read a diagram instead, and "Analyze with the book's moves" also reads the moves the book gives after the diagram, with their variations, and puts them on the board. A move that cannot be played ends its line, and the move before it gets the comment "Unclear in the book:" followed by that move. The first time a picture from the book is sent to an AI connection, a notice says what is sent.
+
+### New: Positional and Mixed puzzles
+
+- The Puzzles tab's ChessRiddle training offers Positional and Mixed beside Tactics and Mistakes, as on chessriddle.com.
+- A Mixed puzzle first asks "What type of puzzle is this?". Answer Tactical or Positional, then solve it. Hint and Show solution are hidden until you answer.
+- For Mixed, the training settings set the positional percentage. Like the other training settings, it is your ChessRiddle account's setting. The motif applies to Tactics only.
+
+### Databases
+
+- Every database opens in its own tab: double-click it in the Library, or use Open database or Explore. Opening a database again opens another tab, so you can look at two players of one database, or players of two databases, side by side. Each tab keeps its own view, search, filters, sort and page, and its label names the database and the selected player or tournament. The tabs come back after a restart; up to 20 can be open.
+- A database made by merging databases or converting a PGN file gets its search index at once. A search that has to build the index first says "Preparing the search index for this database. This happens once and can take a minute for a large database." instead of waiting without a word.
+- The reference database you build on your computer now starts once its downloaded sources are ready, instead of stopping because a source was "not in the Library after its download". While it builds, the Library shows "Building:" with the database's name, the games done so far out of the total and a bar, above the list so it stays in view, and the card no longer says "Installed" before the build is done.
+- The Add Database and Add Puzzle lists grow with the window, so every Install button can be reached.
+
+### FIDE ratings
+
+- A database player linked to FIDE: the card's Ratings tab draws the official monthly FIDE rating, with a Standard, Rapid and Blitz switch. The player's games of that kind are dots on the curve, and the results and game count include only those games.
+- If you are linked to FIDE, FIDE is one more Website choice in the Ratings tab of the Home page's Personal card. It shows your FIDE rating history.
+- Scoresheet photos: the Photo panel offers "Find in FIDE list" for each player. Search the FIDE list, also with a corrected name, and choose "Use for this game": Studio writes the FIDE spelling into the game, links the player to FIDE and fills an empty Elo with the FIDE rating at the game's date.
 
 ### Endgames
 
+- The Endgames tab opens with a position as soon as the endgame's tables are ready.
 - Levels follow the decisions a position asks for: harder positions have more moments where only one move keeps the result and more moves that throw it away, no longer just more moves. A king-and-pawn position where the pawn simply runs to promotion comes only at the easiest level.
 - When you defend, Studio keeps trying to win: it avoids trades and repetitions while it can and plays on as long as you can still go wrong. After you have held the draw for 40 moves, the position counts as solved.
+
+### Fixed
+
+- Text you mark in a board tab, such as a Coach question or answer, stays marked after you release the mouse, so you can copy it.
+- With Show moves off, the ChessRiddle training no longer plays move sounds while the board keeps the puzzle position.
 
 ## 1.8.0
 
