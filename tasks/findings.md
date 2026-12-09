@@ -32880,7 +32880,7 @@ Duplicate of f-20261209-03: the same red (CI run 48236436154, e2e (2/3), convers
 ## 2026-12-09 — filed through the inbox spool
 
 ### Preparation snapshots red on master after the SAN font change
-* **ID:** f-20261209-07 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261209-07 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 
 * **Impact class:** tooling
 * **Found by:** database-tabs build run (Claude Code), while re-running database e2e specs
@@ -32891,3 +32891,6 @@ Duplicate of f-20261209-03: the same red (CI run 48236436154, e2e (2/3), convers
 * **Proof:** `node scripts/run-e2e-container.mjs e2e/opponent-preparation.spec.ts e2e/online-opponent.spec.ts` on origin/master fcf06c55d: 2 failed, 5 passed; diff images show only the SAN glyphs changing.
 * **Fix:** re-record the two baselines in the container (targeted `--update-snapshots=changed --grep`).
 * **Repair owner:** the database-tabs build run (Claude Code session 1dc32718), 2026-12-09.
+
+Re-recorded `opponent-preparation-tab` and `online-opponent-preparation` in the container in 1957db877; the diffs showed only the SAN glyphs moving to JetBrains Mono, as cdd13d196 intended. Both specs pass in the container afterwards (14 passed in the targeted re-record run).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"c58b90061e4061c002507e7269491edf692075244a218f42638e46212b32c96c","header_sha256":"29849f70299bab95cc69ce27eacb4413f1f1f55c73116e4a7099464af9348402","header_status":"handled","input_sha256":"3c4b12991225355971125aaf812d2b2c341dfdc5baaefebf8b668e926d644638","kind":"mutation-receipt","operation":"7ddee0a2861b2f59bf1eaee25a76fd62f097e539d41816de08e9f93c47467d2d","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-07"],"target":"f-20261209-07","v":1} -->
