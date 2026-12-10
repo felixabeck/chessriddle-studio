@@ -226,8 +226,10 @@ fn corrupt(change_id: &str, reason: &str) -> StoreOpError<NotebookError> {
     StoreOpError::Domain(NotebookError::Storage)
 }
 
-/// Inserts (or replaces) a snapshot row. Every key must be one of the table's columns (keys of
-/// change notes are skipped); anything else is a corrupt record.
+/// Puts a snapshot row back: inserted when gone, updated in place when present. Never a delete
+/// and reinsert, which the enforced foreign keys would answer by clearing every link to the row
+/// (a task's material, say). Every key must be one of the table's columns (keys of change notes
+/// are skipped); anything else is a corrupt record.
 fn restore_row(
     conn: &Connection,
     table: &str,
@@ -253,13 +255,26 @@ fn restore_row(
     if names.is_empty() {
         return Err(corrupt(change_id, "empty snapshot"));
     }
+    if !row.contains_key("Id") {
+        return Err(corrupt(change_id, "snapshot has no id"));
+    }
     let placeholders = (1..=names.len())
         .map(|i| format!("?{i}"))
         .collect::<Vec<_>>()
         .join(", ");
+    let updates = names
+        .iter()
+        .filter(|name| name.as_str() != "\"Id\"")
+        .map(|name| format!("{name} = excluded.{name}"))
+        .collect::<Vec<_>>();
+    let on_conflict = if updates.is_empty() {
+        "DO NOTHING".to_owned()
+    } else {
+        format!("DO UPDATE SET {}", updates.join(", "))
+    };
     conn.execute(
         &format!(
-            "INSERT OR REPLACE INTO {table} ({}) VALUES ({placeholders})",
+            "INSERT INTO {table} ({}) VALUES ({placeholders}) ON CONFLICT(Id) {on_conflict}",
             names.join(", ")
         ),
         rusqlite::params_from_iter(values.iter()),
@@ -267,22 +282,32 @@ fn restore_row(
     Ok(())
 }
 
-/// Clears tasks', session notes' and materials' references to areas that no longer exist
-/// (foreign keys are not enforced in `notebook.db3`).
-fn clear_dangling_area_refs(conn: &Connection) -> rusqlite::Result<()> {
-    for table in ["TrainingTasks", "TrainingSessionNotes", "TrainingMaterials"] {
-        conn.execute(
-            &format!(
-                "UPDATE {table} SET AreaId = NULL WHERE AreaId IS NOT NULL \
-                 AND AreaId NOT IN (SELECT Id FROM TrainingAreas)"
-            ),
-            [],
+/// Drops a snapshot's links to an area or a material deleted since the change. The tables
+/// reference both, and the bundled SQLite enforces foreign keys, so a stale link would refuse the
+/// whole undo.
+fn drop_missing_refs(conn: &Connection, row: &mut Map<String, Value>) -> rusqlite::Result<()> {
+    for (column, target) in [
+        ("AreaId", "TrainingAreas"),
+        ("MaterialId", "TrainingMaterials"),
+    ] {
+        let Some(Value::String(id)) = row.get(column) else {
+            continue;
+        };
+        let exists: bool = conn.query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM {target} WHERE Id = ?1)"),
+            [id],
+            |r| r.get(0),
         )?;
+        if !exists {
+            row.insert(column.to_owned(), Value::Null);
+        }
     }
     Ok(())
 }
 
 /// Puts a plan snapshot back: the plan row, exactly its areas (with their ids) and questions.
+/// Areas the snapshot keeps are updated in place, so links to them stay; only areas added since
+/// are deleted, and the enforced foreign keys clear the links to those.
 fn restore_plan(
     conn: &Connection,
     snapshot: &Value,
@@ -295,12 +320,37 @@ fn restore_plan(
     ) else {
         return Err(corrupt(change_id, "plan snapshot is incomplete"));
     };
-    conn.execute("DELETE FROM TrainingAreas", [])?;
-    conn.execute("DELETE FROM TrainingReviewQuestions", [])?;
+    let mut kept_ids = HashSet::new();
+    let mut area_rows = Vec::with_capacity(areas.len());
     for area in areas {
         let Some(area) = area.as_object() else {
             return Err(corrupt(change_id, "plan snapshot area is not a row"));
         };
+        let Some(id) = area.get("Id").and_then(Value::as_str) else {
+            return Err(corrupt(change_id, "plan snapshot area has no id"));
+        };
+        kept_ids.insert(id.to_owned());
+        area_rows.push(area);
+    }
+    let current_ids: Vec<String> = {
+        let mut stmt = conn.prepare("SELECT Id FROM TrainingAreas")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for id in &current_ids {
+        if kept_ids.contains(id) {
+            // Kept areas take their names back below; a temporary name first, as in the
+            // player's save, so two areas that swapped names never trip the unique name.
+            conn.execute(
+                "UPDATE TrainingAreas SET NameLower = ?1 WHERE Id = ?2",
+                rusqlite::params![format!("\0tmp_{id}"), id],
+            )?;
+        } else {
+            conn.execute("DELETE FROM TrainingAreas WHERE Id = ?1", [id])?;
+        }
+    }
+    conn.execute("DELETE FROM TrainingReviewQuestions", [])?;
+    for area in area_rows {
         restore_row(conn, "TrainingAreas", area, change_id)?;
     }
     for question in questions {
@@ -310,7 +360,6 @@ fn restore_plan(
         restore_row(conn, "TrainingReviewQuestions", question, change_id)?;
     }
     restore_row(conn, "TrainingPlan", plan, change_id)?;
-    clear_dangling_area_refs(conn)?;
     Ok(())
 }
 
@@ -1589,7 +1638,6 @@ fn restore_training_change(
             conn.execute("DELETE FROM TrainingPlan WHERE Id = 1", [])?;
             conn.execute("DELETE FROM TrainingAreas", [])?;
             conn.execute("DELETE FROM TrainingReviewQuestions", [])?;
-            clear_dangling_area_refs(conn)?;
         }
         (CoachChangeAction::Written, OwnedTable::Materials) => {
             return Err(corrupt(change_id, "material creation outside its undo"));
@@ -1609,7 +1657,7 @@ fn restore_training_change(
             restore_plan(conn, &snapshot, change_id)?;
         }
         (CoachChangeAction::Changed | CoachChangeAction::Deleted, _) => {
-            let snapshot: Map<String, Value> = record
+            let mut snapshot: Map<String, Value> = record
                 .previous_row
                 .as_deref()
                 .and_then(|raw| serde_json::from_str(raw).ok())
@@ -1617,8 +1665,8 @@ fn restore_training_change(
             if snapshot.get("Id").and_then(Value::as_str) != Some(record.entry_id.as_str()) {
                 return Err(corrupt(change_id, "snapshot is of another item"));
             }
+            drop_missing_refs(conn, &mut snapshot)?;
             restore_row(conn, table.table(), &snapshot, change_id)?;
-            clear_dangling_area_refs(conn)?;
         }
         (CoachChangeAction::Archived, _) => unreachable!("refused above"),
     }
@@ -2526,6 +2574,206 @@ mod tests {
             change_of(&store, &written.change_id).await.can_undo,
             "a fill is no player edit"
         );
+    }
+
+    #[tokio::test]
+    async fn undoing_a_delete_after_its_material_was_deleted_restores_the_item_without_it() {
+        let (store, _dir) = test_store().await;
+        let material = store
+            .create_material(super::super::CreateTrainingMaterialInput {
+                title: "Woodpecker".into(),
+                kind: None,
+                area_id: None,
+                location: None,
+                note: String::new(),
+            })
+            .await
+            .unwrap();
+        let task = store
+            .coach_add_task(
+                TURN.into(),
+                "2026-12-17".into(),
+                "Cycle 1".into(),
+                Some(30),
+                None,
+                Some(material.id.clone()),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(task.item.material_id.as_deref(), Some(material.id.as_str()));
+        let deleted = store
+            .coach_delete_item(
+                TURN.into(),
+                CoachChangeKind::Task,
+                task.item.id.clone(),
+                false,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        store.delete_material(material.id.clone()).await.unwrap();
+        store.undo_coach_change(deleted.change_id).await.unwrap();
+        let restored = store
+            .list_calendar(day("2026-12-17"))
+            .await
+            .unwrap()
+            .tasks
+            .into_iter()
+            .find(|t| t.id == task.item.id)
+            .unwrap();
+        assert_eq!(restored.material_id, None);
+        // The restored task can be changed again without a missing-material refusal.
+        store
+            .coach_change_task(
+                TURN.into(),
+                task.item.id.clone(),
+                CoachTaskPatch {
+                    title: Some("Cycle 2".into()),
+                    ..Default::default()
+                },
+                false,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn undoing_a_material_edit_keeps_the_links_to_it_and_a_task_change_keeps_its_links() {
+        let (store, _dir) = test_store().await;
+        let plan = store
+            .save_training_plan(plan_input("Goal", &["Tactics"]))
+            .await
+            .unwrap();
+        let area = plan.areas[0].id.clone();
+        let material = store
+            .create_material(super::super::CreateTrainingMaterialInput {
+                title: "Woodpecker".into(),
+                kind: None,
+                area_id: Some(area.clone()),
+                location: None,
+                note: String::new(),
+            })
+            .await
+            .unwrap();
+        let task = store
+            .coach_add_task(
+                TURN.into(),
+                "2026-12-17".into(),
+                "Cycle 1".into(),
+                Some(30),
+                Some(area.clone()),
+                Some(material.id.clone()),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        let edited = store
+            .coach_edit_material(
+                TURN.into(),
+                material.id.clone(),
+                CoachMaterialPatch {
+                    title: Some("Woodpecker Method".into()),
+                    ..Default::default()
+                },
+                true,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        store.undo_coach_change(edited.change_id).await.unwrap();
+        let changed = store
+            .coach_change_task(
+                TURN.into(),
+                task.item.id.clone(),
+                CoachTaskPatch {
+                    title: Some("Cycle 2".into()),
+                    ..Default::default()
+                },
+                false,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        store.undo_coach_change(changed.change_id).await.unwrap();
+        let restored = store
+            .list_calendar(day("2026-12-17"))
+            .await
+            .unwrap()
+            .tasks
+            .remove(0);
+        assert_eq!(restored.title, "Cycle 1");
+        assert_eq!(restored.material_id.as_deref(), Some(material.id.as_str()));
+        assert_eq!(restored.area_id.as_deref(), Some(area.as_str()));
+    }
+
+    #[tokio::test]
+    async fn undoing_a_plan_patch_keeps_links_to_its_areas_even_after_a_name_swap() {
+        let (store, _dir) = test_store().await;
+        let plan = store
+            .save_training_plan(plan_input("Goal", &["Tactics", "Endgames"]))
+            .await
+            .unwrap();
+        let tactics = plan.areas[0].id.clone();
+        let endgames = plan.areas[1].id.clone();
+        let task = player_task(&store, "Puzzles").await;
+        store
+            .update_task(UpdateTrainingTaskInput {
+                id: task.id.clone(),
+                date: task.date.clone(),
+                title: task.title.clone(),
+                minutes: task.minutes,
+                area_id: Some(tactics.clone()),
+                material_id: None,
+            })
+            .await
+            .unwrap();
+        let rename = |name: &str, new_name: &str| CoachAreaChange {
+            name: name.into(),
+            new_name: Some(new_name.into()),
+            weekly_target_minutes: None,
+        };
+        let patched = store
+            .coach_write_plan(
+                TURN.into(),
+                CoachPlanWrite::Patch(CoachPlanPatch {
+                    goal: Some("New goal".into()),
+                    areas_add: vec![SaveTrainingAreaInput {
+                        id: None,
+                        name: "Openings".into(),
+                        weekly_target_minutes: Some(30),
+                    }],
+                    areas_change: vec![
+                        rename("Tactics", "Swap"),
+                        rename("Endgames", "Tactics"),
+                        rename("Swap", "Endgames"),
+                    ],
+                    ..Default::default()
+                }),
+                true,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(patched.item.areas.len(), 3);
+        store.undo_coach_change(patched.change_id).await.unwrap();
+        let plan = store.get_training_plan().await.unwrap().plan.unwrap();
+        assert_eq!(plan.goal, "Goal");
+        let areas: Vec<(String, String)> = plan
+            .areas
+            .iter()
+            .map(|a| (a.id.clone(), a.name.clone()))
+            .collect();
+        assert_eq!(
+            areas,
+            vec![
+                (tactics.clone(), "Tactics".to_owned()),
+                (endgames, "Endgames".to_owned())
+            ]
+        );
+        let tasks = store.list_calendar(day("2026-12-17")).await.unwrap().tasks;
+        assert_eq!(tasks[0].area_id.as_deref(), Some(tactics.as_str()));
     }
 
     #[tokio::test]

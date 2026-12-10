@@ -1066,7 +1066,6 @@ impl MaterialFileStore {
                     return Ok(TextReplacement::NotText);
                 }
             }
-            let had_file = current.file.is_some();
             // One transaction: a failed write keeps neither the new text nor the kept one, and
             // drops no older kept text.
             keep_snapshot(&tx, &key, &material_id, &current)?;
@@ -1080,7 +1079,7 @@ impl MaterialFileStore {
                 cancel,
             )?;
             tx.commit()?;
-            Ok(TextReplacement::Replaced { had_file })
+            Ok(TextReplacement::Replaced)
         })
         .await
     }
@@ -1462,9 +1461,8 @@ const MATERIAL_UNDO_SQL: &str = "CREATE TABLE IF NOT EXISTS MaterialUndo ( \
 /// What a Coach text replacement came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TextReplacement {
-    Replaced {
-        had_file: bool,
-    },
+    /// The text was replaced, the previous file rows kept for undo.
+    Replaced,
     /// The material's file is a PDF, PGN or Word file, which the Coach does not replace.
     NotText,
 }
@@ -1960,7 +1958,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(first, TextReplacement::Replaced { had_file: false });
+        assert_eq!(first, TextReplacement::Replaced);
         fx.files
             .replace_text_keeping(
                 id.clone(),

@@ -1108,7 +1108,7 @@ impl TrainingWriteTools {
                     )
                     .await
                 {
-                    Ok(TextReplacement::Replaced { .. }) => {
+                    Ok(TextReplacement::Replaced) => {
                         patch.text_replaced = Some(key.clone());
                         kept = Some(key);
                     }
