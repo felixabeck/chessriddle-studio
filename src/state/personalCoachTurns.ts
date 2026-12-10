@@ -19,12 +19,15 @@ import { type GamesDigestLoadResult, loadGamesDigest } from "@/utils/coach/games
 import { loadTurnDatabases } from "@/utils/coach/lookupDatabases";
 import { buildCoachOverview } from "@/utils/coach/personalToolHandlers";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
+import { charCount } from "@/utils/coach/charCount";
 import {
     type AiTurnReservation,
     type Atoms,
     createAiTurnController,
+    MAX_CHAT_PICTURES,
     NATIVE_READ_RESERVATION,
 } from "./aiTurnController";
+import { MAX_QUESTION_CHARS } from "./coach";
 import { coachWritesAtom } from "./atoms/coachWrites";
 import { fileWorkspaceAtom } from "./atoms/directories";
 import { closingTabsAtom, tabsAtom } from "./atoms/tabs";
@@ -39,10 +42,13 @@ import {
     type PersonalAnswerMessage,
     personalCoachNoticeAcceptedAtom,
     personalConversationAtom,
+    personalDraftAtom,
     personalHistory,
+    personalReturnedPicturesAtom,
     type PersonalRunningTurn,
     personalRunningTurnAtom,
     personalSetupCheckAtom,
+    personalWaitingQuestionAtom,
 } from "./personalCoach";
 
 type TerminalUpdate = Extract<PersonalTurnUpdate, { type: "completed" | "cancelled" | "failed" }>;
@@ -459,14 +465,103 @@ const controller = createAiTurnController<
 
 /**
  * Starts one personal Coach turn for this window. Returns immediately if a turn is already running.
- * Loads the games digest, reserves a window-owned native read ticket, checks acceptance after
- * every wait, and keeps the composer held until `personal_turn` settles.
+ * Loads the games digest, reserves a window-owned native read ticket and checks acceptance after
+ * every wait. When the turn has settled, a question that waited for it goes out or comes back
+ * (`settleWaitingQuestion`).
  */
-export function sendPersonalCoachMessage(
+export async function sendPersonalCoachMessage(
     atoms: Atoms,
     request: PersonalSendRequest,
 ): Promise<void> {
-    return controller.send(atoms, request);
+    const outcome = await controller.send(atoms, request);
+    // Refused because another turn runs: a waiting question waits for that one.
+    if (outcome === null) return;
+    settleWaitingQuestion(atoms, outcome.appended && outcome.answer.state === "completed");
+}
+
+/** Why a question could not be added to the waiting one. */
+export type WaitingQuestionRefusal = "tooLong" | "tooManyPictures";
+
+/**
+ * Lets `request` wait for the running answer (2026-12-10). A question already waiting takes this
+ * one after a blank line, with its pictures; the newest request's model, page and board go out.
+ * Refused, and nothing changes, when the joined question would be longer than a question may be
+ * or carry more pictures than one may. With no turn running any more it is sent at once.
+ */
+export function addWaitingQuestion(
+    atoms: Atoms,
+    request: PersonalSendRequest,
+): WaitingQuestionRefusal | null {
+    const running = atoms.get(personalRunningTurnAtom);
+    const waiting = atoms.get(personalWaitingQuestionAtom);
+    const question = waiting
+        ? `${waiting.request.question}\n\n${request.question}`
+        : request.question;
+    const pictures = [...(waiting?.request.pictures ?? []), ...(request.pictures ?? [])];
+    if (charCount(question.trim()) > MAX_QUESTION_CHARS) return "tooLong";
+    if (pictures.length > MAX_CHAT_PICTURES) return "tooManyPictures";
+    const joined: PersonalSendRequest = { ...request, question, pictures };
+    if (pictures.length === 0) delete joined.pictures;
+    // The answer ended before the question arrived: nothing to wait for, it goes out now.
+    if (controller.activeTurnCount() === 0) {
+        atoms.set(personalWaitingQuestionAtom, null);
+        void sendPersonalCoachMessage(atoms, joined);
+        return null;
+    }
+    atoms.set(personalWaitingQuestionAtom, {
+        request: joined,
+        afterOrphan: waiting ? waiting.afterOrphan : (running?.orphaned ?? false),
+        version: (waiting?.version ?? 0) + 1,
+    });
+    return null;
+}
+
+/** Takes the waiting question out of the line, for the composer to edit or to drop. */
+export function takeWaitingQuestion(atoms: Atoms): PersonalSendRequest | null {
+    const waiting = atoms.get(personalWaitingQuestionAtom);
+    if (!waiting) return null;
+    atoms.set(personalWaitingQuestionAtom, null);
+    return waiting.request;
+}
+
+/**
+ * Gives the waiting question back to the composer, to edit (↑, its pencil) or because it will not
+ * go out: its text before whatever the draft holds, its pictures to the composer's own
+ * (`personalReturnedPicturesAtom`). Returns whether a question was waiting.
+ */
+export function returnWaitingQuestion(atoms: Atoms): boolean {
+    const request = takeWaitingQuestion(atoms);
+    if (!request) return false;
+    atoms.set(personalDraftAtom, (draft) =>
+        draft.trim() === "" ? request.question : `${request.question}\n\n${draft}`,
+    );
+    // Also without pictures: the composer then knows a waiting question came back.
+    const pictures = request.pictures ?? [];
+    atoms.set(personalReturnedPicturesAtom, (current) => [...(current ?? []), ...pictures]);
+    return true;
+}
+
+/**
+ * The running turn is over: a waiting question goes out when the answer ended normally in its
+ * conversation, or when it was sent after that turn was orphaned; otherwise it goes back to the
+ * composer. A turn that began meanwhile (a start request) keeps it waiting for that one.
+ */
+function settleWaitingQuestion(atoms: Atoms, answered: boolean): void {
+    const waiting = atoms.get(personalWaitingQuestionAtom);
+    if (!waiting) return;
+    if (controller.activeTurnCount() > 0) return;
+    // It would not start: the player turned the Coach off for its connection meanwhile, or the
+    // board tab it was asked from began to close. It goes back instead of ending as cancelled.
+    const { request } = waiting;
+    const cannotStart =
+        !atoms.get(personalCoachNoticeAcceptedAtom).includes(request.connection) ||
+        (request.board !== undefined && personalBoardAbandoned(atoms, request.board));
+    if ((!answered && !waiting.afterOrphan) || cannotStart) {
+        returnWaitingQuestion(atoms);
+        return;
+    }
+    atoms.set(personalWaitingQuestionAtom, null);
+    void sendPersonalCoachMessage(atoms, waiting.request);
 }
 
 /** Routes one personal Coach turn event. Only text, reset and activity updates are applied. */
@@ -476,12 +571,16 @@ export function applyPersonalTurnEvent(atoms: Atoms, event: PersonalTurnEvent): 
 
 /** Asks the running personal Coach turn to stop via its reservation ticket. */
 export function stopPersonalCoachTurn(atoms: Atoms): void {
+    // A stop also stops what waits for the answer: the question goes back at once.
+    if (controller.activeTurnCount() > 0) returnWaitingQuestion(atoms);
     controller.stop(atoms);
 }
 
 /** Starts a fresh personal Coach conversation. Any running turn is stopped and orphaned. */
 export function startNewPersonalConversation(atoms: Atoms): void {
     messageChangeTokens.clear();
+    // A question waiting in the old conversation goes back to the composer, not into the new one.
+    returnWaitingQuestion(atoms);
     controller.startNewConversation(atoms);
     void checkPersonalCoachSetup(atoms);
 }

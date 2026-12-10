@@ -83,7 +83,12 @@ function measuredPanel(element: HTMLDivElement | null) {
   });
 }
 
-function render(newestMessageId: string | undefined, running: boolean, lines: string[]) {
+function render(
+  newestMessageId: string | undefined,
+  running: boolean,
+  lines: string[],
+  askedKey?: number,
+) {
   act(() =>
     root.render(
       <MantineProvider>
@@ -93,6 +98,7 @@ function render(newestMessageId: string | undefined, running: boolean, lines: st
             emptyText="empty"
             running={running}
             newestMessageId={newestMessageId}
+            askedKey={askedKey}
           >
             {lines.map((line) => (
               <p key={line}>{line}</p>
@@ -304,6 +310,15 @@ describe("sticking to the end", () => {
     content = 660;
     render("a1", true, ["question 1", "answer 1", "question 2"]);
     expect(viewTop).toBe(460);
+    expect(latest()).toBeNull();
+  });
+
+  test("a question that waits for the running answer is shown at once too (2026-12-10)", () => {
+    render("a1", true, ["question 1", "answer 1", "question 2"]);
+    readerScrolls(50);
+    content = 700;
+    render("a1", true, ["question 1", "answer 1", "question 2", "waiting"], 1);
+    expect(viewTop).toBe(500);
     expect(latest()).toBeNull();
   });
 });

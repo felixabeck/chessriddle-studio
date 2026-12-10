@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { AiModelSelectionState } from "@/components/panels/coach/AiModelSelection";
 import type { PersonalCoachSend } from "./usePersonalCoachSend";
 
-const mocks = vi.hoisted(() => ({ sendPersonalCoachMessage: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  sendPersonalCoachMessage: vi.fn(),
+  addWaitingQuestion: vi.fn(),
+}));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "de-DE" } }),
@@ -18,6 +21,7 @@ vi.mock("@tanstack/react-router", () => ({
 
 vi.mock("@/state/personalCoachTurns", () => ({
   sendPersonalCoachMessage: mocks.sendPersonalCoachMessage,
+  addWaitingQuestion: mocks.addWaitingQuestion,
 }));
 
 const { usePersonalCoachSend } = await import("./usePersonalCoachSend");
@@ -118,5 +122,35 @@ describe("usePersonalCoachSend", () => {
     act(() => latest.send("Hello"));
 
     expect(mocks.sendPersonalCoachMessage).not.toHaveBeenCalled();
+  });
+
+  test("wait hands the same request to the waiting line, with its pictures (2026-12-10)", async () => {
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    store.set(personalRunningTurnAtom, {
+      question: "Earlier",
+      text: "",
+      activity: null,
+      stopping: false,
+      orphaned: false,
+    } as never);
+    mocks.addWaitingQuestion.mockReturnValueOnce(null).mockReturnValueOnce("tooLong");
+    await render(selection("model-a"));
+
+    expect(latest.wait("And then?", ["data:a"])).toBeNull();
+    expect(mocks.addWaitingQuestion).toHaveBeenCalledWith(store, {
+      question: "And then?",
+      pictures: ["data:a"],
+      connection: "conn-1",
+      model: "model-a",
+      effort: "high",
+      language: "de-DE",
+      page: "coach",
+    });
+    expect(latest.wait("Too long")).toBe("tooLong");
+    expect(mocks.sendPersonalCoachMessage).not.toHaveBeenCalled();
+
+    await render(selection(null));
+    expect(latest.wait("No model")).toBe("notReady");
+    expect(mocks.addWaitingQuestion).toHaveBeenCalledTimes(2);
   });
 });

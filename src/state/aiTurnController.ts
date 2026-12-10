@@ -220,6 +220,9 @@ export type AiTurnControllerConfig<
     ) => void;
 };
 
+/** How a turn ended: its answer, and whether it was added to the conversation that asked it. */
+export type AiTurnOutcome<TAnswer> = { answer: TAnswer; appended: boolean };
+
 export function createAiTurnController<
     TRequest extends { question: string; pictures?: string[] },
     TPrepared,
@@ -230,6 +233,8 @@ export function createAiTurnController<
 >(config: AiTurnControllerConfig<TRequest, TPrepared, TAnswer, TRunning, TUpdate, TTerminal>) {
     let activeTurn: ActiveAiTurn | null = null;
     let activeRequest: TRequest | null = null;
+    // How each turn ended, read by `send` once the turn is over; dropped with the turn.
+    const outcomes = new WeakMap<ActiveAiTurn, AiTurnOutcome<TAnswer>>();
 
     function publish(atoms: Atoms, update: (turn: TRunning | null) => TRunning | null) {
         atoms.set(config.runningTurnAtom, update);
@@ -271,6 +276,7 @@ export function createAiTurnController<
         publish(atoms, () => null);
         const answer = config.answerOf(update, request);
         const appended = appendExchange(atoms, active, answer);
+        outcomes.set(active, { answer, appended });
         if (commandSettled) {
             config.onCommandSettled?.(atoms, {
                 turnId: active.turnId,
@@ -280,8 +286,12 @@ export function createAiTurnController<
         }
     }
 
-    async function send(atoms: Atoms, request: TRequest): Promise<void> {
-        if (activeTurn !== null) return;
+    /**
+     * Runs one turn and resolves when it is over, with how it ended; `null` when it did not start
+     * because another turn is running. The turn is active from the synchronous part of the call on.
+     */
+    async function send(atoms: Atoms, request: TRequest): Promise<AiTurnOutcome<TAnswer> | null> {
+        if (activeTurn !== null) return null;
         const conversation = atoms.get(config.conversationAtom);
         const active: ActiveAiTurn = {
             turnId: crypto.randomUUID(),
@@ -299,7 +309,11 @@ export function createAiTurnController<
             const running = config.createRunningTurn(request.question);
             return active.pictures.length > 0 ? { ...running, pictures: active.pictures } : running;
         });
+        await run(atoms, request, active);
+        return outcomes.get(active) ?? null;
+    }
 
+    async function run(atoms: Atoms, request: TRequest, active: ActiveAiTurn): Promise<void> {
         const abandoned = () =>
             active.stopRequested ||
             active.orphaned ||
@@ -320,7 +334,10 @@ export function createAiTurnController<
                     activeTurn = null;
                     activeRequest = null;
                     publish(atoms, () => null);
-                    appendExchange(atoms, active, answer);
+                    outcomes.set(active, {
+                        answer,
+                        appended: appendExchange(atoms, active, answer),
+                    });
                     return;
                 }
                 const primaryFailure = safeFailureContext(cause);

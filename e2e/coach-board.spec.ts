@@ -600,3 +600,65 @@ test("the Coach's transcript keeps its end in view: a sent question at once, not
     await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1);
     await expect(latest).toHaveCount(0);
 });
+
+test("a question sent while the Coach answers waits, comes back with ↑ to edit, and goes out when the answer ends", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
+    await prepareCoach(page);
+    await mockScenario({
+        commands: {
+            ...commands(),
+            personal_turn: {
+                results: [longAnswer("Time management", 2), longAnswer("Quiet positions", 2)],
+                hold: true,
+            },
+        },
+    });
+
+    await page.goto("/coach");
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
+    const dock = page.getByTestId("assistant-panel");
+    await expect(dock).toHaveAttribute("data-mode", "coach");
+
+    await askCoach(dock, "How should I use my clock?");
+    await expect(dock.getByTestId("personal-coach-running")).toBeVisible();
+    // Send stays beside Stop; the next question waits for the answer.
+    await expect(dock.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+    await askCoach(dock, "And what about quiet positions?");
+    const waiting = dock.getByTestId("personal-coach-waiting");
+    await expect(waiting).toContainText("And what about quiet positions?");
+    await expect(waiting).toContainText("Sent when the answer ends");
+    await expect(composerOf(dock)).toHaveValue("");
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(dock).toHaveScreenshot("coach-board-waiting-question.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // ↑ in the empty field brings it back to edit; Enter lets it wait again.
+    await composerOf(dock).press("ArrowUp");
+    await expect(waiting).toHaveCount(0);
+    await expect(composerOf(dock)).toHaveValue("And what about quiet positions?");
+    await composerOf(dock).press("End");
+    await composerOf(dock).pressSequentially(" With 30 seconds a move.");
+    await composerOf(dock).press("Enter");
+    await expect(waiting).toContainText("With 30 seconds a move.");
+
+    // The answer ends: the waiting question goes out by itself.
+    await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+    await expect(dock.getByTestId("personal-coach-answer")).toHaveCount(1);
+    await expect(waiting).toHaveCount(0);
+    await expect(dock.getByTestId("personal-coach-running")).toBeVisible();
+    await expect(
+        dock.getByText("And what about quiet positions? With 30 seconds a move.", { exact: true }),
+    ).toBeVisible();
+    await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+    await expect(dock.getByTestId("personal-coach-answer")).toHaveCount(2);
+});

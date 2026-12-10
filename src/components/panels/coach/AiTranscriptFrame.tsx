@@ -75,6 +75,7 @@ export function AiTranscriptFrame({
   emptyContent,
   running,
   newestMessageId,
+  askedKey,
   children,
 }: {
   isEmpty: boolean;
@@ -87,6 +88,8 @@ export function AiTranscriptFrame({
    *  together when it ends; the oldest messages may be dropped then, so the count can stay the
    *  same. */
   newestMessageId: string | undefined;
+  /** Changes when the reader asks without starting a turn (a question that waits): shown at once. */
+  askedKey?: number;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -138,6 +141,9 @@ export function AiTranscriptFrame({
   useEffect(() => {
     if (running) toEnd();
   }, [running, toEnd]);
+  useEffect(() => {
+    if (askedKey !== undefined) toEnd();
+  }, [askedKey, toEnd]);
 
   const seenNewest = useRef(newestMessageId);
   useEffect(() => {

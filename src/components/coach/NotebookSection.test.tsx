@@ -2251,6 +2251,114 @@ describe("Coach's notes tab and writer badge", () => {
     expect(mocks.notebookListCoachChanges.mock.calls.length).toBeGreaterThan(changeCallsBefore);
     expect(host.querySelector('[data-testid="notebook-entry-card-cn-new"]')).not.toBeNull();
   });
+
+  test("a reload keeps the shown entries until the new list replaces them, with no spinner (2026-12-10)", async () => {
+    const shown = makeEntry({ id: "p-shown", title: "Shown principle" });
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [shown],
+        total: 1,
+        counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+      }),
+    );
+    const store = createTestStore();
+    await renderNotebook(store);
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-shown"]')).not.toBeNull();
+
+    let resolveReload!: (value: NotebookListResult) => void;
+    mocks.notebookListEntries.mockImplementationOnce(
+      () => new Promise<NotebookListResult>((r) => (resolveReload = r)),
+    );
+    await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
+
+    // While the reload runs the list stays as it was: no empty moment, no spinner.
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-shown"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-loading"]')).toBeNull();
+
+    await act(async () =>
+      resolveReload(
+        makeListResult({
+          entries: [shown, makeEntry({ id: "p-added", title: "Added principle" })],
+          total: 2,
+          counts: { principles: 2, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        }),
+      ),
+    );
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-added"]')).not.toBeNull();
+
+    // Another query never shows the old rows: the search shows the spinner until it answers.
+    mocks.notebookListEntries.mockImplementationOnce(
+      () => new Promise<NotebookListResult>(() => {}),
+    );
+    const searchInput = host.querySelector(
+      '[data-testid="notebook-search-input"]',
+    ) as HTMLInputElement;
+    await act(async () => setNativeValue(searchInput, "other"));
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-shown"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-loading"]')).not.toBeNull();
+  });
+
+  test("the Coach's empty change log keeps its line while it is read again (2026-12-10)", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    mocks.notebookListCoachChanges.mockResolvedValue([]);
+    const store = createTestStore();
+    await renderNotebook(store, { coachNotesOnly: true });
+    await act(async () => {});
+    const emptyLine = () => host.querySelector('[data-testid="notebook-coach-changes-empty"]');
+    expect(emptyLine()).not.toBeNull();
+    mocks.notebookListCoachChanges.mockImplementationOnce(() => new Promise(() => {}));
+    await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
+    expect(emptyLine()).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-coach-changes-loading"]')).toBeNull();
+  });
+
+  test("a reload after Load more reads as many entries as are shown, page by page (2026-12-10)", async () => {
+    const entries = Array.from({ length: 201 }, (_, i) =>
+      makeEntry({ id: `p-${i}`, title: `Principle ${i}` }),
+    );
+    const page = (offset: number) =>
+      makeListResult({
+        entries: entries.slice(offset, offset + 200),
+        total: 201,
+        counts: { principles: 201, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+      });
+    mocks.notebookListEntries.mockImplementation(async ({ offset }: { offset: number }) =>
+      page(offset),
+    );
+    const store = createTestStore();
+    await renderNotebook(store);
+    await act(async () =>
+      (host.querySelector('[data-testid="notebook-load-more"]') as HTMLButtonElement).click(),
+    );
+    const cards = () => host.querySelectorAll('[data-testid^="notebook-entry-card-p-"]').length;
+    expect(cards()).toBe(201);
+
+    mocks.notebookListEntries.mockClear();
+    await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
+    await act(async () => {});
+    expect(
+      mocks.notebookListEntries.mock.calls.map((call) => (call[0] as { offset: number }).offset),
+    ).toEqual([0, 200]);
+    expect(cards()).toBe(201);
+  });
+
+  test("an empty tab stays empty through a reload, with no spinner in between (2026-12-10)", async () => {
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        counts: { principles: 0, lessons: 0, notes: 1, coachNotes: 0, gameNotes: 0 },
+      }),
+    );
+    const store = createTestStore();
+    await renderNotebook(store);
+    const empty = () => host.querySelector('[data-testid="notebook-empty-kind"]');
+    expect(empty()).not.toBeNull();
+    mocks.notebookListEntries.mockImplementationOnce(
+      () => new Promise<NotebookListResult>(() => {}),
+    );
+    await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
+    expect(empty()).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-loading"]')).toBeNull();
+  });
 });
 
 describe("Import notes in the Notebook's menu (Coach 5a, I1)", () => {

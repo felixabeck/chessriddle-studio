@@ -16,6 +16,7 @@ import {
     buildTakeawayAnalysisTree,
     cutGameMetaField,
     formatLessonLine,
+    readNotebookRows,
     GAME_NOTE_MAX_CATEGORY_NAME_CHARS,
     GAME_NOTE_MAX_CONCLUSION_BYTES,
     GAME_NOTE_MAX_MAINLINE_MOVES,
@@ -1217,5 +1218,74 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
         expect(snapshot.mainlineMoves[0].moveLabel).toBe("1. e4");
         expect(snapshot.mainlineMoves[1].movesBefore).toBe(1);
         expect(snapshot.mainlineMoves[1].moveLabel).toBe("1... e5");
+    });
+});
+
+describe("readNotebookRows (2026-12-10)", () => {
+    const list = Array.from({ length: 7 }, (_, i) => i);
+    const pages: number[] = [];
+    const readPage = async (offset: number) => {
+        pages.push(offset);
+        return { rows: list.slice(offset, offset + 3), total: list.length };
+    };
+
+    test("reads one page for a first load or a Load more", async () => {
+        pages.length = 0;
+        const read = await readNotebookRows(
+            readPage,
+            (r) => r.rows,
+            3,
+            3,
+            0,
+            () => true,
+        );
+        expect(read?.rows).toEqual([3, 4, 5]);
+        expect(pages).toEqual([3]);
+    });
+
+    test("a reload reads as many rows as are shown, and stops at the end of the list", async () => {
+        pages.length = 0;
+        const read = await readNotebookRows(
+            readPage,
+            (r) => r.rows,
+            3,
+            0,
+            5,
+            () => true,
+        );
+        expect(read?.rows).toEqual([0, 1, 2, 3, 4, 5]);
+        expect(read?.result.total).toBe(7);
+        expect(pages).toEqual([0, 3]);
+
+        pages.length = 0;
+        const all = await readNotebookRows(
+            readPage,
+            (r) => r.rows,
+            3,
+            0,
+            50,
+            () => true,
+        );
+        expect(all?.rows).toEqual(list);
+        expect(pages).toEqual([0, 3, 6]);
+    });
+
+    test("gives up as soon as the request is no longer current", async () => {
+        pages.length = 0;
+        let current = true;
+        const read = await readNotebookRows(
+            async (offset) => {
+                const page = await readPage(offset);
+                current = false;
+                return page;
+            },
+            (r) => r.rows,
+            3,
+            0,
+            6,
+            () => current,
+        );
+        expect(read).toBeNull();
+        expect(pages).toEqual([0]);
     });
 });

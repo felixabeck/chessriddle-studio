@@ -16,6 +16,7 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import {
   coachGameNoteOpenRequestAtom,
   coachNotebookKindAtom,
+  coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
 } from "./coachPageState";
 import { moveNotationTypeAtom } from "@/state/atoms";
@@ -1249,5 +1250,16 @@ describe("Principles tab counts (G5, G7, Contract-check difference 4)", () => {
     expect(host.querySelector('[data-testid="notebook-tab-principle"]')?.textContent).toContain(
       "4",
     );
+  });
+});
+
+describe("reloads after a Coach answer (2026-12-10)", () => {
+  test("an empty tally stays hidden while it is read again", async () => {
+    const store = await renderSection("gameNote");
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="mistake-tally-card"]')).toBeNull();
+    mocks.notebookMistakeTally.mockImplementationOnce(() => new Promise(() => {}));
+    await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
+    expect(host.querySelector('[data-testid="mistake-tally-card"]')).toBeNull();
   });
 });

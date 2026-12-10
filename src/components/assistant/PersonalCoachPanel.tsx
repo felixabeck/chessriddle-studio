@@ -1,7 +1,8 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
+import { Pencil, X } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
-import { memo, type ReactNode, useCallback, useEffect, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { INITIAL_FEN } from "chessops/fen";
 import type {
@@ -12,6 +13,7 @@ import type {
   PersonalSegment,
   TrainingPlan,
 } from "@/bindings";
+import { IconAction } from "@/components/common/IconAction";
 import { CoachChangeLine, CoachUndoAll } from "@/components/coach/CoachChangeLine";
 import {
   coachGameNoteOpenRequestAtom,
@@ -29,6 +31,7 @@ import { PersonalTasksProposalCard } from "@/components/coach/PersonalTasksPropo
 import { reviewedGameKey, useOpenReviewedGame } from "@/components/coach/useOpenReviewedGame";
 import { AiComposer } from "@/components/panels/coach/AiComposer";
 import { useChatAttachments } from "@/components/panels/coach/useChatAttachments";
+import { MAX_CHAT_PICTURES } from "@/state/aiTurnController";
 import {
   AiConnectionGate,
   AiModelControls,
@@ -63,15 +66,21 @@ import {
   personalCoachNoticeAcceptedAtom,
   personalConversationAtom,
   personalDraftAtom,
+  personalReturnedPicturesAtom,
   personalRunningTurnAtom,
   personalSetupCheckAtom,
+  type PersonalWaitingQuestion,
+  personalWaitingQuestionAtom,
   withPersonalCoachNoticeAccepted,
 } from "@/state/personalCoach";
 import {
   checkPersonalCoachSetup,
   loadPersonalTurnChanges,
+  returnWaitingQuestion,
   startNewPersonalConversation,
   stopPersonalCoachTurn,
+  takeWaitingQuestion,
+  type WaitingQuestionRefusal,
 } from "@/state/personalCoachTurns";
 import type { TreeStore } from "@/state/store/tree";
 import { personalCoachSetupCardDismissedAtom } from "@/state/personalCoachIntro";
@@ -379,10 +388,65 @@ function Running({ turn }: { turn: PersonalRunningTurn }) {
   );
 }
 
+/**
+ * The question waiting for the running answer (2026-12-10): shown after it, with how it will go
+ * out, and ways to edit it (also ↑ in the empty field) or to drop it.
+ */
+function WaitingQuestion({
+  waiting,
+  onEdit,
+  onRemove,
+}: {
+  waiting: PersonalWaitingQuestion;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className={coachClasses.waiting} data-testid="personal-coach-waiting">
+      <ChatQuestion
+        text={waiting.request.question}
+        pictures={waiting.request.pictures}
+        testId="personal-coach-waiting-question"
+      />
+      <Group justify="space-between" gap={4} wrap="nowrap">
+        <Text size="xs" c="dimmed">
+          {t("PersonalCoach.Waiting.Label")}
+        </Text>
+        <Group gap={2} wrap="nowrap">
+          <IconAction
+            label={t("PersonalCoach.Waiting.Edit")}
+            size="sm"
+            variant="subtle"
+            color="gray"
+            onClick={onEdit}
+            data-testid="personal-coach-waiting-edit"
+          >
+            <Pencil size="0.875rem" aria-hidden />
+          </IconAction>
+          <IconAction
+            label={t("PersonalCoach.Waiting.Remove")}
+            size="sm"
+            variant="subtle"
+            color="gray"
+            onClick={onRemove}
+            data-testid="personal-coach-waiting-remove"
+          >
+            <X size="0.875rem" aria-hidden />
+          </IconAction>
+        </Group>
+      </Group>
+    </div>
+  );
+}
+
 function PersonalTranscript({
   conversationId,
   messages,
   running,
+  waiting,
+  onEditWaiting,
+  onRemoveWaiting,
   boardStore,
   renderGame,
   onOpenChange,
@@ -394,6 +458,9 @@ function PersonalTranscript({
   conversationId: string;
   messages: readonly PersonalMessage[];
   running: PersonalRunningTurn | null;
+  waiting: PersonalWaitingQuestion | null;
+  onEditWaiting: () => void;
+  onRemoveWaiting: () => void;
   boardStore: TreeStore | null;
   renderGame: RenderGameLink;
   onOpenChange: (change: CoachChangeRecord) => void;
@@ -429,6 +496,9 @@ function PersonalTranscript({
         ),
       )}
       {running && !running.orphaned && <Running turn={running} />}
+      {waiting && (
+        <WaitingQuestion waiting={waiting} onEdit={onEditWaiting} onRemove={onRemoveWaiting} />
+      )}
     </>
   );
 }
@@ -463,6 +533,9 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
 
   const conversation = useAtomValue(personalConversationAtom);
   const running = useAtomValue(personalRunningTurnAtom);
+  const waiting = useAtomValue(personalWaitingQuestionAtom);
+  const returnedPictures = useAtomValue(personalReturnedPicturesAtom);
+  const [waitRefusal, setWaitRefusal] = useState<WaitingQuestionRefusal | null>(null);
   const setupCheck = useAtomValue(personalSetupCheckAtom);
   const [setupCardDismissed, setSetupCardDismissed] = useAtom(personalCoachSetupCardDismissedAtom);
   const [draft, setDraft] = useAtom(personalDraftAtom);
@@ -559,7 +632,33 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     connectionAccepted,
     ready,
     send: sendMessageText,
+    wait: waitWithQuestion,
   } = usePersonalCoachSend(modelSelection, board);
+
+  // A waiting question given back to the composer brings its pictures; one panel takes them. A
+  // layout effect, so it runs before the attachments' own give-back of a failed question.
+  const restorePictures = attachments.restore;
+  useLayoutEffect(() => {
+    if (!returnedPictures) return;
+    const pictures = atoms.get(personalReturnedPicturesAtom);
+    if (!pictures) return;
+    atoms.set(personalReturnedPicturesAtom, null);
+    restorePictures(pictures);
+  }, [atoms, restorePictures, returnedPictures]);
+
+  // A refusal speaks of the question waiting then; once it has gone out or come back, it is over.
+  useEffect(() => {
+    if (!waiting) setWaitRefusal(null);
+  }, [waiting]);
+
+  const editWaiting = useCallback(() => {
+    setWaitRefusal(null);
+    return returnWaitingQuestion(atoms);
+  }, [atoms]);
+  const removeWaiting = useCallback(() => {
+    setWaitRefusal(null);
+    takeWaitingQuestion(atoms);
+  }, [atoms]);
   useEffect(() => {
     if (!connectionAccepted) return;
     void checkPersonalCoachSetup(atoms);
@@ -584,9 +683,24 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const question = draft.trim();
   const missingChoice = aiSelectionHint(modelSelection, errors, t);
 
+  // While an answer runs a question waits for it, unless that answer is being stopped for good;
+  // an answer orphaned by a new conversation no longer counts (the question is for the new one).
+  const canWait = running !== null && (!running.stopping || running.orphaned);
+
   const submit = () => {
-    if (!ready || running || start.starting || question === "") return;
+    if (!ready || start.starting || question === "") return;
+    if (running && !canWait) return;
     const pictures = attachments.pictures;
+    if (running) {
+      const refusal = waitWithQuestion(question, pictures.length > 0 ? pictures : undefined);
+      if (refusal === "notReady") return;
+      setWaitRefusal(refusal);
+      if (refusal !== null) return;
+      setDraft("");
+      attachments.clear();
+      return;
+    }
+    setWaitRefusal(null);
     setDraft("");
     attachments.clear();
     sendMessageText(question, pictures.length > 0 ? { pictures } : undefined);
@@ -648,15 +762,19 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
         ) : connectionAccepted ? (
           <>
             <AiTranscriptFrame
-              isEmpty={messages.length === 0 && !shownTurn}
+              isEmpty={messages.length === 0 && !shownTurn && !waiting}
               emptyContent={emptyContent}
               newestMessageId={messages.at(-1)?.id}
               running={shownTurn !== null}
+              askedKey={waiting?.version}
             >
               <PersonalTranscript
                 conversationId={conversation.id}
                 messages={messages}
                 running={shownTurn}
+                waiting={waiting}
+                onEditWaiting={editWaiting}
+                onRemoveWaiting={removeWaiting}
                 boardStore={board?.tree ?? null}
                 renderGame={renderGame}
                 onOpenChange={handleOpenChange}
@@ -678,6 +796,20 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                 {start.notice ?? t("PersonalCoach.Start.Preparing")}
               </Text>
             )}
+            {waitRefusal && (
+              <Text
+                size="xs"
+                c="danger"
+                px="sm"
+                pt={4}
+                role="status"
+                data-testid="personal-coach-waiting-refused"
+              >
+                {waitRefusal === "tooLong"
+                  ? t("PersonalCoach.Waiting.TooLong")
+                  : t("PersonalCoach.Waiting.TooManyPictures", { max: MAX_CHAT_PICTURES })}
+              </Text>
+            )}
             <AiComposer
               draft={draft}
               onDraftChange={setDraft}
@@ -685,7 +817,9 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
               onStop={() => stopPersonalCoachTurn(atoms)}
               running={Boolean(running)}
               stopping={running?.stopping ?? false}
-              canSend={ready && !start.starting && question !== ""}
+              canSend={ready && !start.starting && question !== "" && (!running || canWait)}
+              sendWhileRunning
+              onRecall={editWaiting}
               placeholder={t("PersonalCoach.Ask")}
               ariaLabel={t("PersonalCoach.Ask")}
               missingChoice={missingChoice}

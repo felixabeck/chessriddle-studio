@@ -43,6 +43,33 @@ export const NOTEBOOK_DEFAULT_LINE_MOVES = 10;
 export const NOTEBOOK_MAX_FOCUS_PRINCIPLES = 5;
 export const NOTEBOOK_RECOMMENDED_FOCUS_PRINCIPLES = 3;
 export const NOTEBOOK_PAGE_SIZE = 200;
+
+/**
+ * Reads a list page by page from `offset` until it holds at least `wanted` rows or the list ends
+ * (a page shorter than `pageSize`). A reload asks for as many rows as the list shows, so it
+ * neither shrinks nor jumps (2026-12-10). Returns `null` as soon as `isCurrent` turns false, and
+ * otherwise the rows and the last page's result, whose counts and totals are the newest.
+ */
+export async function readNotebookRows<TResult, TRow>(
+    readPage: (offset: number) => Promise<TResult>,
+    rowsOf: (result: TResult) => readonly TRow[],
+    pageSize: number,
+    offset: number,
+    wanted: number,
+    isCurrent: () => boolean,
+): Promise<{ result: TResult; rows: TRow[] } | null> {
+    const rows: TRow[] = [];
+    let next = offset;
+    for (;;) {
+        const result = await readPage(next);
+        if (!isCurrent()) return null;
+        const page = rowsOf(result);
+        rows.push(...page);
+        next += page.length;
+        if (rows.length >= wanted || page.length < pageSize) return { result, rows };
+    }
+}
+
 /** Mirrors `MAX_SEARCH_CHARS` in `src-tauri/src/coach/notebook.rs`. */
 export const NOTEBOOK_MAX_SEARCH_CHARS = 200;
 

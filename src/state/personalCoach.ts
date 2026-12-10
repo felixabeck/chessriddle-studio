@@ -9,6 +9,7 @@ import type {
     PersonalPlanProposal,
     PersonalSegment,
 } from "@/bindings";
+import type { PersonalSendRequest } from "./personalCoachTurns";
 import {
     type AiConversation,
     type AiUserMessage,
@@ -360,6 +361,28 @@ export const personalRunningTurnAtom = atom<PersonalRunningTurn | null>(null);
 
 /** Composer draft for the personal Coach, kept in window state across page/mode switches. */
 export const personalDraftAtom = atom("");
+
+/**
+ * A question sent while an answer runs (2026-12-10). It goes out by itself when that answer ends
+ * normally; a stop, a failure or a new conversation gives it back to the composer. Questions sent
+ * while one waits are added to it, so at most one waits. Window memory only, like the draft.
+ */
+export type PersonalWaitingQuestion = {
+    /** The request as it will be sent: the questions one after another, all their pictures. */
+    request: PersonalSendRequest;
+    /** Sent after the running turn was orphaned: it goes out however that turn ends. */
+    afterOrphan: boolean;
+    /** Raised with every question added, so the transcript shows the newest one. */
+    version: number;
+};
+
+export const personalWaitingQuestionAtom = atom<PersonalWaitingQuestion | null>(null);
+
+/**
+ * A waiting question was given back to the composer: its pictures (possibly none), which the
+ * composer takes once, in place of a failed question's own.
+ */
+export const personalReturnedPicturesAtom = atom<string[] | null>(null);
 
 /** Lifetime of a start request from the Coach page before it is dropped (K5). */
 export const PERSONAL_START_REQUEST_MAX_AGE_MS = 30_000;

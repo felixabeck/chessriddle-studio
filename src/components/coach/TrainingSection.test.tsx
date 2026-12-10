@@ -374,6 +374,19 @@ describe("TrainingSection", () => {
     await vi.waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 
+  test("an empty materials list stays as it is while a Coach answer reloads it (2026-12-10)", async () => {
+    const store = await renderTraining("materials");
+    await act(async () => {
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    });
+    const empty = () => container.querySelector('[data-testid="training-materials-empty"]');
+    expect(empty()).not.toBeNull();
+    mocks.notebookListMaterials.mockImplementationOnce(() => new Promise(() => {}));
+    await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
+    expect(empty()).not.toBeNull();
+    expect(container.querySelector('[data-testid="training-materials-loading"]')).toBeNull();
+  });
+
   test("the calendar reads again after a task is added, after a Coach write, and shows a requested day", async () => {
     const store = await renderTraining("week");
     await act(async () => {
@@ -993,6 +1006,38 @@ describe("TrainingSection", () => {
       more?.click();
     });
     expect(container.querySelectorAll('[data-testid="training-material-card"]')).toHaveLength(2);
+    expect(
+      container.querySelector('[data-testid="training-materials-files-unavailable"]'),
+    ).not.toBeNull();
+  });
+
+  test("a Coach answer's reload reads every shown page of materials with their files (2026-12-10)", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    const all = Array.from({ length: 101 }, (_, i) => makeMaterial({ id: `m-${i}` }));
+    mocks.notebookListMaterials.mockImplementation(async ({ offset }: { offset: number }) =>
+      makeMaterialsResult({
+        materials: all.slice(offset, offset + 100),
+        total: 101,
+        // Only the first page could not read its files.
+        filesUnavailable: offset === 0,
+      }),
+    );
+    const store = await renderTraining("materials");
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="training-materials-load-more"]')
+        ?.click();
+    });
+    const cards = () => container.querySelectorAll('[data-testid="training-material-card"]');
+    expect(cards()).toHaveLength(101);
+
+    mocks.notebookListMaterials.mockClear();
+    await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
+    await act(async () => {});
+    expect(
+      mocks.notebookListMaterials.mock.calls.map((call) => (call[0] as { offset: number }).offset),
+    ).toEqual([0, 100]);
+    expect(cards()).toHaveLength(101);
     expect(
       container.querySelector('[data-testid="training-materials-files-unavailable"]'),
     ).not.toBeNull();
@@ -2293,6 +2338,24 @@ describe("TrainingSection", () => {
       ).click();
     });
     expect(container.querySelector('[data-testid="notebook-store-damaged"]')).not.toBeNull();
+  });
+
+  test("This week keeps its figures and notes on screen while a Coach answer reloads them (2026-12-10)", async () => {
+    const note1 = makeSessionNote({ id: "sn-p1", text: "Page one note" });
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue(
+      makeMinutesSummary({ totalMinutes: 90, sessionCount: 1 }),
+    );
+    mocks.notebookListSessionNotes.mockResolvedValue(
+      makeSessionNotesResult({ notes: [note1], total: 1 }),
+    );
+    const store = await renderTraining("week");
+    expect(container.textContent).toContain("Page one note");
+
+    mocks.notebookTrainingMinutesSummary.mockImplementationOnce(() => new Promise(() => {}));
+    await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
+    expect(container.textContent).toContain("Page one note");
+    expect(container.querySelector('[data-testid="training-week-loading"]')).toBeNull();
   });
 
   test("TrainingSessionNoteDialog ignores load and save completions after unmount", async () => {

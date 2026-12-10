@@ -50,22 +50,29 @@ const {
     newPersonalConversation,
     personalCoachNoticeAcceptedAtom,
     personalConversationAtom,
+    personalDraftAtom,
     personalHistory,
+    personalReturnedPicturesAtom,
     personalRunningTurnAtom,
     personalSetupCheckAtom,
+    personalWaitingQuestionAtom,
     withPersonalCoachNoticeAccepted,
     withoutPersonalCoachNoticeAccepted,
 } = await import("./personalCoach");
 const {
     activePersonalTurnCount,
+    addWaitingQuestion,
     applyPersonalTurnEvent,
     checkPersonalCoachSetup,
     loadPersonalTurnChanges,
     resetPersonalTurnForTests,
+    returnWaitingQuestion,
     sendPersonalCoachMessage,
     startNewPersonalConversation,
     stopPersonalCoachTurn,
+    takeWaitingQuestion,
 } = await import("./personalCoachTurns");
+const { MAX_QUESTION_CHARS } = await import("./coach");
 const {
     coachNotebookRevisionAtom,
     consumePlanProposalReviewRequest,
@@ -1528,5 +1535,202 @@ describe("the added mark of proposed tasks (step 20, D)", () => {
         expect(markTasksProposalAdded(current, "c-2", "missing", added)).toBe(current);
         expect(markTasksProposalAdded(current, "c-2", "b", added)).toBe(current);
         expect(markTasksProposalAdded(current, "c-2", "q", added)).toBe(current);
+    });
+});
+
+describe("a question that waits for the running answer (2026-12-10)", () => {
+    const base = {
+        connection: "conn-1",
+        model: "gpt-test",
+        effort: null,
+        language: "en-US",
+        page: "coach" as const,
+    };
+
+    async function startRunning(store: ReturnType<typeof createStore>) {
+        const cmd = deferred<PersonalTurnUpdate>();
+        mocks.personalTurn.mockReturnValueOnce(cmd.promise);
+        const sent = sendPersonalCoachMessage(store, { ...base, question: "First" });
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
+        return { cmd, sent };
+    }
+
+    test("questions sent while it runs join into one and go out when the answer completes", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const { cmd, sent } = await startRunning(store);
+
+        expect(
+            addWaitingQuestion(store, { ...base, question: "Second", pictures: ["data:a"] }),
+        ).toBeNull();
+        expect(
+            addWaitingQuestion(store, {
+                ...base,
+                model: "gpt-newer",
+                question: "Third",
+                pictures: ["data:b"],
+            }),
+        ).toBeNull();
+        expect(store.get(personalWaitingQuestionAtom)).toMatchObject({
+            request: { question: "Second\n\nThird", pictures: ["data:a", "data:b"] },
+            version: 2,
+        });
+
+        mocks.personalTurn.mockResolvedValueOnce({ type: "completed", text: "B", segments: [] });
+        cmd.resolve({ type: "completed", text: "A", segments: [] });
+        await sent;
+
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+        const next = mocks.personalTurn.mock.calls[1][2];
+        expect(next.question).toBe("Second\n\nThird");
+        expect(next.pictures).toEqual(["data:a", "data:b"]);
+        // The newest question's choices go out.
+        expect(next.model).toBe("gpt-newer");
+        expect(store.get(personalWaitingQuestionAtom)).toBeNull();
+        await vi.waitFor(() => expect(activePersonalTurnCount()).toBe(0));
+        expect(store.get(personalConversationAtom).messages.map((m) => m.text)).toEqual([
+            "First",
+            "A",
+            "Second\n\nThird",
+            "B",
+        ]);
+    });
+
+    test("a failed answer gives it back to the composer before the draft and sends nothing", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const { cmd, sent } = await startRunning(store);
+        addWaitingQuestion(store, { ...base, question: "Second", pictures: ["data:a"] });
+        store.set(personalDraftAtom, "Typed meanwhile");
+
+        cmd.reject(new CoachCommandError("network"));
+        await sent;
+
+        expect(store.get(personalWaitingQuestionAtom)).toBeNull();
+        expect(store.get(personalDraftAtom)).toBe("Second\n\nTyped meanwhile");
+        expect(store.get(personalReturnedPicturesAtom)).toEqual(["data:a"]);
+        expect(mocks.personalTurn).toHaveBeenCalledOnce();
+    });
+
+    test("Stop gives it back at once; New conversation gives back what waited in the old one", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const first = await startRunning(store);
+        addWaitingQuestion(store, { ...base, question: "Second" });
+
+        stopPersonalCoachTurn(store);
+        expect(store.get(personalWaitingQuestionAtom)).toBeNull();
+        expect(store.get(personalDraftAtom)).toBe("Second");
+        first.cmd.reject(new CoachCommandError("cancelled"));
+        await first.sent;
+        expect(mocks.personalTurn).toHaveBeenCalledOnce();
+
+        store.set(personalDraftAtom, "");
+        mocks.personalTurn.mockReset();
+        const second = await startRunning(store);
+        addWaitingQuestion(store, { ...base, question: "Old conversation" });
+        startNewPersonalConversation(store);
+        expect(store.get(personalDraftAtom)).toBe("Old conversation");
+        expect(store.get(personalWaitingQuestionAtom)).toBeNull();
+        second.cmd.resolve({ type: "completed", text: "Late", segments: [] });
+        await second.sent;
+        expect(mocks.personalTurn).toHaveBeenCalledOnce();
+    });
+
+    test("a question sent after a new conversation goes out when the old answer has stopped", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const { cmd, sent } = await startRunning(store);
+        startNewPersonalConversation(store);
+        const conversation = store.get(personalConversationAtom).id;
+        addWaitingQuestion(store, { ...base, question: "For the new conversation" });
+        expect(store.get(personalWaitingQuestionAtom)?.afterOrphan).toBe(true);
+
+        mocks.personalTurn.mockResolvedValueOnce({ type: "completed", text: "New", segments: [] });
+        cmd.reject(new CoachCommandError("cancelled"));
+        await sent;
+
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+        expect(mocks.personalTurn.mock.calls[1][2]).toMatchObject({
+            question: "For the new conversation",
+            conversation,
+        });
+    });
+
+    test("gives it back instead of sending when its connection was turned off meanwhile", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const { cmd, sent } = await startRunning(store);
+        addWaitingQuestion(store, { ...base, question: "Second" });
+        store.set(personalCoachNoticeAcceptedAtom, []);
+
+        cmd.resolve({ type: "completed", text: "A", segments: [] });
+        await sent;
+
+        expect(mocks.personalTurn).toHaveBeenCalledOnce();
+        expect(store.get(personalWaitingQuestionAtom)).toBeNull();
+        expect(store.get(personalDraftAtom)).toBe("Second");
+        expect(store.get(personalConversationAtom).messages).toHaveLength(2);
+    });
+
+    test("gives it back instead of sending when the board tab it was asked from is gone", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const { cmd, sent } = await startRunning(store);
+        // No tree store is cached for this tab any more: it was closed.
+        addWaitingQuestion(store, {
+            ...base,
+            question: "About this position",
+            board: { tab: "closed-tab", tree: {} } as never,
+        });
+
+        cmd.resolve({ type: "completed", text: "A", segments: [] });
+        await sent;
+
+        expect(mocks.personalTurn).toHaveBeenCalledOnce();
+        expect(store.get(personalDraftAtom)).toBe("About this position");
+    });
+
+    test("refuses a join that is too long or carries too many pictures, and keeps what waits", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        await startRunning(store);
+        addWaitingQuestion(store, { ...base, question: "Second", pictures: ["data:a", "data:b"] });
+        const before = store.get(personalWaitingQuestionAtom);
+
+        expect(
+            addWaitingQuestion(store, { ...base, question: "x".repeat(MAX_QUESTION_CHARS) }),
+        ).toBe("tooLong");
+        expect(
+            addWaitingQuestion(store, {
+                ...base,
+                question: "More",
+                pictures: ["data:c", "data:d"],
+            }),
+        ).toBe("tooManyPictures");
+        expect(store.get(personalWaitingQuestionAtom)).toBe(before);
+    });
+
+    test("takes it out to edit or drop, and sends at once when no answer runs any more", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const { cmd, sent } = await startRunning(store);
+        addWaitingQuestion(store, { ...base, question: "Second" });
+        expect(returnWaitingQuestion(store)).toBe(true);
+        expect(returnWaitingQuestion(store)).toBe(false);
+        expect(store.get(personalDraftAtom)).toBe("Second");
+        addWaitingQuestion(store, { ...base, question: "Dropped" });
+        expect(takeWaitingQuestion(store)?.question).toBe("Dropped");
+        expect(store.get(personalWaitingQuestionAtom)).toBeNull();
+
+        cmd.resolve({ type: "completed", text: "A", segments: [] });
+        await sent;
+        expect(mocks.personalTurn).toHaveBeenCalledOnce();
+
+        mocks.personalTurn.mockResolvedValueOnce({ type: "completed", text: "B", segments: [] });
+        expect(addWaitingQuestion(store, { ...base, question: "Late" })).toBeNull();
+        expect(store.get(personalWaitingQuestionAtom)).toBeNull();
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+        expect(mocks.personalTurn.mock.calls[1][2].question).toBe("Late");
     });
 });

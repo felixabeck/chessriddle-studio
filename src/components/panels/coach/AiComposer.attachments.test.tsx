@@ -358,4 +358,18 @@ describe("composer pictures: drop, paste and guards", () => {
     await settle();
     expect(latest?.pictures).toEqual(["data:a"]);
   });
+
+  test("restore puts a waiting question's pictures beside the composer's own, as many as fit", async () => {
+    renderHarness();
+    mocks.coachChatChoosePictures.mockResolvedValueOnce({
+      photos: [picture(1)],
+      skipped: 0,
+      failed: 0,
+    });
+    click(one("ai-composer-attach"));
+    await settle();
+    act(() => latest?.restore(["data:w1", "data:w2", "data:w3"]));
+    expect(latest?.pictures).toEqual([picture(1).dataUrl, "data:w1", "data:w2"]);
+    expect(one("ai-composer-pictures-status")?.textContent).toBe("Coach.ChatPictures.Skipped:1");
+  });
 });

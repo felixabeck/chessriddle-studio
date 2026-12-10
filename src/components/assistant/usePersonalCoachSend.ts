@@ -6,7 +6,12 @@ import type { DatabaseHandle, PersonalTurnWork } from "@/bindings";
 import type { AiModelSelectionState } from "@/components/panels/coach/AiModelSelection";
 import { effectiveOwnNamesAtom, fileWorkspaceAtom } from "@/state/atoms";
 import { personalCoachNoticeAcceptedAtom, personalRunningTurnAtom } from "@/state/personalCoach";
-import { sendPersonalCoachMessage } from "@/state/personalCoachTurns";
+import {
+    addWaitingQuestion,
+    type PersonalSendRequest,
+    sendPersonalCoachMessage,
+    type WaitingQuestionRefusal,
+} from "@/state/personalCoachTurns";
 import type { PersonalBoardSend } from "@/state/personalCoachBoard";
 import type { TreeStore } from "@/state/store/tree";
 import { pageKindOf } from "@/utils/coach/pageKind";
@@ -42,6 +47,12 @@ export type PersonalCoachSend = {
      * start procedure already built (K5).
      */
     send: (text: string, options?: PersonalSendOptions) => void;
+    /**
+     * Lets a question from the composer wait for the running answer (2026-12-10); it goes out
+     * when that answer ends. Returns why it could not wait, or `null` when it waits. A board
+     * question carries the board as it is now.
+     */
+    wait: (text: string, pictures?: string[]) => WaitingQuestionRefusal | "notReady" | null;
 };
 
 export type PersonalSendOptions = {
@@ -107,18 +118,19 @@ export function usePersonalCoachSend(
     const { effort } = chosen;
     const language = i18n.language;
 
-    const send = useCallback(
-        (text: string, options?: PersonalSendOptions) => {
-            if (!ready || running || text === "" || !connection || !model) return;
+    // The request a question goes out with, sent now or after the running answer.
+    const requestOf = useCallback(
+        (text: string, options?: PersonalSendOptions): PersonalSendRequest | null => {
+            if (!ready || text === "" || !connection || !model) return null;
             let boardSend: PersonalBoardSend | undefined;
             if (board) {
                 const built =
                     options?.boardSend ??
                     personalBoardSend(atoms, board, options?.debrief ?? false);
-                if (!built) return;
+                if (!built) return null;
                 boardSend = built;
             }
-            void sendPersonalCoachMessage(atoms, {
+            return {
                 question: text,
                 ...(options?.pictures?.length ? { pictures: options.pictures } : {}),
                 connection,
@@ -129,11 +141,32 @@ export function usePersonalCoachSend(
                 ...(boardSend ? { board: boardSend } : {}),
                 ...(options?.work ? { work: options.work } : {}),
                 ...(options?.gamesPacket !== undefined ? { gamesPacket: options.gamesPacket } : {}),
-            });
-            board?.onSent?.();
+            };
         },
-        [atoms, board, connection, effort, language, model, pathname, ready, running],
+        [atoms, board, connection, effort, language, model, pathname, ready],
     );
 
-    return { connectionAccepted, ready, running, send };
+    const send = useCallback(
+        (text: string, options?: PersonalSendOptions) => {
+            if (running) return;
+            const request = requestOf(text, options);
+            if (!request) return;
+            void sendPersonalCoachMessage(atoms, request);
+            board?.onSent?.();
+        },
+        [atoms, board, requestOf, running],
+    );
+
+    const wait = useCallback(
+        (text: string, pictures?: string[]) => {
+            const request = requestOf(text, { pictures });
+            if (!request) return "notReady" as const;
+            const refusal = addWaitingQuestion(atoms, request);
+            if (refusal === null) board?.onSent?.();
+            return refusal;
+        },
+        [atoms, board, requestOf],
+    );
+
+    return { connectionAccepted, ready, running, send, wait };
 }

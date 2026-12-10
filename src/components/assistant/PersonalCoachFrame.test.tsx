@@ -22,7 +22,7 @@ import {
   planProposalReviewRequestAtom,
   resetPlanProposalRequestTimerForTests,
 } from "@/components/coach/coachPageState";
-import { NotebookCommandError } from "@/platform/coach";
+import { CoachCommandError, NotebookCommandError } from "@/platform/coach";
 import { coachConnectionsAtom, coachSelectionAtom, selectCoachConnection } from "@/state/coach";
 import {
   assistantAvailableAtom,
@@ -39,13 +39,19 @@ import {
   personalDraftAtom,
   personalRunningTurnAtom,
   personalSetupCheckAtom,
+  personalWaitingQuestionAtom,
 } from "@/state/personalCoach";
 import {
   personalCoachChangedCardDismissedAtom,
   personalCoachIntroDismissedAtom,
   personalCoachSetupCardDismissedAtom,
 } from "@/state/personalCoachIntro";
-import { resetPersonalTurnForTests, sendPersonalCoachMessage } from "@/state/personalCoachTurns";
+import {
+  addWaitingQuestion,
+  resetPersonalTurnForTests,
+  sendPersonalCoachMessage,
+  stopPersonalCoachTurn,
+} from "@/state/personalCoachTurns";
 import enUS from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
@@ -2063,5 +2069,200 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
     });
     expect(mocks.navigate).toHaveBeenCalledTimes(1);
     expect(store.get(planProposalReviewRequestAtom)?.loadedPlan).toEqual(sampleExistingPlan);
+  });
+});
+
+describe("PersonalCoachPanel: a question that waits for the running answer (2026-12-10)", () => {
+  function typeDraft(el: HTMLElement, value: string) {
+    const field = el.querySelector("textarea") as HTMLTextAreaElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    setter.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  async function press(el: HTMLElement, key: string) {
+    const field = el.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+  }
+
+  test("Enter lets it wait, ↑ brings it back, Remove drops it, and it goes out after the answer", async () => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+
+    let resolveTurn!: (update: PersonalTurnUpdate) => void;
+    mocks.personalTurn.mockReturnValueOnce(
+      new Promise<PersonalTurnUpdate>((res) => {
+        resolveTurn = res;
+      }),
+    );
+    const turn = sendPersonalCoachMessage(store, {
+      question: "First",
+      connection: "conn-1",
+      model: "gpt-test",
+      effort: null,
+      language: "en-US",
+      page: "coach",
+    });
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-running"]')).not.toBeNull(),
+    );
+    expect(el.querySelector('button[aria-label="Send after this answer"]')).not.toBeNull();
+
+    await act(async () => typeDraft(el, "Follow-up"));
+    await press(el, "Enter");
+    const waiting = el.querySelector('[data-testid="personal-coach-waiting"]');
+    expect(waiting?.textContent).toContain("Follow-up");
+    expect(waiting?.textContent).toContain("Sent when the answer ends");
+    expect(el.querySelector("textarea")?.value).toBe("");
+
+    await press(el, "ArrowUp");
+    expect(el.querySelector('[data-testid="personal-coach-waiting"]')).toBeNull();
+    expect(el.querySelector("textarea")?.value).toBe("Follow-up");
+
+    await press(el, "Enter");
+    await click(el.querySelector('[data-testid="personal-coach-waiting-remove"]'));
+    expect(store.get(personalWaitingQuestionAtom)).toBeNull();
+
+    await act(async () => typeDraft(el, "Second try"));
+    await press(el, "Enter");
+    await click(el.querySelector('[data-testid="personal-coach-waiting-edit"]'));
+    expect(el.querySelector("textarea")?.value).toBe("Second try");
+    await press(el, "Enter");
+
+    mocks.personalTurn.mockResolvedValueOnce({ type: "completed", text: "Second", segments: [] });
+    await act(async () => {
+      resolveTurn({ type: "completed", text: "Answer", segments: [] });
+      await turn;
+    });
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+    expect(mocks.personalTurn.mock.calls[1][2].question).toBe("Second try");
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-waiting"]')).toBeNull(),
+    );
+  });
+
+  const request = {
+    connection: "conn-1",
+    model: "gpt-test",
+    effort: null,
+    language: "en-US",
+    page: "coach" as const,
+  };
+
+  async function mountRunning(firstPictures?: string[]) {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    let rejectTurn!: (cause: unknown) => void;
+    mocks.personalTurn.mockReturnValueOnce(
+      new Promise<PersonalTurnUpdate>((_, rej) => {
+        rejectTurn = rej;
+      }),
+    );
+    const turn = sendPersonalCoachMessage(store, {
+      ...request,
+      question: "First",
+      ...(firstPictures ? { pictures: firstPictures } : {}),
+    });
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-running"]')).not.toBeNull(),
+    );
+    return { store, el, rejectTurn, turn };
+  }
+
+  const composerPictures = (el: HTMLElement) =>
+    Array.from(
+      el.querySelectorAll<HTMLImageElement>('[data-testid="ai-composer-pictures"] img'),
+    ).map((image) => image.getAttribute("src"));
+
+  test("a refused join says why, keeps the draft, and the line goes when the waiting question does", async () => {
+    const { store, el } = await mountRunning();
+    act(() => {
+      addWaitingQuestion(store, { ...request, question: "x".repeat(31_990) });
+    });
+    await act(async () => typeDraft(el, "This one does not fit any more"));
+    await press(el, "Enter");
+    expect(el.querySelector('[data-testid="personal-coach-waiting-refused"]')?.textContent).toBe(
+      "This doesn't fit into the waiting question. Edit it with ↑ first.",
+    );
+    expect(el.querySelector("textarea")?.value).toBe("This one does not fit any more");
+
+    await click(el.querySelector('[data-testid="personal-coach-waiting-remove"]'));
+    expect(el.querySelector('[data-testid="personal-coach-waiting-refused"]')).toBeNull();
+  });
+
+  test("a failed answer gives back the waiting question with its own pictures, not the failed question's", async () => {
+    const { store, el, rejectTurn, turn } = await mountRunning(["data:failed-1", "data:failed-2"]);
+    act(() => {
+      addWaitingQuestion(store, {
+        ...request,
+        question: "Waiting",
+        pictures: ["data:waiting-1", "data:waiting-2"],
+      });
+    });
+    await act(async () => {
+      rejectTurn(new CoachCommandError("network"));
+      await turn;
+    });
+    await vi.waitFor(() => expect(el.querySelector("textarea")?.value).toBe("Waiting"));
+    expect(composerPictures(el)).toEqual(["data:waiting-1", "data:waiting-2"]);
+  });
+
+  test("a failed answer gives back a text-only waiting question without the failed question's pictures", async () => {
+    const { store, el, rejectTurn, turn } = await mountRunning(["data:failed-1"]);
+    act(() => {
+      addWaitingQuestion(store, { ...request, question: "Waiting, no pictures" });
+    });
+    await act(async () => {
+      rejectTurn(new CoachCommandError("network"));
+      await turn;
+    });
+    await vi.waitFor(() =>
+      expect(el.querySelector("textarea")?.value).toBe("Waiting, no pictures"),
+    );
+    expect(composerPictures(el)).toEqual([]);
+  });
+
+  test("after New conversation a question can wait for the old answer to stop and shows in the new one", async () => {
+    const { el, rejectTurn, turn } = await mountRunning();
+    const newConversation = Array.from(el.querySelectorAll("button")).find((b) =>
+      /new conversation/i.test(b.getAttribute("aria-label") ?? b.textContent ?? ""),
+    );
+    await click(newConversation ?? null);
+    await act(async () => typeDraft(el, "For the new conversation"));
+    await press(el, "Enter");
+    expect(el.querySelector('[data-testid="personal-coach-waiting"]')?.textContent).toContain(
+      "For the new conversation",
+    );
+
+    mocks.personalTurn.mockResolvedValueOnce({ type: "completed", text: "New", segments: [] });
+    await act(async () => {
+      rejectTurn(new CoachCommandError("cancelled"));
+      await turn;
+    });
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+    expect(mocks.personalTurn.mock.calls[1][2].question).toBe("For the new conversation");
+  });
+
+  test("while an answer is being stopped nothing waits: Send stays off", async () => {
+    const { store, el } = await mountRunning();
+    await act(async () => typeDraft(el, "Next"));
+    expect(
+      el.querySelector<HTMLButtonElement>('button[aria-label="Send after this answer"]')?.disabled,
+    ).toBe(false);
+    act(() => stopPersonalCoachTurn(store));
+    expect(
+      el.querySelector<HTMLButtonElement>('button[aria-label="Send after this answer"]')?.disabled,
+    ).toBe(true);
+    await press(el, "Enter");
+    expect(store.get(personalWaitingQuestionAtom)).toBeNull();
+    expect(el.querySelector("textarea")?.value).toBe("Next");
   });
 });

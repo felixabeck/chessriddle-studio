@@ -27,7 +27,9 @@ export function questionLength(draft: string): number {
  * submit, Enter) and says by how much the text is too long. With `attachments` (the personal
  * Coach and the Assistant) the composer also takes pictures: a paperclip in the toolbar, a picture
  * pasted into the field, and photo files dropped on the box, shown as removable previews; Send
- * waits while one is being read.
+ * waits while one is being read. With `sendWhileRunning` (the personal Coach) Send stays beside Stop
+ * while an answer runs, and the panel lets the question wait for that answer; `onRecall` is ↑ in
+ * the empty field, which brings a waiting question back to edit.
  */
 export function AiComposer({
   draft,
@@ -43,6 +45,8 @@ export function AiComposer({
   onRetryModels,
   controls,
   attachments,
+  sendWhileRunning = false,
+  onRecall,
 }: {
   draft: string;
   onDraftChange: (value: string) => void;
@@ -58,6 +62,9 @@ export function AiComposer({
   onRetryModels?: () => void;
   controls: ReactNode;
   attachments?: ChatAttachments;
+  sendWhileRunning?: boolean;
+  /** ↑ in the empty field; returns whether it brought something back. */
+  onRecall?: () => boolean;
 }) {
   const { t } = useTranslation();
   const theme = useMantineTheme();
@@ -95,6 +102,13 @@ export function AiComposer({
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               submit();
+            } else if (
+              event.key === "ArrowUp" &&
+              draft === "" &&
+              !event.nativeEvent.isComposing &&
+              onRecall?.()
+            ) {
+              event.preventDefault();
             }
           }}
         />
@@ -124,7 +138,7 @@ export function AiComposer({
                 <Paperclip size="1rem" aria-hidden />
               </IconAction>
             )}
-            {running ? (
+            {running && (
               <IconAction
                 label={t("Coach.Stop")}
                 variant="default"
@@ -134,9 +148,10 @@ export function AiComposer({
               >
                 <Square size="0.75rem" fill="currentColor" aria-hidden />
               </IconAction>
-            ) : (
+            )}
+            {(!running || sendWhileRunning) && (
               <IconAction
-                label={t("Coach.Send")}
+                label={running ? t("Coach.SendAfterAnswer") : t("Coach.Send")}
                 type="submit"
                 variant="filled"
                 color={theme.primaryColor}

@@ -29,6 +29,7 @@ import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { personalCoachOnAtom } from "@/state/coachAvailability";
+import { readNotebookRows } from "@/utils/coach/notebook";
 import { parseExternalMaterialLocation, TRAINING_LIST_PAGE_SIZE } from "@/utils/coach/training";
 import classes from "./CoachPage.module.css";
 import {
@@ -62,6 +63,8 @@ export function TrainingMaterialsView({
   const [localReload, setLocalReload] = useState(0);
 
   const [loadedPage, setLoadedPage] = useState<LoadedMaterialsPage | null>(null);
+  const loadedPageRef = useRef(loadedPage);
+  loadedPageRef.current = loadedPage;
   const [kinds, setKinds] = useState<string[]>([]);
   const [areas, setAreas] = useState<TrainingArea[]>([]);
   const [loading, setLoading] = useState(true);
@@ -93,6 +96,11 @@ export function TrainingMaterialsView({
       const token = ++requestTokenRef.current;
       const queryKey = currentQueryKey;
       setListError(null);
+      // A reload reads as many materials as the list shows, so it does not shrink (2026-12-10).
+      const shown =
+        !append && loadedPageRef.current?.queryKey === queryKey
+          ? loadedPageRef.current.materials.length
+          : 0;
       if (append) {
         setLoadingMore(true);
       } else {
@@ -103,27 +111,42 @@ export function TrainingMaterialsView({
       }
 
       try {
-        const result = await tauri.notebookListMaterials({
-          includeFinished: showFinished,
-          limit: TRAINING_LIST_PAGE_SIZE,
+        const isCurrent = () => mountedRef.current && requestTokenRef.current === token;
+        // Each page's files and whether they could be read belong to the materials read with it.
+        const pageFiles: MaterialFileInfo[] = [];
+        let pageFilesUnavailable = false;
+        const read = await readNotebookRows(
+          async (from) => {
+            const page = await tauri.notebookListMaterials({
+              includeFinished: showFinished,
+              limit: TRAINING_LIST_PAGE_SIZE,
+              offset: from,
+            });
+            pageFiles.push(...page.files);
+            pageFilesUnavailable ||= page.filesUnavailable;
+            return page;
+          },
+          (page) => page.materials,
+          TRAINING_LIST_PAGE_SIZE,
           offset,
-        });
-        if (!mountedRef.current || requestTokenRef.current !== token) return;
+          shown,
+          isCurrent,
+        );
+        if (!read) return;
+        const { result, rows } = read;
         setLoadedPage((prev) => ({
           queryKey,
           materials:
-            append && prev && prev.queryKey === queryKey
-              ? [...prev.materials, ...result.materials]
-              : result.materials,
+            append && prev && prev.queryKey === queryKey ? [...prev.materials, ...rows] : rows,
           total: result.total,
           files:
             append && prev && prev.queryKey === queryKey
-              ? [...prev.files, ...result.files]
-              : result.files,
+              ? [...prev.files, ...pageFiles]
+              : pageFiles,
           filesUnavailable:
             append && prev && prev.queryKey === queryKey
-              ? prev.filesUnavailable || result.filesUnavailable
-              : result.filesUnavailable,
+              ? prev.filesUnavailable || pageFilesUnavailable
+              : pageFilesUnavailable,
         }));
         setKinds(result.kinds);
         setAreas(result.areas);
@@ -153,6 +176,8 @@ export function TrainingMaterialsView({
   }, [fetchPage, reloadKey, localReload]);
 
   const materials = loadedPage?.queryKey === currentQueryKey ? loadedPage.materials : [];
+  // Only a first load of the list waits visibly: a reload keeps what it showed, empty included.
+  const firstLoading = loading && loadedPage?.queryKey !== currentQueryKey;
   const total = loadedPage?.queryKey === currentQueryKey ? loadedPage.total : 0;
   const filesUnavailable =
     loadedPage?.queryKey === currentQueryKey ? loadedPage.filesUnavailable : false;
@@ -207,11 +232,11 @@ export function TrainingMaterialsView({
   useEffect(() => {
     setTrainingSnapshot({
       period: null,
-      loading: loading && materials.length === 0,
+      loading: firstLoading,
       error: listError,
       storeFatal: null,
     });
-  }, [listError, loading, materials.length, setTrainingSnapshot]);
+  }, [firstLoading, listError, setTrainingSnapshot]);
 
   return (
     <Stack gap="md" data-testid="training-materials-view">
@@ -263,13 +288,13 @@ export function TrainingMaterialsView({
         </Alert>
       )}
 
-      {loading && materials.length === 0 && !listError && (
+      {firstLoading && !listError && (
         <Group justify="center" py="lg" data-testid="training-materials-loading">
           <Loader size="sm" />
         </Group>
       )}
 
-      {!loading && !listError && materials.length === 0 && (
+      {!firstLoading && !listError && materials.length === 0 && (
         <Card
           withBorder
           radius="lg"

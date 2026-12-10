@@ -102,7 +102,9 @@ export function MistakeTallyCard({
   }, [showUncategorized, tally]);
 
   // Hide the tally card when loaded with no game notes yet (or cancelled before any data) and no error.
-  if (!loading && !error && (tally === null || tally.totalNotesInWindow === 0)) {
+  // A reload keeps what the last answer showed, hidden included (2026-12-10).
+  const firstLoading = loading && tally === null;
+  if (!firstLoading && !error && (tally === null || tally.totalNotesInWindow === 0)) {
     return null;
   }
 
@@ -172,7 +174,7 @@ export function MistakeTallyCard({
             </Alert>
           )}
 
-          {loading && !tally && !error && (
+          {firstLoading && !error && (
             <Group justify="center" py="sm" data-testid="mistake-tally-loading">
               <Loader size="xs" />
             </Group>

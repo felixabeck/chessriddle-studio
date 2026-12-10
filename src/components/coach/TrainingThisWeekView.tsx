@@ -12,6 +12,7 @@ import type {
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { readNotebookRows } from "@/utils/coach/notebook";
 import { TRAINING_LIST_PAGE_SIZE } from "@/utils/coach/training";
 import {
   type CalendarDate,
@@ -72,6 +73,8 @@ export function TrainingThisWeekView({
   const [localReload, setLocalReload] = useState(0);
 
   const [loaded, setLoaded] = useState<LoadedWeekData | null>(null);
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [weekError, setWeekError] = useState<NotebookError | null>(null);
@@ -100,12 +103,15 @@ export function TrainingThisWeekView({
       const token = ++requestTokenRef.current;
       const key = rangeKey;
       setWeekError(null);
+      // A reload of the week on screen keeps it until the new figures replace it, and reads as
+      // many notes as it shows, so the view neither blinks nor shrinks (2026-12-10).
+      const shown = loadedRef.current?.rangeKey === key ? loadedRef.current.notes.length : 0;
       if (append) {
         setLoadingMore(true);
       } else {
-        setLoaded(null);
         setLoading(true);
       }
+      const isCurrent = () => mountedRef.current && requestTokenRef.current === token;
 
       try {
         if (append) {
@@ -126,24 +132,32 @@ export function TrainingThisWeekView({
               : prev,
           );
         } else {
-          const [summary, listResult] = await Promise.all([
+          const [summary, read] = await Promise.all([
             tauri.notebookTrainingMinutesSummary({
               startDate: weekRange.startDate,
               endDate: weekRange.endDate,
             }),
-            tauri.notebookListSessionNotes({
-              startDate: weekRange.startDate,
-              endDate: weekRange.endDate,
-              limit: TRAINING_LIST_PAGE_SIZE,
-              offset: 0,
-            }),
+            readNotebookRows(
+              (from) =>
+                tauri.notebookListSessionNotes({
+                  startDate: weekRange.startDate,
+                  endDate: weekRange.endDate,
+                  limit: TRAINING_LIST_PAGE_SIZE,
+                  offset: from,
+                }),
+              (page) => page.notes,
+              TRAINING_LIST_PAGE_SIZE,
+              0,
+              shown,
+              isCurrent,
+            ),
           ]);
-          if (!mountedRef.current || requestTokenRef.current !== token) return;
+          if (!read || !isCurrent()) return;
           setLoaded({
             rangeKey: key,
             summary,
-            notes: listResult.notes,
-            total: listResult.total,
+            notes: read.rows,
+            total: read.result.total,
           });
         }
         setWeekError(null);

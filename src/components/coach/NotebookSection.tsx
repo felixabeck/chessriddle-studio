@@ -61,6 +61,7 @@ import {
   NOTEBOOK_MAX_SEARCH_CHARS,
   NOTEBOOK_PAGE_SIZE,
   NOTEBOOK_RECOMMENDED_FOCUS_PRINCIPLES,
+  readNotebookRows,
   type NotebookSearchError,
   validateNotebookSearch,
 } from "@/utils/coach/notebook";
@@ -192,6 +193,8 @@ export function NotebookSection({
 
   const [coachChanges, setCoachChanges] = useState<CoachChangeRecord[]>([]);
   const [changesLoading, setChangesLoading] = useState(false);
+  // The change log has been read for this tab: a reload keeps it, its empty line included.
+  const [changesLoaded, setChangesLoaded] = useState(false);
   const [changesError, setChangesError] = useState<NotebookError | null>(null);
   const [changesReloadNonce, setChangesReloadNonce] = useState(0);
 
@@ -236,6 +239,12 @@ export function NotebookSection({
     [kind, showArchived, trimmedSearch],
   );
 
+  // What the list shows, for a reload of the same query (a Coach answer, an import, an undo).
+  const loadedPageRef = useRef(loadedPage);
+  loadedPageRef.current = loadedPage;
+  const loadedGameNotesRef = useRef(loadedGameNotes);
+  loadedGameNotesRef.current = loadedGameNotes;
+
   const fetchPage = useCallback(
     async (offset: number, append: boolean) => {
       const token = ++requestTokenRef.current;
@@ -247,31 +256,50 @@ export function NotebookSection({
         setLoadingMore(false);
         return;
       }
+      const queryKey = currentQueryKey;
+      // A reload of the query on screen keeps its rows until the new ones replace them, and reads
+      // as many as it shows: the list neither blinks nor shrinks (2026-12-10). Another query's
+      // rows are never shown (`entries` and `gameNotes` match the query key).
+      const shownGameNotes = loadedGameNotesRef.current;
+      const shownPage = loadedPageRef.current;
+      const shown = append
+        ? 0
+        : kind === "gameNote"
+          ? shownGameNotes?.queryKey === queryKey
+            ? shownGameNotes.notes.length
+            : 0
+          : shownPage?.queryKey === queryKey
+            ? shownPage.entries.length
+            : 0;
       if (append) {
         setLoadingMore(true);
       } else {
-        setLoadedPage(null);
-        setLoadedGameNotes(null);
         setLoading(true);
       }
+      const isCurrent = () => mountedRef.current && requestTokenRef.current === token;
 
-      const queryKey = currentQueryKey;
       try {
         if (kind === "gameNote") {
-          const result = await tauri.notebookListGameNotes({
-            includeArchived: showArchived,
-            search: trimmedSearch === "" ? null : trimmedSearch,
-            limit: GAME_NOTE_PAGE_SIZE,
+          const read = await readNotebookRows(
+            (from) =>
+              tauri.notebookListGameNotes({
+                includeArchived: showArchived,
+                search: trimmedSearch === "" ? null : trimmedSearch,
+                limit: GAME_NOTE_PAGE_SIZE,
+                offset: from,
+              }),
+            (page) => page.notes,
+            GAME_NOTE_PAGE_SIZE,
             offset,
-          });
-          if (!mountedRef.current || requestTokenRef.current !== token) return;
+            shown,
+            isCurrent,
+          );
+          if (!read) return;
+          const { result, rows } = read;
           setListError(null);
           setLoadedGameNotes((prev) => ({
             queryKey,
-            notes:
-              append && prev && prev.queryKey === queryKey
-                ? [...prev.notes, ...result.notes]
-                : result.notes,
+            notes: append && prev && prev.queryKey === queryKey ? [...prev.notes, ...rows] : rows,
             total: result.total,
           }));
           setCounts({
@@ -284,21 +312,28 @@ export function NotebookSection({
           setCategories(result.categories);
           setLatestBackupDate(result.latestBackupDate ?? null);
         } else {
-          const result = await tauri.notebookListEntries({
-            kind,
-            includeArchived: showArchived,
-            search: trimmedSearch === "" ? null : trimmedSearch,
-            limit: NOTEBOOK_PAGE_SIZE,
+          const read = await readNotebookRows(
+            (from) =>
+              tauri.notebookListEntries({
+                kind,
+                includeArchived: showArchived,
+                search: trimmedSearch === "" ? null : trimmedSearch,
+                limit: NOTEBOOK_PAGE_SIZE,
+                offset: from,
+              }),
+            (page) => page.entries,
+            NOTEBOOK_PAGE_SIZE,
             offset,
-          });
-          if (!mountedRef.current || requestTokenRef.current !== token) return;
+            shown,
+            isCurrent,
+          );
+          if (!read) return;
+          const { result, rows } = read;
           setListError(null);
           setLoadedPage((prev) => ({
             queryKey,
             entries:
-              append && prev && prev.queryKey === queryKey
-                ? [...prev.entries, ...result.entries]
-                : result.entries,
+              append && prev && prev.queryKey === queryKey ? [...prev.entries, ...rows] : rows,
             total: result.total,
           }));
           setCounts({
@@ -340,6 +375,7 @@ export function NotebookSection({
     if (!isCoachNoteTab) {
       changesTokenRef.current += 1;
       changesLoadedRef.current = false;
+      setChangesLoaded(false);
       setCoachChanges([]);
       setChangesLoading(false);
       setChangesError(null);
@@ -353,6 +389,7 @@ export function NotebookSection({
       .then((result) => {
         if (!mountedRef.current || changesTokenRef.current !== token) return;
         changesLoadedRef.current = true;
+        setChangesLoaded(true);
         setCoachChanges(result);
         setChangesError(null);
       })
@@ -697,6 +734,9 @@ export function NotebookSection({
   const hasQueryResult = isGameNoteTab
     ? loadedGameNotes?.queryKey === currentQueryKey
     : loadedPage?.queryKey === currentQueryKey;
+  // Only a first load of a query waits visibly: a reload keeps what the query showed, its empty
+  // state included (2026-12-10).
+  const firstLoading = loading && !hasQueryResult;
   const totalAcrossKinds =
     // The Coach's notes live on the Profile section (step 21): they do not make the Notebook non-empty.
     counts.principles + counts.lessons + counts.notes + counts.gameNotes;
@@ -704,7 +744,6 @@ export function NotebookSection({
     !isGameNoteTab &&
     !isCoachNoteTab &&
     hasQueryResult &&
-    !loading &&
     !listError &&
     searchError === null &&
     totalAcrossKinds === 0 &&
@@ -712,7 +751,6 @@ export function NotebookSection({
     !showArchived;
   const isSearchEmpty =
     hasQueryResult &&
-    !loading &&
     !listError &&
     searchError === null &&
     (isGameNoteTab ? gameNotes.length === 0 : entries.length === 0) &&
@@ -721,7 +759,6 @@ export function NotebookSection({
     !isGameNoteTab &&
     !isCoachNoteTab &&
     hasQueryResult &&
-    !loading &&
     !listError &&
     searchError === null &&
     entries.length === 0 &&
@@ -730,7 +767,6 @@ export function NotebookSection({
   const isCoachNotesEmpty =
     isCoachNoteTab &&
     hasQueryResult &&
-    !loading &&
     !listError &&
     searchError === null &&
     entries.length === 0 &&
@@ -738,7 +774,6 @@ export function NotebookSection({
   const isGameNotesEmpty =
     isGameNoteTab &&
     hasQueryResult &&
-    !loading &&
     !listError &&
     searchError === null &&
     gameNotes.length === 0 &&
@@ -993,13 +1028,11 @@ export function NotebookSection({
               </Alert>
             )}
 
-            {loading &&
-              (isGameNoteTab ? gameNotes.length === 0 : entries.length === 0) &&
-              !listError && (
-                <Group justify="center" py="lg" data-testid="notebook-loading">
-                  <Loader size="sm" />
-                </Group>
-              )}
+            {firstLoading && !listError && (
+              <Group justify="center" py="lg" data-testid="notebook-loading">
+                <Loader size="sm" />
+              </Group>
+            )}
 
             {isWholeNotebookEmpty && (
               <Card
@@ -1267,7 +1300,7 @@ export function NotebookSection({
                         </Button>
                       </Group>
                     </Alert>
-                  ) : changesLoading && coachChanges.length === 0 ? (
+                  ) : changesLoading && !changesLoaded ? (
                     <Group justify="center" py="sm" data-testid="notebook-coach-changes-loading">
                       <Loader size="sm" />
                     </Group>

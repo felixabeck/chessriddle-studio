@@ -143,7 +143,7 @@ export async function sendAssistantMessage(
     atoms: Atoms,
     request: AssistantSendRequest,
 ): Promise<void> {
-    return controller.send(atoms, request);
+    await controller.send(atoms, request);
 }
 
 /** Routes one Assistant turn event. Events for unknown or retired turn ids are dropped. */

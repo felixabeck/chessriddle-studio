@@ -297,3 +297,15 @@
   right: -6px;
   bottom: -6px;
 }
+
+/* A question waiting for the running answer: an outline instead of the sent question's fill. */
+.waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.waiting .question {
+  background: transparent;
+  border: 1px dashed var(--cf-border-strong);
+}

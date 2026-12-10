@@ -33,6 +33,11 @@ export type ChatAttachments = {
     remove: (index: number) => void;
     /** Empties the attachments after a send. */
     clear: () => void;
+    /**
+     * Puts a waiting question's pictures back beside the composer's own, as many as fit; the
+     * answer that just ended then gives back none of its own question's.
+     */
+    restore: (pictures: readonly string[]) => void;
 };
 
 /**
@@ -96,6 +101,20 @@ export function useChatAttachments(conversation: ConversationView): ChatAttachme
         [t],
     );
 
+    // Adds pictures after the composer's own, as many as fit, and says what did not fit.
+    const appendPictures = useCallback(
+        (given: readonly string[], skipped: number, failed: number) => {
+            const room = Math.max(MAX_CHAT_PICTURES - picturesRef.current.length, 0);
+            const taken = given.slice(0, room);
+            const next = [...picturesRef.current, ...taken];
+            picturesRef.current = next;
+            setPictures(next);
+            const line = capLine(skipped + given.length - taken.length, failed);
+            if (line !== null) setStatus(line);
+        },
+        [capLine],
+    );
+
     const intake = useCallback(
         async (load: () => Promise<ScoresheetPhotoBatch>) => {
             if (picturesRef.current.length >= MAX_CHAT_PICTURES) {
@@ -116,18 +135,11 @@ export function useChatAttachments(conversation: ConversationView): ChatAttachme
             try {
                 const batch = await load();
                 if (!current()) return;
-                const room = MAX_CHAT_PICTURES - picturesRef.current.length;
-                const taken = batch.photos
-                    .slice(0, Math.max(room, 0))
-                    .map((photo) => photo.dataUrl);
-                const next = [...picturesRef.current, ...taken];
-                picturesRef.current = next;
-                setPictures(next);
-                const line = capLine(
-                    batch.skipped + batch.photos.length - taken.length,
+                appendPictures(
+                    batch.photos.map((photo) => photo.dataUrl),
+                    batch.skipped,
                     batch.failed,
                 );
-                if (line !== null) setStatus(line);
             } catch (cause) {
                 if (!current()) return;
                 const code = coachErrorCode(cause);
@@ -137,7 +149,7 @@ export function useChatAttachments(conversation: ConversationView): ChatAttachme
                 if (mountedRef.current && pendingRef.current === 0) setBusy(false);
             }
         },
-        [capLine, errorMessages],
+        [appendPictures, capLine, errorMessages],
     );
 
     const choose = useCallback(() => {
@@ -181,6 +193,29 @@ export function useChatAttachments(conversation: ConversationView): ChatAttachme
     const { messages } = conversation;
     const lastAnswer = messages.at(-1);
     const handledRef = useRef<string | null>(null);
+    const lastAnswerIdRef = useRef(lastAnswer?.id);
+    lastAnswerIdRef.current = lastAnswer?.id;
+    // The pictures a failed question gave back, while the composer still holds exactly them.
+    const givenBackRef = useRef<readonly string[] | null>(null);
+
+    // A waiting question given back takes the composer's place of the answer that ended: the
+    // failed question's own pictures then stay out (they did not belong to the waiting one).
+    const restore = useCallback(
+        (given: readonly string[]) => {
+            handledRef.current = lastAnswerIdRef.current ?? null;
+            const givenBack = givenBackRef.current;
+            givenBackRef.current = null;
+            if (
+                givenBack &&
+                givenBack.length === picturesRef.current.length &&
+                givenBack.every((picture, index) => picture === picturesRef.current[index])
+            ) {
+                picturesRef.current = [];
+            }
+            appendPictures(given, 0, 0);
+        },
+        [appendPictures],
+    );
     useEffect(() => {
         if (!lastAnswer || lastAnswer.id === handledRef.current) return;
         handledRef.current = lastAnswer.id;
@@ -190,8 +225,9 @@ export function useChatAttachments(conversation: ConversationView): ChatAttachme
         const kept = (question.pictures ?? []).filter((picture) => picture !== null);
         if (kept.length === 0 || picturesRef.current.length > 0) return;
         picturesRef.current = kept;
+        givenBackRef.current = kept;
         setPictures(kept);
     }, [lastAnswer, messages]);
 
-    return { pictures, busy, status, zoneRef, choose, onPaste, remove, clear };
+    return { pictures, busy, status, zoneRef, choose, onPaste, remove, clear, restore };
 }
