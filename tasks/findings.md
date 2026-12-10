@@ -33213,7 +33213,7 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 
 ### The e2e test "the Coach's transcript keeps its end in view" fails about one run in four: its second answer never arrives
 
-* **ID:** f-20261210-09 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-09 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.5), Coach waiting-question session, 2026-12-10
 * **Where:** `e2e/coach-board.spec.ts:528`, helper `answered` at lines 562-567 (`askCoach` → `release("personal_turn")` → `personal-coach-answer` count).
@@ -33224,6 +33224,9 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 * **CI run:** 48509388942
 * **Seen in CI 2026-12-10:** job e2e (1/3) of that run failed only on this test (coach-board-scaled, same wait for the second answer); the run's other reds were f-20261210-11.
 <!-- ledger-meta {"command":"annotate","effect_lines":2,"effect_sha256":"0132b6010a976dc2bbbe94afa27084351746a0ad9e5d8de15c5796f24b5fba46","input_sha256":"42acca65e0d92afe7b8c15aaa20e44a5040049c78a2a6903bae0b7d98a817ca0","kind":"mutation-receipt","operation":"418f8fbeaf56676562b403b58653984e3a3c4bc05ad4a0c6ce488b734f0dbbd1","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-09"],"target":"f-20261210-09","v":1} -->
+
+Fixed in 4e980053b by the drain session for f-20261210-05, which took the repair because this flake (e2e (1/3), CI runs 48507639986 and 48509388942) blocked its push. The mock's `release()` returns false when nothing is held yet; the new `releaseHeld(page, command, index)` in `e2e/fixtures.ts` polls it until it lands. Every held-call release in the e2e specs now goes through it (coach-board, coach-page, game-report, online-opponent, library-drag), and four local copies of the same poll in coach-page are gone. Proof: `node scripts/run-e2e-container.mjs -- --project=coach-board --project=coach-board-webkit --project=coach-board-320 --project=coach-board-dark --project=coach-board-scaled --repeat-each=20 --grep "keeps its end in view"` passed 100 of 100; the five touched spec files passed whole in the container (324 + 30 passed). Lenses review-correctness, review-root-cause: APPROVED; review-minimalism's two remaining sites were routed before commit.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"4f44131361e14f1d011c26d65acf0eb25234321657f4383ddfab606e204f4ca7","header_sha256":"1fb0c9359fdc689ee266c8a613b1f83ff45bb17f5f12a4a715f476dacdd36596","header_status":"handled","input_sha256":"f07f452a2f42542be1a1ebb600614eeddbcd851bf87649ffa95445662602ca65","kind":"mutation-receipt","operation":"dd455e92dd7846c7b053bcf374a3d704858d4e72ce8a3fcb07417a1e518eaca3","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-09"],"target":"f-20261210-09","v":1} -->
 
 ---
 
