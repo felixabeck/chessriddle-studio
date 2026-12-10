@@ -33335,7 +33335,7 @@ Fixed in ef18e6735. `src/state/store/tabStorage.test.ts` migrates a stored move 
 
 ### Test run 48616736986: rust-platform (macos-26-intel, x86_64-apple-darwin) cancelled after its Clippy step hung to the 45-minute timeout
 
-* **ID:** f-20261210-15 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-15 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-10, `pnpm ci:remote:check` before the Coach training-writes push
 * **CI run:** 48616736986
@@ -33345,3 +33345,6 @@ Fixed in ef18e6735. `src/state/store/tabStorage.test.ts` migrates a stored move 
 * **Failure scenario:** The job started 18:29 UTC; checkout, toolchain and cache took two minutes, then "Clippy all Rust targets" ran from 18:31 until the job was cancelled at 19:24 with no further output. Every other job of the run was green. `pnpm ci:remote:check` refuses every code push while the job stays red.
 * **Defect:** Unknown: a hang on the hosted Intel runner on a commit that changed only `tasks/build-ledger.md`, so no code change explains it.
 * **Proof:** The rerun of the cancelled job (`gh run rerun 48616736986 --failed`) is green, and the job is green on the next pushed commit.
+
+A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 48616736986 --failed`) was green in 12 minutes (21:24 to 21:36 UTC), the same commit's other jobs were green, and the commit changed only `tasks/build-ledger.md`. Proof on CI: the job on the next pushed commit.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"70b21bf1a9b5a4539b487be115f33ec2a8cea709e0508e6c177c8e7554971018","header_sha256":"7e38d94a96388b8e403e449d03078b563cc4ac9ad9736994e6a2192f22c8151f","header_status":"handled","input_sha256":"1e7304333e3d57d068d708271bab5a455785a47f22aa1cc5594e1ca334e36dda","kind":"mutation-receipt","operation":"f128fc16086e9a65ed142529a596c2aba67a45e742bee5a80c4ba8fec13247da","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-15"],"target":"f-20261210-15","v":1} -->
