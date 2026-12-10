@@ -147,15 +147,30 @@ test("in All mode the list loads down to the game the user comes back from", asy
     await viewport.evaluate((node) => {
         node.scrollTop = node.scrollHeight;
     });
+    // Scroll game 121 (row index 120) into the middle of the list, measured from a rendered row,
+    // and double-click it in the same attempt: the windowed list can re-render between a
+    // separate visibility check and the click (f-20261210-07). A dropped chunk or a jump back to
+    // the top is a list defect, not a retry case: the assertions below name either one when the
+    // retry runs out.
     const target = gameRow(page, 121);
     await expect(async () => {
-        await viewport.evaluate((node) => {
-            node.scrollTop = Math.max(0, node.scrollTop - 200);
-        });
-        await expect(target).toBeVisible({ timeout: 200 });
+        if (new URL(page.url()).pathname === "/") return;
+        await expect(footer).toContainText("Showing 150 of 150", { timeout: 100 });
+        if (!(await target.isVisible())) {
+            const scrollTop = await viewport.evaluate((node) => node.scrollTop);
+            expect(scrollTop, "the list jumped back to its top").toBeGreaterThan(0);
+            await viewport.evaluate((node, targetIndex) => {
+                const row = node.querySelector<HTMLElement>("tbody tr[data-index]");
+                if (!row) return;
+                const { top, height } = row.getBoundingClientRect();
+                const offset = top - node.getBoundingClientRect().top;
+                const rowsAway = targetIndex - Number(row.dataset.index);
+                node.scrollTop += offset + rowsAway * height - node.clientHeight / 2;
+            }, 120);
+        }
+        await target.dblclick({ timeout: 2_000 });
+        await expect(page).toHaveURL("/", { timeout: 1_000 });
     }).toPass();
-    await target.dblclick();
-    await expect(page).toHaveURL("/");
 
     // Back in the list only the first chunk is loaded; it loads on down to game 121.
     await backToDatabase(page);
