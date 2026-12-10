@@ -4058,6 +4058,31 @@ impl NotebookStore {
         .await
     }
 
+    /// Stores the facts of a review that has none (a review the Coach created, area 3): the
+    /// renderer computes them, as it does for the player's own reviews. Not a change of the review:
+    /// its writer and mark stay. `false` when the review already had facts or is gone.
+    pub(crate) async fn fill_training_review_facts(
+        self: &Arc<Self>,
+        id: String,
+        facts_json: String,
+    ) -> Result<bool, NotebookError> {
+        validate_id(&id)?;
+        let facts_json =
+            validate_review_facts_json(Some(facts_json))?.ok_or(NotebookError::InvalidInput)?;
+        self.run_db(
+            "fill_training_review_facts",
+            move |open, _max_entries, _cancel| {
+                let stored = open.connection.execute(
+                    "UPDATE TrainingReviews SET FactsJson = ?2 \
+                     WHERE Id = ?1 AND FactsJson IS NULL AND Skipped = 0",
+                    params![&id, &facts_json],
+                )?;
+                Ok(stored == 1)
+            },
+        )
+        .await
+    }
+
     pub(crate) async fn update_training_review(
         self: &Arc<Self>,
         input: UpdateTrainingReviewInput,
@@ -11165,6 +11190,21 @@ pub(crate) async fn notebook_update_training_review(
     state: tauri::State<'_, AppState>,
 ) -> Result<TrainingReview, NotebookError> {
     state.notebook.update_training_review(input).await
+}
+
+/// Stores the facts of a review the Coach created without them (area 3): only while the review
+/// has none, so a second fill changes nothing. Answers `false` when nothing was stored.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_fill_training_review_facts(
+    id: String,
+    facts_json: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, NotebookError> {
+    state
+        .notebook
+        .fill_training_review_facts(id, facts_json)
+        .await
 }
 
 #[tauri::command]

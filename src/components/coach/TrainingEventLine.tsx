@@ -10,6 +10,7 @@ import { tauri } from "@/platform/tauri";
 import { googleCalendarUrl, systemTimeZone } from "@/utils/coach/calendar";
 import type { CalendarDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
+import { CoachWrittenMark } from "./CoachWrittenMark";
 import { formatCalendarDateRange } from "./coachPageState";
 
 /**
@@ -98,6 +99,7 @@ export function TrainingEventLine({
           </Text>
         )}
         <Text size="sm" fw={600}>
+          {event.coachWritten && <CoachWrittenMark testId="training-event-coach" />}
           {event.title}
         </Text>
         {firstDay !== lastDay && (

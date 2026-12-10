@@ -35,6 +35,7 @@ import {
 import { charCount } from "@/utils/coach/charCount";
 import { addCalendarDays, type CalendarDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
+import { CoachWrittenMark } from "./CoachWrittenMark";
 import {
   formatCalendarDate,
   isNotebookStoreFatalError,
@@ -393,6 +394,7 @@ function TrainingTaskRow({
               td={shownDone ? "line-through" : undefined}
               c={shownDone ? "dimmed" : undefined}
             >
+              {task.coachWritten && <CoachWrittenMark testId="training-task-coach" />}
               {task.title}
             </Text>
             {details.map((item, index) => (

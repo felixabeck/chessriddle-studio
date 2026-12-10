@@ -2825,6 +2825,18 @@ async notebookUpdateTrainingReview(input: UpdateTrainingReviewInput) : Promise<R
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Stores the facts of a review the Coach created without them (area 3): only while the review
+ * has none, so a second fill changes nothing. Answers `false` when nothing was stored.
+ */
+async notebookFillTrainingReviewFacts(id: string, factsJson: string) : Promise<Result<boolean, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_fill_training_review_facts", { id, factsJson }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async notebookDeleteTrainingReview(id: string) : Promise<Result<null, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_delete_training_review", { id }) };

@@ -2494,4 +2494,73 @@ mod tests {
             .unwrap();
         assert_eq!(refused, Err(CoachTrainingRefusal::PlayersItem));
     }
+
+    #[tokio::test]
+    async fn the_facts_of_a_coach_review_are_filled_once_and_keep_its_undo() {
+        let (store, _dir) = test_store().await;
+        store
+            .save_training_plan(plan_input("Goal", &[]))
+            .await
+            .unwrap();
+        let written = store
+            .coach_write_review(
+                TURN.into(),
+                week_answer("1", "Fine.", CoachTextMode::Replace),
+                false,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        let facts = r#"{"version":1}"#.to_owned();
+        let filled = store
+            .fill_training_review_facts(written.item.id.clone(), facts.clone())
+            .await;
+        assert_eq!(filled, Ok(true));
+        assert_eq!(
+            store
+                .fill_training_review_facts(written.item.id.clone(), facts)
+                .await,
+            Ok(false)
+        );
+        assert!(
+            change_of(&store, &written.change_id).await.can_undo,
+            "a fill is no player edit"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_skipped_review_takes_no_facts() {
+        let (store, dir) = test_store().await;
+        store
+            .skip_training_review(SkipTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Week,
+                start_date: "2026-11-30".into(),
+                end_date: "2026-12-06".into(),
+            })
+            .await
+            .unwrap();
+        let conn =
+            rusqlite::Connection::open(dir.path().join("coach").join("notebook.db3")).unwrap();
+        let id: String = conn
+            .query_row(
+                "SELECT Id FROM TrainingReviews WHERE Skipped = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            store
+                .fill_training_review_facts(id.clone(), r#"{"version":1}"#.to_owned())
+                .await,
+            Ok(false)
+        );
+        let facts: Option<String> = conn
+            .query_row(
+                "SELECT FactsJson FROM TrainingReviews WHERE Id = ?1",
+                [&id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(facts, None);
+    }
 }

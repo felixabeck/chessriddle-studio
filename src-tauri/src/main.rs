@@ -2175,6 +2175,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_create_training_review,
             coach::notebook::notebook_skip_training_review,
             coach::notebook::notebook_update_training_review,
+            coach::notebook::notebook_fill_training_review_facts,
             coach::notebook::notebook_delete_training_review,
             coach::notebook::notebook_list_training_reviews,
             coach::notebook::notebook_get_training_review,
@@ -7357,6 +7358,10 @@ mod blocking_offload_scans {
             (
                 "notebook_update_training_review",
                 "updates answers and ratings on an existing training review in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_fill_training_review_facts",
+                "stores the computed facts of a training review that has none in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_delete_training_review",

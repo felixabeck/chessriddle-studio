@@ -264,6 +264,20 @@ describe("Training calendar view", () => {
     );
   });
 
+  test("a task and a date the Coach wrote carry the Coach icon, the player's none (area 3)", async () => {
+    stored = {
+      tasks: [makeTask({ id: "coach-task", coachWritten: true }), makeTask({ id: "mine" })],
+      events: [
+        makeEvent({ coachWritten: true }),
+        makeEvent({ id: "own", title: "Own date", startTime: "10:00" }),
+      ],
+    };
+    await render();
+    expect(container.querySelectorAll('[data-testid="training-task-coach"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-testid="training-event-line"]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-testid="training-event-coach"]')).toHaveLength(1);
+  });
+
   test("a tick writes at once; a second click waits for the first; a failure puts back the stored state", async () => {
     await render();
     const first = deferred<TrainingTask>();

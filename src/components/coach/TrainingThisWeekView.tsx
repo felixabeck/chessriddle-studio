@@ -21,6 +21,7 @@ import {
   weekOfDate,
 } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
+import { CoachWrittenMark } from "./CoachWrittenMark";
 import {
   coachTrainingSnapshotAtom,
   coachTrainingWeekOffsetAtom,
@@ -354,6 +355,9 @@ export function TrainingThisWeekView({
                       <div className={classes.notebookCardTitleBlock}>
                         <Group gap="xs" wrap="wrap">
                           <Text size="sm" fw={600} className={classes.tabular}>
+                            {note.coachWritten && (
+                              <CoachWrittenMark testId="training-session-note-coach" />
+                            )}
                             {formatCalendarDate(note.date, i18n?.language)}
                           </Text>
                           <Badge size="sm" variant="light" color="gray" className={classes.tabular}>

@@ -2906,7 +2906,7 @@ test("Coach Look-ups card lists the Library's databases, each on until switched 
     );
 });
 
-test("Coach Write access card lets the Coach write game notes and game comments until switched off (areas 1 and 2)", async ({
+test("Coach Write access card lets the Coach write game notes, game comments and training until switched off (areas 1 to 3)", async ({
     page,
     mockScenario,
     assertAccessible,
@@ -2929,17 +2929,21 @@ test("Coach Write access card lets the Coach write game notes and game comments 
     });
 
     const comments = card.getByRole("switch", { name: "Game comments" });
+    const training = card.getByRole("switch", { name: "Training" });
     await expect(comments).toBeChecked();
+    await expect(training).toBeChecked();
     await toggle.click({ force: true });
     await expect(toggle).not.toBeChecked();
     await expect(comments).toBeChecked();
     expect(await page.evaluate(() => localStorage.getItem("coach-writes"))).toBe(
-        JSON.stringify({ version: 2, gameNotes: false, gameComments: true }),
+        JSON.stringify({ version: 3, gameNotes: false, gameComments: true, training: true }),
     );
     await comments.click({ force: true });
     await expect(comments).not.toBeChecked();
+    await training.click({ force: true });
+    await expect(training).not.toBeChecked();
     expect(await page.evaluate(() => localStorage.getItem("coach-writes"))).toBe(
-        JSON.stringify({ version: 2, gameNotes: false, gameComments: false }),
+        JSON.stringify({ version: 3, gameNotes: false, gameComments: false, training: false }),
     );
 
     // The choice comes back after a reload.
@@ -2947,9 +2951,10 @@ test("Coach Write access card lets the Coach write game notes and game comments 
     await card.scrollIntoViewIfNeeded();
     await expect(toggle).not.toBeChecked();
     await expect(comments).not.toBeChecked();
+    await expect(training).not.toBeChecked();
 });
 
-test("Coach Write access card with unreadable settings writes nothing until reset (areas 1 and 2)", async ({
+test("Coach Write access card with unreadable settings writes nothing until reset (areas 1 to 3)", async ({
     page,
     mockScenario,
 }) => {
@@ -2962,16 +2967,20 @@ test("Coach Write access card with unreadable settings writes nothing until rese
     await expect(card.getByTestId("coach-write-access-unreadable")).toBeVisible();
     const toggle = card.getByRole("switch", { name: "Game notes" });
     const comments = card.getByRole("switch", { name: "Game comments" });
+    const training = card.getByRole("switch", { name: "Training" });
     await expect(toggle).not.toBeChecked();
     await expect(comments).not.toBeChecked();
     await expect(comments).toBeDisabled();
+    await expect(training).not.toBeChecked();
+    await expect(training).toBeDisabled();
     // The unreadable bytes stay until the player resets them.
     expect(await page.evaluate(() => localStorage.getItem("coach-writes"))).toBe("{");
     await card.getByRole("button", { name: "Reset", exact: true }).click();
     await expect(toggle).toBeChecked();
     await expect(comments).toBeChecked();
+    await expect(training).toBeChecked();
     expect(await page.evaluate(() => localStorage.getItem("coach-writes"))).toBe(
-        JSON.stringify({ version: 2, gameNotes: true, gameComments: true }),
+        JSON.stringify({ version: 3, gameNotes: true, gameComments: true, training: true }),
     );
 });
 

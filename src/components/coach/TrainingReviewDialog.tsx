@@ -20,13 +20,10 @@ import type {
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import { IconAction } from "@/components/common/IconAction";
-import { notebookErrorCode, reviewCacheErrorCode } from "@/platform/coach";
-import { warnSafely } from "@/platform/errors";
+import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import {
-  buildGameNotesFactsBlock,
   buildRatingHistoryByLabel,
-  buildTrainingFactsBlock,
   parseTrainingReviewFacts,
   type ReviewAnswerDraftRow,
   type ReviewAnswerFieldError,
@@ -36,7 +33,6 @@ import {
   type ReviewRatingDraftRow,
   type ReviewRatingFieldError,
   serializeTrainingReviewFacts,
-  sumOwnGamesForReview,
   TRAINING_MAX_REVIEW_RATING_LABEL_CHARS,
   TRAINING_MAX_REVIEW_RATING_LINES,
   TRAINING_MAX_REVIEW_RATING_VALUE,
@@ -45,8 +41,11 @@ import {
   type TrainingReviewOffer,
   validateTrainingReviewDraft,
 } from "@/utils/coach/trainingReview";
-import { dateKeyOfCalendarDate } from "@/utils/coach/week";
-import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
+import {
+  fillReviewFacts,
+  loadTrainingReviewFactBlocks,
+  type TrainingReviewFactBlocks,
+} from "@/utils/coach/trainingReviewFacts";
 import { CoachTrendPlot } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
 import { formatCalendarDateRange } from "./coachPageState";
@@ -163,6 +162,19 @@ export function TrainingReviewDialog({
     };
   }, [opened]);
 
+  /** Shows each fact block as it arrives, unless the dialog moved on meanwhile. */
+  const showFactBlocks = useCallback((blocks: TrainingReviewFactBlocks, isStale: () => boolean) => {
+    void blocks.training.then((block) => {
+      if (!isStale()) setTrainingBlock({ status: "ready", block });
+    });
+    void blocks.ownGames.then((block) => {
+      if (!isStale()) setOwnGamesBlock({ status: "ready", block });
+    });
+    void blocks.gameNotes.then((block) => {
+      if (!isStale()) setGameNotesBlock({ status: "ready", block });
+    });
+  }, []);
+
   const loadForTarget = useCallback(
     async (current: TrainingReviewDialogTarget) => {
       const token = ++openTokenRef.current;
@@ -207,6 +219,21 @@ export function TrainingReviewDialog({
             setTrainingBlock({ status: "ready", block: parsedFacts.training });
             setOwnGamesBlock({ status: "ready", block: parsedFacts.ownGames });
             setGameNotesBlock({ status: "ready", block: parsedFacts.gameNotes });
+          } else if (review.factsJson === null) {
+            // A review the Coach saved has no facts yet (area 3): they are loaded as for a new
+            // review, shown while they arrive, and stored once complete.
+            setStoredFactsReadable(true);
+            const planState = await tauri.notebookGetTrainingPlan();
+            if (isStale()) return;
+            const blocks = loadTrainingReviewFactBlocks({
+              periodKind: review.periodKind,
+              startDate: review.startDate,
+              endDate: review.endDate,
+              areas: planState.plan?.areas ?? [],
+              firstWeekday: planState.plan?.firstWeekday ?? 1,
+            });
+            showFactBlocks(blocks, isStale);
+            void fillReviewFacts(review.id, blocks);
           } else {
             setStoredFactsReadable(false);
           }
@@ -217,6 +244,7 @@ export function TrainingReviewDialog({
                   key: mintKey("ans"),
                   question: item.question,
                   answer: item.answer,
+                  ...(item.writer === "coach" ? { coachAnswer: item.answer } : {}),
                 }))
               : [{ key: mintKey("ans"), question: "", answer: "" }],
           );
@@ -225,6 +253,9 @@ export function TrainingReviewDialog({
               key: mintKey("rat"),
               label: line.label,
               valueText: String(line.value),
+              ...(line.writer === "coach"
+                ? { coach: { label: line.label, valueText: String(line.value) } }
+                : {}),
             })),
           );
           setRatingHistory(buildRatingHistoryByLabel(earlier));
@@ -300,84 +331,18 @@ export function TrainingReviewDialog({
       }
 
       // Load the three fact blocks independently; each ends as ok or unavailable.
-      const startDateKey = dateKeyOfCalendarDate(offer.startDate);
-      const endDateKey = dateKeyOfCalendarDate(offer.endDate);
-      const planAreas = loadedPlan?.areas ?? [];
-      const firstWeekday = loadedPlan?.firstWeekday ?? 1;
-
-      void tauri
-        .notebookTrainingMinutesSummary({
+      showFactBlocks(
+        loadTrainingReviewFactBlocks({
+          periodKind: offer.periodKind,
           startDate: offer.startDate,
           endDate: offer.endDate,
-        })
-        .then((summary) => {
-          if (isStale()) return;
-          setTrainingBlock({
-            status: "ready",
-            block: buildTrainingFactsBlock({
-              summary,
-              areas: planAreas,
-              periodKind: offer.periodKind,
-              startDate: offer.startDate,
-              firstWeekday,
-            }),
-          });
-        })
-        .catch((error: unknown) => {
-          if (isStale()) return;
-          warnSafely(`coach: review training facts failed (${notebookErrorCode(error)})`);
-          setTrainingBlock({ status: "ready", block: { status: "unavailable" } });
-        });
-
-      void tauri
-        .reviewCacheQueryReviewedWindow({
-          rulesVersion: REVIEW_RULES_VERSION,
-          mode: {
-            kind: "dateRange",
-            startDateKey,
-            endDateKey,
-          },
-          timeClasses: [],
-          userSide: null,
-        })
-        .then((result) => {
-          if (isStale()) return;
-          const summed = sumOwnGamesForReview(result.rows, result.cut, REVIEW_RULES_VERSION);
-          setOwnGamesBlock({
-            status: "ready",
-            block: {
-              status: "ok",
-              gameCount: summed.gameCount,
-              mistakesByKind: summed.mistakesByKind,
-              cut: summed.cut,
-            },
-          });
-        })
-        .catch((error: unknown) => {
-          if (isStale()) return;
-          warnSafely(`coach: review own-games facts failed (${reviewCacheErrorCode(error)})`);
-          setOwnGamesBlock({ status: "ready", block: { status: "unavailable" } });
-        });
-
-      void tauri
-        .notebookGameNoteFactsSummary({
-          startDateKey,
-          endDateKey,
-        })
-        .then((summary) => {
-          if (isStale()) return;
-          setGameNotesBlock({
-            status: "ready",
-            block: buildGameNotesFactsBlock(summary),
-          });
-        })
-        .catch((error: unknown) => {
-          if (isStale()) return;
-          warnSafely(`coach: review game-notes facts failed (${notebookErrorCode(error)})`);
-          setGameNotesBlock({ status: "ready", block: { status: "unavailable" } });
-        });
+          areas: loadedPlan?.areas ?? [],
+          firstWeekday: loadedPlan?.firstWeekday ?? 1,
+        }),
+        isStale,
+      );
     },
-    [mintKey],
+    [mintKey, showFactBlocks],
   );
 
   useEffect(() => {

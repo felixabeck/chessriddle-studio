@@ -3,14 +3,20 @@ import { useAtomValue, useSetAtom, useStore } from "jotai";
 import { AlertCircle, Pencil, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { NotebookError, TrainingReview } from "@/bindings";
+import type { NotebookError, TrainingArea, TrainingReview } from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
 import { AiChatIcon } from "@/components/common/iconCatalog";
 import { personalCoachOnAtom } from "@/state/coachAvailability";
 import { startPersonalCoachWork } from "@/state/dockMode";
 import { notebookErrorCode } from "@/platform/coach";
+import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { TRAINING_LIST_PAGE_SIZE } from "@/utils/coach/training";
+import {
+  fillReviewFacts,
+  loadTrainingReviewFactBlocks,
+  type TrainingReviewFacts,
+} from "@/utils/coach/trainingReviewFacts";
 import {
   parseTrainingReviewFacts,
   type TrainingReviewOffer,
@@ -25,7 +31,8 @@ import {
 } from "./coachPageState";
 import { TrainingDeleteConfirmModal } from "./TrainingDeleteConfirmModal";
 import { formatTrainingErrorMessage } from "./trainingErrors";
-import { TrainingReviewFactsView } from "./TrainingReviewFactsView";
+import { CoachWrittenMark } from "./CoachWrittenMark";
+import { type FactBlockState, TrainingReviewFactsView } from "./TrainingReviewFactsView";
 import { type SkippingOfferState, TrainingReviewOfferList } from "./TrainingReviewOfferList";
 
 export function TrainingReviewsView({
@@ -58,6 +65,10 @@ export function TrainingReviewsView({
   const [failedAppend, setFailedAppend] = useState(false);
   const [localReload, setLocalReload] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<TrainingReview | null>(null);
+  // The facts loaded for a review the Coach saved without them, shown until stored ones are read.
+  const [loadedFacts, setLoadedFacts] = useState<ReadonlyMap<string, TrainingReviewFacts>>(
+    () => new Map(),
+  );
 
   const requestTokenRef = useRef(0);
   const mountedRef = useRef(true);
@@ -114,6 +125,55 @@ export function TrainingReviewsView({
   useEffect(() => {
     void fetchReviews(0, false);
   }, [fetchReviews, reloadKey, localReload]);
+
+  // A review the Coach saved has no facts yet (area 3): they are loaded as for a new review and
+  // shown; complete facts are also stored once, and the card keeps them without reading the list
+  // again. Each review is tried once per view; facts that were not stored are tried on the next.
+  const factsTriedRef = useRef(new Set<string>());
+  useEffect(() => {
+    const pending = reviews.filter(
+      (review) => review.factsJson === null && !factsTriedRef.current.has(review.id),
+    );
+    if (pending.length === 0) return;
+    for (const review of pending) factsTriedRef.current.add(review.id);
+    void (async () => {
+      // Without a readable plan the training block is unavailable, never counted without areas.
+      let areas: readonly TrainingArea[] | null = null;
+      let firstWeekday = 1;
+      try {
+        const planState = await tauri.notebookGetTrainingPlan();
+        areas = planState.plan?.areas ?? [];
+        firstWeekday = planState.plan?.firstWeekday ?? 1;
+      } catch (error) {
+        warnSafely(`coach: reading the plan for review facts failed (${notebookErrorCode(error)})`);
+      }
+      await Promise.all(
+        pending.map(async (review) => {
+          const { facts, storedJson } = await fillReviewFacts(
+            review.id,
+            loadTrainingReviewFactBlocks({
+              periodKind: review.periodKind,
+              startDate: review.startDate,
+              endDate: review.endDate,
+              areas,
+              firstWeekday,
+            }),
+          );
+          if (!mountedRef.current) return;
+          setLoadedFacts((prev) => new Map(prev).set(review.id, facts));
+          if (storedJson !== null) {
+            setReviews((prev) =>
+              prev.map((item) =>
+                item.id === review.id && item.factsJson === null
+                  ? { ...item, factsJson: storedJson }
+                  : item,
+              ),
+            );
+          }
+        }),
+      );
+    })();
+  }, [reviews]);
 
   const hasOffers = offers.weekly !== null || offers.monthly !== null;
 
@@ -293,7 +353,14 @@ export function TrainingReviewsView({
                     </div>
                   </div>
 
-                  {parsedFacts ? (
+                  {review.factsJson === null ? (
+                    <TrainingReviewFactsView
+                      training={factState(loadedFacts.get(review.id)?.training)}
+                      ownGames={factState(loadedFacts.get(review.id)?.ownGames)}
+                      gameNotes={factState(loadedFacts.get(review.id)?.gameNotes)}
+                      testIdPrefix={`training-review-card-facts-${review.id}`}
+                    />
+                  ) : parsedFacts ? (
                     <TrainingReviewFactsView
                       training={{ status: "ready", block: parsedFacts.training }}
                       ownGames={{ status: "ready", block: parsedFacts.ownGames }}
@@ -322,7 +389,16 @@ export function TrainingReviewsView({
                           size="sm"
                           variant="light"
                           color="gray"
-                          className={classes.tabular}
+                          className={
+                            line.writer === "coach"
+                              ? `${classes.tabular} ${classes.coachWrittenText}`
+                              : classes.tabular
+                          }
+                          leftSection={
+                            line.writer === "coach" ? (
+                              <CoachWrittenMark testId="training-review-rating-coach" />
+                            ) : undefined
+                          }
                         >
                           {`${line.label}: ${line.value}`}
                         </Badge>
@@ -340,8 +416,17 @@ export function TrainingReviewsView({
                           {item.answer.trim().length > 0 && (
                             <Text
                               size="sm"
+                              className={
+                                item.writer === "coach" ? classes.coachWrittenText : undefined
+                              }
                               style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                              data-testid={
+                                item.writer === "coach"
+                                  ? "training-review-answer-coach"
+                                  : "training-review-answer"
+                              }
                             >
+                              {item.writer === "coach" && <CoachWrittenMark />}
                               {item.answer}
                             </Text>
                           )}
@@ -387,4 +472,9 @@ export function TrainingReviewsView({
       />
     </Stack>
   );
+}
+
+/** A fact block loaded for a review without stored facts, or still loading. */
+function factState<T>(block: T | undefined): FactBlockState<T> {
+  return block === undefined ? { status: "loading" } : { status: "ready", block };
 }

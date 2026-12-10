@@ -1680,6 +1680,29 @@ describe("TrainingSection", () => {
     expect(container.querySelector('[data-testid="training-week-empty-notes"]')).not.toBeNull();
   });
 
+  test("This week marks a session the Coach logged, even one without a note (area 3)", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue(
+      makeMinutesSummary({ totalMinutes: 75, sessionCount: 2 }),
+    );
+    mocks.notebookListSessionNotes.mockResolvedValue(
+      makeSessionNotesResult({
+        notes: [
+          makeSessionNote({ id: "sn-coach", coachWritten: true, text: "" }),
+          makeSessionNote({ id: "sn-mine", minutes: 30 }),
+        ],
+        total: 2,
+      }),
+    );
+
+    await renderTraining("week");
+
+    const cards = container.querySelectorAll('[data-testid="training-session-note-card"]');
+    expect(cards).toHaveLength(2);
+    expect(cards[0].querySelector('[data-testid="training-session-note-coach"]')).not.toBeNull();
+    expect(cards[1].querySelector('[data-testid="training-session-note-coach"]')).toBeNull();
+  });
+
   test("This week arrows navigate weeks, ignores stale responses, handles failed load + retry, and confirms delete once", async () => {
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
     mocks.notebookTrainingMinutesSummary.mockResolvedValue(

@@ -356,12 +356,19 @@ export type ReviewAnswerDraftRow = {
     key: string;
     question: string;
     answer: string;
+    /** The text the Coach saved (area 3): the answer stays the Coach's while it is unchanged. */
+    coachAnswer?: string;
 };
 
 export type ReviewRatingDraftRow = {
     key: string;
     label: string;
     valueText: string;
+    /**
+     * The line the Coach saved (area 3): it stays the Coach's while its label and value are
+     * unchanged.
+     */
+    coach?: { label: string; valueText: string };
 };
 
 export type ReviewAnswerFieldError = "answerTooLarge" | "answerInvalid";
@@ -411,6 +418,10 @@ export function validateTrainingReviewDraft(params: {
             preparedAnswers.push({
                 question: row.question.trim(),
                 answer: row.answer,
+                writer:
+                    row.coachAnswer !== undefined && row.answer === row.coachAnswer
+                        ? "coach"
+                        : "user",
             });
         }
     }
@@ -450,6 +461,12 @@ export function validateTrainingReviewDraft(params: {
                 preparedRatings.push({
                     label: trimmedLabel,
                     value: parsedValue,
+                    writer:
+                        row.coach !== undefined &&
+                        trimmedLabel === row.coach.label &&
+                        trimmedValue === row.coach.valueText
+                            ? "coach"
+                            : "user",
                 });
             }
         }

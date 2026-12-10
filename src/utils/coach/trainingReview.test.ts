@@ -329,7 +329,7 @@ describe("validateTrainingReviewDraft & buildRatingHistoryByLabel", () => {
             isMonthly: true,
         });
         expect(ok.hasErrors).toBe(false);
-        expect(ok.ratings).toEqual([{ label: "OTB", value: 1720 }]);
+        expect(ok.ratings).toEqual([{ label: "OTB", value: 1720, writer: "user" }]);
 
         const bad = validateTrainingReviewDraft({
             answers: [
@@ -380,5 +380,41 @@ describe("validateTrainingReviewDraft & buildRatingHistoryByLabel", () => {
             },
         ]);
         expect(history.get("Rapid")).toEqual([1580, 1620]);
+    });
+});
+
+describe("the writer of a review's lines (area 3)", () => {
+    test("a line the Coach saved stays the Coach's until the player changes it", () => {
+        const prepared = validateTrainingReviewDraft({
+            answers: [
+                { key: "a", question: "Q1", answer: "Coach text", coachAnswer: "Coach text" },
+                { key: "b", question: "Q2", answer: "Edited", coachAnswer: "Coach text" },
+                { key: "c", question: "Q3", answer: "Mine" },
+            ],
+            ratings: [
+                {
+                    key: "r1",
+                    label: "FIDE",
+                    valueText: "1840",
+                    coach: { label: "FIDE", valueText: "1840" },
+                },
+                {
+                    key: "r2",
+                    label: "DWZ",
+                    valueText: "1790",
+                    coach: { label: "DWZ", valueText: "1780" },
+                },
+                {
+                    key: "r3",
+                    label: "Rapid",
+                    valueText: "1840",
+                    coach: { label: "FIDE", valueText: "1840" },
+                },
+                { key: "r4", label: "Blitz", valueText: "1700" },
+            ],
+            isMonthly: true,
+        });
+        expect(prepared.answers.map((a) => a.writer)).toEqual(["coach", "user", "user"]);
+        expect(prepared.ratings.map((r) => r.writer)).toEqual(["coach", "user", "user", "user"]);
     });
 });

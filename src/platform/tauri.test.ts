@@ -108,6 +108,7 @@ const mocks = vi.hoisted(() => ({
     notebookCreateTrainingReview: vi.fn(),
     notebookSkipTrainingReview: vi.fn(),
     notebookUpdateTrainingReview: vi.fn(),
+    notebookFillTrainingReviewFacts: vi.fn(),
     notebookDeleteTrainingReview: vi.fn(),
     notebookListTrainingReviews: vi.fn(),
     notebookGetTrainingReview: vi.fn(),
@@ -594,6 +595,7 @@ test.each([
     "notebookCreateTrainingReview",
     "notebookSkipTrainingReview",
     "notebookUpdateTrainingReview",
+    "notebookFillTrainingReviewFacts",
     "notebookDeleteTrainingReview",
     "notebookListTrainingReviews",
     "notebookGetTrainingReview",
@@ -826,6 +828,8 @@ test.each([
                     answers: [],
                     ratings: [],
                 });
+            case "notebookFillTrainingReviewFacts":
+                return tauri.notebookFillTrainingReviewFacts("rev-1", "{}");
             case "notebookDeleteTrainingReview":
                 return tauri.notebookDeleteTrainingReview("rev-1");
             case "notebookListTrainingReviews":
@@ -1196,6 +1200,7 @@ vi.mock("@/bindings/generated", () => ({
         notebookCreateTrainingReview: mocks.notebookCreateTrainingReview,
         notebookSkipTrainingReview: mocks.notebookSkipTrainingReview,
         notebookUpdateTrainingReview: mocks.notebookUpdateTrainingReview,
+        notebookFillTrainingReviewFacts: mocks.notebookFillTrainingReviewFacts,
         notebookDeleteTrainingReview: mocks.notebookDeleteTrainingReview,
         notebookListTrainingReviews: mocks.notebookListTrainingReviews,
         notebookGetTrainingReview: mocks.notebookGetTrainingReview,

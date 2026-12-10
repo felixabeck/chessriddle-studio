@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   notebookDeleteTrainingReview: vi.fn(),
   notebookListTrainingReviews: vi.fn(),
   notebookGetTrainingReview: vi.fn(),
+  notebookFillTrainingReviewFacts: vi.fn(),
   reviewCacheQueryReviewedWindow: vi.fn(),
 }));
 
@@ -80,6 +81,7 @@ vi.mock("@/platform/tauri", () => ({
     notebookDeleteTrainingReview: mocks.notebookDeleteTrainingReview,
     notebookListTrainingReviews: mocks.notebookListTrainingReviews,
     notebookGetTrainingReview: mocks.notebookGetTrainingReview,
+    notebookFillTrainingReviewFacts: mocks.notebookFillTrainingReviewFacts,
     reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
   },
 }));
@@ -498,8 +500,8 @@ describe("TrainingReviewDialog", () => {
 
     const payload = mocks.notebookCreateTrainingReview.mock.calls[0][0];
     expect(payload.ratings).toEqual([
-      { label: "Rapid", value: 1640 },
-      { label: "Rapid", value: 1655 },
+      { label: "Rapid", value: 1640, writer: "user" },
+      { label: "Rapid", value: 1655, writer: "user" },
     ]);
   });
 
@@ -856,8 +858,8 @@ describe("TrainingReviewDialog", () => {
     await flush();
     expect(mocks.notebookUpdateTrainingReview).toHaveBeenCalledWith({
       id: "rev-edit-1",
-      answers: [{ question: "Stored question?", answer: "Edited answer" }],
-      ratings: [{ label: "Rapid", value: 1650 }],
+      answers: [{ question: "Stored question?", answer: "Edited answer", writer: "user" }],
+      ratings: [{ label: "Rapid", value: 1650, writer: "user" }],
     });
     expect(onSaved).toHaveBeenCalledTimes(1);
 
@@ -906,6 +908,137 @@ describe("TrainingReviewDialog", () => {
       document.querySelector('[data-testid="training-review-dialog-load-error"]'),
     ).not.toBeNull();
     expect(document.querySelector('[data-testid="training-review-save-button"]')).toBeNull();
+  });
+
+  test("a review the Coach saved without facts loads them on edit and stores them once (area 3)", async () => {
+    const stored: TrainingReview = {
+      id: "rev-coach-edit",
+      periodKind: "week",
+      startDate: "2026-12-07",
+      endDate: "2026-12-13",
+      answers: [{ question: "What went well?", answer: "Clock management.", writer: "coach" }],
+      ratings: [],
+      factsJson: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    mocks.notebookGetTrainingReview.mockResolvedValueOnce(stored);
+    mocks.notebookGetTrainingPlan.mockResolvedValueOnce({ plan: null, setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValueOnce({
+      byArea: [],
+      withoutAreaMinutes: 0,
+      totalMinutes: 0,
+      sessionCount: 0,
+    });
+    mocks.reviewCacheQueryReviewedWindow.mockResolvedValueOnce({ rows: [], cut: false });
+    mocks.notebookGameNoteFactsSummary.mockResolvedValueOnce({
+      noteCount: 0,
+      takeawaysByCategory: [],
+      principlesKept: 0,
+      principlesBroken: 0,
+    });
+    mocks.notebookFillTrainingReviewFacts.mockResolvedValueOnce(true);
+    mocks.notebookUpdateTrainingReview.mockResolvedValueOnce(stored);
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <TrainingReviewDialog
+            target={{ mode: "edit", reviewId: "rev-coach-edit" }}
+            onClose={vi.fn()}
+            onSaved={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await flush();
+    await flush();
+    expect(document.body.textContent).not.toContain("Coach.Training.Review.Facts.StoredUnreadable");
+    expect(mocks.notebookFillTrainingReviewFacts).toHaveBeenCalledTimes(1);
+    expect(mocks.notebookFillTrainingReviewFacts.mock.calls[0][0]).toBe("rev-coach-edit");
+    // Saved unchanged, the Coach's answer stays the Coach's.
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="training-review-save-button"]') as HTMLButtonElement
+      ).click();
+    });
+    await flush();
+    expect(mocks.notebookUpdateTrainingReview.mock.calls[0][0].answers[0].writer).toBe("coach");
+  });
+
+  test("editing a Coach review shows its loaded facts and makes only the changed lines the player's (area 3)", async () => {
+    const stored: TrainingReview = {
+      id: "rev-coach-month",
+      periodKind: "month",
+      startDate: "2026-11-01",
+      endDate: "2026-11-30",
+      answers: [
+        { question: "What went well?", answer: "Clock management.", writer: "coach" },
+        { question: "What next?", answer: "Endgames.", writer: "coach" },
+      ],
+      ratings: [
+        { label: "FIDE", value: 1840, writer: "coach" },
+        { label: "DWZ", value: 1790, writer: "coach" },
+        { label: "Rapid", value: 1650, writer: "coach" },
+      ],
+      factsJson: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    mocks.notebookGetTrainingReview.mockResolvedValueOnce(stored);
+    mocks.notebookFillTrainingReviewFacts.mockResolvedValueOnce(true);
+    mocks.notebookUpdateTrainingReview.mockResolvedValueOnce(stored);
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <TrainingReviewDialog
+            target={{ mode: "edit", reviewId: "rev-coach-month" }}
+            onClose={vi.fn()}
+            onSaved={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await flush();
+    await flush();
+    // The facts load as for a new review and show in the dialog.
+    expect(
+      document.querySelector('[data-testid="training-review-facts-training-area-0"]'),
+    ).not.toBeNull();
+    expect(
+      document.querySelector('[data-testid="training-review-facts-game-notes-count"]'),
+    ).not.toBeNull();
+
+    await act(async () => {
+      setInputValue(
+        document.querySelector('[data-testid="training-review-answer-1"]') as HTMLTextAreaElement,
+        "Endgames and calculation.",
+      );
+      setInputValue(
+        document.querySelector(
+          '[data-testid="training-review-rating-value-1"]',
+        ) as HTMLInputElement,
+        "1800",
+      );
+      setInputValue(
+        document.querySelector(
+          '[data-testid="training-review-rating-label-2"]',
+        ) as HTMLInputElement,
+        "Blitz",
+      );
+    });
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="training-review-save-button"]') as HTMLButtonElement
+      ).click();
+    });
+    await flush();
+    const payload = mocks.notebookUpdateTrainingReview.mock.calls[0][0];
+    expect(payload.answers.map((a: { writer: string }) => a.writer)).toEqual(["coach", "user"]);
+    expect(payload.ratings).toEqual([
+      { label: "FIDE", value: 1840, writer: "coach" },
+      { label: "DWZ", value: 1800, writer: "user" },
+      { label: "Blitz", value: 1650, writer: "user" },
+    ]);
   });
 
   test("ignores stale fact-block responses from an earlier period opening (item 17)", async () => {
@@ -1063,6 +1196,164 @@ describe("TrainingReviewDialog", () => {
 });
 
 describe("TrainingReviewsView", () => {
+  test("a review the Coach saved shows its answers as the Coach's and gets its facts filled once (area 3)", async () => {
+    const coachReview: TrainingReview = {
+      id: "rev-coach",
+      periodKind: "month",
+      startDate: "2026-11-01",
+      endDate: "2026-11-30",
+      answers: [
+        { question: "What went well?", answer: "Clock management.", writer: "coach" },
+        { question: "What next?", answer: "Endgames, mine.", writer: "user" },
+      ],
+      ratings: [{ label: "FIDE", value: 1840, writer: "coach" }],
+      factsJson: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    mocks.notebookGetTrainingPlan.mockResolvedValueOnce({ plan: null, setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValueOnce({
+      byArea: [],
+      withoutAreaMinutes: 0,
+      totalMinutes: 0,
+      sessionCount: 0,
+    });
+    mocks.reviewCacheQueryReviewedWindow.mockResolvedValueOnce({ rows: [], cut: false });
+    mocks.notebookGameNoteFactsSummary.mockResolvedValueOnce({
+      noteCount: 0,
+      takeawaysByCategory: [],
+      principlesKept: 0,
+      principlesBroken: 0,
+    });
+    mocks.notebookFillTrainingReviewFacts.mockResolvedValueOnce(true);
+    mocks.notebookListTrainingReviews.mockResolvedValueOnce({ reviews: [coachReview], total: 1 });
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <TrainingReviewsView
+            offers={{ weekly: null, monthly: null }}
+            skippingByKind={IDLE_SKIPPING_OFFERS}
+            skipError={null}
+            onStartReview={vi.fn()}
+            onSkipOffer={vi.fn()}
+            onEditReview={vi.fn()}
+            onReviewDeleted={vi.fn()}
+            reloadKey={0}
+            onStoreFatal={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await flush();
+    await flush();
+    const coachAnswer = host.querySelector('[data-testid="training-review-answer-coach"]');
+    expect(coachAnswer?.textContent).toContain("Clock management.");
+    expect(coachAnswer?.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(
+      "Coach.Notebook.Badge.WrittenByCoach",
+    );
+    const ownAnswer = host.querySelector('[data-testid="training-review-answer"]');
+    expect(ownAnswer?.textContent).toBe("Endgames, mine.");
+    expect(ownAnswer?.querySelector('[role="img"]')).toBeNull();
+    expect(host.querySelector('[data-testid="training-review-rating-coach"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="training-review-card-facts-unreadable"]')).toBeNull();
+    // The facts are computed as for a new review, stored once and shown on the card without
+    // reading the list again.
+    expect(mocks.notebookFillTrainingReviewFacts).toHaveBeenCalledTimes(1);
+    expect(mocks.notebookFillTrainingReviewFacts.mock.calls[0][0]).toBe("rev-coach");
+    expect(JSON.parse(mocks.notebookFillTrainingReviewFacts.mock.calls[0][1])).toHaveProperty(
+      "version",
+    );
+    expect(mocks.notebookListTrainingReviews).toHaveBeenCalledTimes(1);
+    const facts = "training-review-card-facts-rev-coach";
+    expect(host.querySelector(`[data-testid="${facts}-training-total"]`)).not.toBeNull();
+    expect(host.querySelector(`[data-testid="${facts}-own-games-empty"]`)).not.toBeNull();
+    expect(host.querySelector('[data-testid$="-loading"]')).toBeNull();
+  });
+
+  test("a Coach review's facts are shown but not stored when a block or the plan is unavailable, and a failed store still ends loading (area 3)", async () => {
+    const review = (id: string): TrainingReview => ({
+      id,
+      periodKind: "week",
+      startDate: "2026-12-07",
+      endDate: "2026-12-13",
+      answers: [{ question: "Q?", answer: "A.", writer: "coach" }],
+      ratings: [],
+      factsJson: null,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    // The plan cannot be read: the training block is unavailable rather than counted without
+    // areas, and nothing is stored.
+    mocks.notebookGetTrainingPlan.mockRejectedValueOnce(new Error("busy"));
+    mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({ rows: [], cut: false });
+    mocks.notebookGameNoteFactsSummary.mockResolvedValue({
+      noteCount: 0,
+      takeawaysByCategory: [],
+      principlesKept: 0,
+      principlesBroken: 0,
+    });
+    mocks.notebookListTrainingReviews.mockResolvedValueOnce({
+      reviews: [review("rev-noplan")],
+      total: 1,
+    });
+    const view = (
+      <MantineProvider env="test">
+        <TrainingReviewsView
+          offers={{ weekly: null, monthly: null }}
+          skippingByKind={IDLE_SKIPPING_OFFERS}
+          skipError={null}
+          onStartReview={vi.fn()}
+          onSkipOffer={vi.fn()}
+          onEditReview={vi.fn()}
+          onReviewDeleted={vi.fn()}
+          reloadKey={0}
+          onStoreFatal={vi.fn()}
+        />
+      </MantineProvider>
+    );
+    await act(async () => {
+      root.render(view);
+    });
+    await flush();
+    await flush();
+    expect(mocks.notebookTrainingMinutesSummary).not.toHaveBeenCalled();
+    expect(mocks.notebookFillTrainingReviewFacts).not.toHaveBeenCalled();
+    expect(
+      host.querySelector(
+        '[data-testid="training-review-card-facts-rev-noplan-training-unavailable"]',
+      ),
+    ).not.toBeNull();
+    expect(host.querySelector('[data-testid$="-loading"]')).toBeNull();
+
+    // With the plan read but the store refusing, the card still shows its facts.
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(host);
+    mocks.notebookGetTrainingPlan.mockResolvedValueOnce({ plan: null, setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValueOnce({
+      byArea: [],
+      withoutAreaMinutes: 0,
+      totalMinutes: 0,
+      sessionCount: 0,
+    });
+    mocks.notebookFillTrainingReviewFacts.mockRejectedValueOnce(new Error("busy"));
+    mocks.notebookListTrainingReviews.mockResolvedValueOnce({
+      reviews: [review("rev-refused")],
+      total: 1,
+    });
+    await act(async () => {
+      root.render(view);
+    });
+    await flush();
+    await flush();
+    expect(mocks.notebookFillTrainingReviewFacts).toHaveBeenCalledTimes(1);
+    expect(
+      host.querySelector('[data-testid="training-review-card-facts-rev-refused-training-total"]'),
+    ).not.toBeNull();
+    expect(host.querySelector('[data-testid$="-loading"]')).toBeNull();
+  });
+
   test("renders stored review with unreadable facts, supports edit & delete, and handles failed load + store fatal states", async () => {
     const unreadableReview: TrainingReview = {
       id: "rev-old",

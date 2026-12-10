@@ -830,3 +830,22 @@
 .eventDot[data-kind="club"] {
   background: var(--mantine-color-info-filled);
 }
+
+/* What the Coach wrote and the player has not changed since (area 3): a small Coach icon in the
+   quiet blue-grey Coach colour, and its text italic in that colour, as in a game's notation. */
+.coachWrittenMark {
+  display: inline-flex;
+  margin-right: 4px;
+  color: var(--cf-coach-comment);
+  vertical-align: -1px;
+}
+
+.coachWrittenMark svg {
+  width: 0.85em;
+  height: 0.85em;
+}
+
+.coachWrittenText {
+  font-style: italic;
+  color: var(--cf-coach-comment);
+}
