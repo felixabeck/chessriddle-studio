@@ -33218,6 +33218,9 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 * **Defect:** the helper releases the held `personal_turn` as soon as the running turn is visible, but the turn invokes `personal_turn` only after its prepare step (games digest, databases, overview) and the read reservation. When the release lands before the command is called, the release is spent on nothing and the held call never returns, so the answer never comes. The test races the mock, not the product.
 * **Open question:** none; check how `__E2E_TAURI__.release` treats a release with no held call (queue it or wait for the call), and make the helper wait until the command was invoked before releasing.
 * **Proof:** the same `--repeat-each=20` command passes all runs in every coach-board project.
+* **CI run:** 48509388942
+* **Seen in CI 2026-12-10:** job e2e (1/3) of that run failed only on this test (coach-board-scaled, same wait for the second answer); the run's other reds were f-20261210-11.
+<!-- ledger-meta {"command":"annotate","effect_lines":2,"effect_sha256":"0132b6010a976dc2bbbe94afa27084351746a0ad9e5d8de15c5796f24b5fba46","input_sha256":"42acca65e0d92afe7b8c15aaa20e44a5040049c78a2a6903bae0b7d98a817ca0","kind":"mutation-receipt","operation":"418f8fbeaf56676562b403b58653984e3a3c4bc05ad4a0c6ce488b734f0dbbd1","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-09"],"target":"f-20261210-09","v":1} -->
 
 ---
 
