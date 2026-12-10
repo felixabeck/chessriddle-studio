@@ -33113,7 +33113,7 @@ Handled in 616b091a6 (`fix(coach): keep unsaved Profile text when a Coach turn r
 
 ### Find player keeps a database choice that no longer exists and then shows "no database"
 
-* **ID:** f-20261210-05 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-05 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Spotted outside diff:** yes (full-scope review of the explorer player tabs, Felix t105u, on local master `c562922d7`)
 * **Where:** `src/components/panels/database/FindPlayerPopover.tsx:111-125`: `const databaseKey = chosenKey ?? defaultKey; const database = databaseHandleFromKey(readable, databaseKey);`
@@ -33126,6 +33126,9 @@ Handled in 616b091a6 (`fix(coach): keep unsaved Profile text when a Coach turn r
 
 Correction to the failure scenario: "the default database is never offered again until the app restarts" is wrong. The Select still lists every readable database, including the default one, so the player can recover by picking one; the defect is only that the popover opens on the empty "no database" state instead of falling back to the default database. Also, "only validated against nothing" should read "is not validated against `readable`". The recommended fix is unchanged.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"5442582a7050ce3f873301b5b7110afc08b1938428f85c83a4ddd46f6d4cbd79","input_sha256":"b558a46ed8710f2adf7f173a049e9c4dc6d583eeb9e99ac31a5d86eb7eaf1400","kind":"mutation-receipt","operation":"6c26d4ffe45f7c29fb0b1639cee526228b268029e6e281b74d6f1ef9f76e60e5","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-05"],"target":"f-20261210-05","v":1} -->
+
+Fixed in 20c9160bb (option 1). `FindPlayerPopover` now uses the kept `chosenKey` only while `readable` still contains it, otherwise `defaultKey`; both keys go through one `isReadable` check. New `FindPlayerPopover.test.tsx` picks a second database, re-renders without it and asserts the Select shows the default database and the name search, not "no database"; it fails with the fix reverted ("expected 'Other' to be 'Primary'"). Rejected: option 2 (reset in `onClose`), which forgets a deliberate choice between two uses. Lenses review-correctness and review-root-cause: APPROVED.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"38ad3262edb7b88ffb7c3f7438a16ce022be7ca0550b841246feecc4496c8058","header_sha256":"43d83d92b0eb6b3eda3d8d827efcc4b6b175c235e3b439d6a5c716d1c27f193f","header_status":"handled","input_sha256":"97c5d684fb169902af5c19e5b67faaadd9d81712ca6e09cae2324d78daf7e242","kind":"mutation-receipt","operation":"480b2c8eda9fe780a651c40174e8db2a32be82e1d782cf640d77c9f52148337a","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-05"],"target":"f-20261210-05","v":1} -->
 
 ---
 
