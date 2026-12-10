@@ -33158,7 +33158,7 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 
 ### database-list-position "All mode … comes back from" times out on dblclick under full-suite load
 
-* **ID:** f-20261210-07 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-07 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Where:** `e2e/database-list-position.spec.ts:128-163`, the `toPass` loop at 150-156 followed by `target.dblclick()` at 157.
 * **Failure scenario:** full local container run (`pnpm test:e2e:container`, 2026-12-10, worktree `build/notation-engine-scroll-20261210` on `98a02740f` plus a GameNotation scroll change that does not touch the database list): the loop scrolls the virtualized games table up 200 px per attempt until "White 121" is visible for 200 ms, then `dblclick` waits for that row until the 45 s test timeout ("waiting for … tbody tr filter White 121"). The row passed the visibility check and was no longer rendered when the double-click looked for it, so the loop's success and the click act on different list states. 1 failed / 1050 passed; the same project then passed 15 of 15 alone (`--project=database-list-position --repeat-each=3`), so it shows only under load. A red `e2e` shard on CI blocks every following push (`pnpm ci:remote:check`).
@@ -33166,6 +33166,10 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 * **Fix:** double-click inside the same retry as the visibility check (or scroll the row into view with `scrollIntoViewIfNeeded` and click within one `toPass` attempt), so the click uses the row the check just saw.
 * **Proof:** the test passes repeatedly in the container under parallel load (full suite or `--repeat-each` with the default workers), and reverting the fix brings the timeout back under the same load or a stubbed slow frame.
 * **Found by:** Claude Code (Opus 5.5), row-71 notation scroll session, 2026-12-10, full e2e run log.
+* **Handled 2026-12-10 (drain, Claude Code Opus 5.5):** commit fc9608d91. The scroll loop now scrolls game 121 (row index 120) to mid-list, measuring from a rendered row's `data-index` and height, and double-clicks plus checks the URL inside the same `toPass` attempt. A dropped chunk (footer "Showing 150 of 150") and a jump to the top (`scrollTop > 0`) fail by name instead of being retried away.
+* **Proof:** in the container with CDP `Emulation.setCPUThrottlingRate` as the stubbed slow frame, `--repeat-each=6`, default workers. Old loop at 12x: 6/6 failed inside the loop (row 121 never seen within its 200 ms window: the 200 px steps overshoot while the render lags). New loop at 12x: 6/6 passed (~33 s); at 6x both versions pass (old ~16 s, new ~15 s). Unthrottled, the whole spec repeated 12x: 60/60. The exact CI variant (check passed, then the row vanished before the click) was not reproduced. The check-act gap behind it is removed, and a related failure was reproduced and fixed.
+* **Rejected:** keeping the 200 px steps with the click inside the retry. Instrumented, every step's click waited out its timeout because the row renders only after the scroll: 26 s against 16 s at 6x, a risk to the 45 s budget under CI load.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"aa1e2eb86d467c89c4fde6cd783131bef60f2b96c4e1882a5c5a7c7c7e5851f2","header_sha256":"a1b06baa66e0bdfc8a08fced6c9c1b6aefe4e23b30d4e10cb9dfad3aa32fc3c0","header_status":"handled","input_sha256":"5229bac47a78d68e4564062ffbbf87ef60d93df381d9f298fc97ddb7e151d79f","kind":"mutation-receipt","operation":"fe78f3dc62e011c8e2101f19ff3a7e38830d2c470c27af30310333987231d8d4","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-07"],"target":"f-20261210-07","v":1} -->
 
 ---
 
