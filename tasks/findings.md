@@ -33034,7 +33034,7 @@ Handled 2026-12-09 (Claude Code, direct route in worktree library-sync-capacity-
 
 ### docs/coach.md still describes the retired `propose_game_note` tool and its debrief proposal in three places
 
-* **ID:** f-20261210-01 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-01 · **Status:** handled · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Spotted outside diff:** yes (full-scope review of everything landed since 38d896154, Felix t105u, on `109984915`)
 * **Where:** `docs/coach.md` lines 337, 433 and 470; header comment of `src-tauri/src/coach/game_note_import.rs:7`.
@@ -33044,6 +33044,9 @@ Handled 2026-12-09 (Claude Code, direct route in worktree library-sync-capacity-
   1. **Recommended:** rewrite the three passages to the current design: line 337 names `write_game_notes`/`undo_changes` (and only while `writesGameNotes` is on) and drops the proposal field; line 433 lists the status-keeping names from `lookup_record.rs` as they are in code (or says "the write and propose tools" without a hand-kept list); line 470 says the merge rule is used by the tracking-sheet import (`merge_takeaway`, `mergeProposal`) and that `BOARD_LIMITS` is a test reference. Reword the `game_note_import.rs:7` header to "the shape `parse_with` reads".
   2. Mark the old step sections as historical at the top of the file. Weaker: readers still hit wrong present-tense statements.
 * **Found by:** review of the area 1 diff (a8505a523) against the docs it should have touched. Verified by reading `docs/coach.md` 335–338, 433, 470, 591, `game_note_proposal.rs:1-4,105-125`, `lookup_record.rs` `note`, `prompt.rs` `PERSONAL_DEBRIEF_RULES`, `generated.ts` and `rg mergeProposal`.
+
+Handled in 7ca63af11 (option 1). `docs/coach.md`: "Tools at the board" names `write_game_notes` (only while `writesGameNotes`) and `undo_changes`, the debrief ending with `write_game_notes` per `PERSONAL_DEBRIEF_RULES`, and drops the proposal field (`board: PersonalBoardAnswer` carries the failed lines); the look-up short form lists the ten status-keeping calls of `LookupRecord::note`; "One takeaway per move" names the annotated-games and tracking-sheet imports as the merge rule's callers and `BOARD_LIMITS` as a `#[cfg(test)]` reference; the "saved card" bullet (not in the original list, found by review-root-cause) is now past tense. Doc comments fixed in `game_note_import.rs` header, `ProposalLimits` (`game_note_proposal.rs`) and `PersonalActivitySource::GameNote` (`personal.rs`, regenerated into `generated.ts`; `pnpm bindings:check` clean). Lenses: review-correctness APPROVE, review-root-cause APPROVE after the second round. Rejected: option 2 (historical banner) leaves wrong present-tense statements.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"407b4bfa885e74a353d253d8e1e21750c5987e7d4f3f0c724005d1c3c10741aa","header_sha256":"cc01977835172812d8b171445de5ce133508496f0173cf2d2f85357582131a71","header_status":"handled","input_sha256":"4c55202c26be4bf5bdbe3e294150239b62ce095befb8fa09c6ef7df64e9f8fb9","kind":"mutation-receipt","operation":"e470fd720af57f46591cbf7b591d0488997f9ec05a1fa167e42f33204d0013cd","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-01"],"target":"f-20261210-01","v":1} -->
 
 ---
 
