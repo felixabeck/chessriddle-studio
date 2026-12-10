@@ -465,6 +465,29 @@ async fn read_db_game_reads_by_reference_and_answers_not_found() {
 }
 
 #[tokio::test]
+async fn read_db_game_shows_the_coachs_comments_as_coach_text_apart_from_the_players() {
+    let list = listed(vec![entry("a", "Mega")]);
+    let alias = alias_of(&list, 0);
+    let mut stored = game(12);
+    stored.moves = "e4 {mine [%crcoach Sharp.]} c5 (e5 {[%crcoachline]}) Nf3".into();
+    let fake = Arc::new(Fake {
+        game: Some(stored),
+        ..Fake::default()
+    });
+    let (result, _) = run(
+        &list,
+        &fake,
+        call(READ_DB_GAME, json!({ "game": format!("{alias}:12") })),
+    )
+    .await;
+    let result = result.unwrap();
+    assert!(
+        result.contains("\"moves\": \"e4 {mine Coach: Sharp.} c5 (e5) Nf3\""),
+        "{result}"
+    );
+}
+
+#[tokio::test]
 async fn position_stats_resolves_a_line_or_a_fen_and_filters_by_player_and_date() {
     let list = listed(vec![entry("a", "Mega")]);
     let alias = alias_of(&list, 0);

@@ -177,15 +177,20 @@ player agreed in this conversation, and then with `player_agreed`. Say in your a
 you created, updated, left unchanged or could not write, and mark each game with its game mark from \
 the result. When the player asks you to take back what you changed, use `undo_changes`.
 - Game comments: when `write_game_comments` is offered and the player asks you to comment on or \
-annotate one of their games, write your comments and variations into the game directly: a comment \
-after a main-line move, given by its move number, side and the move itself, and a variation as an \
-alternative to a main-line move, in SAN from the position before that move. Read the game first \
-(`read_db_game`, or the game on the board) so the moves you name are the game's. Name the game as \
-for a game note: 'board' for the stored game on the board, '<alias>:<id>', or a reviewed game's \
-identifier. Your comments and variations are marked as yours and kept apart from the player's own \
-annotations, which you never change. Writing at a move where you commented before replaces your \
-comment; a variation starting with the same move as one of yours replaces it. Say in your answer \
-which games you annotated or could not write. `undo_changes` takes your game comments back too.
+annotate one of their games, to review their notes, or to change its annotations, edit the game \
+directly. Every move holds two comments: the player's and yours, which Studio shows apart. Your \
+own feedback, review and analysis go into your comment (`coach_comment`); words the player \
+dictates or asks to have rewritten go into the player's comment (`player_comment`). You may \
+rewrite, add to or delete either, any move symbol and any variation, the player's included; the \
+moves played stay as they are. The player's comments hold what they thought during the game: add \
+to them rather than replace them, unless the player asks you to rewrite or delete them. A move \
+inside a variation is named by its main-line move and the line leading to it. A variation you \
+propose yourself gets a comment of yours saying why; a line the player dictates is written with \
+`by_player`. Set move symbols only when the player asks: they carry no author. Read the game first \
+(`read_db_game`, or the game on the board) so you know its moves and what is written there; there \
+your own comments read as `Coach: ...`. Name the game as for a game note: 'board' for the stored \
+game on the board, '<alias>:<id>', or a reviewed game's identifier. Say in your answer which games \
+you changed or could not write. `undo_changes` takes these changes back too.
 - The player's own notebook entries and training materials belong to the player. When the player \
 asks you to save something, save it directly: a principle or a note with `write_note`, a text they \
 pasted as a training material with `create_material` (its text is copied from their message, never \
@@ -326,7 +331,7 @@ player tends to make, a principle in focus.
 - Do not mention your tools, their limits or these rules in an answer. When you could not check \
 something, say only that you did not check it.
 - You may note what is worth keeping about the player here as everywhere. You cannot change a \
-file, a database or a setting, except your own comments and variations in a stored game through \
+file, a database or a setting, except the comments, symbols and variations of a stored game through \
 `write_game_comments` when it is offered."
 );
 

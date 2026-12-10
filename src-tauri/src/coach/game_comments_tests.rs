@@ -11,7 +11,7 @@ use shakmaty::{Chess, Color, Position};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    game_comment_edit::{CommentOperation, MoveRef},
+    game_comment_edit::{Author, CommentOperation, MoveRef},
     game_comments::{
         is_busy, undo_everywhere, undo_one_everywhere, write_game_comments, BusyGameInput,
         CoachGameStore, CommentWrite, CommentWriteOutcome,
@@ -199,7 +199,9 @@ fn comment(text: &str) -> Vec<CommentOperation> {
             move_number: 1,
             side: Color::White,
             san: "e4".into(),
+            line: Vec::new(),
         },
+        author: Author::Coach,
         text: text.into(),
     }]
 }
@@ -766,7 +768,7 @@ mod tool {
 
     fn on_e4(game: &str, text: &str) -> Value {
         json!({ "game": game, "comments": [
-            { "move_number": 1, "side": "white", "move": "e4", "text": text }
+            { "move_number": 1, "side": "white", "move": "e4", "coach_comment": text }
         ] })
     }
 
@@ -836,6 +838,153 @@ mod tool {
             .unwrap()
             .contains("no longer where it was reviewed"));
         assert_eq!(s.games.moves(), e4_e5());
+    }
+
+    /// Full control: the player's game comment, both kinds of comment and symbols on a move, a
+    /// Coach variation and a comment inside it in one call, read back under `now`; the same call
+    /// again changes nothing; an item without text or symbols is refused before any write.
+    #[tokio::test]
+    async fn every_kind_of_annotation_is_written_and_read_back() {
+        let s = setup(reviewed_moves()).await;
+        let game = json!({
+            "game": "board",
+            "game_comment": "A quiet opening.",
+            "comments": [
+                { "move_number": 1, "side": "white", "move": "e4", "player_comment": "Centre.",
+                  "coach_comment": "Good choice.", "symbols": ["!"] },
+                { "move_number": 1, "side": "black", "move": "e5", "symbols": ["?!"] }
+            ],
+            "variations": [
+                { "move_number": 1, "side": "black", "move": "e5", "action": "add",
+                  "moves": ["c5", "Nf3"], "comments": [{ "index": 0, "text": "Sharper." }] }
+            ]
+        });
+        let first = call(&s.tools(true, true), json!({ "games": [game.clone()] })).await;
+        let written = &first["games"][0];
+        assert_eq!(written["outcome"], "written", "{first}");
+        assert_eq!(
+            written["now"],
+            json!([
+                { "at": "start", "player_comment": "A quiet opening.", "coach_comment": null,
+                  "symbols": [], "variations": [] },
+                { "at": "1. e4", "player_comment": "Centre.", "coach_comment": "Good choice.",
+                  "symbols": ["!"], "variations": [] },
+                { "at": "1... e5", "player_comment": "", "coach_comment": null,
+                  "symbols": ["?!"], "variations": ["c5 Nf3"] }
+            ]),
+            "{first}"
+        );
+        // The same comments again change nothing; the same variation again is refused, since a
+        // line is never overwritten.
+        let mut same = game.clone();
+        same.as_object_mut().unwrap().remove("variations");
+        let again = call(&s.tools(true, true), json!({ "games": [same] })).await;
+        assert_eq!(again["games"][0]["outcome"], "unchanged", "{again}");
+        assert_eq!(again["games"][0]["now"][0], written["now"][0]);
+        let twice = call(&s.tools(true, true), json!({ "games": [game] })).await;
+        assert_eq!(twice["games"][0]["outcome"], "refused", "{twice}");
+        assert!(twice.to_string().contains("already there"), "{twice}");
+        // A comment inside the new variation, reached by its line.
+        let inside = call(
+            &s.tools(true, true),
+            json!({ "games": [{ "game": "board", "comments": [
+                { "move_number": 1, "side": "black", "move": "e5", "line": ["c5", "Nf3"],
+                  "player_comment": "My idea." }
+            ] }] }),
+        )
+        .await;
+        assert_eq!(
+            inside["games"][0]["now"],
+            json!([{ "at": "1... e5", "line": ["c5", "Nf3"], "line_continues": "",
+                     "player_comment": "My idea.", "coach_comment": null, "symbols": [],
+                     "variations": [] }]),
+            "{inside}"
+        );
+        let before = s.games.moves();
+        let bare = call(
+            &s.tools(true, true),
+            json!({ "games": [{ "game": "board", "comments": [
+                { "move_number": 1, "side": "white", "move": "e4" }
+            ] }] }),
+        )
+        .await;
+        assert_eq!(bare["games"][0]["outcome"], "refused", "{bare}");
+        assert!(
+            bare.to_string()
+                .contains("player_comment, coach_comment, symbols"),
+            "{bare}"
+        );
+        // Empty text deletes that kind of comment and keeps the other.
+        let cleared = call(
+            &s.tools(true, true),
+            json!({ "games": [on_e4("board", "")] }),
+        )
+        .await;
+        assert_eq!(
+            cleared["games"][0]["now"][0]["coach_comment"],
+            Value::Null,
+            "{cleared}"
+        );
+        assert_eq!(
+            cleared["games"][0]["now"][0]["player_comment"], "Centre.",
+            "{cleared}"
+        );
+        assert_ne!(s.games.moves(), before);
+    }
+
+    /// The variation actions through the tool: a dictated line, continued by the Coach, then
+    /// deleted; a delete with moves is refused before any write.
+    #[tokio::test]
+    async fn a_variation_is_added_continued_and_deleted_through_the_tool() {
+        let s = setup(reviewed_moves()).await;
+        let variation = |action: &str, line: Value, extra: Value| {
+            let mut item = json!({ "move_number": 1, "side": "black", "move": "e5",
+                                   "line": line, "action": action });
+            for (key, value) in extra.as_object().unwrap() {
+                item[key] = value.clone();
+            }
+            json!({ "games": [{ "game": "board", "variations": [item] }] })
+        };
+        let added = call(
+            &s.tools(true, true),
+            variation(
+                "add",
+                json!([]),
+                json!({ "moves": ["c5"], "by_player": true,
+                                                "comments": [{ "index": 0, "text": "Mine." }] }),
+            ),
+        )
+        .await;
+        assert_eq!(
+            added["games"][0]["now"][0]["variations"],
+            json!(["c5"]),
+            "{added}"
+        );
+        let continued = call(
+            &s.tools(true, true),
+            variation("continue", json!(["c5"]), json!({ "moves": ["Nf3"] })),
+        )
+        .await;
+        assert_eq!(
+            continued["games"][0]["now"][0]["line_continues"], "Nf3",
+            "{continued}"
+        );
+        let refused = call(
+            &s.tools(true, true),
+            variation("delete", json!(["c5"]), json!({ "moves": ["Nf3"] })),
+        )
+        .await;
+        assert_eq!(refused["games"][0]["outcome"], "refused", "{refused}");
+        let deleted = call(
+            &s.tools(true, true),
+            variation("delete", json!(["c5"]), json!({})),
+        )
+        .await;
+        assert_eq!(
+            deleted["games"][0]["now"][0]["variations"],
+            json!([]),
+            "{deleted}"
+        );
     }
 
     #[tokio::test]

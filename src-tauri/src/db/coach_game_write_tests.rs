@@ -5,7 +5,7 @@ use super::{blocking_database_case, insert_db_game_from_reader, resolve_database
 #[cfg(unix)]
 use crate::file_workspace::WorkspaceFileType;
 use crate::{
-    coach::game_comment_edit::{edit_game, CommentOperation, MoveRef},
+    coach::game_comment_edit::{edit_game, Author, CommentOperation, MoveRef},
     error::Error,
     infra::path_authority::{DatabaseHandle, PathOperation},
     AppState,
@@ -23,7 +23,9 @@ fn comment_at_e4(text: &str) -> Vec<CommentOperation> {
             move_number: 1,
             side: Color::White,
             san: "e4".into(),
+            line: Vec::new(),
         },
+        author: Author::Player,
         text: text.into(),
     }]
 }
@@ -244,7 +246,7 @@ async fn a_linked_write_rewrites_only_its_game_and_undo_gives_back_the_file_byte
         "[Event \"Collection fixture\"]\n[Site \"https://www.chess.com\"]\n[Date \"2026.10.01\"]"
     ));
     assert!(
-        written.contains("1. e4 {[%crcoach Centre %5B!%5D.]} e5 {first} 1-0\n\n"),
+        written.contains("1. e4 {Centre [!].} e5 {first} 1-0\n\n"),
         "{written}"
     );
     assert!(written.ends_with(&second), "the next game is untouched");
@@ -352,9 +354,9 @@ async fn a_linked_board_game_is_found_by_file_and_ordinal_and_undo_finds_it_by_s
         .await
         .unwrap();
     let text = std::fs::read_to_string(fixture.path("games")).unwrap();
-    assert_eq!(text.matches("crcoach").count(), 1);
+    assert_eq!(text.matches("Second game.").count(), 1);
     assert!(
-        text.find("crcoach").unwrap() > text.find("{a}").unwrap(),
+        text.find("Second game.").unwrap() > text.find("{a}").unwrap(),
         "the second game got the comment"
     );
     // The player rewrites the game: undo is skipped and the file stays as the player left it.
@@ -415,7 +417,7 @@ async fn linked_round_trip(body: &str) -> (Fixture, String) {
 #[tokio::test]
 async fn a_linked_rewrite_keeps_the_termination_bom_crlf_and_a_bracket_in_a_comment() {
     let (_fixture, text) = linked_round_trip(
-        "\u{feff}[Event \"E\"]\r\n[Result \"1-0\"]\r\n\r\n1. e4 {see [Ref] 2} e5 1-0 {Black resigned}\r\n",
+        "\u{feff}[Event \"E\"]\r\n[Result \"1-0\"]\r\n\r\n1. e4 e5 {see [Ref] 2} 1-0 {Black resigned}\r\n",
     )
     .await;
     assert!(
@@ -423,7 +425,7 @@ async fn a_linked_rewrite_keeps_the_termination_bom_crlf_and_a_bracket_in_a_comm
         "{text:?}"
     );
     assert!(
-        text.contains("1. e4 {see [Ref] 2} {[%crcoach Noted.]} e5 {Black resigned} 1-0\r\n"),
+        text.contains("1. e4 {Noted.} e5 {see [Ref] 2} {Black resigned} 1-0\r\n"),
         "{text:?}"
     );
 }
@@ -435,10 +437,7 @@ async fn a_linked_game_from_a_set_up_position_is_rewritten_from_that_position() 
         "[Event \"E\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/4P3/4K3 w - - 0 1\"]\n\n1. e4 Kd7 *\n",
     )
     .await;
-    assert!(
-        text.contains("1. e4 {[%crcoach Noted.]} Kd7 *\n"),
-        "{text:?}"
-    );
+    assert!(text.contains("1. e4 {Noted.} Kd7 *\n"), "{text:?}");
 }
 
 #[cfg(unix)]

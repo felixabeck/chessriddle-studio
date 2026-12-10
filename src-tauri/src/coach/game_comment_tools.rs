@@ -1,10 +1,12 @@
-//! The Coach writes its comments and variations into the player's stored games (Coach write
-//! access, area 2).
+//! The Coach edits the comments, variations and move symbols of the player's stored games (Coach
+//! write access, area 2).
 //!
 //! `write_game_comments` writes up to [`MAX_GAMES_PER_CALL`] games in one call. Each names its
 //! game like a game note (area 1): `board` (the stored game behind a clean board tab), a Library
 //! game `<alias>:<id>`, or a reviewed game's identifier, whose stored game must still be the one
-//! reviewed. The operations are the Coach's own comments and variations at main-line moves
+//! reviewed. The operations rewrite, add or delete the player's or the Coach's comment, a symbol or
+//! a variation at any move (a main-line move, or a move inside a variation named by its line), or
+//! the player's comment before the first move, and never change the moves played
 //! ([`super::game_comment_edit`]); the write, its change record and its undo are
 //! [`super::game_comments`]. Offered only while the player lets the Coach write game comments.
 
@@ -20,8 +22,8 @@ use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
     game_comment_edit::{
-        CoachMark, CommentOperation, MoveRef, MAX_COMMENT_OPERATIONS, MAX_VARIATION_OPERATIONS,
-        MAX_VARIATION_PLIES,
+        Author, CommentOperation, MoveAnnotations, MoveRef, MAX_COMMENT_OPERATIONS, MAX_SYMBOLS,
+        MAX_VARIATION_OPERATIONS, MAX_VARIATION_PLIES,
     },
     game_comments::{
         source_key_of, write_game_comments, BusyGameInput, CoachGameStore, CommentWrite,
@@ -42,6 +44,8 @@ use crate::{
 };
 
 pub(crate) const WRITE_GAME_COMMENTS: &str = "write_game_comments";
+/// The longest line naming a move inside a variation, in plies.
+const MAX_LINE_PLIES: usize = 200;
 /// The games one `write_game_comments` call writes at most.
 pub(crate) const MAX_GAMES_PER_CALL: usize = 5;
 
@@ -75,51 +79,92 @@ fn move_properties() -> Value {
     json!({
         "move_number": { "type": "integer", "minimum": 1 },
         "side": { "type": "string", "enum": ["white", "black"] },
-        "move": { "type": "string", "description": "The main-line move in SAN, as the game has it." }
+        "move": { "type": "string", "description": "The main-line move in SAN, as the game has it." },
+        "line": {
+            "type": "array",
+            "maxItems": MAX_LINE_PLIES,
+            "items": { "type": "string" },
+            "description": "For a move inside a variation: the moves in SAN from the position \
+                            before the main-line move above to the move meant, through the \
+                            variations (for example [\"c5\", \"Nf3\"] for 2. Nf3 in the \
+                            variation 1... c5 2. Nf3 at 1... e5). Omit for the main-line move."
+        }
     })
 }
 
 fn write_spec() -> ToolSpec {
     let mut comment = move_properties();
-    comment["text"] = json!({
+    comment["player_comment"] = json!({
         "type": "string",
-        "description": "Your comment (at most 2 KiB); empty removes your comment at this move."
+        "description": "The player's whole new comment after this move (at most 2 KiB), \
+                        replacing the player's comment there; empty deletes it. Use it for words \
+                        the player dictates or asks to have rewritten; to add to the player's \
+                        comment, repeat its text and add the new words. Clock times, arrows and \
+                        other embedded commands stay."
+    });
+    comment["coach_comment"] = json!({
+        "type": "string",
+        "description": "Your own comment after this move (at most 2 KiB), replacing your earlier \
+                        one there; empty deletes it. Your feedback, review and analysis go here; \
+                        Studio shows it apart from the player's comment."
+    });
+    comment["symbols"] = json!({
+        "type": "array",
+        "maxItems": MAX_SYMBOLS,
+        "items": { "type": "string" },
+        "description": "The move's symbols, replacing the ones there, such as \"!\", \"?!\", \
+                        \"±\" or \"=\"; [] deletes them. Set them only when the player asks."
     });
     let mut variation = move_properties();
-    variation["line"] = json!({
+    variation["action"] = json!({
+        "type": "string",
+        "enum": ["add", "continue", "delete"],
+        "description": "add: a new variation as an alternative to the move named, starting with \
+                        moves[0] (refused when a line starting with that move is already there). \
+                        continue: append moves to the variation whose last move is the move \
+                        named. delete: delete the whole variation whose first move is the move \
+                        named."
+    });
+    variation["moves"] = json!({
         "type": "array",
         "minItems": 1,
         "maxItems": MAX_VARIATION_PLIES,
         "items": { "type": "string" },
-        "description": "The variation in SAN, starting with the alternative to the move played."
+        "description": "For add and continue: the moves in SAN."
     });
     variation["comments"] = json!({
         "type": "array",
         "items": {
             "type": "object",
             "properties": {
-                "index": { "type": "integer", "minimum": 0, "description": "Index into line." },
+                "index": { "type": "integer", "minimum": 0, "description": "Index into moves." },
                 "text": { "type": "string" }
             },
             "required": ["index", "text"],
             "additionalProperties": false
-        }
+        },
+        "description": "Comments after moves of the added moves."
     });
-    variation["remove"] = json!({
+    variation["by_player"] = json!({
         "type": "boolean",
-        "description": "Remove your variation at this move that starts with line[0]."
+        "description": "true for a line the player dictates: no Coach mark, and its comments are \
+                        the player's. Otherwise the line and its comments are yours."
     });
     ToolSpec {
         name: WRITE_GAME_COMMENTS,
-        description: "Write your own comments and variations into the player's stored games, 1 to \
-                      5 games per call. Each names its game: 'board' for the stored game on the \
-                      board, a Library game as '<database alias>:<id>', or a reviewed game's \
-                      identifier. A comment or variation goes at a main-line move given by move \
-                      number, side and the move itself. Your comments and variations are marked \
-                      as yours; the player's annotations are never changed. Writing a comment \
-                      where you commented before replaces yours; a variation starting with the \
-                      same move as one of yours replaces it. The result says per game what was \
-                      written, with a change id for undo_changes.",
+        description:
+            "Edit the comments, variations and move symbols of the player's stored games, \
+                      1 to 5 games per call; the moves played are never changed. Each names its \
+                      game: 'board' for the stored game on the board, a Library game as \
+                      '<database alias>:<id>', or a reviewed game's identifier. A move is named \
+                      by its main-line move (move number, side, the move itself) and, for a move \
+                      inside a variation, the line leading to it. Every move holds two comments: \
+                      the player's (player_comment) and yours (coach_comment), which Studio shows \
+                      apart. You may rewrite, add to or delete either, and any symbol or \
+                      variation, the player's included. game_comment is the player's comment \
+                      before the first move. Read the game first so you know what is there. The \
+                      result reads back each place you changed, with a change id for \
+                      undo_changes.",
         parameters: json!({
             "type": "object",
             "properties": {
@@ -134,13 +179,17 @@ fn write_spec() -> ToolSpec {
                                 "type": "string",
                                 "description": "'board', '<alias>:<id>' or a reviewed game's identifier."
                             },
+                            "game_comment": {
+                                "type": "string",
+                                "description": "The player's whole new comment before the first move; empty deletes it."
+                            },
                             "comments": {
                                 "type": "array",
                                 "maxItems": MAX_COMMENT_OPERATIONS,
                                 "items": {
                                     "type": "object",
                                     "properties": comment,
-                                    "required": ["move_number", "side", "move", "text"],
+                                    "required": ["move_number", "side", "move"],
                                     "additionalProperties": false
                                 }
                             },
@@ -150,7 +199,7 @@ fn write_spec() -> ToolSpec {
                                 "items": {
                                     "type": "object",
                                     "properties": variation,
-                                    "required": ["move_number", "side", "move", "line"],
+                                    "required": ["move_number", "side", "move", "action"],
                                     "additionalProperties": false
                                 }
                             }
@@ -177,6 +226,8 @@ struct WriteArgs {
 struct GameArg {
     game: String,
     #[serde(default)]
+    game_comment: Option<String>,
+    #[serde(default)]
     comments: Vec<CommentArg>,
     #[serde(default)]
     variations: Vec<VariationArg>,
@@ -189,7 +240,22 @@ struct CommentArg {
     side: String,
     #[serde(rename = "move")]
     played: String,
-    text: String,
+    #[serde(default)]
+    line: Vec<String>,
+    #[serde(default)]
+    player_comment: Option<String>,
+    #[serde(default)]
+    coach_comment: Option<String>,
+    #[serde(default)]
+    symbols: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum VariationAction {
+    Add,
+    Continue,
+    Delete,
 }
 
 #[derive(Deserialize)]
@@ -199,11 +265,15 @@ struct VariationArg {
     side: String,
     #[serde(rename = "move")]
     played: String,
+    #[serde(default)]
     line: Vec<String>,
+    action: VariationAction,
+    #[serde(default)]
+    moves: Vec<String>,
     #[serde(default)]
     comments: Vec<LineCommentArg>,
     #[serde(default)]
-    remove: bool,
+    by_player: bool,
 }
 
 #[derive(Deserialize)]
@@ -222,63 +292,127 @@ fn color_of(side: &str) -> Option<Color> {
 }
 
 fn operations_of(game: &GameArg) -> Result<Vec<CommentOperation>, String> {
-    let at = |number: u32, side: &str, played: &str| {
+    let at = |number: u32, side: &str, played: &str, line: &[String]| {
         color_of(side)
             .map(|side| MoveRef {
                 move_number: number,
                 side,
                 san: played.trim().to_owned(),
+                line: line.iter().map(|san| san.trim().to_owned()).collect(),
             })
             .ok_or_else(|| "side is 'white' or 'black'.".to_owned())
     };
-    let mut operations = Vec::with_capacity(game.comments.len() + game.variations.len());
-    for comment in &game.comments {
-        let at = at(comment.move_number, &comment.side, &comment.played)?;
-        operations.push(if comment.text.trim().is_empty() {
-            CommentOperation::RemoveComment { at }
-        } else {
-            CommentOperation::SetComment {
-                at,
-                text: comment.text.clone(),
-            }
+    let mut operations = Vec::with_capacity(game.comments.len() * 3 + game.variations.len() + 1);
+    if let Some(text) = &game.game_comment {
+        operations.push(CommentOperation::SetGameComment {
+            text: (!text.trim().is_empty()).then(|| text.clone()),
         });
     }
+    for comment in &game.comments {
+        let at = at(
+            comment.move_number,
+            &comment.side,
+            &comment.played,
+            &comment.line,
+        )?;
+        if comment.player_comment.is_none()
+            && comment.coach_comment.is_none()
+            && comment.symbols.is_none()
+        {
+            return Err(
+                "Each comment item gives player_comment, coach_comment, symbols or several."
+                    .to_owned(),
+            );
+        }
+        for (text, author) in [
+            (&comment.player_comment, Author::Player),
+            (&comment.coach_comment, Author::Coach),
+        ] {
+            if let Some(text) = text {
+                operations.push(if text.trim().is_empty() {
+                    CommentOperation::RemoveComment {
+                        at: at.clone(),
+                        author,
+                    }
+                } else {
+                    CommentOperation::SetComment {
+                        at: at.clone(),
+                        author,
+                        text: text.clone(),
+                    }
+                });
+            }
+        }
+        if let Some(symbols) = &comment.symbols {
+            operations.push(CommentOperation::SetSymbols {
+                at,
+                symbols: symbols.clone(),
+            });
+        }
+    }
     for variation in &game.variations {
-        let at = at(variation.move_number, &variation.side, &variation.played)?;
-        let first = variation
-            .line
-            .first()
-            .ok_or_else(|| "A variation needs at least one move.".to_owned())?;
-        operations.push(if variation.remove {
-            CommentOperation::RemoveVariation {
-                at,
-                first: first.clone(),
-            }
+        let at = at(
+            variation.move_number,
+            &variation.side,
+            &variation.played,
+            &variation.line,
+        )?;
+        let author = if variation.by_player {
+            Author::Player
         } else {
-            CommentOperation::SetVariation {
+            Author::Coach
+        };
+        let comments: Vec<(usize, String)> = variation
+            .comments
+            .iter()
+            .map(|comment| (comment.index, comment.text.clone()))
+            .collect();
+        let needs_moves = !matches!(variation.action, VariationAction::Delete);
+        if needs_moves && variation.moves.is_empty() {
+            return Err("add and continue need at least one move in moves.".to_owned());
+        }
+        if !needs_moves && (!variation.moves.is_empty() || !comments.is_empty()) {
+            return Err("delete takes no moves or comments.".to_owned());
+        }
+        operations.push(match variation.action {
+            VariationAction::Add => CommentOperation::AddVariation {
                 at,
-                moves: variation.line.clone(),
-                comments: variation
-                    .comments
-                    .iter()
-                    .map(|comment| (comment.index, comment.text.clone()))
-                    .collect(),
-            }
+                author,
+                moves: variation.moves.clone(),
+                comments,
+            },
+            VariationAction::Continue => CommentOperation::ContinueVariation {
+                at,
+                author,
+                moves: variation.moves.clone(),
+                comments,
+            },
+            VariationAction::Delete => CommentOperation::RemoveVariation { at },
         });
     }
     if operations.is_empty() {
-        return Err("Give at least one comment or variation.".to_owned());
+        return Err("Give at least one comment, symbol or variation.".to_owned());
     }
     Ok(operations)
 }
 
-fn marks_json(marks: &[CoachMark]) -> Value {
+fn touched_json(touched: &[MoveAnnotations]) -> Value {
     Value::Array(
-        marks
+        touched
             .iter()
-            .map(|mark| match mark {
-                CoachMark::Comment { label, text } => json!({ "at": label, "comment": text }),
-                CoachMark::Variation { label, line } => json!({ "at": label, "variation": line }),
+            .map(|place| {
+                let mut value = json!({
+                    "at": place.label,
+                    "player_comment": place.comment,
+                    "coach_comment": place.coach_comment,
+                    "symbols": place.symbols,
+                    "variations": place.variations,
+                });
+                if !place.line.is_empty() {
+                    value["line"] = json!(place.line);
+                    value["line_continues"] = json!(place.continues);
+                }
+                value
             })
             .collect(),
     )
@@ -365,9 +499,10 @@ impl<'a> CommentWriteTools<'a> {
     ) -> Result<String, CoachError> {
         let Ok(args) = serde_json::from_str::<WriteArgs>(arguments) else {
             return Ok(error_result(
-                "Invalid arguments: expected { games: [{ game, comments?: [{ move_number, side, \
-                 move, text }], variations?: [{ move_number, side, move, line, comments?, \
-                 remove? }] }] }.",
+                "Invalid arguments: expected { games: [{ game, game_comment?, comments?: \
+                 [{ move_number, side, move, line?, player_comment?, coach_comment?, symbols? }], \
+                 variations?: [{ move_number, side, move, line?, action: add|continue|delete, \
+                 moves?, comments?, by_player? }] }] }.",
             ));
         };
         if args.games.is_empty() || args.games.len() > MAX_GAMES_PER_CALL {
@@ -423,12 +558,12 @@ impl<'a> CommentWriteTools<'a> {
             )
             .await;
             let mut item = match outcome {
-                Ok(CommentWriteOutcome::Written { change_id, marks }) => json!({
+                Ok(CommentWriteOutcome::Written { change_id, touched }) => json!({
                     "game": name, "outcome": "written", "change_id": change_id,
-                    "coach_marks": marks_json(&marks),
+                    "now": touched_json(&touched),
                 }),
-                Ok(CommentWriteOutcome::Unchanged { marks }) => json!({
-                    "game": name, "outcome": "unchanged", "coach_marks": marks_json(&marks),
+                Ok(CommentWriteOutcome::Unchanged { touched }) => json!({
+                    "game": name, "outcome": "unchanged", "now": touched_json(&touched),
                 }),
                 Ok(CommentWriteOutcome::Unconfirmed { change_id }) => json!({
                     "game": name, "outcome": "unconfirmed", "change_id": change_id,

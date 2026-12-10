@@ -1,4 +1,5 @@
-//! The Coach's comments and variations in the player's stored games (Coach write access, area 2):
+//! The Coach's edits to the comments, symbols and variations of the player's stored games (Coach
+//! write access, area 2):
 //! the write and the undo across the change log and the game's store.
 //!
 //! A write is recorded before the game is written: the change holds the content its undo
@@ -19,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    game_comment_edit::{edit_game, mainline_uci, CoachMark, CommentOperation, EditRefusal},
+    game_comment_edit::{edit_game, mainline_uci, CommentOperation, EditRefusal, MoveAnnotations},
     game_note_game::NoteGame,
     game_note_tools::{ReviewSourceInput, NOT_WHERE_REVIEWED},
     material_file::MaterialFileStore,
@@ -198,11 +199,11 @@ pub(crate) fn source_key_of<'a>(
 pub(crate) enum CommentWriteOutcome {
     Written {
         change_id: String,
-        marks: Vec<CoachMark>,
+        touched: Vec<MoveAnnotations>,
     },
     /// The game already held exactly this.
     Unchanged {
-        marks: Vec<CoachMark>,
+        touched: Vec<MoveAnnotations>,
     },
     /// The write may have happened (a step after installing it failed); its record stays.
     Unconfirmed {
@@ -304,7 +305,7 @@ fn kept_game(location: &GameLocation) -> KeptGame {
     }
 }
 
-/// Writes the Coach's comments into one game: read, edit, record, write, confirm.
+/// Writes the Coach's edits into one game: read, edit, record, write, confirm.
 pub(crate) async fn write_game_comments(
     store: &dyn CoachGameStore,
     notebook: &Arc<NotebookStore>,
@@ -353,7 +354,7 @@ pub(crate) async fn write_game_comments(
     };
     if !edited.changed {
         return Ok(CommentWriteOutcome::Unchanged {
-            marks: edited.marks,
+            touched: edited.touched,
         });
     }
     let prepared = match prepare_write(&game, edited.moves, token) {
@@ -404,7 +405,7 @@ pub(crate) async fn write_game_comments(
             }
             Ok(CommentWriteOutcome::Written {
                 change_id,
-                marks: edited.marks,
+                touched: edited.touched,
             })
         }
         Err(error) if installed_nothing(&error) => {

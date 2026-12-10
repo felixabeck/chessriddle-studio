@@ -937,7 +937,10 @@ impl<'a> DatabaseTools<'a> {
         Ok(match game {
             Ok(DbGameLookup::Found { game }) => {
                 let mut value = game_line(&db.alias, &game);
-                value["moves"] = json!(game.moves);
+                // The Coach reads its own comments as `Coach: <text>`, apart from the player's.
+                value["moves"] = json!(super::game_comment_edit::coach_readable_movetext(
+                    &game.moves
+                ));
                 bound_tool_result(
                     "read_db_game_result",
                     &serde_json::to_string_pretty(&value).unwrap_or_default(),
