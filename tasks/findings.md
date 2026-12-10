@@ -33192,7 +33192,7 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 
 ### A same-game reload keeps the repertoire notation's focus, so lines added outside it stay hidden and e2e (3/3) is red after 580c84c13
 
-* **ID:** f-20261210-10 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-10 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.5), build run coach-game-comments, CI wait after pushing 12a050488
 * **CI run:** 48499542329
@@ -33201,3 +33201,5 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 * **Failure scenario:** a repertoire tab is open on the named position "Open game"; another board adds 1. d4 through "Add lines to a repertoire…". The file reload keeps the main line, so `installStoredGame` keeps the tab's `documentId` (so a running Coach turn stays bound to the board). The notation focus is keyed by `documentId`, so it survives and the new 1. d4 lies outside the shown part: the test finds no `d4` button in `#bottomRight`. First red run 48499037822 (580c84c13, first SHA carrying e737f856a); run 48499542329 for 12a050488. Reproduced in the e2e container.
 * **Defect:** before e737f856a every reload minted a new `documentId`, which dropped the focus; the state-keeping reload lost that effect.
 * **Open question:** none; keep the document id and clear the tab's focus on a same-game reload.
+* **Handled 2026-12-10 (Claude Code, Opus 5.5):** 37c70f3a3 keeps the document id on a same-game reload and clears the tab's notation focus through a stored-game reload listener that `useNotationFocus.ts`, the focus's only writer, registers. `src/state/coachGameTabs.test.ts` "a reload of the same game clears the repertoire view's focus" fails without the listener call and passes with it; `e2e/repertoire-single-tree.spec.ts` 2 passed in the e2e container. Reviewed by agy correctness, root-cause, persisted-state and tests lenses (all APPROVED). Proof on push: the e2e (3/3) job of the push carrying 37c70f3a3.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"6c282a5b624fcec01398cce16e039cb707fd7234fbdb158f185cc9cdba1d289b","header_sha256":"686f1e2ec4db815c652c92a317dc8de4b2e961d30e42269d043b4c38fc461d28","header_status":"handled","input_sha256":"d047ff555db02ed687df071458ff7eda766628d9e00428fff26fdf990f1adbdc","kind":"mutation-receipt","operation":"8fef1d157b7e1163e6cb4c7e74e935ca82d06f3f2ff4d0075035c596f3b52dc1","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-10"],"target":"f-20261210-10","v":1} -->
