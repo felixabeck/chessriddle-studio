@@ -148,6 +148,10 @@ export function disposeBookPages(tabId: string): void {
 
 registerTabDisposer(disposeBookPages);
 
+/** Most book descriptions kept (title and page shapes), newest first. */
+const MAX_REMEMBERED_BOOKS = 16;
+const rememberedBooks = new Map<string, BookInfo>();
+
 /** Test isolation only. */
 export function clearBookPagesForTests(): void {
     for (const current of pagesByTab.values()) abortAll(current.pages);
@@ -156,16 +160,15 @@ export function clearBookPagesForTests(): void {
     changed();
 }
 
-/** Most book descriptions kept (title and page shapes), newest first. */
-const MAX_REMEMBERED_BOOKS = 16;
-const rememberedBooks = new Map<string, BookInfo>();
-
-/** Keeps what `book_open` or `book_info` answered, so the panel does not read the book again. */
 /** Drops what is remembered about a book whose file was moved or replaced. */
 export function forgetBookInfo(handle: PdfBookHandle): void {
     rememberedBooks.delete(handle.id.id);
 }
 
+/**
+ * Keeps what `book_open` or `book_info` answered, so the panel does not read the book again. At most
+ * [`MAX_REMEMBERED_BOOKS`] books are kept; remembering a book again makes it the newest.
+ */
 export function rememberBookInfo(info: BookInfo): void {
     rememberedBooks.delete(info.handle.id.id);
     rememberedBooks.set(info.handle.id.id, info);
