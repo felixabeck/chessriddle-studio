@@ -267,8 +267,20 @@ vi.mock("lucide-react", async (importOriginal) => {
   };
 });
 vi.mock("@/components/common/Comment", () => ({
-  default: ({ comment, annotatedNode }: { comment: string; annotatedNode?: { fen: string } }) => (
-    <span data-comment={comment} data-annotated-fen={annotatedNode?.fen} />
+  default: ({
+    comment,
+    annotatedNode,
+    coachLabel,
+  }: {
+    comment: string;
+    annotatedNode?: { fen: string };
+    coachLabel?: string;
+  }) => (
+    <span
+      data-comment={comment}
+      data-annotated-fen={annotatedNode?.fen}
+      data-coach-label={coachLabel}
+    />
   ),
 }));
 vi.mock("./GameReference", () => ({
@@ -317,6 +329,7 @@ vi.mock("./CompleteMoveCell", async () => ({
           data-node={props.node.san}
           data-current={props.isCurrentVariation ? "true" : "false"}
           data-starting-comment={props.startingComment}
+          data-coach-comment={props.coachComment}
           data-score-text={props.scoreText}
           data-analysis={props.analysis ? "true" : "false"}
           data-open-variation={props.openVariation ? "true" : "false"}
@@ -1897,6 +1910,84 @@ test("table notation shows the live engine score ahead of the saved one", async 
   expect(host.querySelector('[data-node="e4"]')?.getAttribute("data-score-text")).toBe("+0.3");
   expect(host.querySelector('[data-node="e5"]')?.getAttribute("data-score-text")).toBe("-1.5");
 });
+
+test.each([false, true])(
+  "the Coach's comment follows the player's in comment rows and under a diagram (table view: %s)",
+  async (tableView) => {
+    notationSettings.showComments = true;
+    notationSettings.showDiagrams = true;
+    notationSettings.tableView = tableView;
+    const state = defaultTree();
+    const e4 = createNode({
+      fen: "e4 b - - 0 1",
+      move: parseUci("e2e4")!,
+      san: "e4",
+      halfMoves: 1,
+    });
+    e4.comment = "Mine.";
+    e4.coachComment = "The Coach's.";
+    e4.diagram = true;
+    const e5 = createNode({
+      fen: "e5 w - - 0 2",
+      move: parseUci("e7e5")!,
+      san: "e5",
+      halfMoves: 2,
+    });
+    const nf3 = createNode({
+      fen: "nf3 b - - 1 2",
+      move: parseUci("g1f3")!,
+      san: "Nf3",
+      halfMoves: 3,
+    });
+    nf3.coachComment = "Develops.";
+    // A diagram move with only the Coach's comment still shows it under its board.
+    e5.diagram = true;
+    e5.coachComment = "Only the Coach.";
+    e5.children = [nf3];
+    e4.children = [e5];
+    state.root.children = [e4];
+    store.getState().setState(state);
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <WorkspaceTabScope tabId="notation-test">
+            <GameNotation />
+          </WorkspaceTabScope>
+        </TreeStateContext.Provider>,
+      );
+    });
+
+    const diagrams = [...host.querySelectorAll("[data-notation-diagram]")];
+    expect(diagrams).toHaveLength(2);
+    expect(diagrams[1].querySelector("[data-comment]")?.getAttribute("data-comment")).toBe(
+      "Only the Coach.",
+    );
+    // The diagram row carries both comments; the move cell leaves its Coach comment to it.
+    const diagram = diagrams[0];
+    const shown = [...diagram.querySelectorAll("[data-comment]")].map((node) => [
+      node.getAttribute("data-comment"),
+      node.getAttribute("data-coach-label"),
+    ]);
+    expect(shown).toEqual([
+      ["Mine.", null],
+      ["The Coach's.", "Notation.CoachCommentLabel"],
+    ]);
+    // Inline, the cell leaves it to the diagram row (a table cell never shows comments). Without a
+    // diagram the cell shows it inline; in table view a comment row does.
+    const e4Cell = host.querySelector('[data-node="e4"]');
+    const nf3Cell = host.querySelector('[data-node="Nf3"]');
+    const rowComment = host.querySelector('[data-comment="Develops."]');
+    expect({
+      e4Inline: tableView ? null : e4Cell?.getAttribute("data-coach-comment"),
+      nf3Cell: tableView ? null : nf3Cell?.getAttribute("data-coach-comment"),
+      row: rowComment?.getAttribute("data-coach-label") ?? null,
+    }).toEqual({
+      e4Inline: null,
+      nf3Cell: tableView ? null : "Develops.",
+      row: tableView ? "Notation.CoachCommentLabel" : null,
+    });
+  },
+);
 
 describe("fixed view", () => {
   // 1.e4 (1.d4) 1...e5, with a comment before the first move (its own row in every layout).

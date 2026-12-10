@@ -2388,6 +2388,58 @@ test("old review and keep marks are dropped on read and never written again", as
     expect((await parsePGN(saved)).root).toEqual(root);
 });
 
+test("the Coach's comments and line marks round-trip; a line mark goes only on a variation's first move", async () => {
+    mockCommentLexer();
+    const parsed = await parsePGN(
+        "{[%crcoach Root]} 1. e4 {[%crcoach Holds the centre.%0ANext: d4.] Mine} (1. d4 {[%crcoachline] [%crcoach Also fine.]} d5 {[%crcoachline]}) e5 {[%crcoachline] [%crcoach a%41] [%crcoach Second.]} *",
+    );
+    const root = parsed.root;
+    const [e4, d4] = root.children;
+    expect(root.coachComment).toBeUndefined();
+    expect(root.commands).toBe("[%crcoach Root]");
+    expect(e4.coachComment).toBe("Holds the centre.\nNext: d4.");
+    expect(e4.comment).toBe("Mine");
+    expect(e4.coachLine).toBeUndefined();
+    expect(d4.coachLine).toBe(true);
+    expect(d4.coachComment).toBe("Also fine.");
+    // Inside a variation only its first move opens it: a later mark stays verbatim.
+    expect(d4.children[0].coachLine).toBeUndefined();
+    expect(d4.children[0].commands).toBe("[%crcoachline]");
+    // On a main-line move the line mark stays verbatim; an undecodable comment stays, the first
+    // decodable one counts.
+    const e5 = e4.children[0];
+    expect(e5.coachLine).toBeUndefined();
+    expect(e5.coachComment).toBe("Second.");
+    expect(e5.commands).toBe("[%crcoachline] [%crcoach a%41]");
+
+    const saved = getPGN(root, { ...ALL_MARKUPS, headers: parsed.headers });
+    const reparsed = await parsePGN(saved);
+    expect(reparsed.root).toEqual(root);
+    expect(getPGN(reparsed.root, { ...ALL_MARKUPS, headers: reparsed.headers })).toBe(saved);
+
+    // The variation exported as a line of its own carries no line mark onto its main line.
+    const line = getPGN(root, { ...ALL_MARKUPS, headers: null, path: [1] });
+    expect(line).toContain("[%crcoach Also fine.]");
+    expect(line).not.toContain("[%crcoachline]");
+});
+
+test("a variation with no move before it becomes the main move without a Coach line mark", async () => {
+    mockCommentLexer();
+    const parsed = await parsePGN("(1. e4 {[%crcoachline] [%crcoach Fine.]}) *");
+    const [first] = parsed.root.children;
+    expect(first.san).toBe("e4");
+    expect(first.coachComment).toBe("Fine.");
+    expect(first.coachLine).toBeUndefined();
+});
+
+test("a second comment token on a move keeps its Coach comment verbatim", async () => {
+    mockCommentLexer();
+    const parsed = await parsePGN("1. e4 {[%crcoach First.]} {[%crcoach Second.]} *");
+    const [e4] = parsed.root.children;
+    expect(e4.coachComment).toBe("First.");
+    expect(e4.commands).toBe("[%crcoach Second.]");
+});
+
 test("position names round-trip through a save; root and undecodable commands stay verbatim", async () => {
     mockCommentLexer();
     const parsed = await parsePGN(

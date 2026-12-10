@@ -203,6 +203,8 @@ test("annotatedLineToTree keeps everything a PGN holds on the line and lands on 
     });
     side.startingComment = "{why}";
     side.reportLine = true;
+    side.coachComment = "The Coach's idea.";
+    side.coachLine = true;
     side.gameEnd = { termination: "agreed" };
     first.children = [main, side];
     tree.root.children = [first];
@@ -246,6 +248,9 @@ test("annotatedLineToTree keeps everything a PGN holds on the line and lands on 
     expect(move.unsure).toBeUndefined();
     expect(move.children).toHaveLength(1);
     const [end] = move.children;
+    // On one line every move is a first child: the Coach's comment stays, its line mark goes.
+    expect(end.coachComment).toBe("The Coach's idea.");
+    expect(end.coachLine).toBeUndefined();
     expect(end).toMatchObject({
         san: "Kb1",
         startingComment: "{why}",

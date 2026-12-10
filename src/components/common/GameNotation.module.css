@@ -33,6 +33,29 @@
   font-size: calc(var(--mantine-font-size-sm) * var(--notation-scale, 1));
 }
 
+/* The Coach's comment: after the player's, italic, behind a plain "Coach:" label. */
+.coachComment {
+  font-style: italic;
+}
+
+.coachCommentLabel {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--mantine-color-text);
+}
+
+/* A variation the Coach wrote: a small gold-outlined tag before its first move. */
+.coachLine {
+  margin-right: 4px;
+  padding: 0 4px;
+  border: 1px solid var(--mantine-primary-color-filled);
+  border-radius: var(--mantine-radius-sm);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  color: var(--mantine-color-text);
+  white-space: nowrap;
+}
+
 .moveNumber {
   color: var(--mantine-color-dimmed);
   font-variant-numeric: tabular-nums;

@@ -1,9 +1,14 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import coachCommentCases from "./coach/coachCommentCases.json";
 import {
+    decodeCoachComment,
     decodePositionName,
+    encodeCoachComment,
     encodePositionName,
     extractDiagramMarker,
+    isValidCoachComment,
     isValidPositionName,
+    normalizeCoachComment,
     nodeMarkCommands,
     normalizePositionName,
     replacePgnCommentText,
@@ -179,4 +184,85 @@ test("nodeMarkCommands writes the name only and skips an invalid name", () => {
     expect(nodeMarkCommands({ positionName: "A B" })).toEqual(["[%crname A%20B]"]);
     expect(nodeMarkCommands({ positionName: " bad " })).toEqual([]);
     expect(nodeMarkCommands({})).toEqual([]);
+});
+
+describe("the Coach's comment codec (shared with game_comment_edit.rs)", () => {
+    test("normalises, encodes and decodes every shared case; invalid bodies do not decode", () => {
+        for (const { text, normalized, body } of coachCommentCases.valid) {
+            expect(normalizeCoachComment(text)).toBe(normalized);
+            expect(encodeCoachComment(normalized)).toBe(body);
+            expect(decodeCoachComment(body)).toBe(normalized);
+            expect(isValidCoachComment(normalized)).toBe(true);
+        }
+        for (const body of coachCommentCases.invalid) {
+            expect(decodeCoachComment(body)).toBeUndefined();
+        }
+    });
+
+    test("an empty or over-long comment is none", () => {
+        expect(normalizeCoachComment(" \n \r\n ")).toBeUndefined();
+        expect(normalizeCoachComment("é".repeat(1024))).toBe("é".repeat(1024));
+        expect(normalizeCoachComment("é".repeat(1025))).toBeUndefined();
+    });
+
+    test("the first decodable comment is lifted on a move; a line mark only where a variation opens", () => {
+        const split = splitPgnComment("[%crcoach a%41] [%crcoach Good.] [%crcoachline] Mine", {
+            modelNodeMarks: true,
+        });
+        expect(split.coachComment).toBe("Good.");
+        expect(split.coachLine).toBeUndefined();
+        expect(split.commands).toBe("[%crcoach a%41] [%crcoachline]");
+        expect(split.text).toBe("Mine");
+
+        const opening = splitPgnComment("[%crcoachline] [%crcoach Good.]", {
+            modelNodeMarks: true,
+            variationStart: true,
+            coached: true,
+        });
+        expect(opening.coachLine).toBe(true);
+        expect(opening.coachComment).toBeUndefined();
+        expect(opening.commands).toBe("[%crcoach Good.]");
+
+        expect(splitPgnComment("[%crcoach Good.]").coachComment).toBeUndefined();
+    });
+
+    test("the first of two valid comments wins; a bad separator, a bad escape or a bare command stays verbatim", () => {
+        const two = splitPgnComment("[%crcoach First.] [%crcoach Second.]", {
+            modelNodeMarks: true,
+        });
+        expect(two.coachComment).toBe("First.");
+        expect(two.commands).toBe("[%crcoach Second.]");
+        for (const command of [
+            "[%crcoach\tTab.]",
+            "[%crcoach  Two spaces.]",
+            "[%crcoach Bad %FF byte]",
+            "[%crcoach]",
+        ]) {
+            const split = splitPgnComment(command, { modelNodeMarks: true });
+            expect({ command, coachComment: split.coachComment, commands: split.commands }).toEqual(
+                {
+                    command,
+                    coachComment: undefined,
+                    commands: command,
+                },
+            );
+        }
+        const argued = splitPgnComment("[%crcoachline x]", {
+            modelNodeMarks: true,
+            variationStart: true,
+        });
+        expect(argued.coachLine).toBeUndefined();
+        expect(argued.commands).toBe("[%crcoachline x]");
+        expect(decodeCoachComment("%FF")).toBeUndefined();
+    });
+
+    test("the writer puts the line mark only on a move written as a variation's first move", () => {
+        const node = { coachComment: "Good.\nBetter: d4.", coachLine: true as const };
+        expect(nodeMarkCommands(node)).toEqual(["[%crcoach Good.%0ABetter: d4.]"]);
+        expect(nodeMarkCommands(node, { variationStart: true })).toEqual([
+            "[%crcoach Good.%0ABetter: d4.]",
+            "[%crcoachline]",
+        ]);
+        expect(nodeMarkCommands({ coachComment: " not normalised" })).toEqual([]);
+    });
 });

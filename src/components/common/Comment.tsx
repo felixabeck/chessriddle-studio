@@ -151,19 +151,30 @@ function decorate(
  * `annotatedNode` is the node whose position the comment annotates. A cited game opens at the
  * first position of that node's line, from it back to the root, that the game's mainline reaches.
  */
-function Comment({ comment, annotatedNode }: { comment: string; annotatedNode?: TreeNode }) {
+function Comment({
+  comment,
+  annotatedNode,
+  coachLabel,
+}: {
+  comment: string;
+  annotatedNode?: TreeNode;
+  /** The Coach wrote the comment: shown apart from the player's, after this label. */
+  coachLabel?: string;
+}) {
   const activate = useGameReference();
   const multipleLine = comment.split("\n").filter((v) => v.trim() !== "").length > 1;
 
   return (
     <Typography
-      className={classes.comment}
+      className={coachLabel ? `${classes.comment} ${classes.coachComment}` : classes.comment}
+      data-notation-coach-comment={coachLabel ? "" : undefined}
       pl={0}
       mx={4}
       style={{
         display: multipleLine ? "block" : "inline",
       }}
     >
+      {coachLabel && <span className={classes.coachCommentLabel}>{coachLabel} </span>}
       {activate
         ? decorate(readCommentNotation(comment), multipleLine, (reference) =>
             activate(reference, annotatedNode),

@@ -1605,6 +1605,7 @@ function moveProps(
     fen: move.node.fen,
     // A diagram row below the move shows the comment under its board.
     comment: move.diagram ? "" : move.node.comment,
+    coachComment: move.diagram ? undefined : move.node.coachComment,
     startingComment: move.startingComment,
     annotations: nagGlyphs(move.node.nags),
     showComments,
@@ -1711,7 +1712,7 @@ function CommentRow({
           <Table.Tr>
             <Table.Td colSpan={3}>
               <Box pl="sm" pt="xs">
-                <Comment comment={row.comment} annotatedNode={row.annotatedNode} />
+                <RowComments row={row} annotatedNode={row.annotatedNode} />
               </Box>
             </Table.Td>
           </Table.Tr>
@@ -1721,8 +1722,31 @@ function CommentRow({
   }
   return (
     <Box pl="sm" pt="xs">
-      <Comment comment={row.comment} annotatedNode={row.annotatedNode} />
+      <RowComments row={row} annotatedNode={row.annotatedNode} />
     </Box>
+  );
+}
+
+/** A row's comments: the player's, then the Coach's behind its label. */
+function RowComments({
+  row,
+  annotatedNode,
+}: {
+  row: { comment: string; coachComment?: string };
+  annotatedNode: TreeNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {row.comment && <Comment comment={row.comment} annotatedNode={annotatedNode} />}
+      {row.coachComment && (
+        <Comment
+          comment={row.coachComment}
+          annotatedNode={annotatedNode}
+          coachLabel={t("Notation.CoachCommentLabel")}
+        />
+      )}
+    </>
   );
 }
 
@@ -1753,9 +1777,9 @@ function DiagramRow({
       >
         <NotationDiagramBoard node={node} orientation={orientation} moveHighlight={moveHighlight} />
       </UnstyledButton>
-      {row.comment && (
+      {(row.comment || row.coachComment) && (
         <Box pt="xs">
-          <Comment comment={row.comment} annotatedNode={node} />
+          <RowComments row={row} annotatedNode={node} />
         </Box>
       )}
     </Box>

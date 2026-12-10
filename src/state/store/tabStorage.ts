@@ -4,7 +4,12 @@ import { MAX_CLOCK_SECONDS } from "@/utils/clock";
 import { reportPersistError } from "@/state/persistError";
 import { coachSessionSchema, readStoredCoachSession } from "@/state/coachSession";
 import { puzzleSessionSchema } from "@/state/puzzleSession";
-import { extractDiagramMarker, isValidPositionName, splitPgnComment } from "@/utils/pgnComment";
+import {
+    extractDiagramMarker,
+    isValidCoachComment,
+    isValidPositionName,
+    splitPgnComment,
+} from "@/utils/pgnComment";
 import { extractPgnDrawings, toDrawShape, type PgnDrawing } from "@/utils/drawings";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import {
@@ -351,6 +356,10 @@ function createPersistedTreeSchema() {
         // `validatePersistedTree`. The retired `reviewMark` and `keepBoth` fields of earlier
         // builds are not in the schema, so a stored one is stripped on read.
         positionName: z.string().refine(isValidPositionName).optional().catch(undefined),
+        // Like the name, an invalid Coach comment or line mark reads as absent; root and first
+        // children drop them in `validatePersistedTree`.
+        coachComment: z.string().refine(isValidCoachComment).optional().catch(undefined),
+        coachLine: z.literal(true).optional().catch(undefined),
     });
 
     return {
@@ -451,6 +460,8 @@ function migrateLegacyNode(
         childInputs: unknown[] | null;
         childOutputs: unknown[] | null;
         nextChild: number;
+        /** The node's index among its parent's children (0 for the root). */
+        index: number;
     };
 
     const beginNode = (node: Record<string, unknown>): Record<string, unknown> => {
@@ -470,26 +481,46 @@ function migrateLegacyNode(
         return migrated;
     };
 
-    // Node marks are modeled on moves only; a node that holds a valid name keeps it, and any
-    // further `crname` stays in its commands.
-    const nodeMarkOptions = (migrated: Record<string, unknown>, isRoot: boolean) => ({
+    // Node marks are modeled on moves only; a node that holds a valid name or Coach comment keeps
+    // it, and any further `crname` or `crcoach` stays in its commands. A line mark is lifted only
+    // on a variation's first move.
+    const nodeMarkOptions = (
+        migrated: Record<string, unknown>,
+        isRoot: boolean,
+        variationStart: boolean,
+    ) => ({
         modelNodeMarks: !isRoot,
         named: isValidPositionName(migrated.positionName),
+        coached: isValidCoachComment(migrated.coachComment),
+        variationStart,
     });
+    // Coach marks lifted out of a comment or of stored commands.
+    const liftCoachMarks = (
+        migrated: Record<string, unknown>,
+        split: { coachComment?: string; coachLine?: true },
+    ) => {
+        if (split.coachComment !== undefined) migrated.coachComment = split.coachComment;
+        if (split.coachLine) migrated.coachLine = true;
+    };
 
     const finishNode = (
         node: Record<string, unknown>,
         migrated: Record<string, unknown>,
         isRoot: boolean,
+        variationStart: boolean,
     ) => {
         if (
             !Object.prototype.hasOwnProperty.call(node, "commands") &&
             typeof node.comment === "string"
         ) {
-            const split = splitPgnComment(node.comment, nodeMarkOptions(migrated, isRoot));
+            const split = splitPgnComment(
+                node.comment,
+                nodeMarkOptions(migrated, isRoot, variationStart),
+            );
             const { text, commands, shapes, diagram, positionName } = split;
             migrated.comment = text;
             if (positionName !== undefined) migrated.positionName = positionName;
+            liftCoachMarks(migrated, split);
             if (commands.length > 0) migrated.commands = commands;
             if (diagram) migrated.diagram = true;
             retainHydratedDrawings(migrated, shapes);
@@ -501,10 +532,19 @@ function migrateLegacyNode(
                 migrated.commands = nextCommands;
                 retainHydratedDrawings(migrated, shapes);
             }
-            const split = splitPgnComment(nextCommands, nodeMarkOptions(migrated, isRoot));
-            // A retired mark is dropped from the stored commands, a name lifted out of them.
-            if (split.droppedMarks || split.positionName !== undefined) {
+            const split = splitPgnComment(
+                nextCommands,
+                nodeMarkOptions(migrated, isRoot, variationStart),
+            );
+            // A retired mark is dropped from the stored commands, a name or Coach mark lifted out.
+            if (
+                split.droppedMarks ||
+                split.positionName !== undefined ||
+                split.coachComment !== undefined ||
+                split.coachLine
+            ) {
                 if (split.positionName !== undefined) migrated.positionName = split.positionName;
+                liftCoachMarks(migrated, split);
                 migrated.commands = split.commands;
             }
         }
@@ -529,6 +569,7 @@ function migrateLegacyNode(
             childInputs: rootChildren,
             childOutputs: rootChildren ? [] : null,
             nextChild: 0,
+            index: 0,
         },
     ];
 
@@ -552,11 +593,12 @@ function migrateLegacyNode(
                 childInputs: grandchildren,
                 childOutputs: grandchildren ? [] : null,
                 nextChild: 0,
+                index: frame.nextChild - 1,
             });
             continue;
         }
         if (frame.childOutputs) frame.migrated.children = frame.childOutputs;
-        finishNode(frame.node, frame.migrated, frame.depth === 0);
+        finishNode(frame.node, frame.migrated, frame.depth === 0, frame.index > 0);
         stack.pop();
     }
 
@@ -643,10 +685,15 @@ function validatePersistedTree(
             children: [],
         };
         if (stripUnsure || node.unsure !== true) delete node.unsure;
-        if (frame.parent) frame.parent.children.push(node);
-        else {
+        if (frame.parent) {
+            // Only a variation's first move carries a Coach line mark.
+            if (frame.parent.children.length === 0) delete node.coachLine;
+            frame.parent.children.push(node);
+        } else {
             // Node marks never belong to the root: a stored one reads as absent.
             delete node.positionName;
+            delete node.coachComment;
+            delete node.coachLine;
             validatedRoot = node;
         }
         for (let index = parsed.data.children.length - 1; index >= 0; index--) {

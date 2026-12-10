@@ -78,6 +78,8 @@ export function getMoveText(
         comments: boolean;
         extraMarkups: boolean;
         isFirst?: boolean;
+        /** The move is written as a variation's first move: only then a Coach line mark goes. */
+        variationStart?: boolean;
         omitGameEnd?: boolean;
     },
 ): string {
@@ -131,9 +133,11 @@ export function getMoveText(
             content += makePgnDrawings(tree.shapes);
         }
 
-        // The node's name leads its verbatim commands, so a further `crname` kept there is read
-        // back as the further one again.
-        const nodeMarks = opt.comments ? nodeMarkCommands(tree) : [];
+        // The node's name and Coach marks lead its verbatim commands, so a further `crname` or
+        // `crcoach` kept there is read back as the further one again.
+        const nodeMarks = opt.comments
+            ? nodeMarkCommands(tree, { variationStart: opt.variationStart })
+            : [];
         if (nodeMarks.length > 0) {
             content += `${nodeMarks.join(" ")} `;
         }
@@ -465,6 +469,7 @@ function writePGN(
                       comments,
                       extraMarkups,
                       isFirst: true,
+                      variationStart: true,
                       omitGameEnd: variation === omitGameEnd,
                   })} ${writePGN(
                       variation,
@@ -619,6 +624,9 @@ function innerParsePGN(
                 modelGameEnd: isMove,
                 modelNodeMarks: isMove,
                 named: node.positionName !== undefined,
+                coached: node.coachComment !== undefined,
+                // A variation's parse root stands for the move before it: its moves open the line.
+                variationStart: isVariation && isMove && prevNode === tree.root,
             });
             for (const gameEnd of comment.gameEnds) {
                 if (node.gameEnd) losses.push("Multiple game ends on one node");
@@ -657,6 +665,8 @@ function innerParsePGN(
 
             if (comment.diagram) node.diagram = true;
             if (comment.positionName !== undefined) node.positionName = comment.positionName;
+            if (comment.coachComment !== undefined) node.coachComment = comment.coachComment;
+            if (comment.coachLine) node.coachLine = true;
 
             if (comment.text) {
                 // Match starting comments: a space replaces the boundary between comment tokens.
@@ -706,6 +716,10 @@ function innerParsePGN(
                 first.startingComment = startingComments.join(" ");
             } else if (startingComments.length > 0) {
                 losses.push("Starting comment without a variation move");
+            }
+            // A variation with nothing before it becomes the main move, which opens no variation.
+            if (prevNode.children.length === 0 && newTree.root.children[0]) {
+                delete newTree.root.children[0].coachLine;
             }
             prevNode.children.push(...newTree.root.children);
         } else if (token.type === "ParenClose") {

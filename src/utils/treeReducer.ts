@@ -69,6 +69,12 @@ export const POSITION_NAME_COMMAND = "crname";
 export const KEEP_BOTH_COMMAND = "crkeep";
 /** Longest position name, in characters (code points). */
 export const MAX_POSITION_NAME_LENGTH = 80;
+/** Studio comment command carrying the Coach's comment on a move: `[%crcoach <encoded text>]`. */
+export const COACH_COMMENT_COMMAND = "crcoach";
+/** Bare Studio comment command on the first move of a variation the Coach wrote. */
+export const COACH_LINE_COMMAND = "crcoachline";
+/** Longest Coach comment, in UTF-8 bytes (`MAX_COACH_COMMENT_BYTES` in `game_comment_edit.rs`). */
+export const MAX_COACH_COMMENT_BYTES = 2048;
 // Match the lexer's text bound so every parsed termination can survive tab hydration.
 export const MAX_GAME_END_TERMINATION_LENGTH = 10 * 1024 * 1024;
 
@@ -127,6 +133,17 @@ export interface TreeNode {
      * `MAX_POSITION_NAME_LENGTH` characters. Persisted as `[%crname …]` in PGN and in tab storage.
      */
     positionName?: string;
+    /**
+     * The Coach's comment on this move (never on the root), apart from the player's `comment`:
+     * normalised text of at most `MAX_COACH_COMMENT_BYTES` UTF-8 bytes. Persisted as
+     * `[%crcoach …]` in PGN and in tab storage.
+     */
+    coachComment?: string;
+    /**
+     * The move opens a variation the Coach wrote. Only on a variation's first move (never a first
+     * child); persisted as a bare `[%crcoachline]` on that move.
+     */
+    coachLine?: true;
 }
 
 export type ListNode = {
@@ -574,10 +591,14 @@ function copyLine(
     return sources.map(() => 0);
 }
 
-/** A node's fields without its children and the session-only ones a PGN never holds. */
+/**
+ * A node's fields for a single-line copy: without its children, the session-only ones a PGN
+ * never holds, and the Coach line mark, since every move of one line is a first child.
+ */
 function persistedNodeFields(node: TreeNode): Omit<TreeNode, "children"> {
     const {
         children: _children,
+        coachLine: _coachLine,
         engineScore: _engineScore,
         reportLine: _reportLine,
         reportMark: _reportMark,

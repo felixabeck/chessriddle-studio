@@ -3874,6 +3874,73 @@ test("tab storage keeps position names and reads malformed or root-placed ones a
     expect(hydratedRoot.root.children).toHaveLength(2);
 });
 
+test("tab storage keeps the Coach's marks where they belong and reads invalid or misplaced ones as absent", () => {
+    const tree = treeWithPaths({});
+    tree.root.children[0].coachComment = "Good.\nBetter: d4.";
+    tree.root.children[1].coachComment = "Also fine.";
+    tree.root.children[1].coachLine = true;
+    storage.seed("coach-marks-valid", tree);
+    const read = storage.read("coach-marks-valid")?.state as ReturnType<typeof defaultTree>;
+    expect(read.root.children[0].coachComment).toBe("Good.\nBetter: d4.");
+    expect(read.root.children[1]).toMatchObject({ coachComment: "Also fine.", coachLine: true });
+
+    for (const invalid of ["", " padded", "x".repeat(2049), 42, null, {}]) {
+        const malformed = treeWithPaths({});
+        (malformed.root.children[1] as unknown as Record<string, unknown>).coachComment = invalid;
+        (malformed.root.children[1] as unknown as Record<string, unknown>).coachLine = "yes";
+        const tabId = `coach-marks-bad-${JSON.stringify(invalid).slice(0, 20)}`;
+        persistTree(tabId, malformed);
+        const hydrated = storage.read(tabId)?.state as ReturnType<typeof defaultTree>;
+        expect(hydrated.root.children[1].coachComment).toBeUndefined();
+        expect(hydrated.root.children[1].coachLine).toBeUndefined();
+        expect(hydrated.root.children).toHaveLength(2);
+    }
+
+    // The root holds no Coach mark, and a first child no line mark.
+    const misplaced = treeWithPaths({});
+    misplaced.root.coachComment = "Root";
+    misplaced.root.coachLine = true;
+    misplaced.root.children[0].coachLine = true;
+    persistTree("coach-marks-misplaced", misplaced);
+    const hydrated = storage.read("coach-marks-misplaced")?.state as ReturnType<typeof defaultTree>;
+    expect(hydrated.root.coachComment).toBeUndefined();
+    expect(hydrated.root.coachLine).toBeUndefined();
+    expect(hydrated.root.children[0].coachLine).toBeUndefined();
+});
+
+test("legacy migration lifts the Coach's marks out of comments and commands, a line mark only on a variation's first move", () => {
+    const legacy = treeWithPaths({});
+    legacy.root.children[0].comment = "[%crcoach Good.] [%crcoachline] Mine";
+    delete legacy.root.children[0].commands;
+    legacy.root.children[1].commands = "[%crcoachline] [%crcoach a%41] [%crcoach Fine.]";
+
+    const migrated = migrateTreeForStorage(legacy) as ReturnType<typeof defaultTree>;
+    expect(migrated.root.children[0].coachComment).toBe("Good.");
+    expect(migrated.root.children[0].coachLine).toBeUndefined();
+    expect(migrated.root.children[0].comment).toBe("Mine");
+    expect(migrated.root.children[0].commands).toBe("[%crcoachline]");
+    expect(migrated.root.children[1]).toMatchObject({
+        coachComment: "Fine.",
+        coachLine: true,
+        commands: "[%crcoach a%41]",
+    });
+    expect(migrateTreeForStorage(migrated)).toEqual(migrated);
+
+    // A held Coach comment stays; another one in the commands stays there. A line mark alone is
+    // lifted on a variation's first move.
+    const held = treeWithPaths({});
+    held.root.children[0].coachComment = "Held.";
+    held.root.children[0].commands = "[%crcoach Other.]";
+    held.root.children[1].commands = "[%crcoachline]";
+    const kept = migrateTreeForStorage(held) as ReturnType<typeof defaultTree>;
+    expect(kept.root.children[0]).toMatchObject({
+        coachComment: "Held.",
+        commands: "[%crcoach Other.]",
+    });
+    expect(kept.root.children[1].coachLine).toBe(true);
+    expect(kept.root.children[1].commands).toBe("");
+});
+
 // A move's bare [%crkeep] (never released) is dropped; the root keeps it verbatim like any command.
 test("legacy migration lifts names off non-root nodes, drops a move's keep mark, and keeps root and undecodable ones verbatim", () => {
     const legacy = treeWithPaths({});

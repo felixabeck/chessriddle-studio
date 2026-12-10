@@ -2095,6 +2095,8 @@ function deleteMove(state: TreeStoreState, path: number[]) {
     const index = parent.children.findIndex((n) => n === node);
     if (index < 0) return;
     parent.children.splice(index, 1);
+    // A Coach line mark belongs to a variation's first move; the new main move is none.
+    if (index === 0 && parent.children[0]) delete parent.children[0].coachLine;
     const deletedParentPath = path.slice(0, -1);
     rebaseTrackedPaths(state, (target) => rebasePathAfterDelete(target, path), {
         position: deletedParentPath,
@@ -2121,6 +2123,8 @@ function promoteVariation(state: TreeStoreState, path: number[]): number[] {
     const node = getNodeAtPath(state.root, promotablePath);
     if (!node) return path;
     node.children.unshift(node.children.splice(v, 1)[0]);
+    // The promoted move no longer opens a variation, so it no longer carries a Coach line mark.
+    delete node.children[0].coachLine;
     rebaseTrackedPaths(state, (target) => rebasePathAfterPromotion(target, promotablePath, v), {
         position: state.position,
         start: state.headers.start,

@@ -295,6 +295,9 @@ function copyAnnotationsToNewNode(target: TreeNode, source: TreeNode): void {
     if (source.positionName !== undefined) {
         target.positionName = source.positionName;
     }
+    if (source.coachComment !== undefined) {
+        target.coachComment = source.coachComment;
+    }
 }
 
 function mergeAnnotationsOntoExistingNode(target: TreeNode, source: TreeNode): boolean {
@@ -306,7 +309,8 @@ function mergeAnnotationsOntoExistingNode(target: TreeNode, source: TreeNode): b
         !source.commands &&
         source.score === null &&
         !source.diagram &&
-        source.positionName === undefined
+        source.positionName === undefined &&
+        source.coachComment === undefined
     ) {
         return false;
     }
@@ -369,6 +373,12 @@ function mergeAnnotationsOntoExistingNode(target: TreeNode, source: TreeNode): b
     // An existing name wins; the source names only an unnamed node.
     if (target.positionName === undefined && source.positionName !== undefined) {
         target.positionName = source.positionName;
+        changed = true;
+    }
+
+    // Likewise an existing Coach comment wins.
+    if (target.coachComment === undefined && source.coachComment !== undefined) {
+        target.coachComment = source.coachComment;
         changed = true;
     }
 

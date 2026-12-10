@@ -130,9 +130,21 @@ vi.mock("lucide-react", async (importOriginal) => {
   };
 });
 vi.mock("@/components/common/Comment", () => ({
-  default: ({ comment, annotatedNode }: { comment: string; annotatedNode?: TreeNode }) => (
-    <span data-comment="true" data-annotated-fen={annotatedNode?.fen}>
-      {comment}
+  default: ({
+    comment,
+    annotatedNode,
+    coachLabel,
+  }: {
+    comment: string;
+    annotatedNode?: TreeNode;
+    coachLabel?: string;
+  }) => (
+    <span
+      data-comment="true"
+      data-annotated-fen={annotatedNode?.fen}
+      data-notation-coach-comment={coachLabel ? "" : undefined}
+    >
+      {coachLabel ? `${coachLabel} ${comment}` : comment}
     </span>
   ),
 }));
@@ -2426,4 +2438,90 @@ test("the repertoire view offers no keep or review step for a second own reply",
   } finally {
     moveCell.useReal = false;
   }
+});
+
+test("the Coach's comment follows the player's behind its label, and a Coach variation is tagged", async () => {
+  const tree = defaultTree();
+  const main = createNode({
+    fen: "main b - - 0 1",
+    move: parseUci("e2e4")!,
+    san: "e4",
+    halfMoves: 1,
+  });
+  main.comment = "My plan.";
+  main.coachComment = "The centre holds.";
+  const line = createNode({
+    fen: "line b - - 0 1",
+    move: parseUci("d2d4")!,
+    san: "d4",
+    halfMoves: 1,
+  });
+  line.coachLine = true;
+  tree.root.children.push(main, line);
+  const store = createTreeStore(undefined, tree);
+  const render = (showComments: boolean) =>
+    act(async () => {
+      const rootNode = store.getState().root;
+      const nodeIndex = createNotationNodeIndex(rootNode);
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <WorkspaceTabScope tabId="tab">
+            {rootNode.children.map((node) => (
+              <CompleteMoveCell
+                key={node.fen}
+                node={node}
+                nodeIndex={nodeIndex}
+                root={rootNode}
+                halfMoves={node.halfMoves}
+                move={node.san}
+                fen={node.fen}
+                comment={node.comment}
+                coachComment={node.coachComment}
+                annotations={[]}
+                showComments={showComments}
+              />
+            ))}
+          </WorkspaceTabScope>
+        </TreeStateContext.Provider>,
+      );
+    });
+
+  await render(true);
+  const coach = host.querySelector("[data-notation-coach-comment]");
+  expect(coach?.textContent).toBe("Notation.CoachCommentLabel The centre holds.");
+  // The player's comment comes first and stays the player's own.
+  expect(host.textContent!.indexOf("My plan.")).toBeLessThan(
+    host.textContent!.indexOf("The centre holds."),
+  );
+  const tags = host.querySelectorAll("[data-notation-coach-line]");
+  expect(tags).toHaveLength(1);
+  expect(tags[0].textContent).toBe("Notation.CoachLineTag");
+
+  await render(false);
+  expect(host.querySelector("[data-notation-coach-comment]")).toBeNull();
+
+  // In table view a comment row shows it, never the cell.
+  await act(async () => {
+    const rootNode = store.getState().root;
+    root.render(
+      <TreeStateContext.Provider value={store}>
+        <WorkspaceTabScope tabId="tab">
+          <CompleteMoveCell
+            node={main}
+            nodeIndex={createNotationNodeIndex(rootNode)}
+            root={rootNode}
+            halfMoves={main.halfMoves}
+            move={main.san}
+            fen={main.fen}
+            comment=""
+            coachComment={main.coachComment}
+            annotations={[]}
+            showComments
+            tableLayout
+          />
+        </WorkspaceTabScope>
+      </TreeStateContext.Provider>,
+    );
+  });
+  expect(host.querySelector("[data-notation-coach-comment]")).toBeNull();
 });

@@ -3,7 +3,19 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("@mantine/core", () => ({
-  Typography: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Typography: ({
+    children,
+    className,
+    "data-notation-coach-comment": coach,
+  }: {
+    children: React.ReactNode;
+    className?: string;
+    "data-notation-coach-comment"?: string;
+  }) => (
+    <div className={className} data-notation-coach-comment={coach}>
+      {children}
+    </div>
+  ),
 }));
 
 import Comment from "./Comment";
@@ -230,4 +242,19 @@ test("does not pair delimiters in literal tables across a paragraph", async () =
   expect(container.querySelector("strong")?.textContent).toBe("x");
   expect(container.querySelector("u")).toBeNull();
   expect(container.querySelector(forbiddenCommentElements)).toBeNull();
+});
+
+test("a Coach comment starts with its label; the player's has none", async () => {
+  await act(async () => {
+    root.render(<Comment comment="The centre ++holds++." coachLabel="Coach:" />);
+  });
+  expect(container.textContent).toBe("Coach: The centre holds.");
+  const coach = container.querySelector("[data-notation-coach-comment]");
+  expect(coach?.className).toMatch(/coachComment/);
+  expect(container.querySelector("u")?.textContent).toBe("holds");
+  await act(async () => {
+    root.render(<Comment comment="Mine." />);
+  });
+  expect(container.textContent).toBe("Mine.");
+  expect(container.querySelector("[data-notation-coach-comment]")).toBeNull();
 });

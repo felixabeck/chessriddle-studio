@@ -3690,3 +3690,29 @@ test("setPositionName names, renames and removes as undoable edits and never nam
     store.getState().setPositionName([5], "Missing");
     expect(store.getState().history.past).toHaveLength(1);
 });
+
+test("a Coach line mark leaves a move that becomes its parent's first child", () => {
+    const tree = defaultTree();
+    tree.root.children = [
+        fixtureNode("a"),
+        { ...fixtureNode("b"), coachLine: true },
+        { ...fixtureNode("c"), coachLine: true },
+    ];
+    const store = createTreeStore(undefined, tree);
+
+    // Promoted, "b" opens no variation any more; "c" still does.
+    store.getState().promoteVariation([1]);
+    let children = store.getState().root.children;
+    expect(children.map((node) => node.san)).toEqual(["b", "a", "c"]);
+    expect(children[0].coachLine).toBeUndefined();
+    expect(children[2].coachLine).toBe(true);
+
+    // Deleting the main move makes the next variation, "a", the main move; "c" keeps its mark.
+    store.getState().deleteMove([0]);
+    children = store.getState().root.children;
+    expect(children.map((node) => node.san)).toEqual(["a", "c"]);
+    store.getState().deleteMove([0]);
+    children = store.getState().root.children;
+    expect(children[0].san).toBe("c");
+    expect(children[0].coachLine).toBeUndefined();
+});

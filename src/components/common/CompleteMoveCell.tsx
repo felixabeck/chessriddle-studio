@@ -65,6 +65,8 @@ export const NotationSolutionMarksContext = createContext<SolutionMarks | undefi
 type CompleteMoveCellProps = {
   halfMoves: number;
   comment: string;
+  /** The Coach's comment, shown after the player's; absent where a diagram row carries it. */
+  coachComment?: string;
   startingComment?: string;
   annotations: Annotation[];
   showComments: boolean;
@@ -98,6 +100,7 @@ const MOVE_MENU_PROPS = {
 function CompleteMoveCell({
   halfMoves,
   comment,
+  coachComment,
   startingComment,
   annotations,
   showComments,
@@ -218,6 +221,16 @@ function CompleteMoveCell({
           width: tableLayout ? "100%" : undefined,
         }}
       >
+        {node.coachLine && (
+          // A variation the Coach wrote: one quiet tag before its first move.
+          <span
+            className={classes.coachLine}
+            data-notation-coach-line
+            title={t("Notation.CoachLineHint")}
+          >
+            {t("Notation.CoachLineTag")}
+          </span>
+        )}
         {hasNumber && <span className={classes.moveNumber}>{moveNumber}</span>}
         {open && move && moveActions && store.getState().root === root ? (
           <Menu opened onClose={() => setOpen(false)} {...MOVE_MENU_PROPS}>
@@ -276,6 +289,13 @@ function CompleteMoveCell({
       </Box>
       {showComments && !tableLayout && comment && (
         <Comment comment={comment} annotatedNode={node} />
+      )}
+      {showComments && !tableLayout && coachComment && (
+        <Comment
+          comment={coachComment}
+          annotatedNode={node}
+          coachLabel={t("Notation.CoachCommentLabel")}
+        />
       )}
     </>
   );
@@ -611,6 +631,7 @@ export default memo(CompleteMoveCell, (prev, next) => {
     prev.move === next.move &&
     prev.fen === next.fen &&
     prev.comment === next.comment &&
+    prev.coachComment === next.coachComment &&
     prev.startingComment === next.startingComment &&
     equal(prev.annotations, next.annotations) &&
     prev.showComments === next.showComments &&

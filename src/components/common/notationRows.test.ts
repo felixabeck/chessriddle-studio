@@ -1195,6 +1195,29 @@ describe("focus", () => {
         ]);
     });
 
+    test("a Coach comment alone on a White move splits its table row, in the lead-in and below it", () => {
+        const tree = focusTree();
+        tree.nf3.coachComment = "Develops";
+        const leadIn = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            tableView: true,
+            focus: tree.nc6,
+        });
+        expect(rowSummary(leadIn.rows).slice(0, 4)).toEqual([
+            "table:e4 e5",
+            "table:Nf3 …",
+            "comment:",
+            "table:… Nc6",
+        ]);
+        // A White move with no variation and no diagram (5. Bb5).
+        const varied = variedTree();
+        varied.bb5.coachComment = "Pins";
+        const plain = buildNotationRows(varied.root, { ...FOCUS_OPTIONS, tableView: true });
+        const bb5Row = plain.rowForNode.get(varied.bb5)!;
+        expect(plain.rows[bb5Row]).toMatchObject({ type: "table", white: { node: varied.bb5 } });
+        expect(plain.rows[bb5Row + 1]).toMatchObject({ type: "comment", coachComment: "Pins" });
+    });
+
     test("the root as focus and no focus build the same rows", () => {
         const tree = focusTree();
         const plain = buildNotationRows(tree.root, FOCUS_OPTIONS);
@@ -1626,4 +1649,36 @@ describe("folding named positions", () => {
         expect(hasFoldPoint(tree.e5)).toBe(false);
         expect(hasFoldPoint(tree.e4)).toBe(true);
     });
+
+    test.each([false, true])(
+        "carries the Coach's comment in table rows and diagram rows (tableView: %s)",
+        (tableView) => {
+            const tree = variedTree();
+            tree.e4.coachComment = "The centre.";
+            tree.nf3.coachComment = "Under the board.";
+            tree.nf3.diagram = true;
+            const model = buildNotationRows(tree.root, {
+                tableView,
+                showComments: true,
+                showDiagrams: true,
+                showVariations: true,
+            });
+            const diagram = model.rows.find((row) => row.type === "diagram");
+            expect(diagram).toMatchObject({ node: tree.nf3, coachComment: "Under the board." });
+            const comments = model.rows.filter((row) => row.type === "comment");
+            expect(comments.some((row) => row.coachComment === "The centre.")).toBe(tableView);
+            const hidden = buildNotationRows(tree.root, {
+                tableView,
+                showComments: false,
+                showDiagrams: true,
+                showVariations: true,
+            });
+            expect(hidden.rows.some((row) => row.type === "comment" && row.coachComment)).toBe(
+                false,
+            );
+            expect(hidden.rows.find((row) => row.type === "diagram")).not.toHaveProperty(
+                "coachComment",
+            );
+        },
+    );
 });

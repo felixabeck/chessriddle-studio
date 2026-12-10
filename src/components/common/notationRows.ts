@@ -63,6 +63,8 @@ export type CommentNotationRow = {
     comment: string;
     /** The node whose position the comment annotates: its move's node, or that move's parent. */
     annotatedNode: TreeNode;
+    /** The Coach's comment on the move, shown after the player's. */
+    coachComment?: string;
 };
 
 /**
@@ -82,6 +84,8 @@ export type DiagramNotationRow = BlockPlacement & {
     type: "diagram";
     node: TreeNode;
     comment: string;
+    /** The Coach's comment on the move, shown under the board after the player's. */
+    coachComment?: string;
 };
 
 /** The line between the moves leading to the focused position and the tree below it. */
@@ -438,6 +442,11 @@ function addComment(
     addRow(rows, rowForNode, { type: "comment", depth: 0, comment, annotatedNode });
 }
 
+/** A move's own comment shows: the player's, the Coach's, or both. */
+function hasMoveComment(node: TreeNode, options: NotationRowOptions): boolean {
+    return options.showComments && (node.comment.length > 0 || node.coachComment !== undefined);
+}
+
 function showsDiagram(node: TreeNode, options: NotationRowOptions): boolean {
     return options.showDiagrams && node.diagram === true;
 }
@@ -454,6 +463,9 @@ function addDiagram(
         ...placed(placement),
         node,
         comment: options.showComments ? node.comment : "",
+        ...(options.showComments && node.coachComment !== undefined
+            ? { coachComment: node.coachComment }
+            : {}),
     });
 }
 
@@ -467,8 +479,14 @@ function addTableMoveNote(
     options: NotationRowOptions,
 ): void {
     if (showsDiagram(node, options)) addDiagram(rows, rowForNode, MAIN_LINE, node, options);
-    else if (options.showComments && node.comment.length > 0)
-        addComment(rows, rowForNode, node.comment, node);
+    else if (hasMoveComment(node, options))
+        addRow(rows, rowForNode, {
+            type: "comment",
+            depth: 0,
+            comment: node.comment,
+            annotatedNode: node,
+            ...(node.coachComment !== undefined ? { coachComment: node.coachComment } : {}),
+        });
 }
 
 /**
@@ -765,8 +783,7 @@ function appendTableRows(
         const black = child.children[0]?.halfMoves % 2 === 0 ? child.children[0] : null;
         const blackFold = black ? foldState(black, options) : undefined;
         const blackVariations = black ? child.children.slice(1) : [];
-        const whiteHasNote =
-            (options.showComments && child.comment.length > 0) || showsDiagram(child, options);
+        const whiteHasNote = hasMoveComment(child, options) || showsDiagram(child, options);
         const whiteHasVariations = options.showVariations && variations.length > 0;
         const blackHasVariations = options.showVariations && blackVariations.length > 0;
         const blackStarting = black ? startingCommentText(black, options) : "";
@@ -839,7 +856,7 @@ function appendLeadInRows(
                 isWhite &&
                 next !== undefined &&
                 next.halfMoves % 2 === 0 &&
-                !(options.showComments && node.comment.length > 0) &&
+                !hasMoveComment(node, options) &&
                 !showsDiagram(node, options) &&
                 startingCommentText(next, options) === "";
             if (pairs) {

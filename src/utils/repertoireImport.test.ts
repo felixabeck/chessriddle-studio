@@ -799,6 +799,23 @@ describe("mergeIntoRepertoire (O2)", () => {
         expect(renamed.ok && renamed.changed).toBe(true);
     });
 
+    test("the Coach's comments merge like names: new nodes take them, existing ones win", () => {
+        const target = buildGame(["e4", "e5"]);
+        target.root.children[0].coachComment = "Kept.";
+        const imported = buildGame(["e4", "e5", "Nf3"]);
+        imported.root.children[0].coachComment = "Other.";
+        imported.root.children[0].children[0].coachComment = "Added to e5.";
+        imported.root.children[0].children[0].children[0].coachComment = "On a new move.";
+
+        const result = mergeIntoRepertoire(target, [imported]);
+        expect(result.ok && result.changed).toBe(true);
+        if (!result.ok) return;
+        const [e4] = result.tree.root.children;
+        expect(e4.coachComment).toBe("Kept.");
+        expect(e4.children[0].coachComment).toBe("Added to e5.");
+        expect(e4.children[0].children[0].coachComment).toBe("On a new move.");
+    });
+
     test("a game from a Black-to-move start FEN merges its reply beside the existing one", () => {
         const blackToMoveFen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
         const target = buildGame(["e5"], blackToMoveFen);
