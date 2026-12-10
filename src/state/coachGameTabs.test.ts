@@ -1,4 +1,8 @@
+import { getDefaultStore } from "jotai";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { notationFocusFamily } from "@/state/atoms";
+// Registers the focus cleanup on reload, as the app does when a notation shows a focus.
+import "@/components/boards/useNotationFocus";
 import type { DatabaseHandle, FileWorkspaceHandle } from "@/bindings";
 import type { FileMetadata } from "@/components/files/file";
 import { removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
@@ -224,6 +228,22 @@ describe("refreshing tabs after a Coach write or restore", () => {
         expect(store.getState().position).toEqual([0, 1]);
         expect(store.getState().root.children[0].children[1].san).toBe("e6");
         expect(store.getState().documentId).toBe(documentId);
+    });
+
+    test("a reload of the same game clears the repertoire view's focus", async () => {
+        const tab = databaseTab();
+        const store = loaded(tab, game(oldStamp));
+        const focus = notationFocusFamily(tab.value);
+        getDefaultStore().set(focus, {
+            documentId: store.getState().documentId,
+            tokens: ["e4"],
+        });
+        await refreshCoachGameTabs(
+            { getTabs: () => [tab], readTree: async () => game(newStamp, "Noted") },
+            event(),
+        );
+        expect(getDefaultStore().get(focus)).toBeNull();
+        notationFocusFamily.remove(tab.value);
     });
 
     test("another main line replaces the game as a new document", async () => {

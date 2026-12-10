@@ -341,6 +341,17 @@ function notifyScoresheetReviewEnded(tabId: string): void {
     for (const listener of reviewEndedListeners) listener(tabId);
 }
 
+const storedGameReloadListeners = new Set<(tabId: string) => void>();
+
+/**
+ * Runs `listener` with the tab id whenever a reload of the same stored game keeps the tab's
+ * document id (`installStoredGame`). View state that a fresh document id would have dropped, like
+ * the repertoire notation's focus, clears itself here.
+ */
+export function registerStoredGameReloadCleanup(listener: (tabId: string) => void): void {
+    storedGameReloadListeners.add(listener);
+}
+
 /** Notifies subscribers whenever a persisted per-tab tree store is created and cached. */
 export function subscribeTreeStoreCreated(
     listener: (id: string, store: TreeStore) => void,
@@ -1770,6 +1781,7 @@ export const createTreeStore = (
                 report: state.report,
                 position: pathAcrossTrees(state.root, state.position, tree.root),
             }));
+            if (id) for (const listener of storedGameReloadListeners) listener(id);
         },
 
         reset: () => {

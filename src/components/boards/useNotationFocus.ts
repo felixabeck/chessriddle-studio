@@ -1,14 +1,19 @@
-import { useAtom } from "jotai";
+import { getDefaultStore, useAtom } from "jotai";
 import { createContext, useCallback, useContext, useMemo } from "react";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatNumberedMove, numberMoves } from "@/utils/format";
 import type { TreeNode } from "@/utils/treeReducer";
 import { useStore } from "zustand";
 import { notationFocusFamily } from "@/state/atoms";
-import type { TreeStore } from "@/state/store/tree";
+import { registerStoredGameReloadCleanup, type TreeStore } from "@/state/store/tree";
 import { useTabAtom } from "@/state/tabScope";
 import { focusTokens, resolveFocusPath } from "../common/notationRows";
 import { TreeStateContext } from "../common/TreeStateContext";
+
+// The only writer of the focus clears it on a reload from disk. The reload keeps the document id
+// of the same game (a running Coach turn stays bound to it), but it can bring lines outside the
+// focused part, such as another board's "Add lines", which a fresh document id used to reveal.
+registerStoredGameReloadCleanup((tab) => getDefaultStore().set(notationFocusFamily(tab), null));
 
 export type NotationFocusControl = {
     /** The resolved focus; empty when there is none. */

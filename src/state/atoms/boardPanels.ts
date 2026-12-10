@@ -220,8 +220,8 @@ export const currentBoardTabsHiddenAtom = atom((get) => {
 /**
  * The focus of a repertoire tab's notation: the part of the tree it shows below one position.
  * Stored as the move tokens from the root and resolved against the tree on every use. View state
- * of one document: kept in memory, never persisted, and ignored once the tab's `documentId`
- * changes (another chapter, a reload from disk).
+ * of one document: kept in memory, never persisted, ignored once the tab's `documentId` changes
+ * (another chapter) and cleared by a reload from disk (`useNotationFocus`).
  */
 export interface NotationFocus {
     documentId: number;
