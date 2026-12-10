@@ -33102,7 +33102,7 @@ Handled in 616b091a6 (`fix(coach): keep unsaved Profile text when a Coach turn r
 
 ### `lesson_picture_ids_for_sweep` comment names schemas 8 and 9 while the notebook is at schema 10
 
-* **ID:** f-20261210-04 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-04 · **Status:** handled · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Spotted outside diff:** yes (full-scope review of the photo sweep's mark sources, Felix t105u, on local master `c562922d7`)
 * **Where:** `src-tauri/src/coach/notebook.rs:6697`: `// Every version from 6 on has `Entries.PictureId`; schemas 8 and 9 keep it.`
@@ -33112,6 +33112,9 @@ Handled in 616b091a6 (`fix(coach): keep unsaved Profile text when a Coach turn r
   1. **Recommended:** reword to "Every version from 6 on has `Entries.PictureId`, so the range runs to the current `SCHEMA_VERSION`; a migration that moves the column must change this arm." (and drop the 8/9 list).
   2. Leave it. Weaker: the list is already out of date after one schema bump.
 * **Found by:** review of the photo sweep's mark sources against the notebook schema history. Verified by reading `notebook.rs:6673-6713` and `SCHEMA_VERSION` (10).
+
+Handled in 26891a71e: took option 1. The comment in `lesson_picture_ids_for_sweep` no longer lists schema numbers. It says that every version from 6 on has `Entries.PictureId`, so the range runs to the current `SCHEMA_VERSION`, and that a migration that moves or drops the column must change this arm. Checked against the migrations: no step after V4 rebuilds `Entries` (V9 only adds `CoachChangeId`), so the arm is still correct at schema 11. review-correctness and review-root-cause both approved it. Rejected option 2 (leave it): the list had already gone stale twice.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"0bb06ee11d96d29841e7fde43127a6cf2c6a6092fd9445d319f030e1dc1bc723","header_sha256":"b47d4241741743a1c174c648f8e17619c49767144aa0b3e2aa84d043be4cef9e","header_status":"handled","input_sha256":"d9b4a5f4584068636b2c400c4fe3cc9ff8df7a70e1ea6b8e542c55a266b032d3","kind":"mutation-receipt","operation":"41bc711729205e8f85735cd78ede7e1baeab8931b10172018b2def640849c2f5","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-04"],"target":"f-20261210-04","v":1} -->
 
 ---
 
