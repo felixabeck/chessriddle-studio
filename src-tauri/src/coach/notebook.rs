@@ -6952,7 +6952,8 @@ pub(crate) fn lesson_picture_ids_for_sweep(
         .map_err(db)?;
     match version {
         SCHEMA_VERSION_V1..=SCHEMA_VERSION_V5 => return Ok(Vec::new()),
-        // Every version from 6 on has `Entries.PictureId`; schemas 8 and 9 keep it.
+        // Every version from 6 on has `Entries.PictureId`, so the range runs to the current
+        // `SCHEMA_VERSION`; a migration that moves or drops the column must change this arm.
         SCHEMA_VERSION_V6..=SCHEMA_VERSION => {}
         _ => return Err(ErrorCategory::Database),
     }
