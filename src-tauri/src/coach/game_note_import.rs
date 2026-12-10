@@ -4,7 +4,7 @@
 //! player, never shortened by dropping them) and asks for one game at a time with
 //! [`read_game_note`]: one model call outside a conversation through [`run_model_call`] with this
 //! import's own slot pool (one call per window) and step 5a's bounded loop. The reply is data: it
-//! must be one JSON object in the shape of `propose_game_note`, checked under
+//! must be one JSON object in the shape `parse_with` reads, checked under
 //! [`HISTORY_LIMITS`] (no principle marks, at most eight takeaways, long texts cut, "nothing to
 //! note" accepted). A reply that is not such an object after three rounds is
 //! `proposalsUnreadable`. Nothing is stored here; the player reviews every proposal first.

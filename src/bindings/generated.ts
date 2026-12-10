@@ -4506,7 +4506,7 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
  */
 "database" | 
 /**
- * The Coach writes down the proposed game note (debrief only, K4).
+ * The Coach writes game notes with `write_game_notes` (area 1).
  */
 "gameNote" | 
 /**

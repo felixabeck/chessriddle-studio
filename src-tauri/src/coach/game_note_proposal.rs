@@ -85,9 +85,9 @@ struct ProposeGameNoteArgs {
     principle_marks: Vec<MarkArgs>,
 }
 
-/// What a caller accepts of a proposal. The board's tool ([`BOARD_LIMITS`]) refuses anything
-/// beyond a game note's bounds so the model can correct itself; the import of annotated games
-/// (Coach 5b, [`HISTORY_LIMITS`]) keeps what fits and drops or cuts the rest.
+/// What a caller accepts of a proposal. The import of annotated games (Coach 5b,
+/// [`HISTORY_LIMITS`]) keeps what fits and drops or cuts the rest; the tests' reference bounds
+/// (`BOARD_LIMITS`, those of the retired board tool) refuse anything beyond a game note's bounds.
 pub(crate) struct ProposalLimits {
     /// Takeaways a proposal may carry.
     pub max_takeaways: usize,

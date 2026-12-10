@@ -326,7 +326,7 @@ pub(crate) enum PersonalActivitySource {
     Engine,
     /// The reference database is asked about the position or a line (board part only).
     Database,
-    /// The Coach writes down the proposed game note (debrief only, K4).
+    /// The Coach writes game notes with `write_game_notes` (area 1).
     GameNote,
     /// The Coach writes its comments and variations into stored games (area 2).
     GameComment,
