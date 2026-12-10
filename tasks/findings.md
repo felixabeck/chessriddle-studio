@@ -33133,7 +33133,7 @@ Correction to the failure scenario: "the default database is never offered again
 
 ### Renumber drops every game its ordered id list does not name, with no count check before DROP TABLE Games
 
-* **ID:** f-20261210-06 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-06 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** data-loss
 * **Spotted outside diff:** yes (full-scope review of `db/renumber.rs` from c19ddccd1, Felix t106u, on local master `6debe9b3a`)
 * **Where:** `src-tauri/src/db/renumber.rs` `renumber_in_transaction` (`let ids = queries::game_list_ids(...)`) and `rebuild_games_statements` (`INSERT INTO RenumberedGames ... FROM temp.RenumberMap JOIN Games`, then `DROP TABLE Games`, `DELETE FROM {child}`); `src-tauri/src/db/queries.rs` `game_list` (inner joins on `players` twice, `events` and `sites`).
@@ -33146,6 +33146,11 @@ Correction to the failure scenario: "the default database is never offered again
 
 Correction to the failure scenario: "too large for the open-time `validate_content` pass, which a test shows is skipped over the size cap" is not supported. The test I had in mind (`sync_export.rs`, `over_cap_legacy_database_skips_schema_access_and_validate_content`) is about the sync export of a legacy database, not about opening a database for use, and I did not trace where `validate_content` runs on an ordinary open. Treat the scenario as a database with dangling foreign keys that reached Studio without that check (hand-edited or written by another tool); whether that is reachable through the normal open path is unverified, which is why the recommended fix is a cheap count guard and not a change to the list query.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"2286a00cb751402989b97bfd0d47145d3dd88161195f2faf2c1ea04e79bc48c9","input_sha256":"3db249a7aa410022b956990136a02b0d8df4b157f9a80d178ed6aa96e456a393","kind":"mutation-receipt","operation":"4955740b266ab322b2c8353dfb9025bd8e40fc341150460f8c64a8d0095f70b8","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-06"],"target":"f-20261210-06","v":1} -->
+
+* **Handled:** option 1, commit 5b9b0078d. `renumber_in_transaction` now reads `SELECT COUNT(*) FROM Games` after the ordered id list and returns `Error::Conflict` naming how many games refer to a player, event or site the database does not hold, before the map or the rebuild runs; the caller's transaction rolls back and the database is unchanged.
+* **Proof:** `renumber_refuses_when_a_game_is_missing_from_the_list` in `src-tauri/src/db/renumber_tests.rs` points game 2 at a deleted event under `foreign_keys = OFF`, renumbers, and asserts the refusal, unchanged numbering and all 3 games still stored. With the guard disabled the test fails: the renumber returns `Ok` with `games: 2` of 3.
+* **Rejected:** option 2 (left joins in the shared list query): it changes the game list's plan for every reader to cover a state Studio never writes itself; the guard refuses instead of losing data.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"4a39f941dda0592f80405381716df32736f4e5efe30d41074871d761c9a3a1b8","header_sha256":"1f70d3a1b2597c559aa9ca2549f2e2780e82ef85f0b3386b57f74f97b44a4e0a","header_status":"handled","input_sha256":"0c9c1da12efc09d8609a6bc33f0ca2f3a6e760a8604961100e4fbe8babbddeed","kind":"mutation-receipt","operation":"00731c828e793ff221604db298c273253da313bcd916e1692420cd7769025552","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-06"],"target":"f-20261210-06","v":1} -->
 
 ---
 
