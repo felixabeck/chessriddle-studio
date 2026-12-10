@@ -33166,3 +33166,18 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 * **Fix:** double-click inside the same retry as the visibility check (or scroll the row into view with `scrollIntoViewIfNeeded` and click within one `toPass` attempt), so the click uses the row the check just saw.
 * **Proof:** the test passes repeatedly in the container under parallel load (full suite or `--repeat-each` with the default workers), and reverting the fix brings the timeout back under the same load or a stubbed slow frame.
 * **Found by:** Claude Code (Opus 5.5), row-71 notation scroll session, 2026-12-10, full e2e run log.
+
+---
+
+## 2026-12-10 — filed through the inbox spool
+
+### The engine test start_search_stop_timeout_reaps_the_actor_instead_of_accepting_another_go fails under the full native suite's load and passes alone
+
+* **ID:** f-20261210-08 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.5), build run coach-game-comments, Phase 2 proof 2026-12-10
+* **Where:** `src-tauri/src/engine/process/tests.rs:4913`, `start_search_stop_timeout_reaps_the_actor_instead_of_accepting_another_go`.
+* **Failure scenario:** `cargo test --manifest-path src-tauri/Cargo.toml --locked --bins` on this laptop (8 GiB session, `CARGO_PROFILE_TEST_DEBUG=line-tables-only`, 5,360 tests, 292 s): the assertion `matches!(operation_cause(&error), Error::EngineTimeout(message) if message == "waiting for bestmove after stop")` failed. The same test filtered alone passed right after, with no source change in `src-tauri/src/engine/`. The error that arrived was another one than the stop timeout, so the outcome depends on scheduling when the machine is loaded.
+* **Defect:** the test's timeout window is shorter than what a loaded test runner guarantees, or another timeout path can win the race; either way a red CI run can come from load alone.
+* **Open question:** none; read the test's timing (which deadline races which) before changing it, and prove with a loop of the filtered test under `stress` or a parallel full-suite run.
+* **Proof:** the filtered test passes 50 runs in a row under load, and the full suite passes.
