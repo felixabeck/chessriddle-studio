@@ -33054,7 +33054,7 @@ Handled in 7ca63af11 (option 1). `docs/coach.md`: "Tools at the board" names `wr
 
 ### `bookPages.ts` has two stacked doc comments on `forgetBookInfo` and none on `rememberBookInfo`
 
-* **ID:** f-20261210-02 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-02 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Spotted outside diff:** yes (full-scope review of the chess-book PDF commits since 38d896154, Felix t105u, on local master `eac8238f1`)
 * **Where:** `src/state/bookPages.ts:163-172`.
@@ -33064,6 +33064,9 @@ Handled in 7ca63af11 (option 1). `docs/coach.md`: "Tools at the board" names `wr
   1. **Recommended:** move the "Keeps what `book_open` or `book_info` answered…" comment onto `rememberBookInfo` (adding "at most 16 books, newest first"), leave "Drops what is remembered…" on `forgetBookInfo`, and move the `rememberedBooks` declaration above `clearBookPagesForTests`.
   2. Leave as is. Weaker: the mismatch is the kind of comment that outlives the next edit.
 * **Found by:** review of the book PDF area (065727cca and follow-ups). Verified by reading `src/state/bookPages.ts` in full and the two call sites.
+
+Handled in 6b141fa2d (drain, 2026-12-10), option 1 as recommended: the "Keeps what `book_open` or `book_info` answered…" comment now documents `rememberBookInfo` and names the `MAX_REMEMBERED_BOOKS` bound (newest first); `forgetBookInfo` keeps only its "Drops what is remembered…" comment; `MAX_REMEMBERED_BOOKS` and `rememberedBooks` are declared above `clearBookPagesForTests`. No behaviour change. Proof: `vitest run src/state/bookPages.test.ts` 7/7, oxfmt and oxlint clean; review-correctness and review-root-cause (agy) APPROVED.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"4bea855a3380a873ed94a4469875140c785a6a5343ba13925d2d88331e5a4f26","header_sha256":"16c37de72a9bb6a5e7dba98ceef676b7d369c943e475055bd7a081d1090ad952","header_status":"handled","input_sha256":"da43fd03eee387107f665694553e99f3ef31b7ae12379b51a60fb8b11ef6582a","kind":"mutation-receipt","operation":"9c0787abbcb671a57a586997d0e68678d3223298f0bf9e9fad9e785cdf9cd330","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-02"],"target":"f-20261210-02","v":1} -->
 
 ---
 
