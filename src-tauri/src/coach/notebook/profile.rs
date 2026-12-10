@@ -405,6 +405,7 @@ fn coach_write_field(
             previous_writer: previous.as_ref().map(|p| p.writer),
             previous_coach_change_id: None,
             previous_game_note: None,
+            previous_row: None,
         },
         #[cfg(test)]
         false,

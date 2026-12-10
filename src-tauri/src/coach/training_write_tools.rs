@@ -1,0 +1,1627 @@
+//! The Coach writes the player's training side directly (Coach write access, area 3):
+//! `write_plan`, `write_calendar` (tasks, dates, logged sessions), `write_review` and
+//! `edit_material`. Offered only while the player lets the Coach write training; the store
+//! (`notebook::coach_training`) applies the ownership rules and records every change for undo.
+
+use std::sync::Arc;
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::{
+    backend::{ToolCall, ToolSpec},
+    error::CoachError,
+    material_file::{
+        parts_from_text, MaterialFileKind, MaterialFileStore, MaterialStoreError, TextReplacement,
+    },
+    notebook::{
+        calendar::{
+            CalendarEvent, CalendarEventInput, CalendarEventKind, TrainingTask, MAX_TASK_MINUTES,
+        },
+        coach_training::{
+            CoachAreaChange, CoachMaterialPatch, CoachPlanPatch, CoachPlanWrite, CoachReviewAnswer,
+            CoachReviewWrite, CoachSessionPatch, CoachTaskPatch, CoachTextMode,
+            CoachTrainingOutcome, CoachTrainingRefusal,
+        },
+        CoachChangeKind, NotebookEntryWriter, NotebookError, NotebookStore, SaveTrainingAreaInput,
+        SaveTrainingPlanInput, TrainingMaterial, TrainingReviewPeriodKind, TrainingSessionNote,
+        MAX_REVIEW_QUESTIONS_PER_PERIOD, MAX_REVIEW_RATING_LINES, MAX_REVIEW_RATING_VALUE,
+        MAX_TRAINING_AREAS, MAX_WEEKLY_TARGET_MINUTES,
+    },
+    personal::PersonalActivity,
+    personal_tools::{
+        bound_tool_result, error_result, message_text, resolve_area, MaterialTextSource,
+    },
+};
+
+pub(crate) const WRITE_PLAN: &str = "write_plan";
+pub(crate) const WRITE_CALENDAR: &str = "write_calendar";
+pub(crate) const WRITE_REVIEW: &str = "write_review";
+pub(crate) const EDIT_MATERIAL: &str = "edit_material";
+/// The operations one `write_calendar` call makes at most: six weeks of one task a day.
+pub(crate) const MAX_CALENDAR_OPS: usize = 42;
+
+const PLAYER_AGREED: &str = "true only after the player asked for exactly this change or agreed \
+                             to it in this conversation; needed to change or delete what the \
+                             player wrote.";
+
+/// The tool specifications, offered only while the player lets the Coach write training.
+pub(crate) fn tool_specs(writes_training: bool) -> Vec<ToolSpec> {
+    if !writes_training {
+        return Vec::new();
+    }
+    vec![plan_spec(), calendar_spec(), review_spec(), material_spec()]
+}
+
+fn plan_spec() -> ToolSpec {
+    let area = json!({
+        "type": "object",
+        "properties": {
+            "name": { "type": "string", "description": "1 to 64 characters." },
+            "weekly_target_minutes": { "type": "integer", "minimum": 0, "maximum": MAX_WEEKLY_TARGET_MINUTES }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+    });
+    let questions = json!({
+        "type": "array",
+        "maxItems": MAX_REVIEW_QUESTIONS_PER_PERIOD,
+        "items": { "type": "string" },
+        "description": "The whole list (1 to 200 characters each); replaces the current one."
+    });
+    ToolSpec {
+        name: WRITE_PLAN,
+        description: "Write the player's training plan directly. mode 'create' writes a whole \
+                      plan (replacing the player's own plan needs player_agreed); mode 'patch' \
+                      changes only the parts given: goal, note, first weekday, areas to add, \
+                      change (by current name) or remove (by name), and the weekly or monthly \
+                      review questions. The result is the stored plan and the change id.",
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "mode": { "type": "string", "enum": ["create", "patch"] },
+                "goal": { "type": "string", "description": "Up to 2 KiB." },
+                "note": { "type": "string", "description": "Up to 4 KiB." },
+                "first_weekday": {
+                    "type": "integer", "minimum": 1, "maximum": 7,
+                    "description": "The weekday a training week starts on, 1 = Monday."
+                },
+                "areas": {
+                    "type": "array", "maxItems": MAX_TRAINING_AREAS, "items": area.clone(),
+                    "description": "mode create: the plan's areas."
+                },
+                "areas_add": { "type": "array", "maxItems": MAX_TRAINING_AREAS, "items": area },
+                "areas_change": {
+                    "type": "array",
+                    "maxItems": MAX_TRAINING_AREAS,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": { "type": "string", "description": "The area's current name." },
+                            "new_name": { "type": "string" },
+                            "weekly_target_minutes": {
+                                "type": ["integer", "null"], "minimum": 0, "maximum": MAX_WEEKLY_TARGET_MINUTES,
+                                "description": "null removes the target."
+                            }
+                        },
+                        "required": ["name"],
+                        "additionalProperties": false
+                    }
+                },
+                "areas_remove": {
+                    "type": "array", "maxItems": MAX_TRAINING_AREAS, "items": { "type": "string" }
+                },
+                "weekly_questions": questions.clone(),
+                "monthly_questions": questions,
+                "player_agreed": { "type": "boolean", "description": PLAYER_AGREED }
+            },
+            "required": ["mode"],
+            "additionalProperties": false
+        }),
+    }
+}
+
+fn calendar_spec() -> ToolSpec {
+    ToolSpec {
+        name: WRITE_CALENDAR,
+        description: "Write the player's calendar and training log directly, 1 to 42 \
+                      operations per call. op: add_task (date, title, minutes?, area?, \
+                      material_id?), change_task (id and the fields to change), tick_task (id, \
+                      done), comment_task (id, text, mode 'add' or 'replace'), delete_task (id), \
+                      add_date (kind, title, start_date, end_date?, start_time?, end_time?, \
+                      location?, note?, repeat_weekly?, repeat_until?), change_date (id and the \
+                      fields to change), delete_date (id), log_session (date, minutes, area?, \
+                      material_id?, text?), change_session (id and the fields to change), \
+                      delete_session (id). Ids come from training_log. minutes 0, area '' and \
+                      material_id '' remove the value. The result says per operation what was \
+                      done or refused, with the change id.",
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "operations": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": MAX_CALENDAR_OPS,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "op": {
+                                "type": "string",
+                                "enum": [
+                                    "add_task", "change_task", "tick_task", "comment_task",
+                                    "delete_task", "add_date", "change_date", "delete_date",
+                                    "log_session", "change_session", "delete_session"
+                                ]
+                            },
+                            "id": { "type": "string" },
+                            "date": { "type": "string", "description": "YYYY-MM-DD." },
+                            "title": { "type": "string" },
+                            "minutes": { "type": "integer", "minimum": 0, "maximum": MAX_TASK_MINUTES },
+                            "area": { "type": "string", "description": "A plan area by name." },
+                            "material_id": { "type": "string" },
+                            "done": { "type": "boolean" },
+                            "text": { "type": "string" },
+                            "mode": { "type": "string", "enum": ["add", "replace"] },
+                            "kind": { "type": "string", "enum": ["tournament", "club", "other"] },
+                            "start_date": { "type": "string" },
+                            "end_date": { "type": "string" },
+                            "start_time": { "type": "string", "description": "HH:MM." },
+                            "end_time": { "type": "string", "description": "HH:MM." },
+                            "location": { "type": "string" },
+                            "note": { "type": "string" },
+                            "repeat_weekly": { "type": "boolean" },
+                            "repeat_until": { "type": "string" },
+                            "player_agreed": { "type": "boolean", "description": PLAYER_AGREED }
+                        },
+                        "required": ["op"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": ["operations"],
+            "additionalProperties": false
+        }),
+    }
+}
+
+fn review_spec() -> ToolSpec {
+    ToolSpec {
+        name: WRITE_REVIEW,
+        description: "Save a weekly or monthly review directly: the review of the period that \
+                      contains date is created, or its named answers and ratings changed. Name \
+                      a question by its text or its number in the plan. Write only what the \
+                      player said in this conversation, in their words, summarised; never an \
+                      answer or a rating they did not give. mode 'add' adds to an answer, \
+                      'replace' replaces it (the player's own answer only with player_agreed). \
+                      Facts from the training log are added by Studio.",
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "period": { "type": "string", "enum": ["week", "month"] },
+                "date": { "type": "string", "description": "A day of the period, YYYY-MM-DD." },
+                "answers": {
+                    "type": "array",
+                    "maxItems": MAX_REVIEW_QUESTIONS_PER_PERIOD,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "question": { "type": "string" },
+                            "answer": { "type": "string", "description": "Up to 4 KiB." },
+                            "mode": { "type": "string", "enum": ["add", "replace"] }
+                        },
+                        "required": ["question", "answer"],
+                        "additionalProperties": false
+                    }
+                },
+                "ratings": {
+                    "type": "array",
+                    "maxItems": MAX_REVIEW_RATING_LINES,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "label": { "type": "string" },
+                            "value": { "type": "integer", "minimum": 0, "maximum": MAX_REVIEW_RATING_VALUE }
+                        },
+                        "required": ["label", "value"],
+                        "additionalProperties": false
+                    },
+                    "description": "Monthly only: the numbers the player gave, such as a rating."
+                },
+                "player_agreed": { "type": "boolean", "description": PLAYER_AGREED }
+            },
+            "required": ["period", "date"],
+            "additionalProperties": false
+        }),
+    }
+}
+
+fn material_spec() -> ToolSpec {
+    ToolSpec {
+        name: EDIT_MATERIAL,
+        description: "Change one of the player's training materials by id: title, kind, area, \
+                      finished, location (where to resume: a page, chapter or lesson), note \
+                      ('add' or 'replace'), and its text, which is copied from the player's \
+                      message of this turn like create_material's (only a text file is \
+                      replaced). The location, finished and an added note need no agreement; \
+                      the rest of the player's material needs player_agreed.",
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "id": { "type": "string" },
+                "title": { "type": "string" },
+                "kind": { "type": "string" },
+                "area": { "type": "string", "description": "A plan area by name; '' removes it." },
+                "finished": { "type": "boolean" },
+                "location": { "type": "string", "description": "'' removes it." },
+                "note": { "type": "string" },
+                "note_mode": { "type": "string", "enum": ["add", "replace"] },
+                "text": { "type": "string", "enum": ["whole_message", "passage"] },
+                "begins_with": { "type": "string" },
+                "ends_with": { "type": "string" },
+                "player_agreed": { "type": "boolean", "description": PLAYER_AGREED }
+            },
+            "required": ["id"],
+            "additionalProperties": false
+        }),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Arguments
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AreaArg {
+    name: String,
+    #[serde(default)]
+    weekly_target_minutes: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AreaChangeArg {
+    name: String,
+    #[serde(default)]
+    new_name: Option<String>,
+    /// Absent keeps the target, `null` removes it.
+    #[serde(default, deserialize_with = "present")]
+    weekly_target_minutes: Option<Option<u32>>,
+}
+
+/// A present field, `null` included, as `Some`: tells "remove" from "keep".
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlanArgs {
+    mode: String,
+    #[serde(default)]
+    goal: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    first_weekday: Option<u8>,
+    #[serde(default)]
+    areas: Vec<AreaArg>,
+    #[serde(default)]
+    areas_add: Vec<AreaArg>,
+    #[serde(default)]
+    areas_change: Vec<AreaChangeArg>,
+    #[serde(default)]
+    areas_remove: Vec<String>,
+    #[serde(default)]
+    weekly_questions: Option<Vec<String>>,
+    #[serde(default)]
+    monthly_questions: Option<Vec<String>>,
+    #[serde(default)]
+    player_agreed: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CalendarArgs {
+    operations: Vec<CalendarOp>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CalendarOp {
+    op: String,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    date: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    minutes: Option<u32>,
+    #[serde(default)]
+    area: Option<String>,
+    #[serde(default)]
+    material_id: Option<String>,
+    #[serde(default)]
+    done: Option<bool>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    start_date: Option<String>,
+    #[serde(default)]
+    end_date: Option<String>,
+    #[serde(default)]
+    start_time: Option<String>,
+    #[serde(default)]
+    end_time: Option<String>,
+    #[serde(default)]
+    location: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    repeat_weekly: Option<bool>,
+    #[serde(default)]
+    repeat_until: Option<String>,
+    #[serde(default)]
+    player_agreed: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReviewAnswerArg {
+    question: String,
+    answer: String,
+    #[serde(default)]
+    mode: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RatingArg {
+    label: String,
+    value: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReviewArgs {
+    period: String,
+    date: String,
+    #[serde(default)]
+    answers: Vec<ReviewAnswerArg>,
+    #[serde(default)]
+    ratings: Vec<RatingArg>,
+    #[serde(default)]
+    player_agreed: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MaterialArgs {
+    id: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    area: Option<String>,
+    #[serde(default)]
+    finished: Option<bool>,
+    #[serde(default)]
+    location: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    note_mode: Option<String>,
+    #[serde(default)]
+    text: Option<MaterialTextSource>,
+    #[serde(default)]
+    begins_with: Option<String>,
+    #[serde(default)]
+    ends_with: Option<String>,
+    #[serde(default)]
+    player_agreed: bool,
+}
+
+fn text_mode(raw: Option<&str>, default: CoachTextMode) -> Option<CoachTextMode> {
+    match raw.map(str::trim) {
+        None => Some(default),
+        Some("add") => Some(CoachTextMode::Add),
+        Some("replace") => Some(CoachTextMode::Replace),
+        Some(_) => None,
+    }
+}
+
+/// An optional text the model clears with `''`.
+fn clearable(raw: Option<String>) -> Option<Option<String>> {
+    raw.map(|value| {
+        let trimmed = value.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    })
+}
+
+fn refusal_text(refusal: CoachTrainingRefusal) -> &'static str {
+    match refusal {
+        CoachTrainingRefusal::PlayersItem => {
+            "The player wrote this. Change or delete it only after the player asked for exactly \
+             this change or agreed to it in this conversation, and then with player_agreed; or \
+             add to it."
+        }
+        CoachTrainingRefusal::TurnLimit => {
+            "This answer has made the most training changes one answer may; continue in the next."
+        }
+        CoachTrainingRefusal::NotFound => "There is no such item; read training_log for the ids.",
+        CoachTrainingRefusal::Full => {
+            "The calendar, the day or the notebook holds the most it can."
+        }
+        CoachTrainingRefusal::Invalid => {
+            "The values are outside the item's bounds, or name an area or material that does \
+             not exist."
+        }
+        CoachTrainingRefusal::PlanExists => {
+            "The player has a plan of their own: patch it, or replace it with player_agreed after \
+             the player agreed."
+        }
+        CoachTrainingRefusal::NoPlan => "There is no plan yet; create one.",
+    }
+}
+
+fn task_value(task: &TrainingTask) -> Value {
+    json!({
+        "id": task.id, "date": task.date, "title": task.title, "minutes": task.minutes,
+        "area": task.area_name, "done": task.done, "comment": task.comment,
+    })
+}
+
+fn event_value(event: &CalendarEvent) -> Value {
+    json!({
+        "id": event.id, "kind": event.kind.as_db(), "title": event.title,
+        "start_date": event.start_date, "end_date": event.end_date,
+        "start_time": event.start_time, "repeat_weekly": event.repeat_weekly,
+    })
+}
+
+fn session_value(note: &TrainingSessionNote) -> Value {
+    json!({
+        "id": note.id, "date": note.date, "minutes": note.minutes, "area": note.area_name,
+        "text": note.text,
+    })
+}
+
+fn material_value(material: &TrainingMaterial) -> Value {
+    json!({
+        "id": material.id, "title": material.title, "kind": material.kind,
+        "location": material.location, "finished": material.finished, "note": material.note,
+    })
+}
+
+/// What the spawned part of `edit_material` came to.
+enum EditDone {
+    Edited {
+        result: Result<CoachTrainingOutcome<TrainingMaterial>, NotebookError>,
+        /// A replaced text went back after a refused or failed edit (always true otherwise).
+        taken_back: bool,
+    },
+    NotText,
+    TextFailed(MaterialStoreError),
+}
+
+/// What one write came to, as the result reads it.
+enum Written {
+    Value(Value),
+    StoreFailed(NotebookError),
+}
+
+fn outcome<T>(
+    result: Result<CoachTrainingOutcome<T>, NotebookError>,
+    read_back: impl FnOnce(&T) -> Value,
+) -> Result<Written, CoachError> {
+    match result {
+        Ok(Ok(done)) => Ok(Written::Value(json!({
+            "outcome": "done",
+            "change_id": done.change_id,
+            "item": read_back(&done.item),
+        }))),
+        Ok(Err(refusal)) => Ok(Written::Value(json!({
+            "outcome": "refused",
+            "reason": refusal_text(refusal),
+        }))),
+        Err(NotebookError::Cancelled) => Err(CoachError::Cancelled),
+        Err(NotebookError::InvalidInput) => Ok(Written::Value(json!({
+            "outcome": "refused",
+            "reason": refusal_text(CoachTrainingRefusal::Invalid),
+        }))),
+        Err(err) => Ok(Written::StoreFailed(err)),
+    }
+}
+
+fn refused(reason: &str) -> Written {
+    Written::Value(json!({ "outcome": "refused", "reason": reason }))
+}
+
+// ---------------------------------------------------------------------------
+// The tools
+// ---------------------------------------------------------------------------
+
+pub(crate) struct TrainingWriteTools {
+    notebook: Arc<NotebookStore>,
+    files: Arc<MaterialFileStore>,
+    turn_id: String,
+    writes_training: bool,
+    /// The player's message of this turn, the only source of a material's new text.
+    question: Option<String>,
+    cancellation: CancellationToken,
+}
+
+impl TrainingWriteTools {
+    pub(crate) fn new(
+        notebook: Arc<NotebookStore>,
+        files: Arc<MaterialFileStore>,
+        turn_id: String,
+        writes_training: bool,
+        question: Option<String>,
+        cancellation: CancellationToken,
+    ) -> Self {
+        Self {
+            notebook,
+            files,
+            turn_id,
+            writes_training,
+            question,
+            cancellation,
+        }
+    }
+
+    /// Runs `call` when it is one of these tools; `None` otherwise. A call while the player does
+    /// not let the Coach write training is refused.
+    pub(crate) async fn execute(
+        &self,
+        call: &ToolCall,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Option<Result<String, CoachError>> {
+        let name = call.name.as_str();
+        if ![WRITE_PLAN, WRITE_CALENDAR, WRITE_REVIEW, EDIT_MATERIAL].contains(&name) {
+            return None;
+        }
+        if !self.writes_training {
+            return Some(Ok(error_result(
+                "The player has switched off writing the training side for the Coach.",
+            )));
+        }
+        on_activity(PersonalActivity::noting(None));
+        Some(match name {
+            WRITE_PLAN => self.write_plan(&call.arguments).await,
+            WRITE_CALENDAR => self.write_calendar(&call.arguments).await,
+            WRITE_REVIEW => self.write_review(&call.arguments).await,
+            _ => self.edit_material(&call.arguments).await,
+        })
+    }
+
+    fn check_cancelled(&self) -> Result<(), CoachError> {
+        if self.cancellation.is_cancelled() {
+            Err(CoachError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The plan's areas as (id, name); none without a plan.
+    async fn areas(&self) -> Result<Vec<(String, String)>, NotebookError> {
+        Ok(self
+            .notebook
+            .get_training_plan()
+            .await?
+            .plan
+            .map(|plan| plan.areas.into_iter().map(|a| (a.id, a.name)).collect())
+            .unwrap_or_default())
+    }
+
+    fn finish(&self, tag: &str, written: Written) -> String {
+        match written {
+            Written::Value(value) => bound_tool_result(
+                tag,
+                &serde_json::to_string_pretty(&value).unwrap_or_default(),
+            ),
+            Written::StoreFailed(err) => {
+                log::warn!(
+                    "personal_coach: {tag} failed (turn_id={}): the notebook store failed: {err:?}",
+                    self.turn_id
+                );
+                error_result("The notebook could not be written; nothing was written.")
+            }
+        }
+    }
+
+    async fn write_plan(&self, arguments: &str) -> Result<String, CoachError> {
+        let Ok(args) = serde_json::from_str::<PlanArgs>(arguments) else {
+            return Ok(error_result(
+                "Invalid arguments: expected { mode: 'create' | 'patch', goal?, note?, \
+                 first_weekday?, areas?, areas_add?, areas_change?, areas_remove?, \
+                 weekly_questions?, monthly_questions?, player_agreed? }.",
+            ));
+        };
+        let area = |a: AreaArg| SaveTrainingAreaInput {
+            id: None,
+            name: a.name,
+            weekly_target_minutes: a.weekly_target_minutes,
+        };
+        let write = match args.mode.trim() {
+            "create" => CoachPlanWrite::Create(SaveTrainingPlanInput {
+                goal: args.goal.unwrap_or_default(),
+                note: args.note.unwrap_or_default(),
+                first_weekday: args.first_weekday.unwrap_or(1),
+                areas: args.areas.into_iter().map(area).collect(),
+                weekly_questions: args.weekly_questions.unwrap_or_default(),
+                monthly_questions: args.monthly_questions.unwrap_or_default(),
+            }),
+            "patch" => CoachPlanWrite::Patch(CoachPlanPatch {
+                goal: args.goal,
+                note: args.note,
+                first_weekday: args.first_weekday,
+                areas_add: args.areas_add.into_iter().map(area).collect(),
+                areas_change: args
+                    .areas_change
+                    .into_iter()
+                    .map(|change| CoachAreaChange {
+                        name: change.name,
+                        new_name: change.new_name,
+                        weekly_target_minutes: change.weekly_target_minutes,
+                    })
+                    .collect(),
+                areas_remove: args.areas_remove,
+                weekly_questions: args.weekly_questions,
+                monthly_questions: args.monthly_questions,
+            }),
+            _ => return Ok(error_result("mode is 'create' or 'patch'.")),
+        };
+        self.check_cancelled()?;
+        let result = self
+            .notebook
+            .coach_write_plan(self.turn_id.clone(), write, args.player_agreed)
+            .await;
+        let written = outcome(result, |plan| {
+            json!({
+                "goal": plan.goal,
+                "first_weekday": plan.first_weekday,
+                "areas": plan.areas.iter().map(|a| json!({
+                    "name": a.name, "weekly_target_minutes": a.weekly_target_minutes,
+                })).collect::<Vec<_>>(),
+                "weekly_questions": plan.weekly_questions.iter().map(|q| &q.text).collect::<Vec<_>>(),
+                "monthly_questions": plan.monthly_questions.iter().map(|q| &q.text).collect::<Vec<_>>(),
+                "note": "An area a change removed is removed from its tasks, sessions and materials; an undo brings the area back, not those links.",
+            })
+        })?;
+        Ok(self.finish("write_plan_result", written))
+    }
+
+    async fn write_calendar(&self, arguments: &str) -> Result<String, CoachError> {
+        let Ok(args) = serde_json::from_str::<CalendarArgs>(arguments) else {
+            return Ok(error_result(
+                "Invalid arguments: expected { operations: [{ op, ... }] } with the fields the \
+                 description names.",
+            ));
+        };
+        if args.operations.is_empty() || args.operations.len() > MAX_CALENDAR_OPS {
+            return Ok(error_result(&format!(
+                "Give 1 to {MAX_CALENDAR_OPS} operations per call."
+            )));
+        }
+        let needs_areas = args
+            .operations
+            .iter()
+            .any(|op| op.area.as_deref().is_some_and(|a| !a.trim().is_empty()));
+        let areas = if needs_areas {
+            match self.areas().await {
+                Ok(areas) => areas,
+                Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+                Err(err) => {
+                    return Ok(self.finish("write_calendar_result", Written::StoreFailed(err)))
+                }
+            }
+        } else {
+            Vec::new()
+        };
+        let total = args.operations.len();
+        let mut items = Vec::with_capacity(total);
+        for (index, op) in args.operations.into_iter().enumerate() {
+            // A stopped turn writes nothing more, also between the operations of one call.
+            self.check_cancelled()?;
+            let name = op.op.clone();
+            let id = op.id.clone();
+            match self.calendar_op(op, &areas).await? {
+                Written::Value(mut value) => {
+                    value["op"] = json!(name);
+                    if let Some(id) = id {
+                        value["id"] = json!(id);
+                    }
+                    items.push(value);
+                }
+                Written::StoreFailed(err) => {
+                    log::warn!(
+                        "personal_coach: write_calendar stopped (turn_id={}): the notebook store failed: {err:?}",
+                        self.turn_id
+                    );
+                    items.push(json!({ "op": name, "outcome": "notAttempted",
+                        "reason": "The notebook could not be written; nothing more was written." }));
+                    for _ in index + 1..total {
+                        items.push(json!({ "outcome": "notAttempted" }));
+                    }
+                    break;
+                }
+            }
+        }
+        Ok(bound_tool_result(
+            "write_calendar_result",
+            &serde_json::to_string_pretty(&json!({ "operations": items })).unwrap_or_default(),
+        ))
+    }
+
+    async fn calendar_op(
+        &self,
+        op: CalendarOp,
+        areas: &[(String, String)],
+    ) -> Result<Written, CoachError> {
+        let turn = self.turn_id.clone();
+        let store = &self.notebook;
+        // `None` keeps the area, `Some(None)` removes it.
+        let area = match op.area.as_deref() {
+            None => None,
+            Some(name) if name.trim().is_empty() => Some(None),
+            Some(name) => match resolve_area(areas, Some(name)) {
+                Ok(found) => Some(found.map(|(id, _)| id)),
+                Err(_) => return Ok(refused("The area is not one of the plan's areas.")),
+            },
+        };
+        let material = clearable(op.material_id.clone());
+        let need_id = || op.id.clone().filter(|id| !id.trim().is_empty());
+        Ok(match op.op.as_str() {
+            "add_task" => {
+                let (Some(date), Some(title)) = (op.date, op.title) else {
+                    return Ok(refused("add_task needs date and title."));
+                };
+                outcome(
+                    store
+                        .coach_add_task(
+                            turn,
+                            date,
+                            title,
+                            op.minutes.filter(|m| *m > 0),
+                            area.flatten(),
+                            material.flatten(),
+                        )
+                        .await,
+                    task_value,
+                )?
+            }
+            "change_task" => {
+                let Some(id) = need_id() else {
+                    return Ok(refused("change_task needs id."));
+                };
+                let patch = CoachTaskPatch {
+                    date: op.date,
+                    title: op.title,
+                    minutes: op.minutes.map(|m| (m > 0).then_some(m)),
+                    area_id: area,
+                    material_id: material,
+                };
+                outcome(
+                    store
+                        .coach_change_task(turn, id, patch, op.player_agreed)
+                        .await,
+                    task_value,
+                )?
+            }
+            "tick_task" => {
+                let (Some(id), Some(done)) = (need_id(), op.done) else {
+                    return Ok(refused("tick_task needs id and done."));
+                };
+                outcome(store.coach_tick_task(turn, id, done).await, task_value)?
+            }
+            "comment_task" => {
+                let (Some(id), Some(text)) = (need_id(), op.text) else {
+                    return Ok(refused("comment_task needs id and text."));
+                };
+                let Some(mode) = text_mode(op.mode.as_deref(), CoachTextMode::Add) else {
+                    return Ok(refused("mode is 'add' or 'replace'."));
+                };
+                outcome(
+                    store
+                        .coach_comment_task(turn, id, text, mode, op.player_agreed)
+                        .await,
+                    task_value,
+                )?
+            }
+            "delete_task" | "delete_date" | "delete_session" => {
+                let Some(id) = need_id() else {
+                    return Ok(refused("A delete needs id."));
+                };
+                let kind = match op.op.as_str() {
+                    "delete_task" => CoachChangeKind::Task,
+                    "delete_date" => CoachChangeKind::Event,
+                    _ => CoachChangeKind::SessionNote,
+                };
+                outcome(
+                    store
+                        .coach_delete_item(turn, kind, id, op.player_agreed)
+                        .await,
+                    |title| json!({ "deleted": title }),
+                )?
+            }
+            "add_date" => {
+                let (Some(title), Some(start_date)) = (op.title.clone(), op.start_date.clone())
+                else {
+                    return Ok(refused("add_date needs title and start_date."));
+                };
+                let Some(kind) = event_kind(op.kind.as_deref().unwrap_or("other")) else {
+                    return Ok(refused("kind is tournament, club or other."));
+                };
+                let input = CalendarEventInput {
+                    kind,
+                    title,
+                    end_date: op.end_date.clone().unwrap_or_else(|| start_date.clone()),
+                    start_date,
+                    start_time: op.start_time,
+                    end_time: op.end_time,
+                    location: op.location.unwrap_or_default(),
+                    note: op.note.unwrap_or_default(),
+                    repeat_weekly: op.repeat_weekly.unwrap_or(false),
+                    repeat_until: op.repeat_until,
+                };
+                outcome(store.coach_add_event(turn, input).await, event_value)?
+            }
+            "change_date" => {
+                let Some(id) = need_id() else {
+                    return Ok(refused("change_date needs id."));
+                };
+                let kind = match op.kind.as_deref().map(event_kind) {
+                    None => None,
+                    Some(Some(kind)) => Some(kind),
+                    Some(None) => return Ok(refused("kind is tournament, club or other.")),
+                };
+                let agreed = op.player_agreed;
+                let merge = move |current: &CalendarEvent| CalendarEventInput {
+                    kind: kind.unwrap_or(current.kind),
+                    title: op.title.unwrap_or_else(|| current.title.clone()),
+                    start_date: op.start_date.unwrap_or_else(|| current.start_date.clone()),
+                    end_date: op.end_date.unwrap_or_else(|| current.end_date.clone()),
+                    start_time: clearable(op.start_time)
+                        .unwrap_or_else(|| current.start_time.clone()),
+                    end_time: clearable(op.end_time).unwrap_or_else(|| current.end_time.clone()),
+                    location: op.location.unwrap_or_else(|| current.location.clone()),
+                    note: op.note.unwrap_or_else(|| current.note.clone()),
+                    repeat_weekly: op.repeat_weekly.unwrap_or(current.repeat_weekly),
+                    repeat_until: clearable(op.repeat_until)
+                        .unwrap_or_else(|| current.repeat_until.clone()),
+                };
+                outcome(
+                    store.coach_change_event(turn, id, merge, agreed).await,
+                    event_value,
+                )?
+            }
+            "log_session" => {
+                let (Some(date), Some(minutes)) = (op.date, op.minutes) else {
+                    return Ok(refused("log_session needs date and minutes."));
+                };
+                outcome(
+                    store
+                        .coach_log_session(
+                            turn,
+                            date,
+                            minutes,
+                            area.flatten(),
+                            material.flatten(),
+                            op.text.unwrap_or_default(),
+                        )
+                        .await,
+                    session_value,
+                )?
+            }
+            "change_session" => {
+                let Some(id) = need_id() else {
+                    return Ok(refused("change_session needs id."));
+                };
+                let patch = CoachSessionPatch {
+                    date: op.date,
+                    minutes: op.minutes,
+                    area_id: area,
+                    material_id: material,
+                    text: op.text,
+                };
+                outcome(
+                    store
+                        .coach_change_session(turn, id, patch, op.player_agreed)
+                        .await,
+                    session_value,
+                )?
+            }
+            _ => refused("Unknown op; see the tool's description."),
+        })
+    }
+
+    async fn write_review(&self, arguments: &str) -> Result<String, CoachError> {
+        let Ok(args) = serde_json::from_str::<ReviewArgs>(arguments) else {
+            return Ok(error_result(
+                "Invalid arguments: expected { period: 'week' | 'month', date, answers?: \
+                 [{ question, answer, mode? }], ratings?: [{ label, value }], player_agreed? }.",
+            ));
+        };
+        let period_kind = match args.period.trim() {
+            "week" => TrainingReviewPeriodKind::Week,
+            "month" => TrainingReviewPeriodKind::Month,
+            _ => return Ok(error_result("period is 'week' or 'month'.")),
+        };
+        if period_kind == TrainingReviewPeriodKind::Week && !args.ratings.is_empty() {
+            return Ok(error_result("Ratings belong to a monthly review."));
+        }
+        let mut answers = Vec::with_capacity(args.answers.len());
+        for answer in args.answers {
+            let Some(mode) = text_mode(answer.mode.as_deref(), CoachTextMode::Replace) else {
+                return Ok(error_result("mode is 'add' or 'replace'."));
+            };
+            answers.push(CoachReviewAnswer {
+                question: answer.question,
+                answer: answer.answer,
+                mode,
+            });
+        }
+        if answers.is_empty() && args.ratings.is_empty() {
+            return Ok(error_result(
+                "Give the answers or ratings the player gave; an empty review is not saved.",
+            ));
+        }
+        self.check_cancelled()?;
+        let result = self
+            .notebook
+            .coach_write_review(
+                self.turn_id.clone(),
+                CoachReviewWrite {
+                    period_kind,
+                    date: args.date,
+                    answers,
+                    ratings: args
+                        .ratings
+                        .into_iter()
+                        .map(|r| (r.label, r.value))
+                        .collect(),
+                },
+                args.player_agreed,
+            )
+            .await;
+        let written = outcome(result, |review| {
+            let by = |writer: NotebookEntryWriter| match writer {
+                NotebookEntryWriter::Coach => "you",
+                NotebookEntryWriter::User => "player",
+            };
+            json!({
+                "start_date": review.start_date,
+                "end_date": review.end_date,
+                "answers": review.answers.iter().map(|a| json!({
+                    "question": a.question, "answer": a.answer, "written_by": by(a.writer),
+                })).collect::<Vec<_>>(),
+                "ratings": review.ratings.iter().map(|r| json!({
+                    "label": r.label, "value": r.value, "written_by": by(r.writer),
+                })).collect::<Vec<_>>(),
+            })
+        })?;
+        Ok(self.finish("write_review_result", written))
+    }
+
+    async fn edit_material(&self, arguments: &str) -> Result<String, CoachError> {
+        let Ok(args) = serde_json::from_str::<MaterialArgs>(arguments) else {
+            return Ok(error_result(
+                "Invalid arguments: expected { id, title?, kind?, area?, finished?, location?, \
+                 note?, note_mode?, text?: 'whole_message' | 'passage', begins_with?, ends_with?, \
+                 player_agreed? }.",
+            ));
+        };
+        let id = args.id.trim().to_owned();
+        let note = match args.note {
+            None => None,
+            Some(text) => match text_mode(args.note_mode.as_deref(), CoachTextMode::Add) {
+                Some(mode) => Some((text, mode)),
+                None => return Ok(error_result("note_mode is 'add' or 'replace'.")),
+            },
+        };
+        let area_id = match args.area.as_deref() {
+            None => None,
+            Some(name) if name.trim().is_empty() => Some(None),
+            Some(name) => {
+                let areas = match self.areas().await {
+                    Ok(areas) => areas,
+                    Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+                    Err(err) => {
+                        return Ok(self.finish("edit_material_result", Written::StoreFailed(err)))
+                    }
+                };
+                match resolve_area(&areas, Some(name)) {
+                    Ok(found) => Some(found.map(|(id, _)| id)),
+                    Err(refusal) => return Ok(refusal),
+                }
+            }
+        };
+        let text = match args.text {
+            None => None,
+            Some(source) => match message_text(
+                self.question.as_deref(),
+                source,
+                args.begins_with.as_deref(),
+                args.ends_with.as_deref(),
+            ) {
+                Ok(text) => Some(text),
+                Err(refusal) => return Ok(refusal),
+            },
+        };
+        let mut patch = CoachMaterialPatch {
+            title: args.title,
+            kind: clearable(args.kind),
+            area_id,
+            location: clearable(args.location),
+            note,
+            finished: args.finished,
+            text_replaced: None,
+        };
+        self.check_cancelled()?;
+        let title = if text.is_some() {
+            match self.material_title(&id).await {
+                Ok(Some(title)) => Some(title),
+                Ok(None) => {
+                    return Ok(self.finish(
+                        "edit_material_result",
+                        refused(refusal_text(CoachTrainingRefusal::NotFound)),
+                    ))
+                }
+                Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+                Err(err) => {
+                    return Ok(self.finish("edit_material_result", Written::StoreFailed(err)))
+                }
+            }
+        } else {
+            None
+        };
+        // The file store, the notebook edit and, on a refusal, the take-back run in their own
+        // task, so a turn stopped meanwhile cannot leave the text replaced without its change
+        // (D-files, like create_material).
+        let files = Arc::clone(&self.files);
+        let notebook = Arc::clone(&self.notebook);
+        let turn_id = self.turn_id.clone();
+        let agreed = args.player_agreed;
+        let joined = tokio::spawn(async move {
+            let mut kept = None;
+            if let (Some(text), Some(title)) = (text, title) {
+                let key = Uuid::new_v4().to_string();
+                match files
+                    .replace_text_keeping(
+                        id.clone(),
+                        key.clone(),
+                        format!("{title}.txt"),
+                        parts_from_text(&text, MaterialFileKind::Text),
+                    )
+                    .await
+                {
+                    Ok(TextReplacement::Replaced { .. }) => {
+                        patch.text_replaced = Some(key.clone());
+                        kept = Some(key);
+                    }
+                    Ok(TextReplacement::NotText) => return EditDone::NotText,
+                    Err(error) => return EditDone::TextFailed(error),
+                }
+            }
+            let result = notebook
+                .coach_edit_material(turn_id, id.clone(), patch, agreed)
+                .await;
+            let taken_back = match (&result, kept) {
+                (Ok(Ok(_)), _) | (_, None) => true,
+                (_, Some(key)) => {
+                    let back = matches!(files.swap_kept(id.clone(), key.clone()).await, Ok(true));
+                    // The text is back; a kept copy that stays is only space, dropped by the bound.
+                    if back && files.drop_kept(key).await.is_err() {
+                        log::warn!(
+                            "personal_coach: a kept material text of {id} stays after its take-back"
+                        );
+                    }
+                    back
+                }
+            };
+            EditDone::Edited { result, taken_back }
+        })
+        .await;
+        let material_id = args.id.trim().to_owned();
+        let (result, taken_back) =
+            match joined {
+                Ok(EditDone::Edited { result, taken_back }) => (result, taken_back),
+                Ok(EditDone::NotText) => return Ok(error_result(
+                    "The material's file is a PDF, PGN or Word file; its text is not replaced. \
+                     Ask the player to attach the new file.",
+                )),
+                Ok(EditDone::TextFailed(MaterialStoreError::Cancelled)) => {
+                    return Err(CoachError::Cancelled)
+                }
+                Ok(EditDone::TextFailed(error)) => {
+                    log::warn!(
+                        "personal_coach: edit_material could not store the text (turn_id={}): {}",
+                        self.turn_id,
+                        error.category()
+                    );
+                    return Ok(error_result(
+                        "The material's text could not be stored; nothing changed.",
+                    ));
+                }
+                Err(join) => {
+                    log::error!(
+                        "personal_coach: edit_material task failed (turn_id={}): {join}",
+                        self.turn_id
+                    );
+                    return Ok(error_result(
+                        "The material could not be changed. Tell the player; they can check it in \
+                     the Training section.",
+                    ));
+                }
+            };
+        if matches!(result, Err(NotebookError::Cancelled)) && taken_back {
+            return Err(CoachError::Cancelled);
+        }
+        if !taken_back {
+            log::warn!(
+                "personal_coach: material {material_id} keeps the Coach's text after a refused edit (turn_id={})",
+                self.turn_id
+            );
+            return Ok(error_result(
+                "The change was not saved, but the material's new text could not be taken back. \
+                 Tell the player; they can attach the text they want as a file.",
+            ));
+        }
+        let written = outcome(result, material_value)?;
+        Ok(self.finish("edit_material_result", written))
+    }
+
+    /// A material's title; `None` when it does not exist.
+    async fn material_title(&self, id: &str) -> Result<Option<String>, NotebookError> {
+        Ok(self.notebook.material_titles().await?.remove(id))
+    }
+}
+
+fn event_kind(raw: &str) -> Option<CalendarEventKind> {
+    CalendarEventKind::from_db(raw.trim())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    use super::super::{
+        game_comments::undo_everywhere,
+        game_note_tools::tests::parse_result,
+        notebook::{CoachUndoSelection, CreateTrainingMaterialInput, MAX_ENTRIES},
+    };
+    use super::*;
+    use crate::infra::path_authority::AppDataDir;
+
+    const TURN: &str = "turn-tools";
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        notebook: Arc<NotebookStore>,
+        files: Arc<MaterialFileStore>,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let counter = Arc::new(AtomicI64::new(1_700_000_000_000));
+        let clock = Arc::new(move || counter.fetch_add(1_000, Ordering::SeqCst));
+        let notebook =
+            NotebookStore::for_test(AppDataDir::for_test(dir.path()), true, MAX_ENTRIES, clock);
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+        Fixture {
+            _dir: dir,
+            notebook,
+            files,
+        }
+    }
+
+    fn tools(
+        fx: &Fixture,
+        on: bool,
+        question: &str,
+        token: CancellationToken,
+    ) -> TrainingWriteTools {
+        TrainingWriteTools::new(
+            Arc::clone(&fx.notebook),
+            Arc::clone(&fx.files),
+            TURN.into(),
+            on,
+            Some(question.into()),
+            token,
+        )
+    }
+
+    async fn call(tools: &TrainingWriteTools, name: &str, arguments: Value) -> Value {
+        let result = tools
+            .execute(
+                &ToolCall {
+                    id: "c".into(),
+                    name: name.into(),
+                    arguments: arguments.to_string(),
+                    extra_content: None,
+                },
+                &mut |_| {},
+            )
+            .await
+            .expect("one of the tools")
+            .expect("a tool result");
+        parse_result(&result)
+    }
+
+    #[test]
+    fn the_tools_are_offered_only_while_the_switch_is_on() {
+        assert!(tool_specs(false).is_empty());
+        let names: Vec<&str> = tool_specs(true).iter().map(|spec| spec.name).collect();
+        assert_eq!(
+            names,
+            [WRITE_PLAN, WRITE_CALENDAR, WRITE_REVIEW, EDIT_MATERIAL]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_call_while_switched_off_writes_nothing() {
+        let fx = fixture();
+        let off = tools(&fx, false, "", CancellationToken::new());
+        let result = call(
+            &off,
+            WRITE_CALENDAR,
+            json!({ "operations": [{ "op": "add_task", "date": "2026-12-17", "title": "x" }] }),
+        )
+        .await;
+        assert!(result["error"].as_str().unwrap().contains("switched off"));
+        assert!(fx
+            .notebook
+            .list_coach_changes(None)
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn calendar_operations_report_each_outcome() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let added = call(
+            &on,
+            WRITE_CALENDAR,
+            json!({ "operations": [
+                { "op": "add_task", "date": "2026-12-17", "title": "Calculation", "minutes": 30 },
+                { "op": "add_task", "date": "2026-12-17", "title": "Bad area", "area": "Nope" },
+                { "op": "log_session", "date": "2026-12-16", "minutes": 40, "text": "Endgames" },
+                { "op": "change_task", "id": "missing-id", "title": "x" }
+            ] }),
+        )
+        .await;
+        let ops = added["operations"].as_array().unwrap();
+        assert_eq!(ops[0]["outcome"], "done");
+        assert_eq!(ops[1]["outcome"], "refused");
+        assert_eq!(ops[2]["outcome"], "done");
+        assert_eq!(ops[3]["outcome"], "refused");
+        let task_id = ops[0]["item"]["id"].as_str().unwrap().to_owned();
+        let moved = call(
+            &on,
+            WRITE_CALENDAR,
+            json!({ "operations": [
+                { "op": "change_task", "id": task_id, "date": "2026-12-19", "minutes": 0 }
+            ] }),
+        )
+        .await;
+        let item = &moved["operations"][0]["item"];
+        assert_eq!(item["date"], "2026-12-19");
+        assert!(item["minutes"].is_null(), "minutes 0 removes the length");
+    }
+
+    #[tokio::test]
+    async fn a_stopped_turn_writes_no_further_operation() {
+        let fx = fixture();
+        let token = CancellationToken::new();
+        token.cancel();
+        let stopped = tools(&fx, true, "", token);
+        let result = stopped
+            .execute(
+                &ToolCall {
+                    id: "c".into(),
+                    name: WRITE_CALENDAR.into(),
+                    arguments: json!({ "operations": [
+                        { "op": "add_task", "date": "2026-12-17", "title": "x" }
+                    ] })
+                    .to_string(),
+                    extra_content: None,
+                },
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(matches!(result, Err(CoachError::Cancelled)));
+        assert!(fx
+            .notebook
+            .list_coach_changes(None)
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_weekly_review_takes_no_ratings_and_an_empty_one_is_not_saved() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let weekly = call(
+            &on,
+            WRITE_REVIEW,
+            json!({ "period": "week", "date": "2026-12-10",
+                    "ratings": [{ "label": "FIDE", "value": 1800 }] }),
+        )
+        .await;
+        assert!(weekly["error"].as_str().unwrap().contains("monthly"));
+        let empty = call(
+            &on,
+            WRITE_REVIEW,
+            json!({ "period": "month", "date": "2026-12-10" }),
+        )
+        .await;
+        assert!(empty["error"].as_str().unwrap().contains("empty review"));
+    }
+
+    #[tokio::test]
+    async fn a_replaced_material_text_is_undone_with_its_details() {
+        let fx = fixture();
+        let material = fx
+            .notebook
+            .create_material(CreateTrainingMaterialInput {
+                title: "Endgame notes".into(),
+                kind: None,
+                area_id: None,
+                location: None,
+                note: String::new(),
+            })
+            .await
+            .unwrap();
+        let question = "Please store this: Lucena position, build a bridge.";
+        let on = tools(&fx, true, question, CancellationToken::new());
+        let refused = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({ "id": material.id, "text": "whole_message" }),
+        )
+        .await;
+        assert_eq!(
+            refused["outcome"], "refused",
+            "the player's material needs agreement"
+        );
+        assert!(
+            fx.files
+                .summary(material.id.clone(), &CancellationToken::new())
+                .await
+                .unwrap()
+                .is_none(),
+            "a refused edit leaves no text behind"
+        );
+        let edited = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({ "id": material.id, "text": "passage", "begins_with": "Lucena",
+                    "ends_with": "bridge.", "location": "Chapter 3", "player_agreed": true }),
+        )
+        .await;
+        assert_eq!(edited["outcome"], "done");
+        assert_eq!(edited["item"]["location"], "Chapter 3");
+        let outcome = undo_everywhere(
+            &fx.notebook,
+            &fx.files,
+            None,
+            &[],
+            CoachUndoSelection::Turn(TURN.into()),
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome.undone(), 1);
+        assert!(fx
+            .files
+            .summary(material.id.clone(), &CancellationToken::new())
+            .await
+            .unwrap()
+            .is_none());
+        let titles = fx.notebook.material_titles().await.unwrap();
+        assert_eq!(
+            titles.get(&material.id).map(String::as_str),
+            Some("Endgame notes")
+        );
+    }
+
+    async fn file_text(fx: &Fixture, id: &str) -> Option<String> {
+        let token = CancellationToken::new();
+        let (_, part) = fx
+            .files
+            .read_part(id.to_owned(), 1, &token)
+            .await
+            .unwrap()?;
+        part.map(|part| part.text)
+    }
+
+    async fn material_with_text(fx: &Fixture, text: &str) -> String {
+        let id = fx
+            .notebook
+            .create_material(CreateTrainingMaterialInput {
+                title: "Notes".into(),
+                kind: None,
+                area_id: None,
+                location: None,
+                note: String::new(),
+            })
+            .await
+            .unwrap()
+            .id;
+        fx.files
+            .store_file(
+                id.clone(),
+                "notes.txt".into(),
+                text.len() as u64,
+                parts_from_text(text, MaterialFileKind::Text),
+            )
+            .await
+            .unwrap();
+        id
+    }
+
+    async fn undo_turn(fx: &Fixture) -> super::super::notebook::CoachUndoOutcome {
+        undo_everywhere(
+            &fx.notebook,
+            &fx.files,
+            None,
+            &[],
+            CoachUndoSelection::Turn(TURN.into()),
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn undo_puts_the_players_earlier_text_back() {
+        let fx = fixture();
+        let id = material_with_text(&fx, "Old text.").await;
+        let on = tools(&fx, true, "New text.", CancellationToken::new());
+        let edited = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({ "id": id, "text": "whole_message", "player_agreed": true }),
+        )
+        .await;
+        assert_eq!(edited["outcome"], "done");
+        assert_eq!(file_text(&fx, &id).await.as_deref(), Some("New text."));
+        // A later change of the same material in the same answer is undone first.
+        call(&on, EDIT_MATERIAL, json!({ "id": id, "finished": true })).await;
+        let outcome = undo_turn(&fx).await;
+        assert_eq!(outcome.undone(), 2, "{outcome:?}");
+        assert_eq!(file_text(&fx, &id).await.as_deref(), Some("Old text."));
+    }
+
+    #[tokio::test]
+    async fn an_overtaken_text_change_is_skipped_without_touching_the_file() {
+        let fx = fixture();
+        let id = material_with_text(&fx, "Old text.").await;
+        let on = tools(&fx, true, "New text.", CancellationToken::new());
+        call(
+            &on,
+            EDIT_MATERIAL,
+            json!({ "id": id, "text": "whole_message", "player_agreed": true }),
+        )
+        .await;
+        fx.notebook
+            .set_material_finished(id.clone(), true)
+            .await
+            .unwrap();
+        let outcome = undo_turn(&fx).await;
+        assert_eq!(outcome.undone(), 0);
+        assert_eq!(outcome.skipped(), 1);
+        assert_eq!(file_text(&fx, &id).await.as_deref(), Some("New text."));
+    }
+
+    #[tokio::test]
+    async fn a_text_change_whose_kept_file_dropped_is_not_offered_for_undo() {
+        let fx = fixture();
+        let id = material_with_text(&fx, "Old text.").await;
+        let on = tools(&fx, true, "New text.", CancellationToken::new());
+        let edited = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({ "id": id, "text": "whole_message", "player_agreed": true }),
+        )
+        .await;
+        let change_id = edited["change_id"].as_str().unwrap().to_owned();
+        let listed = super::super::notebook::list_coach_changes_with_files(
+            &fx.notebook,
+            &fx.files,
+            Some(TURN.into()),
+        )
+        .await
+        .unwrap();
+        assert!(listed.iter().find(|c| c.id == change_id).unwrap().can_undo);
+        let planned = fx
+            .notebook
+            .planned_coach_change(change_id.clone())
+            .await
+            .unwrap()
+            .unwrap();
+        let (_, key) = planned.material_text.unwrap();
+        fx.files.drop_kept(key).await.unwrap();
+        let listed = super::super::notebook::list_coach_changes_with_files(
+            &fx.notebook,
+            &fx.files,
+            Some(TURN.into()),
+        )
+        .await
+        .unwrap();
+        assert!(!listed.iter().find(|c| c.id == change_id).unwrap().can_undo);
+    }
+
+    /// The single Undo of a change line (`notebook_undo_coach_change`): the text comes back; with
+    /// its kept copy dropped the change reads as changed in the meantime, never as a failure.
+    #[tokio::test]
+    async fn the_single_undo_restores_a_text_and_refuses_one_whose_copy_dropped() {
+        use super::super::game_comments::undo_one_everywhere;
+        let fx = fixture();
+        let id = material_with_text(&fx, "Old text.").await;
+        let on = tools(&fx, true, "New text.", CancellationToken::new());
+        let first = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({ "id": id, "text": "whole_message", "player_agreed": true }),
+        )
+        .await;
+        let change = first["change_id"].as_str().unwrap().to_owned();
+        undo_one_everywhere(
+            &fx.notebook,
+            &fx.files,
+            None,
+            &[],
+            change,
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(file_text(&fx, &id).await.as_deref(), Some("Old text."));
+        let second = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({ "id": id, "text": "whole_message", "player_agreed": true }),
+        )
+        .await;
+        let change = second["change_id"].as_str().unwrap().to_owned();
+        let planned = fx
+            .notebook
+            .planned_coach_change(change.clone())
+            .await
+            .unwrap()
+            .unwrap();
+        fx.files
+            .drop_kept(planned.material_text.unwrap().1)
+            .await
+            .unwrap();
+        let refused = undo_one_everywhere(
+            &fx.notebook,
+            &fx.files,
+            None,
+            &[],
+            change,
+            &CancellationToken::new(),
+        )
+        .await;
+        assert_eq!(refused, Err(NotebookError::InvalidInput));
+        assert_eq!(file_text(&fx, &id).await.as_deref(), Some("New text."));
+    }
+}

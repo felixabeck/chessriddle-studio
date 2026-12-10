@@ -21,9 +21,9 @@ import {
   coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
   coachSectionAtom,
-  coachTrainingViewAtom,
   openPlanProposalReview,
   openTrainingCalendarDay,
+  openTrainingChange,
 } from "@/components/coach/coachPageState";
 import { PersonalCoachNoticeModal } from "@/components/coach/PersonalCoachNoticeModal";
 import { PersonalPlanProposalCard } from "@/components/coach/PersonalPlanProposalCard";
@@ -569,22 +569,26 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
         void navigate({ to: "/coach", search: coachRouteSearch("profile") });
         return;
       }
-      if (change.entryKind === "material") {
-        atoms.set(coachSectionAtom, "training");
-        atoms.set(coachTrainingViewAtom, "materials");
-        atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
-        void navigate({
-          to: "/coach",
-          search: coachRouteSearch("training", undefined, "materials"),
-        });
+      // The training side (area 3) opens its tab or the Calendar on the item's day.
+      if (openTrainingChange(atoms, navigate, change)) return;
+      const kind = change.entryKind;
+      // A game comment has no page of its own (the change line shows no Open for it); the
+      // training kinds were opened above.
+      if (
+        kind === "gameComment" ||
+        kind === "material" ||
+        kind === "plan" ||
+        kind === "review" ||
+        kind === "task" ||
+        kind === "event" ||
+        kind === "sessionNote"
+      ) {
         return;
       }
-      // A game comment has no page of its own (the change line shows no Open for it).
-      if (change.entryKind === "gameComment") return;
       atoms.set(coachSectionAtom, "notebook");
-      atoms.set(coachNotebookKindAtom, change.entryKind);
+      atoms.set(coachNotebookKindAtom, kind);
       // A game note opens itself in the Game notes tab (area 1).
-      if (change.entryKind === "gameNote" && !change.undone) {
+      if (kind === "gameNote" && !change.undone) {
         atoms.set(coachGameNoteOpenRequestAtom, change.entryId);
       }
       if (change.action === "archived" && !change.undone) {
@@ -593,7 +597,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
       atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
       void navigate({
         to: "/coach",
-        search: coachRouteSearch("notebook", change.entryKind),
+        search: coachRouteSearch("notebook", kind),
       });
     },
     [atoms, navigate],

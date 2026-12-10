@@ -49,3 +49,56 @@ describe("formatCalendarDateRange", () => {
         );
     });
 });
+
+describe("the Training open targets (area 3)", () => {
+    test("a tab opens with its lists reloaded; a day opens the Calendar on that day", async () => {
+        const { createStore } = await import("jotai");
+        const state = await import("./coachPageState");
+        const { coachRouteSearch } = await import("@/routes/coach");
+        const store = createStore();
+        const navigated: unknown[] = [];
+        const navigate = (options: unknown) => navigated.push(options);
+
+        state.openTrainingView(store, navigate, "reviews");
+        expect(store.get(state.coachSectionAtom)).toBe("training");
+        expect(store.get(state.coachTrainingViewAtom)).toBe("reviews");
+        expect(store.get(state.coachNotebookRevisionAtom)).toBe(1);
+        expect(navigated.at(-1)).toEqual({
+            to: "/coach",
+            search: coachRouteSearch("training", undefined, "reviews"),
+        });
+
+        state.openTrainingCalendarDay(store, navigate, "2026-12-16");
+        expect(store.get(state.coachTrainingCalendarDayRequestAtom)).toBe("2026-12-16");
+        expect(store.get(state.coachTrainingViewAtom)).toBe("week");
+        expect(store.get(state.coachNotebookRevisionAtom)).toBe(2);
+    });
+});
+
+describe("Open on a Coach change of the training side (area 3)", () => {
+    test("each kind opens its tab, and an item with a day the Calendar on it", async () => {
+        const { createStore } = await import("jotai");
+        const state = await import("./coachPageState");
+        const cases = [
+            { entryKind: "plan", entryDate: null, view: "plan", day: null },
+            { entryKind: "review", entryDate: "2026-12-07", view: "reviews", day: null },
+            { entryKind: "material", entryDate: null, view: "materials", day: null },
+            { entryKind: "task", entryDate: "2026-12-17", view: "week", day: "2026-12-17" },
+            { entryKind: "event", entryDate: "2026-12-16", view: "week", day: "2026-12-16" },
+            { entryKind: "sessionNote", entryDate: null, view: "week", day: null },
+        ] as const;
+        for (const { entryKind, entryDate, view, day } of cases) {
+            const store = createStore();
+            const handled = state.openTrainingChange(store, () => {}, { entryKind, entryDate });
+            expect(handled).toBe(true);
+            expect(store.get(state.coachTrainingViewAtom)).toBe(view);
+            expect(store.get(state.coachTrainingCalendarDayRequestAtom)).toBe(day);
+            expect(store.get(state.coachNotebookRevisionAtom)).toBe(1);
+        }
+        const store = createStore();
+        expect(
+            state.openTrainingChange(store, () => {}, { entryKind: "gameNote", entryDate: null }),
+        ).toBe(false);
+        expect(store.get(state.coachNotebookRevisionAtom)).toBe(0);
+    });
+});

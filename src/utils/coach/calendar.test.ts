@@ -14,6 +14,7 @@ import {
 
 function event(fields: Partial<CalendarEvent>): CalendarEvent {
     return {
+        coachWritten: false,
         id: "e1",
         kind: "tournament",
         title: "Open",
@@ -33,6 +34,7 @@ function event(fields: Partial<CalendarEvent>): CalendarEvent {
 
 function task(fields: Partial<TrainingTask>): TrainingTask {
     return {
+        coachWritten: false,
         id: "t1",
         date: "2026-12-07",
         title: "Tactics",

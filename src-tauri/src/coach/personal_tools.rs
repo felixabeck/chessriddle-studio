@@ -646,7 +646,7 @@ struct CreateMaterialArgs {
 /// two anchors (step 21, C).
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum MaterialTextSource {
+pub(crate) enum MaterialTextSource {
     WholeMessage,
     Passage,
 }
@@ -686,10 +686,41 @@ pub(crate) fn passage_between<'a>(
     Ok(&message[start..end])
 }
 
+/// The text a Coach write takes from the player's message of the turn (step 21, C; area 3), whole
+/// or between two anchors; `Err` is the refusal the model reads.
+pub(crate) fn message_text(
+    question: Option<&str>,
+    source: MaterialTextSource,
+    begins_with: Option<&str>,
+    ends_with: Option<&str>,
+) -> Result<String, String> {
+    let Some(message) = question else {
+        return Err(error_result(
+            "Refused: this turn has no message of the player to take the text from.",
+        ));
+    };
+    let passage = match source {
+        MaterialTextSource::WholeMessage => message,
+        MaterialTextSource::Passage => {
+            let (Some(begins_with), Some(ends_with)) = (begins_with, ends_with) else {
+                return Err(error_result(
+                    "Refused: text passage needs begins_with and ends_with.",
+                ));
+            };
+            passage_between(message, begins_with, ends_with)
+                .map_err(|reason| error_result(&format!("Refused: {reason}.")))?
+        }
+    };
+    if passage.trim().is_empty() {
+        return Err(error_result("Refused: the text is empty."));
+    }
+    Ok(passage.to_owned())
+}
+
 /// The plan area a tool names (step 20 tasks, step 21 materials): `Ok(None)` for no name, the
 /// area's identifier and name when one matches without regard to case, otherwise the refusal
 /// naming the plan's areas.
-fn resolve_area(
+pub(crate) fn resolve_area(
     areas: &[(String, String)],
     name: Option<&str>,
 ) -> Result<Option<(String, String)>, String> {
@@ -762,10 +793,13 @@ fn format_calendar_lines(
         lines.push("Tasks: none planned in this period.".to_owned());
     } else {
         lines.push("Tasks ([x] done):".to_owned());
+        // Each line carries the item's id, which `write_calendar` names it by (area 3).
         for task in &calendar.tasks {
             lines.push(format!(
-                "- {}",
-                format_task_line(task, MAX_SESSION_NOTE_CHARS)
+                "- {}{} [id {}]",
+                format_task_line(task, MAX_SESSION_NOTE_CHARS),
+                if task.coach_written { " (yours)" } else { "" },
+                task.id
             ));
         }
     }
@@ -773,11 +807,22 @@ fn format_calendar_lines(
         lines.push("Dates: none in this period.".to_owned());
     } else {
         lines.push("Dates:".to_owned());
-        lines.extend(
-            format_occurrence_lines(&calendar.events, &calendar.occurrences)
-                .into_iter()
-                .map(|line| format!("- {line}")),
-        );
+        for occurrence in &calendar.occurrences {
+            let Some(event) = calendar
+                .events
+                .iter()
+                .find(|event| event.id == occurrence.event_id)
+            else {
+                continue;
+            };
+            for line in format_occurrence_lines(&calendar.events, [occurrence]) {
+                lines.push(format!(
+                    "- {line}{} [id {}]",
+                    if event.coach_written { " (yours)" } else { "" },
+                    event.id
+                ));
+            }
+        }
         if calendar.truncated {
             lines.push("(More dates fall in this period than shown.)".to_owned());
         }
@@ -1421,10 +1466,11 @@ impl PersonalTools {
                         .unwrap_or_else(|| format!("area {id}")),
                     None => "no area".to_owned(),
                 };
-                lines.push(format_session_note_line(
-                    note,
-                    &area_label,
-                    MAX_SESSION_NOTE_CHARS,
+                lines.push(format!(
+                    "{}{} [id {}]",
+                    format_session_note_line(note, &area_label, MAX_SESSION_NOTE_CHARS),
+                    if note.coach_written { " (yours)" } else { "" },
+                    note.id
                 ));
             }
             if sessions.total > sessions.notes.len() as u32 {
@@ -1881,35 +1927,15 @@ impl PersonalTools {
         };
         let text = match args.text {
             None => None,
-            Some(source) => {
-                let Some(message) = self.question.as_deref() else {
-                    return Ok(error_result(
-                        "Refused: this turn has no message of the player to take the text from.",
-                    ));
-                };
-                let passage = match source {
-                    MaterialTextSource::WholeMessage => message,
-                    MaterialTextSource::Passage => {
-                        let (Some(begins_with), Some(ends_with)) =
-                            (args.begins_with.as_deref(), args.ends_with.as_deref())
-                        else {
-                            return Ok(error_result(
-                                "Refused: text passage needs begins_with and ends_with.",
-                            ));
-                        };
-                        match passage_between(message, begins_with, ends_with) {
-                            Ok(found) => found,
-                            Err(reason) => {
-                                return Ok(error_result(&format!("Refused: {reason}.")));
-                            }
-                        }
-                    }
-                };
-                if passage.trim().is_empty() {
-                    return Ok(error_result("Refused: the text is empty."));
-                }
-                Some(passage.to_owned())
-            }
+            Some(source) => match message_text(
+                self.question.as_deref(),
+                source,
+                args.begins_with.as_deref(),
+                args.ends_with.as_deref(),
+            ) {
+                Ok(text) => Some(text),
+                Err(refusal) => return Ok(refusal),
+            },
         };
         let names_an_area = args
             .area
@@ -2224,6 +2250,61 @@ impl ToolExecutor<PersonalActivity> for PersonalTools {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Area 3: every task and date line carries the id `write_calendar` names it by, and the
+    /// Coach's own items say so.
+    #[test]
+    fn calendar_lines_carry_the_ids_write_calendar_names() {
+        use crate::coach::notebook::calendar::{
+            CalendarEvent, CalendarEventKind, CalendarOccurrence, CalendarRange, TrainingTask,
+        };
+        let task = TrainingTask {
+            id: "task-1".into(),
+            date: "2026-12-17".into(),
+            title: "Calculation".into(),
+            minutes: Some(30),
+            area_id: None,
+            area_name: None,
+            material_id: None,
+            material_title: None,
+            done: false,
+            comment: String::new(),
+            series_id: None,
+            coach_written: true,
+            created_at: 0.0,
+            updated_at: 0.0,
+        };
+        let event = CalendarEvent {
+            id: "event-1".into(),
+            kind: CalendarEventKind::Club,
+            title: "Club evening".into(),
+            start_date: "2026-12-16".into(),
+            end_date: "2026-12-16".into(),
+            start_time: None,
+            end_time: None,
+            location: String::new(),
+            note: String::new(),
+            repeat_weekly: false,
+            repeat_until: None,
+            coach_written: false,
+            created_at: 0.0,
+            updated_at: 0.0,
+        };
+        let lines = format_calendar_lines(&CalendarRange {
+            occurrences: vec![CalendarOccurrence {
+                event_id: "event-1".into(),
+                start_date: "2026-12-16".into(),
+                end_date: "2026-12-16".into(),
+            }],
+            events: vec![event],
+            tasks: vec![task],
+            truncated: false,
+        });
+        let task_line = lines.iter().find(|l| l.contains("Calculation")).unwrap();
+        assert!(task_line.ends_with("(yours) [id task-1]"), "{task_line}");
+        let event_line = lines.iter().find(|l| l.contains("Club evening")).unwrap();
+        assert!(event_line.ends_with("[id event-1]") && !event_line.contains("(yours)"));
+    }
 
     #[test]
     fn propose_plan_is_described_as_a_card_and_no_tool_says_it_is_in_the_editor() {

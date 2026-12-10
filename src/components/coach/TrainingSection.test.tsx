@@ -200,6 +200,7 @@ function deferredList() {
 
 function makeSessionNote(overrides: Partial<TrainingSessionNote> = {}): TrainingSessionNote {
   return {
+    coachWritten: false,
     id: "sn-1",
     date: "2026-11-28",
     minutes: 45,

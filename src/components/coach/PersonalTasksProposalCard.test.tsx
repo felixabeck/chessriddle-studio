@@ -62,6 +62,7 @@ const PROPOSAL: PersonalTasksProposal = {
 const RANGE: CalendarRange = {
   events: [
     {
+      coachWritten: false,
       id: "open",
       kind: "tournament",
       title: "City Open",
@@ -84,6 +85,7 @@ const RANGE: CalendarRange = {
 
 function stored(date: string): TrainingTask {
   return {
+    coachWritten: false,
     id: `t-${date}`,
     date,
     title: "x",

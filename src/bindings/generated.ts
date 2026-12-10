@@ -3308,7 +3308,11 @@ repeatWeekly: boolean;
 /**
  * The last day a weekly date can fall on; `None` repeats without end.
  */
-repeatUntil: string | null; createdAt: number; updatedAt: number }
+repeatUntil: string | null; 
+/**
+ * The Coach wrote this date and the player has not changed it since (area 3).
+ */
+coachWritten: boolean; createdAt: number; updatedAt: number }
 export type CalendarEventInput = { kind: CalendarEventKind; title: string; startDate: string; endDate: string; startTime: string | null; endTime: string | null; location: string; note: string; repeatWeekly: boolean; repeatUntil: string | null }
 export type CalendarEventKind = "tournament" | "club" | "other"
 /**
@@ -3363,7 +3367,11 @@ export type ClockUpdateEvent = { gameId: string; session: bigint; revision: bigi
 /**
  * Kind of store change recorded in `CoachChanges` (C2).
  */
-export type CoachChangeAction = "written" | "changed" | "archived"
+export type CoachChangeAction = "written" | "changed" | "archived" | 
+/**
+ * A training item the Coach deleted (area 3); `PreviousRow` holds it for undo.
+ */
+"deleted"
 /**
  * What a Coach change log record changed (C2; step 18 adds the profile, whose `entry_id` is the
  * field's name).
@@ -3381,11 +3389,36 @@ export type CoachChangeKind = "principle" | "lesson" | "note" | "coachNote" | "p
  * The Coach's comments and variations in a stored game (area 2); `entry_id` names the game
  * by its source and, in a plain database, its id.
  */
-"gameComment"
+"gameComment" | 
+/**
+ * The training plan (area 3); `entry_id` is `plan`.
+ */
+"plan" | 
+/**
+ * A calendar task (area 3); `entry_id` is the task's id.
+ */
+"task" | 
+/**
+ * A calendar date (area 3); `entry_id` is the date's id.
+ */
+"event" | 
+/**
+ * A logged training session (area 3); `entry_id` is the session note's id.
+ */
+"sessionNote" | 
+/**
+ * A weekly or monthly review (area 3); `entry_id` is the review's id.
+ */
+"review"
 /**
  * One record from the Coach's change log (C2, C7).
  */
-export type CoachChangeRecord = { id: string; changedAt: number; turnId: string; action: CoachChangeAction; entryId: string; entryKind: CoachChangeKind; entryTitle: string; undone: boolean; canUndo: boolean }
+export type CoachChangeRecord = { id: string; changedAt: number; turnId: string; action: CoachChangeAction; entryId: string; entryKind: CoachChangeKind; entryTitle: string; 
+/**
+ * The day a training item falls on (area 3): a task's or session's day, a date's first day,
+ * a review's first day; read from the item, or from the snapshot of a deleted one.
+ */
+entryDate: string | null; undone: boolean; canUndo: boolean }
 /**
  * Names one Coach connection. Like the ChessRiddle handle it never converts into another
  * provider's handle.
@@ -4799,6 +4832,12 @@ reviewSources?: ReviewSourceInput[] | null;
  */
 writesGameComments?: boolean | null; 
 /**
+ * Whether the player lets the Coach write the training side: the plan, the calendar, the
+ * training log, reviews and material details (area 3). An older renderer sends none, and
+ * then the Coach writes none.
+ */
+writesTraining?: boolean | null; 
+/**
  * The stored games open in a tab with unsaved changes, in conflict, or unreadable (area 2):
  * the Coach writes none of them.
  */
@@ -5421,15 +5460,28 @@ kind: TrainingPuzzleType | null }
  */
 export type TrainingPuzzleType = "tactic" | "positional"
 export type TrainingReview = { id: string; periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null; createdAt: number; updatedAt: number }
-export type TrainingReviewAnswer = { question: string; answer: string }
+export type TrainingReviewAnswer = { question: string; answer: string; 
+/**
+ * Who wrote the answer (area 3): the Coach's saved answer stays marked until the player
+ * edits it. Absent in every review stored before, which reads as the player's.
+ */
+writer?: NotebookEntryWriter }
 export type TrainingReviewListQuery = { limit: number; offset: number }
 export type TrainingReviewListResult = { reviews: TrainingReview[]; total: number }
 export type TrainingReviewOfferFacts = { planExists: boolean; firstWeekday: number; newestWeeklyEndDate: string | null; newestMonthlyEndDate: string | null; hasWeekSessionNote: boolean; hasMonthSessionNote: boolean }
 export type TrainingReviewOfferFactsQuery = { weekStartDate: string; weekEndDate: string; monthStartDate: string; monthEndDate: string }
 export type TrainingReviewPeriodKind = "week" | "month"
 export type TrainingReviewQuestion = { id: string; text: string; sortOrder: number }
-export type TrainingReviewRatingLine = { label: string; value: number }
-export type TrainingSessionNote = { id: string; date: string; minutes: number; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; text: string; createdAt: number; updatedAt: number }
+export type TrainingReviewRatingLine = { label: string; value: number; 
+/**
+ * Who entered the value (area 3); absent reads as the player's.
+ */
+writer?: NotebookEntryWriter }
+export type TrainingSessionNote = { id: string; date: string; minutes: number; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; text: string; 
+/**
+ * The Coach logged this session and the player has not changed it since (area 3).
+ */
+coachWritten: boolean; createdAt: number; updatedAt: number }
 export type TrainingSessionNoteListQuery = { startDate: string | null; endDate: string | null; limit: number; offset: number }
 export type TrainingSessionNoteListResult = { notes: TrainingSessionNote[]; total: number }
 /**
@@ -5460,7 +5512,11 @@ export type TrainingTask = { id: string; date: string; title: string; minutes: n
 /**
  * The id the tasks of one repeat share; `None` for a single task.
  */
-seriesId: string | null; createdAt: number; updatedAt: number }
+seriesId: string | null; 
+/**
+ * The Coach wrote this task and the player has not changed it since (area 3).
+ */
+coachWritten: boolean; createdAt: number; updatedAt: number }
 export type TrainingTreeNode = { move: string; children: TrainingTreeNode[] }
 export type TrainingVerdict = { isCorrect: boolean; tooShort: boolean; ratingChange: number; playerRating: number | null; puzzleRating: number; rated: boolean; ratingPending: boolean; feedback: TrainingFeedback; correctVariation: string[]; incorrectMove: string | null; correctMove: string | null; incorrectMovePath: number[] | null }
 export type TrashCursor = { seconds: bigint; item: string }

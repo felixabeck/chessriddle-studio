@@ -57,6 +57,7 @@ const TODAY = "2026-12-09"; // a Wednesday
 
 function makeTask(fields: Partial<TrainingTask>): TrainingTask {
   return {
+    coachWritten: false,
     id: "t1",
     date: TODAY,
     title: "Tactics set A",
@@ -76,6 +77,7 @@ function makeTask(fields: Partial<TrainingTask>): TrainingTask {
 
 function makeEvent(fields: Partial<CalendarEvent>): CalendarEvent {
   return {
+    coachWritten: false,
     id: "club",
     kind: "club",
     title: "Club night",

@@ -25,9 +25,9 @@ use super::{
     game_note_tools::{ReviewSourceInput, NOT_WHERE_REVIEWED},
     material_file::MaterialFileStore,
     notebook::{
-        undo_coach_change_with_file, undo_coach_changes_with_files, CoachChangeKind,
-        CoachGameCommentRecord, CoachUndoItem, CoachUndoOutcome, CoachUndoSelection, NotebookError,
-        NotebookStore, PlannedCoachChange,
+        undo_coach_change_with_file, undo_coach_changes_with_files, undo_material_text_change,
+        CoachChangeKind, CoachGameCommentRecord, CoachUndoItem, CoachUndoOutcome,
+        CoachUndoSelection, MaterialTextUndo, NotebookError, NotebookStore, PlannedCoachChange,
     },
 };
 use crate::{
@@ -547,8 +547,16 @@ pub(crate) async fn undo_everywhere(
             turn_id: group.turn_id.clone(),
             ..CoachUndoOutcome::default()
         };
+        // Changes undone in one notebook transaction, collected until a change that restores
+        // another store (a game, a material's text) comes up: the group runs newest first, so a
+        // later change of the same item is always undone before an earlier one.
         let mut others = Vec::new();
         for change in &group.changes {
+            let restores_elsewhere =
+                change.kind == Some(CoachChangeKind::GameComment) || change.material_text.is_some();
+            if restores_elsewhere && !others.is_empty() {
+                flush_notebook_undos(notebook, files, &mut others, &mut outcome).await?;
+            }
             match change.kind {
                 Some(CoachChangeKind::GameComment) => {
                     if change.undone {
@@ -568,6 +576,29 @@ pub(crate) async fn undo_everywhere(
                         failed: matches!(result, GameUndo::Failed),
                     });
                 }
+                Some(CoachChangeKind::Material) if change.material_text.is_some() => {
+                    let Some((material_id, key)) = change.material_text.clone() else {
+                        continue;
+                    };
+                    if change.undone {
+                        continue;
+                    }
+                    let result = undo_material_text_change(
+                        notebook,
+                        files,
+                        change.change_id.clone(),
+                        material_id,
+                        key,
+                    )
+                    .await?;
+                    outcome.items.push(CoachUndoItem {
+                        change_id: change.change_id.clone(),
+                        entry_kind: change.kind,
+                        entry_title: change.title.clone(),
+                        undone: result == MaterialTextUndo::Undone,
+                        failed: result == MaterialTextUndo::Failed,
+                    });
+                }
                 Some(_) => others.push(change.change_id.clone()),
                 None => outcome.items.push(CoachUndoItem {
                     change_id: change.change_id.clone(),
@@ -579,11 +610,7 @@ pub(crate) async fn undo_everywhere(
             }
         }
         if !others.is_empty() {
-            let rest =
-                undo_coach_changes_with_files(notebook, files, CoachUndoSelection::Ids(others))
-                    .await?;
-            outcome.items.extend(rest.items);
-            outcome.material_ids.extend(rest.material_ids);
+            flush_notebook_undos(notebook, files, &mut others, &mut outcome).await?;
         }
         // An answer whose restores failed is the answer the Coach meant: report it, never fall
         // through to an earlier one.
@@ -592,6 +619,20 @@ pub(crate) async fn undo_everywhere(
         }
     }
     Ok(CoachUndoOutcome::default())
+}
+
+/// Undoes the collected notebook changes in one transaction and adds their outcome.
+async fn flush_notebook_undos(
+    notebook: &Arc<NotebookStore>,
+    files: &MaterialFileStore,
+    others: &mut Vec<String>,
+    outcome: &mut CoachUndoOutcome,
+) -> Result<(), NotebookError> {
+    let ids = std::mem::take(others);
+    let rest = undo_coach_changes_with_files(notebook, files, CoachUndoSelection::Ids(ids)).await?;
+    outcome.items.extend(rest.items);
+    outcome.material_ids.extend(rest.material_ids);
+    Ok(())
 }
 
 /// Undoes one Coach change of any kind: a game change that was skipped is `InvalidInput`
@@ -607,6 +648,15 @@ pub(crate) async fn undo_one_everywhere(
     let Some(change) = notebook.planned_coach_change(change_id.clone()).await? else {
         return Err(NotebookError::NotFound);
     };
+    if let (Some((material_id, key)), false) = (change.material_text.clone(), change.undone) {
+        return match undo_material_text_change(notebook, files, change_id, material_id, key).await?
+        {
+            MaterialTextUndo::Undone => Ok(()),
+            MaterialTextUndo::Skipped => Err(NotebookError::InvalidInput),
+            // The text could not be put back; the change stays and can be undone later.
+            MaterialTextUndo::Failed => Err(NotebookError::Storage),
+        };
+    }
     if change.kind != Some(CoachChangeKind::GameComment) {
         return undo_coach_change_with_file(notebook, files, change_id).await;
     }

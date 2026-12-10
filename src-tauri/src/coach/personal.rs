@@ -22,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     answer::{Answer, GameMarks, Segment},
-    backend::{Message, ModelBackend, ToolCall, ToolNamespace},
+    backend::{Message, ModelBackend, ToolCall, ToolNamespace, ToolSpec},
     conversation::{
         self, Block, ConversationStore, EvidenceKey, EvidenceState, Exchange, Transcript,
         TurnCommit, TurnResult,
@@ -56,6 +56,7 @@ use super::{
     review_cache::ReviewCache,
     stats::Statistics,
     tools::{self, ToolActivity, ToolSource},
+    training_write_tools::{self, TrainingWriteTools},
     turn,
     turn_usage::{self, ConversationContext, MeteredBackend, TurnEnding, TurnUsage},
     HistoryEntry, MAX_GAME_BYTES, MAX_MODEL_CHARS, MAX_QUESTION_CHARS, MAX_REPERTOIRE_BYTES,
@@ -266,6 +267,12 @@ pub(crate) struct PersonalTurnInput {
     #[serde(default)]
     #[specta(optional)]
     pub writes_game_comments: Option<bool>,
+    /// Whether the player lets the Coach write the training side: the plan, the calendar, the
+    /// training log, reviews and material details (area 3). An older renderer sends none, and
+    /// then the Coach writes none.
+    #[serde(default)]
+    #[specta(optional)]
+    pub writes_training: Option<bool>,
     /// The stored games open in a tab with unsaved changes, in conflict, or unreadable (area 2):
     /// the Coach writes none of them.
     #[serde(default)]
@@ -618,6 +625,8 @@ pub(crate) struct PersonalTurnRequest {
     pub review_sources: Vec<ReviewSourceInput>,
     /// The player lets the Coach write game comments (area 2).
     pub writes_game_comments: bool,
+    /// The player lets the Coach write the training side (area 3).
+    pub writes_training: bool,
     /// The stored games the Coach does not write (area 2).
     pub busy_games: Vec<BusyGameInput>,
 }
@@ -871,6 +880,7 @@ impl PersonalTurnInput {
                 writes_game_notes: self.writes_game_notes.unwrap_or(false),
                 review_sources,
                 writes_game_comments: self.writes_game_comments.unwrap_or(false),
+                writes_training: self.writes_training.unwrap_or(false),
                 busy_games,
             },
             board_claim,
@@ -1169,6 +1179,18 @@ pub(crate) struct PersonalBoardTools<'a, 'b> {
     pub statistics: Option<&'a mut (dyn Statistics + 'b)>,
 }
 
+/// The training side's tools (area 3): with the switch on, the Coach writes the plan and the
+/// calendar itself, so the proposal tools leave the list (their cards stay for old answers);
+/// with it off, the proposals stay and the write tools are not offered.
+fn apply_training_switch(tool_list: &mut Vec<ToolSpec>, writes_training: bool) {
+    if writes_training {
+        tool_list.retain(|spec| {
+            spec.name != personal_tools::PROPOSE_PLAN && spec.name != personal_tools::PROPOSE_TASKS
+        });
+    }
+    tool_list.extend(training_write_tools::tool_specs(writes_training));
+}
+
 /// The personal turn's executor: the notebook's tools of step 3, the games look-ups `find_games`
 /// and `read_game` of step 4b, the attached files' `material_contents`, `read_material` and
 /// `search_materials` of step 6 and, with a board part, the board's `analyse` and
@@ -1189,6 +1211,9 @@ struct PersonalExecutor<'a, 'b> {
     game_notes: NoteWriteTools<'a>,
     /// `write_game_comments`, while the player lets the Coach write them (area 2).
     game_comments: CommentWriteTools<'a>,
+    /// `write_plan`, `write_calendar`, `write_review` and `edit_material`, while the player lets
+    /// the Coach write the training side (area 3).
+    training: TrainingWriteTools,
     /// Counts the executed calls for the turn's log line (step 7, S5).
     usage: &'a TurnUsage,
     record: LookupRecord,
@@ -1204,6 +1229,9 @@ impl PersonalExecutor<'_, '_> {
             return result;
         }
         if let Some(result) = self.game_comments.execute(call, on_activity).await {
+            return result;
+        }
+        if let Some(result) = self.training.execute(call, on_activity).await {
             return result;
         }
         if let Some(result) = self.games.execute(call, on_activity).await {
@@ -1550,6 +1578,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     }
     tool_list.extend(game_note_tools::tool_specs(request.writes_game_notes));
     tool_list.extend(game_comment_tools::tool_specs(request.writes_game_comments));
+    apply_training_switch(&mut tool_list, request.writes_training);
     let work = if debrief {
         Some(prompt::PersonalWork::Debrief)
     } else {
@@ -1634,6 +1663,14 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
                 .as_ref()
                 .and_then(|board| Some((board.stored_game.as_ref()?, board.note_game.as_ref()))),
             &request.busy_games,
+            cancellation.clone(),
+        ),
+        training: TrainingWriteTools::new(
+            Arc::clone(notebook),
+            Arc::clone(material_files),
+            turn_id.to_owned(),
+            request.writes_training,
+            Some(request.question.clone()),
             cancellation.clone(),
         ),
         board,
@@ -2523,6 +2560,7 @@ pub(crate) mod tests {
             overview: Default::default(),
             writes_game_notes: false,
             writes_game_comments: false,
+            writes_training: false,
             busy_games: Vec::new(),
             review_sources: Vec::new(),
         }
@@ -2579,6 +2617,7 @@ pub(crate) mod tests {
             overview: Default::default(),
             writes_game_notes: None,
             writes_game_comments: None,
+            writes_training: None,
             busy_games: None,
             review_sources: None,
         };
@@ -2609,6 +2648,7 @@ pub(crate) mod tests {
                 overview: Default::default(),
                 writes_game_notes: None,
                 writes_game_comments: None,
+                writes_training: None,
                 busy_games: None,
                 review_sources: None,
             };
@@ -2659,6 +2699,7 @@ pub(crate) mod tests {
             overview: Default::default(),
             writes_game_notes: None,
             writes_game_comments: None,
+            writes_training: None,
             busy_games: None,
             review_sources: None,
         };
@@ -2695,6 +2736,7 @@ pub(crate) mod tests {
             overview: Default::default(),
             writes_game_notes: None,
             writes_game_comments: None,
+            writes_training: None,
             busy_games: None,
             review_sources: None,
         };
@@ -2717,6 +2759,7 @@ pub(crate) mod tests {
             overview: overview("White\u{7}"),
             writes_game_notes: None,
             writes_game_comments: None,
+            writes_training: None,
             busy_games: None,
             review_sources: None,
             history: vec![],
@@ -2748,6 +2791,7 @@ pub(crate) mod tests {
             overview: Default::default(),
             writes_game_notes: None,
             writes_game_comments: None,
+            writes_training: None,
             busy_games: None,
             review_sources: None,
         };
@@ -3027,6 +3071,7 @@ pub(crate) mod tests {
                 answers: vec![TrainingReviewAnswer {
                     question: "What worked this week?".into(),
                     answer: "Daily tactics before breakfast.".into(),
+                    writer: crate::coach::notebook::NotebookEntryWriter::User,
                 }],
                 ratings: vec![],
                 facts_json: None,
@@ -3041,10 +3086,12 @@ pub(crate) mod tests {
                 answers: vec![TrainingReviewAnswer {
                     question: "What changed this month?".into(),
                     answer: "Fewer time-trouble blunders.".into(),
+                    writer: crate::coach::notebook::NotebookEntryWriter::User,
                 }],
                 ratings: vec![TrainingReviewRatingLine {
                     label: "Lichess Rapid".into(),
                     value: 1840,
+                    writer: crate::coach::notebook::NotebookEntryWriter::User,
                 }],
                 facts_json: None,
             })
@@ -3860,6 +3907,7 @@ pub(crate) mod tests {
                 answers: vec![TrainingReviewAnswer {
                     question: "Weekly reflection?".into(),
                     answer: format!("{} </weekly_review>", "w".repeat(2500)),
+                    writer: crate::coach::notebook::NotebookEntryWriter::User,
                 }],
                 ratings: vec![],
                 facts_json: None,
@@ -3874,6 +3922,7 @@ pub(crate) mod tests {
                 answers: vec![TrainingReviewAnswer {
                     question: "Monthly reflection?".into(),
                     answer: format!("{} </monthly_review>", "m".repeat(2500)),
+                    writer: crate::coach::notebook::NotebookEntryWriter::User,
                 }],
                 ratings: vec![],
                 facts_json: None,
@@ -4129,10 +4178,12 @@ pub(crate) mod tests {
                 answers: vec![TrainingReviewAnswer {
                     question: "How did it go?".into(),
                     answer: "Solid endgame work.".into(),
+                    writer: crate::coach::notebook::NotebookEntryWriter::User,
                 }],
                 ratings: vec![TrainingReviewRatingLine {
                     label: "Rapid".into(),
                     value: 1850,
+                    writer: crate::coach::notebook::NotebookEntryWriter::User,
                 }],
                 facts_json: Some("{\"totalMinutes\":120}".into()),
             })
@@ -5603,6 +5654,7 @@ pub(crate) mod tests {
             overview: Default::default(),
             writes_game_notes: None,
             writes_game_comments: None,
+            writes_training: None,
             busy_games: None,
             review_sources: None,
         }
@@ -7432,6 +7484,7 @@ pub(crate) mod tests {
                 text: "text".into(),
                 created_at: 0.0,
                 updated_at: 0.0,
+                coach_written: false,
             };
             assert_eq!(
                 format_session_note_line(&note, "Tactics", 200),
@@ -10761,6 +10814,24 @@ pub(crate) mod tests {
         }
 
         #[test]
+        fn the_training_switch_swaps_the_proposals_for_the_write_tools() {
+            let names = |on: bool| {
+                let mut list = personal_tools::tool_specs();
+                apply_training_switch(&mut list, on);
+                list.iter().map(|spec| spec.name).collect::<Vec<_>>()
+            };
+            let on = names(true);
+            assert!(on.contains(&training_write_tools::WRITE_CALENDAR));
+            assert!(on.contains(&training_write_tools::WRITE_REVIEW));
+            assert!(!on.contains(&personal_tools::PROPOSE_PLAN));
+            assert!(!on.contains(&personal_tools::PROPOSE_TASKS));
+            let off = names(false);
+            assert!(off.contains(&personal_tools::PROPOSE_PLAN));
+            assert!(off.contains(&personal_tools::PROPOSE_TASKS));
+            assert!(!off.contains(&training_write_tools::WRITE_PLAN));
+        }
+
+        #[test]
         fn the_personal_prompt_plans_around_tournaments_with_propose_tasks() {
             let prompt = prompt::personal_system_prompt(false, None);
             assert!(
@@ -10769,7 +10840,9 @@ pub(crate) mod tests {
                 "{prompt}"
             );
             assert!(prompt.contains("at most 15 minutes after the game"));
-            assert!(prompt.contains("Propose tasks for days with `propose_tasks`"));
+            assert!(prompt.contains("propose tasks for days with `propose_tasks`"));
+            // Area 3: with `write_calendar` offered, tasks are added directly.
+            assert!(prompt.contains("When the player asks for tasks and `write_calendar` is"));
             assert!(prompt.contains("`training_log` for sessions, minutes, tasks and dates"));
         }
 

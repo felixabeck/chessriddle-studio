@@ -1082,6 +1082,7 @@ describe("Gating, switching, error states, and shell wiring (C1, C6, C10)", () =
 
 function makeChange(overrides: Partial<CoachChangeRecord> = {}): CoachChangeRecord {
   return {
+    entryDate: null,
     id: "chg-1",
     changedAt: 1732876800000,
     turnId: "turn-1",

@@ -52,6 +52,7 @@ let root: Root;
 
 function makeChange(overrides: Partial<CoachChangeRecord> = {}): CoachChangeRecord {
   return {
+    entryDate: null,
     id: "chg-1",
     changedAt: 1732876800000,
     turnId: "turn-1",
@@ -145,6 +146,11 @@ describe("CoachChangeLine", () => {
     { entryKind: "lesson" as const, label: "Coach.Notebook.Kind.Lesson" },
     { entryKind: "gameNote" as const, label: "Coach.Notebook.Changes.Kind.GameNote" },
     { entryKind: "gameComment" as const, label: "Coach.Notebook.Changes.Kind.GameComment" },
+    { entryKind: "plan" as const, label: "Coach.Notebook.Changes.Kind.Plan" },
+    { entryKind: "task" as const, label: "Coach.Notebook.Changes.Kind.Task" },
+    { entryKind: "event" as const, label: "Coach.Notebook.Changes.Kind.Event" },
+    { entryKind: "sessionNote" as const, label: "Coach.Notebook.Changes.Kind.SessionNote" },
+    { entryKind: "review" as const, label: "Coach.Notebook.Changes.Kind.Review" },
   ])(
     "a $entryKind change names its kind beside its title (step 21)",
     async ({ entryKind, label }) => {
@@ -166,6 +172,30 @@ describe("CoachChangeLine", () => {
       expect(host.textContent).toContain("Michel's notes");
     },
   );
+
+  test("a deleted training item reads as deleted and can be opened and undone (area 3)", async () => {
+    const onOpen = vi.fn();
+    const change = makeChange({
+      id: "chg-del",
+      action: "deleted",
+      entryKind: "event",
+      entryDate: "2026-12-16",
+      entryTitle: "Club evening",
+    });
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <CoachChangeLine change={change} onOpen={onOpen} />
+        </MantineProvider>,
+      );
+    });
+    expect(host.textContent).toContain("Coach.Notebook.Changes.Action.Deleted");
+    expect(host.querySelector('[data-testid="coach-change-undo-chg-del"]')).not.toBeNull();
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-testid="coach-change-open-chg-del"]')!.click(),
+    );
+    expect(onOpen).toHaveBeenCalledWith(change);
+  });
 
   test("a game-comment change offers Undo but no Open button (area 2)", async () => {
     const change = makeChange({ id: "chg-game", entryKind: "gameComment" });

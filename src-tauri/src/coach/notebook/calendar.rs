@@ -22,6 +22,7 @@ use specta::Type;
 use uuid::Uuid;
 
 use super::{
+    coach_training::{mark_player_write, OwnedTable},
     ensure_training_row_exists, escape_markdown_inline, map_native_export_error,
     maybe_run_daily_backup, parse_calendar_date, training_row_exists, truncate_chars,
     validate_bounded_text, validate_id, validate_optional_id, validate_optional_short,
@@ -129,6 +130,8 @@ pub(crate) struct TrainingTask {
     pub(crate) comment: String,
     /// The id the tasks of one repeat share; `None` for a single task.
     pub(crate) series_id: Option<String>,
+    /// The Coach wrote this task and the player has not changed it since (area 3).
+    pub(crate) coach_written: bool,
     pub(crate) created_at: f64,
     pub(crate) updated_at: f64,
 }
@@ -203,7 +206,7 @@ impl CalendarEventKind {
         }
     }
 
-    fn from_db(raw: &str) -> Option<Self> {
+    pub(crate) fn from_db(raw: &str) -> Option<Self> {
         match raw {
             "tournament" => Some(Self::Tournament),
             "club" => Some(Self::Club),
@@ -241,6 +244,8 @@ pub(crate) struct CalendarEvent {
     pub(crate) repeat_weekly: bool,
     /// The last day a weekly date can fall on; `None` repeats without end.
     pub(crate) repeat_until: Option<String>,
+    /// The Coach wrote this date and the player has not changed it since (area 3).
+    pub(crate) coach_written: bool,
     pub(crate) created_at: f64,
     pub(crate) updated_at: f64,
 }
@@ -297,7 +302,7 @@ fn plus_days(date: NaiveDate, days: u64) -> NaiveDate {
     date.checked_add_days(Days::new(days)).unwrap_or(date)
 }
 
-fn format_date(date: NaiveDate) -> String {
+pub(super) fn format_date(date: NaiveDate) -> String {
     date.format("%Y-%m-%d").to_string()
 }
 
@@ -327,15 +332,15 @@ fn validate_task_minutes(minutes: Option<u32>) -> Result<Option<u32>, NotebookEr
     }
 }
 
-struct ValidatedTaskFields {
-    date: NaiveDate,
-    title: String,
-    minutes: Option<u32>,
-    area_id: Option<String>,
-    material_id: Option<String>,
+pub(super) struct ValidatedTaskFields {
+    pub(super) date: NaiveDate,
+    pub(super) title: String,
+    pub(super) minutes: Option<u32>,
+    pub(super) area_id: Option<String>,
+    pub(super) material_id: Option<String>,
 }
 
-fn validate_task_fields(
+pub(super) fn validate_task_fields(
     date: &str,
     title: &str,
     minutes: Option<u32>,
@@ -414,9 +419,9 @@ pub(crate) fn effective_end_time(event: &CalendarEvent) -> Option<String> {
 }
 
 #[derive(Debug)]
-struct ValidatedEvent {
+pub(super) struct ValidatedEvent {
     kind: CalendarEventKind,
-    title: String,
+    pub(super) title: String,
     start_date: String,
     end_date: String,
     start_time: Option<String>,
@@ -427,7 +432,7 @@ struct ValidatedEvent {
     repeat_until: Option<String>,
 }
 
-fn validate_event(input: &CalendarEventInput) -> Result<ValidatedEvent, NotebookError> {
+pub(super) fn validate_event(input: &CalendarEventInput) -> Result<ValidatedEvent, NotebookError> {
     let title = validate_required_short(&input.title, MAX_EVENT_TITLE_CHARS)?;
     let start = parse_date(&input.start_date)?;
     let end = parse_date(&input.end_date)?;
@@ -544,7 +549,8 @@ pub(crate) fn expand_occurrences(
 // ---------------------------------------------------------------------------
 
 const TASK_SELECT: &str = "SELECT t.Id, t.Date, t.Title, t.Minutes, t.AreaId, a.Name, \
-            t.MaterialId, m.Title, t.Done, t.Comment, t.SeriesId, t.CreatedAt, t.UpdatedAt \
+            t.MaterialId, m.Title, t.Done, t.Comment, t.SeriesId, t.CreatedAt, t.UpdatedAt, \
+            t.Writer \
      FROM TrainingTasks t \
      LEFT JOIN TrainingAreas a ON a.Id = t.AreaId \
      LEFT JOIN TrainingMaterials m ON m.Id = t.MaterialId";
@@ -554,6 +560,7 @@ fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrainingTask> {
     let done: i64 = row.get(8)?;
     let created_at: i64 = row.get(11)?;
     let updated_at: i64 = row.get(12)?;
+    let writer: String = row.get(13)?;
     Ok(TrainingTask {
         id: row.get(0)?,
         date: row.get(1)?,
@@ -566,17 +573,18 @@ fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrainingTask> {
         done: done != 0,
         comment: row.get(9)?,
         series_id: row.get(10)?,
+        coach_written: writer == "coach",
         created_at: created_at as f64,
         updated_at: updated_at as f64,
     })
 }
 
-fn fetch_task(conn: &Connection, id: &str) -> rusqlite::Result<Option<TrainingTask>> {
+pub(super) fn fetch_task(conn: &Connection, id: &str) -> rusqlite::Result<Option<TrainingTask>> {
     conn.query_row(&format!("{TASK_SELECT} WHERE t.Id = ?1"), [id], row_to_task)
         .optional()
 }
 
-fn fetch_task_or_not_found(
+pub(super) fn fetch_task_or_not_found(
     conn: &Connection,
     id: &str,
 ) -> Result<TrainingTask, StoreOpError<NotebookError>> {
@@ -615,7 +623,7 @@ fn collect_rows<T>(
 }
 
 const EVENT_SELECT: &str = "SELECT Id, Kind, Title, StartDate, EndDate, StartTime, EndTime, \
-            Location, Note, RepeatWeekly, RepeatUntil, CreatedAt, UpdatedAt \
+            Location, Note, RepeatWeekly, RepeatUntil, CreatedAt, UpdatedAt, Writer \
      FROM CalendarEvents";
 
 fn row_to_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<CalendarEvent> {
@@ -623,6 +631,7 @@ fn row_to_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<CalendarEvent> {
     let repeat: i64 = row.get(9)?;
     let created_at: i64 = row.get(11)?;
     let updated_at: i64 = row.get(12)?;
+    let writer: String = row.get(13)?;
     Ok(CalendarEvent {
         id: row.get(0)?,
         // The column's CHECK admits only the three kinds; an unknown text reads as "other".
@@ -636,12 +645,13 @@ fn row_to_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<CalendarEvent> {
         note: row.get(8)?,
         repeat_weekly: repeat != 0,
         repeat_until: row.get(10)?,
+        coach_written: writer == "coach",
         created_at: created_at as f64,
         updated_at: updated_at as f64,
     })
 }
 
-fn fetch_event(conn: &Connection, id: &str) -> rusqlite::Result<Option<CalendarEvent>> {
+pub(super) fn fetch_event(conn: &Connection, id: &str) -> rusqlite::Result<Option<CalendarEvent>> {
     conn.query_row(&format!("{EVENT_SELECT} WHERE Id = ?1"), [id], row_to_event)
         .optional()
 }
@@ -708,7 +718,7 @@ fn next_sort_order(conn: &Connection, date: &str) -> rusqlite::Result<i64> {
 }
 
 /// Checks that `new_per_day` more tasks fit on their days and in the notebook (`Full` otherwise).
-fn ensure_task_capacity(
+pub(super) fn ensure_task_capacity(
     conn: &Connection,
     new_per_day: &BTreeMap<String, usize>,
 ) -> Result<(), StoreOpError<NotebookError>> {
@@ -724,16 +734,20 @@ fn ensure_task_capacity(
     Ok(())
 }
 
-struct NewTask<'a> {
-    date: String,
-    title: &'a str,
-    minutes: Option<u32>,
-    area_id: Option<&'a str>,
-    material_id: Option<&'a str>,
-    series_id: Option<&'a str>,
+pub(super) struct NewTask<'a> {
+    pub(super) date: String,
+    pub(super) title: &'a str,
+    pub(super) minutes: Option<u32>,
+    pub(super) area_id: Option<&'a str>,
+    pub(super) material_id: Option<&'a str>,
+    pub(super) series_id: Option<&'a str>,
 }
 
-fn insert_task(conn: &Connection, task: &NewTask<'_>, now: i64) -> rusqlite::Result<String> {
+pub(super) fn insert_task(
+    conn: &Connection,
+    task: &NewTask<'_>,
+    now: i64,
+) -> rusqlite::Result<String> {
     let id = Uuid::new_v4().to_string();
     let sort_order = next_sort_order(conn, &task.date)?;
     conn.execute(
@@ -754,6 +768,160 @@ fn insert_task(conn: &Connection, task: &NewTask<'_>, now: i64) -> rusqlite::Res
         ],
     )?;
     Ok(id)
+}
+
+/// Checks that a task's area and material exist (`InvalidInput` otherwise).
+pub(super) fn ensure_task_refs(
+    conn: &Connection,
+    fields: &ValidatedTaskFields,
+) -> Result<(), StoreOpError<NotebookError>> {
+    if let Some(area_id) = &fields.area_id {
+        ensure_training_row_exists(conn, TrainingRefTable::Areas, area_id)?;
+    }
+    if let Some(material_id) = &fields.material_id {
+        ensure_training_row_exists(conn, TrainingRefTable::Materials, material_id)?;
+    }
+    Ok(())
+}
+
+/// Changes a task's day, title, minutes, area and material inside the caller's transaction (the
+/// player's edit and the Coach's share it); its tick and comment stay.
+pub(super) fn update_task_tx(
+    conn: &Connection,
+    id: &str,
+    fields: &ValidatedTaskFields,
+    now: i64,
+) -> Result<TrainingTask, StoreOpError<NotebookError>> {
+    let existing = fetch_task_or_not_found(conn, id)?;
+    let date = format_date(fields.date);
+    if date != existing.date && count_tasks_on(conn, &date, Some(id))? as usize >= MAX_TASKS_PER_DAY
+    {
+        return Err(StoreOpError::Domain(NotebookError::Full));
+    }
+    ensure_task_refs(conn, fields)?;
+    let sort_order: i64 = if date == existing.date {
+        conn.query_row(
+            "SELECT SortOrder FROM TrainingTasks WHERE Id = ?1",
+            [id],
+            |row| row.get(0),
+        )?
+    } else {
+        next_sort_order(conn, &date)?
+    };
+    conn.execute(
+        "UPDATE TrainingTasks SET Date = ?2, Title = ?3, Minutes = ?4, AreaId = ?5, \
+            MaterialId = ?6, SortOrder = ?7, UpdatedAt = ?8 \
+         WHERE Id = ?1",
+        params![
+            id,
+            &date,
+            &fields.title,
+            fields.minutes.map(i64::from),
+            fields.area_id.as_deref(),
+            fields.material_id.as_deref(),
+            sort_order,
+            now,
+        ],
+    )?;
+    fetch_task_or_not_found(conn, id)
+}
+
+/// Ticks a task off or back on inside the caller's transaction.
+pub(super) fn set_task_done_tx(
+    conn: &Connection,
+    id: &str,
+    done: bool,
+    now: i64,
+) -> Result<TrainingTask, StoreOpError<NotebookError>> {
+    fetch_task_or_not_found(conn, id)?;
+    conn.execute(
+        "UPDATE TrainingTasks SET Done = ?2, UpdatedAt = ?3 WHERE Id = ?1",
+        params![id, i64::from(done), now],
+    )?;
+    fetch_task_or_not_found(conn, id)
+}
+
+/// Writes a task's comment inside the caller's transaction (empty clears it).
+pub(super) fn set_task_comment_tx(
+    conn: &Connection,
+    id: &str,
+    comment: &str,
+    now: i64,
+) -> Result<TrainingTask, StoreOpError<NotebookError>> {
+    validate_bounded_text(comment, MAX_TASK_COMMENT_BYTES).map_err(StoreOpError::Domain)?;
+    fetch_task_or_not_found(conn, id)?;
+    conn.execute(
+        "UPDATE TrainingTasks SET Comment = ?2, UpdatedAt = ?3 WHERE Id = ?1",
+        params![id, comment, now],
+    )?;
+    fetch_task_or_not_found(conn, id)
+}
+
+/// Adds a date inside the caller's transaction (`Full` past `MAX_CALENDAR_EVENTS`).
+pub(super) fn insert_event_tx(
+    conn: &Connection,
+    id: &str,
+    event: &ValidatedEvent,
+    now: i64,
+) -> Result<CalendarEvent, StoreOpError<NotebookError>> {
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM CalendarEvents", [], |row| row.get(0))?;
+    if count as usize >= MAX_CALENDAR_EVENTS {
+        return Err(StoreOpError::Domain(NotebookError::Full));
+    }
+    conn.execute(
+        "INSERT INTO CalendarEvents ( \
+            Id, Kind, Title, StartDate, EndDate, StartTime, EndTime, Location, Note, \
+            RepeatWeekly, RepeatUntil, CreatedAt, UpdatedAt \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
+        params![
+            id,
+            event.kind.as_db(),
+            &event.title,
+            &event.start_date,
+            &event.end_date,
+            event.start_time.as_deref(),
+            event.end_time.as_deref(),
+            &event.location,
+            &event.note,
+            i64::from(event.repeat_weekly),
+            event.repeat_until.as_deref(),
+            now,
+        ],
+    )?;
+    fetch_event(conn, id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))
+}
+
+/// Changes a date inside the caller's transaction (a weekly date changes for every week).
+pub(super) fn update_event_tx(
+    conn: &Connection,
+    id: &str,
+    event: &ValidatedEvent,
+    now: i64,
+) -> Result<CalendarEvent, StoreOpError<NotebookError>> {
+    if fetch_event(conn, id)?.is_none() {
+        return Err(StoreOpError::Domain(NotebookError::NotFound));
+    }
+    conn.execute(
+        "UPDATE CalendarEvents SET Kind = ?2, Title = ?3, StartDate = ?4, EndDate = ?5, \
+            StartTime = ?6, EndTime = ?7, Location = ?8, Note = ?9, RepeatWeekly = ?10, \
+            RepeatUntil = ?11, UpdatedAt = ?12 \
+         WHERE Id = ?1",
+        params![
+            id,
+            event.kind.as_db(),
+            &event.title,
+            &event.start_date,
+            &event.end_date,
+            event.start_time.as_deref(),
+            event.end_time.as_deref(),
+            &event.location,
+            &event.note,
+            i64::from(event.repeat_weekly),
+            event.repeat_until.as_deref(),
+            now,
+        ],
+    )?;
+    fetch_event(conn, id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))
 }
 
 // ---------------------------------------------------------------------------
@@ -852,52 +1020,11 @@ impl NotebookStore {
         let today = self.local_now().date();
 
         self.run_db("update_task", move |open, _max_entries, cancel| {
-            let existing = fetch_task_or_not_found(&open.connection, &input.id)?;
-            let date = format_date(fields.date);
-            if date != existing.date
-                && count_tasks_on(&open.connection, &date, Some(&input.id))? as usize
-                    >= MAX_TASKS_PER_DAY
-            {
-                return Err(StoreOpError::Domain(NotebookError::Full));
-            }
-            if let Some(area_id) = &fields.area_id {
-                ensure_training_row_exists(&open.connection, TrainingRefTable::Areas, area_id)?;
-            }
-            if let Some(material_id) = &fields.material_id {
-                ensure_training_row_exists(
-                    &open.connection,
-                    TrainingRefTable::Materials,
-                    material_id,
-                )?;
-            }
-
+            fetch_task_or_not_found(&open.connection, &input.id)?;
             maybe_run_daily_backup(open, today, cancel);
-
             let tx = open.connection.unchecked_transaction()?;
-            let sort_order: i64 = if date == existing.date {
-                tx.query_row(
-                    "SELECT SortOrder FROM TrainingTasks WHERE Id = ?1",
-                    [&input.id],
-                    |row| row.get(0),
-                )?
-            } else {
-                next_sort_order(&tx, &date)?
-            };
-            tx.execute(
-                "UPDATE TrainingTasks SET Date = ?2, Title = ?3, Minutes = ?4, AreaId = ?5, \
-                    MaterialId = ?6, SortOrder = ?7, UpdatedAt = ?8 \
-                 WHERE Id = ?1",
-                params![
-                    &input.id,
-                    &date,
-                    &fields.title,
-                    fields.minutes.map(i64::from),
-                    fields.area_id.as_deref(),
-                    fields.material_id.as_deref(),
-                    sort_order,
-                    now,
-                ],
-            )?;
+            update_task_tx(&tx, &input.id, &fields, now)?;
+            mark_player_write(&tx, OwnedTable::Tasks, &input.id)?;
             let task = fetch_task_or_not_found(&tx, &input.id)?;
             tx.commit()?;
             Ok(task)
@@ -918,10 +1045,8 @@ impl NotebookStore {
             fetch_task_or_not_found(&open.connection, &id)?;
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
-            tx.execute(
-                "UPDATE TrainingTasks SET Done = ?2, UpdatedAt = ?3 WHERE Id = ?1",
-                params![&id, i64::from(done), now],
-            )?;
+            set_task_done_tx(&tx, &id, done, now)?;
+            mark_player_write(&tx, OwnedTable::Tasks, &id)?;
             let task = fetch_task_or_not_found(&tx, &id)?;
             tx.commit()?;
             Ok(task)
@@ -943,10 +1068,8 @@ impl NotebookStore {
             fetch_task_or_not_found(&open.connection, &id)?;
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
-            tx.execute(
-                "UPDATE TrainingTasks SET Comment = ?2, UpdatedAt = ?3 WHERE Id = ?1",
-                params![&id, &comment, now],
-            )?;
+            set_task_comment_tx(&tx, &id, &comment, now)?;
+            mark_player_write(&tx, OwnedTable::Tasks, &id)?;
             let task = fetch_task_or_not_found(&tx, &id)?;
             tx.commit()?;
             Ok(task)
@@ -1066,36 +1189,9 @@ impl NotebookStore {
         let now = self.now_ms();
         let today = self.local_now().date();
         self.run_db("create_event", move |open, _max_entries, cancel| {
-            let count: i64 =
-                open.connection
-                    .query_row("SELECT COUNT(*) FROM CalendarEvents", [], |row| row.get(0))?;
-            if count as usize >= MAX_CALENDAR_EVENTS {
-                return Err(StoreOpError::Domain(NotebookError::Full));
-            }
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
-            tx.execute(
-                "INSERT INTO CalendarEvents ( \
-                    Id, Kind, Title, StartDate, EndDate, StartTime, EndTime, Location, Note, \
-                    RepeatWeekly, RepeatUntil, CreatedAt, UpdatedAt \
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
-                params![
-                    &id,
-                    event.kind.as_db(),
-                    &event.title,
-                    &event.start_date,
-                    &event.end_date,
-                    event.start_time.as_deref(),
-                    event.end_time.as_deref(),
-                    &event.location,
-                    &event.note,
-                    i64::from(event.repeat_weekly),
-                    event.repeat_until.as_deref(),
-                    now,
-                ],
-            )?;
-            let created =
-                fetch_event(&tx, &id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            let created = insert_event_tx(&tx, &id, &event, now)?;
             tx.commit()?;
             Ok(created)
         })
@@ -1118,26 +1214,8 @@ impl NotebookStore {
             }
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
-            tx.execute(
-                "UPDATE CalendarEvents SET Kind = ?2, Title = ?3, StartDate = ?4, EndDate = ?5, \
-                    StartTime = ?6, EndTime = ?7, Location = ?8, Note = ?9, RepeatWeekly = ?10, \
-                    RepeatUntil = ?11, UpdatedAt = ?12 \
-                 WHERE Id = ?1",
-                params![
-                    &id,
-                    event.kind.as_db(),
-                    &event.title,
-                    &event.start_date,
-                    &event.end_date,
-                    event.start_time.as_deref(),
-                    event.end_time.as_deref(),
-                    &event.location,
-                    &event.note,
-                    i64::from(event.repeat_weekly),
-                    event.repeat_until.as_deref(),
-                    now,
-                ],
-            )?;
+            update_event_tx(&tx, &id, &event, now)?;
+            mark_player_write(&tx, OwnedTable::Events, &id)?;
             let updated =
                 fetch_event(&tx, &id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             tx.commit()?;
@@ -1596,6 +1674,7 @@ mod tests {
             note: v.note,
             repeat_weekly: v.repeat_weekly,
             repeat_until: v.repeat_until,
+            coach_written: false,
             created_at: 0.0,
             updated_at: 0.0,
         }
@@ -2224,6 +2303,7 @@ mod tests {
             series_id: None,
             created_at: 0.0,
             updated_at: 0.0,
+            coach_written: false,
         };
         assert_eq!(
             format_task_line(&t, 4),

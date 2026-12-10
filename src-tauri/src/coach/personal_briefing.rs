@@ -18,8 +18,8 @@ use super::{
         list_materials_with_files,
         profile::ProfileField,
         truncate_chars, MaterialTime, MaterialTotals, NotebookEntry, NotebookEntryKind,
-        NotebookError, NotebookKindCounts, NotebookMapGroup, NotebookStore, PlayerProfile,
-        TrainingMaterial, TrainingMaterialListQuery, TrainingMaterialListResult,
+        NotebookEntryWriter, NotebookError, NotebookKindCounts, NotebookMapGroup, NotebookStore,
+        PlayerProfile, TrainingMaterial, TrainingMaterialListQuery, TrainingMaterialListResult,
         TrainingMinutesSummary, TrainingMinutesSummaryQuery, TrainingPlan, TrainingPlanState,
         TrainingReview, TrainingReviewPeriodKind, TrainingSessionNote,
         TrainingSessionNoteListQuery, MAX_PAGE_LIMIT, MAX_TRAINING_PAGE_LIMIT,
@@ -877,13 +877,26 @@ pub(crate) fn format_training_review(review: &TrainingReview, format: ReviewForm
     }
     for qa in &review.answers {
         lines.push(format!("Q: {}", qa.question));
-        lines.push(format!("A: {}", qa.answer.trim()));
+        // The answers the Coach saved stay apart from the player's own (area 3).
+        let by = if qa.writer == NotebookEntryWriter::Coach {
+            " (saved by you)"
+        } else {
+            ""
+        };
+        lines.push(format!("A{by}: {}", qa.answer.trim()));
     }
     if !review.ratings.is_empty() {
         let ratings: Vec<String> = review
             .ratings
             .iter()
-            .map(|r| format!("{}: {}", r.label, r.value))
+            .map(|r| {
+                let by = if r.writer == NotebookEntryWriter::Coach {
+                    " (saved by you)"
+                } else {
+                    ""
+                };
+                format!("{}: {}{by}", r.label, r.value)
+            })
             .collect();
         lines.push(format!("Ratings: {}", ratings.join(", ")));
     }

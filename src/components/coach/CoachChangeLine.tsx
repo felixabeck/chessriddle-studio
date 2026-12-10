@@ -2,7 +2,12 @@ import { Badge, Button, Group, Text } from "@mantine/core";
 import { useStore } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { CoachChangeAction, CoachChangeRecord, NotebookError } from "@/bindings";
+import type {
+  CoachChangeAction,
+  CoachChangeKind,
+  CoachChangeRecord,
+  NotebookError,
+} from "@/bindings";
 import { NotebookCommandError, notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { loadTurnDatabases } from "@/utils/coach/lookupDatabases";
@@ -29,6 +34,40 @@ function formatChangeAction(
       return t("Coach.Notebook.Changes.Action.Changed");
     case "archived":
       return t("Coach.Notebook.Changes.Action.Archived");
+    case "deleted":
+      return t("Coach.Notebook.Changes.Action.Deleted");
+  }
+}
+
+/** The kind a change line names beside its title; notes, principles and profile fields need none. */
+function formatChangeKind(
+  t: ReturnType<typeof useTranslation>["t"],
+  kind: CoachChangeKind,
+): string | null {
+  switch (kind) {
+    case "material":
+      return t("Coach.Notebook.Changes.Kind.Material");
+    case "lesson":
+      return t("Coach.Notebook.Kind.Lesson");
+    case "gameNote":
+      return t("Coach.Notebook.Changes.Kind.GameNote");
+    case "gameComment":
+      return t("Coach.Notebook.Changes.Kind.GameComment");
+    case "plan":
+      return t("Coach.Notebook.Changes.Kind.Plan");
+    case "task":
+      return t("Coach.Notebook.Changes.Kind.Task");
+    case "event":
+      return t("Coach.Notebook.Changes.Kind.Event");
+    case "sessionNote":
+      return t("Coach.Notebook.Changes.Kind.SessionNote");
+    case "review":
+      return t("Coach.Notebook.Changes.Kind.Review");
+    case "principle":
+    case "note":
+    case "coachNote":
+    case "profile":
+      return null;
   }
 }
 
@@ -233,6 +272,7 @@ export function CoachChangeLine({
   const isRunning = undoState.status === "running";
   const showUndoButton = !isUndone && change.canUndo && undoState.status !== "refused";
 
+  const kindLabel = formatChangeKind(t, change.entryKind);
   let statusText: string | null = null;
   let statusColor: "dimmed" | "danger" = "dimmed";
   if (isUndone) {
@@ -254,18 +294,9 @@ export function CoachChangeLine({
           <Badge size="sm" variant="light" color="gray">
             {formatChangeAction(t, change.action)}
           </Badge>
-          {(change.entryKind === "material" ||
-            change.entryKind === "lesson" ||
-            change.entryKind === "gameNote" ||
-            change.entryKind === "gameComment") && (
+          {kindLabel && (
             <Text size="sm" c="dimmed" data-testid={`coach-change-kind-${change.id}`}>
-              {change.entryKind === "material"
-                ? t("Coach.Notebook.Changes.Kind.Material")
-                : change.entryKind === "gameNote"
-                  ? t("Coach.Notebook.Changes.Kind.GameNote")
-                  : change.entryKind === "gameComment"
-                    ? t("Coach.Notebook.Changes.Kind.GameComment")
-                    : t("Coach.Notebook.Kind.Lesson")}
+              {kindLabel}
             </Text>
           )}
           <Text size="sm" fw={500} className={classes.coachChangeLineTitle}>

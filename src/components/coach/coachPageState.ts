@@ -1,6 +1,11 @@
 import type { TFunction } from "i18next";
 import { atom, type createStore } from "jotai";
-import type { NotebookError, PersonalPlanProposal, TrainingPlan } from "@/bindings";
+import type {
+    CoachChangeRecord,
+    NotebookError,
+    PersonalPlanProposal,
+    TrainingPlan,
+} from "@/bindings";
 import type { CoachNotebookKind, CoachSection, CoachTrainingView } from "@/routes/coach";
 import { coachRouteSearch, type CoachSearch, DEFAULT_COACH_TRAINING_VIEW } from "@/routes/coach";
 import {
@@ -189,8 +194,24 @@ export function openPlanProposalReview(
 }
 
 /**
- * "Show in calendar" for tasks added from a proposal: switches the Coach page to Training →
- * Calendar and asks the calendar to show `day`.
+ * Opens a tab of the Training section (area 3: where a Coach change of the plan, a material or a
+ * review is seen) and reloads its lists.
+ */
+export function openTrainingView(
+    atoms: AtomsStore,
+    navigate: (options: { to: "/coach"; search: CoachSearch }) => unknown,
+    view: CoachTrainingView,
+): void {
+    atoms.set(coachSectionAtom, "training");
+    atoms.set(coachTrainingViewAtom, view);
+    atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
+    void navigate({ to: "/coach", search: coachRouteSearch("training", undefined, view) });
+}
+
+/**
+ * "Show in calendar" for tasks added from a proposal, and Open on a Coach change of a task, a date
+ * or a session (area 3): switches the Coach page to Training → Calendar and asks the calendar to
+ * show `day`.
  */
 export function openTrainingCalendarDay(
     atoms: AtomsStore,
@@ -198,9 +219,41 @@ export function openTrainingCalendarDay(
     day: string,
 ): void {
     atoms.set(coachTrainingCalendarDayRequestAtom, day);
-    atoms.set(coachSectionAtom, "training");
-    atoms.set(coachTrainingViewAtom, "week");
-    void navigate({ to: "/coach", search: coachRouteSearch("training", undefined, "week") });
+    openTrainingView(atoms, navigate, "week");
+}
+
+/**
+ * Open on a Coach change of the training side (area 3): the plan, materials and reviews open
+ * their tab; a task, a date or a logged session opens the Calendar on its day (the Calendar tab
+ * when the change names no day). `false` for a change of another kind.
+ */
+export function openTrainingChange(
+    atoms: AtomsStore,
+    navigate: (options: { to: "/coach"; search: CoachSearch }) => unknown,
+    change: Pick<CoachChangeRecord, "entryKind" | "entryDate">,
+): boolean {
+    switch (change.entryKind) {
+        case "material":
+            openTrainingView(atoms, navigate, "materials");
+            return true;
+        case "plan":
+            openTrainingView(atoms, navigate, "plan");
+            return true;
+        case "review":
+            openTrainingView(atoms, navigate, "reviews");
+            return true;
+        case "task":
+        case "event":
+        case "sessionNote":
+            if (change.entryDate) {
+                openTrainingCalendarDay(atoms, navigate, change.entryDate);
+            } else {
+                openTrainingView(atoms, navigate, "week");
+            }
+            return true;
+        default:
+            return false;
+    }
 }
 
 /**

@@ -243,9 +243,10 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
     }
   }, [today]);
 
+  // A Coach turn that saved a review bumps the notebook revision, which changes the offers (area 3).
   useEffect(() => {
     void loadReviewOffers();
-  }, [loadReviewOffers]);
+  }, [loadReviewOffers, notebookRevision]);
 
   const handleSkipOffer = useCallback(
     async (offer: TrainingReviewOffer) => {

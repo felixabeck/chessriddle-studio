@@ -260,6 +260,7 @@ function boardAnswer(path: number[]) {
       status: "loaded" as const,
       changes: [
         {
+          entryDate: null,
           id: "change-1",
           changedAt: 1,
           turnId: "turn-1",

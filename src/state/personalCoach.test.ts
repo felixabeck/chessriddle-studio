@@ -858,6 +858,7 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
 
 function sampleChange(overrides: Partial<CoachChangeRecord> = {}): CoachChangeRecord {
     return {
+        entryDate: null,
         id: "chg-1",
         changedAt: 1732876800000,
         turnId: "turn-1",
@@ -894,13 +895,25 @@ describe("game-note and game-comment writing on the turn request and earlier ans
         const input = (call: number) => mocks.personalTurn.mock.calls[call][2];
         expect(input(0).writesGameNotes).toBe(true);
         expect(input(0).writesGameComments).toBe(true);
+        expect(input(0).writesTraining).toBe(true);
         // No tab holds a game with unsaved changes, so the turn names none.
         expect(input(0)).not.toHaveProperty("busyGames");
-        store.set(coachWritesAtom, { version: 2, gameNotes: false, gameComments: true });
+        store.set(coachWritesAtom, {
+            version: 3,
+            gameNotes: false,
+            gameComments: true,
+            training: false,
+        });
         await sendPersonalCoachMessage(store, sendOpts("Q2"));
         expect(input(1).writesGameNotes).toBe(false);
         expect(input(1).writesGameComments).toBe(true);
-        store.set(coachWritesAtom, { version: 2, gameNotes: true, gameComments: false });
+        expect(input(1).writesTraining).toBe(false);
+        store.set(coachWritesAtom, {
+            version: 3,
+            gameNotes: true,
+            gameComments: false,
+            training: true,
+        });
         await sendPersonalCoachMessage(store, sendOpts("Q3"));
         expect(input(2).writesGameNotes).toBe(true);
         expect(input(2).writesGameComments).toBe(false);
@@ -908,6 +921,7 @@ describe("game-note and game-comment writing on the turn request and earlier ans
         await sendPersonalCoachMessage(store, sendOpts("Q4"));
         expect(input(3).writesGameNotes).toBe(false);
         expect(input(3).writesGameComments).toBe(false);
+        expect(input(3).writesTraining).toBe(false);
     });
 
     test("a settled turn reads an earlier answer's loaded changes again and bumps the notebook once they were undone", async () => {

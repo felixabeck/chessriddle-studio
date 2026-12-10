@@ -29,6 +29,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 pub(crate) mod calendar;
+pub(crate) mod coach_training;
 pub(crate) mod profile;
 use calendar::V8_ADDITIONS_SQL;
 pub(crate) use profile::PlayerProfile;
@@ -40,7 +41,7 @@ use crate::{
         game_note_tools::ReviewSourceInput,
         material_file::{
             remove_after_material_delete, summaries_or_unavailable, MaterialFileInfo,
-            MaterialFileStore,
+            MaterialFileStore, MaterialStoreError,
         },
         review_cache::{is_valid_date_key, is_valid_sha256_hex},
         scoresheet_photo_store::is_valid_photo_id,
@@ -82,7 +83,8 @@ const SCHEMA_VERSION_V7: i32 = 7;
 const SCHEMA_VERSION_V8: i32 = 8;
 const SCHEMA_VERSION_V9: i32 = 9;
 const SCHEMA_VERSION_V10: i32 = 10;
-const SCHEMA_VERSION: i32 = 11;
+const SCHEMA_VERSION_V11: i32 = 11;
+const SCHEMA_VERSION: i32 = 12;
 const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -149,6 +151,9 @@ const NOTEBOOK_V8_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 const NOTEBOOK_V9_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 /// Schema 11 rebuilds a table under the same name, so version 10 requires the same tables.
 const NOTEBOOK_V10_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+/// Schema 12 adds columns and rebuilds a table under the same name, so version 11 requires the
+/// same tables.
+const NOTEBOOK_V11_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -187,6 +192,8 @@ const MIGRATION_V10_BACKUP_NAME: &str = "notebook-before-v10.db3";
 const MIGRATION_V10_TMP_NAME: &str = "notebook-before-v10.tmp";
 const MIGRATION_V11_BACKUP_NAME: &str = "notebook-before-v11.db3";
 const MIGRATION_V11_TMP_NAME: &str = "notebook-before-v11.tmp";
+const MIGRATION_V12_BACKUP_NAME: &str = "notebook-before-v12.db3";
+const MIGRATION_V12_TMP_NAME: &str = "notebook-before-v12.tmp";
 /// Maximum store changes of entries, profile fields and materials the Coach may make in a single
 /// turn (C2); game notes have their own cap.
 pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 6;
@@ -199,7 +206,8 @@ pub(crate) const MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN: usize = 20;
 /// Maximum changes one undo by ids takes: every change a turn may make.
 pub(crate) const MAX_COACH_UNDO_IDS: usize = MAX_COACH_CHANGES_PER_TURN
     + MAX_COACH_GAME_NOTE_CHANGES_PER_TURN
-    + MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN;
+    + MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN
+    + coach_training::MAX_COACH_TRAINING_CHANGES_PER_TURN;
 /// The newest game-comment changes that keep the game content their undo restores; an older one
 /// keeps its record but can no longer be undone (each content is at most 256 KiB).
 pub(crate) const MAX_COACH_GAME_COMMENT_CONTENTS: usize = 100;
@@ -410,9 +418,10 @@ impl NotebookEntryKind {
 
 /// Who currently owns an entry: `User` (the default; always for lessons and after any user action)
 /// or `Coach` (written by the Coach and not yet changed by the user) (C2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum NotebookEntryWriter {
+    #[default]
     User,
     Coach,
 }
@@ -482,6 +491,8 @@ pub(crate) enum CoachChangeAction {
     Written,
     Changed,
     Archived,
+    /// A training item the Coach deleted (area 3); `PreviousRow` holds it for undo.
+    Deleted,
 }
 
 impl CoachChangeAction {
@@ -490,6 +501,7 @@ impl CoachChangeAction {
             Self::Written => "written",
             Self::Changed => "changed",
             Self::Archived => "archived",
+            Self::Deleted => "deleted",
         }
     }
 
@@ -498,6 +510,7 @@ impl CoachChangeAction {
             "written" => Ok(Self::Written),
             "changed" => Ok(Self::Changed),
             "archived" => Ok(Self::Archived),
+            "deleted" => Ok(Self::Deleted),
             other => Err(rusqlite::Error::FromSqlConversionFailure(
                 3,
                 rusqlite::types::Type::Text,
@@ -527,6 +540,16 @@ pub(crate) enum CoachChangeKind {
     /// The Coach's comments and variations in a stored game (area 2); `entry_id` names the game
     /// by its source and, in a plain database, its id.
     GameComment,
+    /// The training plan (area 3); `entry_id` is `plan`.
+    Plan,
+    /// A calendar task (area 3); `entry_id` is the task's id.
+    Task,
+    /// A calendar date (area 3); `entry_id` is the date's id.
+    Event,
+    /// A logged training session (area 3); `entry_id` is the session note's id.
+    SessionNote,
+    /// A weekly or monthly review (area 3); `entry_id` is the review's id.
+    Review,
 }
 
 impl CoachChangeKind {
@@ -540,6 +563,11 @@ impl CoachChangeKind {
             Self::Material => "material",
             Self::GameNote => "gameNote",
             Self::GameComment => "gameComment",
+            Self::Plan => "plan",
+            Self::Task => "task",
+            Self::Event => "event",
+            Self::SessionNote => "sessionNote",
+            Self::Review => "review",
         }
     }
 
@@ -553,6 +581,11 @@ impl CoachChangeKind {
             "material" => Ok(Self::Material),
             "gameNote" => Ok(Self::GameNote),
             "gameComment" => Ok(Self::GameComment),
+            "plan" => Ok(Self::Plan),
+            "task" => Ok(Self::Task),
+            "event" => Ok(Self::Event),
+            "sessionNote" => Ok(Self::SessionNote),
+            "review" => Ok(Self::Review),
             other => Err(rusqlite::Error::FromSqlConversionFailure(
                 5,
                 rusqlite::types::Type::Text,
@@ -587,6 +620,9 @@ pub(crate) struct CoachChangeRecord {
     pub(crate) entry_id: String,
     pub(crate) entry_kind: CoachChangeKind,
     pub(crate) entry_title: String,
+    /// The day a training item falls on (area 3): a task's or session's day, a date's first day,
+    /// a review's first day; read from the item, or from the snapshot of a deleted one.
+    pub(crate) entry_date: Option<String>,
     pub(crate) undone: bool,
     pub(crate) can_undo: bool,
 }
@@ -1093,6 +1129,8 @@ pub(crate) struct TrainingSessionNote {
     pub(crate) material_id: Option<String>,
     pub(crate) material_title: Option<String>,
     pub(crate) text: String,
+    /// The Coach logged this session and the player has not changed it since (area 3).
+    pub(crate) coach_written: bool,
     pub(crate) created_at: f64,
     pub(crate) updated_at: f64,
 }
@@ -1190,6 +1228,10 @@ impl TrainingReviewPeriodKind {
 pub(crate) struct TrainingReviewAnswer {
     pub(crate) question: String,
     pub(crate) answer: String,
+    /// Who wrote the answer (area 3): the Coach's saved answer stays marked until the player
+    /// edits it. Absent in every review stored before, which reads as the player's.
+    #[serde(default)]
+    pub(crate) writer: NotebookEntryWriter,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -1197,6 +1239,9 @@ pub(crate) struct TrainingReviewAnswer {
 pub(crate) struct TrainingReviewRatingLine {
     pub(crate) label: String,
     pub(crate) value: u32,
+    /// Who entered the value (area 3); absent reads as the player's.
+    #[serde(default)]
+    pub(crate) writer: NotebookEntryWriter,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
@@ -2152,7 +2197,7 @@ impl NotebookStore {
             let mut session_notes = Vec::new();
             {
                 let mut stmt = open.connection.prepare(
-                    "SELECT s.Id, s.Date, s.Minutes, s.AreaId, a.Name, s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt \
+                    "SELECT s.Id, s.Date, s.Minutes, s.AreaId, a.Name, s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt, s.Writer \
                      FROM TrainingSessionNotes s \
                      LEFT JOIN TrainingAreas a ON a.Id = s.AreaId \
                      LEFT JOIN TrainingMaterials m ON m.Id = s.MaterialId \
@@ -3321,123 +3366,12 @@ impl NotebookStore {
         self.run_db("save_training_plan", move |open, _max_entries, cancel| {
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
-
-            let mut existing_ids = std::collections::HashSet::new();
-            {
-                let mut stmt = tx.prepare("SELECT Id FROM TrainingAreas")?;
-                let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-                for row in rows {
-                    if cancel.is_cancelled() {
-                        return Err(StoreOpError::Cancelled);
-                    }
-                    existing_ids.insert(row?);
-                }
-            }
-
-            let mut kept_ids = std::collections::HashSet::new();
-            for area in &validated.areas {
-                if let Some(id) = &area.id {
-                    if !existing_ids.contains(id) {
-                        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
-                    }
-                    kept_ids.insert(id.clone());
-                }
-            }
-
-            // Remove missing areas and clear their references in session notes, materials and tasks
-            // (foreign keys are not enforced in notebook.db3).
-            for old_id in existing_ids {
-                if !kept_ids.contains(&old_id) {
-                    tx.execute(
-                        "UPDATE TrainingSessionNotes SET AreaId = NULL WHERE AreaId = ?1",
-                        [&old_id],
-                    )?;
-                    tx.execute(
-                        "UPDATE TrainingMaterials SET AreaId = NULL WHERE AreaId = ?1",
-                        [&old_id],
-                    )?;
-                    tx.execute(
-                        "UPDATE TrainingTasks SET AreaId = NULL WHERE AreaId = ?1",
-                        [&old_id],
-                    )?;
-                    tx.execute("DELETE FROM TrainingAreas WHERE Id = ?1", [&old_id])?;
-                }
-            }
-
-            // Two-phase NameLower update so renaming an area beside a new one of its old name
-            // (or swapping two areas' names) never trips the UNIQUE constraint on NameLower.
-            // Leading NUL lies outside the valid name domain (validate_required_short rejects
-            // control characters), so temporary values can never collide with a real area name.
-            for kept_id in &kept_ids {
-                let tmp_lower = format!("\0tmp_{kept_id}");
-                tx.execute(
-                    "UPDATE TrainingAreas SET NameLower = ?1 WHERE Id = ?2",
-                    params![&tmp_lower, kept_id],
-                )?;
-            }
-
-            for (index, area) in validated.areas.iter().enumerate() {
-                let sort_order = index as i64;
-                let name_lower = area.name.to_lowercase();
-                let target = area.weekly_target_minutes.map(i64::from);
-                if let Some(id) = &area.id {
-                    tx.execute(
-                        "UPDATE TrainingAreas \
-                         SET Name = ?1, NameLower = ?2, WeeklyTargetMinutes = ?3, SortOrder = ?4 \
-                         WHERE Id = ?5",
-                        params![&area.name, &name_lower, target, sort_order, id],
-                    )?;
-                } else {
-                    let new_id = Uuid::new_v4().to_string();
-                    tx.execute(
-                        "INSERT INTO TrainingAreas (Id, Name, NameLower, WeeklyTargetMinutes, SortOrder) \
-                         VALUES (?1, ?2, ?3, ?4, ?5)",
-                        params![&new_id, &area.name, &name_lower, target, sort_order],
-                    )?;
-                }
-            }
-
-            tx.execute("DELETE FROM TrainingReviewQuestions", [])?;
-            for (index, text) in validated.weekly_questions.iter().enumerate() {
-                let id = Uuid::new_v4().to_string();
-                tx.execute(
-                    "INSERT INTO TrainingReviewQuestions (Id, PeriodKind, Text, SortOrder) \
-                     VALUES (?1, 'week', ?2, ?3)",
-                    params![&id, text, index as i64],
-                )?;
-            }
-            for (index, text) in validated.monthly_questions.iter().enumerate() {
-                let id = Uuid::new_v4().to_string();
-                tx.execute(
-                    "INSERT INTO TrainingReviewQuestions (Id, PeriodKind, Text, SortOrder) \
-                     VALUES (?1, 'month', ?2, ?3)",
-                    params![&id, text, index as i64],
-                )?;
-            }
-
-            let existing_created: Option<i64> = tx
-                .query_row("SELECT CreatedAt FROM TrainingPlan WHERE Id = 1", [], |row| {
-                    row.get(0)
-                })
-                .optional()?;
-            let created_at = existing_created.unwrap_or(now);
-            tx.execute(
-                "INSERT INTO TrainingPlan (Id, Goal, Note, FirstWeekday, CreatedAt, UpdatedAt) \
-                 VALUES (1, ?1, ?2, ?3, ?4, ?5) \
-                 ON CONFLICT(Id) DO UPDATE SET \
-                     Goal = excluded.Goal, \
-                     Note = excluded.Note, \
-                     FirstWeekday = excluded.FirstWeekday, \
-                     UpdatedAt = excluded.UpdatedAt",
-                params![
-                    &validated.goal,
-                    &validated.note,
-                    i64::from(validated.first_weekday),
-                    created_at,
-                    now,
-                ],
+            write_training_plan_tx(&tx, &validated, now, cancel)?;
+            coach_training::mark_player_write(
+                &tx,
+                coach_training::OwnedTable::Plan,
+                coach_training::PLAN_ENTRY_ID,
             )?;
-
             let plan = fetch_training_plan(&tx, cancel)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             tx.commit()?;
@@ -3635,28 +3569,12 @@ impl NotebookStore {
             if fetch_material_by_id(&open.connection, &id)?.is_none() {
                 return Err(StoreOpError::Domain(NotebookError::NotFound));
             }
-            if let Some(area_id) = &validated.area_id {
-                ensure_training_row_exists(&open.connection, TrainingRefTable::Areas, area_id)?;
-            }
 
             maybe_run_daily_backup(open, today, cancel);
 
             let tx = open.connection.unchecked_transaction()?;
-            tx.execute(
-                "UPDATE TrainingMaterials \
-                 SET Title = ?1, Kind = ?2, AreaId = ?3, Location = ?4, Note = ?5, UpdatedAt = ?6, \
-                     CoachChangeId = NULL \
-                 WHERE Id = ?7",
-                params![
-                    &validated.title,
-                    validated.kind.as_deref(),
-                    validated.area_id.as_deref(),
-                    validated.location.as_deref(),
-                    &validated.note,
-                    now,
-                    &id,
-                ],
-            )?;
+            update_material_tx(&tx, &id, &validated, now)?;
+            coach_training::mark_player_write(&tx, coach_training::OwnedTable::Materials, &id)?;
             let material = fetch_material_by_id(&tx, &id)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             tx.commit()?;
@@ -3684,11 +3602,8 @@ impl NotebookStore {
                 maybe_run_daily_backup(open, today, cancel);
 
                 let tx = open.connection.unchecked_transaction()?;
-                tx.execute(
-                    "UPDATE TrainingMaterials SET Finished = ?1, UpdatedAt = ?2, CoachChangeId = NULL \
-                     WHERE Id = ?3",
-                    params![i32::from(finished), now, &id],
-                )?;
+                set_material_finished_tx(&tx, &id, finished, now)?;
+                coach_training::mark_player_write(&tx, coach_training::OwnedTable::Materials, &id)?;
                 let material = fetch_material_by_id(&tx, &id)?
                     .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
                 tx.commit()?;
@@ -3787,7 +3702,7 @@ impl NotebookStore {
 
             let mut stmt = conn.prepare(
                 "SELECT s.Id, s.Date, s.Minutes, s.AreaId, a.Name, \
-                        s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt \
+                        s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt, s.Writer \
                  FROM TrainingSessionNotes s \
                  LEFT JOIN TrainingAreas a ON a.Id = s.AreaId \
                  LEFT JOIN TrainingMaterials m ON m.Id = s.MaterialId \
@@ -3864,45 +3779,10 @@ impl NotebookStore {
         let max_session_notes = self.max_session_notes;
 
         self.run_db("create_session_note", move |open, _max_entries, cancel| {
-            let count: i64 = open.connection.query_row(
-                "SELECT COUNT(*) FROM TrainingSessionNotes",
-                [],
-                |row| row.get(0),
-            )?;
-            if count >= max_session_notes as i64 {
-                return Err(StoreOpError::Domain(NotebookError::Full));
-            }
-            if let Some(area_id) = &validated.area_id {
-                ensure_training_row_exists(&open.connection, TrainingRefTable::Areas, area_id)?;
-            }
-            if let Some(material_id) = &validated.material_id {
-                ensure_training_row_exists(
-                    &open.connection,
-                    TrainingRefTable::Materials,
-                    material_id,
-                )?;
-            }
-
             maybe_run_daily_backup(open, today, cancel);
 
             let tx = open.connection.unchecked_transaction()?;
-            tx.execute(
-                "INSERT INTO TrainingSessionNotes ( \
-                    Id, Date, Minutes, AreaId, MaterialId, Text, CreatedAt, UpdatedAt \
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![
-                    &id,
-                    &validated.date,
-                    i64::from(validated.minutes),
-                    validated.area_id.as_deref(),
-                    validated.material_id.as_deref(),
-                    &validated.text,
-                    now,
-                    now,
-                ],
-            )?;
-            let note = fetch_session_note_by_id(&tx, &id)?
-                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            let note = insert_session_note_tx(&tx, &id, &validated, now, max_session_notes)?;
             tx.commit()?;
             Ok(note)
         })
@@ -3929,35 +3809,13 @@ impl NotebookStore {
             if fetch_session_note_by_id(&open.connection, &id)?.is_none() {
                 return Err(StoreOpError::Domain(NotebookError::NotFound));
             }
-            if let Some(area_id) = &validated.area_id {
-                ensure_training_row_exists(&open.connection, TrainingRefTable::Areas, area_id)?;
-            }
-            if let Some(material_id) = &validated.material_id {
-                ensure_training_row_exists(
-                    &open.connection,
-                    TrainingRefTable::Materials,
-                    material_id,
-                )?;
-            }
 
             maybe_run_daily_backup(open, today, cancel);
 
             let tx = open.connection.unchecked_transaction()?;
-            tx.execute(
-                "UPDATE TrainingSessionNotes \
-                 SET Date = ?1, Minutes = ?2, AreaId = ?3, MaterialId = ?4, Text = ?5, UpdatedAt = ?6 \
-                 WHERE Id = ?7",
-                params![
-                    &validated.date,
-                    i64::from(validated.minutes),
-                    validated.area_id.as_deref(),
-                    validated.material_id.as_deref(),
-                    &validated.text,
-                    now,
-                    &id,
-                ],
-            )?;
-            let note = fetch_session_note_by_id(&tx, &id)?
+            let note = update_session_note_tx(&tx, &id, &validated, now)?;
+            coach_training::mark_player_write(&tx, coach_training::OwnedTable::SessionNotes, &id)?;
+            let note = fetch_session_note_by_id(&tx, &note.id)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             tx.commit()?;
             Ok(note)
@@ -4232,6 +4090,7 @@ impl NotebookStore {
                  WHERE Id = ?4 AND Skipped = 0",
                     params![&answers_json, &ratings_json, now, &id],
                 )?;
+                coach_training::mark_player_write(&tx, coach_training::OwnedTable::Reviews, &id)?;
                 let review = fetch_training_review_by_id(&tx, &id)?
                     .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
                 tx.commit()?;
@@ -4534,6 +4393,7 @@ impl NotebookStore {
                     previous_writer: None,
                     previous_coach_change_id: None,
                     previous_game_note: None,
+                    previous_row: None,
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4628,6 +4488,7 @@ impl NotebookStore {
                     previous_writer: None,
                     previous_coach_change_id: mark.as_deref(),
                     previous_game_note: None,
+                    previous_row: None,
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4693,6 +4554,7 @@ impl NotebookStore {
                     previous_writer: None,
                     previous_coach_change_id: mark.as_deref(),
                     previous_game_note: None,
+                    previous_row: None,
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4750,8 +4612,8 @@ impl NotebookStore {
                 tx.execute(
                     "INSERT INTO TrainingMaterials ( \
                     Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt, \
-                    CoachChangeId \
-                 ) VALUES (?1, ?2, ?3, ?4, NULL, ?5, 0, ?6, ?7, ?8)",
+                    CoachChangeId, Writer \
+                 ) VALUES (?1, ?2, ?3, ?4, NULL, ?5, 0, ?6, ?7, ?8, 'coach')",
                     params![
                         &id,
                         &validated.title,
@@ -4779,6 +4641,7 @@ impl NotebookStore {
                         previous_writer: None,
                         previous_coach_change_id: None,
                         previous_game_note: None,
+                        previous_row: None,
                     },
                     #[cfg(test)]
                     false,
@@ -4835,10 +4698,10 @@ impl NotebookStore {
         self.run_db(
             "clear_material_coach_mark",
             move |open, _max_entries, _cancel| {
-                open.connection.execute(
-                    "UPDATE TrainingMaterials SET CoachChangeId = NULL \
-                 WHERE Id = ?1 AND CoachChangeId IS NOT NULL",
-                    params![&material_id],
+                coach_training::mark_player_write(
+                    &open.connection,
+                    coach_training::OwnedTable::Materials,
+                    &material_id,
                 )?;
                 Ok(())
             },
@@ -4890,7 +4753,7 @@ impl NotebookStore {
         }
 
         self.run_db("list_coach_changes", move |open, _max_entries, cancel| {
-            let mut stmt = open.connection.prepare(
+            let mut stmt = open.connection.prepare(&format!(
                 "SELECT \
                     c.Id, c.ChangedAt, c.TurnId, c.Action, c.EntryId, c.EntryKind, c.EntryTitle, \
                     c.Undone, \
@@ -4901,7 +4764,9 @@ impl NotebookStore {
                               OR (pp.Field IS NOT NULL AND pp.Writer = 'coach') \
                               OR (gn.AnalysisKey IS NOT NULL AND gn.CoachChangeId = c.Id) \
                               OR (c.EntryKind = 'gameComment' AND c.PreviousGame IS NOT NULL) \
-                              OR (m.Id IS NOT NULL AND m.CoachChangeId = c.Id \
+                              OR ({training_can_undo}) \
+                              OR (c.Action = 'written' AND m.Id IS NOT NULL \
+                                  AND m.CoachChangeId = c.Id \
                                   AND NOT EXISTS ( \
                                       SELECT 1 FROM TrainingSessionNotes s \
                                       WHERE s.MaterialId = m.Id) \
@@ -4916,10 +4781,11 @@ impl NotebookStore {
                          )) \
                         THEN 1 \
                         ELSE 0 \
-                    END AS CanUndo \
+                    END AS CanUndo, \
+                    {training_entry_date} AS EntryDate \
                  FROM CoachChanges c \
                  LEFT JOIN Entries e \
-                     ON c.EntryKind NOT IN ('profile', 'material', 'gameNote', 'gameComment') \
+                     ON c.EntryKind IN ('principle', 'lesson', 'note', 'coachNote') \
                     AND e.Id = c.EntryId \
                  LEFT JOIN PlayerProfile pp ON c.EntryKind = 'profile' AND pp.Field = c.EntryId \
                  LEFT JOIN TrainingMaterials m ON c.EntryKind = 'material' AND m.Id = c.EntryId \
@@ -4928,7 +4794,9 @@ impl NotebookStore {
                  WHERE (?1 IS NULL OR c.TurnId = ?1) \
                  ORDER BY c.Seq DESC \
                  LIMIT ?2",
-            )?;
+                training_can_undo = coach_training::TRAINING_CAN_UNDO_SQL,
+                training_entry_date = coach_training::TRAINING_ENTRY_DATE_SQL,
+            ))?;
             // One turn's list holds every change of the turn (bounded by the per-turn caps);
             // the list across turns keeps its limit. A negative LIMIT is none in SQLite.
             let limit = if turn_id.is_some() {
@@ -5200,6 +5068,34 @@ impl NotebookStore {
         .await
     }
 
+    /// Whether a Coach training change can still be undone, changing nothing (area 3): checked
+    /// before a material's kept text is swapped back, so a refused undo never touches the file.
+    pub(crate) async fn coach_change_undoable(
+        self: &Arc<Self>,
+        change_id: String,
+    ) -> Result<bool, NotebookError> {
+        validate_id(&change_id)?;
+        self.run_db(
+            "coach_change_undoable",
+            move |open, _max_entries, _cancel| {
+                let Some(record) = read_coach_change_row(&open.connection, &change_id)? else {
+                    return Ok(false);
+                };
+                if record.undone {
+                    return Ok(false);
+                }
+                match coach_training::check_undoable(&open.connection, &record, &change_id) {
+                    Ok(_) => Ok(true),
+                    Err(StoreOpError::Domain(
+                        NotebookError::InvalidInput | NotebookError::NotFound,
+                    )) => Ok(false),
+                    Err(other) => Err(other),
+                }
+            },
+        )
+        .await
+    }
+
     /// Writes a game note for the Coach (Coach write access, area 1) in one transaction: a game
     /// without a note gets one (the Coach's); a game with one gets the incoming content added
     /// ([`GameNoteWriteMode::Add`], through [`merge_into_note`]) or replaces the note's content
@@ -5376,6 +5272,7 @@ impl NotebookStore {
                     previous_writer: None,
                     previous_coach_change_id: None,
                     previous_game_note: previous.as_deref(),
+                    previous_row: None,
                 },
                 #[cfg(test)]
                 false,
@@ -6205,6 +6102,69 @@ const V11_ADDITIONS_SQL: &str = "\
     CREATE INDEX CoachChangesByEntry \
         ON CoachChanges(EntryId, Seq DESC);";
 
+/// Coach write access, area 3 (the training side): `CoachChanges` rebuilt to admit the plan,
+/// tasks, dates, session notes and reviews, the `deleted` action, and `PreviousRow` (the JSON
+/// snapshot of the item before a change or delete); the training tables gain the Coach's mark
+/// (`CoachChangeId`) and their writer (`Writer`: `user` for every existing row, except a material
+/// the Coach created and the player has not touched since, which stays the Coach's).
+const V12_ADDITIONS_SQL: &str = "\
+    CREATE TABLE CoachChanges_v12 ( \
+        Seq INTEGER PRIMARY KEY AUTOINCREMENT, \
+        Id TEXT NOT NULL UNIQUE, \
+        ChangedAt INTEGER NOT NULL, \
+        TurnId TEXT NOT NULL, \
+        Action TEXT NOT NULL CHECK (Action IN ('written', 'changed', 'archived', 'deleted')), \
+        EntryId TEXT NOT NULL, \
+        EntryKind TEXT NOT NULL CHECK (EntryKind IN ( \
+            'principle', 'lesson', 'note', 'coachNote', 'profile', 'material', 'gameNote', \
+            'gameComment', 'plan', 'task', 'event', 'sessionNote', 'review' \
+        )), \
+        EntryTitle TEXT NOT NULL, \
+        PreviousTitle TEXT, \
+        PreviousBody TEXT, \
+        PreviousGroup TEXT, \
+        PreviousWriter TEXT CHECK (PreviousWriter IS NULL OR PreviousWriter IN ('user', 'coach')), \
+        PreviousCoachChangeId TEXT, \
+        PreviousGameNote TEXT, \
+        PreviousGame TEXT, \
+        PreviousRow TEXT, \
+        Undone INTEGER NOT NULL DEFAULT 0 CHECK (Undone IN (0, 1)) \
+    ); \
+    INSERT INTO CoachChanges_v12 ( \
+        Seq, Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+        PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
+        PreviousGameNote, PreviousGame, PreviousRow, Undone \
+    ) \
+    SELECT \
+        Seq, Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+        PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
+        PreviousGameNote, PreviousGame, NULL, Undone \
+    FROM CoachChanges; \
+    DROP TABLE CoachChanges; \
+    ALTER TABLE CoachChanges_v12 RENAME TO CoachChanges; \
+    CREATE INDEX CoachChangesByTurn \
+        ON CoachChanges(TurnId, Seq DESC); \
+    CREATE INDEX CoachChangesByEntry \
+        ON CoachChanges(EntryId, Seq DESC); \
+    ALTER TABLE TrainingPlan ADD COLUMN CoachChangeId TEXT; \
+    ALTER TABLE TrainingPlan ADD COLUMN Writer TEXT NOT NULL DEFAULT 'user' \
+        CHECK (Writer IN ('user', 'coach')); \
+    ALTER TABLE TrainingTasks ADD COLUMN CoachChangeId TEXT; \
+    ALTER TABLE TrainingTasks ADD COLUMN Writer TEXT NOT NULL DEFAULT 'user' \
+        CHECK (Writer IN ('user', 'coach')); \
+    ALTER TABLE CalendarEvents ADD COLUMN CoachChangeId TEXT; \
+    ALTER TABLE CalendarEvents ADD COLUMN Writer TEXT NOT NULL DEFAULT 'user' \
+        CHECK (Writer IN ('user', 'coach')); \
+    ALTER TABLE TrainingSessionNotes ADD COLUMN CoachChangeId TEXT; \
+    ALTER TABLE TrainingSessionNotes ADD COLUMN Writer TEXT NOT NULL DEFAULT 'user' \
+        CHECK (Writer IN ('user', 'coach')); \
+    ALTER TABLE TrainingReviews ADD COLUMN CoachChangeId TEXT; \
+    ALTER TABLE TrainingReviews ADD COLUMN Writer TEXT NOT NULL DEFAULT 'user' \
+        CHECK (Writer IN ('user', 'coach')); \
+    ALTER TABLE TrainingMaterials ADD COLUMN Writer TEXT NOT NULL DEFAULT 'user' \
+        CHECK (Writer IN ('user', 'coach')); \
+    UPDATE TrainingMaterials SET Writer = 'coach' WHERE CoachChangeId IS NOT NULL;";
+
 fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
@@ -6222,6 +6182,7 @@ fn notebook_schema_sql() -> String {
          {V9_ADDITIONS_SQL} \
          {V10_ADDITIONS_SQL} \
          {V11_ADDITIONS_SQL} \
+         {V12_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
@@ -6307,6 +6268,29 @@ fn notebook_v10_schema_sql() -> String {
          {V9_ADDITIONS_SQL} \
          {V10_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION_V10}; \
+         COMMIT;"
+    )
+}
+
+#[cfg(test)]
+fn notebook_v11_schema_sql() -> String {
+    format!(
+        "PRAGMA journal_mode=DELETE; \
+         PRAGMA synchronous=NORMAL; \
+         PRAGMA temp_store=FILE; \
+         BEGIN IMMEDIATE; \
+         {V1_ENTRIES_SCHEMA_SQL} \
+         {V2_ADDITIONS_SQL} \
+         {V3_ADDITIONS_SQL} \
+         {V4_ADDITIONS_SQL} \
+         {V5_ADDITIONS_SQL} \
+         {V6_ADDITIONS_SQL} \
+         {V7_ADDITIONS_SQL} \
+         {V8_ADDITIONS_SQL} \
+         {V9_ADDITIONS_SQL} \
+         {V10_ADDITIONS_SQL} \
+         {V11_ADDITIONS_SQL} \
+         PRAGMA user_version = {SCHEMA_VERSION_V11}; \
          COMMIT;"
     )
 }
@@ -6486,11 +6470,19 @@ const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V10,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V11,
         from_required_tables: NOTEBOOK_V10_REQUIRED_TABLES,
         additions_sql: V11_ADDITIONS_SQL,
         backup_name: MIGRATION_V11_BACKUP_NAME,
         tmp_name: MIGRATION_V11_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V11,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V11_REQUIRED_TABLES,
+        additions_sql: V12_ADDITIONS_SQL,
+        backup_name: MIGRATION_V12_BACKUP_NAME,
+        tmp_name: MIGRATION_V12_TMP_NAME,
     },
 ];
 
@@ -6808,7 +6800,7 @@ fn open_notebook_store(
                     found @ (SCHEMA_VERSION_V1 | SCHEMA_VERSION_V2 | SCHEMA_VERSION_V3
                     | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5 | SCHEMA_VERSION_V6
                     | SCHEMA_VERSION_V7 | SCHEMA_VERSION_V8 | SCHEMA_VERSION_V9
-                    | SCHEMA_VERSION_V10),
+                    | SCHEMA_VERSION_V10 | SCHEMA_VERSION_V11),
                 ..
             }) => migrate_notebook_from(
                 dir,
@@ -8212,6 +8204,8 @@ struct StoredCoachChangeRow {
     previous_writer: Option<NotebookEntryWriter>,
     previous_coach_change_id: Option<String>,
     previous_game_note: Option<String>,
+    /// The training item a change or delete replaced (area 3, schema 12).
+    previous_row: Option<String>,
     entry_title: String,
     turn_id: String,
 }
@@ -8232,6 +8226,7 @@ fn row_to_coach_change(row: &rusqlite::Row<'_>) -> rusqlite::Result<CoachChangeR
         entry_id: row.get(4)?,
         entry_kind,
         entry_title: row.get(6)?,
+        entry_date: row.get(9)?,
         undone: undone_raw != 0,
         can_undo: can_undo_raw != 0,
     })
@@ -8253,6 +8248,8 @@ struct NewCoachChange<'a> {
     previous_coach_change_id: Option<&'a str>,
     /// The complete game note a Coach change of a game note replaced, as JSON (schema 10).
     previous_game_note: Option<&'a str>,
+    /// The training item a Coach change or delete replaced, as JSON (schema 12).
+    previous_row: Option<&'a str>,
 }
 
 /// What the Coach is about to do with an entry (step 21, D): only an archive is refused for a
@@ -8416,6 +8413,9 @@ pub(crate) struct PlannedCoachChange {
     pub(crate) title: Option<String>,
     pub(crate) undone: bool,
     pub(crate) previous_game: Option<String>,
+    /// A material change that replaced the text (area 3): the material and the key its replaced
+    /// file is kept under.
+    pub(crate) material_text: Option<(String, String)>,
 }
 
 fn planned_changes(
@@ -8426,12 +8426,20 @@ fn planned_changes(
     for id in ids {
         let row = conn
             .query_row(
-                "SELECT Seq, EntryKind, EntryTitle, Undone, PreviousGame \
+                "SELECT Seq, EntryKind, EntryTitle, Undone, PreviousGame, EntryId, Action, \
+                        PreviousRow \
                  FROM CoachChanges WHERE Id = ?1",
                 params![id],
                 |row| {
                     let kind: String = row.get(1)?;
                     let undone: i32 = row.get(3)?;
+                    let entry_id: String = row.get(5)?;
+                    let action: String = row.get(6)?;
+                    let previous_row: Option<String> = row.get(7)?;
+                    let material_text = (kind == "material" && action == "changed")
+                        .then(|| coach_training::material_undo_key(previous_row.as_deref()))
+                        .flatten()
+                        .map(|key| (entry_id, key));
                     Ok(PlannedCoachChange {
                         change_id: id.clone(),
                         seq: row.get(0)?,
@@ -8439,6 +8447,7 @@ fn planned_changes(
                         title: Some(row.get(2)?),
                         undone: undone != 0,
                         previous_game: row.get(4)?,
+                        material_text,
                     })
                 },
             )
@@ -8450,6 +8459,7 @@ fn planned_changes(
             title: None,
             undone: false,
             previous_game: None,
+            material_text: None,
         }));
     }
     Ok(changes)
@@ -8558,7 +8568,7 @@ fn read_coach_change_row(
     conn.query_row(
         "SELECT Seq, Action, EntryId, PreviousTitle, PreviousBody, PreviousGroup, Undone, \
                 EntryKind, PreviousWriter, PreviousCoachChangeId, PreviousGameNote, EntryTitle, \
-                TurnId \
+                TurnId, PreviousRow \
          FROM CoachChanges WHERE Id = ?1",
         params![change_id],
         |row| {
@@ -8583,6 +8593,7 @@ fn read_coach_change_row(
                 previous_game_note: row.get(10)?,
                 entry_title: row.get(11)?,
                 turn_id: row.get(12)?,
+                previous_row: row.get(13)?,
             })
         },
     )
@@ -8621,7 +8632,19 @@ fn undo_one_coach_change(
             profile::undo_profile_change(conn, &record, change_id, now)?;
             None
         }
+        CoachChangeKind::Material if record.action == CoachChangeAction::Changed => {
+            coach_training::undo_training_change(conn, &record, change_id)?;
+            None
+        }
         CoachChangeKind::Material => Some(undo_coach_material(conn, &record, change_id)?),
+        CoachChangeKind::Plan
+        | CoachChangeKind::Task
+        | CoachChangeKind::Event
+        | CoachChangeKind::SessionNote
+        | CoachChangeKind::Review => {
+            coach_training::undo_training_change(conn, &record, change_id)?;
+            None
+        }
         CoachChangeKind::GameNote => {
             undo_coach_game_note(conn, &record, change_id)?;
             None
@@ -8706,6 +8729,15 @@ fn undo_coach_entry(
                     &record.entry_id,
                 ],
             )?;
+        }
+        CoachChangeAction::Deleted => {
+            log::warn!(
+                "notebook: coach change record {} of turn {} deletes entry {} (category=coach_change_corrupt)",
+                change_id,
+                record.turn_id,
+                record.entry_id
+            );
+            return Err(StoreOpError::Domain(NotebookError::Storage));
         }
         CoachChangeAction::Archived => {
             conn.execute(
@@ -8805,7 +8837,7 @@ fn undo_coach_game_note(
                 },
             )?;
         }
-        CoachChangeAction::Archived => {
+        CoachChangeAction::Archived | CoachChangeAction::Deleted => {
             log::warn!(
                 "notebook: coach change record {change_id} of turn {} archives game note {} (category=coach_change_corrupt)",
                 record.turn_id,
@@ -8980,8 +9012,8 @@ fn record_coach_change(
         "INSERT INTO CoachChanges ( \
             Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
             PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
-            PreviousGameNote, Undone \
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0)",
+            PreviousGameNote, PreviousRow, Undone \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0)",
         params![
             change.change_id,
             change.changed_at,
@@ -8996,6 +9028,7 @@ fn record_coach_change(
             change.previous_writer.map(NotebookEntryWriter::as_str),
             change.previous_coach_change_id,
             change.previous_game_note,
+            change.previous_row,
         ],
     )?;
     prune_coach_changes_log(tx)?;
@@ -9008,7 +9041,9 @@ fn ensure_coach_turn_change_capacity(
 ) -> Result<(), StoreOpError<NotebookError>> {
     let count: i64 = tx.query_row(
         "SELECT COUNT(*) FROM CoachChanges \
-         WHERE TurnId = ?1 AND EntryKind NOT IN ('gameNote', 'gameComment')",
+         WHERE TurnId = ?1 AND EntryKind IN ('principle', 'lesson', 'note', 'coachNote', 'profile', \
+             'material') \
+           AND NOT (EntryKind = 'material' AND Action = 'changed')",
         params![turn_id],
         |row| row.get(0),
     )?;
@@ -10216,6 +10251,135 @@ struct ValidatedTrainingPlan {
     monthly_questions: Vec<String>,
 }
 
+/// Writes the whole plan inside the caller's transaction (the player's save and the Coach's
+/// write share it): areas kept by id, removed areas cleared from session notes, materials and
+/// tasks, questions replaced, the plan row created or updated.
+fn write_training_plan_tx(
+    tx: &Connection,
+    validated: &ValidatedTrainingPlan,
+    now: i64,
+    cancel: &CancellationToken,
+) -> Result<(), StoreOpError<NotebookError>> {
+    let mut existing_ids = std::collections::HashSet::new();
+    {
+        let mut stmt = tx.prepare("SELECT Id FROM TrainingAreas")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            if cancel.is_cancelled() {
+                return Err(StoreOpError::Cancelled);
+            }
+            existing_ids.insert(row?);
+        }
+    }
+
+    let mut kept_ids = std::collections::HashSet::new();
+    for area in &validated.areas {
+        if let Some(id) = &area.id {
+            if !existing_ids.contains(id) {
+                return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+            }
+            kept_ids.insert(id.clone());
+        }
+    }
+
+    // Remove missing areas and clear their references in session notes, materials and tasks
+    // (foreign keys are not enforced in notebook.db3).
+    for old_id in existing_ids {
+        if !kept_ids.contains(&old_id) {
+            tx.execute(
+                "UPDATE TrainingSessionNotes SET AreaId = NULL WHERE AreaId = ?1",
+                [&old_id],
+            )?;
+            tx.execute(
+                "UPDATE TrainingMaterials SET AreaId = NULL WHERE AreaId = ?1",
+                [&old_id],
+            )?;
+            tx.execute(
+                "UPDATE TrainingTasks SET AreaId = NULL WHERE AreaId = ?1",
+                [&old_id],
+            )?;
+            tx.execute("DELETE FROM TrainingAreas WHERE Id = ?1", [&old_id])?;
+        }
+    }
+
+    // Two-phase NameLower update so renaming an area beside a new one of its old name
+    // (or swapping two areas' names) never trips the UNIQUE constraint on NameLower.
+    // Leading NUL lies outside the valid name domain (validate_required_short rejects
+    // control characters), so temporary values can never collide with a real area name.
+    for kept_id in &kept_ids {
+        let tmp_lower = format!("\0tmp_{kept_id}");
+        tx.execute(
+            "UPDATE TrainingAreas SET NameLower = ?1 WHERE Id = ?2",
+            params![&tmp_lower, kept_id],
+        )?;
+    }
+
+    for (index, area) in validated.areas.iter().enumerate() {
+        let sort_order = index as i64;
+        let name_lower = area.name.to_lowercase();
+        let target = area.weekly_target_minutes.map(i64::from);
+        if let Some(id) = &area.id {
+            tx.execute(
+                "UPDATE TrainingAreas \
+                 SET Name = ?1, NameLower = ?2, WeeklyTargetMinutes = ?3, SortOrder = ?4 \
+                 WHERE Id = ?5",
+                params![&area.name, &name_lower, target, sort_order, id],
+            )?;
+        } else {
+            let new_id = Uuid::new_v4().to_string();
+            tx.execute(
+                "INSERT INTO TrainingAreas (Id, Name, NameLower, WeeklyTargetMinutes, SortOrder) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![&new_id, &area.name, &name_lower, target, sort_order],
+            )?;
+        }
+    }
+
+    tx.execute("DELETE FROM TrainingReviewQuestions", [])?;
+    for (index, text) in validated.weekly_questions.iter().enumerate() {
+        let id = Uuid::new_v4().to_string();
+        tx.execute(
+            "INSERT INTO TrainingReviewQuestions (Id, PeriodKind, Text, SortOrder) \
+             VALUES (?1, 'week', ?2, ?3)",
+            params![&id, text, index as i64],
+        )?;
+    }
+    for (index, text) in validated.monthly_questions.iter().enumerate() {
+        let id = Uuid::new_v4().to_string();
+        tx.execute(
+            "INSERT INTO TrainingReviewQuestions (Id, PeriodKind, Text, SortOrder) \
+             VALUES (?1, 'month', ?2, ?3)",
+            params![&id, text, index as i64],
+        )?;
+    }
+
+    let existing_created: Option<i64> = tx
+        .query_row(
+            "SELECT CreatedAt FROM TrainingPlan WHERE Id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let created_at = existing_created.unwrap_or(now);
+    tx.execute(
+        "INSERT INTO TrainingPlan (Id, Goal, Note, FirstWeekday, CreatedAt, UpdatedAt) \
+         VALUES (1, ?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT(Id) DO UPDATE SET \
+             Goal = excluded.Goal, \
+             Note = excluded.Note, \
+             FirstWeekday = excluded.FirstWeekday, \
+             UpdatedAt = excluded.UpdatedAt",
+        params![
+            &validated.goal,
+            &validated.note,
+            i64::from(validated.first_weekday),
+            created_at,
+            now,
+        ],
+    )?;
+    Ok(())
+}
+
 fn validate_training_plan_input(
     input: SaveTrainingPlanInput,
 ) -> Result<ValidatedTrainingPlan, NotebookError> {
@@ -10470,6 +10634,54 @@ fn fetch_material_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<
     .optional()
 }
 
+/// Changes a material's details inside the caller's transaction (the player's edit and the
+/// Coach's share it): `NotFound` for a missing material, `InvalidInput` for a missing area.
+fn update_material_tx(
+    conn: &Connection,
+    id: &str,
+    validated: &ValidatedMaterialFields,
+    now: i64,
+) -> Result<(), StoreOpError<NotebookError>> {
+    if fetch_material_by_id(conn, id)?.is_none() {
+        return Err(StoreOpError::Domain(NotebookError::NotFound));
+    }
+    if let Some(area_id) = &validated.area_id {
+        ensure_training_row_exists(conn, TrainingRefTable::Areas, area_id)?;
+    }
+    conn.execute(
+        "UPDATE TrainingMaterials \
+         SET Title = ?1, Kind = ?2, AreaId = ?3, Location = ?4, Note = ?5, UpdatedAt = ?6 \
+         WHERE Id = ?7",
+        params![
+            &validated.title,
+            validated.kind.as_deref(),
+            validated.area_id.as_deref(),
+            validated.location.as_deref(),
+            &validated.note,
+            now,
+            id,
+        ],
+    )?;
+    Ok(())
+}
+
+/// Marks a material finished or not inside the caller's transaction.
+fn set_material_finished_tx(
+    conn: &Connection,
+    id: &str,
+    finished: bool,
+    now: i64,
+) -> Result<(), StoreOpError<NotebookError>> {
+    let changed = conn.execute(
+        "UPDATE TrainingMaterials SET Finished = ?1, UpdatedAt = ?2 WHERE Id = ?3",
+        params![i32::from(finished), now, id],
+    )?;
+    if changed == 0 {
+        return Err(StoreOpError::Domain(NotebookError::NotFound));
+    }
+    Ok(())
+}
+
 struct ValidatedSessionNoteFields {
     date: String,
     minutes: u32,
@@ -10501,10 +10713,87 @@ fn validate_session_note_fields(
     })
 }
 
+/// Checks a session note's area and material exist (`InvalidInput` otherwise).
+fn ensure_session_note_refs(
+    conn: &Connection,
+    validated: &ValidatedSessionNoteFields,
+) -> Result<(), StoreOpError<NotebookError>> {
+    if let Some(area_id) = &validated.area_id {
+        ensure_training_row_exists(conn, TrainingRefTable::Areas, area_id)?;
+    }
+    if let Some(material_id) = &validated.material_id {
+        ensure_training_row_exists(conn, TrainingRefTable::Materials, material_id)?;
+    }
+    Ok(())
+}
+
+/// Logs a session inside the caller's transaction (the player's and the Coach's share it):
+/// `Full` past `max_session_notes`.
+fn insert_session_note_tx(
+    conn: &Connection,
+    id: &str,
+    validated: &ValidatedSessionNoteFields,
+    now: i64,
+    max_session_notes: usize,
+) -> Result<TrainingSessionNote, StoreOpError<NotebookError>> {
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM TrainingSessionNotes", [], |row| {
+        row.get(0)
+    })?;
+    if count >= max_session_notes as i64 {
+        return Err(StoreOpError::Domain(NotebookError::Full));
+    }
+    ensure_session_note_refs(conn, validated)?;
+    conn.execute(
+        "INSERT INTO TrainingSessionNotes ( \
+            Id, Date, Minutes, AreaId, MaterialId, Text, CreatedAt, UpdatedAt \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            id,
+            &validated.date,
+            i64::from(validated.minutes),
+            validated.area_id.as_deref(),
+            validated.material_id.as_deref(),
+            &validated.text,
+            now,
+            now,
+        ],
+    )?;
+    fetch_session_note_by_id(conn, id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))
+}
+
+/// Changes a logged session inside the caller's transaction.
+fn update_session_note_tx(
+    conn: &Connection,
+    id: &str,
+    validated: &ValidatedSessionNoteFields,
+    now: i64,
+) -> Result<TrainingSessionNote, StoreOpError<NotebookError>> {
+    if fetch_session_note_by_id(conn, id)?.is_none() {
+        return Err(StoreOpError::Domain(NotebookError::NotFound));
+    }
+    ensure_session_note_refs(conn, validated)?;
+    conn.execute(
+        "UPDATE TrainingSessionNotes \
+         SET Date = ?1, Minutes = ?2, AreaId = ?3, MaterialId = ?4, Text = ?5, UpdatedAt = ?6 \
+         WHERE Id = ?7",
+        params![
+            &validated.date,
+            i64::from(validated.minutes),
+            validated.area_id.as_deref(),
+            validated.material_id.as_deref(),
+            &validated.text,
+            now,
+            id,
+        ],
+    )?;
+    fetch_session_note_by_id(conn, id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))
+}
+
 fn row_to_session_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrainingSessionNote> {
     let minutes: i64 = row.get(2)?;
     let created_at: i64 = row.get(8)?;
     let updated_at: i64 = row.get(9)?;
+    let writer: String = row.get(10)?;
     Ok(TrainingSessionNote {
         id: row.get(0)?,
         date: row.get(1)?,
@@ -10514,6 +10803,7 @@ fn row_to_session_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrainingSess
         material_id: row.get(5)?,
         material_title: row.get(6)?,
         text: row.get(7)?,
+        coach_written: writer == "coach",
         created_at: created_at as f64,
         updated_at: updated_at as f64,
     })
@@ -10525,7 +10815,7 @@ fn fetch_session_note_by_id(
 ) -> rusqlite::Result<Option<TrainingSessionNote>> {
     conn.query_row(
         "SELECT s.Id, s.Date, s.Minutes, s.AreaId, a.Name, \
-                s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt \
+                s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt, s.Writer \
          FROM TrainingSessionNotes s \
          LEFT JOIN TrainingAreas a ON a.Id = s.AreaId \
          LEFT JOIN TrainingMaterials m ON m.Id = s.MaterialId \
@@ -10708,6 +10998,7 @@ fn validate_review_answers(
         out.push(TrainingReviewAnswer {
             question: trimmed_q.to_string(),
             answer: item.answer.clone(),
+            writer: item.writer,
         });
     }
     Ok(out)
@@ -10728,6 +11019,7 @@ fn validate_review_ratings(
         out.push(TrainingReviewRatingLine {
             label,
             value: line.value,
+            writer: line.writer,
         });
     }
     Ok(out)
@@ -10929,7 +11221,54 @@ pub(crate) async fn notebook_list_coach_changes(
     turn_id: Option<String>,
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<CoachChangeRecord>, NotebookError> {
-    state.notebook.list_coach_changes(turn_id).await
+    list_coach_changes_with_files(&state.notebook, &state.material_files, turn_id).await
+}
+
+/// The Coach's changes, where a material text replacement whose kept file the bound dropped
+/// (or that the file store cannot confirm) is no longer offered for undo (area 3, D-files).
+pub(crate) async fn list_coach_changes_with_files(
+    notebook: &Arc<NotebookStore>,
+    files: &MaterialFileStore,
+    turn_id: Option<String>,
+) -> Result<Vec<CoachChangeRecord>, NotebookError> {
+    let mut changes = notebook.list_coach_changes(turn_id).await?;
+    let mut keyed = Vec::new();
+    for (index, change) in changes.iter().enumerate() {
+        if change.can_undo
+            && change.entry_kind == CoachChangeKind::Material
+            && change.action == CoachChangeAction::Changed
+        {
+            if let Some(planned) = notebook.planned_coach_change(change.id.clone()).await? {
+                if let Some((_, key)) = planned.material_text {
+                    keyed.push((index, key));
+                }
+            }
+        }
+    }
+    if keyed.is_empty() {
+        return Ok(changes);
+    }
+    let kept = match files
+        .kept_keys(keyed.iter().map(|(_, key)| key.clone()).collect())
+        .await
+    {
+        Ok(kept) => kept,
+        Err(MaterialStoreError::Cancelled) => return Err(NotebookError::Cancelled),
+        // Without the file store the kept texts cannot be confirmed: not offered for undo.
+        Err(error) => {
+            log::warn!(
+                "notebook: the kept material texts could not be read: {}",
+                error.category()
+            );
+            std::collections::HashSet::new()
+        }
+    };
+    for (index, key) in keyed {
+        if !kept.contains(&key) {
+            changes[index].can_undo = false;
+        }
+    }
+    Ok(changes)
 }
 
 #[tauri::command]
@@ -11047,6 +11386,93 @@ pub(crate) async fn undo_coach_change_with_file(
         remove_after_material_delete(files, material_id).await;
     }
     Ok(())
+}
+
+/// What swapping a material's kept text came to.
+enum Swap {
+    Done,
+    NothingKept,
+    Failed,
+}
+
+/// What the undo of a Coach text replacement came to (area 3, D-files).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MaterialTextUndo {
+    Undone,
+    /// The change can no longer be undone (the player changed the material, or the kept file
+    /// was dropped by the bound); nothing changed.
+    Skipped,
+    /// The file could not be restored; the change stays and can be undone later.
+    Failed,
+}
+
+/// Undoes a Coach material change that replaced the text (D-files, the game-comment order): the
+/// notebook's precondition is checked first, so a change the player overtook never touches the
+/// file; then the kept file is swapped back, then the notebook change is undone. When the
+/// notebook still refuses, the swap is rolled back, so the material keeps the Coach's text and
+/// its change. A failed swap leaves the change for a later try.
+pub(crate) async fn undo_material_text_change(
+    notebook: &Arc<NotebookStore>,
+    files: &MaterialFileStore,
+    change_id: String,
+    material_id: String,
+    key: String,
+) -> Result<MaterialTextUndo, NotebookError> {
+    if !notebook.coach_change_undoable(change_id.clone()).await? {
+        return Ok(MaterialTextUndo::Skipped);
+    }
+    let swap = |reason: &'static str| {
+        let (files, material_id, key, change_id) =
+            (files, material_id.clone(), key.clone(), change_id.clone());
+        async move {
+            match files.swap_kept(material_id, key).await {
+                Ok(true) => Ok(Swap::Done),
+                Ok(false) => Ok(Swap::NothingKept),
+                Err(MaterialStoreError::Cancelled) => Err(NotebookError::Cancelled),
+                Err(error) => {
+                    log::warn!(
+                        "notebook: a Coach material text could not be swapped ({reason}, change={change_id}): {}",
+                        error.category()
+                    );
+                    Ok(Swap::Failed)
+                }
+            }
+        }
+    };
+    match swap("undo").await? {
+        Swap::Done => {}
+        // The bound dropped the kept text: this change can no longer be undone.
+        Swap::NothingKept => return Ok(MaterialTextUndo::Skipped),
+        // The store failed: the change stays and can be tried again.
+        Swap::Failed => return Ok(MaterialTextUndo::Failed),
+    }
+    match notebook.undo_coach_change(change_id.clone()).await {
+        Ok(_) => {
+            if let Err(error) = files.drop_kept(key).await {
+                log::warn!(
+                    "notebook: a kept material text stays after its undo (change={change_id}): {}",
+                    error.category()
+                );
+            }
+            Ok(MaterialTextUndo::Undone)
+        }
+        Err(refused @ (NotebookError::InvalidInput | NotebookError::NotFound)) => {
+            // The player overtook the change between the check and the undo: put it back.
+            match swap("rollback").await {
+                Ok(Swap::Done) => Ok(MaterialTextUndo::Skipped),
+                _ => {
+                    log::warn!(
+                        "notebook: the Coach's material text was not put back after a refused undo (change={change_id}): {refused:?}"
+                    );
+                    Ok(MaterialTextUndo::Failed)
+                }
+            }
+        }
+        Err(error) => {
+            let _ = swap("rollback").await;
+            Err(error)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -16038,6 +16464,7 @@ mod tests {
                 answers: vec![TrainingReviewAnswer {
                     question: "What went well?".into(),
                     answer: "Consistent tactics".into(),
+                    writer: NotebookEntryWriter::User,
                 }],
                 ratings: Vec::new(),
                 facts_json: Some(stored_facts.clone()),
@@ -16057,6 +16484,7 @@ mod tests {
                     answers: vec![TrainingReviewAnswer {
                         question: "Other".into(),
                         answer: "Overwrite attempt".into(),
+                        writer: NotebookEntryWriter::User,
                     }],
                     ratings: Vec::new(),
                     facts_json: None,
@@ -16074,6 +16502,7 @@ mod tests {
                 answers: vec![TrainingReviewAnswer {
                     question: "What went well?".into(),
                     answer: "Updated answer".into(),
+                    writer: NotebookEntryWriter::User,
                 }],
                 ratings: Vec::new(),
             })
@@ -16193,6 +16622,7 @@ mod tests {
                     answers: vec![TrainingReviewAnswer {
                         question: "Q".into(),
                         answer: "a".repeat(MAX_REVIEW_ANSWER_BYTES + 1),
+                        writer: NotebookEntryWriter::User,
                     }],
                     ratings: Vec::new(),
                     facts_json: None,
@@ -16211,6 +16641,7 @@ mod tests {
                     ratings: vec![TrainingReviewRatingLine {
                         label: "Rapid".into(),
                         value: MAX_REVIEW_RATING_VALUE + 1,
+                        writer: NotebookEntryWriter::User,
                     }],
                     facts_json: None,
                 })
@@ -16228,6 +16659,7 @@ mod tests {
                         .map(|i| TrainingReviewRatingLine {
                             label: format!("R{i}"),
                             value: 1500,
+                            writer: NotebookEntryWriter::User,
                         })
                         .collect(),
                     facts_json: None,
@@ -16247,6 +16679,7 @@ mod tests {
                     ratings: vec![TrainingReviewRatingLine {
                         label: "Lichess rapid".into(),
                         value: 1500 + month * 10,
+                        writer: NotebookEntryWriter::User,
                     }],
                     facts_json: None,
                 })
@@ -16468,6 +16901,7 @@ mod tests {
                 answers: vec![TrainingReviewAnswer {
                     question: "What went well?".into(),
                     answer: "Focused calculation".into(),
+                    writer: NotebookEntryWriter::User,
                 }],
                 ratings: Vec::new(),
                 facts_json: Some(valid_facts),
@@ -16484,10 +16918,12 @@ mod tests {
                 answers: vec![TrainingReviewAnswer {
                     question: "What improved?".into(),
                     answer: "Endgame conversion".into(),
+                    writer: NotebookEntryWriter::User,
                 }],
                 ratings: vec![TrainingReviewRatingLine {
                     label: "Rapid".into(),
                     value: 1650,
+                    writer: NotebookEntryWriter::User,
                 }],
                 facts_json: Some(r#"{"version":99,"future":true}"#.into()),
             })
@@ -16538,10 +16974,12 @@ mod tests {
                 answers: vec![TrainingReviewAnswer {
                     question: "Q1".into(),
                     answer: "Real answer".into(),
+                    writer: NotebookEntryWriter::User,
                 }],
                 ratings: vec![TrainingReviewRatingLine {
                     label: "Rapid".into(),
                     value: 1650,
+                    writer: NotebookEntryWriter::User,
                 }],
                 facts_json: None,
             })
@@ -16631,6 +17069,7 @@ mod tests {
                         .map(|i| TrainingReviewAnswer {
                             question: format!("Q{i}"),
                             answer: "ok".into(),
+                            writer: NotebookEntryWriter::User,
                         })
                         .collect(),
                     ratings: Vec::new(),
@@ -16650,6 +17089,7 @@ mod tests {
                     answers: vec![TrainingReviewAnswer {
                         question: "q".repeat(MAX_REVIEW_QUESTION_CHARS + 1),
                         answer: "ok".into(),
+                        writer: NotebookEntryWriter::User,
                     }],
                     ratings: Vec::new(),
                     facts_json: None,
@@ -16670,6 +17110,7 @@ mod tests {
                         ratings: vec![TrainingReviewRatingLine {
                             label: bad_label.into(),
                             value: 1500,
+                            writer: NotebookEntryWriter::User,
                         }],
                         facts_json: None,
                     })
@@ -19928,5 +20369,65 @@ mod tests {
             .join(BACKUPS_DIR_NAME)
             .join(MIGRATION_V11_BACKUP_NAME);
         assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V10);
+    }
+
+    /// Area 3: a v11 notebook migrates to v12: the change log keeps its records, every training
+    /// row becomes the player's, and a material the Coach created stays the Coach's.
+    #[tokio::test]
+    async fn migrates_a_v11_notebook_keeping_the_change_log_and_writers() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v11_schema_sql()).unwrap();
+            conn.execute_batch(
+                "INSERT INTO TrainingMaterials ( \
+                    Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt, \
+                    CoachChangeId \
+                 ) VALUES ('m-coach', 'Coach book', NULL, NULL, NULL, '', 0, 1, 1, 'c-v11'), \
+                    ('m-player', 'My book', NULL, NULL, NULL, '', 0, 1, 1, NULL); \
+                 INSERT INTO TrainingTasks ( \
+                    Id, Date, Title, Minutes, AreaId, MaterialId, Done, Comment, SeriesId, \
+                    SortOrder, CreatedAt, UpdatedAt \
+                 ) VALUES ('t-1', '2026-12-17', 'Tactics', NULL, NULL, NULL, 0, '', NULL, 0, 1, 1); \
+                 INSERT INTO CoachChanges ( \
+                    Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, Undone \
+                 ) VALUES ('c-v11', 1000, 'turn-v11', 'written', 'm-coach', 'material', \
+                    'Coach book', 0);",
+            )
+            .unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let changes = store
+            .list_coach_changes(Some("turn-v11".into()))
+            .await
+            .unwrap();
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        assert!(changes[0].can_undo, "a v11 Coach material keeps its undo");
+        let writers: Vec<(String, String)> = store
+            .run_db("test", |open, _, _| {
+                let mut stmt = open.connection.prepare(
+                    "SELECT Id, Writer FROM TrainingMaterials \
+                     UNION ALL SELECT Id, Writer FROM TrainingTasks ORDER BY 1",
+                )?;
+                let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+                Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            writers,
+            vec![
+                ("m-coach".to_owned(), "coach".to_owned()),
+                ("m-player".to_owned(), "user".to_owned()),
+                ("t-1".to_owned(), "user".to_owned()),
+            ]
+        );
+        let backup = coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V12_BACKUP_NAME);
+        assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V11);
     }
 }

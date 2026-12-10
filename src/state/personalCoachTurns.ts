@@ -402,6 +402,8 @@ const controller = createAiTurnController<
             // Without a complete list of the games open with unsaved changes, no comment is written.
             writesGameComments:
                 atoms.get(coachWritesAtom).gameComments && prepared.busyGames != null,
+            // Area 3: the plan, the calendar, the training log, reviews and material details.
+            writesTraining: atoms.get(coachWritesAtom).training,
             ...(prepared.busyGames?.length ? { busyGames: prepared.busyGames } : {}),
             ...(prepared.reviewSources?.length ? { reviewSources: prepared.reviewSources } : {}),
         };

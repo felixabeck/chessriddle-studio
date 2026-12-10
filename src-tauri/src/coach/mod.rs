@@ -66,6 +66,7 @@ pub(crate) mod stats;
 pub(crate) mod test_server;
 pub(crate) mod tools;
 pub(crate) mod tracking_sheet_import;
+pub(crate) mod training_write_tools;
 pub(crate) mod turn;
 pub(crate) mod turn_usage;
 
@@ -3382,6 +3383,7 @@ mod tests {
             overview: Default::default(),
             writes_game_notes: None,
             writes_game_comments: None,
+            writes_training: None,
             busy_games: None,
             review_sources: None,
         }
@@ -3613,6 +3615,7 @@ mod tests {
             overview: Default::default(),
             writes_game_notes: None,
             writes_game_comments: None,
+            writes_training: None,
             busy_games: None,
             review_sources: None,
         };
@@ -3820,6 +3823,7 @@ mod tests {
             overview: Default::default(),
             writes_game_notes: None,
             writes_game_comments: None,
+            writes_training: None,
             busy_games: None,
             review_sources: None,
         };

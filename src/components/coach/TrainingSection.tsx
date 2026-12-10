@@ -154,9 +154,10 @@ export function TrainingSection({
     }
   }, []);
 
+  // A Coach turn that wrote the plan bumps the notebook revision (area 3).
   useEffect(() => {
     void loadPlan();
-  }, [loadPlan, reloadNonce]);
+  }, [loadPlan, reloadNonce, notebookRevision]);
 
   const handleDismissSetup = async () => {
     setDismissingSetup(true);
@@ -351,7 +352,7 @@ export function TrainingSection({
               onSkipOffer={(offer) => onSkipOffer?.(offer)}
               onEditReview={(review) => onEditReview?.(review)}
               onReviewDeleted={() => onOfferInputsChanged?.()}
-              reloadKey={reloadNonce + reviewsReloadNonce}
+              reloadKey={reloadNonce + reviewsReloadNonce + notebookRevision}
               onStoreFatal={setStoreFatal}
             />
           )}

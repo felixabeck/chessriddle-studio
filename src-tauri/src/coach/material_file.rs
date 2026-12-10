@@ -26,7 +26,7 @@ use std::{
     },
 };
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tokio_util::sync::CancellationToken;
@@ -1045,6 +1045,118 @@ impl MaterialFileStore {
         .await
     }
 
+    /// Replaces the text of `material_id` with `text` for a Coach edit (area 3, D-files), keeping
+    /// the file it replaces under `key` for undo ([`Self::swap_kept`]). Only a text file, or no
+    /// file, is replaced; a PDF, PGN or Word file answers [`TextReplacement::NotText`].
+    pub(crate) async fn replace_text_keeping(
+        &self,
+        material_id: String,
+        key: String,
+        name: String,
+        text: MaterialText,
+    ) -> Result<TextReplacement, MaterialStoreError> {
+        let max_total = self.max_store_text_bytes;
+        let source_bytes = text.text_bytes() as u64;
+        self.run("replace_text_keeping", move |open, cancel| {
+            let tx = open.unchecked_transaction()?;
+            tx.execute_batch(MATERIAL_UNDO_SQL)?;
+            let current = snapshot_material_file(&tx, &material_id)?;
+            if let Some(file) = &current.file {
+                if file.kind != MaterialFileKind::Text.as_str() {
+                    return Ok(TextReplacement::NotText);
+                }
+            }
+            let had_file = current.file.is_some();
+            // One transaction: a failed write keeps neither the new text nor the kept one, and
+            // drops no older kept text.
+            keep_snapshot(&tx, &key, &material_id, &current)?;
+            write_file_in(
+                &tx,
+                material_id,
+                name,
+                source_bytes,
+                &text,
+                max_total,
+                cancel,
+            )?;
+            tx.commit()?;
+            Ok(TextReplacement::Replaced { had_file })
+        })
+        .await
+    }
+
+    /// Swaps the material's current file with the one kept under `key`: an undo puts the kept
+    /// text back (or removes the file when there was none) and keeps the Coach's text under the
+    /// same key, so a second swap rolls the undo back. `false` when nothing is kept under `key`.
+    pub(crate) async fn swap_kept(
+        &self,
+        material_id: String,
+        key: String,
+    ) -> Result<bool, MaterialStoreError> {
+        self.run("swap_kept", move |open, _cancel| {
+            let tx = open.unchecked_transaction()?;
+            tx.execute_batch(MATERIAL_UNDO_SQL)?;
+            let kept: Option<(String, String)> = tx
+                .query_row(
+                    "SELECT MaterialId, Snapshot FROM MaterialUndo WHERE ChangeKey = ?1",
+                    [&key],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            let Some((kept_material, raw)) = kept else {
+                return Ok(false);
+            };
+            if kept_material != material_id {
+                return Err(StoreOpError::Domain(MaterialStoreError::Storage));
+            }
+            let kept: KeptMaterialFile = serde_json::from_str(&raw)
+                .map_err(|_| StoreOpError::Domain(MaterialStoreError::Storage))?;
+            let current = snapshot_material_file(&tx, &material_id)?;
+            tx.execute(
+                "DELETE FROM MaterialParts WHERE MaterialId = ?1",
+                [&material_id],
+            )?;
+            tx.execute(
+                "DELETE FROM MaterialFiles WHERE MaterialId = ?1",
+                [&material_id],
+            )?;
+            restore_material_file(&tx, &material_id, &kept)?;
+            keep_snapshot(&tx, &key, &material_id, &current)?;
+            tx.commit()?;
+            Ok(true)
+        })
+        .await
+    }
+
+    /// Forgets the file kept under `key` (its change was undone, or the edit was taken back).
+    pub(crate) async fn drop_kept(&self, key: String) -> Result<(), MaterialStoreError> {
+        self.run("drop_kept", move |open, _cancel| {
+            open.execute_batch(MATERIAL_UNDO_SQL)?;
+            open.execute("DELETE FROM MaterialUndo WHERE ChangeKey = ?1", [&key])?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// The keys of `keys` that still keep a file.
+    pub(crate) async fn kept_keys(
+        &self,
+        keys: Vec<String>,
+    ) -> Result<HashSet<String>, MaterialStoreError> {
+        self.run("kept_keys", move |open, _cancel| {
+            open.execute_batch(MATERIAL_UNDO_SQL)?;
+            let mut found = HashSet::new();
+            let mut select = open.prepare("SELECT 1 FROM MaterialUndo WHERE ChangeKey = ?1")?;
+            for key in keys {
+                if select.exists([&key])? {
+                    found.insert(key);
+                }
+            }
+            Ok(found)
+        })
+        .await
+    }
+
     /// Removes the file of `material_id`; a material without a file is not an error.
     pub(crate) async fn remove_file(&self, material_id: String) -> Result<(), MaterialStoreError> {
         self.run("remove_file", move |open, _cancel| {
@@ -1196,8 +1308,31 @@ fn write_file(
     max_total: u64,
     cancel: &CancellationToken,
 ) -> Result<MaterialFileInfo, StoreOpError<MaterialStoreError>> {
-    let text_bytes = text.text_bytes() as u64;
     let tx = connection.unchecked_transaction()?;
+    let info = write_file_in(
+        &tx,
+        material_id,
+        name,
+        source_bytes,
+        text,
+        max_total,
+        cancel,
+    )?;
+    tx.commit()?;
+    Ok(info)
+}
+
+/// Writes a material's file rows inside the caller's transaction.
+fn write_file_in(
+    tx: &Connection,
+    material_id: String,
+    name: String,
+    source_bytes: u64,
+    text: &MaterialText,
+    max_total: u64,
+    cancel: &CancellationToken,
+) -> Result<MaterialFileInfo, StoreOpError<MaterialStoreError>> {
+    let text_bytes = text.text_bytes() as u64;
     let others: i64 = tx.query_row(
         "SELECT COALESCE(SUM(TextBytes), 0) FROM MaterialFiles WHERE MaterialId != ?1",
         [&material_id],
@@ -1254,7 +1389,6 @@ fn write_file(
             ])?;
         }
     }
-    tx.commit()?;
     Ok(MaterialFileInfo {
         material_id,
         name,
@@ -1309,6 +1443,190 @@ fn row_to_info(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<MaterialFileI
         cut: row.get::<_, i32>(5)? != 0,
         unreadable_pages: row.get(6)?,
     }))
+}
+
+/// Most files kept for the undo of a Coach text replacement (area 3, D-files).
+pub(crate) const MAX_MATERIAL_UNDO_KEPT: i64 = 20;
+/// Most bytes the kept files hold together.
+pub(crate) const MAX_MATERIAL_UNDO_BYTES: i64 = 32 * 1024 * 1024;
+
+/// The table of kept files, created on first use: no schema version changes, so an older store
+/// is never reset for it and an older Studio still opens the file (it checks only its tables).
+const MATERIAL_UNDO_SQL: &str = "CREATE TABLE IF NOT EXISTS MaterialUndo ( \
+    ChangeKey TEXT PRIMARY KEY NOT NULL, \
+    MaterialId TEXT NOT NULL, \
+    Snapshot TEXT NOT NULL, \
+    Bytes INTEGER NOT NULL, \
+    KeptAt INTEGER NOT NULL)";
+
+/// What a Coach text replacement came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TextReplacement {
+    Replaced {
+        had_file: bool,
+    },
+    /// The material's file is a PDF, PGN or Word file, which the Coach does not replace.
+    NotText,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct KeptFileRow {
+    name: String,
+    kind: String,
+    source_bytes: i64,
+    text_bytes: i64,
+    parts: i64,
+    cut: i64,
+    unreadable_pages: i64,
+    added_at: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct KeptPartRow {
+    ord: i64,
+    label: String,
+    level: i64,
+    page_from: Option<i64>,
+    page_to: Option<i64>,
+    text: String,
+}
+
+/// A material's file rows as an undo keeps them; `file: None` is "no file".
+#[derive(Debug, Serialize, Deserialize)]
+struct KeptMaterialFile {
+    file: Option<KeptFileRow>,
+    parts: Vec<KeptPartRow>,
+}
+
+fn snapshot_material_file(
+    conn: &Connection,
+    material_id: &str,
+) -> rusqlite::Result<KeptMaterialFile> {
+    let file = conn
+        .query_row(
+            "SELECT Name, Kind, SourceBytes, TextBytes, Parts, Cut, UnreadablePages, AddedAt \
+             FROM MaterialFiles WHERE MaterialId = ?1",
+            [material_id],
+            |row| {
+                Ok(KeptFileRow {
+                    name: row.get(0)?,
+                    kind: row.get(1)?,
+                    source_bytes: row.get(2)?,
+                    text_bytes: row.get(3)?,
+                    parts: row.get(4)?,
+                    cut: row.get(5)?,
+                    unreadable_pages: row.get(6)?,
+                    added_at: row.get(7)?,
+                })
+            },
+        )
+        .optional()?;
+    let mut select = conn.prepare(
+        "SELECT Ord, Label, Level, PageFrom, PageTo, Text FROM MaterialParts \
+         WHERE MaterialId = ?1 ORDER BY Ord",
+    )?;
+    let parts = select
+        .query_map([material_id], |row| {
+            Ok(KeptPartRow {
+                ord: row.get(0)?,
+                label: row.get(1)?,
+                level: row.get(2)?,
+                page_from: row.get(3)?,
+                page_to: row.get(4)?,
+                text: row.get(5)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(KeptMaterialFile { file, parts })
+}
+
+fn restore_material_file(
+    conn: &Connection,
+    material_id: &str,
+    kept: &KeptMaterialFile,
+) -> rusqlite::Result<()> {
+    let Some(file) = &kept.file else {
+        return Ok(());
+    };
+    conn.execute(
+        "INSERT INTO MaterialFiles (MaterialId, Name, Kind, SourceBytes, TextBytes, Parts, \
+         Cut, UnreadablePages, AddedAt) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            material_id,
+            file.name,
+            file.kind,
+            file.source_bytes,
+            file.text_bytes,
+            file.parts,
+            file.cut,
+            file.unreadable_pages,
+            file.added_at,
+        ],
+    )?;
+    let mut insert = conn.prepare(
+        "INSERT INTO MaterialParts (MaterialId, Ord, Label, Level, PageFrom, PageTo, Text) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    )?;
+    for part in &kept.parts {
+        insert.execute(params![
+            material_id,
+            part.ord,
+            part.label,
+            part.level,
+            part.page_from,
+            part.page_to,
+            part.text,
+        ])?;
+    }
+    Ok(())
+}
+
+/// Keeps `snapshot` under `key` and drops the oldest kept files past the bounds.
+fn keep_snapshot(
+    conn: &Connection,
+    key: &str,
+    material_id: &str,
+    snapshot: &KeptMaterialFile,
+) -> Result<(), StoreOpError<MaterialStoreError>> {
+    let raw = serde_json::to_string(snapshot)
+        .map_err(|_| StoreOpError::Domain(MaterialStoreError::Storage))?;
+    conn.execute(
+        "INSERT OR REPLACE INTO MaterialUndo (ChangeKey, MaterialId, Snapshot, Bytes, KeptAt) \
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            key,
+            material_id,
+            &raw,
+            i64::try_from(raw.len()).unwrap_or(i64::MAX),
+            now_millis()
+        ],
+    )?;
+    conn.execute(
+        "DELETE FROM MaterialUndo WHERE ChangeKey NOT IN ( \
+            SELECT ChangeKey FROM MaterialUndo ORDER BY KeptAt DESC, rowid DESC LIMIT ?1)",
+        [MAX_MATERIAL_UNDO_KEPT],
+    )?;
+    // Past the byte bound the oldest go, never the one just kept.
+    loop {
+        let total: i64 = conn.query_row(
+            "SELECT COALESCE(SUM(Bytes), 0) FROM MaterialUndo",
+            [],
+            |row| row.get(0),
+        )?;
+        if total <= MAX_MATERIAL_UNDO_BYTES {
+            break;
+        }
+        let removed = conn.execute(
+            "DELETE FROM MaterialUndo WHERE ChangeKey = ( \
+                SELECT ChangeKey FROM MaterialUndo WHERE ChangeKey != ?1 \
+                ORDER BY KeptAt ASC, rowid ASC LIMIT 1)",
+            [key],
+        )?;
+        if removed == 0 {
+            break;
+        }
+    }
+    Ok(())
 }
 
 fn now_millis() -> i64 {
@@ -1606,6 +1924,154 @@ mod tests {
             .await
             .expect("material")
             .id
+    }
+
+    async fn file_text(files: &MaterialFileStore, id: &str) -> Option<String> {
+        let token = CancellationToken::new();
+        let (_, entries) = files
+            .contents(id.to_owned(), 0, 10, &token)
+            .await
+            .unwrap()?;
+        let mut text = String::new();
+        for entry in entries {
+            let (_, part) = files
+                .read_part(id.to_owned(), entry.number, &token)
+                .await
+                .unwrap()
+                .unwrap();
+            text.push_str(&part.unwrap().text);
+        }
+        Some(text)
+    }
+
+    /// Area 3, D-files: a Coach text replacement keeps the replaced file; a swap restores it and
+    /// a second swap rolls the undo back; a replacement of no file swaps back to no file.
+    #[tokio::test]
+    async fn a_replaced_text_is_kept_and_swapped_back() {
+        let fx = fixture();
+        let id = material(&fx.notebook, "Notes").await;
+        let first = fx
+            .files
+            .replace_text_keeping(
+                id.clone(),
+                "k-1".into(),
+                "Notes.txt".into(),
+                parts_from_text("First text.", MaterialFileKind::Text),
+            )
+            .await
+            .unwrap();
+        assert_eq!(first, TextReplacement::Replaced { had_file: false });
+        fx.files
+            .replace_text_keeping(
+                id.clone(),
+                "k-2".into(),
+                "Notes.txt".into(),
+                parts_from_text("Second text.", MaterialFileKind::Text),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            file_text(&fx.files, &id).await.as_deref(),
+            Some("Second text.")
+        );
+        assert!(fx.files.swap_kept(id.clone(), "k-2".into()).await.unwrap());
+        assert_eq!(
+            file_text(&fx.files, &id).await.as_deref(),
+            Some("First text.")
+        );
+        assert!(fx.files.swap_kept(id.clone(), "k-2".into()).await.unwrap());
+        assert_eq!(
+            file_text(&fx.files, &id).await.as_deref(),
+            Some("Second text.")
+        );
+        assert!(fx.files.swap_kept(id.clone(), "k-2".into()).await.unwrap());
+        assert!(fx.files.swap_kept(id.clone(), "k-1".into()).await.unwrap());
+        assert_eq!(
+            file_text(&fx.files, &id).await,
+            None,
+            "no file before the first"
+        );
+        fx.files.drop_kept("k-1".into()).await.unwrap();
+        let kept = fx
+            .files
+            .kept_keys(vec!["k-1".into(), "k-2".into(), "k-3".into()])
+            .await
+            .unwrap();
+        assert_eq!(kept, HashSet::from(["k-2".to_owned()]));
+        assert!(!fx.files.swap_kept(id, "k-3".into()).await.unwrap());
+    }
+
+    /// The kept-text table needs no schema change: the store reopens the file with its files and
+    /// the kept text intact (the open resets a store only on a version or table mismatch).
+    #[tokio::test]
+    async fn the_store_reopens_with_its_kept_texts() {
+        let fx = fixture();
+        let id = material(&fx.notebook, "Notes").await;
+        fx.files
+            .replace_text_keeping(
+                id.clone(),
+                "k-1".into(),
+                "Notes.txt".into(),
+                parts_from_text("Kept.", MaterialFileKind::Text),
+            )
+            .await
+            .unwrap();
+        fx.files.shutdown().await;
+        let reopened = MaterialFileStore::for_test(AppDataDir::for_test(fx.dir.path()));
+        assert_eq!(file_text(&reopened, &id).await.as_deref(), Some("Kept."));
+        assert_eq!(
+            reopened.kept_keys(vec!["k-1".into()]).await.unwrap(),
+            HashSet::from(["k-1".to_owned()])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pgn_file_is_not_replaced_and_old_kept_files_drop() {
+        let fx = fixture();
+        let id = material(&fx.notebook, "Games").await;
+        fx.files
+            .store_file(
+                id.clone(),
+                "games.pgn".into(),
+                10,
+                MaterialText {
+                    kind: MaterialFileKind::Pgn,
+                    parts: parts_from_text("1. e4 e5", MaterialFileKind::Text).parts,
+                    cut: false,
+                    unreadable_pages: 0,
+                },
+            )
+            .await
+            .unwrap();
+        let refused = fx
+            .files
+            .replace_text_keeping(
+                id,
+                "k-pgn".into(),
+                "x.txt".into(),
+                parts_from_text("x", MaterialFileKind::Text),
+            )
+            .await
+            .unwrap();
+        assert_eq!(refused, TextReplacement::NotText);
+        let other = material(&fx.notebook, "Other").await;
+        for index in 0..=MAX_MATERIAL_UNDO_KEPT {
+            fx.files
+                .replace_text_keeping(
+                    other.clone(),
+                    format!("k-{index:02}"),
+                    "o.txt".into(),
+                    parts_from_text(&format!("Text {index}"), MaterialFileKind::Text),
+                )
+                .await
+                .unwrap();
+        }
+        let keys: Vec<String> = (0..=MAX_MATERIAL_UNDO_KEPT)
+            .map(|i| format!("k-{i:02}"))
+            .collect();
+        let kept = fx.files.kept_keys(keys).await.unwrap();
+        assert_eq!(kept.len() as i64, MAX_MATERIAL_UNDO_KEPT);
+        assert!(!kept.contains("k-00"), "the oldest kept file drops");
     }
 
     fn text_of(parts: &[MaterialPart]) -> String {
