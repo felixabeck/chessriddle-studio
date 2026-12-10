@@ -33278,7 +33278,7 @@ Follow-up 2026-12-10 (drain session for f-20261210-05): 159355c29 replaces the 2
 
 ### The Coach "Send beside Stop" change re-recorded only two of five Coach-page snapshot variants, so e2e (3/3) is red on master
 
-* **ID:** f-20261210-12 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-12 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 43f43495-25d8-4767-8c5c-0caab4cae3a6
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.5), drain session for f-20261210-05, remote CI check before push, 2026-12-10
@@ -33289,6 +33289,8 @@ Follow-up 2026-12-10 (drain session for f-20261210-05): 159355c29 replaces the 2
 * **Defect:** the re-record named two projects instead of every project that takes these screenshots.
 * **Open question:** none; re-record both tests for coach-page-dim, coach-page-320 and coach-page-scaled in the e2e container.
 * **Proof:** the two tests pass in all five coach-page projects in the container.
+* **Closed (2026-12-10, drain pickup re-check):** no longer holds. 193423244 (f-20261210-11's repair) re-recorded coach-4b-reading-game and coach-6-reading-material for coach-page-dim, coach-page-320 and coach-page-scaled, the exact six snapshots this entry names. Proof: Test run 48560968135 on master 8ebbaaf8d (which contains 193423244) has e2e (1/3), (2/3) and (3/3) all successful. No code change in this session.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"a55ac031aea5e4fea6c6439b00c359016bdeb6b8f437f207f28aa655eb75cd63","header_sha256":"f4230f2aebc724117d16e6a9432b927fccd9402f381a2851d93a68ff8af8b5eb","header_status":"handled","input_sha256":"d2dbb82e53d9ea8b4eed905b0d8b7059fa9dd7291cfe62a860c7571bddc90798","kind":"mutation-receipt","operation":"4b2f20e2f1a855b0f7e6ecdc7d0119854d9a355baa44e808e5bde0b730293159","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-12"],"target":"f-20261210-12","v":1} -->
 
 ### NotebookSection's 201-entry reload test times out on the CI frontend job
 
