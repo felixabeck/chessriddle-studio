@@ -33081,3 +33081,20 @@ Handled 2026-12-09 (Claude Code, direct route in worktree library-sync-capacity-
 
 Correction by the filer (Grok Bot, 2026-12-10): the "Found by" line says `rg revision` finds no test in `ProfileSection.test.tsx`. That is wrong: the file has revision tests (lines 220-262 "a new revision reloads…" and 319-330). None of them types into a field and then changes `revision` with the draft open, so the missing case named in the finding still stands; the code defect is unchanged.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"c1a985c688733f903ad7316c79bdf60335e62a80b9becf27c562d8837e2a239c","input_sha256":"e1abd7997a7d0ca6e71bff63aa5bf2a23cf73a32ea363cb92c725f0a516d70b8","kind":"mutation-receipt","operation":"f26618fdc2072b0f6cd4cf1636fbb883ddfb8ae0f49d776c797e438309a87fef","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-03"],"target":"f-20261210-03","v":1} -->
+
+---
+
+## 2026-12-10 — filed through the inbox spool
+
+### `lesson_picture_ids_for_sweep` comment names schemas 8 and 9 while the notebook is at schema 10
+
+* **ID:** f-20261210-04 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Spotted outside diff:** yes (full-scope review of the photo sweep's mark sources, Felix t105u, on local master `c562922d7`)
+* **Where:** `src-tauri/src/coach/notebook.rs:6697`: `// Every version from 6 on has `Entries.PictureId`; schemas 8 and 9 keep it.`
+* **Defect:** the match arm is `SCHEMA_VERSION_V6..=SCHEMA_VERSION`, so it already covers schema 10 (area 1, a8505a523), which the comment does not name. The comment reads as a list of the schemas that were checked, so the next schema bump has no cue that this sweep mark source must be rechecked, and a reader cannot tell whether 10 was considered. Schema 7 is also missing from the list although the arm includes it.
+* **Failure scenario:** none today (the range includes 10 and the arm is correct); it matters when a later schema drops or renames `Entries.PictureId`: the open range would then query a missing column and fail the sweep closed (no deletions), with no comment pointing at the arm.
+* **Options:**
+  1. **Recommended:** reword to "Every version from 6 on has `Entries.PictureId`, so the range runs to the current `SCHEMA_VERSION`; a migration that moves the column must change this arm." (and drop the 8/9 list).
+  2. Leave it. Weaker: the list is already out of date after one schema bump.
+* **Found by:** review of the photo sweep's mark sources against the notebook schema history. Verified by reading `notebook.rs:6673-6713` and `SCHEMA_VERSION` (10).
