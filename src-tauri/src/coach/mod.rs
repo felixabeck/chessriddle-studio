@@ -23,6 +23,7 @@ pub(crate) mod error;
 pub(crate) mod game_note_game;
 pub(crate) mod game_note_import;
 pub(crate) mod game_note_proposal;
+pub(crate) mod game_note_tools;
 pub(crate) mod grok;
 pub(crate) mod http;
 pub(crate) mod lines;
@@ -3352,9 +3353,12 @@ mod tests {
                 analysis_key: None,
                 review_packet: None,
                 debrief: false,
+                note_game: None,
             }),
             lookup: Default::default(),
             overview: Default::default(),
+            writes_game_notes: None,
+            review_sources: None,
         }
     }
 
@@ -3582,6 +3586,8 @@ mod tests {
             page_text: None,
             lookup: Default::default(),
             overview: Default::default(),
+            writes_game_notes: None,
+            review_sources: None,
         };
 
         // Switch off / uninitialized -> Unavailable.
@@ -3785,6 +3791,8 @@ mod tests {
             page_text: None,
             lookup: Default::default(),
             overview: Default::default(),
+            writes_game_notes: None,
+            review_sources: None,
         };
 
         // Case 1: Store write running when deadline ends start_personal_turn finishes before
@@ -3910,7 +3918,6 @@ mod tests {
                 outcome,
                 Ok(PersonalTurnUpdate::Completed {
                     board: None,
-                    game_note_proposal: None,
                     text: "Steady work this week.".into(),
                     segments: vec![personal_game_links::PersonalSegment::Text {
                         text: "Steady work this week.".into(),

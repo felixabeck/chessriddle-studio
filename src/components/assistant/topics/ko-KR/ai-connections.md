@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 및 AI 연결
 summary: 분석 보드의 Coach와 Assistant를 활성화하기 위해 AI 공급자 또는 로컬 모델 연결하기.
-source: 877adaf6772975bc
+source: 3555a2d3aa5fb65b
 ---
 
 AI 연결은 분석 보드의 Coach와 Assistant 모두에 사용됩니다. [[settings-category:coach]] ({{label:Settings.AI}})에서 연결을 관리하세요.
@@ -34,5 +34,5 @@ AI 연결은 분석 보드의 Coach와 Assistant 모두에 사용됩니다. [[se
 - 사이드 패널을 {{label:PersonalCoach.Title}} 모드로 처음 열 때 Coach에게 아직 당신에 대한 노트가 없으면, 카드가 Coach가 당신을 알아가도록 제안합니다. {{label:PersonalCoach.Setup.Start}}을(를) 누르면 목표, 시간, 훈련 방식에 대한 몇 가지 짧은 질문이 시작되며 어떤 질문이든 건너뛸 수 있고, 그다음 Coach가 훈련 계획을 제안할 수 있습니다. {{label:PersonalCoach.Setup.NotNow}}은(는) 카드를 치우고, {{label:PersonalCoach.Setup.Button}}은(는) 나중에 질문을 시작합니다.
 - [[page:coach]] → {{label:Coach.Section.MyGames}}에서 {{label:Coach.Insights.AskCoach}}는 해당 섹션이 기간과 필터에 따라 보여 주는 대국에서 무엇이 반복되는지 코치에게 묻습니다. 코치는 대국마다 한 줄씩, 최대 100개를 읽습니다. [[page:coach-training]]의 최신 주간 회고와 최신 월간 회고에서 {{label:Coach.Training.Review.Discuss}}로 그 회고를 함께 이야기할 수 있습니다. 둘 다 개인 코치를 켠 경우에만 나타납니다.
 - 최근 대국, 특정 상대와의 대국, 특정 오프닝이나 특정 시기의 대국처럼 내가 둔 대국에 대해 코치에게 물어보세요. 코치는 검토한 대국 중에서 찾아 질문에 필요한 대국을 내 주석, 리뷰, 대국 노트와 함께 읽습니다. 작업하는 동안 대국을 훑어보는 중인지, 어떤 대국을 읽는지 표시합니다. 검토한 대국만 찾을 수 있습니다. 충분히 길고, 너무 길지 않으며, 검토 기간 안에 있는 대국입니다. 코치가 답변에서 내 대국을 언급하면 그 옆의 버튼으로 리뷰와 함께 그 대국을 열 수 있습니다.
-- 코치는 나에 대한 기억을 [[page:coach]] → {{label:Coach.Section.Profile}} ({{label:Coach.Profile.Title}})에 보관합니다: 내 프로필과 {{label:Coach.Profile.CoachNotesTitle}}이며, 코치가 스스로 최신 상태로 유지하고 질문할 때마다 읽습니다. 체스 이력도 그곳에 있으며, 코치는 질문에 필요할 때 읽습니다. 요청하거나 함께 이야기한 뒤에는 코치가 내 노트북 항목도 바꾸며, 이런 항목에는 "{{label:Coach.Notebook.Badge.ChangedByCoach}}" 표시가 붙습니다. 또한 내가 보낸 글로 훈련 자료를 만듭니다. 변경을 실행 취소하려면 답변 아래나 {{label:Coach.Profile.CoachNotesTitle}} 아래에서 {{label:Coach.Notebook.Changes.Action.Undo}}를 클릭하세요.
+- 코치는 나에 대한 기억을 [[page:coach]] → {{label:Coach.Section.Profile}} ({{label:Coach.Profile.Title}})에 보관합니다: 내 프로필과 {{label:Coach.Profile.CoachNotesTitle}}이며, 코치가 스스로 최신 상태로 유지하고 질문할 때마다 읽습니다. 체스 이력도 그곳에 있으며, 코치는 질문에 필요할 때 읽습니다. 요청하거나 함께 이야기한 뒤에는 코치가 내 노트북 항목도 바꾸며, 이런 항목에는 "{{label:Coach.Notebook.Badge.ChangedByCoach}}" 표시가 붙습니다. 또한 내가 보낸 글로 훈련 자료를 만듭니다. 변경을 실행 취소하려면 답변 아래나 {{label:Coach.Profile.CoachNotesTitle}} 아래에서 {{label:Coach.Notebook.Changes.Action.Undo}}를 클릭하세요. [[page:coach]] → {{label:Coach.Section.MyGames}}의 {{label:Coach.WriteAccess.Title}}에서 {{label:Coach.WriteAccess.GameNotes}}이 켜져 있으면 코치는 대국 노트도 직접 씁니다. 내가 쓴 노트에는 내용을 보태고, 내 글은 동의한 경우에만 바꿉니다. 한 답변이 여러 곳을 바꿨다면 {{label:Coach.Notebook.Changes.Action.UndoAll}}로 한꺼번에 되돌릴 수 있습니다.
 - 훈련 계획은 제안만 하며, 답변 아래의 {{label:PersonalCoach.Proposal.Review}}을(를) 누르면 [[page:coach-training]] ({{label:Coach.Section.Training}})에서 열려 직접 저장할 수 있습니다. 대화는 창을 닫으면 보관되지 않습니다.

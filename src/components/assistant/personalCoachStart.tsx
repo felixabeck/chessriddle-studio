@@ -1,30 +1,20 @@
 import { Button, Stack, Text } from "@mantine/core";
 import { type PrimitiveAtom, useAtomValue, useStore as useAtomStore } from "jotai";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import type { ProposedTakeaway } from "@/bindings";
 import AppModal from "@/components/common/AppModal";
 import type { AiModelSelectionState } from "@/components/panels/coach/AiModelSelection";
-import {
-  COACH_EXPLAIN_REQUEST_MAX_AGE_MS,
-  coachExplainRequestFamily,
-  gameNoteRequestFamily,
-} from "@/state/atoms";
+import { COACH_EXPLAIN_REQUEST_MAX_AGE_MS, coachExplainRequestFamily } from "@/state/atoms";
 import {
   PERSONAL_START_REQUEST_MAX_AGE_MS,
   personalConversationAtom,
   personalDraftAtom,
-  type PersonalGameNoteProposalMessage,
   personalRunningTurnAtom,
   personalStartRequestAtom,
 } from "@/state/personalCoach";
 import { loadGamesPacket } from "@/utils/coach/gamesDigest";
-import type { TreeStore } from "@/state/store/tree";
 import { useTabAtom } from "@/state/tabScope";
-import { proposalMoveIndex } from "@/utils/coach/gameNoteProposal";
-import { computeAnalysisKeyFromRoot } from "@/utils/coach/reviewDocuments";
-import { type GameNoteProposalActions, GameNoteProposalCard } from "../coach/GameNoteProposalCard";
 import { warnSafely } from "@/platform/errors";
 import { personalBoardAbandoned, startNewPersonalConversation } from "@/state/personalCoachTurns";
 import type { PersonalBoardSend } from "@/state/personalCoachBoard";
@@ -408,7 +398,6 @@ export function BoardCoachRequests({
           if (!input.analysisKey) return "failed";
           if (input.analysisKey !== requestKey) return "movesChanged";
           boardSend.prepared = input;
-          boardSend.analysisKey = input.analysisKey;
           prepared = boardSend;
           return "ready";
         },
@@ -421,73 +410,6 @@ export function BoardCoachRequests({
   });
 
   return null;
-}
-
-/**
- * The proposal card in a board panel: its actions work while the tab's game still has the moves
- * the proposal was made for (K4); otherwise it shows as text.
- */
-export function BoardGameNoteProposal({
-  proposal,
-  conversationId,
-  messageId,
-  store,
-}: {
-  proposal: PersonalGameNoteProposalMessage;
-  /** The conversation and message the proposal belongs to, marked when its note is saved (T6). */
-  conversationId: string;
-  messageId: string;
-  store: TreeStore;
-}) {
-  const atoms = useAtomStore();
-  const requestAtom = useTabAtom(gameNoteRequestFamily);
-  const root = useStore(store, (state) => state.root);
-  const [currentKey, setCurrentKey] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    setCurrentKey(null);
-    computeAnalysisKeyFromRoot(root)
-      .then((key) => {
-        if (active) setCurrentKey(key);
-      })
-      .catch((cause: unknown) => {
-        // The card stays text only (fail closed); the failure is logged, not hidden.
-        warnSafely(
-          `Personal Coach: the analysis key for a proposed note failed (${String(cause)})`,
-        );
-        if (active) setCurrentKey(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [root]);
-
-  const actions = useMemo<GameNoteProposalActions | null>(() => {
-    if (!proposal.analysisKey || currentKey !== proposal.analysisKey) return null;
-    let mainlineLength = 0;
-    for (let node = root; node.children.length > 0; node = node.children[0]) mainlineLength++;
-    return {
-      moveIndexOf: (takeaway: ProposedTakeaway) => {
-        const index = proposalMoveIndex(root.fen, takeaway.moveNumber, takeaway.side);
-        return index !== null && index < mainlineLength ? index : null;
-      },
-      goToMove: (index: number) => store.getState().goToMove(Array<number>(index).fill(0)),
-      review: () =>
-        atoms.set(requestAtom, {
-          id: crypto.randomUUID(),
-          proposal: {
-            analysisKey: proposal.analysisKey!,
-            note: proposal.note,
-            conversationId,
-            messageId,
-          },
-        }),
-      // The saved note as it is, without the proposal laid over it again.
-      openNote: () => atoms.set(requestAtom, { id: crypto.randomUUID() }),
-    };
-  }, [atoms, conversationId, currentKey, messageId, proposal, requestAtom, root, store]);
-
-  return <GameNoteProposalCard proposal={proposal} actions={actions} />;
 }
 
 /**

@@ -8,7 +8,7 @@
 //! present and its summary is reviewed, of the turn's rules version and not left out by a complete
 //! listing. Every result is fenced as data and cut to the tools' 24 KiB bound.
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use serde::Deserialize;
 use serde_json::json;
@@ -16,13 +16,13 @@ use serde_json::json;
 use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
-    notebook::{parse_calendar_date, NotebookStore},
+    notebook::{parse_calendar_date, NotebookError, NotebookStore},
     personal::{read_game_note_text, GameNoteRead, PersonalActivity, NO_GAME_NOTE_LINE},
     personal_tools::{bound_tool_result, error_result},
     review_cache::{
-        normalized_game_id, GameSheetFilter, GameSheetQuery, OpeningCounts, ReviewCache,
-        ReviewCacheError, ReviewTimeClass, ReviewUserSide, SheetUserResult, GAME_ID_LENGTH,
-        MAX_FOUND_GAMES, MAX_NEWEST_COUNTED,
+        normalized_game_id, GameSheetFilter, GameSheetQuery, NoteFilter, OpeningCounts,
+        ReviewCache, ReviewCacheError, ReviewTimeClass, ReviewUserSide, SheetUserResult,
+        GAME_ID_LENGTH, MAX_FOUND_GAMES, MAX_NEWEST_COUNTED,
     },
 };
 
@@ -107,6 +107,12 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                         "description": "Count the results of the matching games by opening and \
                                         colour instead of listing games."
                     },
+                    "note": {
+                        "type": "string",
+                        "enum": ["with", "without"],
+                        "description": "Only games with a game note, or only games without one, \
+                                        such as the newest classical games without a note."
+                    },
                     "newest": {
                         "type": "integer",
                         "minimum": 1,
@@ -164,6 +170,8 @@ struct FindGamesArgs {
     group_by: Option<String>,
     #[serde(default)]
     newest: Option<u32>,
+    #[serde(default)]
+    note: Option<String>,
 }
 
 /// What a valid `find_games` call asks for.
@@ -295,7 +303,19 @@ fn parse_find_games(arguments: &str, rules_version: u32) -> Result<FindGames, St
             eco_prefix(raw),
         ),
     };
+    // The note filter's keys are read from the notebook when the search runs.
+    let note = match args.note.as_deref() {
+        None => None,
+        Some("with") => Some(NoteFilter::With(HashSet::new())),
+        Some("without") => Some(NoteFilter::Without(HashSet::new())),
+        Some(_) => {
+            return Err(error_result(
+                "Invalid arguments: note must be with or without.",
+            ))
+        }
+    };
     let filter = GameSheetFilter {
+        note,
         rules_version,
         start_date_key,
         end_date_key,
@@ -436,14 +456,51 @@ impl GameTools {
         }
     }
 
+    /// Fills a note filter's keys with the analysis keys of the notebook's game notes. Fails
+    /// closed: a cancelled read ends the turn, any other failure is a tool error, never an empty
+    /// set of keys (which would list every game as one without a note).
+    async fn fill_note_keys(
+        &self,
+        filter: &mut GameSheetFilter,
+    ) -> Result<Result<(), String>, CoachError> {
+        let Some(note) = filter.note.as_mut() else {
+            return Ok(Ok(()));
+        };
+        match self.notebook.game_note_keys().await {
+            Ok(found) => {
+                let (NoteFilter::With(keys) | NoteFilter::Without(keys)) = note;
+                *keys = found;
+                Ok(Ok(()))
+            }
+            Err(NotebookError::Cancelled) => Err(CoachError::Cancelled),
+            Err(err) => {
+                log::warn!(
+                    "personal_coach: {FIND_GAMES} could not read the game notes (turn_id={}): {err:?}",
+                    self.turn_id
+                );
+                Ok(Err(error_result(
+                    "The game notes could not be read, so games cannot be filtered by their note.",
+                )))
+            }
+        }
+    }
+
     async fn run_find_games(
         &self,
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
         let query = match parse_find_games(arguments, self.rules_version) {
-            Ok(FindGames::List(query)) => query,
-            Ok(FindGames::ByOpening(filter, newest)) => {
+            Ok(FindGames::List(mut query)) => {
+                if let Err(error) = self.fill_note_keys(&mut query.filter).await? {
+                    return Ok(error);
+                }
+                query
+            }
+            Ok(FindGames::ByOpening(mut filter, newest)) => {
+                if let Err(error) = self.fill_note_keys(&mut filter).await? {
+                    return Ok(error);
+                }
                 on_activity(PersonalActivity::finding_games());
                 return match self
                     .cache
@@ -1501,5 +1558,76 @@ mod tests {
             .into_parts()
             .unwrap_or_else(|_| panic!("valid"));
         assert_eq!(parts.request.rules_version, 3);
+    }
+
+    /// Area 1: `note` keeps the games with or without a game note before the limit and the
+    /// total count, in a list and in a count by opening; a notebook that cannot be read makes the
+    /// filter a tool error, never an empty set of keys.
+    #[tokio::test]
+    async fn find_games_filters_by_game_note_before_limit_total_and_grouping() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test_default(AppDataDir::for_test(dir.path()));
+        for (ch, day) in [('a', "20261101"), ('b', "20261102"), ('c', "20261103")] {
+            put(&cache, &game(ch, day, "Opp")).await;
+        }
+        let (nb, _nb_dir) = notebook();
+        nb.save_game_note(SaveGameNoteInput {
+            analysis_key: hex_key('c'),
+            white: "Me".into(),
+            black: "Opp".into(),
+            date: "2026.11.03".into(),
+            date_key: Some("20261103".into()),
+            result: "1-0".into(),
+            event: "Club".into(),
+            mainline_plies: 2,
+            start_fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+            orientation: BoardOrientation::White,
+            mainline_san: vec!["e4".into(), "e5".into()],
+            conclusion: "Noted.".into(),
+            takeaways: Vec::new(),
+            principle_marks: Vec::new(),
+        })
+        .await
+        .unwrap();
+        let tools = tools_for(&cache, &nb);
+        let (without, _) = call(&tools, FIND_GAMES, json!({ "note": "without", "limit": 1 })).await;
+        let without = without.unwrap();
+        assert_eq!(
+            listed(&without),
+            vec![id('b')],
+            "the newest game without a note"
+        );
+        assert!(without.contains("2 games matched in all"), "{without}");
+        let (with, _) = call(&tools, FIND_GAMES, json!({ "note": "with" })).await;
+        assert_eq!(listed(&with.unwrap()), vec![id('c')]);
+        let (grouped, _) = call(
+            &tools,
+            FIND_GAMES,
+            json!({ "note": "without", "group_by": "opening" }),
+        )
+        .await;
+        assert!(
+            grouped.unwrap().contains("2 games"),
+            "the count covers only the two"
+        );
+        let (invalid, _) = call(&tools, FIND_GAMES, json!({ "note": "some" })).await;
+        assert!(invalid.unwrap().contains("note must be with or without"));
+
+        let unreadable_dir = tempfile::tempdir().unwrap();
+        let unreadable = NotebookStore::for_test(
+            AppDataDir::for_test(unreadable_dir.path()),
+            false,
+            MAX_ENTRIES,
+            Arc::new(|| 1_700_000_000_000),
+        );
+        let (failed, _) = call(
+            &tools_for(&cache, &unreadable),
+            FIND_GAMES,
+            json!({ "note": "without" }),
+        )
+        .await;
+        let failed = failed.unwrap();
+        assert!(failed.contains("game notes could not be read"), "{failed}");
+        assert!(listed(&failed).is_empty());
     }
 }

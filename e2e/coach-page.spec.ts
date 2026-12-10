@@ -2909,6 +2909,55 @@ test("Coach Look-ups card lists the Library's databases, each on until switched 
     );
 });
 
+test("Coach Write access card lets the Coach write game notes until switched off (area 1)", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}) => {
+    await mockScenario({});
+    await page.goto("/coach");
+
+    const card = page.getByTestId("coach-write-access-card");
+    await card.scrollIntoViewIfNeeded();
+    const toggle = card.getByRole("switch", { name: "Game notes" });
+    await expect(toggle).toBeChecked();
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(card).toHaveScreenshot("coach-write-access.png", {
+        stylePath: [scrollbarFreeScreenshot, coachCardScreenshot],
+    });
+
+    await toggle.click({ force: true });
+    await expect(toggle).not.toBeChecked();
+    expect(await page.evaluate(() => localStorage.getItem("coach-writes"))).toBe(
+        JSON.stringify({ version: 1, gameNotes: false }),
+    );
+});
+
+test("Coach Write access card with unreadable settings writes nothing until reset (area 1)", async ({
+    page,
+    mockScenario,
+}) => {
+    await page.addInitScript(() => localStorage.setItem("coach-writes", "{"));
+    await mockScenario({});
+    await page.goto("/coach");
+
+    const card = page.getByTestId("coach-write-access-card");
+    await card.scrollIntoViewIfNeeded();
+    await expect(card.getByTestId("coach-write-access-unreadable")).toBeVisible();
+    const toggle = card.getByRole("switch", { name: "Game notes" });
+    await expect(toggle).not.toBeChecked();
+    await card.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(toggle).toBeChecked();
+    expect(await page.evaluate(() => localStorage.getItem("coach-writes"))).toBe(
+        JSON.stringify({ version: 1, gameNotes: true }),
+    );
+});
+
 function personalCoachMockCommands(options: { withModel?: boolean } = {}) {
     const withModel = options.withModel ?? true;
     return {

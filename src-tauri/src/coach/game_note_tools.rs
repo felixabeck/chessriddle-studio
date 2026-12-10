@@ -1,0 +1,1523 @@
+//! The Coach writes game notes and undoes its changes (Coach write access, area 1).
+//!
+//! `write_game_notes` writes up to [`MAX_NOTES_PER_CALL`] notes in one call: each names its game
+//! (a reviewed game's identifier, a Library game `<alias>:<id>`, or `board`), which the native side
+//! resolves to the game itself and its analysis key before anything is written; a write that would
+//! land on another game than the one named is refused. The notebook store applies the ownership
+//! rules and records every change for undo. `undo_changes` undoes the last answer's changes or the
+//! changes the Coach names. Offered only while the player lets the Coach write game notes; undo
+//! is always offered, since it only restores.
+
+use std::{sync::Arc, time::Duration};
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+use shakmaty::Color;
+use specta::Type;
+use tokio_util::sync::CancellationToken;
+
+use super::{
+    backend::{ToolCall, ToolSpec},
+    error::CoachError,
+    game_note_game::{
+        board_note_game, stored_note_game, NoteGame, NoteGameError, NoteGameFields, NoteGameRefusal,
+    },
+    lines::GameLine,
+    material_file::MaterialFileStore,
+    notebook::{
+        undo_coach_changes_with_files, CoachGameNoteMark, CoachGameNoteOutcome,
+        CoachGameNoteRefusal, CoachGameNoteTakeaway, CoachGameNoteWrite, CoachUndoSelection,
+        GameNote, GameNoteHeader, GameNoteWriteMode, NotebookError, NotebookStore,
+        MAX_COACH_UNDO_IDS, MAX_PRINCIPLE_MARKS_PER_NOTE, MAX_TAKEAWAYS_PER_NOTE,
+    },
+    personal::{PersonalActivity, PersonalActivitySource},
+    personal_databases::{bounded_lookup, LookupDatabases, LookupList, LOOKUP_DEADLINE},
+    personal_tools::{bound_tool_result, error_result},
+    review_cache::{normalized_game_id, ReviewCache, ReviewCacheError, ReviewUserSide},
+};
+use crate::{
+    db::{BoardOrientation, DbGameLookup},
+    infra::path_authority::DatabaseHandle,
+};
+
+pub(crate) const WRITE_GAME_NOTES: &str = "write_game_notes";
+pub(crate) const UNDO_CHANGES: &str = "undo_changes";
+/// The notes one `write_game_notes` call writes at most; three calls fit a turn's rounds.
+pub(crate) const MAX_NOTES_PER_CALL: usize = 20;
+/// The review sources a turn names at most (the look-up databases' bound).
+pub(crate) const MAX_REVIEW_SOURCES: usize = 64;
+/// How much of a stored conclusion a write result reads back.
+const READ_BACK_CONCLUSION_CHARS: usize = 600;
+
+/// A review source the renderer found ready: the source a reviewed game names and its database.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReviewSourceInput {
+    pub source_id: String,
+    pub database: DatabaseHandle,
+}
+
+/// The header of the board's game for a note the Coach writes with game `board`; the game itself
+/// is the board part's start position and main line.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BoardNoteGameInput {
+    pub white: String,
+    pub black: String,
+    #[serde(default)]
+    #[specta(optional)]
+    pub date: Option<String>,
+    pub result: String,
+    pub event: String,
+    pub orientation: BoardOrientation,
+}
+
+/// The tool specifications: `write_game_notes` only while the player lets the Coach write game
+/// notes, `undo_changes` always.
+pub(crate) fn tool_specs(writes_game_notes: bool) -> Vec<ToolSpec> {
+    let mut specs = Vec::with_capacity(2);
+    if writes_game_notes {
+        specs.push(write_spec());
+    }
+    specs.push(undo_spec());
+    specs
+}
+
+fn write_spec() -> ToolSpec {
+    ToolSpec {
+        name: WRITE_GAME_NOTES,
+        description: "Write game notes for the player's games directly, 1 to 20 per call. Each \
+                      names its game: a reviewed game's identifier from the games digest or \
+                      find_games, a Library game as '<database alias>:<id>' from player_games \
+                      (with the player's side), or 'board' for the game on the board. mode 'add' \
+                      (default) adds what the note does not hold yet; 'replace' replaces its \
+                      content, which a note the player wrote takes only with player_agreed after \
+                      the player agreed in this conversation. The result says per game what was \
+                      created, updated, left unchanged or refused, with the stored note.",
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "notes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": MAX_NOTES_PER_CALL,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "game": {
+                                "type": "string",
+                                "description": "A reviewed game's identifier, '<alias>:<id>', or 'board'."
+                            },
+                            "side": {
+                                "type": "string",
+                                "enum": ["white", "black"],
+                                "description": "The player's side; needed for '<alias>:<id>'."
+                            },
+                            "conclusion": {
+                                "type": "string",
+                                "description": "The game's conclusion in a few sentences (at most 4 KiB)."
+                            },
+                            "takeaways": {
+                                "type": "array",
+                                "maxItems": MAX_TAKEAWAYS_PER_NOTE,
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "move_number": { "type": "integer", "minimum": 1 },
+                                        "side": { "type": "string", "enum": ["white", "black"] },
+                                        "category": {
+                                            "type": "string",
+                                            "description": "One of the player's kinds of mistake by name, or omitted."
+                                        },
+                                        "text": { "type": "string", "description": "At most 1 KiB." }
+                                    },
+                                    "required": ["text"],
+                                    "additionalProperties": false
+                                }
+                            },
+                            "principle_marks": {
+                                "type": "array",
+                                "maxItems": MAX_PRINCIPLE_MARKS_PER_NOTE,
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "principle_id": { "type": "string" },
+                                        "kept": { "type": "boolean" }
+                                    },
+                                    "required": ["principle_id", "kept"],
+                                    "additionalProperties": false
+                                }
+                            },
+                            "mode": { "type": "string", "enum": ["add", "replace"] },
+                            "player_agreed": { "type": "boolean" }
+                        },
+                        "required": ["game"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": ["notes"],
+            "additionalProperties": false
+        }),
+    }
+}
+
+fn undo_spec() -> ToolSpec {
+    ToolSpec {
+        name: UNDO_CHANGES,
+        description: "Undo your changes in the player's notebook, game notes, profile and \
+                      materials: last_answer undoes the changes of your most recent earlier \
+                      answer that still has one to undo; change_ids undoes the changes you name \
+                      (ids from write results). Give exactly one of the two. A change the player \
+                      has changed since is skipped.",
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "last_answer": { "type": "boolean" },
+                "change_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": MAX_COACH_UNDO_IDS,
+                    "items": { "type": "string" }
+                }
+            },
+            "additionalProperties": false
+        }),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WriteArgs {
+    notes: Vec<NoteArg>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoteArg {
+    game: String,
+    #[serde(default)]
+    side: Option<String>,
+    #[serde(default)]
+    conclusion: Option<String>,
+    #[serde(default)]
+    takeaways: Vec<TakeawayArg>,
+    #[serde(default)]
+    principle_marks: Vec<MarkArg>,
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    player_agreed: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TakeawayArg {
+    #[serde(default)]
+    move_number: Option<u64>,
+    #[serde(default)]
+    side: Option<String>,
+    #[serde(default)]
+    category: Option<String>,
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MarkArg {
+    principle_id: String,
+    kept: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UndoArgs {
+    #[serde(default)]
+    last_answer: Option<bool>,
+    #[serde(default)]
+    change_ids: Option<Vec<String>>,
+}
+
+fn side_of(raw: Option<&str>) -> Option<BoardOrientation> {
+    match raw.map(str::trim) {
+        Some("white") => Some(BoardOrientation::White),
+        Some("black") => Some(BoardOrientation::Black),
+        _ => None,
+    }
+}
+
+/// The game a note names, resolved.
+struct ResolvedGame {
+    header: GameNoteHeader,
+    game: NoteGame,
+    /// The reviewed game's identifier, for the answer's game mark.
+    link: Option<String>,
+}
+
+/// A note the tool did not write, and why, in words the model can act on.
+type Refused = String;
+
+/// Why a game could not be read for a note.
+enum ReadRefusal {
+    /// The database has no game with that id.
+    Missing,
+    /// The database could not be read, in words the model can act on.
+    Other(Refused),
+}
+
+impl ReadRefusal {
+    fn into_text(self) -> Refused {
+        match self {
+            Self::Missing => "The game is not in its database.".to_owned(),
+            Self::Other(reason) => reason,
+        }
+    }
+}
+
+/// What one note's write came to.
+enum ItemOutcome {
+    Done(Value),
+    /// The store failed as a whole: the call stops here.
+    StoreFailed(NotebookError),
+}
+
+/// The board's game for a note named `board`: its header, the board part's main line and the
+/// analysis key the renderer computed for it.
+#[derive(Clone, Copy)]
+pub(crate) struct BoardNote<'a> {
+    pub header: &'a BoardNoteGameInput,
+    pub line: &'a GameLine,
+    pub analysis_key: Option<&'a str>,
+}
+
+pub(crate) struct NoteWriteTools<'a> {
+    notebook: Arc<NotebookStore>,
+    files: Arc<MaterialFileStore>,
+    review_cache: Arc<ReviewCache>,
+    rules_version: u32,
+    turn_id: String,
+    writes_game_notes: bool,
+    list: &'a LookupList,
+    sources: &'a [ReviewSourceInput],
+    access: Option<Arc<dyn LookupDatabases>>,
+    board: Option<BoardNote<'a>>,
+    cancellation: CancellationToken,
+    deadline: Duration,
+}
+
+impl<'a> NoteWriteTools<'a> {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        notebook: Arc<NotebookStore>,
+        files: Arc<MaterialFileStore>,
+        review_cache: Arc<ReviewCache>,
+        rules_version: u32,
+        turn_id: String,
+        writes_game_notes: bool,
+        list: &'a LookupList,
+        sources: &'a [ReviewSourceInput],
+        access: Option<Arc<dyn LookupDatabases>>,
+        board: Option<BoardNote<'a>>,
+        cancellation: CancellationToken,
+    ) -> Self {
+        Self {
+            notebook,
+            files,
+            review_cache,
+            rules_version,
+            turn_id,
+            writes_game_notes,
+            list,
+            sources,
+            access,
+            board,
+            cancellation,
+            deadline: LOOKUP_DEADLINE,
+        }
+    }
+
+    /// Runs `call` when it is one of these tools; `None` otherwise. A call of
+    /// `write_game_notes` while the player does not let the Coach write game notes is refused.
+    pub(crate) async fn execute(
+        &self,
+        call: &ToolCall,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Option<Result<String, CoachError>> {
+        match call.name.as_str() {
+            WRITE_GAME_NOTES if !self.writes_game_notes => Some(Ok(error_result(
+                "The player has switched off writing game notes for the Coach.",
+            ))),
+            WRITE_GAME_NOTES => Some(self.write(&call.arguments, on_activity).await),
+            UNDO_CHANGES => Some(self.undo(&call.arguments, on_activity).await),
+            _ => None,
+        }
+    }
+
+    async fn write(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let Ok(args) = serde_json::from_str::<WriteArgs>(arguments) else {
+            return Ok(error_result(
+                "Invalid arguments: expected { notes: [{ game, side?, conclusion?, takeaways?, \
+                 principle_marks?, mode?, player_agreed? }] }.",
+            ));
+        };
+        if args.notes.is_empty() || args.notes.len() > MAX_NOTES_PER_CALL {
+            return Ok(error_result(&format!(
+                "Give 1 to {MAX_NOTES_PER_CALL} notes per call."
+            )));
+        }
+        on_activity(PersonalActivity::with_text(
+            PersonalActivitySource::GameNote,
+            None,
+        ));
+        let total = args.notes.len();
+        let mut items = Vec::with_capacity(total);
+        for (index, note) in args.notes.into_iter().enumerate() {
+            // A stopped turn writes nothing more, also between the notes of one call.
+            if self.cancellation.is_cancelled() {
+                return Err(CoachError::Cancelled);
+            }
+            let game = note.game.clone();
+            match self.write_one(note).await? {
+                ItemOutcome::Done(value) => items.push(value),
+                ItemOutcome::StoreFailed(err) => {
+                    log::warn!(
+                        "personal_coach: write_game_notes stopped (turn_id={}): the notebook store failed: {err:?}",
+                        self.turn_id
+                    );
+                    items.push(json!({ "game": game, "outcome": "notAttempted",
+                        "reason": "The notebook could not be written; nothing more was written." }));
+                    for _ in index + 1..total {
+                        items.push(json!({ "outcome": "notAttempted" }));
+                    }
+                    break;
+                }
+            }
+        }
+        Ok(bound_tool_result(
+            "write_game_notes_result",
+            &serde_json::to_string_pretty(&json!({ "notes": items })).unwrap_or_default(),
+        ))
+    }
+
+    async fn write_one(&self, note: NoteArg) -> Result<ItemOutcome, CoachError> {
+        let game_name = note.game.trim().to_owned();
+        let refused = |reason: Refused| {
+            Ok(ItemOutcome::Done(json!({
+                "game": game_name,
+                "outcome": "refused",
+                "reason": reason,
+            })))
+        };
+        let mode = match note.mode.as_deref().map(str::trim) {
+            None | Some("add") => GameNoteWriteMode::Add,
+            Some("replace") => GameNoteWriteMode::Replace,
+            Some(_) => return refused("mode is 'add' or 'replace'.".to_owned()),
+        };
+        let resolved = match self.resolve(&game_name, note.side.as_deref()).await? {
+            Ok(resolved) => resolved,
+            Err(reason) => return refused(reason),
+        };
+        let takeaways = note
+            .takeaways
+            .into_iter()
+            .map(|takeaway| {
+                let at = match (takeaway.move_number, side_of(takeaway.side.as_deref())) {
+                    (Some(number), Some(side)) => resolved.game.resolve_move(
+                        number,
+                        if side == BoardOrientation::White {
+                            Color::White
+                        } else {
+                            Color::Black
+                        },
+                    ),
+                    _ => None,
+                };
+                CoachGameNoteTakeaway {
+                    moves_before: at.as_ref().map(|m| m.moves_before),
+                    position_fen: at.as_ref().map(|m| m.position_fen.clone()),
+                    move_san: at.as_ref().map(|m| m.move_san.clone()),
+                    move_label: at.map(|m| m.move_label),
+                    category: takeaway.category,
+                    text: takeaway.text,
+                }
+            })
+            .collect();
+        let write = CoachGameNoteWrite {
+            turn_id: self.turn_id.clone(),
+            header: resolved.header,
+            conclusion: note.conclusion.unwrap_or_default(),
+            takeaways,
+            principle_marks: note
+                .principle_marks
+                .into_iter()
+                .map(|mark| CoachGameNoteMark {
+                    principle_id: mark.principle_id,
+                    kept: mark.kept,
+                })
+                .collect(),
+            mode,
+            player_agreed: note.player_agreed,
+        };
+        let link = resolved.link.map(|id| format!("[[game:{id}]]"));
+        let item = |outcome: &str, note: &GameNote, change_id: Option<&str>| {
+            let mut value = json!({
+                "game": game_name,
+                "outcome": outcome,
+                "note": read_back(note),
+            });
+            if let Some(change_id) = change_id {
+                value["change_id"] = json!(change_id);
+            }
+            if let Some(link) = &link {
+                value["link"] = json!(link);
+            }
+            value
+        };
+        // The game was read after the last check: a turn stopped meanwhile writes nothing.
+        if self.cancellation.is_cancelled() {
+            return Err(CoachError::Cancelled);
+        }
+        match self.notebook.coach_write_game_note(write).await {
+            Ok(CoachGameNoteOutcome::Created { note, change_id }) => {
+                Ok(ItemOutcome::Done(item("created", &note, Some(&change_id))))
+            }
+            Ok(CoachGameNoteOutcome::Updated { note, change_id }) => {
+                Ok(ItemOutcome::Done(item("updated", &note, Some(&change_id))))
+            }
+            Ok(CoachGameNoteOutcome::Unchanged { note }) => {
+                Ok(ItemOutcome::Done(item("unchanged", &note, None)))
+            }
+            Ok(CoachGameNoteOutcome::Refused(refusal)) => refused(refusal_text(refusal).to_owned()),
+            Err(NotebookError::Cancelled) => Err(CoachError::Cancelled),
+            Err(NotebookError::InvalidInput) => {
+                refused("The note is outside the bounds of a game note.".to_owned())
+            }
+            Err(err) => Ok(ItemOutcome::StoreFailed(err)),
+        }
+    }
+
+    /// The game a note names: `board`, `<alias>:<id>` or a reviewed game's identifier.
+    async fn resolve(
+        &self,
+        game: &str,
+        side: Option<&str>,
+    ) -> Result<Result<ResolvedGame, Refused>, CoachError> {
+        if game == "board" {
+            let Some(BoardNote {
+                header: board,
+                line,
+                analysis_key: Some(analysis_key),
+            }) = self.board
+            else {
+                return Ok(Err(
+                    "There is no game on the board whose note can be written.".to_owned(),
+                ));
+            };
+            let fields = NoteGameFields {
+                white: board.white.clone(),
+                black: board.black.clone(),
+                date: board.date.clone(),
+                result: board.result.clone(),
+                event: board.event.clone(),
+            };
+            return Ok(board_note_game(
+                line.start_fen(),
+                line.uci(),
+                &fields,
+                board.orientation,
+                analysis_key,
+            )
+            .map(|(header, game)| ResolvedGame {
+                header,
+                game,
+                link: None,
+            })
+            .map_err(note_game_refusal_text));
+        }
+        if let Some((alias, id)) = game.split_once(':') {
+            let Ok(id) = id.trim().parse::<i32>() else {
+                return Ok(Err(
+                    "A Library game is named '<database alias>:<id>'.".to_owned()
+                ));
+            };
+            let Some(side) = side_of(side) else {
+                return Ok(Err(
+                    "Say the player's side ('white' or 'black') for a Library game.".to_owned(),
+                ));
+            };
+            let Some(db) = self.list.find(alias.trim()) else {
+                return Ok(Err("No database of this turn has that alias.".to_owned()));
+            };
+            let handle = db.handle.clone();
+            return Ok(match self.read_game(handle, id, &db.alias).await? {
+                Ok(found) => stored_note_game(&found, side, None)
+                    .map(|(header, game)| ResolvedGame {
+                        header,
+                        game,
+                        link: None,
+                    })
+                    .map_err(note_game_refusal_text),
+                Err(refusal) => Err(refusal.into_text()),
+            });
+        }
+        let Some(id) = normalized_game_id(game) else {
+            return Ok(Err(
+                "Name the game by a reviewed game's identifier, '<alias>:<id>' or 'board'."
+                    .to_owned(),
+            ));
+        };
+        let target = match self
+            .review_cache
+            .note_target(id.clone(), self.rules_version)
+            .await
+        {
+            Ok(Some(target)) => target,
+            Ok(None) => {
+                return Ok(Err("No reviewed game has this identifier.".to_owned()));
+            }
+            Err(ReviewCacheError::Cancelled) => return Err(CoachError::Cancelled),
+            Err(err) => {
+                log::warn!(
+                    "personal_coach: write_game_notes could not read the reviews (turn_id={}): {err:?}",
+                    self.turn_id
+                );
+                return Ok(Err("The reviewed games could not be read.".to_owned()));
+            }
+        };
+        let Some(source) = self
+            .sources
+            .iter()
+            .find(|source| source.source_id == target.source_id)
+        else {
+            return Ok(Err(
+                "The game's source is not available in Studio right now.".to_owned(),
+            ));
+        };
+        let side = match target.user_side {
+            Some(ReviewUserSide::White) => BoardOrientation::White,
+            Some(ReviewUserSide::Black) => BoardOrientation::Black,
+            None => match side_of(side) {
+                Some(side) => side,
+                None => {
+                    return Ok(Err(
+                        "The player's side in this game is not known; say it.".to_owned()
+                    ))
+                }
+            },
+        };
+        let Ok(row) = i32::try_from(target.row_number_hint) else {
+            return Ok(Err(NOT_WHERE_REVIEWED.to_owned()));
+        };
+        Ok(
+            match self
+                .read_game(source.database.clone(), row, &target.source_id)
+                .await?
+            {
+                Ok(found) => {
+                    match stored_note_game(&found, side, Some(&target.analysis_key)) {
+                        Ok((header, game)) => Ok(ResolvedGame {
+                            header,
+                            game,
+                            link: Some(id),
+                        }),
+                        // The row now holds another game, or the game changed since its review.
+                        Err(NoteGameRefusal::KeyMismatch) => Err(NOT_WHERE_REVIEWED.to_owned()),
+                        Err(other) => Err(note_game_refusal_text(other)),
+                    }
+                }
+                // A missing row means the game moved; a database that cannot be read says so.
+                Err(ReadRefusal::Missing) => Err(NOT_WHERE_REVIEWED.to_owned()),
+                Err(ReadRefusal::Other(reason)) => Err(reason),
+            },
+        )
+    }
+
+    async fn read_game(
+        &self,
+        database: DatabaseHandle,
+        id: i32,
+        label: &str,
+    ) -> Result<Result<crate::db::NormalizedGame, ReadRefusal>, CoachError> {
+        let Some(access) = self.access.clone() else {
+            return Ok(Err(ReadRefusal::Other(
+                "The player's databases cannot be read in this turn.".to_owned(),
+            )));
+        };
+        let looked_up = bounded_lookup(
+            &self.cancellation,
+            self.deadline,
+            WRITE_GAME_NOTES,
+            label,
+            |token| async move { access.read_game(database, id, &token).await },
+        )
+        .await?;
+        Ok(match looked_up {
+            Ok(DbGameLookup::Found { game }) => Ok(*game),
+            Ok(DbGameLookup::Missing) => Err(ReadRefusal::Missing),
+            Err(failure) => {
+                log::warn!(
+                    "personal_coach: write_game_notes could not read a game (turn_id={}): {failure:?}",
+                    self.turn_id
+                );
+                Err(ReadRefusal::Other(
+                    "The game's database could not be read.".to_owned(),
+                ))
+            }
+        })
+    }
+
+    async fn undo(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let invalid = || {
+            error_result(&format!(
+                "Give exactly one of last_answer: true or change_ids (1 to {MAX_COACH_UNDO_IDS})."
+            ))
+        };
+        let Ok(args) = serde_json::from_str::<UndoArgs>(arguments) else {
+            return Ok(invalid());
+        };
+        let selection = match (args.last_answer, args.change_ids) {
+            (Some(true), None) => CoachUndoSelection::LastAnswer {
+                current_turn_id: self.turn_id.clone(),
+            },
+            (None | Some(false), Some(ids))
+                if !ids.is_empty() && ids.len() <= MAX_COACH_UNDO_IDS =>
+            {
+                CoachUndoSelection::Ids(ids.into_iter().map(|id| id.trim().to_owned()).collect())
+            }
+            _ => return Ok(invalid()),
+        };
+        on_activity(PersonalActivity::noting(None));
+        if self.cancellation.is_cancelled() {
+            return Err(CoachError::Cancelled);
+        }
+        match undo_coach_changes_with_files(&self.notebook, &self.files, selection).await {
+            Ok(outcome) if outcome.items.is_empty() => {
+                Ok(json!({ "result": "Nothing to undo." }).to_string())
+            }
+            Ok(outcome) => {
+                let items: Vec<Value> = outcome
+                    .items
+                    .iter()
+                    .map(|item| {
+                        json!({
+                            "change_id": item.change_id,
+                            "title": item.entry_title,
+                            "undone": item.undone,
+                        })
+                    })
+                    .collect();
+                Ok(bound_tool_result(
+                    "undo_changes_result",
+                    &serde_json::to_string_pretty(&json!({
+                        "undone": outcome.undone(),
+                        "skipped_because_the_player_changed_them": outcome.skipped(),
+                        "changes": items,
+                    }))
+                    .unwrap_or_default(),
+                ))
+            }
+            Err(NotebookError::Cancelled) => Err(CoachError::Cancelled),
+            Err(NotebookError::InvalidInput) => Ok(invalid()),
+            Err(err) => {
+                log::warn!(
+                    "personal_coach: undo_changes failed (turn_id={}): {err:?}",
+                    self.turn_id
+                );
+                Ok(error_result(
+                    "The changes could not be undone; nothing was undone.",
+                ))
+            }
+        }
+    }
+}
+
+const NOT_WHERE_REVIEWED: &str =
+    "The game is no longer where it was reviewed, or it changed since; it was not written.";
+
+fn note_game_refusal_text(refusal: NoteGameRefusal) -> Refused {
+    match refusal {
+        NoteGameRefusal::KeyMismatch => {
+            "The game is not the one this note is for; it was not written.".to_owned()
+        }
+        NoteGameRefusal::Game(NoteGameError::NoMoves) => "The game has no moves.".to_owned(),
+        NoteGameRefusal::Game(_) => "The game cannot be read as a game note's game.".to_owned(),
+    }
+}
+
+fn refusal_text(refusal: CoachGameNoteRefusal) -> &'static str {
+    match refusal {
+        CoachGameNoteRefusal::PlayersNote => {
+            "The player wrote this note. Ask the player before replacing it, and replace it only \
+             with player_agreed after the player agreed; or add to it."
+        }
+        CoachGameNoteRefusal::TurnLimit => {
+            "This answer has written the most game notes one answer may; continue in the next."
+        }
+        CoachGameNoteRefusal::Full => "The notebook holds the most game notes it can.",
+        CoachGameNoteRefusal::UnknownCategory => {
+            "A kind of mistake is not one of the player's; use one by name or none."
+        }
+        CoachGameNoteRefusal::PrincipleNotInFocus => {
+            "A mark names a principle that is not in focus; use the identifiers in the briefing."
+        }
+        CoachGameNoteRefusal::Invalid => "The note is empty or outside the bounds of a game note.",
+    }
+}
+
+/// The stored note as a write result reads it back: conclusion (cut), takeaways, marks, writer.
+fn read_back(note: &GameNote) -> Value {
+    let conclusion: String = note
+        .conclusion
+        .chars()
+        .take(READ_BACK_CONCLUSION_CHARS)
+        .collect();
+    json!({
+        "players": format!("{} – {}", note.white, note.black),
+        "date": note.date,
+        "conclusion": conclusion,
+        "takeaways": note.takeaways.iter().map(|takeaway| json!({
+            "move": takeaway.move_label,
+            "text": takeaway.text,
+        })).collect::<Vec<_>>(),
+        "principle_marks": note.principle_marks.iter().map(|mark| json!({
+            "principle": mark.principle_title,
+            "kept": mark.kept,
+        })).collect::<Vec<_>>(),
+        "written_by": match note.writer {
+            super::notebook::NotebookEntryWriter::Coach => "coach",
+            super::notebook::NotebookEntryWriter::User => "player",
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    use super::*;
+    use crate::coach::{
+        notebook::{NotebookEntryWriter, MAX_ENTRIES},
+        personal_databases::{
+            tests::{handle, Fake},
+            validate_lookup, LookupDatabaseInput, PersonalLookupInput,
+        },
+        review_cache::{
+            GameSheetInput, GameSheetWrite, GameSummaryState, PutGameSummaryInput, ReviewPlatform,
+            ReviewTimeClass, SheetUserResult,
+        },
+    };
+    use crate::db::{NormalizedGame, Outcome};
+    use crate::infra::path_authority::AppDataDir;
+
+    const RULES: u32 = 1;
+    const MOVES: &str = "1. e4 e5 2. Nf3 Nc6 *";
+    const CONTENT: &str = "abcdef012345abcdef012345abcdef012345abcdef012345abcdef0123456789";
+
+    fn stored_game(id: i32, moves: &str) -> NormalizedGame {
+        NormalizedGame {
+            orientation: None,
+            scoresheet_photos: None,
+            stamp: None,
+            linked: None,
+            id,
+            fen: String::new(),
+            event: "Club".into(),
+            event_id: 1,
+            site: String::new(),
+            site_id: 1,
+            date: Some("2026.10.29".into()),
+            time: None,
+            round: None,
+            white: "Beck, Felix".into(),
+            white_id: 1,
+            white_elo: None,
+            black: "Boos, Thomas".into(),
+            black_id: 2,
+            black_elo: None,
+            result: Outcome::WhiteWin,
+            time_control: None,
+            eco: None,
+            ply_count: None,
+            moves: moves.into(),
+        }
+    }
+
+    fn notebook(locked: bool) -> (Arc<NotebookStore>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let counter = Arc::new(AtomicI64::new(1_700_000_000_000));
+        let clock = Arc::new(move || counter.fetch_add(1_000, Ordering::SeqCst));
+        let store =
+            NotebookStore::for_test(AppDataDir::for_test(dir.path()), locked, MAX_ENTRIES, clock);
+        (store, dir)
+    }
+
+    /// A review cache holding one reviewed game of source `src` at row 7 under the key of `MOVES`.
+    async fn reviewed_cache() -> (Arc<ReviewCache>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test_default(AppDataDir::for_test(dir.path()));
+        let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
+        cache
+            .put_game_summary(PutGameSummaryInput {
+                source_id: "src".into(),
+                content_id: CONTENT.into(),
+                state: GameSummaryState::Reviewed,
+                rules_version: RULES,
+                date_key: Some("20261029".into()),
+                game_time: None,
+                time_class: Some(ReviewTimeClass::Classical),
+                user_side: Some(ReviewUserSide::White),
+                row_number_hint: 7,
+                failed_attempts: 0,
+                document: "{}".into(),
+                user_rating: None,
+                opponent_rating: None,
+                platform: ReviewPlatform::Other,
+                sheet: Some(GameSheetWrite::Sheet {
+                    sheet_version: 1,
+                    sheet: GameSheetInput {
+                        analysis_key: key,
+                        players: "Me – Boos".into(),
+                        opponent: "Boos".into(),
+                        user_result: SheetUserResult::Win,
+                        opening: None,
+                        eco: None,
+                        line: "2026-10-29 | Me vs Boos".into(),
+                        text: "SHEET".into(),
+                    },
+                }),
+            })
+            .await
+            .unwrap();
+        (cache, dir)
+    }
+
+    struct Setup {
+        notebook: Arc<NotebookStore>,
+        cache: Arc<ReviewCache>,
+        list: LookupList,
+        sources: Vec<ReviewSourceInput>,
+        fake: Arc<Fake>,
+        _dirs: Vec<tempfile::TempDir>,
+    }
+
+    async fn setup(game: Option<NormalizedGame>) -> Setup {
+        let (notebook, notebook_dir) = notebook(true);
+        let (cache, cache_dir) = reviewed_cache().await;
+        let list = validate_lookup(Some(PersonalLookupInput::List {
+            databases: vec![LookupDatabaseInput {
+                handle: handle("db1"),
+                title: "My games".into(),
+                games: None,
+                reference: false,
+                own_games: true,
+            }],
+        }))
+        .unwrap();
+        Setup {
+            notebook,
+            cache,
+            list,
+            sources: vec![ReviewSourceInput {
+                source_id: "src".into(),
+                database: handle("db1"),
+            }],
+            fake: Arc::new(Fake {
+                game,
+                ..Fake::default()
+            }),
+            _dirs: vec![notebook_dir, cache_dir],
+        }
+    }
+
+    impl Setup {
+        fn tools(&self, writes: bool) -> NoteWriteTools<'_> {
+            NoteWriteTools::new(
+                Arc::clone(&self.notebook),
+                MaterialFileStore::for_test(AppDataDir::for_test(self._dirs[0].path())),
+                Arc::clone(&self.cache),
+                RULES,
+                "turn-notes".into(),
+                writes,
+                &self.list,
+                &self.sources,
+                Some(self.fake.clone() as Arc<dyn LookupDatabases>),
+                None,
+                CancellationToken::new(),
+            )
+        }
+
+        fn alias(&self) -> String {
+            match &self.list {
+                LookupList::Listed(databases) => databases[0].alias.clone(),
+                _ => panic!("listed"),
+            }
+        }
+    }
+
+    async fn call(tools: &NoteWriteTools<'_>, name: &str, arguments: Value) -> Value {
+        let result = tools
+            .execute(
+                &ToolCall {
+                    id: "c".into(),
+                    name: name.into(),
+                    arguments: arguments.to_string(),
+                    extra_content: None,
+                },
+                &mut |_| {},
+            )
+            .await
+            .expect("one of the tools")
+            .expect("a tool result");
+        parse_result(&result)
+    }
+
+    /// The JSON inside a fenced tool result, or the plain JSON of an error result.
+    fn parse_result(result: &str) -> Value {
+        let body = result
+            .find('{')
+            .and_then(|start| result.rfind('}').map(|end| &result[start..=end]))
+            .unwrap_or(result);
+        serde_json::from_str(body).unwrap_or_else(|_| json!({ "raw": result }))
+    }
+
+    fn review_id() -> String {
+        CONTENT[..12].to_owned()
+    }
+
+    #[tokio::test]
+    async fn a_note_by_review_id_is_written_on_the_game_its_source_holds() {
+        let s = setup(Some(stored_game(7, MOVES))).await;
+        let result = call(
+            &s.tools(true),
+            WRITE_GAME_NOTES,
+            json!({ "notes": [{
+                "game": review_id(),
+                "conclusion": "Played too fast.",
+                "takeaways": [
+                    { "move_number": 2, "side": "black", "text": "Developed." },
+                    { "move_number": 40, "side": "white", "text": "Whole game." }
+                ]
+            }] }),
+        )
+        .await;
+        let item = &result["notes"][0];
+        assert_eq!(item["outcome"], "created", "{result}");
+        assert_eq!(item["link"], format!("[[game:{}]]", review_id()));
+        assert!(item["change_id"].is_string());
+        assert_eq!(item["note"]["written_by"], "coach");
+        let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
+        let note = s.notebook.get_game_note(key).await.unwrap().unwrap();
+        assert_eq!(note.writer, NotebookEntryWriter::Coach);
+        assert_eq!(note.white, "Beck, Felix");
+        assert_eq!(note.takeaways[0].move_label.as_deref(), Some("2... Nc6"));
+        assert_eq!(
+            note.takeaways[1].moves_before, None,
+            "a move the game lacks: whole game"
+        );
+        assert_eq!(s.fake.asked.lock().unwrap().as_slice(), ["read db1 7"]);
+    }
+
+    #[tokio::test]
+    async fn a_game_that_moved_or_changed_since_its_review_gets_no_note() {
+        for game in [
+            // The row now holds another game.
+            Some(stored_game(7, "1. d4 d5 *")),
+            // The row is empty.
+            Some(stored_game(8, MOVES)),
+        ] {
+            let s = setup(game).await;
+            let result = call(
+                &s.tools(true),
+                WRITE_GAME_NOTES,
+                json!({ "notes": [{ "game": review_id(), "conclusion": "X." }] }),
+            )
+            .await;
+            assert_eq!(result["notes"][0]["outcome"], "refused", "{result}");
+            let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
+            assert!(s.notebook.get_game_note(key).await.unwrap().is_none());
+            assert!(s
+                .notebook
+                .list_coach_changes(Some("turn-notes".into()))
+                .await
+                .unwrap()
+                .is_empty());
+        }
+        let mut s = setup(Some(stored_game(7, MOVES))).await;
+        s.sources.clear();
+        let result = call(
+            &s.tools(true),
+            WRITE_GAME_NOTES,
+            json!({ "notes": [{ "game": review_id(), "conclusion": "X." }] }),
+        )
+        .await;
+        assert!(result["notes"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("source is not available"));
+    }
+
+    #[tokio::test]
+    async fn a_library_game_needs_the_players_side_and_items_are_answered_one_by_one() {
+        let s = setup(Some(stored_game(9, MOVES))).await;
+        let alias = s.alias();
+        let result = call(
+            &s.tools(true),
+            WRITE_GAME_NOTES,
+            json!({ "notes": [
+                { "game": format!("{alias}:9"), "conclusion": "No side." },
+                { "game": format!("{alias}:9"), "side": "black", "conclusion": "With side." },
+                { "game": "not-an-id", "conclusion": "Unknown." }
+            ] }),
+        )
+        .await;
+        let notes = result["notes"].as_array().unwrap();
+        assert_eq!(notes[0]["outcome"], "refused");
+        assert_eq!(notes[1]["outcome"], "created");
+        assert_eq!(notes[2]["outcome"], "refused");
+        assert!(
+            notes[1].get("link").is_none(),
+            "a Library game has no review mark"
+        );
+        let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
+        let note = s.notebook.get_game_note(key).await.unwrap().unwrap();
+        assert_eq!(note.orientation, BoardOrientation::Black);
+    }
+
+    #[tokio::test]
+    async fn a_retried_batch_changes_nothing_and_a_batch_is_one_to_twenty_notes() {
+        let s = setup(Some(stored_game(7, MOVES))).await;
+        let tools = s.tools(true);
+        let note = json!({ "notes": [{ "game": review_id(), "conclusion": "Once." }] });
+        assert_eq!(
+            call(&tools, WRITE_GAME_NOTES, note.clone()).await["notes"][0]["outcome"],
+            "created"
+        );
+        assert_eq!(
+            call(&tools, WRITE_GAME_NOTES, note).await["notes"][0]["outcome"],
+            "unchanged"
+        );
+        assert_eq!(
+            s.notebook
+                .list_coach_changes(Some("turn-notes".into()))
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        let many: Vec<Value> = (0..=MAX_NOTES_PER_CALL)
+            .map(|_| json!({ "game": review_id(), "conclusion": "X." }))
+            .collect();
+        for notes in [many, Vec::new()] {
+            let refused = call(&tools, WRITE_GAME_NOTES, json!({ "notes": notes })).await;
+            assert!(
+                refused["error"].as_str().unwrap().contains("1 to 20"),
+                "{refused}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn switched_off_the_write_is_refused_and_writes_nothing() {
+        let s = setup(Some(stored_game(7, MOVES))).await;
+        let result = call(
+            &s.tools(false),
+            WRITE_GAME_NOTES,
+            json!({ "notes": [{ "game": review_id(), "conclusion": "X." }] }),
+        )
+        .await;
+        assert!(result["error"].as_str().unwrap().contains("switched off"));
+        assert!(s.fake.asked.lock().unwrap().is_empty());
+        assert_eq!(tool_specs(false).len(), 1);
+        assert_eq!(tool_specs(false)[0].name, UNDO_CHANGES);
+        assert_eq!(tool_specs(true)[0].name, WRITE_GAME_NOTES);
+    }
+
+    #[tokio::test]
+    async fn a_failing_notebook_stops_the_batch_once() {
+        let mut s = setup(Some(stored_game(7, MOVES))).await;
+        let (unavailable, dir) = notebook(false);
+        s.notebook = unavailable;
+        s._dirs.push(dir);
+        let alias = s.alias();
+        let result = call(
+            &s.tools(true),
+            WRITE_GAME_NOTES,
+            json!({ "notes": [
+                { "game": review_id(), "conclusion": "A." },
+                { "game": format!("{alias}:7"), "side": "white", "conclusion": "B." },
+                { "game": review_id(), "conclusion": "C." }
+            ] }),
+        )
+        .await;
+        let notes = result["notes"].as_array().unwrap();
+        assert_eq!(notes.len(), 3);
+        assert!(
+            notes.iter().all(|item| item["outcome"] == "notAttempted"),
+            "{result}"
+        );
+        // The batch stopped at the first failure: the later games were not read.
+        assert_eq!(s.fake.asked.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_turn_ends_the_batch() {
+        let s = setup(None).await;
+        let hanging = Arc::new(Fake {
+            hang: true,
+            ..Fake::default()
+        });
+        let token = CancellationToken::new();
+        let tools = NoteWriteTools::new(
+            Arc::clone(&s.notebook),
+            MaterialFileStore::for_test(AppDataDir::for_test(s._dirs[0].path())),
+            Arc::clone(&s.cache),
+            RULES,
+            "turn-notes".into(),
+            true,
+            &s.list,
+            &s.sources,
+            Some(hanging as Arc<dyn LookupDatabases>),
+            None,
+            token.clone(),
+        );
+        token.cancel();
+        let outcome = tools
+            .execute(
+                &ToolCall {
+                    id: "c".into(),
+                    name: WRITE_GAME_NOTES.into(),
+                    arguments: json!({ "notes": [{ "game": review_id(), "conclusion": "X." }] })
+                        .to_string(),
+                    extra_content: None,
+                },
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome, Err(CoachError::Cancelled));
+    }
+
+    /// The player's save of the note as it is stored: the note becomes the player's.
+    async fn save_as_player(notebook: &Arc<NotebookStore>, key: &str, conclusion: &str) {
+        let note = notebook
+            .get_game_note(key.to_owned())
+            .await
+            .unwrap()
+            .unwrap();
+        notebook
+            .save_game_note(crate::coach::notebook::SaveGameNoteInput {
+                analysis_key: note.analysis_key,
+                white: note.white,
+                black: note.black,
+                date: note.date,
+                date_key: note.date_key,
+                result: note.result,
+                event: note.event,
+                mainline_plies: note.mainline_plies,
+                start_fen: note.start_fen,
+                orientation: note.orientation,
+                mainline_san: note.mainline_san,
+                conclusion: conclusion.into(),
+                principle_marks: Vec::new(),
+                takeaways: Vec::new(),
+            })
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn replace_needs_the_players_agreement_on_their_note_and_add_keeps_their_text() {
+        let s = setup(Some(stored_game(7, MOVES))).await;
+        let tools = s.tools(true);
+        let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
+        let created = call(
+            &tools,
+            WRITE_GAME_NOTES,
+            json!({ "notes": [{ "game": review_id(), "conclusion": "Coach's view." }] }),
+        )
+        .await;
+        assert_eq!(created["notes"][0]["outcome"], "created", "{created}");
+        // The Coach's own note can be replaced without asking.
+        let replaced = call(
+            &tools,
+            WRITE_GAME_NOTES,
+            json!({ "notes": [{ "game": review_id(), "conclusion": "Better view.", "mode": "replace" }] }),
+        )
+        .await;
+        assert_eq!(replaced["notes"][0]["outcome"], "updated", "{replaced}");
+        assert_eq!(replaced["notes"][0]["note"]["conclusion"], "Better view.");
+
+        save_as_player(&s.notebook, &key, "My own words.").await;
+        let refused = call(
+            &tools,
+            WRITE_GAME_NOTES,
+            json!({ "notes": [
+                { "game": review_id(), "conclusion": "Overwrite.", "mode": "replace" },
+                { "game": review_id(), "conclusion": "x", "mode": "rewrite" },
+            ] }),
+        )
+        .await;
+        assert_eq!(refused["notes"][0]["outcome"], "refused", "{refused}");
+        assert!(refused["notes"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("player_agreed"));
+        assert_eq!(refused["notes"][1]["outcome"], "refused");
+        assert!(refused["notes"][1]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("'add' or 'replace'"));
+        let stored = s
+            .notebook
+            .get_game_note(key.clone())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.conclusion, "My own words.");
+
+        let added = call(
+            &tools,
+            WRITE_GAME_NOTES,
+            json!({ "notes": [{ "game": review_id(), "conclusion": "An addition." }] }),
+        )
+        .await;
+        assert_eq!(added["notes"][0]["outcome"], "updated", "{added}");
+        let stored = s
+            .notebook
+            .get_game_note(key.clone())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.conclusion, "My own words.\n\nAn addition.");
+
+        let agreed = call(
+            &tools,
+            WRITE_GAME_NOTES,
+            json!({ "notes": [{ "game": review_id(), "conclusion": "Agreed text.",
+                "mode": "replace", "player_agreed": true }] }),
+        )
+        .await;
+        assert_eq!(agreed["notes"][0]["outcome"], "updated", "{agreed}");
+        let stored = s.notebook.get_game_note(key).await.unwrap().unwrap();
+        assert_eq!(stored.conclusion, "Agreed text.");
+    }
+
+    #[tokio::test]
+    async fn the_board_and_unknown_names_are_refused_one_by_one() {
+        let s = setup(Some(stored_game(7, MOVES))).await;
+        let result = call(
+            &s.tools(true),
+            WRITE_GAME_NOTES,
+            json!({ "notes": [
+                { "game": "board", "conclusion": "x" },
+                { "game": "nope:7", "side": "white", "conclusion": "x" },
+                { "game": format!("{}:seven", s.alias()), "side": "white", "conclusion": "x" },
+                { "game": "not an id", "conclusion": "x" },
+            ] }),
+        )
+        .await;
+        let reasons: Vec<&str> = (0..4)
+            .map(|index| {
+                assert_eq!(result["notes"][index]["outcome"], "refused", "{result}");
+                result["notes"][index]["reason"].as_str().unwrap()
+            })
+            .collect();
+        assert!(reasons[0].contains("no game on the board"), "{reasons:?}");
+        assert!(reasons[1].contains("alias"), "{reasons:?}");
+        assert!(reasons[2].contains("<database alias>:<id>"), "{reasons:?}");
+        assert!(
+            reasons[3].contains("reviewed game's identifier"),
+            "{reasons:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unknown_review_id_and_an_unreadable_database_say_what_went_wrong() {
+        let mut s = setup(Some(stored_game(7, MOVES))).await;
+        let unknown = call(
+            &s.tools(true),
+            WRITE_GAME_NOTES,
+            json!({ "notes": [{ "game": "0123456789ab", "conclusion": "x" }] }),
+        )
+        .await;
+        assert_eq!(unknown["notes"][0]["outcome"], "refused", "{unknown}");
+        assert!(unknown["notes"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("No reviewed game"));
+
+        // A database that cannot be read is named as such, never as a game that moved.
+        s.fake = Arc::new(Fake {
+            fail: Some(|| crate::error::Error::NotIndexed),
+            ..Fake::default()
+        });
+        let alias = s.alias();
+        let unreadable = call(
+            &s.tools(true),
+            WRITE_GAME_NOTES,
+            json!({ "notes": [
+                { "game": review_id(), "conclusion": "x" },
+                { "game": format!("{alias}:7"), "side": "white", "conclusion": "x" },
+            ] }),
+        )
+        .await;
+        for index in 0..2 {
+            assert_eq!(
+                unreadable["notes"][index]["outcome"], "refused",
+                "{unreadable}"
+            );
+            assert_eq!(
+                unreadable["notes"][index]["reason"], "The game's database could not be read.",
+                "{unreadable}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_board_note_needs_the_key_of_the_boards_game() {
+        let s = setup(None).await;
+        let uci = vec!["e2e4".to_owned(), "e7e5".to_owned()];
+        let line = GameLine::new(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            &uci,
+        )
+        .unwrap();
+        let header = BoardNoteGameInput {
+            white: "Me".into(),
+            black: "Them".into(),
+            date: None,
+            result: "*".into(),
+            event: String::new(),
+            orientation: BoardOrientation::White,
+        };
+        let key = NoteGame::from_line(line.start_fen(), line.uci())
+            .unwrap()
+            .analysis_key();
+        fn tools_with<'a>(
+            s: &'a Setup,
+            header: &'a BoardNoteGameInput,
+            line: &'a GameLine,
+            analysis_key: &'a str,
+        ) -> NoteWriteTools<'a> {
+            NoteWriteTools::new(
+                Arc::clone(&s.notebook),
+                MaterialFileStore::for_test(AppDataDir::for_test(s._dirs[0].path())),
+                Arc::clone(&s.cache),
+                RULES,
+                "turn-board".into(),
+                true,
+                &s.list,
+                &s.sources,
+                None,
+                Some(BoardNote {
+                    header,
+                    line,
+                    analysis_key: Some(analysis_key),
+                }),
+                CancellationToken::new(),
+            )
+        }
+        let other = "f".repeat(64);
+        let mismatch = call(
+            &tools_with(&s, &header, &line, &other),
+            WRITE_GAME_NOTES,
+            json!({ "notes": [{ "game": "board", "conclusion": "x" }] }),
+        )
+        .await;
+        assert_eq!(mismatch["notes"][0]["outcome"], "refused", "{mismatch}");
+        assert!(s.notebook.get_game_note(other).await.unwrap().is_none());
+        let written = call(
+            &tools_with(&s, &header, &line, &key),
+            WRITE_GAME_NOTES,
+            json!({ "notes": [{ "game": "board", "conclusion": "Kept the centre.",
+                "takeaways": [{ "move_number": 1, "side": "black", "text": "e5 is fine." }] }] }),
+        )
+        .await;
+        assert_eq!(written["notes"][0]["outcome"], "created", "{written}");
+        let stored = s.notebook.get_game_note(key).await.unwrap().unwrap();
+        assert_eq!(stored.white, "Me");
+        assert_eq!(stored.takeaways[0].move_san.as_deref(), Some("e5"));
+    }
+
+    #[tokio::test]
+    async fn undo_by_named_changes_undoes_a_live_change() {
+        let s = setup(Some(stored_game(7, MOVES))).await;
+        let written = call(
+            &s.tools(true),
+            WRITE_GAME_NOTES,
+            json!({ "notes": [{ "game": review_id(), "conclusion": "X." }] }),
+        )
+        .await;
+        let change_id = written["notes"][0]["change_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let undone = call(
+            &s.tools(true),
+            UNDO_CHANGES,
+            json!({ "change_ids": [format!(" {change_id} ")] }),
+        )
+        .await;
+        assert_eq!(undone["undone"], 1, "{undone}");
+        assert_eq!(undone["changes"][0]["change_id"], change_id.as_str());
+        let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
+        assert!(s.notebook.get_game_note(key).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn undo_takes_the_last_answer_or_the_named_changes_and_one_of_the_two() {
+        let s = setup(Some(stored_game(7, MOVES))).await;
+        let written = call(
+            &s.tools(true),
+            WRITE_GAME_NOTES,
+            json!({ "notes": [{ "game": review_id(), "conclusion": "X." }] }),
+        )
+        .await;
+        let change_id = written["notes"][0]["change_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        // A later turn undoes the last answer.
+        let later = NoteWriteTools::new(
+            Arc::clone(&s.notebook),
+            MaterialFileStore::for_test(AppDataDir::for_test(s._dirs[0].path())),
+            Arc::clone(&s.cache),
+            RULES,
+            "turn-later".into(),
+            true,
+            &s.list,
+            &s.sources,
+            None,
+            None,
+            CancellationToken::new(),
+        );
+        let undone = call(&later, UNDO_CHANGES, json!({ "last_answer": true })).await;
+        assert_eq!(undone["undone"], 1, "{undone}");
+        let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
+        assert!(s.notebook.get_game_note(key).await.unwrap().is_none());
+        let nothing = call(&later, UNDO_CHANGES, json!({ "last_answer": true })).await;
+        assert_eq!(nothing["result"], "Nothing to undo.");
+        let by_id = call(&later, UNDO_CHANGES, json!({ "change_ids": [change_id] })).await;
+        assert_eq!(
+            by_id["result"], "Nothing to undo.",
+            "already undone: {by_id}"
+        );
+        for invalid in [
+            json!({}),
+            json!({ "last_answer": true, "change_ids": ["a"] }),
+            json!({ "change_ids": [] }),
+            json!({ "change_ids": vec!["a"; MAX_COACH_UNDO_IDS + 1] }),
+        ] {
+            let refused = call(&later, UNDO_CHANGES, invalid).await;
+            assert!(refused["error"].as_str().unwrap().contains("exactly one"));
+        }
+    }
+}

@@ -12,7 +12,7 @@
 
 use super::{
     backend::ToolCall,
-    game_note_proposal::PROPOSE_GAME_NOTE,
+    game_note_tools::{UNDO_CHANGES, WRITE_GAME_NOTES},
     personal_materials::{MATERIAL_CONTENTS, READ_MATERIAL, SEARCH_MATERIALS},
     personal_tools::{
         ARCHIVE_NOTE, CHANGE_NOTE, CREATE_MATERIAL, PROPOSE_PLAN, PROPOSE_TASKS, READ_BACKGROUND,
@@ -213,12 +213,14 @@ impl LookupRecord {
             // What was noted or proposed, by its status: the arguments may be long and are in the
             // answer's own words anyway.
             WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | UPDATE_PROFILE | SAVE_BACKGROUND
-            | CREATE_MATERIAL | PROPOSE_PLAN | PROPOSE_TASKS | PROPOSE_GAME_NOTE => Noted {
-                call: name,
-                result: None,
-                line: one_line(result),
-                keeps_status: true,
-            },
+            | CREATE_MATERIAL | PROPOSE_PLAN | PROPOSE_TASKS | WRITE_GAME_NOTES | UNDO_CHANGES => {
+                Noted {
+                    call: name,
+                    result: None,
+                    line: one_line(result),
+                    keeps_status: true,
+                }
+            }
             _ if is_error_result(result) => Noted {
                 call: call_text,
                 result: None,
@@ -481,8 +483,11 @@ mod tests {
             r#"{"status":"written","id":"n1","kind":"coach_note","title":"Goal"}"#,
         );
         record.note(
-            &call(PROPOSE_GAME_NOTE, r#"{"conclusion": "c"}"#),
-            r#"{"status":"proposed","takeaways":2,"principle_marks":0}"#,
+            &call(
+                WRITE_GAME_NOTES,
+                r#"{"notes": [{"game": "board", "conclusion": "c"}]}"#,
+            ),
+            r#"{"notes":[{"game":"board","outcome":"created"}]}"#,
         );
         record.note(
             &call(
@@ -503,7 +508,7 @@ mod tests {
             "\nwrite_note → {\"status\":\"written\",\"id\":\"n1\",\"kind\":\"coach_note\",\"title\":\"Goal\"}"
         ));
         assert!(!text.contains("A long body"));
-        assert!(text.contains("\npropose_game_note → {\"status\":\"proposed\""));
+        assert!(text.contains("\nwrite_game_notes → {\"notes\":[{\"game\":\"board\""));
         assert!(text.contains("\npropose_tasks → {\"status\":\"proposed\",\"tasks\":1}"));
         assert!(!text.contains("TASK-ARGS-MARKER"), "{text}");
     }

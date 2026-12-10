@@ -7,18 +7,13 @@ import type { ConnectionSummary, TrainingPlanState } from "@/bindings";
 import { resetPlanProposalRequestTimerForTests } from "@/components/coach/coachPageState";
 import { coachConnectionsAtom, coachModelsAtom, coachSelectionAtom } from "@/state/coach";
 import {
-  markGameNoteProposalSaved,
   personalCoachNoticeAcceptedAtom,
   personalConversationAtom,
   personalDraftAtom,
   personalRunningTurnAtom,
 } from "@/state/personalCoach";
 import { resetPersonalTurnForTests } from "@/state/personalCoachTurns";
-import {
-  COACH_EXPLAIN_REQUEST_MAX_AGE_MS,
-  coachExplainRequestFamily,
-  gameNoteRequestFamily,
-} from "@/state/atoms";
+import { COACH_EXPLAIN_REQUEST_MAX_AGE_MS, coachExplainRequestFamily } from "@/state/atoms";
 import type { PersonalTurnInput } from "@/bindings";
 import enUS from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -276,24 +271,6 @@ function debriefRequest(tree: ReturnType<typeof createTreeStore>, over: object =
 function button(el: HTMLElement, testId: string) {
   return el.ownerDocument.querySelector(`[data-testid="${testId}"]`);
 }
-
-const PROPOSAL = {
-  note: {
-    conclusion: "Kept the centre.",
-    takeaways: [
-      {
-        moveNumber: 1,
-        side: "black" as const,
-        category: "Calculation",
-        text: "Answer e4 with e5.",
-      },
-      { moveNumber: 30, side: "white" as const, category: null, text: "Overall." },
-    ],
-    principleMarks: [],
-  },
-  analysisKey: KEY,
-  game: { white: "Me", black: "Them", date: "2026.11.20" },
-};
 
 describe("the debrief and Explain at the board (step 4, K3 and K5)", () => {
   test("an empty conversation starts the debrief at once with the board part and the debrief flag", async () => {
@@ -673,110 +650,8 @@ describe("a model list read before the panel mounts (plan 13, T1 and T2)", () =>
   });
 });
 
-describe("the proposed game note (step 4, K4)", () => {
-  function withProposal() {
-    return {
-      id: "c",
-      messages: [
-        { id: "q1", role: "user" as const, text: "Debrief" },
-        {
-          id: "a1",
-          role: "assistant" as const,
-          state: "completed" as const,
-          text: "Here is my view.",
-          gameNoteProposal: PROPOSAL,
-        },
-      ],
-    };
-  }
-
-  test("beside its game a takeaway moves the board and Review opens the game note dialog with the proposal", async () => {
-    const store = await readyStore();
-    const { tab, tree } = boardTab(["e4", "e5", "Nf3"]);
-    store.set(personalConversationAtom, withProposal());
-    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="game-note-proposal-review"]')).not.toBeNull(),
-    );
-    const takeaways = el.querySelectorAll('[data-testid="game-note-proposal-takeaway"]');
-    expect(takeaways[0].tagName).toBe("BUTTON");
-    expect(el.textContent).toContain(translations["PersonalCoach.GameNoteProposal.WholeGame"]);
-    await click(takeaways[0]);
-    // The position before 1... e5.
-    expect(tree.getState().position).toEqual([0]);
-    await click(el.querySelector('[data-testid="game-note-proposal-review"]'));
-    // The request names the conversation and the message, so a save can mark it (step 11b, T6).
-    expect(store.get(gameNoteRequestFamily(tab))?.proposal).toEqual({
-      analysisKey: KEY,
-      note: PROPOSAL.note,
-      conversationId: "c",
-      messageId: "a1",
-    });
-  });
-
-  /** The conversation after the player saved the note with the proposal (step 11b, T6). */
-  function withSavedProposal() {
-    const conversation = withProposal();
-    return markGameNoteProposalSaved(conversation, "c", "a1");
-  }
-
-  test("after its note was saved the card says so and Open the note opens the saved note without the proposal", async () => {
-    const store = await readyStore();
-    const { tab, tree } = boardTab(["e4", "e5", "Nf3"]);
-    store.set(personalConversationAtom, withSavedProposal());
-    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="game-note-proposal-open-note"]')).not.toBeNull(),
-    );
-    expect(el.querySelector('[data-testid="game-note-proposal-saved"]')?.textContent).toBe(
-      translations["PersonalCoach.GameNoteProposal.Saved"],
-    );
-    expect(el.querySelector('[data-testid="game-note-proposal-review"]')).toBeNull();
-    await click(el.querySelector('[data-testid="game-note-proposal-open-note"]'));
-    const request = store.get(gameNoteRequestFamily(tab));
-    expect(request).not.toBeNull();
-    expect(request?.proposal).toBeUndefined();
-  });
-
-  test("after its note was saved the card in the dock says so instead of where it can be reviewed", async () => {
-    const store = await readyStore();
-    store.set(personalConversationAtom, withSavedProposal());
-    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="game-note-proposal-saved"]')).not.toBeNull(),
-    );
-    expect(el.querySelector('[data-testid="game-note-proposal-elsewhere"]')).toBeNull();
-    expect(el.querySelector('[data-testid="game-note-proposal-open-note"]')).toBeNull();
-    expect(el.textContent).toContain("Me – Them, 2026.11.20");
-  });
-
-  test("beside another game the card shows the note as text and says where it can be reviewed", async () => {
-    const store = await readyStore();
-    const { tab, tree } = boardTab();
-    mocks.computeAnalysisKeyFromRoot.mockResolvedValue("o".repeat(64));
-    store.set(personalConversationAtom, withProposal());
-    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="game-note-proposal-elsewhere"]')).not.toBeNull(),
-    );
-    expect(el.querySelector('[data-testid="game-note-proposal-review"]')).toBeNull();
-    expect(el.textContent).toContain("Me – Them, 2026.11.20");
-  });
-
-  test("in the dock the card is text only", async () => {
-    const store = await readyStore();
-    store.set(personalConversationAtom, withProposal());
-    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="game-note-proposal-elsewhere"]')).not.toBeNull(),
-    );
-    expect(el.textContent).toContain("Kept the centre.");
-    expect(el.querySelector('[data-testid="game-note-proposal-takeaway"]')?.tagName).not.toBe(
-      "BUTTON",
-    );
-  });
-
-  test("a running propose_game_note says that the Coach writes down the game note", async () => {
+describe("the game note at the board (area 1)", () => {
+  test("a running write_game_notes says that the Coach writes down the game note", async () => {
     const store = await readyStore();
     const { tab, tree } = boardTab();
     store.set(personalRunningTurnAtom, {

@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 与 AI 连接
 summary: 连接 AI 提供商或本地模型，以启用分析棋盘上的 Coach 和 Assistant。
-source: 877adaf6772975bc
+source: 3555a2d3aa5fb65b
 ---
 
 AI 连接同时为 Coach（分析棋盘上）和 Assistant 提供支持。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的连接。
@@ -34,5 +34,5 @@ AI 连接同时为 Coach（分析棋盘上）和 Assistant 提供支持。在 [[
 - 当你第一次以 {{label:PersonalCoach.Title}} 模式打开侧边栏、而 Coach 还没有关于你的笔记时，一张卡片会提议让 Coach 了解你：{{label:PersonalCoach.Setup.Start}} 会开始几个简短的问题，关于你的目标、你的时间以及你的训练方式，每个问题都可以跳过，之后 Coach 可以为你建议一份训练计划。{{label:PersonalCoach.Setup.NotNow}} 会收起这张卡片，{{label:PersonalCoach.Setup.Button}} 可以稍后开始这些问题。
 - 在 [[page:coach]] → {{label:Coach.Section.MyGames}} 中，{{label:Coach.Insights.AskCoach}} 会询问教练该区块所显示的对局（按其时间范围和筛选条件）中有什么反复出现；教练随后会读取每盘一行，最多 100 盘。在 [[page:coach-training]] 中最新的每周回顾和最新的月度回顾上，{{label:Coach.Training.Review.Discuss}} 可以和教练讨论这份回顾。两者都只在开启个人教练时出现。
 - 您可以向教练询问自己下过的对局，例如最近的对局、与某人的对局、某个开局或某段时间的对局：它会在您的已复盘对局中查找，并读取问题需要的对局，包括您的注释、复盘和对局笔记。工作时，它会显示何时在浏览您的对局以及正在读取哪盘对局。只有已复盘对局才能被找到：足够长、不过长并且在复盘时间范围内的对局。教练在回答中提到您的某盘对局时，旁边的按钮会打开这盘对局及其复盘。
-- 教练把它对你的记忆保存在 [[page:coach]] → {{label:Coach.Section.Profile}}（{{label:Coach.Profile.Title}}）中：你的个人资料和{{label:Coach.Profile.CoachNotesTitle}}，它会主动保持更新，并在每次提问时读取。你的国际象棋经历也在那里；教练会在问题需要时读取它。当你要求时，或在你们讨论之后，教练也会修改你自己的笔记本条目，并标记为“{{label:Coach.Notebook.Badge.ChangedByCoach}}”，它还会用你发给它的文字创建训练资料。在回答下方或{{label:Coach.Profile.CoachNotesTitle}}下方点击{{label:Coach.Notebook.Changes.Action.Undo}}即可撤销更改。
+- 教练把它对你的记忆保存在 [[page:coach]] → {{label:Coach.Section.Profile}}（{{label:Coach.Profile.Title}}）中：你的个人资料和{{label:Coach.Profile.CoachNotesTitle}}，它会主动保持更新，并在每次提问时读取。你的国际象棋经历也在那里；教练会在问题需要时读取它。当你要求时，或在你们讨论之后，教练也会修改你自己的笔记本条目，并标记为“{{label:Coach.Notebook.Badge.ChangedByCoach}}”，它还会用你发给它的文字创建训练资料。在回答下方或{{label:Coach.Profile.CoachNotesTitle}}下方点击{{label:Coach.Notebook.Changes.Action.Undo}}即可撤销更改。在 [[page:coach]] → {{label:Coach.Section.MyGames}} 的 {{label:Coach.WriteAccess.Title}} 中开启 {{label:Coach.WriteAccess.GameNotes}} 时，它也会自行写对局笔记：你写的笔记它只做补充，你自己的文字只有在你同意后才会被替换。一条回答做了多处修改时，{{label:Coach.Notebook.Changes.Action.UndoAll}} 会一并撤销。
 - 它只会提出训练计划建议；点击回答下方的 {{label:PersonalCoach.Proposal.Review}} 即可在 [[page:coach-training]] ({{label:Coach.Section.Training}}) 中打开，并由您自己保存。关闭窗口后对话不会保留。

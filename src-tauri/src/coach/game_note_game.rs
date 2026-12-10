@@ -10,9 +10,6 @@
 //! exactly as the renderer's `resolveProposal` and `buildGameNoteSnapshotFromTree` do.
 //! `src/utils/coach/gameNoteKeyCases.json` pins both sides to the same answers.
 
-// The Coach's `write_game_notes` tool (the next phase of the area-1 plan) is this module's caller.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use sha2::{Digest, Sha256};
 use shakmaty::{
     fen::Fen,

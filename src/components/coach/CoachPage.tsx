@@ -62,6 +62,7 @@ import {
 import { CoachIntroCard } from "./CoachIntroCard";
 import { InsightsCard } from "./InsightsCard";
 import { LookupsCard } from "./LookupsCard";
+import { WriteAccessCard } from "./WriteAccessCard";
 import { fetchValidReviewedWindow } from "@/utils/coach/reviewedWindow";
 import { NotebookSection } from "./NotebookSection";
 import { ReviewedGamesCard, type ReviewedGameListItem } from "./ReviewedGamesCard";
@@ -598,6 +599,8 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
                     loadError={sourcesLoadError}
                     onRetry={() => setSourcesNonce((n) => n + 1)}
                   />
+
+                  <WriteAccessCard />
 
                   <ReviewStatusCard
                     state={reviewState}

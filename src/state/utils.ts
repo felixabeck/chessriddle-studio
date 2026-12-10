@@ -145,6 +145,42 @@ export function createZodStorage<Value>(
     };
 }
 
+/**
+ * A preference's storage that fails closed: a stored value that cannot be read, parsed or
+ * validated reads as `unreadable` and is left as it is, never repaired to the default nor
+ * overwritten by the sentinel. Only an absent value reads as the default. The schema maps a value
+ * it rejects to the sentinel; writes go through `createZodStorage`, which reports a failed save.
+ */
+export function createFailClosedStorage<Value extends { unreadable?: true }>(
+    schema: z.ZodType<Value, z.ZodTypeDef, unknown>,
+    unreadable: Value,
+    storage: SyncStringStorage,
+): SyncStorage<Value> {
+    const writer = createZodStorage(schema, storage);
+    return {
+        getItem(key, initialValue) {
+            let stored: string | null;
+            try {
+                stored = storage.getItem(key);
+            } catch {
+                return unreadable;
+            }
+            if (stored === null) return initialValue;
+            try {
+                return schema.parse(JSON.parse(stored));
+            } catch {
+                return unreadable;
+            }
+        },
+        // The unreadable sentinel is never written: the stored bytes stay as they are until reset.
+        setItem(key, value) {
+            if (value.unreadable) return;
+            writer.setItem(key, value);
+        },
+        removeItem: writer.removeItem,
+    };
+}
+
 function schemaForDefault(value: unknown): z.ZodTypeAny {
     if (typeof value === "string") return z.string();
     if (typeof value === "number") return z.number().finite();

@@ -291,7 +291,9 @@ mod tests {
     }
 
     #[test]
-    fn at_most_twelve_distinct_ids_are_looked_up_and_twelve_links_shown() {
+    fn at_most_sixty_distinct_ids_are_looked_up_and_sixty_links_shown() {
+        // Area 1: an answer about three batches of 20 game notes links every game.
+        assert_eq!(MAX_ANSWER_GAME_LINKS, 60);
         let marks: String = (0..MAX_ANSWER_GAME_LINKS + 3)
             .map(|n| format!("[[game:{}]] [[game:{}]] ", id(n), id(n)))
             .collect();

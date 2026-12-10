@@ -1,0 +1,66 @@
+import { Alert, Button, Card, Group, Paper, Stack, Text, Title } from "@mantine/core";
+import { useAtom } from "jotai";
+import { AlertCircle } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { SwitchRow } from "@/components/common/SwitchRow";
+import { coachWritesAtom, DEFAULT_COACH_WRITES } from "@/state/atoms";
+import classes from "./CoachPage.module.css";
+
+/**
+ * What the Coach may write on its own (area 1): game notes. Every change it makes is listed under
+ * its answer and can be undone there.
+ */
+export function WriteAccessCard() {
+  const { t } = useTranslation();
+  const [preference, setPreference] = useAtom(coachWritesAtom);
+  return (
+    <Card
+      withBorder
+      radius="lg"
+      p="md"
+      className={`${classes.card} wrap-anywhere`}
+      data-testid="coach-write-access-card"
+    >
+      <Stack gap="md">
+        <div className={classes.sectionHeading}>
+          <Title order={2} size="h4">
+            {t("Coach.WriteAccess.Title")}
+          </Title>
+        </div>
+        <Text size="sm" c="dimmed">
+          {t("Coach.WriteAccess.Intro")}
+        </Text>
+        {preference.unreadable && (
+          <Alert
+            color="warning"
+            variant="light"
+            icon={<AlertCircle size="1rem" />}
+            data-testid="coach-write-access-unreadable"
+          >
+            <Group justify="space-between" gap="sm" wrap="wrap">
+              <Text size="sm">{t("Coach.WriteAccess.Unreadable")}</Text>
+              <Button
+                size="xs"
+                variant="default"
+                onClick={() => setPreference(DEFAULT_COACH_WRITES)}
+              >
+                {t("Coach.WriteAccess.Reset")}
+              </Button>
+            </Group>
+          </Alert>
+        )}
+        <Paper variant="inset" p="sm" radius="md">
+          <SwitchRow
+            className={classes.sourceRow}
+            data-testid="coach-write-access-game-notes"
+            label={t("Coach.WriteAccess.GameNotes")}
+            description={t("Coach.WriteAccess.GameNotesHint")}
+            checked={preference.gameNotes}
+            disabled={preference.unreadable}
+            onChange={(on) => setPreference({ version: 1, gameNotes: on })}
+          />
+        </Paper>
+      </Stack>
+    </Card>
+  );
+}

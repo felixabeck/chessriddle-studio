@@ -4,7 +4,6 @@ import type {
     CoachError,
     NotebookError,
     PersonalActivitySource,
-    PersonalGameNoteProposal,
     PersonalTasksProposal,
     PersonalHistoryMessage,
     PersonalPlanProposal,
@@ -234,12 +233,6 @@ export type PersonalAnswerMessage = {
      * every answer's `text`, its game marks as written.
      */
     board?: PersonalBoardAnswerFields;
-    /**
-     * The game note a debrief proposed (step 4, K4), with the game it was made for: the analysis
-     * key of its moves (`null` when it could not be computed) and its names and date. It lives
-     * and ends with this message.
-     */
-    gameNoteProposal?: PersonalGameNoteProposalMessage;
     /** Tasks for coming days the Coach proposed (step 20, D). Lives and ends with this message. */
     tasksProposal?: PersonalTasksProposalMessage;
 };
@@ -252,17 +245,6 @@ export type PersonalTasksProposalMessage = PersonalTasksProposal & {
     adding?: true;
     /** The player added tasks from it: how many, and the first day they fall on. Set once. */
     added?: { count: number; firstDay: string };
-};
-
-export type PersonalGameNoteProposalMessage = {
-    note: PersonalGameNoteProposal;
-    analysisKey: string | null;
-    game: { white: string; black: string; date: string };
-    /**
-     * The player saved the game note with this proposal laid over it (step 11b, T6). Lives with
-     * the conversation in memory, like the proposal itself.
-     */
-    saved?: true;
 };
 
 /** Result of checking whether the Coach has any non-archived note about the player (C6). */
@@ -331,22 +313,6 @@ function changeAnswer(
         return next;
     });
     return changed ? { ...conversation, messages } : conversation;
-}
-
-/** Marks the game note proposal of an answer as saved (step 11b, T6), once. */
-export function markGameNoteProposalSaved(
-    conversation: PersonalConversation,
-    conversationId: string,
-    messageId: string,
-): PersonalConversation {
-    return changeAnswer(conversation, conversationId, messageId, (message) =>
-        message.gameNoteProposal && !message.gameNoteProposal.saved
-            ? {
-                  ...message,
-                  gameNoteProposal: { ...message.gameNoteProposal, saved: true as const },
-              }
-            : null,
-    );
 }
 
 /**

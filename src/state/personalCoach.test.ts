@@ -44,7 +44,6 @@ vi.mock("@/platform/tauri", () => ({
 
 const {
     boundPersonalConversation,
-    markGameNoteProposalSaved,
     markTasksProposalAdded,
     MAX_PERSONAL_MESSAGES,
     setTasksProposalAdding,
@@ -85,6 +84,7 @@ const { PERSONAL_COACH_INTRO_DISMISSED_KEY, personalCoachIntroDismissedAtom } =
     await import("./personalCoachIntro");
 const { clearPageContextRegistryForTests, registerPageContextProvider } =
     await import("./pageContext");
+const { coachWritesAtom, UNREADABLE_COACH_WRITES } = await import("./atoms/coachWrites");
 
 function makeNotebookListResult(total: number): NotebookListResult {
     return {
@@ -310,57 +310,6 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
         }).messages;
         const shown = fitted.role === "assistant" ? fitted.segments : undefined;
         expect(shown).toEqual([{ type: "text", text: `${" 19...hxg5".repeat(200)} ` }]);
-    });
-});
-
-describe("the saved mark of a proposed game note (step 11b, T6)", () => {
-    const proposal = {
-        note: { conclusion: "c", takeaways: [], principleMarks: [] },
-        analysisKey: null,
-        game: { white: "Beck", black: "Boos", date: "2026.11.15" },
-    };
-    function conversation(id: string) {
-        return {
-            ...newPersonalConversation(),
-            id,
-            messages: [
-                { id: "q", role: "user" as const, text: "Debrief" },
-                {
-                    id: "a",
-                    role: "assistant" as const,
-                    state: "completed" as const,
-                    text: "Here is the note.",
-                    gameNoteProposal: proposal,
-                },
-                {
-                    id: "b",
-                    role: "assistant" as const,
-                    state: "completed" as const,
-                    text: "No note.",
-                },
-            ],
-        };
-    }
-
-    test("marks the proposal of the named message in the named conversation only", () => {
-        const before = conversation("c-1");
-        const marked = markGameNoteProposalSaved(before, "c-1", "a");
-        const answer = marked.messages[1];
-        expect(answer.role === "assistant" && answer.gameNoteProposal?.saved).toBe(true);
-        // The conversation it was given is left as it was.
-        expect(before.messages).toEqual(conversation("c-1").messages);
-        // Marking it again changes nothing.
-        expect(markGameNoteProposalSaved(marked, "c-1", "a")).toBe(marked);
-    });
-
-    test("a new conversation, another message or a message without a proposal is not marked", () => {
-        const current = conversation("c-2");
-        expect(markGameNoteProposalSaved(current, "c-1", "a")).toBe(current);
-        expect(markGameNoteProposalSaved(current, "c-2", "missing")).toBe(current);
-        expect(markGameNoteProposalSaved(current, "c-2", "b")).toBe(current);
-        expect(markGameNoteProposalSaved(current, "c-2", "q")).toBe(current);
-        // A fresh conversation has no saved state.
-        expect(newPersonalConversation().messages).toEqual([]);
     });
 });
 
@@ -915,6 +864,77 @@ function sampleChange(overrides: Partial<CoachChangeRecord> = {}): CoachChangeRe
     };
 }
 
+describe("game-note writing on the turn request and earlier answers' changes (area 1)", () => {
+    const sendOpts = (question: string) => ({
+        question,
+        connection: "conn-1",
+        model: "gpt-test",
+        effort: null,
+        language: "en-US",
+        page: "coach" as const,
+    });
+    const completed = {
+        type: "completed",
+        text: "Done.",
+        segments: [{ type: "text", text: "Done." }],
+    } satisfies PersonalTurnUpdate;
+
+    test("the turn carries the write switch: on by default, off once the player switched it off", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        mocks.personalTurn.mockResolvedValue(completed);
+        await sendPersonalCoachMessage(store, sendOpts("Q1"));
+        expect(mocks.personalTurn.mock.calls[0][2].writesGameNotes).toBe(true);
+        store.set(coachWritesAtom, { version: 1, gameNotes: false });
+        await sendPersonalCoachMessage(store, sendOpts("Q2"));
+        expect(mocks.personalTurn.mock.calls[1][2].writesGameNotes).toBe(false);
+        store.set(coachWritesAtom, UNREADABLE_COACH_WRITES);
+        await sendPersonalCoachMessage(store, sendOpts("Q3"));
+        expect(mocks.personalTurn.mock.calls[2][2].writesGameNotes).toBe(false);
+    });
+
+    test("a settled turn reads an earlier answer's loaded changes again and bumps the notebook once they were undone", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const written = sampleChange({ id: "chg-1", entryKind: "gameNote" });
+        const turns: string[] = [];
+        mocks.personalTurn.mockImplementation((id: string) => {
+            turns.push(id);
+            return Promise.resolve(completed);
+        });
+        mocks.notebookListCoachChanges.mockImplementation(async (turnId: string) =>
+            turnId === turns[0] ? [turns.length > 1 ? { ...written, undone: true } : written] : [],
+        );
+        await sendPersonalCoachMessage(store, sendOpts("Write the note"));
+        await vi.waitFor(() =>
+            expect(store.get(personalConversationAtom).messages[1]).toMatchObject({
+                changes: { status: "loaded", changes: [written] },
+            }),
+        );
+        const before = store.get(coachNotebookRevisionAtom);
+        await sendPersonalCoachMessage(store, sendOpts("Undo that"));
+        await vi.waitFor(() =>
+            expect(store.get(personalConversationAtom).messages[1]).toMatchObject({
+                changes: { status: "loaded", changes: [{ id: "chg-1", undone: true }] },
+            }),
+        );
+        expect(mocks.notebookListCoachChanges).toHaveBeenCalledWith(turns[0]);
+        expect(store.get(coachNotebookRevisionAtom)).toBeGreaterThan(before);
+    });
+
+    test("a settled turn makes the Coach page read the notebook again even when no shown answer changed", async () => {
+        // The Coach may have undone an answer of an earlier conversation, which this window no
+        // longer shows.
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        mocks.personalTurn.mockResolvedValue(completed);
+        mocks.notebookListCoachChanges.mockResolvedValue([]);
+        const before = store.get(coachNotebookRevisionAtom);
+        await sendPersonalCoachMessage(store, sendOpts("Undo the notes of yesterday"));
+        expect(store.get(coachNotebookRevisionAtom)).toBe(before + 1);
+    });
+});
+
 describe("personalCoachTurns change log loading (C5, phase 4)", () => {
     test("asks notebookListCoachChanges after completed, cancelled, failed and rejected turns with streamed text kept", async () => {
         const store = createStore();
@@ -1116,9 +1136,14 @@ describe("personalCoachTurns change log loading (C5, phase 4)", () => {
             changes: { status: "loaded", changes: [newerChange] },
         });
 
-        // Loading non-empty changes bumps coachNotebookRevisionAtom so an open Notebook tab reloads.
+        // A list read again unchanged leaves the notebook alone; one whose undone state moved (the
+        // Coach undid it in a later turn, area 1) bumps coachNotebookRevisionAtom so an open
+        // Notebook tab reloads.
         const revBefore = store.get(coachNotebookRevisionAtom);
         mocks.notebookListCoachChanges.mockResolvedValueOnce([newerChange]);
+        await loadPersonalTurnChanges(store, firstAnswerId, "turn-first");
+        expect(store.get(coachNotebookRevisionAtom)).toBe(revBefore);
+        mocks.notebookListCoachChanges.mockResolvedValueOnce([{ ...newerChange, undone: true }]);
         await loadPersonalTurnChanges(store, firstAnswerId, "turn-first");
         expect(store.get(coachNotebookRevisionAtom)).toBe(revBefore + 1);
 

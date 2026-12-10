@@ -3181,6 +3181,11 @@ export type AuthenticationJob = string
 export type AuthenticationStatus = { state: "pending" } | { state: "succeeded"; account: LichessAccountMetadata; durability_uncertain?: boolean } | { state: "failed" }
 export type BestMoves = { nodes: bigint; depth: number; score: Score; uciMoves: string[]; sanMoves: string[]; multipv: number; nps: bigint }
 export type BestMovesPayload = { bestLines: BestMoves[]; engine: string; tab: string; fen: string; moves: string[]; progress: number; generation: string }
+/**
+ * The header of the board's game for a note the Coach writes with game `board`; the game itself
+ * is the board part's start position and main line.
+ */
+export type BoardNoteGameInput = { white: string; black: string; date?: string | null; result: string; event: string; orientation: BoardOrientation }
 export type BoardOrientation = "white" | "black"
 /**
  * One diagram found on a page.
@@ -4546,7 +4551,12 @@ reviewPacket?: string | null;
 /**
  * The turn is a debrief of the game (K3): only the debrief's first message is one.
  */
-debrief: boolean }
+debrief: boolean; 
+/**
+ * The board's game as its tree holds it, for a game note the Coach writes with game
+ * `board` (area 1).
+ */
+noteGame?: BoardNoteGameInput | null }
 export type PersonalColor = "white" | "black"
 /**
  * A game of the player's own source that an answer links to (step 9), as
@@ -4567,7 +4577,8 @@ players: string;
  */
 dateKey: string | null }
 /**
- * The game note a debrief proposes; stored nowhere natively (K4).
+ * A game note a model read out of the player's text for one game; the import stores it after the
+ * player's review.
  */
 export type PersonalGameNoteProposal = { conclusion: string; takeaways: ProposedTakeaway[]; principleMarks: ProposedPrincipleMark[] }
 /**
@@ -4731,7 +4742,17 @@ lookup?: PersonalLookupInput | null;
  * The player's repertoire and practice, as Studio computes them (step 18, C). An older
  * renderer sends none.
  */
-overview?: PersonalOverviewInput | null }
+overview?: PersonalOverviewInput | null; 
+/**
+ * Whether the player lets the Coach write game notes (area 1). An older renderer sends
+ * none, and then the Coach writes none.
+ */
+writesGameNotes?: boolean | null; 
+/**
+ * The review sources Studio found ready (area 1): where a reviewed game the Coach writes a
+ * note for is read from.
+ */
+reviewSources?: ReviewSourceInput[] | null }
 /**
  * What a running personal Coach turn tells the renderer.
  */
@@ -4744,7 +4765,7 @@ export type PersonalTurnUpdate = { type: "text"; delta: string } |
  * The Coach is looking up or noting something in the notebook, or asks the engine or the
  * reference database at the board.
  */
-{ type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null; startHalfMoves?: number | null; beforeMove?: string | null } | { type: "completed"; text: string; segments: PersonalSegment[]; planProposal?: PersonalPlanProposal | null; tasksProposal?: PersonalTasksProposal | null; board?: PersonalBoardAnswer | null; gameNoteProposal?: PersonalGameNoteProposal | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
+{ type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null; startHalfMoves?: number | null; beforeMove?: string | null } | { type: "completed"; text: string; segments: PersonalSegment[]; planProposal?: PersonalPlanProposal | null; tasksProposal?: PersonalTasksProposal | null; board?: PersonalBoardAnswer | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 /**
  * A piece of work a turn away from the board begins with its fixed first message (step 4, K5).
  * The debrief is the board part's own flag.
@@ -5060,6 +5081,10 @@ export type ReviewPlatform = "lichess" | "chesscom" |
  * Over the board or another site.
  */
 "other"
+/**
+ * A review source the renderer found ready: the source a reviewed game names and its database.
+ */
+export type ReviewSourceInput = { sourceId: string; database: DatabaseHandle }
 export type ReviewTimeClass = "bullet" | "blitz" | "rapid" | "classical"
 export type ReviewUserSide = "white" | "black"
 export type ReviewedSummaryRow = { sourceId: string; contentId: string; rowNumberHint: number; document: string; 

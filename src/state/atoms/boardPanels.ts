@@ -185,18 +185,6 @@ export interface GameNotePendingTakeaway {
 export interface GameNoteOpenRequest {
     id: string;
     takeaway?: GameNoteTakeawayRequest;
-    /**
-     * A game note the Coach proposed in a debrief (step 4, K4), laid over the note that exists for
-     * the game when the dialog has loaded it; `analysisKey` names the moves it was made for, and
-     * the conversation and message it came from are marked as saved when the player saves the note
-     * with it (step 11b, T6).
-     */
-    proposal?: {
-        analysisKey: string;
-        note: import("@/bindings").PersonalGameNoteProposal;
-        conversationId: string;
-        messageId: string;
-    };
 }
 
 export const gameNoteRequestFamily = tabAtomFamily((_tab: string) =>

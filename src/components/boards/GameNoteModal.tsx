@@ -1,4 +1,3 @@
-import { useSetAtom } from "jotai";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -9,8 +8,6 @@ import {
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { safeFailureContext, warnSafely } from "@/platform/errors";
 import type { GameNoteOpenRequest, GameNotePendingTakeaway } from "@/state/atoms/boardPanels";
-import { markGameNoteProposalSaved, personalConversationAtom } from "@/state/personalCoach";
-import { type GameNoteProposalOverlay, resolveProposal } from "@/utils/coach/gameNoteProposal";
 import {
   buildGameNoteSnapshotFromTree,
   type GameNoteBoardSnapshot,
@@ -24,9 +21,6 @@ type SnapshotState =
       snapshot: GameNoteBoardSnapshot;
       initialTakeaway?: GameNotePendingTakeaway;
       initialTakeawayNotice?: InitialTakeawayNotice;
-      proposal?: GameNoteProposalOverlay;
-      /** The message the laid-over proposal came from; present only with `proposal` (T6). */
-      proposalSource?: { conversationId: string; messageId: string };
     }
   | { status: "error"; reason: GameNoteSnapshotError };
 
@@ -41,22 +35,18 @@ export default function GameNoteModal({
 }) {
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
-  const setConversation = useSetAtom(personalConversationAtom);
   const [snapshotState, setSnapshotState] = useState<SnapshotState>({ status: "loading" });
   const tokenRef = useRef(0);
   const tRef = useRef(t);
   tRef.current = t;
   const takeawayReqRef = useRef(request.takeaway);
   takeawayReqRef.current = request.takeaway;
-  const proposalReqRef = useRef(request.proposal);
-  proposalReqRef.current = request.proposal;
 
   const loadSnapshot = useCallback(() => {
     const token = ++tokenRef.current;
     setSnapshotState({ status: "loading" });
     const state = store.getState();
     const takeawayReq = takeawayReqRef.current;
-    const proposalReq = proposalReqRef.current;
 
     void buildGameNoteSnapshotFromTree({
       root: state.root,
@@ -78,23 +68,11 @@ export default function GameNoteModal({
             initialTakeawayNotice = "moveUnavailable";
           }
         }
-        // A proposal is laid over the note only while the game still has the moves it was made
-        // for (K4); otherwise the dialog opens with the note as it is.
-        const applied = proposalReq && proposalReq.analysisKey === built.analysisKey;
         setSnapshotState({
           status: "ready",
           snapshot: built,
           initialTakeaway,
           initialTakeawayNotice,
-          ...(applied
-            ? {
-                proposal: resolveProposal(proposalReq.note, built.startFen, built.mainlineMoves),
-                proposalSource: {
-                  conversationId: proposalReq.conversationId,
-                  messageId: proposalReq.messageId,
-                },
-              }
-            : {}),
         });
       })
       .catch((error) => {
@@ -119,20 +97,6 @@ export default function GameNoteModal({
     };
   }, [opened, request.id, loadSnapshot]);
 
-  // Only a save of the note the proposal was laid over marks the proposal as saved (T6).
-  const proposalSource =
-    snapshotState.status === "ready" ? snapshotState.proposalSource : undefined;
-  const onSaved = useCallback(() => {
-    if (!proposalSource) return;
-    setConversation((conversation) =>
-      markGameNoteProposalSaved(
-        conversation,
-        proposalSource.conversationId,
-        proposalSource.messageId,
-      ),
-    );
-  }, [proposalSource, setConversation]);
-
   return (
     <GameNoteDialog
       opened={opened}
@@ -144,8 +108,6 @@ export default function GameNoteModal({
       initialTakeawayNotice={
         snapshotState.status === "ready" ? snapshotState.initialTakeawayNotice : undefined
       }
-      proposal={snapshotState.status === "ready" ? snapshotState.proposal : undefined}
-      onSaved={proposalSource ? onSaved : undefined}
       onClose={onClose}
     />
   );

@@ -7,7 +7,8 @@ import type {
     PersonalTurnUpdate,
 } from "@/bindings";
 import { CoachCommandError } from "@/platform/coach";
-import { coachLookupAtom } from "@/state/atoms";
+import { coachLookupAtom, ownGamesIdentityAtom } from "@/state/atoms";
+import { EMPTY_OWN_GAMES_IDENTITY, markGameSource } from "@/state/ownGamesIdentity";
 import type { CoachLookupPreference } from "@/state/coachLookup";
 import type { LocalEngine } from "@/utils/engines";
 import { defaultTree } from "@/utils/treeReducer";
@@ -226,6 +227,7 @@ describe("the board part of a personal turn (step 4, K1)", () => {
             repertoirePartial: true,
             analysisKey: KEY,
             debrief: false,
+            noteGame: expect.objectContaining({ orientation: "white" }),
         });
         expect(input.board?.game).toContain("my idea");
         expect(mocks.repertoireContext).toHaveBeenCalledWith(state.currentNode().fen);
@@ -319,6 +321,24 @@ describe("the board part of a personal turn (step 4, K1)", () => {
         expect(input.overview).toEqual({ kind: "none" });
     });
 
+    test("the turn names the ready review sources of the same listing (area 1)", async () => {
+        const club: DatabaseHandle = { id: { id: "club.db3" }, kind: "database" };
+        mocks.getDatabases.mockResolvedValueOnce({
+            databases: [{ type: "success", filename: "club.db3", title: "Club", file: club }],
+            unread: [],
+        });
+        const atoms = acceptedStore();
+        atoms.set(
+            ownGamesIdentityAtom,
+            markGameSource(EMPTY_OWN_GAMES_IDENTITY, { kind: "database", fileName: "club.db3" }),
+        );
+        mocks.personalTurn.mockResolvedValue(completedBoard);
+        const { tab, tree } = openTab();
+        await sendPersonalCoachMessage(atoms, request(boardSend(tab, tree)));
+        const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+        expect(input.reviewSources).toEqual([{ sourceId: "database:club.db3", database: club }]);
+    });
+
     test("a turn whose Library cannot be listed says the look-up list is unavailable", async () => {
         mocks.getDatabases.mockRejectedValueOnce(new Error("listing failed"));
         const atoms = acceptedStore();
@@ -329,7 +349,7 @@ describe("the board part of a personal turn (step 4, K1)", () => {
         expect(input.lookup).toEqual({ kind: "unavailable" });
     });
 
-    test("a game whose analysis key cannot be computed is sent without it", async () => {
+    test("a game whose analysis key cannot be computed is sent without it and without a note game", async () => {
         const atoms = acceptedStore();
         const { tab, tree } = openTab();
         mocks.computeAnalysisKeyFromRoot.mockRejectedValueOnce(new Error("no digest"));
@@ -338,6 +358,8 @@ describe("the board part of a personal turn (step 4, K1)", () => {
         const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
         expect(input.board).toBeDefined();
         expect(input.board).not.toHaveProperty("analysisKey");
+        // Without a key no note game is offered either.
+        expect(input.board).not.toHaveProperty("noteGame");
     });
 
     test("is absent from a question sent from the dock, which keeps the window's read reservation", async () => {
@@ -534,7 +556,7 @@ describe("a board answer in the window's conversation", () => {
     });
 });
 
-describe("the debrief's packet and proposal on the send path (step 4, K2 and K4)", () => {
+describe("the debrief's packet and note game on the send path (step 4, K2; area 1)", () => {
     test("the review packet travels in the board part, built from the tab's review", async () => {
         const atoms = acceptedStore();
         const { tab, tree } = openTab();
@@ -549,22 +571,23 @@ describe("the debrief's packet and proposal on the send path (step 4, K2 and K4)
         );
     });
 
-    test("a completed debrief keeps its proposal with the answer, naming the game and its key", async () => {
+    test("the board part carries the game for a note the Coach writes with game board (area 1)", async () => {
         const atoms = acceptedStore();
         const { tab, tree } = openTab();
-        const note = { conclusion: "Calm.", takeaways: [], principleMarks: [] };
-        mocks.personalTurn.mockResolvedValue({ ...completedBoard, gameNoteProposal: note });
+        mocks.personalTurn.mockResolvedValue(completedBoard);
         await sendPersonalCoachMessage(atoms, request({ ...boardSend(tab, tree), debrief: true }));
-        const answer = atoms.get(personalConversationAtom).messages.at(-1);
-        expect(answer?.role).toBe("assistant");
-        expect(answer && "gameNoteProposal" in answer && answer.gameNoteProposal).toEqual({
-            note,
-            analysisKey: KEY,
-            game: {
-                white: tree.getState().headers.white ?? "",
-                black: tree.getState().headers.black ?? "",
-                date: tree.getState().headers.date ?? "",
-            },
+        const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+        const { headers } = tree.getState();
+        expect(input.board?.noteGame).toEqual({
+            white: headers.white,
+            black: headers.black,
+            date: headers.date ?? "",
+            result: headers.result,
+            event: headers.event,
+            orientation: headers.orientation === "black" ? "black" : "white",
         });
+        // A completed answer carries no proposal of its own any more.
+        const answer = atoms.get(personalConversationAtom).messages.at(-1);
+        expect(answer && "gameNoteProposal" in answer).toBe(false);
     });
 });

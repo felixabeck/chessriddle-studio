@@ -195,6 +195,16 @@ impl GameLine {
         self.uci.is_empty()
     }
 
+    /// The position the game starts from, as the renderer sent it.
+    pub(crate) fn start_fen(&self) -> &str {
+        &self.start_fen
+    }
+
+    /// The game's moves in UCI, castling written in the start position's castling mode.
+    pub(crate) fn uci(&self) -> &[String] {
+        &self.uci
+    }
+
     /// The position of the game where `name.side` is to move at `name.move_number`, before the
     /// game's move there; the move after the game's last move names the position after it.
     pub(crate) fn position_at(&self, name: GameMoveName) -> Result<GamePosition, GameMoveError> {

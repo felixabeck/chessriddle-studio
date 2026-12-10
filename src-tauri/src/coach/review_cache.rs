@@ -487,6 +487,25 @@ pub(crate) struct GameSheetFilter {
     pub(crate) opening_lower: Option<String>,
     /// Found as the start of the ECO code (upper case), when the opening text has its form.
     pub(crate) eco_prefix: Option<String>,
+    /// Only games with, or only games without, a game note (area 1): the analysis keys of the
+    /// notes the notebook holds, read once by the caller.
+    pub(crate) note: Option<NoteFilter>,
+}
+
+/// Which games a search keeps by their game note (area 1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NoteFilter {
+    With(HashSet<String>),
+    Without(HashSet<String>),
+}
+
+impl NoteFilter {
+    fn keeps(&self, analysis_key: Option<&str>) -> bool {
+        match self {
+            Self::With(keys) => analysis_key.is_some_and(|key| keys.contains(key)),
+            Self::Without(keys) => !analysis_key.is_some_and(|key| keys.contains(key)),
+        }
+    }
 }
 
 /// A search of the games the Coach's tools may see, answered as a list (step 4b L5).
@@ -538,8 +557,18 @@ pub(crate) struct FoundGames {
     pub(crate) total: u32,
 }
 
-/// The most game identifiers one [`ReviewCache::resolve_game_links`] call takes (step 9, D3).
-pub(crate) const MAX_GAME_LINK_IDS: usize = 12;
+/// The most game identifiers one [`ReviewCache::resolve_game_links`] call takes (step 9, D3):
+/// an answer about a batch of game notes links every game of up to three calls of 20 (area 1).
+pub(crate) const MAX_GAME_LINK_IDS: usize = 60;
+
+/// Where a reviewed game lives, for a Coach write of its note (area 1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GameNoteTarget {
+    pub(crate) source_id: String,
+    pub(crate) row_number_hint: i64,
+    pub(crate) analysis_key: String,
+    pub(crate) user_side: Option<ReviewUserSide>,
+}
 
 /// One game's sheet as `read_game` reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1429,6 +1458,39 @@ impl ReviewCache {
         .await
     }
 
+    /// Where the game the Coach names by `id` lives and under which key it was reviewed (Coach
+    /// write access, area 1): its source, row hint, analysis key and the player's side, for the
+    /// game [`Self::read_game_sheet`] would read. `None` when the tools see no such game.
+    pub(crate) async fn note_target(
+        self: &Arc<Self>,
+        id: String,
+        rules_version: u32,
+    ) -> Result<Option<GameNoteTarget>, ReviewCacheError> {
+        validate_rules_version(rules_version)?;
+        if !is_valid_game_id(&id) {
+            return Err(ReviewCacheError::InvalidInput);
+        }
+        self.run_db("note_target", move |open, _bounds, _cancel| {
+            let mut stmt = open.connection.prepare(&game_by_id_sql(
+                "g.SourceId, g.RowNumberHint, s.AnalysisKey, g.UserSide",
+            ))?;
+            let mut rows = stmt.query(params![rules_version, &id, game_id_upper_bound(&id)])?;
+            match rows.next()? {
+                Some(row) => Ok(Some(GameNoteTarget {
+                    source_id: row.get(0)?,
+                    row_number_hint: row.get(1)?,
+                    analysis_key: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                    user_side: row
+                        .get::<_, Option<String>>(3)?
+                        .as_deref()
+                        .and_then(ReviewUserSide::from_stored),
+                })),
+                None => Ok(None),
+            }
+        })
+        .await
+    }
+
     /// Where each of the games a Coach answer marks lives (step 9): for each `id`, the game
     /// [`Self::read_game_sheet`] would read for it, by the same statement, or nothing. Up to
     /// [`MAX_GAME_LINK_IDS`] valid ids, answered in one read and in the order given.
@@ -1685,9 +1747,12 @@ fn for_each_filtered_sheet<T>(
     mut each: impl FnMut(&str, T),
 ) -> Result<usize, DbOpError> {
     let (tc, tc_filtered) = time_class_slots(&filter.time_classes);
+    // The analysis key comes last, so `read` keeps its column numbers.
     let mut stmt = connection.prepare(&format!(
-        "SELECT g.ContentId, {columns} {VISIBLE_SHEETS_SQL} {SHEET_FILTER_SQL} {NEWEST_FIRST_SQL}"
+        "SELECT g.ContentId, {columns}, s.AnalysisKey \
+         {VISIBLE_SHEETS_SQL} {SHEET_FILTER_SQL} {NEWEST_FIRST_SQL}"
     ))?;
+    let key_column = stmt.column_count() - 1;
     let rows = stmt.query_map(
         params![
             filter.rules_version,
@@ -1704,14 +1769,28 @@ fn for_each_filtered_sheet<T>(
             filter.opening_lower,
             filter.eco_prefix,
         ],
-        |row| Ok((row.get::<_, String>(0)?, read(row)?)),
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(key_column)?,
+                read(row)?,
+            ))
+        },
     )?;
     let mut seen: HashSet<String> = HashSet::new();
     for row in rows {
         if cancel.is_cancelled() {
             return Err(DbOpError::Cancelled);
         }
-        let (content_id, value) = row?;
+        let (content_id, analysis_key, value) = row?;
+        // Filtered before counting, so the total and the limit count only the games kept.
+        if filter
+            .note
+            .as_ref()
+            .is_some_and(|note| !note.keeps(analysis_key.as_deref()))
+        {
+            continue;
+        }
         if seen.insert(content_id.clone()) {
             each(&content_id, value);
         }

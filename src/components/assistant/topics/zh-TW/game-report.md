@@ -2,7 +2,7 @@
 id: game-report
 title: 對局覆盤與報告
 summary: 使用本機引擎分析對局，檢視準確度、評估與用時圖表、開局與開局庫提示，以及棋盤上的關鍵時刻。
-source: 7e559b008833dd7d
+source: 363260ca252571ab
 ---
 
 對局報告會以本機西洋棋引擎分析主變中的每一步棋，並將結果整理成引導式的對局覆盤。
@@ -27,6 +27,6 @@ source: 7e559b008833dd7d
 - 開局與開局庫區塊，顯示開局名稱、新着（`N`，若有）以及僅針對您這一側的開局庫提示——依棋手姓名比對 [[page:accounts]] 中已連結的 Lichess、Chess.com 或別名帳號來判斷您的一側；若無名稱相符，則以棋盤下方的一側為準（翻轉棋盤會改變該側）。它會指出您在何處離開開局庫（點擊可附帶箭頭聚焦該局面），或您一路跟隨到哪一步。若無法完整讀取開局庫檔案，僅會顯示一行淡色文字：{{label:Board.Analysis.Report.RepertoireIncomplete}}
 - {{label:Board.Analysis.Report.KeyMoments}}：列出引擎的發現以及你自己標記的着法（你自己的唯一着法標記 `□` 也算；只有註釋的着法不算關鍵時刻）。有趣着法標記 `!?` 不構成關鍵時刻，無論是引擎的還是你的。在你更改或刪除了覆盤標記的着法上，只算你的標記：刪除的標記會把該着法移出，更改後的標記只有在你的新標記構成關鍵時刻時才保留它。關閉 {{label:Board.Analysis.Report.ShowInaccuracies}} 可以略去僅因不精確着法（`?!`）而成為關鍵時刻的着法；棋譜、計數和圖表仍保留它們，並且會記住你的選擇。在你標記過的對局中，當你的標記與引擎不同時，該列會以 {{label:Board.Analysis.Report.JudgementYou}} 和 {{label:Board.Analysis.Report.JudgementEngine}} 同時顯示兩者。你的一側僅依棋手姓名識別（不同於開局庫提示，後者在姓名不符時會改用棋盤下方的一側）。對手的着法只會在引擎給出失誤或大錯（`?` 或 `??`）或帶有你自己的 `?`、`??`、`!`、`!!` 或 `□` 時出現，並標示 {{label:Board.Analysis.Report.Tag.Opponent}} 以及你是否抓住了機會。只要覆盤仍為最新結果，六列着法品質統計、點擊數字跳轉與圖表都會依循覆盤自身的標記（圖表會標記每個關鍵時刻）。點擊任一列即可前往該步棋之前的局面，讓棋盤上的兩個箭頭（實際着法與較佳着法）都從該格出發。使用 {{label:Board.Analysis.Report.PreviousMoment}} 與 {{label:Board.Analysis.Report.NextMoment}} 依序瀏覽，或依 {{label:Board.Analysis.Report.FilterBoth}}、{{label:Board.Analysis.Report.FilterWhite}} 或 {{label:Board.Analysis.Report.FilterBlack}} 篩選。關鍵時刻亦會顯示 {{label:Board.Analysis.Report.Tag.TurningPoint}} 或 {{label:Board.Analysis.Report.Tag.TimeTrouble}} 等標籤，以及當引擎變着能證實時的失誤類型。
 - 在你自己的 `?!`、`?` 與 `??` 時刻上，以及僅在對手的 `?` 或 `??` 時刻上，點擊 {{label:Board.Analysis.Report.Explain}} 可聚焦該局面並開啟 {{label:Board.Tabs.Coach}}，附上關於該時刻的問題。未設定任何 AI 連線時，此按鈕會隱藏。
-- 開啟個人教練後，{{label:Board.Tabs.Coach}} 就是你的個人教練：{{label:Board.Analysis.Report.Explain}} 會問它，而且在復盤仍然有效時，{{label:Board.Analysis.Report.Regenerate}} 旁邊會出現 {{label:Board.Analysis.Report.Debrief}}。復盤會和你一起看過這盤棋：教練把你的註解當作你在用引擎之前的想法來讀，用引擎核對它的說法，選出最關鍵的兩到四個時刻，並提出一則對局筆記。建議會以卡片形式出現在回答下方：點擊一條要點可跳到對應著法，點擊 {{label:PersonalCoach.GameNoteProposal.Review}} 可開啟對局筆記對話框，建議會加到你已有的筆記上。在對話框中儲存之前不會儲存任何內容，也不會在對局中寫入任何東西。如果對話中已有訊息，Studio 會先問你要開始新對話、在目前對話中繼續，還是暫不。
+- 開啟個人教練後，{{label:Board.Tabs.Coach}} 就是你的個人教練：{{label:Board.Analysis.Report.Explain}} 會問它，而且在復盤仍然有效時，{{label:Board.Analysis.Report.Regenerate}} 旁邊會出現 {{label:Board.Analysis.Report.Debrief}}。復盤會和你一起看過這盤棋：教練把你的註解當作你在用引擎之前的想法來讀，用引擎核對它的說法，選出最關鍵的兩到四個時刻，並在教練頁面的 {{label:Coach.WriteAccess.Title}} 中開啟 {{label:Coach.WriteAccess.GameNotes}} 時把它們寫進這盤棋的筆記。你自己寫的筆記，它只做補充；你自己的文字只有在你同意後才會被取代。修改會顯示在回答下方，可用 {{label:Coach.Notebook.Changes.Action.Undo}} 復原；對局本身不會被寫入任何內容。如果對話中已有訊息，Studio 會先問你要開始新對話、在目前對話中繼續，還是暫不。
 
 若之後編輯了對局，請以 {{label:Board.Analysis.GenerateReport}} 或 {{label:Board.Analysis.Report.Regenerate}} 重新產生報告，以更新覆盤內容。

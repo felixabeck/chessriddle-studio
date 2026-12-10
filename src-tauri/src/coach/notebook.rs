@@ -2700,6 +2700,28 @@ impl NotebookStore {
         .await
     }
 
+    /// The analysis keys of every game note (at most [`MAX_GAME_NOTES`]), for a search of the
+    /// games with or without a note (area 1).
+    pub(crate) async fn game_note_keys(
+        self: &Arc<Self>,
+    ) -> Result<std::collections::HashSet<String>, NotebookError> {
+        self.run_db("game_note_keys", move |open, _max_entries, cancel| {
+            let mut stmt = open
+                .connection
+                .prepare("SELECT AnalysisKey FROM GameNotes LIMIT ?1")?;
+            let rows = stmt.query_map(params![MAX_GAME_NOTES as i64], |row| row.get(0))?;
+            let mut keys = std::collections::HashSet::new();
+            for row in rows {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                keys.insert(row?);
+            }
+            Ok(keys)
+        })
+        .await
+    }
+
     /// Which of `analysis_keys` have a game note, in their order (Coach 5b, H1): at most
     /// [`MAX_GAME_NOTE_EXISTS_KEYS`] keys, each a SHA-256 hex digest.
     pub(crate) async fn game_notes_exist(
@@ -5001,8 +5023,6 @@ impl NotebookStore {
     /// and marks the note with that change; a write that changes nothing records nothing. Kinds of
     /// mistake and principle marks are checked on the incoming items only. A refusal stores
     /// nothing and is an outcome; only store-wide failures are errors.
-    // Called by the Coach's `write_game_notes` tool (the next phase of the area-1 plan).
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) async fn coach_write_game_note(
         self: &Arc<Self>,
         input: CoachGameNoteWrite,
@@ -8045,8 +8065,6 @@ pub(crate) struct CoachGameNoteMark {
 
 /// How a Coach write treats a game note that exists already (area 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-// Chosen by the Coach's `write_game_notes` tool (the next phase of the area-1 plan).
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) enum GameNoteWriteMode {
     /// Adds what the note does not hold yet; the stored content stays.
     Add,
@@ -8103,8 +8121,6 @@ pub(crate) enum CoachGameNoteOutcome {
 
 /// Which Coach changes an undo of several takes (area 1).
 #[derive(Clone, Debug, PartialEq, Eq)]
-// `Ids` and `LastAnswer` are the Coach's `undo_changes` tool (the next phase of the area-1 plan).
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) enum CoachUndoSelection {
     /// Every change of one turn (the answer's "Undo all").
     Turn(String),

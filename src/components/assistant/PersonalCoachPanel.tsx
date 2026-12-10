@@ -74,14 +74,12 @@ import {
   stopPersonalCoachTurn,
 } from "@/state/personalCoachTurns";
 import type { TreeStore } from "@/state/store/tree";
-import { GameNoteProposalCard } from "@/components/coach/GameNoteProposalCard";
 import { personalCoachSetupCardDismissedAtom } from "@/state/personalCoachIntro";
 import { PersonalCoachGameLink } from "./PersonalCoachGameLink";
 import { PersonalCoachSetupCard } from "./PersonalCoachSetupCard";
 import { withoutCoachMarks } from "./personalCoachMarks";
 import {
   BoardCoachRequests,
-  BoardGameNoteProposal,
   CoachPageStartRequests,
   StartQuestionModal,
   startBlocker,
@@ -293,17 +291,6 @@ const Answer = memo(function Answer({
           onShowCalendar={onShowCalendar}
         />
       )}
-      {message.gameNoteProposal &&
-        (boardStore ? (
-          <BoardGameNoteProposal
-            proposal={message.gameNoteProposal}
-            conversationId={conversationId}
-            messageId={message.id}
-            store={boardStore}
-          />
-        ) : (
-          <GameNoteProposalCard proposal={message.gameNoteProposal} actions={null} />
-        ))}
     </div>
   );
 });

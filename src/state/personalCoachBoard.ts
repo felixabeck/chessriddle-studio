@@ -1,7 +1,13 @@
-import type { DatabaseHandle, FileWorkspaceHandle, PersonalBoardInput } from "@/bindings";
+import type {
+    BoardNoteGameInput,
+    DatabaseHandle,
+    FileWorkspaceHandle,
+    PersonalBoardInput,
+} from "@/bindings";
 import { warnSafely } from "@/platform/errors";
 import { reviewPacketFromGame } from "@/utils/coach/reviewPacket";
 import { getMainLine } from "@/utils/chess";
+import { cutGameMetaField } from "@/utils/coach/notebook";
 import { computeAnalysisKeyFromRoot } from "@/utils/coach/reviewDocuments";
 import type { LocalEngine } from "@/utils/engines";
 import { compareGameToRepertoire, resolveUserSide } from "@/utils/gameReviewRepertoire";
@@ -35,8 +41,6 @@ export type PersonalBoardSend = {
     workspace: FileWorkspaceHandle | null;
     /** The turn is the debrief's first message (K3). */
     debrief: boolean;
-    /** The analysis key the board part was built with; set when the part is built. */
-    analysisKey?: string;
     /**
      * The board part, already built by the start procedure before it asked its question (K5), so
      * a part that cannot be built leaves the conversation as it was.
@@ -54,6 +58,21 @@ export const MAX_PERSONAL_MAINLINE_PLIES = 2000;
 /** A main line as a personal turn carries it: none when it is longer than the bound. */
 export function boundedMainLine(mainline: string[]): string[] {
     return mainline.length > MAX_PERSONAL_MAINLINE_PLIES ? [] : mainline;
+}
+
+/**
+ * The header of the board's game for a game note the Coach writes with game `board` (area 1), cut
+ * as the note dialog cuts it; the game itself is the board part's start position and main line.
+ */
+export function boardNoteGame(headers: GameHeaders): BoardNoteGameInput {
+    return {
+        white: cutGameMetaField(headers.white),
+        black: cutGameMetaField(headers.black),
+        date: cutGameMetaField(headers.date ?? ""),
+        result: cutGameMetaField(headers.result),
+        event: cutGameMetaField(headers.event),
+        orientation: headers.orientation === "black" ? "black" : "white",
+    };
 }
 
 /** The review packet of the board's game (K2), or `undefined` when its review is not current. */
@@ -102,6 +121,8 @@ export async function buildPersonalBoardInput(
     });
     if (abandoned()) return null;
     const reviewPacket = boardReviewPacket(board);
+    // Without a key the native side cannot check the note's game, so none is offered.
+    const noteGame = analysisKey ? boardNoteGame(board.headers) : undefined;
     return {
         tab: board.tab,
         ...context,
@@ -111,5 +132,6 @@ export async function buildPersonalBoardInput(
         ...(analysisKey ? { analysisKey } : {}),
         ...(reviewPacket ? { reviewPacket } : {}),
         debrief: board.debrief,
+        ...(noteGame ? { noteGame } : {}),
     };
 }

@@ -113,7 +113,7 @@ impl LookupList {
         self.find(alias).map(|db| db.handle.clone())
     }
 
-    fn find(&self, alias: &str) -> Option<&LookupDatabase> {
+    pub(crate) fn find(&self, alias: &str) -> Option<&LookupDatabase> {
         match self {
             Self::Listed(databases) => databases.iter().find(|db| db.alias == alias),
             Self::NotSent | Self::Unavailable => None,
@@ -424,8 +424,9 @@ impl LookupFailure {
 }
 
 /// Runs one look-up under a child of the turn's token and the deadline: the turn's cancellation
-/// ends the turn (`CoachError::Cancelled`), the deadline cancels only the child.
-async fn bounded<T, F>(
+/// ends the turn (`CoachError::Cancelled`), the deadline cancels only the child. Shared with the
+/// game-note tools' game reads (area 1).
+pub(crate) async fn bounded_lookup<T, F>(
     parent: &CancellationToken,
     deadline: Duration,
     tool: &str,
@@ -764,7 +765,7 @@ impl<'a> DatabaseTools<'a> {
         ));
         let mut found = Vec::new();
         for db in databases {
-            let exact = bounded(
+            let exact = bounded_lookup(
                 &self.cancellation,
                 self.deadline,
                 FIND_PLAYER,
@@ -780,7 +781,7 @@ impl<'a> DatabaseTools<'a> {
             let players =
                 match exact {
                     Ok(players) if !players.is_empty() => Ok(players),
-                    Ok(_) => bounded(
+                    Ok(_) => bounded_lookup(
                         &self.cancellation,
                         self.deadline,
                         FIND_PLAYER,
@@ -879,7 +880,7 @@ impl<'a> DatabaseTools<'a> {
         };
         on_activity(PersonalActivity::searching_database(Some(&db.title)));
         let handle = db.handle.clone();
-        let games = bounded(
+        let games = bounded_lookup(
             &self.cancellation,
             self.deadline,
             PLAYER_GAMES,
@@ -925,7 +926,7 @@ impl<'a> DatabaseTools<'a> {
         };
         on_activity(PersonalActivity::searching_database(Some(&db.title)));
         let handle = db.handle.clone();
-        let game = bounded(
+        let game = bounded_lookup(
             &self.cancellation,
             self.deadline,
             READ_DB_GAME,
@@ -1002,7 +1003,7 @@ impl<'a> DatabaseTools<'a> {
         on_activity(PersonalActivity::searching_database(Some(&db.title)));
         let handle = db.handle.clone();
         let fen = position.clone();
-        let stats = bounded(
+        let stats = bounded_lookup(
             &self.cancellation,
             self.deadline,
             POSITION_STATS,

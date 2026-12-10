@@ -16,7 +16,10 @@ import {
 import type { DatabaseList, ManagedDatabaseInfo } from "@/utils/db";
 import type { Session } from "@/utils/session";
 import { resolveActiveSources } from "./gameSources";
-import { loadLookupInput } from "./lookupDatabases";
+import { loadTurnDatabases } from "./lookupDatabases";
+
+const loadLookupInput = async (...args: Parameters<typeof loadTurnDatabases>) =>
+    (await loadTurnDatabases(...args)).lookup;
 
 const handle = (id: string): DatabaseHandle => ({ id: { id }, kind: "database" });
 
@@ -62,7 +65,7 @@ function titles(input: Awaited<ReturnType<typeof loadLookupInput>>) {
         : input.kind;
 }
 
-describe("loadLookupInput", () => {
+describe("loadTurnDatabases: the look-up databases", () => {
     test("an unreadable Library makes the list unavailable", async () => {
         const store = createStore();
         const input = await loadLookupInput(store, async () => {
@@ -137,4 +140,36 @@ describe("loadLookupInput", () => {
             expect(input.kind === "list" && input.databases.length).toBe(withCollections ? 3 : 2);
         });
     }
+});
+
+describe("loadTurnDatabases: the ready review sources (area 1)", () => {
+    test("an unreadable Library has none", async () => {
+        const input = await loadTurnDatabases(createStore(), async () => {
+            throw new Error("listing failed");
+        });
+        expect(input).toEqual({ lookup: { kind: "unavailable" }, reviewSources: [] });
+    });
+
+    test("ready sources by their review source id, active ones first; an id past the native bound is left out", async () => {
+        const store = createStore();
+        const long = `${"l".repeat(510)}.db3`;
+        store.set(
+            ownGamesIdentityAtom,
+            markGameSource(
+                markGameSource(EMPTY_OWN_GAMES_IDENTITY, {
+                    kind: "database",
+                    fileName: "club.db3",
+                }),
+                { kind: "database", fileName: long },
+            ),
+        );
+        const list = listing(false);
+        list.databases.push(database(long, "Long"));
+        const { reviewSources } = await loadTurnDatabases(store, async () => list);
+        expect(reviewSources[0]).toEqual({
+            sourceId: "database:club.db3",
+            database: handle("club.db3"),
+        });
+        expect(reviewSources.some((source) => source.sourceId.includes("lll"))).toBe(false);
+    });
 });

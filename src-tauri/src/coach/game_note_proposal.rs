@@ -1,22 +1,19 @@
-//! `propose_game_note`: the game note a debrief proposes (Coach platform step 4, K4).
-//!
-//! The tool stores nothing. A valid proposal is kept by the turn's executor and attached to the
-//! completed update; a later valid call in the same turn replaces it; an invalid call is an error
-//! result for the model. The bounds are the game note's (step 2b).
+//! A proposed game note: what a model reads out of a player's text for a game (the annotated-games
+//! and tracking-sheet imports, step 5b and its successor), checked against the game note's bounds
+//! (step 2b). The board's former `propose_game_note` tool is retired: the Coach writes game notes
+//! directly with `write_game_notes` (Coach write access, area 1).
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use specta::Type;
 
-use super::{
-    backend::ToolSpec,
-    notebook::{
-        MAX_CATEGORY_NAME_CHARS, MAX_CONCLUSION_BYTES, MAX_ID_CHARS, MAX_PRINCIPLE_MARKS_PER_NOTE,
-        MAX_TAKEAWAYS_PER_NOTE, MAX_TAKEAWAY_MOVES_BEFORE, MAX_TAKEAWAY_TEXT_BYTES,
-    },
+#[cfg(test)]
+use super::notebook::MAX_TAKEAWAYS_PER_NOTE;
+use super::notebook::{
+    MAX_CATEGORY_NAME_CHARS, MAX_CONCLUSION_BYTES, MAX_ID_CHARS, MAX_PRINCIPLE_MARKS_PER_NOTE,
+    MAX_TAKEAWAY_MOVES_BEFORE, MAX_TAKEAWAY_TEXT_BYTES,
 };
 
-pub(crate) const PROPOSE_GAME_NOTE: &str = "propose_game_note";
 /// Highest move number a takeaway may name: from the standard start, White's move of this number
 /// is the last one a game note can keep (`MAX_TAKEAWAY_MOVES_BEFORE` main-line moves before it).
 /// A takeaway whose move the game does not have is laid over the note as one for the whole game.
@@ -49,73 +46,14 @@ pub(crate) struct ProposedPrincipleMark {
     pub kept: bool,
 }
 
-/// The game note a debrief proposes; stored nowhere natively (K4).
+/// A game note a model read out of the player's text for one game; the import stores it after the
+/// player's review.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PersonalGameNoteProposal {
     pub conclusion: String,
     pub takeaways: Vec<ProposedTakeaway>,
     pub principle_marks: Vec<ProposedPrincipleMark>,
-}
-
-pub(crate) fn tool_spec() -> ToolSpec {
-    ToolSpec {
-        name: PROPOSE_GAME_NOTE,
-        description: "Propose the game note for the game on the board: a conclusion, the \
-                      takeaways (each tied to a move by its number and side, with one of the \
-                      player's kinds of mistake by name or none) and marks for principles in \
-                      focus by their identifiers. Nothing is stored; the player reviews the \
-                      proposal and saves it.",
-        parameters: json!({
-            "type": "object",
-            "properties": {
-                "conclusion": {
-                    "type": "string",
-                    "description": "The game's conclusion in a few sentences (at most 4 KiB)."
-                },
-                "takeaways": {
-                    "type": "array",
-                    "maxItems": MAX_TAKEAWAYS_PER_NOTE,
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "move_number": {
-                                "type": "integer",
-                                "minimum": 1,
-                                "description": "The move number as the game shows it."
-                            },
-                            "side": { "type": "string", "enum": ["white", "black"] },
-                            "category": {
-                                "type": ["string", "null"],
-                                "description": "One of the player's kinds of mistake by name, or null."
-                            },
-                            "text": { "type": "string", "description": "The takeaway (at most 1 KiB)." }
-                        },
-                        "required": ["move_number", "side", "text"],
-                        "additionalProperties": false
-                    }
-                },
-                "principle_marks": {
-                    "type": "array",
-                    "maxItems": MAX_PRINCIPLE_MARKS_PER_NOTE,
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "principle_id": {
-                                "type": "string",
-                                "description": "The identifier of a principle in focus, as the briefing lists it."
-                            },
-                            "kept": { "type": "boolean" }
-                        },
-                        "required": ["principle_id", "kept"],
-                        "additionalProperties": false
-                    }
-                }
-            },
-            "required": ["conclusion", "takeaways"],
-            "additionalProperties": false
-        }),
-    }
 }
 
 #[derive(Deserialize)]
@@ -169,13 +107,17 @@ pub(crate) struct ProposalLimits {
 /// proposal holds one takeaway per move (step 8, R2.2; step 11b, T5).
 pub(crate) enum ExtraTakeaways {
     /// A takeaway for a new move once the bound is reached refuses the proposal, so the model can
-    /// correct itself.
+    /// correct itself. Only the tests' reference bounds ([`BOARD_LIMITS`]) hold to it since the
+    /// board's tool is retired (area 1).
+    #[cfg_attr(not(test), allow(dead_code))]
     MergeSameMoveThenRefuse,
     /// A takeaway for a new move once the bound is reached is dropped unread.
     MergeSameMoveThenDrop,
 }
 
-/// The board Coach's `propose_game_note` (step 4, K4).
+/// The bounds of the retired board tool `propose_game_note` (step 4, K4), kept as the reference the
+/// parser's tests check every bound with.
+#[cfg(test)]
 pub(crate) const BOARD_LIMITS: ProposalLimits = ProposalLimits {
     max_takeaways: MAX_TAKEAWAYS_PER_NOTE,
     extra_takeaways: ExtraTakeaways::MergeSameMoveThenRefuse,
@@ -266,7 +208,8 @@ fn cut_to_bytes(text: &str, max_bytes: usize) -> String {
     text[..end].trim_end().to_owned()
 }
 
-/// Parses and checks one call of the board's tool. `Err` is the error result the model receives.
+/// Parses and checks one proposal under the board's limits (the tests' reference bounds).
+#[cfg(test)]
 pub(crate) fn parse(arguments: &str) -> Result<PersonalGameNoteProposal, String> {
     parse_with(arguments, &BOARD_LIMITS)
 }
@@ -402,17 +345,6 @@ pub(crate) fn parse_with(
     })
 }
 
-/// The tool result for a valid proposal.
-pub(crate) fn accepted(proposal: &PersonalGameNoteProposal) -> String {
-    json!({
-        "status": "proposed",
-        "takeaways": proposal.takeaways.len(),
-        "principle_marks": proposal.principle_marks.len(),
-        "note": "The player sees the proposal under your answer and saves it if they agree.",
-    })
-    .to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -453,14 +385,6 @@ mod tests {
                 principle_id: "p-1".into(),
                 kept: false
             }]
-        );
-        assert!(accepted(&proposal).contains("\"status\":\"proposed\""));
-        // The spec names the bounds the parser enforces.
-        let spec = tool_spec();
-        assert_eq!(spec.name, PROPOSE_GAME_NOTE);
-        assert_eq!(
-            spec.parameters["properties"]["takeaways"]["maxItems"],
-            MAX_TAKEAWAYS_PER_NOTE
         );
     }
 

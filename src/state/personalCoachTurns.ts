@@ -1,4 +1,5 @@
 import type {
+    CoachChangeRecord,
     PersonalBoardInput,
     PersonalLookupInput,
     PersonalOverviewInput,
@@ -7,13 +8,14 @@ import type {
     PersonalTurnInput,
     PersonalTurnUpdate,
     PersonalTurnWork,
+    ReviewSourceInput,
 } from "@/bindings";
 import { coachNotebookRevisionAtom } from "@/components/coach/coachPageState";
 import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { type GamesDigestLoadResult, loadGamesDigest } from "@/utils/coach/gamesDigest";
-import { loadLookupInput } from "@/utils/coach/lookupDatabases";
+import { loadTurnDatabases } from "@/utils/coach/lookupDatabases";
 import { buildCoachOverview } from "@/utils/coach/personalToolHandlers";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import {
@@ -22,6 +24,7 @@ import {
     createAiTurnController,
     NATIVE_READ_RESERVATION,
 } from "./aiTurnController";
+import { coachWritesAtom } from "./atoms/coachWrites";
 import { fileWorkspaceAtom } from "./atoms/directories";
 import { closingTabsAtom } from "./atoms/tabs";
 import { readPageContext } from "./pageContext";
@@ -101,25 +104,12 @@ function answerOf(update: TerminalUpdate, request: PersonalSendRequest): Persona
                       path: request.board.path,
                   }
                 : undefined;
-        const gameNoteProposal =
-            update.gameNoteProposal && request.board
-                ? {
-                      note: update.gameNoteProposal,
-                      analysisKey: request.board.analysisKey ?? null,
-                      game: {
-                          white: request.board.headers.white ?? "",
-                          black: request.board.headers.black ?? "",
-                          date: request.board.headers.date ?? "",
-                      },
-                  }
-                : undefined;
         return {
             ...base,
             state: "completed",
             segments: update.segments,
             ...(update.planProposal ? { planProposal: update.planProposal } : {}),
             ...(board ? { board } : {}),
-            ...(gameNoteProposal ? { gameNoteProposal } : {}),
             ...(update.tasksProposal ? { tasksProposal: update.tasksProposal } : {}),
         };
     }
@@ -138,6 +128,8 @@ type PersonalTurnPrepared = {
     lookup?: PersonalLookupInput;
     /** The repertoire and practice overview (step 18, C). */
     overview?: PersonalOverviewInput;
+    /** The ready review sources a note the Coach writes reads its game from (area 1). */
+    reviewSources?: ReviewSourceInput[];
 };
 
 let nextChangeRequestToken = 0;
@@ -208,6 +200,17 @@ function updateAnswerMessage(
     return true;
 }
 
+/** Whether an already read list holds the same changes with the same undone state. */
+function sameUndoneState(
+    previous: PersonalAnswerChangesState | undefined,
+    next: readonly CoachChangeRecord[],
+): boolean {
+    if (previous?.status !== "loaded" || previous.changes.length !== next.length) return false;
+    return previous.changes.every(
+        (change, index) => change.id === next[index].id && change.undone === next[index].undone,
+    );
+}
+
 /**
  * Loads (or retries loading) the Coach's notebook changes for one answer message (C5).
  * Belongs to `messageId`: puts its result under that message while it is still in the
@@ -248,13 +251,39 @@ export async function loadPersonalTurnChanges(
 
     if (messageChangeTokens.get(messageId) !== token) return;
     messageChangeTokens.delete(messageId);
-    const updated = updateAnswerMessage(atoms, messageId, (message) => ({
-        ...message,
-        turnId,
-        changes: nextChanges,
-    }));
-    if (updated && nextChanges.status === "loaded" && nextChanges.changes.length > 0) {
+    let previous: PersonalAnswerChangesState | undefined;
+    const updated = updateAnswerMessage(atoms, messageId, (message) => {
+        previous = message.changes;
+        return { ...message, turnId, changes: nextChanges };
+    });
+    // The Coach page reads the notebook again when this list is new or its undone state moved.
+    if (
+        updated &&
+        nextChanges.status === "loaded" &&
+        nextChanges.changes.length > 0 &&
+        !sameUndoneState(previous, nextChanges.changes)
+    ) {
         atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
+    }
+}
+
+/**
+ * Reads the change lists of the conversation's earlier answers again (area 1): a turn may have
+ * undone some of them. Only answers whose list was already read are asked; each reload belongs to
+ * its message like every other one, and a list whose undone state changed bumps the notebook
+ * revision so the Coach page shows the restored notes.
+ */
+function reloadEarlierTurnChanges(atoms: Atoms, exceptMessageId: string): void {
+    for (const message of atoms.get(personalConversationAtom).messages) {
+        if (
+            message.role === "assistant" &&
+            message.id !== exceptMessageId &&
+            message.turnId &&
+            message.changes?.status === "loaded" &&
+            message.changes.changes.length > 0
+        ) {
+            void loadPersonalTurnChanges(atoms, message.id, message.turnId);
+        }
     }
 }
 
@@ -300,20 +329,18 @@ const controller = createAiTurnController<
                 ));
             if (board === null || personalBoardAbandoned(atoms, boardSend))
                 return { digest: { kind: "cancelled" }, pageText, board };
-            // The answer's proposal names the game by the key its part was built with.
-            boardSend.analysisKey = board.analysisKey ?? undefined;
         }
         // A pattern review's packet was read before its start question; it replaces the digest.
-        const [digest, lookup, overview] = await Promise.all([
+        const [digest, { lookup, reviewSources }, overview] = await Promise.all([
             request.gamesPacket !== undefined
                 ? { kind: "packet" as const, text: request.gamesPacket }
                 : loadGamesDigest(request.now),
-            loadLookupInput(atoms),
+            loadTurnDatabases(atoms),
             buildCoachOverview(atoms.get(fileWorkspaceAtom)).catch(
                 (): PersonalOverviewInput => ({ kind: "unavailable", reason: "repertoire" }),
             ),
         ]);
-        return { digest, pageText, board, lookup, overview };
+        return { digest, pageText, board, lookup, overview, reviewSources };
     },
     isPrepareCancelled: (prepared) =>
         prepared.digest.kind === "cancelled" || prepared.board === null,
@@ -342,6 +369,9 @@ const controller = createAiTurnController<
             rulesVersion: REVIEW_RULES_VERSION,
             ...(prepared.lookup ? { lookup: prepared.lookup } : {}),
             ...(prepared.overview ? { overview: prepared.overview } : {}),
+            // Read when the turn starts: the native side offers game-note writing only when on.
+            writesGameNotes: atoms.get(coachWritesAtom).gameNotes,
+            ...(prepared.reviewSources?.length ? { reviewSources: prepared.reviewSources } : {}),
         };
         // The window serves the repertoire, preparation and practice tools of this turn; the
         // subscription starts before the turn and ends with it, whatever ends it (step 18, G).
@@ -392,6 +422,11 @@ const controller = createAiTurnController<
         if (appended) {
             void loadPersonalTurnChanges(atoms, answer.id, turnId);
         }
+        // The Coach can undo an earlier answer's changes (area 1): their lists are read again, and
+        // the Coach page reads the notebook again, since the undone answer may be one this window
+        // no longer shows (an earlier conversation or before a restart).
+        reloadEarlierTurnChanges(atoms, answer.id);
+        atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
         void checkPersonalCoachSetup(atoms);
     },
 });

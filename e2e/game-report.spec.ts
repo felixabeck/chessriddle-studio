@@ -941,32 +941,14 @@ test("game report: changing and then removing a review mark in the notation upda
 function debriefCoachCommands(): NonNullable<MockScenario["commands"]> {
     const debriefAnswer: PersonalTurnUpdate = {
         type: "completed",
-        text: "You judged the opening well. The game turned on 3... Nf6, which allowed mate. You can review the note below and save it.",
+        text: "You judged the opening well. The game turned on 3... Nf6, which allowed mate. I added this to the game's note.",
         segments: [
             {
                 type: "text",
-                text: "You judged the opening well. The game turned on 3... Nf6, which allowed mate. You can review the note below and save it.",
+                text: "You judged the opening well. The game turned on 3... Nf6, which allowed mate. I added this to the game's note.",
             },
         ],
         board: { failedLines: 0 },
-        gameNoteProposal: {
-            conclusion: "Under early queen pressure, check every forcing move before developing.",
-            takeaways: [
-                {
-                    moveNumber: 3,
-                    side: "black",
-                    category: "Own candidate move missed",
-                    text: "Look for the opponent's checks and captures first: g6 stops the mate.",
-                },
-                {
-                    moveNumber: 2,
-                    side: "white",
-                    category: null,
-                    text: "Qh5 is a cheap threat; a calm developing move keeps the game balanced.",
-                },
-            ],
-            principleMarks: [],
-        },
     };
     return {
         coach_available: { result: true },
@@ -998,7 +980,8 @@ function debriefCoachCommands(): NonNullable<MockScenario["commands"]> {
             },
         },
         review_cache_query_reviewed_window: { result: { rows: [], cut: false } },
-        notebook_list_coach_changes: { result: [] },
+        // The debrief added to the player's game note directly (area 1): one change, undoable.
+        notebook_list_coach_changes: { result: [DEBRIEF_NOTE_CHANGE] },
         cancel_analysis: { result: null },
         prepare_native_read: { result: "read-ticket" },
         cancel_native_read: { result: null },
@@ -1008,6 +991,19 @@ function debriefCoachCommands(): NonNullable<MockScenario["commands"]> {
         notebook_get_game_note: { result: PLAYERS_NOTE },
     };
 }
+
+/** The change the debrief's write left in the Coach's change log (area 1). */
+const DEBRIEF_NOTE_CHANGE = {
+    id: "change-1",
+    changedAt: 1700000000000,
+    turnId: "turn-1",
+    action: "changed" as const,
+    entryId: "0".repeat(64),
+    entryKind: "gameNote" as const,
+    entryTitle: "Weiss – Schwarz",
+    undone: false,
+    canUndo: true,
+};
 
 /** The game note the player wrote before the debrief: one takeaway on 3... Nf6. */
 const PLAYERS_NOTE = {
@@ -1039,7 +1035,7 @@ const PLAYERS_NOTE = {
     updatedAt: 1700000000000,
 };
 
-test("game report: Debrief with the Coach starts the debrief in the board's Coach panel, and its proposed note opens in the game note dialog", async ({
+test("game report: Debrief with the Coach starts the debrief in the board's Coach panel, and its note change shows under the answer", async ({
     page,
     mockScenario,
     emitTauriEvent,
@@ -1149,90 +1145,33 @@ test("game report: Debrief with the Coach starts the debrief in the board's Coac
     expect(sent.turn.board?.reviewPacket).toContain("The player's side: Black.");
     expect(sent.turn.board?.reviewPacket).toContain("Key moments, in the order of the game:");
 
-    const card = body.getByTestId("personal-coach-game-note-proposal");
-    await expect(card).toBeVisible();
-    await expect(card).toContainText("check every forcing move");
-    const takeaways = card.getByTestId("game-note-proposal-takeaway");
-    await expect(takeaways).toHaveCount(2);
+    // The board's game goes with the turn, so the Coach can write its note (area 1), and the
+    // write switch is on by default.
+    expect(sent.turn.writesGameNotes).toBe(true);
+    expect(sent.turn.board?.noteGame).toMatchObject({
+        white: "Weiss",
+        black: "Schwarz",
+    });
+
+    // The note change shows under the answer with its kind and an undo; no proposal card.
+    const change = body.getByTestId("coach-change-line-change-1");
+    await expect(change).toBeVisible();
+    await expect(body.getByTestId("coach-change-kind-change-1")).toHaveText("Game note");
+    await expect(body.getByTestId("coach-change-undo-change-1")).toBeVisible();
+    await expect(body.getByTestId("personal-coach-game-note-proposal")).toHaveCount(0);
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
     await assertNoHorizontalOverflow();
     await assertAccessible();
-    // In the narrow window the card is taller than the conversation's area, so its picture would
-    // show the panel's tab strip above it; the card is pictured where it fits.
-    if (POPULATED_SNAPSHOT_PROJECTS.has(projectName) && projectName !== "game-report-narrow") {
-        await expect(card).toHaveScreenshot("coach-debrief-proposal-card.png", {
+    if (BASE_SNAPSHOT_PROJECTS.has(projectName)) {
+        await expect(change).toHaveScreenshot("coach-debrief-note-change.png", {
             stylePath: scrollbarFreeScreenshot,
         });
     }
 
     // At 200 % text the default board layout leaves the conversation no height (f-20261130-01),
-    // so the card's actions are proven in the other projects.
+    // so the second start is proven in the other projects.
     if (projectName === "game-report-scaled") return;
-
-    // A takeaway moves the board to the position before its move (3... Nf6: after 3. Bc4).
-    await takeaways.filter({ hasText: "g6 stops the mate" }).click();
-    await expect(page.locator("cg-board").first()).toBeVisible();
-
-    // "Review this note" opens the game note dialog with the proposal laid over the note: the
-    // Coach's takeaway on 3... Nf6 joins the player's own, the player's words first (step 11b).
-    await card.getByTestId("game-note-proposal-review").click();
-    const dialog = page.getByTestId("game-note-dialog");
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByTestId("game-note-conclusion")).toHaveValue(
-        "Under early queen pressure, check every forcing move before developing.",
-    );
-    await expect(dialog.getByTestId("game-note-takeaway-move-0")).toHaveValue("3... ♘f6");
-    await expect(dialog.getByTestId("game-note-takeaway-text-0")).toHaveValue(
-        "I did not see that Qxf7 is mate.\nLook for the opponent's checks and captures first: g6 stops the mate.",
-    );
-    await expect(dialog.getByTestId("game-note-takeaway-move-1")).toHaveValue("2. ♕h5");
-    await expect(dialog.getByTestId("game-note-takeaway-move-2")).toHaveCount(0);
-    await waitForTransitionsSettled(page);
-    await assertAccessible();
-    if (BASE_SNAPSHOT_PROJECTS.has(projectName)) {
-        await expect(dialog).toHaveScreenshot("coach-debrief-game-note-dialog.png", {
-            stylePath: scrollbarFreeScreenshot,
-        });
-    }
-    // Nothing is stored before the player saves.
-    const saved = await page.evaluate(() =>
-        window.__E2E_TAURI__
-            .invocations()
-            .filter(({ command }) => command === "notebook_save_game_note"),
-    );
-    expect(saved).toHaveLength(0);
-    // Closing without saving changes nothing on the card.
-    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await dialog.getByTestId("game-note-discard-yes").click();
-    await expect(dialog).toBeHidden();
-    await expect(card.getByTestId("game-note-proposal-review")).toBeVisible();
-
-    // Saved: the card says so and opens the saved note as it is (step 11b, T6).
-    await card.getByTestId("game-note-proposal-review").click();
-    await expect(dialog).toBeVisible();
-    await dialog.getByTestId("game-note-save").click();
-    await expect(dialog).toBeHidden();
-    await expect(card.getByTestId("game-note-proposal-saved")).toHaveText("Saved to the game note");
-    await expect(card.getByTestId("game-note-proposal-review")).toHaveCount(0);
-    await page.mouse.move(10, 10);
-    await waitForTransitionsSettled(page);
-    await assertAccessible();
-    if (POPULATED_SNAPSHOT_PROJECTS.has(projectName) && projectName !== "game-report-narrow") {
-        await expect(card).toHaveScreenshot("coach-debrief-proposal-card-saved.png", {
-            stylePath: scrollbarFreeScreenshot,
-        });
-    }
-    await card.getByTestId("game-note-proposal-open-note").click();
-    await expect(dialog).toBeVisible();
-    // The note as the mock store holds it, without the proposal laid over it a second time.
-    await expect(dialog.getByTestId("game-note-conclusion")).toHaveValue("");
-    await expect(dialog.getByTestId("game-note-takeaway-text-0")).toHaveValue(
-        "I did not see that Qxf7 is mate.",
-    );
-    await expect(dialog.getByTestId("game-note-takeaway-move-1")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(dialog).toBeHidden();
 
     // A second debrief asks first, with three answers; "Not now" leaves everything as it was.
     await page.getByRole("tab", { name: "Report", exact: true }).click();
@@ -1254,27 +1193,12 @@ test("game report: Debrief with the Coach starts the debrief in the board's Coac
     await expect(body.getByTestId("personal-coach-question")).toHaveCount(1);
     expect(await personalTurnCount(page)).toBe(1);
 
-    // The same conversation in the dock on the Coach page: the card has no actions there and
-    // says that its note was saved instead of where it can be reviewed (step 11b, T6).
+    // The same conversation in the dock on the Coach page lists the same change.
     await page.getByRole("navigation").getByRole("link", { name: "Coach", exact: true }).click();
     await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
     const dock = page.getByTestId("assistant-panel");
     await expect(dock).toHaveAttribute("data-mode", "coach");
-    const dockCard = dock.getByTestId("personal-coach-game-note-proposal");
-    await expect(dockCard.getByTestId("game-note-proposal-saved")).toHaveText(
-        "Saved to the game note",
-    );
-    await expect(dockCard.getByTestId("game-note-proposal-elsewhere")).toHaveCount(0);
-    await expect(dockCard.getByTestId("game-note-proposal-open-note")).toHaveCount(0);
-    await dockCard.scrollIntoViewIfNeeded();
-    await page.mouse.move(10, 10);
-    await waitForTransitionsSettled(page);
-    await assertAccessible();
-    if (BASE_SNAPSHOT_PROJECTS.has(projectName)) {
-        await expect(dockCard).toHaveScreenshot("coach-debrief-proposal-card-saved-dock.png", {
-            stylePath: scrollbarFreeScreenshot,
-        });
-    }
+    await expect(dock.getByTestId("coach-change-line-change-1")).toBeVisible();
 });
 
 /** The notice and the chosen connection and model of a Coach that was set up before. */
