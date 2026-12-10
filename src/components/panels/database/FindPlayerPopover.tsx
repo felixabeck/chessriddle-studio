@@ -116,16 +116,16 @@ function FindPlayerPopover({
   const { t } = useTranslation();
   const readable = databases.filter((database) => database.type === "success");
   const [chosenKey, setChosenKey] = useState<string | null>(null);
+  const isReadable = (key: string) =>
+    readable.some((database) => databaseHandleKey(database.file) === key);
   const defaultKey =
-    defaultDatabase &&
-    readable.some(
-      (database) => databaseHandleKey(database.file) === databaseHandleKey(defaultDatabase),
-    )
+    defaultDatabase && isReadable(databaseHandleKey(defaultDatabase))
       ? databaseHandleKey(defaultDatabase)
       : readable[0]
         ? databaseHandleKey(readable[0].file)
         : null;
-  const databaseKey = chosenKey ?? defaultKey;
+  // The choice outlives the popover, so a database since removed or unreadable falls back.
+  const databaseKey = chosenKey && isReadable(chosenKey) ? chosenKey : defaultKey;
   const database = databaseHandleFromKey(readable, databaseKey);
   return (
     <AppPopover
