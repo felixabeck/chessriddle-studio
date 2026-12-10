@@ -4,6 +4,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ## Unreleased
 
+### Coach
+
+- The personal Coach can add its own comments and variations to your games in a database or a Library collection. Its comments appear after yours, in italics behind "Coach", and its variations carry a small "Coach" tag. Your own comments and variations are never changed. Every change is listed under the Coach's answer and can be undone there or with "Undo all"; a game you changed since is left as it is. A game open in a tab with unsaved changes is never written. Turn it off with "Game comments" under Write access on the Coach page.
+
 ### Databases
 
 - The combined catalog database is named Lumbra + Lichess. A copy already built as Reference Database (Lumbra + Lichess) stays installed and shows the new name. The star next to a database in Settings is still called Reference Database.

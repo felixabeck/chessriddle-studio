@@ -56,10 +56,10 @@ for (const tableView of [false, true]) {
         // The marks themselves are never shown as text.
         await expect(notation).not.toContainText("crcoach");
         await expect(notation.locator("[data-notation-coach-comment]").first()).toHaveText(
-            "Coach: Takes the centre at once.",
+            "Coach Takes the centre at once.",
         );
         await expect(notation).toContainText("My usual start.");
-        await expect(notation).toContainText("Coach: The Sicilian is the sharper reply.");
+        await expect(notation).toContainText("Coach The Sicilian is the sharper reply.");
         // One tag, on the Coach's variation; the player's 1... e6 has none.
         const tags = notation.locator("[data-notation-coach-line]");
         await expect(tags).toHaveCount(1);

@@ -246,9 +246,9 @@ test("does not pair delimiters in literal tables across a paragraph", async () =
 
 test("a Coach comment starts with its label; the player's has none", async () => {
   await act(async () => {
-    root.render(<Comment comment="The centre ++holds++." coachLabel="Coach:" />);
+    root.render(<Comment comment="The centre ++holds++." coachLabel="Coach" />);
   });
-  expect(container.textContent).toBe("Coach: The centre holds.");
+  expect(container.textContent).toBe("Coach The centre holds.");
   const coach = container.querySelector("[data-notation-coach-comment]");
   expect(coach?.className).toMatch(/coachComment/);
   expect(container.querySelector("u")?.textContent).toBe("holds");

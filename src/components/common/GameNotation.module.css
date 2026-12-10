@@ -33,7 +33,7 @@
   font-size: calc(var(--mantine-font-size-sm) * var(--notation-scale, 1));
 }
 
-/* The Coach's comment: after the player's, italic, behind a plain "Coach:" label. */
+/* The Coach's comment: after the player's, italic, behind a bold "Coach" label. */
 .coachComment {
   font-style: italic;
 }

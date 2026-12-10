@@ -2738,7 +2738,7 @@
     "Notation.AnalysisAfterGame": "对局结束后的分析",
     "Notation.ClearGameEnd": "清除对局结束标记",
     "Notation.ClockTime": "时钟时间",
-    "Notation.CoachCommentLabel": "教练：",
+    "Notation.CoachCommentLabel": "教练",
     "Notation.CoachLineHint": "教练添加的变化",
     "Notation.CoachLineTag": "教练",
     "Notation.CollapseAll": "折叠所有标题",

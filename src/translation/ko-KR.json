@@ -2738,7 +2738,7 @@
     "Notation.AnalysisAfterGame": "대국 종료 후 분석",
     "Notation.ClearGameEnd": "대국 종료 표시 지우기",
     "Notation.ClockTime": "시계 시간",
-    "Notation.CoachCommentLabel": "코치:",
+    "Notation.CoachCommentLabel": "코치",
     "Notation.CoachLineHint": "코치가 추가한 변화수",
     "Notation.CoachLineTag": "코치",
     "Notation.CollapseAll": "모든 제목 접기",
