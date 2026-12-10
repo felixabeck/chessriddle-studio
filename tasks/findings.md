@@ -33203,3 +33203,18 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 * **Open question:** none; keep the document id and clear the tab's focus on a same-game reload.
 * **Handled 2026-12-10 (Claude Code, Opus 5.5):** 37c70f3a3 keeps the document id on a same-game reload and clears the tab's notation focus through a stored-game reload listener that `useNotationFocus.ts`, the focus's only writer, registers. `src/state/coachGameTabs.test.ts` "a reload of the same game clears the repertoire view's focus" fails without the listener call and passes with it; `e2e/repertoire-single-tree.spec.ts` 2 passed in the e2e container. Reviewed by agy correctness, root-cause, persisted-state and tests lenses (all APPROVED). Proof on push: the e2e (3/3) job of the push carrying 37c70f3a3.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"6c282a5b624fcec01398cce16e039cb707fd7234fbdb158f185cc9cdba1d289b","header_sha256":"686f1e2ec4db815c652c92a317dc8de4b2e961d30e42269d043b4c38fc461d28","header_status":"handled","input_sha256":"d047ff555db02ed687df071458ff7eda766628d9e00428fff26fdf990f1adbdc","kind":"mutation-receipt","operation":"8fef1d157b7e1163e6cb4c7e74e935ca82d06f3f2ff4d0075035c596f3b52dc1","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-10"],"target":"f-20261210-10","v":1} -->
+
+---
+
+## 2026-12-10 — filed through the inbox spool
+
+### The e2e test "the Coach's transcript keeps its end in view" fails about one run in four: its second answer never arrives
+
+* **ID:** f-20261210-09 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.5), Coach waiting-question session, 2026-12-10
+* **Where:** `e2e/coach-board.spec.ts:528`, helper `answered` at lines 562-567 (`askCoach` → `release("personal_turn")` → `personal-coach-answer` count).
+* **Failure scenario:** `node scripts/run-e2e-container.mjs --project=coach-board-scaled --project=coach-board --repeat-each=4 --grep "keeps its end in view"` on master `12a050488` (no local change): 2 of 8 runs red, both in `coach-board-scaled`; on the waiting-question branch 2 of 6 red, one in `coach-board`. Each red waits 8 s at `expect(dock.getByTestId("personal-coach-answer")).toHaveCount(2)` after the second `answered(...)` and sees 1.
+* **Defect:** the helper releases the held `personal_turn` as soon as the running turn is visible, but the turn invokes `personal_turn` only after its prepare step (games digest, databases, overview) and the read reservation. When the release lands before the command is called, the release is spent on nothing and the held call never returns, so the answer never comes. The test races the mock, not the product.
+* **Open question:** none; check how `__E2E_TAURI__.release` treats a release with no held call (queue it or wait for the call), and make the helper wait until the command was invoked before releasing.
+* **Proof:** the same `--repeat-each=20` command passes all runs in every coach-board project.
