@@ -33118,3 +33118,20 @@ Correction by the filer (Grok Bot, 2026-12-10): the "Found by" line says `rg rev
 
 Correction to the failure scenario: "the default database is never offered again until the app restarts" is wrong. The Select still lists every readable database, including the default one, so the player can recover by picking one; the defect is only that the popover opens on the empty "no database" state instead of falling back to the default database. Also, "only validated against nothing" should read "is not validated against `readable`". The recommended fix is unchanged.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"5442582a7050ce3f873301b5b7110afc08b1938428f85c83a4ddd46f6d4cbd79","input_sha256":"b558a46ed8710f2adf7f173a049e9c4dc6d583eeb9e99ac31a5d86eb7eaf1400","kind":"mutation-receipt","operation":"6c26d4ffe45f7c29fb0b1639cee526228b268029e6e281b74d6f1ef9f76e60e5","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-05"],"target":"f-20261210-05","v":1} -->
+
+---
+
+## 2026-12-10 — filed through the inbox spool
+
+### Renumber drops every game its ordered id list does not name, with no count check before DROP TABLE Games
+
+* **ID:** f-20261210-06 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** data-loss
+* **Spotted outside diff:** yes (full-scope review of `db/renumber.rs` from c19ddccd1, Felix t106u, on local master `6debe9b3a`)
+* **Where:** `src-tauri/src/db/renumber.rs` `renumber_in_transaction` (`let ids = queries::game_list_ids(...)`) and `rebuild_games_statements` (`INSERT INTO RenumberedGames ... FROM temp.RenumberMap JOIN Games`, then `DROP TABLE Games`, `DELETE FROM {child}`); `src-tauri/src/db/queries.rs` `game_list` (inner joins on `players` twice, `events` and `sites`).
+* **Defect:** the renumber trusts that the game list read as ids names every row of `Games`. That list is the game list's query, which inner-joins the white and black player, the event and the site. A `Games` row whose `WhiteID`, `BlackID`, `EventID` or `SiteID` has no matching row is not in `ids`, so it gets no `RenumberMap` row, is not copied into `RenumberedGames`, and is gone after `DROP TABLE Games`. The same holds for its `ScoresheetPhotos` and `AccountProviderGames` rows: they are removed by `DELETE FROM {child}` and only the rows of mapped games are put back. Nothing compares `ids.len()` with `SELECT COUNT(*) FROM Games` first.
+* **Failure scenario:** a database whose foreign keys do not all hold (hand-edited, written by another tool with `foreign_keys` off, or too large for the open-time `validate_content` pass, which a test shows is skipped over the size cap) is renumbered. The renumber succeeds, reports N games, and the games with a dangling reference disappear. The undo is the version saved before the rewrite, which exists only when version history is on. Not shown to occur on a database Studio itself wrote with foreign keys on; this is a missing safety net on an irreversible rebuild.
+* **Options:**
+  1. **Recommended:** in `renumber_in_transaction`, before building the map, read `SELECT COUNT(*) FROM Games` and fail with `Error::Conflict("the game list does not name every game")` (the transaction rolls back) when it differs from `ids.len()`. One indexed count, no change to the happy path; a test with a game whose event row is deleted under `foreign_keys=OFF`.
+  2. Build the id list for the renumber with left joins (or no joins, ordering by the sort's own table only where needed). Larger change in the shared list query and its plan work; not worth it for this.
+* **Found by:** reading `renumber.rs` against `queries.rs::game_list`. Not run: no probe database was built. The only evidence that dangling rows can exist is `import.rs`, which reads games with a left join "so a game whose event row is missing still reaches the index".
