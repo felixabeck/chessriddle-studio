@@ -33133,6 +33133,9 @@ Fixed in 20c9160bb (option 1). `FindPlayerPopover` now uses the kept `chosenKey`
 Hash correction: after a rebase onto 19106fb70 the fix is commit 9f82097e9 (was 20c9160bb before the rebase).
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"99f52e15bbea4e142c409bd33f962ca2aefe5246a7fe662cd38c2b606c9fb45a","input_sha256":"a5980ffbb2edb829b6162c93cd35967dd05aa47e916338d1d41d5a325b9ee8bb","kind":"mutation-receipt","operation":"9b8714acb9f84539734928d5e8c13842d19aedb055406464f434f9177f9885a7","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-05"],"target":"f-20261210-05","v":1} -->
 
+Hash correction after rebasing onto f4dc901da/202f5eb5c: the fix is commit cf744d7ca (supersedes 9f82097e9 and 20c9160bb named above).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"9bda9a1b3ab058f9a2331a20ac5e5f5b279fda00c93eb71840ebb5b7c39b70a8","input_sha256":"64ee885aa85fcf6ad706065caecb2f83a09b0d62942e9d045f2621060d698093","kind":"mutation-receipt","operation":"af5352777637272ac1061bcafae4651a349adeaee63b3c4a742cbae9eace0844","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-05"],"target":"f-20261210-05","v":1} -->
+
 ---
 
 ## 2026-12-10 — filed through the inbox spool
