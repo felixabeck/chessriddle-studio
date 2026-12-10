@@ -223,6 +223,7 @@ async fn write(
             title: "White – Black".into(),
             operations,
             busy,
+            reviewed_key: None,
         },
         &CancellationToken::new(),
     )
@@ -455,6 +456,7 @@ async fn busy_games_unknown_sources_and_the_turn_cap_refuse() {
             title: "x".into(),
             operations: &comment("No source."),
             busy: &[],
+            reviewed_key: None,
         },
         &CancellationToken::new(),
     )

@@ -19,8 +19,9 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    game_comment_edit::{edit_game, CoachMark, CommentOperation, EditRefusal},
-    game_note_tools::ReviewSourceInput,
+    game_comment_edit::{edit_game, mainline_uci, CoachMark, CommentOperation, EditRefusal},
+    game_note_game::NoteGame,
+    game_note_tools::{ReviewSourceInput, NOT_WHERE_REVIEWED},
     material_file::MaterialFileStore,
     notebook::{
         undo_coach_change_with_file, undo_coach_changes_with_files, CoachChangeKind,
@@ -265,8 +266,8 @@ pub(super) fn is_busy(busy: &[BusyGameInput], location: &GameLocation, stamp: &s
 }
 
 /// What a write needs besides the operations: the turn, the game, the source key of a plain
-/// database's game (a linked game's key is its collection), the change's title and the games
-/// open with unsaved changes.
+/// database's game (a linked game's key is its collection), the change's title, the games open
+/// with unsaved changes and, for a reviewed game, its analysis key.
 pub(crate) struct CommentWrite<'a> {
     pub turn_id: &'a str,
     pub game: CoachGameRef,
@@ -274,6 +275,8 @@ pub(crate) struct CommentWrite<'a> {
     pub title: String,
     pub operations: &'a [CommentOperation],
     pub busy: &'a [BusyGameInput],
+    /// A reviewed game's analysis key: the stored game must still be the one reviewed.
+    pub reviewed_key: Option<&'a str>,
 }
 
 const BUSY: &str = "The game is open in a tab with unsaved changes; ask the player to save or \
@@ -330,6 +333,16 @@ pub(crate) async fn write_game_comments(
         },
         GameLocation::Linked { collection, .. } => format!("collection:{collection}"),
     };
+    if let Some(reviewed) = write.reviewed_key {
+        // The analysis key of the stored main line, as a review computes it.
+        let stored = mainline_uci(&game.moves, &game.start)
+            .ok()
+            .and_then(|uci| NoteGame::from_line(game.start_fen().unwrap_or(""), &uci).ok())
+            .map(|note_game| note_game.analysis_key());
+        if stored.as_deref() != Some(reviewed) {
+            return refused(NOT_WHERE_REVIEWED);
+        }
+    }
     if is_busy(write.busy, &game.location, &game.stamp) {
         return refused(BUSY);
     }

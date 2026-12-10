@@ -20,17 +20,15 @@ use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
     game_comment_edit::{
-        mainline_uci, CoachMark, CommentOperation, MoveRef, MAX_COMMENT_OPERATIONS,
-        MAX_VARIATION_OPERATIONS, MAX_VARIATION_PLIES,
+        CoachMark, CommentOperation, MoveRef, MAX_COMMENT_OPERATIONS, MAX_VARIATION_OPERATIONS,
+        MAX_VARIATION_PLIES,
     },
     game_comments::{
         source_key_of, write_game_comments, BusyGameInput, CoachGameStore, CommentWrite,
         CommentWriteFailure, CommentWriteOutcome,
     },
-    game_note_game::NoteGame,
     game_note_tools::{
         resolve_stored_game_name, BoardNoteGameInput, ReviewSourceInput, StoredGameName,
-        NOT_WHERE_REVIEWED,
     },
     notebook::NotebookStore,
     personal::{PersonalActivity, PersonalActivitySource},
@@ -39,10 +37,7 @@ use super::{
     review_cache::ReviewCache,
 };
 use crate::{
-    db::{
-        coach_game_write::{CoachGameRef, ReadOutcome},
-        DbGameLookup,
-    },
+    db::{coach_game_write::CoachGameRef, DbGameLookup},
     infra::path_authority::{DatabaseHandle, FileWorkspaceHandle},
 };
 
@@ -412,19 +407,6 @@ impl<'a> CommentWriteTools<'a> {
                     continue;
                 }
             };
-            if let Some(key) = &named.analysis_key {
-                match self.stored_key(&*store, &named.game).await? {
-                    Ok(stored) if &stored == key => {}
-                    Ok(_) => {
-                        items.push(refused(NOT_WHERE_REVIEWED.to_owned()));
-                        continue;
-                    }
-                    Err(reason) => {
-                        items.push(refused(reason));
-                        continue;
-                    }
-                }
-            }
             let outcome = write_game_comments(
                 &*store,
                 &self.notebook,
@@ -435,6 +417,7 @@ impl<'a> CommentWriteTools<'a> {
                     title: named.title,
                     operations: &operations,
                     busy: self.busy,
+                    reviewed_key: named.analysis_key.as_deref(),
                 },
                 &self.cancellation,
             )
@@ -476,33 +459,6 @@ impl<'a> CommentWriteTools<'a> {
             "write_game_comments_result",
             &serde_json::to_string_pretty(&json!({ "games": items })).unwrap_or_default(),
         ))
-    }
-
-    /// The analysis key of the stored game's main line, as a reviewed game's key is computed.
-    /// The inner `Err` is the refusal when the game cannot be read for a write.
-    async fn stored_key(
-        &self,
-        store: &dyn CoachGameStore,
-        game: &CoachGameRef,
-    ) -> Result<Result<String, String>, CoachError> {
-        match store.read(game.clone(), &self.cancellation).await {
-            Ok(ReadOutcome::Found(found)) => Ok(mainline_uci(&found.moves, &found.start)
-                .ok()
-                .and_then(|uci| NoteGame::from_line(found.start_fen().unwrap_or(""), &uci).ok())
-                .map(|note_game| note_game.analysis_key())
-                .ok_or_else(|| NOT_WHERE_REVIEWED.to_owned())),
-            Ok(ReadOutcome::Missing) => Ok(Err(NOT_WHERE_REVIEWED.to_owned())),
-            Ok(ReadOutcome::Refused(refusal)) => Ok(Err(refusal.text().to_owned())),
-            Err(crate::error::Error::Cancellation) => Err(CoachError::Cancelled),
-            Err(err) => {
-                log::warn!(
-                    "personal_coach: write_game_comments could not read a reviewed game (turn_id={}): {}",
-                    self.turn_id,
-                    err.diagnostic()
-                );
-                Ok(Err("The game's database could not be read.".to_owned()))
-            }
-        }
     }
 
     async fn resolve(&self, name: &str) -> Result<Result<NamedGame, String>, CoachError> {
