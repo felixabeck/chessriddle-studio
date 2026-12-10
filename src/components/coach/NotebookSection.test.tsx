@@ -2312,6 +2312,7 @@ describe("Coach's notes tab and writer badge", () => {
     expect(host.querySelector('[data-testid="notebook-coach-changes-loading"]')).toBeNull();
   });
 
+  // 201 cards render twice (a full page plus one); CI's runner took over 5 s (f-20261210-11).
   test("a reload after Load more reads as many entries as are shown, page by page (2026-12-10)", async () => {
     const entries = Array.from({ length: 201 }, (_, i) =>
       makeEntry({ id: `p-${i}`, title: `Principle ${i}` }),
@@ -2340,7 +2341,7 @@ describe("Coach's notes tab and writer badge", () => {
       mocks.notebookListEntries.mock.calls.map((call) => (call[0] as { offset: number }).offset),
     ).toEqual([0, 200]);
     expect(cards()).toBe(201);
-  });
+  }, 20_000);
 
   test("an empty tab stays empty through a reload, with no spinner in between (2026-12-10)", async () => {
     mocks.notebookListEntries.mockResolvedValue(
