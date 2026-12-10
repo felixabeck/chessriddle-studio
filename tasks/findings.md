@@ -33294,7 +33294,7 @@ Follow-up 2026-12-10 (drain session for f-20261210-05): 159355c29 replaces the 2
 
 ### NotebookSection's 201-entry reload test times out on the CI frontend job
 
-* **ID:** f-20261210-13 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-13 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 43f43495-25d8-4767-8c5c-0caab4cae3a6
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.5), drain session for f-20261210-05, remote CI check before push, 2026-12-10
@@ -33305,3 +33305,6 @@ Follow-up 2026-12-10 (drain session for f-20261210-05): 159355c29 replaces the 2
 * **Defect:** the test's size follows the production page size, so its runtime is far above what the coverage-instrumented, parallel CI job allows.
 * **Open question:** none; mock `NOTEBOOK_PAGE_SIZE` small in this test file so the same paging is proven with a few cards.
 * **Proof:** the test file passes, the test fails when the reload reads only one page, and the frontend CI job is green.
+
+Already fixed by 159355c29 ("page the Notebook and Training reload tests at two rows, not the production page"), written by the repair-owner session: both NotebookSection.test.tsx and TrainingSection.test.tsx mock the page size to 2 and prove the same paging with three rows. Re-checked at pickup on 2026-12-10: the test passes locally in 129 ms, and the frontend job of CI run 48574274991 on a279c6208 (which contains 159355c29) is green. No further change needed.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"0d69ef71b8ff435cb6277cc687f9c10dfad670d738d97179f215cde762d7c078","header_sha256":"334637cee992860fabdc6eea815db87a2e91ea924bd1f82df81ca4b194d6e05f","header_status":"handled","input_sha256":"8dfd50a67eb03550f00b2972d25462f6d5f1db0604ffce56837d053bb1f4ddb2","kind":"mutation-receipt","operation":"3243a9b58e6a25a5bb9ef5a5197ba861bb938533f2be72d29584fef905370d6c","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-13"],"target":"f-20261210-13","v":1} -->
