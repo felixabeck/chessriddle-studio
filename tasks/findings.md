@@ -33325,3 +33325,20 @@ Already fixed by 159355c29 ("page the Notebook and Training reload tests at two 
 * **Failure scenario:** `frontend-mutation (workspace-storage)`: "Final mutation score 99.94 under breaking threshold 100", survivor ConditionalExpression at `tabStorage.ts:543` (`split.coachComment !== undefined ||` → `false ||`). `frontend-mutation (tree-path)`: survivor ConditionalExpression at `treeReducer.ts:655` (`if (!child) break;` → `if (false) break;` in `pathAcrossTrees`). `pnpm ci:remote:check` refuses every code push while the jobs stay red.
 * **Defect:** No test migrates stored commands whose only mark is a Coach comment, and no test passes `pathAcrossTrees` an index beyond the current tree's moves.
 * **Proof:** Both mutations applied by hand make the new tests fail; the next scheduled Mutation run's two jobs are green.
+
+---
+
+## 2026-12-10 — filed through the inbox spool
+
+### Test run 48616736986: rust-platform (macos-26-intel, x86_64-apple-darwin) cancelled after its Clippy step hung to the 45-minute timeout
+
+* **ID:** f-20261210-15 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-10, `pnpm ci:remote:check` before the Coach training-writes push
+* **CI run:** 48616736986
+* **Repair owner:** c8d581ab-e53c-4e17-9d0a-71ab0b1ba765 on tuxedo-atlas, 2026-12-10T21:25:29Z
+* **First red:** Test run 48616736986 on `6b159b247` (a ledger-only commit); the same job was green on `b4ff5f890` (run 48605147583, 8 minutes) and in the runs before it (8 to 21 minutes).
+* **Where:** `.github/workflows/test.yml` job `rust-platform` (timeout 45 minutes), hosted `macos-26-intel` runner.
+* **Failure scenario:** The job started 18:29 UTC; checkout, toolchain and cache took two minutes, then "Clippy all Rust targets" ran from 18:31 until the job was cancelled at 19:24 with no further output. Every other job of the run was green. `pnpm ci:remote:check` refuses every code push while the job stays red.
+* **Defect:** Unknown: a hang on the hosted Intel runner on a commit that changed only `tasks/build-ledger.md`, so no code change explains it.
+* **Proof:** The rerun of the cancelled job (`gh run rerun 48616736986 --failed`) is green, and the job is green on the next pushed commit.
