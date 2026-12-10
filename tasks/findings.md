@@ -33225,7 +33225,7 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 
 ### The waiting-question push turned CI red: a Notebook reload test times out and three coach-page projects lack the re-recorded snapshots
 
-* **ID:** f-20261210-11 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-11 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.5), Coach waiting-question session, CI of the push, 2026-12-10
 * **CI run:** 48509388942
@@ -33235,3 +33235,6 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 * **Defect:** the test's cost was measured on the laptop only, and the snapshot prediction named two of the page's five projects.
 * **Open question:** none; give the test a budget that fits CI or make it cheaper, and re-record the six snapshots in the container after reading each diff.
 * **Proof:** a Test run of the repair is green in frontend and all e2e shards apart from the f-20261210-09 flake.
+* **Handled 2026-12-10 (Claude Code Opus 5.5):** the reload test got a 20 s budget with a comment naming this finding, and the six snapshots were re-recorded in the container after reading each diff (only the composer toolbar moved). Reviewed by the agy tests lens (APPROVED).
+* **Proof:** the five coach-page projects run complete in the container: before the re-record exactly these six failed and 202 passed; after it they pass. CI of the repair push confirms.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"68c83619ada84dbadb04c1d491153be9029fd574e8b55493cd4f14ae103cc689","header_sha256":"be6e67d1f4189913df15028915ecfb490f107bd7b0ee2ccb0724fb471c4cf872","header_status":"handled","input_sha256":"ee7434e8cb2e3ae89c5915c60396c4e6537721761914f7a08a10b2f62acb009e","kind":"mutation-receipt","operation":"08d8837c4feeddf6bca15d2443f969ed758ef38d5a14d8e61d450d9932f01673","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-11"],"target":"f-20261210-11","v":1} -->
