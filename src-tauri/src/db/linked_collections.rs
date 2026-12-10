@@ -4436,36 +4436,99 @@ impl CollectionService {
         locator: Option<&LinkedGameLocator>,
         token: &CancellationToken,
     ) -> Result<Option<OpenedLinkedGame>, Error> {
-        self.guard_database(file, PathOperation::DatabaseRead)?;
+        let game = match self.source_game(
+            authority,
+            CollectionOf::Database(file),
+            SourceGameKey::GameId(game_id),
+            token,
+        )? {
+            SourceGameLookup::NotLinked => return Ok(None),
+            SourceGameLookup::Missing | SourceGameLookup::Ambiguous => {
+                return Err(Error::StaleGame)
+            }
+            SourceGameLookup::Found(game) => game,
+        };
+        let found = LinkedGameLocator {
+            collection: game.collection.to_string(),
+            generation: game.generation.clone(),
+            ordinal: game.ordinal,
+            stamp: game.stamp.clone(),
+        };
+        if locator.is_none_or(|locator| *locator != found) {
+            return Err(Error::StaleGame);
+        }
+        Ok(Some(OpenedLinkedGame {
+            locator: found,
+            file: game.file,
+            name: game.name,
+            ordinal: game.ordinal,
+            purpose: game.purpose,
+            num_games: i32::try_from(game.num_games)
+                .map_err(|_| Error::ResourceLimit("collection has too many source games".into()))?,
+            game: pgn::StampedGame {
+                pgn: match String::from_utf8(game.bytes) {
+                    Ok(pgn) => pgn,
+                    Err(error) => super::decode_pgn_lines(error.as_bytes()).into_owned(),
+                },
+                stamp: game.stamp,
+                revision: game.generation,
+                present: true,
+                omission: None,
+                linked: None,
+            },
+        }))
+    }
+
+    /// One source game of a linked collection, read from the PGN file after the collection is
+    /// refreshed: its exact range bytes, stamp, ordinal and the file's generation. The key is
+    /// the index's game id, the source ordinal, or the game's stamp (exactly one game must hold
+    /// it). A game whose bytes or file changed during the read is `StaleGame`.
+    pub(crate) fn source_game(
+        &self,
+        authority: &SharedPathAuthority,
+        of: CollectionOf<'_>,
+        key: SourceGameKey<'_>,
+        token: &CancellationToken,
+    ) -> Result<SourceGameLookup, Error> {
+        if let CollectionOf::Database(file) = of {
+            self.guard_database(file, PathOperation::DatabaseRead)?;
+        }
         let records = CollectionService::state(&mut *self.lock(token)?)?
             .records
             .clone();
-        let Some(record) = records
-            .iter()
-            .find(|record| record.database.as_ref() == Some(file))
-        else {
-            return Ok(None);
+        let Some(record) = records.iter().find(|record| match of {
+            CollectionOf::Database(file) => record.database.as_ref() == Some(file),
+            CollectionOf::File(file) => &record.file == file,
+            CollectionOf::Id(id) => record.id == id,
+        }) else {
+            return Ok(SourceGameLookup::NotLinked);
         };
         let (generation, _) = self.refresh(authority, record.id, token)?;
         let target = self.target(record)?;
         let mut db = self.repository.connection(&target, Some(token))?;
-        let row =
-            sql_query("SELECT Ordinal AS ordinal,Stamp AS stamp FROM LinkedSource WHERE GameID=?")
-                .bind::<diesel::sql_types::Integer, _>(game_id)
-                .get_result::<LocatorRow>(&mut *db)
-                .optional()?
-                .ok_or(Error::StaleGame)?;
-        if locator.is_none_or(|locator| {
-            *locator
-                != (LinkedGameLocator {
-                    collection: record.id.to_string(),
-                    generation: generation.clone(),
-                    ordinal: row.ordinal,
-                    stamp: row.stamp.clone(),
-                })
-        }) {
-            return Err(Error::StaleGame);
-        }
+        let rows = match key {
+            SourceGameKey::GameId(id) => sql_query(
+                "SELECT Ordinal AS ordinal,Stamp AS stamp FROM LinkedSource WHERE GameID=?",
+            )
+            .bind::<diesel::sql_types::Integer, _>(id)
+            .load::<LocatorRow>(&mut *db)?,
+            SourceGameKey::Ordinal(ordinal) => sql_query(
+                "SELECT Ordinal AS ordinal,Stamp AS stamp FROM LinkedSource WHERE Ordinal=?",
+            )
+            .bind::<diesel::sql_types::Integer, _>(ordinal)
+            .load::<LocatorRow>(&mut *db)?,
+            SourceGameKey::Stamp(stamp) => sql_query(
+                "SELECT Ordinal AS ordinal,Stamp AS stamp FROM LinkedSource WHERE Stamp=? LIMIT 2",
+            )
+            .bind::<Text, _>(stamp)
+            .load::<LocatorRow>(&mut *db)?,
+        };
+        drop(db);
+        let row = match rows.as_slice() {
+            [] => return Ok(SourceGameLookup::Missing),
+            [row] => row,
+            _ => return Ok(SourceGameLookup::Ambiguous),
+        };
         let snapshot = CollectionService::snapshot(record, authority)?;
         if pgn::revision_string(&snapshot) != generation {
             return Err(Error::StaleGame);
@@ -4481,32 +4544,59 @@ impl CollectionService {
         {
             return Err(Error::StaleGame);
         }
-        Ok(Some(OpenedLinkedGame {
-            locator: LinkedGameLocator {
-                collection: record.id.to_string(),
-                generation: generation.clone(),
-                ordinal: row.ordinal,
-                stamp: row.stamp.clone(),
-            },
+        Ok(SourceGameLookup::Found(Box::new(SourceGame {
+            collection: record.id,
             file: record.file.clone(),
             name: record.source_name(),
-            ordinal: row.ordinal,
             purpose: record.purpose.clone(),
-            num_games: i32::try_from(ranges.len())
-                .map_err(|_| Error::ResourceLimit("collection has too many source games".into()))?,
-            game: pgn::StampedGame {
-                pgn: match String::from_utf8(bytes) {
-                    Ok(pgn) => pgn,
-                    Err(error) => super::decode_pgn_lines(error.as_bytes()).into_owned(),
-                },
-                stamp: row.stamp,
-                revision: generation,
-                present: true,
-                omission: None,
-                linked: None,
-            },
-        }))
+            ordinal: row.ordinal,
+            generation,
+            stamp: row.stamp.clone(),
+            bytes,
+            num_games: ranges.len(),
+        })))
     }
+}
+
+/// Which linked collection a source game is looked up in.
+#[derive(Clone, Copy)]
+pub(crate) enum CollectionOf<'a> {
+    /// The collection whose search index is this database.
+    Database(&'a DatabaseHandle),
+    /// The collection whose source is this PGN file.
+    File(&'a FileWorkspaceHandle),
+    Id(Uuid),
+}
+
+/// How a source game is named.
+#[derive(Clone, Copy)]
+pub(crate) enum SourceGameKey<'a> {
+    /// The search index's game id.
+    GameId(i32),
+    /// The game's position in the source file, from 0.
+    Ordinal(i32),
+    /// The game's stamp; two games with the same stamp are ambiguous.
+    Stamp(&'a str),
+}
+
+pub(crate) enum SourceGameLookup {
+    /// No linked collection matches.
+    NotLinked,
+    Missing,
+    Ambiguous,
+    Found(Box<SourceGame>),
+}
+
+pub(crate) struct SourceGame {
+    pub(crate) collection: Uuid,
+    pub(crate) file: FileWorkspaceHandle,
+    name: String,
+    purpose: WorkspaceFileType,
+    pub(crate) ordinal: i32,
+    pub(crate) generation: String,
+    pub(crate) stamp: String,
+    pub(crate) bytes: Vec<u8>,
+    num_games: usize,
 }
 
 #[tauri::command]

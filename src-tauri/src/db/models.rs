@@ -37,7 +37,7 @@ pub struct NewPlayer<'a> {
 pub struct White(pub Player);
 pub struct Black(pub Player);
 
-#[derive(Default, Queryable, Serialize, Deserialize, Identifiable, Associations)]
+#[derive(Clone, Debug, Default, Queryable, Serialize, Deserialize, Identifiable, Associations)]
 #[diesel(belongs_to(White, foreign_key = white_id))]
 #[diesel(belongs_to(Black, foreign_key = black_id))]
 #[diesel(table_name = games)]

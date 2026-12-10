@@ -20,6 +20,7 @@ pub(crate) mod document_text;
 pub(crate) mod driver;
 pub(crate) mod engine;
 pub(crate) mod error;
+pub(crate) mod game_comment_edit;
 pub(crate) mod game_note_game;
 pub(crate) mod game_note_import;
 pub(crate) mod game_note_proposal;

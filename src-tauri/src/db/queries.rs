@@ -652,7 +652,7 @@ pub(super) fn get_db_game_blocking(
 /// Opens the database for a read, or reports a definitive absence as `None`. Collections are
 /// resolved first so a lost disposable cache can be rebuilt; ordinary databases still require an
 /// existing file target before a connection opens.
-fn open_existing_database(
+pub(super) fn open_existing_database(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     repository: &DatabaseRepository,
     file: &DatabaseHandle,

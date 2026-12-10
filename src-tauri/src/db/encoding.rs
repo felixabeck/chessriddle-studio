@@ -137,16 +137,7 @@ pub fn decode_move(byte: u8, chess: &Chess) -> Option<Move> {
 }
 
 pub fn encode_comment(comment: &str, output: &mut Vec<u8>) {
-    for chunk in comment.as_bytes().chunks(u16::MAX as usize) {
-        output.push(COMMENT_MARKER);
-        output.extend_from_slice(&(chunk.len() as u16).to_le_bytes());
-        output.extend_from_slice(chunk);
-    }
-    // A full chunk continues into the next comment chunk. Terminate exact
-    // multiples explicitly, and retain genuine empty comments as their own chunk.
-    if comment.len().is_multiple_of(u16::MAX as usize) {
-        output.extend_from_slice(&[COMMENT_MARKER, 0, 0]);
-    }
+    encode_annotation_bytes(COMMENT_MARKER, comment.as_bytes(), true, output);
 }
 
 pub fn encode_nag(nag: &str, output: &mut Vec<u8>) {
@@ -319,8 +310,25 @@ pub struct DecodedGame {
     pub nodes: Vec<DecodedGameNode>,
 }
 
+/// One token of a stored move stream with its exact bytes: the one parse of the `Games.Moves`
+/// grammar. Rendering decodes through it, and an editor that must write back every byte it did
+/// not change re-encodes it with [`encode_raw_nodes`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RawGameNode {
+    /// The stored legal-move index and the move's SAN in its position.
+    Move {
+        byte: u8,
+        san: String,
+    },
+    /// A NAG payload (NAGs are not chunked).
+    Nag(Vec<u8>),
+    /// A comment payload, its chunks joined.
+    Comment(Vec<u8>),
+    Variation(Vec<RawGameNode>),
+}
+
 struct DecodeFrame {
-    nodes: Vec<DecodedGameNode>,
+    nodes: Vec<RawGameNode>,
     chess: Chess,
     pre_move_positions: Vec<Chess>,
 }
@@ -349,7 +357,101 @@ fn decode_game_cancellable_with_checkpoint(
     cancellation_check(cancellation, checkpoint)?;
     let root_position = database_setup_to_chess(initial_fen.into_setup())
         .map_err(|error| invalid_data(&format!("Invalid initial FEN setup: {error}")))?;
+    let raw = parse_raw_game_cancellable_with_checkpoint(
+        moves_bytes,
+        root_position,
+        cancellation,
+        checkpoint,
+    )?;
+    let nodes = decoded_nodes(raw, cancellation, checkpoint)?;
+    cancellation_check(cancellation, checkpoint)?;
+    Ok(DecodedGame { nodes })
+}
 
+fn decoded_nodes(
+    raw: Vec<RawGameNode>,
+    cancellation: &CancellationToken,
+    checkpoint: &mut dyn FnMut(),
+) -> Result<Vec<DecodedGameNode>, Error> {
+    let mut nodes = Vec::with_capacity(raw.len());
+    for node in raw {
+        nodes.push(match node {
+            RawGameNode::Move { san, .. } => DecodedGameNode::Move(san),
+            RawGameNode::Nag(payload) => {
+                DecodedGameNode::Nag(String::from_utf8_lossy(&payload).to_string())
+            }
+            RawGameNode::Comment(payload) => {
+                cancellation_check(cancellation, checkpoint)?;
+                let comment = String::from_utf8_lossy(&payload).to_string();
+                cancellation_check(cancellation, checkpoint)?;
+                DecodedGameNode::Comment(comment)
+            }
+            RawGameNode::Variation(children) => {
+                DecodedGameNode::Variation(decoded_nodes(children, cancellation, checkpoint)?)
+            }
+        });
+    }
+    Ok(nodes)
+}
+
+/// Parses a stored move stream from `start` into its raw tokens. Fails on any structural defect
+/// (truncated annotation, unbalanced variation, a move index that is not legal where it stands).
+pub(crate) fn parse_raw_game(
+    moves_bytes: &[u8],
+    start: Chess,
+    cancellation: &CancellationToken,
+) -> Result<Vec<RawGameNode>, Error> {
+    parse_raw_game_cancellable_with_checkpoint(moves_bytes, start, cancellation, &mut || {})
+}
+
+/// Reads one chunked annotation payload (comment or NAG) whose marker was just consumed.
+/// `chunked` joins `u16::MAX`-long chunks continued by another marker of the same kind.
+fn read_annotation_payload(
+    moves_bytes: &[u8],
+    cursor: &mut usize,
+    marker: u8,
+    chunked: bool,
+    cancellation: &CancellationToken,
+    checkpoint: &mut dyn FnMut(),
+) -> Result<Vec<u8>, Error> {
+    let (truncated_length, truncated_payload) = if marker == COMMENT_MARKER {
+        (
+            "Truncated comment length marker",
+            "Truncated comment payload",
+        )
+    } else {
+        ("Truncated NAG length marker", "Truncated NAG payload")
+    };
+    let mut payload = Vec::new();
+    loop {
+        if *cursor + 2 > moves_bytes.len() {
+            return Err(invalid_data(truncated_length));
+        }
+        let len = u16::from_le_bytes([moves_bytes[*cursor], moves_bytes[*cursor + 1]]) as usize;
+        *cursor += 2;
+        if *cursor + len > moves_bytes.len() {
+            return Err(invalid_data(truncated_payload));
+        }
+        // The combined payload is bounded by the in-memory moves blob: every chunk copies only
+        // bytes from moves_bytes. Check around each chunk allocation.
+        cancellation_check(cancellation, checkpoint)?;
+        payload.extend_from_slice(&moves_bytes[*cursor..*cursor + len]);
+        *cursor += len;
+        cancellation_check(cancellation, checkpoint)?;
+        if !chunked || len != u16::MAX as usize || moves_bytes.get(*cursor) != Some(&marker) {
+            break;
+        }
+        *cursor += 1;
+    }
+    Ok(payload)
+}
+
+fn parse_raw_game_cancellable_with_checkpoint(
+    moves_bytes: &[u8],
+    root_position: Chess,
+    cancellation: &CancellationToken,
+    checkpoint: &mut dyn FnMut(),
+) -> Result<Vec<RawGameNode>, Error> {
     let mut stack = vec![DecodeFrame {
         nodes: Vec::new(),
         chess: root_position,
@@ -388,60 +490,33 @@ fn decode_game_cancellable_with_checkpoint(
                     invalid_data("Missing variation frame while closing variation")
                 })?;
                 if let Some(parent) = stack.last_mut() {
-                    parent.nodes.push(DecodedGameNode::Variation(frame.nodes));
+                    parent.nodes.push(RawGameNode::Variation(frame.nodes));
                 }
             }
             COMMENT_MARKER => {
-                let mut payload = Vec::new();
-                loop {
-                    if cursor + 2 > moves_bytes.len() {
-                        return Err(invalid_data("Truncated comment length marker"));
-                    }
-                    let len =
-                        u16::from_le_bytes([moves_bytes[cursor], moves_bytes[cursor + 1]]) as usize;
-                    cursor += 2;
-                    if cursor + len > moves_bytes.len() {
-                        return Err(invalid_data("Truncated comment payload"));
-                    }
-                    // The combined payload is bounded by the in-memory moves blob:
-                    // every chunk copies only bytes from moves_bytes.
-                    // Check around each chunk allocation, before UTF-8 decoding, and
-                    // again before the combined comment is rendered.
-                    cancellation_check(cancellation, checkpoint)?;
-                    payload.extend_from_slice(&moves_bytes[cursor..cursor + len]);
-                    cursor += len;
-                    cancellation_check(cancellation, checkpoint)?;
-                    if len != u16::MAX as usize || moves_bytes.get(cursor) != Some(&COMMENT_MARKER)
-                    {
-                        break;
-                    }
-                    cursor += 1;
-                }
-                cancellation_check(cancellation, checkpoint)?;
-                let comment = String::from_utf8_lossy(&payload).to_string();
-                cancellation_check(cancellation, checkpoint)?;
+                let payload = read_annotation_payload(
+                    moves_bytes,
+                    &mut cursor,
+                    COMMENT_MARKER,
+                    true,
+                    cancellation,
+                    checkpoint,
+                )?;
                 if let Some(frame) = stack.last_mut() {
-                    frame.nodes.push(DecodedGameNode::Comment(comment));
+                    frame.nodes.push(RawGameNode::Comment(payload));
                 }
             }
             NAG_MARKER => {
-                if cursor + 2 > moves_bytes.len() {
-                    return Err(invalid_data("Truncated NAG length marker"));
-                }
-                let len =
-                    u16::from_le_bytes([moves_bytes[cursor], moves_bytes[cursor + 1]]) as usize;
-                cursor += 2;
-                if cursor + len > moves_bytes.len() {
-                    return Err(invalid_data("Truncated NAG payload"));
-                }
-                let payload = &moves_bytes[cursor..cursor + len];
-                cursor += len;
-
-                cancellation_check(cancellation, checkpoint)?;
-                let nag = String::from_utf8_lossy(payload).to_string();
-                cancellation_check(cancellation, checkpoint)?;
+                let payload = read_annotation_payload(
+                    moves_bytes,
+                    &mut cursor,
+                    NAG_MARKER,
+                    false,
+                    cancellation,
+                    checkpoint,
+                )?;
                 if let Some(frame) = stack.last_mut() {
-                    frame.nodes.push(DecodedGameNode::Nag(nag));
+                    frame.nodes.push(RawGameNode::Nag(payload));
                 }
             }
             move_idx => {
@@ -453,7 +528,10 @@ fn decode_game_cancellable_with_checkpoint(
                     .ok_or_else(|| invalid_data("Invalid move index for current position"))?;
                 let san = SanPlus::from_move_and_play_unchecked(&mut frame.chess, &m).to_string();
                 frame.pre_move_positions.push(pre_move_position);
-                frame.nodes.push(DecodedGameNode::Move(san));
+                frame.nodes.push(RawGameNode::Move {
+                    byte: move_idx,
+                    san,
+                });
             }
         }
     }
@@ -466,7 +544,42 @@ fn decode_game_cancellable_with_checkpoint(
         .pop()
         .ok_or_else(|| invalid_data("Missing root decode frame at end of parsing"))?;
     cancellation_check(cancellation, checkpoint)?;
-    Ok(DecodedGame { nodes: root.nodes })
+    Ok(root.nodes)
+}
+
+/// Encodes raw tokens back into the stored format: the inverse of [`parse_raw_game`] for a
+/// stream whose annotations are canonically chunked.
+pub(crate) fn encode_raw_nodes(nodes: &[RawGameNode], output: &mut Vec<u8>) {
+    for node in nodes {
+        match node {
+            RawGameNode::Move { byte, .. } => output.push(*byte),
+            RawGameNode::Nag(payload) => {
+                encode_annotation_bytes(NAG_MARKER, payload, false, output)
+            }
+            RawGameNode::Comment(payload) => {
+                encode_annotation_bytes(COMMENT_MARKER, payload, true, output)
+            }
+            RawGameNode::Variation(children) => {
+                output.push(VARIATION_START_MARKER);
+                encode_raw_nodes(children, output);
+                output.push(VARIATION_END_MARKER);
+            }
+        }
+    }
+}
+
+/// Writes one annotation payload in `u16`-length chunks. A `chunked` payload (a comment) whose
+/// length is a multiple of the chunk size is terminated by an empty chunk, so the reader knows it
+/// ends; an empty payload is kept as one empty chunk either way.
+fn encode_annotation_bytes(marker: u8, payload: &[u8], chunked: bool, output: &mut Vec<u8>) {
+    for chunk in payload.chunks(u16::MAX as usize) {
+        output.push(marker);
+        output.extend_from_slice(&(chunk.len() as u16).to_le_bytes());
+        output.extend_from_slice(chunk);
+    }
+    if payload.is_empty() || (chunked && payload.len().is_multiple_of(u16::MAX as usize)) {
+        output.extend_from_slice(&[marker, 0, 0]);
+    }
 }
 
 fn cancellation_check(

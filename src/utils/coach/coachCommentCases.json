@@ -1,0 +1,41 @@
+{
+  "valid": [
+    { "text": "A good move.", "normalized": "A good move.", "body": "A good move." },
+    { "text": "  A  good   move.  ", "normalized": "A good move.", "body": "A good move." },
+    {
+      "text": "First line.\r\n  Second   line.\n\n",
+      "normalized": "First line.\nSecond line.",
+      "body": "First line.%0ASecond line."
+    },
+    {
+      "text": "Brackets [x] and {y} and 100%",
+      "normalized": "Brackets [x] and {y} and 100%",
+      "body": "Brackets %5Bx%5D and %7By%7D and 100%25"
+    },
+    { "text": "Tab\there", "normalized": "Tab\there", "body": "Tab%09here" },
+    {
+      "text": "Springer nach d5 – stärker!",
+      "normalized": "Springer nach d5 – stärker!",
+      "body": "Springer nach d5 – stärker!"
+    },
+    {
+      "text": "Line one\r\rLine three",
+      "normalized": "Line one\n\nLine three",
+      "body": "Line one%0A%0ALine three"
+    }
+  ],
+  "invalid": [
+    "",
+    " leading space",
+    "trailing space ",
+    "two  spaces",
+    "raw [ bracket",
+    "raw { brace",
+    "lower %0a hex",
+    "bad %G1 escape",
+    "cut %4",
+    "escaped letter %41",
+    "raw\ttab",
+    "%0Aleading break"
+  ]
+}

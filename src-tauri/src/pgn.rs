@@ -873,7 +873,8 @@ pub(crate) fn tag_value_spans(bytes: &[u8]) -> Option<Vec<TagValueSpan>> {
     }
 }
 
-fn update_brace_comment(line: &str, in_brace_comment: &mut bool) {
+/// Follows `{ … }` comment state across one line (quoted strings and `;` comments respected).
+pub(crate) fn update_brace_comment(line: &str, in_brace_comment: &mut bool) {
     let mut in_quoted_string = false;
     let mut escaped = false;
     for character in line.chars() {
@@ -3758,15 +3759,26 @@ pub async fn write_game(
     expected: WriteExpectation,
     state: tauri::State<'_, AppState>,
 ) -> Result<WriteStamp, Error> {
+    write_game_with_state(&state, file, n, pgn, expected).await
+}
+
+/// `write_game` for a native caller (the Coach's game comments) that holds the app state.
+pub(crate) async fn write_game_with_state(
+    state: &AppState,
+    file: crate::infra::path_authority::FileWorkspaceHandle,
+    n: i32,
+    pgn: String,
+    expected: WriteExpectation,
+) -> Result<WriteStamp, Error> {
     let lease = state.operations.accept("write_game")?;
     if matches!(
         &expected,
         WriteExpectation::Game { .. } | WriteExpectation::GameAtRevision { .. }
     ) {
-        refuse_positional_collection_write(&state, &file)?;
+        refuse_positional_collection_write(state, &file)?;
     }
     let resolved = resolve_pgn(
-        &state,
+        state,
         &file,
         crate::infra::path_authority::PathOperation::WritePgn,
     )?;

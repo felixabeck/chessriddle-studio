@@ -40,7 +40,8 @@ pub(crate) use content_validation::{
 /// Schema version written by fixtures that build a database from `create.sql`.
 #[cfg(test)]
 pub(crate) const TEST_DATABASE_VERSION: &str = migrations::CURRENT_DATABASE_VERSION;
-mod encoding;
+pub(crate) mod coach_game_write;
+pub(crate) mod encoding;
 mod event_editions;
 mod event_summaries;
 pub(crate) mod linked_collections;
@@ -794,6 +795,9 @@ struct Importer {
     game_lossy: bool,
     /// Games skipped or kept with lost content; a strict import refuses any.
     lossy_games: usize,
+    /// Also counts a `;` line comment or any other unvisited text as lost content: a game that
+    /// is written back from what the importer kept must not lose anything the reader skipped.
+    every_unvisited_is_lossy: bool,
 }
 
 struct ImportFrame {
@@ -831,6 +835,7 @@ impl Importer {
             utc_date_tag: None,
             game_lossy: false,
             lossy_games: 0,
+            every_unvisited_is_lossy: false,
         }
     }
 
@@ -886,7 +891,7 @@ impl Visitor for Importer {
     type Result = Option<TempGame>;
 
     fn unvisited(&mut self, kind: pgn_reader::UnvisitedKind, _text: &[u8]) {
-        if kind == pgn_reader::UnvisitedKind::Discarded {
+        if kind == pgn_reader::UnvisitedKind::Discarded || self.every_unvisited_is_lossy {
             self.game_lossy = true;
         }
     }
@@ -1555,6 +1560,8 @@ mod player_elo_fill_tests;
 #[cfg(test)]
 mod player_tournaments_tests;
 
+#[cfg(test)]
+mod coach_game_write_tests;
 #[cfg(test)]
 mod event_edition_tests;
 #[cfg(test)]
@@ -2478,6 +2485,34 @@ pub async fn insert_db_game(
             .await
     })
     .await
+}
+
+/// The one game of `bytes`, read so that nothing is lost: `None` when the reader skipped or
+/// discarded anything (an unplayable move, a `;` comment, unparsed text), when the game was
+/// refused, or when the bytes hold more than one game.
+pub(crate) fn read_one_game_losslessly(
+    bytes: &[u8],
+    cancellation: &CancellationToken,
+) -> Result<Option<TempGame>, Error> {
+    let mut importer = Importer {
+        every_unvisited_is_lossy: true,
+        ..Importer::new(None)
+    };
+    let mut reader = BufferedReader::new(CancellableRead::new(bytes, cancellation));
+    let game = reader
+        .read_game(&mut importer)
+        .map_err(|error| map_read_error(error, cancellation))?
+        .flatten();
+    if importer.lossy_games > 0 {
+        return Ok(None);
+    }
+    let further = reader
+        .read_game(&mut importer)
+        .map_err(|error| map_read_error(error, cancellation))?;
+    if further.is_some() || importer.lossy_games > 0 {
+        return Ok(None);
+    }
+    Ok(game)
 }
 
 fn parse_first_db_game(
