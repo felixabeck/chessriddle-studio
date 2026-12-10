@@ -4907,9 +4907,27 @@ async fn pending_actor_termination_log_carries_key_and_generation() {
 }
 #[tokio::test]
 async fn start_search_stop_timeout_reaps_the_actor_instead_of_accepting_another_go() {
-    let ((actor, writes), terminated) = actor_with(&[], false, Some(Duration::from_millis(200)));
+    // A silent engine: the read never completes, so only the stop deadline can
+    // end the drain. A finite read delay would race that deadline, because
+    // `timeout_at` polls the read first: after a scheduler stall longer than
+    // the delay, the read finished as EOF and the error was a disconnect.
+    let (io, writes, _, terminated) = deadline_test_io(&[], &[], None, Duration::ZERO);
+    let actor = EngineActor::new(
+        Box::new(io),
+        EngineDeadlines {
+            stop: Duration::from_millis(20),
+            ..EngineDeadlines::default()
+        },
+    );
     actor.start_search(&GoMode::Depth(1)).await.unwrap();
-    let error = actor.start_search(&GoMode::Depth(2)).await.unwrap_err();
+    // The outer bound turns a lost stop deadline into a failure, not a hang.
+    let error = tokio::time::timeout(
+        Duration::from_secs(2),
+        actor.start_search(&GoMode::Depth(2)),
+    )
+    .await
+    .expect("the stop deadline must end the bestmove drain")
+    .unwrap_err();
     assert!(matches!(
         operation_cause(&error),
         Error::EngineTimeout(message) if message == "waiting for bestmove after stop"
