@@ -33259,3 +33259,35 @@ Hash correction after rebasing onto 202f5eb5c: the releaseHeld fix is commit b56
 
 Follow-up 2026-12-10 (drain session for f-20261210-05): 159355c29 replaces the 20 s budget from 193423244 with the cause. The test file mocks NOTEBOOK_PAGE_SIZE to 2 and proves the same paging with three entries (offsets [0, 2]), about 0.1 s instead of 1.65 s locally. It still fails when a reload reads only the first page. The Training twin (101 materials at TRAINING_LIST_PAGE_SIZE 100) got the same treatment. The duplicate snapshot re-record from this session was dropped in favour of 193423244.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"b404e0d708914bc9a98af53482342dcb9efb7f5d0891a01217be0868716f4913","input_sha256":"a7de8360a0d1522bf3adcb6538cf9583ee221b032b4172039c2687635c145642","kind":"mutation-receipt","operation":"f1adfaada7cc98cfd1546fe92453a633748cc0148a3d4aa112f0a46b84426ffb","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-11"],"target":"f-20261210-11","v":1} -->
+
+---
+
+## 2026-12-10 — filed through the inbox spool
+
+### The Coach "Send beside Stop" change re-recorded only two of five Coach-page snapshot variants, so e2e (3/3) is red on master
+
+* **ID:** f-20261210-12 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 43f43495-25d8-4767-8c5c-0caab4cae3a6
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.5), drain session for f-20261210-05, remote CI check before push, 2026-12-10
+* **CI run:** 48509388942
+* **Repair owner:** drain session 43f43495-25d8-4767-8c5c-0caab4cae3a6 on tuxedo-atlas, 2026-12-10T09:11:36Z
+* **Where:** `e2e/coach-page.spec.ts:3247` (`coach-4b-reading-game.png`) and `e2e/coach-page.spec.ts:3635` (`coach-6-reading-material.png`), projects coach-page-dim, coach-page-320, coach-page-scaled.
+* **Failure scenario:** run 48509388942 on b2793246f, job e2e (3/3): six failures, "194 pixels (ratio 0.01) are different" in coach-4b-reading-game for dim, 320 and scaled, and the same for coach-6-reading-material. 4f2412f6e (Send beside Stop in a running turn's composer) re-recorded coach-6 only for coach-page and coach-page-dark, and b2793246f re-recorded coach-4b only for those two; the other three variants keep the old toolbar. First red run: undetermined (older run 48508881029 still in progress at filing).
+* **Defect:** the re-record named two projects instead of every project that takes these screenshots.
+* **Open question:** none; re-record both tests for coach-page-dim, coach-page-320 and coach-page-scaled in the e2e container.
+* **Proof:** the two tests pass in all five coach-page projects in the container.
+
+### NotebookSection's 201-entry reload test times out on the CI frontend job
+
+* **ID:** f-20261210-13 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 43f43495-25d8-4767-8c5c-0caab4cae3a6
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.5), drain session for f-20261210-05, remote CI check before push, 2026-12-10
+* **CI run:** 48509388942
+* **Repair owner:** drain session 43f43495-25d8-4767-8c5c-0caab4cae3a6 on tuxedo-atlas, 2026-12-10T09:24:39Z
+* **Where:** `src/components/coach/NotebookSection.test.tsx:2315`, "a reload after Load more reads as many entries as are shown, page by page (2026-12-10)", added in 4f2412f6e.
+* **Failure scenario:** run 48509388942 on b2793246f, job frontend: "Test timed out in 5000ms" at that test; 16,062 other tests passed. Locally the test alone takes 1.65 s without coverage; it renders 201 real notebook cards twice because it pages at the production `NOTEBOOK_PAGE_SIZE` of 200.
+* **Defect:** the test's size follows the production page size, so its runtime is far above what the coverage-instrumented, parallel CI job allows.
+* **Open question:** none; mock `NOTEBOOK_PAGE_SIZE` small in this test file so the same paging is proven with a few cards.
+* **Proof:** the test file passes, the test fails when the reload reads only one page, and the frontend CI job is green.
