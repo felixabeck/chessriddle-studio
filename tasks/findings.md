@@ -33308,3 +33308,20 @@ Follow-up 2026-12-10 (drain session for f-20261210-05): 159355c29 replaces the 2
 
 Already fixed by 159355c29 ("page the Notebook and Training reload tests at two rows, not the production page"), written by the repair-owner session: both NotebookSection.test.tsx and TrainingSection.test.tsx mock the page size to 2 and prove the same paging with three rows. Re-checked at pickup on 2026-12-10: the test passes locally in 129 ms, and the frontend job of CI run 48574274991 on a279c6208 (which contains 159355c29) is green. No further change needed.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"0d69ef71b8ff435cb6277cc687f9c10dfad670d738d97179f215cde762d7c078","header_sha256":"334637cee992860fabdc6eea815db87a2e91ea924bd1f82df81ca4b194d6e05f","header_status":"handled","input_sha256":"8dfd50a67eb03550f00b2972d25462f6d5f1db0604ffce56837d053bb1f4ddb2","kind":"mutation-receipt","operation":"3243a9b58e6a25a5bb9ef5a5197ba861bb938533f2be72d29584fef905370d6c","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-13"],"target":"f-20261210-13","v":1} -->
+
+---
+
+## 2026-12-10 — filed through the inbox spool
+
+### Scheduled Mutation run 48599411661: frontend-mutation (workspace-storage) and (tree-path) red with one survivor each in the Coach-comment code
+
+* **ID:** f-20261210-14 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-10, `pnpm ci:remote:check` before the Coach training-writes push
+* **CI run:** 48599411661
+* **Repair owner:** c8d581ab-e53c-4e17-9d0a-71ab0b1ba765 on tuxedo-atlas, 2026-12-10T21:24:58Z
+* **First red:** scheduled Mutation run 48599411661 on `37ed83fc5` (2026-12-10); the run before it (48331204813 on `db4ba3814`, 2026-12-09) was green. Both mutants sit in code added by `2fc38a676` and `e737f856a` (Coach comments and variations, 2026-12-10), which lie between them.
+* **Where:** `src/state/store/tabStorage.ts:543`, `src/utils/treeReducer.ts:655`; tests in `src/state/store/tabStorage.test.ts` and `src/utils/tests/treeReducer.test.ts`.
+* **Failure scenario:** `frontend-mutation (workspace-storage)`: "Final mutation score 99.94 under breaking threshold 100", survivor ConditionalExpression at `tabStorage.ts:543` (`split.coachComment !== undefined ||` → `false ||`). `frontend-mutation (tree-path)`: survivor ConditionalExpression at `treeReducer.ts:655` (`if (!child) break;` → `if (false) break;` in `pathAcrossTrees`). `pnpm ci:remote:check` refuses every code push while the jobs stay red.
+* **Defect:** No test migrates stored commands whose only mark is a Coach comment, and no test passes `pathAcrossTrees` an index beyond the current tree's moves.
+* **Proof:** Both mutations applied by hand make the new tests fail; the next scheduled Mutation run's two jobs are green.
