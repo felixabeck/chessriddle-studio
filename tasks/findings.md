@@ -33195,7 +33195,7 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 
 ### The engine test start_search_stop_timeout_reaps_the_actor_instead_of_accepting_another_go fails under the full native suite's load and passes alone
 
-* **ID:** f-20261210-08 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-08 · **Status:** handled · **Area:** engine-uci · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.5), build run coach-game-comments, Phase 2 proof 2026-12-10
 * **Where:** `src-tauri/src/engine/process/tests.rs:4913`, `start_search_stop_timeout_reaps_the_actor_instead_of_accepting_another_go`.
@@ -33203,6 +33203,9 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 * **Defect:** the test's timeout window is shorter than what a loaded test runner guarantees, or another timeout path can win the race; either way a red CI run can come from load alone.
 * **Open question:** none; read the test's timing (which deadline races which) before changing it, and prove with a loop of the filtered test under `stress` or a parallel full-suite run.
 * **Proof:** the filtered test passes 50 runs in a row under load, and the full suite passes.
+
+Handled 2026-12-10 (drain). Cause: the test modelled a silent engine with a finite 200 ms fake read delay against the 20 ms stop deadline. `exchange_io` wraps the read in `tokio::time::timeout_at`, which polls the inner future before the deadline, so after a scheduler stall longer than 200 ms (full native suite on the 8 GiB laptop) the delayed read finished first: FakeIo then returned `Ok(None)`, `read_until` mapped it to a disconnect, and the assertion on `EngineTimeout("waiting for bestmove after stop")` failed. Fix (test only, `src-tauri/src/engine/process/tests.rs`): the test now uses `deadline_test_io` (a read that never completes, as every other stop-timeout test already does) with a 20 ms stop deadline, so only the deadline can end the drain, and an outer 2 s bound turns a lost deadline into a failure instead of a hang. Production `stop_current` is unchanged: a late real EOF correctly reports a disconnect, and the actor is reaped either way. Proof: the filtered test passed 50/50 in a row while 24 CPU-bound processes saturated the machine; `engine::` 267 passed. Lenses: correctness, root-cause, tests (outer-bound should-fix adopted), engine-protocol all approved. Rejected: lengthening the read delay (still a race, only rarer).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"dd2b42a524e96ee38ef2c7410f7e17594d16261cf9789ba974cfec7903ad98b0","header_sha256":"874eed7e01f6f0fd82704f2ee548a0e3a91f5614a188c09162b950219d533c0f","header_status":"handled","input_sha256":"90c1818fbb7662b9bdd0feddbdda34e105d059d23f799550ce84568488a95e22","kind":"mutation-receipt","operation":"4a699079ec6b0db61d12812e6e6e7cf23d269de50e5238ad127c2100f2fc8a13","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-08"],"target":"f-20261210-08","v":1} -->
 
 ---
 
