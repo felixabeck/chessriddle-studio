@@ -316,7 +316,7 @@ describe("scoresheet continuation helpers", () => {
         expect(planScoresheetContinuation(tree.root, [0, 0, 0, 1], {})).toBeNull();
     });
 
-    test("isPlainScoresheetLine allows unsure marks and final gameEnd, and rejects variations, comments, NAGs, shapes, diagram, and non-final gameEnd", () => {
+    test("isPlainScoresheetLine allows unsure marks and final gameEnd, and rejects variations, comments (the Coach's too), NAGs, shapes, diagram, and non-final gameEnd", () => {
         const makeLine = () => {
             const t = defaultTree();
             const e4 = appendSan(t.root, "e4");
@@ -337,6 +337,14 @@ describe("scoresheet continuation helpers", () => {
         const withComment = makeLine();
         withComment.e5.comment = "note";
         expect(isPlainScoresheetLine(withComment.e4)).toBe(false);
+
+        const withCoachComment = makeLine();
+        withCoachComment.e5.coachComment = "The Coach's.";
+        expect(isPlainScoresheetLine(withCoachComment.e4)).toBe(false);
+
+        const withCoachLine = makeLine();
+        withCoachLine.e4.coachLine = true;
+        expect(isPlainScoresheetLine(withCoachLine.e4)).toBe(false);
 
         const withNag = makeLine();
         withNag.e4.nags = [1];

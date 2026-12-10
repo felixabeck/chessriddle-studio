@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import Comment from "@/components/common/Comment";
+import Comment, { MoveComments } from "@/components/common/Comment";
 import { GameEndRow, ResultFallback } from "@/components/boards/GameResult";
 import { NotationDiagramBoard } from "@/components/boards/NotationDiagramBoard";
 import {
@@ -100,7 +100,13 @@ function PrintMove({
         )}
       </span>
       {/* A diagram row below the move shows the comment under its board. */}
-      {!move.diagram && node.comment && <Comment comment={node.comment} annotatedNode={node} />}
+      {!move.diagram && (
+        <MoveComments
+          comment={node.comment}
+          coachComment={node.coachComment}
+          annotatedNode={node}
+        />
+      )}
     </>
   );
 }
@@ -150,7 +156,11 @@ function PrintRow({
     case "comment":
       return (
         <div className={styles.block} style={depthStyle(row.depth)}>
-          <Comment comment={row.comment} annotatedNode={row.annotatedNode} />
+          <MoveComments
+            comment={row.comment}
+            coachComment={row.coachComment}
+            annotatedNode={row.annotatedNode}
+          />
         </div>
       );
     case "diagram":
@@ -165,7 +175,11 @@ function PrintRow({
           </div>
           <figcaption className={styles.caption}>
             <SideToMove fen={row.node.fen} />
-            {row.comment && <Comment comment={row.comment} annotatedNode={row.node} />}
+            <MoveComments
+              comment={row.comment}
+              coachComment={row.coachComment}
+              annotatedNode={row.node}
+            />
           </figcaption>
         </figure>
       );

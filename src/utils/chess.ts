@@ -19,7 +19,12 @@ import { parseSanOrUci, positionFromFen } from "./chessops";
 import { makePgnDrawings, PGN_COMMENT_COMMAND, toDrawShape } from "./drawings";
 import { harmonicMean, mean } from "./misc";
 import { type GamePhases, getGamePhases } from "./phase";
-import { DIAGRAM_MARKER, nodeMarkCommands, splitPgnComment } from "./pgnComment";
+import {
+    DIAGRAM_MARKER,
+    isValidCoachComment,
+    nodeMarkCommands,
+    splitPgnComment,
+} from "./pgnComment";
 import {
     formatScore,
     getAccuracy,
@@ -71,6 +76,13 @@ function safeComment(text: string): string {
     return text.replace(/\}/g, "");
 }
 
+/**
+ * How a written PGN carries the Coach's comments and line marks: as stored (`[%crcoach]` and
+ * `[%crcoachline]`), readable for the Coach (`Coach: <text>` after the player's comment, no line
+ * mark), or left out (where only the player's own words are collected).
+ */
+export type CoachMarks = "stored" | "readable" | "omit";
+
 export function getMoveText(
     tree: TreeNode,
     opt: {
@@ -81,6 +93,7 @@ export function getMoveText(
         /** The move is written as a variation's first move: only then a Coach line mark goes. */
         variationStart?: boolean;
         omitGameEnd?: boolean;
+        coachMarks?: CoachMarks;
     },
 ): string {
     const isBlack = tree.halfMoves % 2 === 0;
@@ -135,8 +148,12 @@ export function getMoveText(
 
         // The node's name and Coach marks lead its verbatim commands, so a further `crname` or
         // `crcoach` kept there is read back as the further one again.
+        const coachMarks = opt.coachMarks ?? "stored";
         const nodeMarks = opt.comments
-            ? nodeMarkCommands(tree, { variationStart: opt.variationStart })
+            ? nodeMarkCommands(
+                  coachMarks === "stored" ? tree : { positionName: tree.positionName },
+                  { variationStart: opt.variationStart },
+              )
             : [];
         if (nodeMarks.length > 0) {
             content += `${nodeMarks.join(" ")} `;
@@ -156,6 +173,12 @@ export function getMoveText(
 
         if (opt.comments && tree.comment !== "") {
             content += safeComment(tree.comment);
+        }
+
+        // Read by the Coach: its own comment after the player's, named, as plain prose.
+        if (opt.comments && coachMarks === "readable" && isValidCoachComment(tree.coachComment)) {
+            const separated = content.endsWith("{") || content.endsWith(" ");
+            content += `${separated ? "" : " "}Coach: ${safeComment(tree.coachComment)}`;
         }
         content += "} ";
 
@@ -426,6 +449,7 @@ function writePGN(
         comments,
         variations,
         extraMarkups,
+        coachMarks = "stored",
         root = true,
         path = null,
     }: {
@@ -434,6 +458,8 @@ function writePGN(
         comments: boolean;
         variations: boolean;
         extraMarkups: boolean;
+        /** How the Coach's comments and line marks are written (default: as stored). */
+        coachMarks?: CoachMarks;
         root?: boolean;
         path?: number[] | null;
     },
@@ -459,6 +485,7 @@ function writePGN(
             glyphs,
             comments,
             extraMarkups,
+            coachMarks,
         })}`;
     }
     const variationsPGN = variations
@@ -468,6 +495,7 @@ function writePGN(
                       glyphs,
                       comments,
                       extraMarkups,
+                      coachMarks,
                       isFirst: true,
                       variationStart: true,
                       omitGameEnd: variation === omitGameEnd,
@@ -479,6 +507,7 @@ function writePGN(
                           comments,
                           variations,
                           extraMarkups,
+                          coachMarks,
                           root: false,
                           path: null,
                       },
@@ -492,6 +521,7 @@ function writePGN(
             glyphs: glyphs,
             comments,
             extraMarkups,
+            coachMarks,
             isFirst: root,
             omitGameEnd: child === omitGameEnd,
         });
@@ -511,6 +541,7 @@ function writePGN(
                 comments,
                 variations,
                 extraMarkups,
+                coachMarks,
                 root: false,
                 path: path ? path.slice(1) : null,
             },

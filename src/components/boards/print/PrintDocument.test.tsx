@@ -15,9 +15,37 @@ vi.mock("react-i18next", () => ({
     i18n: { language: "de-DE", resolvedLanguage: "de-DE" },
   }),
 }));
-vi.mock("@/components/common/Comment", () => ({
-  default: ({ comment }: { comment: string }) => <span data-comment>{comment}</span>,
-}));
+vi.mock("@/components/common/Comment", () => {
+  const Comment = ({
+    comment,
+    coach,
+  }: {
+    comment: string;
+    annotatedNode?: unknown;
+    coach?: boolean;
+  }) => (
+    <span data-comment data-coach={coach ? "" : undefined}>
+      {comment}
+    </span>
+  );
+  return {
+    default: Comment,
+    MoveComments: ({
+      comment,
+      coachComment,
+      annotatedNode,
+    }: {
+      comment?: string;
+      coachComment?: string;
+      annotatedNode?: any;
+    }) => (
+      <>
+        {comment && <Comment comment={comment} annotatedNode={annotatedNode} />}
+        {coachComment && <Comment comment={coachComment} annotatedNode={annotatedNode} coach />}
+      </>
+    ),
+  };
+});
 vi.mock("@/chessground/Chessground", () => ({
   Chessground: (props: { fen: string; orientation: string; lastMove?: string[] }) => (
     <div
@@ -162,6 +190,29 @@ test("a comment before the first move and a variation's opening comment print in
   const opening = host.querySelectorAll("[data-comment]")[1];
   // The opening comment sits in the variation, directly before its first move.
   expect(opening.nextElementSibling?.textContent).toBe("1...c5");
+});
+
+test("the Coach's comments print after the player's, at a move and under a diagram", async () => {
+  play("e4", "e5", "Nf3");
+  tree.getState().goToMove([0, 0]);
+  tree.getState().toggleDiagram();
+  const annotated = editableRoot();
+  const e4 = annotated.children[0];
+  e4.comment = "Mine.";
+  e4.coachComment = "The Coach's.";
+  e4.children[0].coachComment = "Under the board.";
+  await render(snapshot({ root: annotated }));
+
+  const printed = [...host.querySelectorAll<HTMLElement>("[data-comment]")].map((comment) => [
+    comment.textContent,
+    comment.dataset.coach ?? null,
+  ]);
+  expect(printed).toEqual([
+    ["Mine.", null],
+    ["The Coach's.", ""],
+    ["Under the board.", ""],
+  ]);
+  expect(diagrams()[0].textContent).toContain("Under the board.");
 });
 
 test("a diagram follows the tab's orientation and highlight setting, indented in a variation", async () => {

@@ -129,25 +129,42 @@ vi.mock("lucide-react", async (importOriginal) => {
     Trash2: Icon,
   };
 });
-vi.mock("@/components/common/Comment", () => ({
-  default: ({
+vi.mock("@/components/common/Comment", () => {
+  const Comment = ({
     comment,
     annotatedNode,
-    coachLabel,
+    coach,
   }: {
     comment: string;
     annotatedNode?: TreeNode;
-    coachLabel?: string;
+    coach?: boolean;
   }) => (
     <span
       data-comment="true"
       data-annotated-fen={annotatedNode?.fen}
-      data-notation-coach-comment={coachLabel ? "" : undefined}
+      data-notation-coach-comment={coach ? "" : undefined}
     >
-      {coachLabel ? `${coachLabel} ${comment}` : comment}
+      {comment}
     </span>
-  ),
-}));
+  );
+  return {
+    default: Comment,
+    MoveComments: ({
+      comment,
+      coachComment,
+      annotatedNode,
+    }: {
+      comment?: string;
+      coachComment?: string;
+      annotatedNode?: any;
+    }) => (
+      <>
+        {comment && <Comment comment={comment} annotatedNode={annotatedNode} />}
+        {coachComment && <Comment comment={coachComment} annotatedNode={annotatedNode} coach />}
+      </>
+    ),
+  };
+});
 vi.mock("@/components/common/IconAction", () => ({
   default: ({ children, label, onClick }: any) => (
     <button type="button" aria-label={label} onClick={onClick}>
@@ -2440,7 +2457,7 @@ test("the repertoire view offers no keep or review step for a second own reply",
   }
 });
 
-test("the Coach's comment follows the player's behind its label, and a Coach variation is tagged", async () => {
+test("the Coach's comment follows the player's in its own look, and a Coach variation carries an icon", async () => {
   const tree = defaultTree();
   const main = createNode({
     fen: "main b - - 0 1",
@@ -2488,14 +2505,16 @@ test("the Coach's comment follows the player's behind its label, and a Coach var
 
   await render(true);
   const coach = host.querySelector("[data-notation-coach-comment]");
-  expect(coach?.textContent).toBe("Notation.CoachCommentLabel The centre holds.");
+  expect(coach?.textContent).toBe("The centre holds.");
   // The player's comment comes first and stays the player's own.
   expect(host.textContent!.indexOf("My plan.")).toBeLessThan(
     host.textContent!.indexOf("The centre holds."),
   );
   const tags = host.querySelectorAll("[data-notation-coach-line]");
   expect(tags).toHaveLength(1);
-  expect(tags[0].textContent).toBe("Notation.CoachLineTag");
+  // A small icon, named for assistive technology, instead of a word.
+  expect(tags[0].textContent).toBe("");
+  expect(tags[0].getAttribute("aria-label")).toBe("Notation.CoachLineHint");
 
   await render(false);
   expect(host.querySelector("[data-notation-coach-comment]")).toBeNull();

@@ -402,6 +402,33 @@ test("a played second reply stays the answer, with its comment, when the rating 
   expect(session.getLatest().practiceState.answer).toBe("Bb5");
 });
 
+test("a Coach comment alone on the answer is shown and holds the session like the player's", async () => {
+  const session = await mountSession({
+    extend: (tree) => {
+      addBc4(tree);
+      const state = tree.getState();
+      const root = structuredClone(state.root);
+      root.children[0].children[0].children[0].children[0].children[1].coachComment =
+        "The Coach's view.";
+      state.setState({ ...state, root });
+    },
+  });
+  await act(async () => session.getLatest().startPractice());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  await act(async () =>
+    session.atoms.get(practiceMoveControllerFamily(session.tabId))?.submitMove("Bc4"),
+  );
+  expect(session.getLatest().practiceState).toMatchObject({ phase: "correct", answer: "Bc4" });
+  expect(session.getLatest().answerComment).toBe("");
+  expect(session.getLatest().answerCoachComment).toBe("The Coach's view.");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+  expect(session.getLatest().practiceState.phase).toBe("correct");
+});
+
 test("a second reply does not advance once the answer is revealed", async () => {
   const session = await mountSession({ extend: addBc4 });
   await act(async () => session.getLatest().startPractice());

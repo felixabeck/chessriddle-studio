@@ -84,7 +84,8 @@ const {
 } = await import("./personalCoachTurns");
 const { closeTreeStore, createTreeStore } = await import("./store/tree");
 const { MAX_PERSONAL_MAINLINE_PLIES, boundedMainLine } = await import("./personalCoachBoard");
-const { boardTurnGame, coachGameContext } = await import("@/utils/coachContext");
+const { boardTurnGame, coachGameContext, MAX_COACH_GAME_BYTES } =
+    await import("@/utils/coachContext");
 const { getVariationLine } = await import("@/utils/chess");
 const { normalizeEngineOptions } = await import("@/components/engines/engineOptions");
 
@@ -221,7 +222,13 @@ describe("the board part of a personal turn (step 4, K1)", () => {
             moves: getVariationLine(state.root, state.position),
             // The game's main line from its root (step 11b, T1).
             mainline: ["e2e4", "e7e5"],
-            game: coachGameContext(state.root, state.headers, state.position),
+            game: coachGameContext(
+                state.root,
+                state.headers,
+                state.position,
+                MAX_COACH_GAME_BYTES,
+                "readable",
+            ),
             engine: engine.handle,
             engineId: "engine-1",
             uciOptions: normalizeEngineOptions(engine.settings ?? []),

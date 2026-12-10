@@ -22,7 +22,7 @@ import { formatMoveNumber, formatNumber } from "@/utils/format";
 import { useStore } from "zustand";
 import { useSettledPair, useTreeViewDeferred } from "@/state/deferredTreeView";
 import ConfirmModal from "@/components/common/ConfirmModal";
-import Comment from "@/components/common/Comment";
+import { MoveComments } from "@/components/common/Comment";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { IconAction } from "@/components/common/IconAction";
 import { buildFromTree, getStats } from "@/components/files/opening";
@@ -168,6 +168,7 @@ function PracticePanel() {
     liveCard,
     answerFrame,
     answerComment,
+    answerCoachComment,
     manualPrompt,
     startPractice,
     startFullPractice,
@@ -189,6 +190,7 @@ function PracticePanel() {
     clearSyncMessageTimer,
     syncedWithTreeAndScope,
   });
+  const answerCommented = answerComment !== "" || answerCoachComment !== "";
 
   // A deck the Repertoire panel keeps mounted is not re-read when Practice is left: a write-blocked
   // deck found at mount is re-read here, as leaving and reopening Practice always did.
@@ -599,15 +601,15 @@ function PracticePanel() {
                       timeTaken={practiceState.timeTaken}
                     />
                   )}
-                  {answerComment &&
+                  {answerCommented &&
                     (practiceState.phase === "learning" ||
                       practiceState.phase === "correct" ||
                       practiceState.phase === "advancing") && (
                       <Paper p="sm" withBorder>
-                        <Comment comment={answerComment} />
+                        <MoveComments comment={answerComment} coachComment={answerCoachComment} />
                       </Paper>
                     )}
-                  {answerComment &&
+                  {answerCommented &&
                     !manualPrompt &&
                     (practiceState.phase === "correct" || practiceState.phase === "advancing") && (
                       <Button variant="light" onClick={advancePresentation}>

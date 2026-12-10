@@ -113,6 +113,39 @@ test("the good-move symbol is disabled at the root and enabled after a move", as
   expect(goodButton().disabled).toBe(false);
 });
 
+test("a Coach comment shows read-only with Move to my note and Delete", async () => {
+  tree = createTreeStore();
+  tree.getState().makeMove({ payload: "e4" });
+  await renderPanel();
+  expect(host.querySelector("[data-annotate-coach-comment]")).toBeNull();
+
+  const state = tree.getState();
+  const annotated = structuredClone(state.root);
+  annotated.children[0].coachComment = "The Coach's.";
+  await act(async () => state.setState({ ...state, root: annotated }));
+  await act(async () => tree.getState().goToMove([0]));
+  const block = host.querySelector<HTMLElement>("[data-annotate-coach-comment]")!;
+  expect(block.textContent).toContain("The Coach's.");
+  // Read-only: the block has no field to type into.
+  expect(block.querySelector("input, textarea, [contenteditable]")).toBeNull();
+  const button = (label: string) =>
+    Array.from(block.querySelectorAll("button")).find((item) => item.textContent === label)!;
+  await act(async () => button("Annotate.MoveCoachCommentToNote").click());
+  expect(tree.getState().root.children[0].comment).toBe("The Coach's.");
+  expect(tree.getState().root.children[0].coachComment).toBeUndefined();
+  expect(host.querySelector("[data-annotate-coach-comment]")).toBeNull();
+
+  await act(async () => tree.getState().undo());
+  await act(async () =>
+    host
+      .querySelector<HTMLElement>("[data-annotate-coach-comment]")!
+      .querySelectorAll("button")[1]
+      .click(),
+  );
+  expect(tree.getState().root.children[0].comment).toBe("");
+  expect(tree.getState().root.children[0].coachComment).toBeUndefined();
+});
+
 test("the show-more button sits outside every separator (no nested interactive control)", async () => {
   tree = createTreeStore();
   await renderPanel();

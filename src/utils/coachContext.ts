@@ -1,4 +1,4 @@
-import { getPGN, getVariationLine } from "@/utils/chess";
+import { getPGN, getVariationLine, type CoachMarks } from "@/utils/chess";
 import type { GameHeaders, TreeNode } from "@/utils/treeReducer";
 
 /** The bound the native side enforces on the game text of a turn. */
@@ -35,10 +35,18 @@ function fitGameText(
     position: readonly number[],
     maxBytes: number,
     keepComments: boolean,
+    coachMarks: CoachMarks,
 ): { text: string; variations: boolean } {
     const fits = (text: string) => encoder.encode(text).length <= maxBytes;
     const write = (tree: TreeNode, comments: boolean, variations: boolean) =>
-        getPGN(tree, { headers, glyphs: true, comments, variations, extraMarkups: false });
+        getPGN(tree, {
+            headers,
+            glyphs: true,
+            comments,
+            variations,
+            extraMarkups: false,
+            coachMarks,
+        });
     const whole = write(root, true, true);
     if (fits(whole)) return { text: whole, variations: true };
     const line = currentLine(root, position);
@@ -56,14 +64,17 @@ function fitGameText(
  * caller gives the headers, the root and the bound; the board's turns use 24 KiB.
  * The import of annotated games, which never drops comments, uses `commentedGameText` (Coach 5b,
  * H2); both go through `fitGameText`, whose one choice is whether comments may be dropped.
+ * `coachMarks` says how the Coach's own comments appear: readable where the Coach reads the game,
+ * left out where only the player's words are collected.
  */
 export function coachGameContext(
     root: TreeNode,
     headers: GameHeaders,
     position: readonly number[],
-    maxBytes: number = MAX_COACH_GAME_BYTES,
+    maxBytes: number,
+    coachMarks: CoachMarks,
 ): string {
-    return fitGameText(root, headers, position, maxBytes, false).text;
+    return fitGameText(root, headers, position, maxBytes, false, coachMarks).text;
 }
 
 /**
@@ -74,9 +85,10 @@ export function coachGameContext(
 export function commentedGameText(
     root: TreeNode,
     headers: GameHeaders,
+    coachMarks: CoachMarks,
     maxBytes: number = MAX_COACH_GAME_BYTES,
 ): { text: string; variations: boolean } | null {
-    const fitted = fitGameText(root, headers, [], maxBytes, true);
+    const fitted = fitGameText(root, headers, [], maxBytes, true, coachMarks);
     return fitted.text === "" ? null : fitted;
 }
 
@@ -100,6 +112,6 @@ export function boardTurnGame(
     return {
         startFen: root.fen,
         moves: getVariationLine(root, [...position]),
-        game: coachGameContext(root, headers, position),
+        game: coachGameContext(root, headers, position, MAX_COACH_GAME_BYTES, "readable"),
     };
 }

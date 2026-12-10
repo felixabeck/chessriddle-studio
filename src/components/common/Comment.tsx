@@ -1,5 +1,6 @@
-import { Typography } from "@mantine/core";
+import { Typography, VisuallyHidden } from "@mantine/core";
 import { Fragment, memo, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { readCommentNotation, type CommentNotationNode } from "@/utils/commentNotation";
 import { recognizeGameReferences, type GameReference } from "@/utils/gameReferences";
 import type { TreeNode } from "@/utils/treeReducer";
@@ -154,27 +155,30 @@ function decorate(
 function Comment({
   comment,
   annotatedNode,
-  coachLabel,
+  coach = false,
 }: {
   comment: string;
   annotatedNode?: TreeNode;
-  /** The Coach wrote the comment: shown apart from the player's, after this label. */
-  coachLabel?: string;
+  /** The Coach wrote the comment: shown apart from the player's, in its quiet colour. */
+  coach?: boolean;
 }) {
+  const { t } = useTranslation();
   const activate = useGameReference();
   const multipleLine = comment.split("\n").filter((v) => v.trim() !== "").length > 1;
+  const hint = coach ? t("Notation.CoachCommentHint") : undefined;
 
   return (
     <Typography
-      className={coachLabel ? `${classes.comment} ${classes.coachComment}` : classes.comment}
-      data-notation-coach-comment={coachLabel ? "" : undefined}
+      className={coach ? `${classes.comment} ${classes.coachComment}` : classes.comment}
+      data-notation-coach-comment={coach ? "" : undefined}
+      title={hint}
       pl={0}
       mx={4}
       style={{
         display: multipleLine ? "block" : "inline",
       }}
     >
-      {coachLabel && <span className={classes.coachCommentLabel}>{coachLabel} </span>}
+      {hint && <VisuallyHidden>{`${hint}: `}</VisuallyHidden>}
       {activate
         ? decorate(readCommentNotation(comment), multipleLine, (reference) =>
             activate(reference, annotatedNode),
@@ -184,4 +188,23 @@ function Comment({
   );
 }
 
-export default memo(Comment);
+const MemoComment = memo(Comment);
+export default MemoComment;
+
+/** A move's comments: the player's, then the Coach's in its own look. */
+export function MoveComments({
+  comment,
+  coachComment,
+  annotatedNode,
+}: {
+  comment?: string;
+  coachComment?: string;
+  annotatedNode?: TreeNode;
+}) {
+  return (
+    <>
+      {comment && <MemoComment comment={comment} annotatedNode={annotatedNode} />}
+      {coachComment && <MemoComment comment={coachComment} annotatedNode={annotatedNode} coach />}
+    </>
+  );
+}

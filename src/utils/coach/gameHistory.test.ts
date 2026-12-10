@@ -165,6 +165,16 @@ describe("the sentences of Lichess's computer analysis (step 8, R2.1)", () => {
         expect(text).not.toContain("→");
     });
 
+    test("the Coach's comments and line marks are left out of the player's words", async () => {
+        const mine = words(MIN_COMMENT_CHARS);
+        const moves = `e4 {[%crcoach Takes the centre.] ${mine}} e5 (c5 {[%crcoachline] [%crcoach Sharper.]}) Nf3`;
+        const outcome = done(await scanGameHistory(DATABASE, ME, deps([{ id: 1, moves }])));
+        expect(outcome.games.map((game) => game.gameId)).toEqual([1]);
+        const text = outcome.games[0].text;
+        expect(text).toContain(mine);
+        expect(text).not.toMatch(/crcoach|Coach|centre|Sharper/);
+    });
+
     test("a game whose side lines are dropped for size counts the main line's cleaned comments", async () => {
         // The side line's comment makes the whole game too long, so the sent text has the main
         // line only: 39 characters of the player's words beside an analysis sentence.

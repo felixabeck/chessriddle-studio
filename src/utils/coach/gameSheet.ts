@@ -21,7 +21,7 @@ import { reviewPacketFromGame } from "./reviewPacket";
  * fields change: every reviewed game then gets its sheet again on the next pass, from its stored
  * analysis and without the engine.
  */
-export const GAME_SHEET_VERSION = 1;
+export const GAME_SHEET_VERSION = 2;
 
 /** The bound of a sheet's text; the native side refuses a larger one (L1). */
 export const MAX_GAME_SHEET_BYTES = 12 * 1024;
@@ -227,7 +227,8 @@ export function buildGameSheet(source: GameSheetSource): GameSheetInput {
     );
 
     const gameText =
-        coachGameContext(source.root, headers, [], MAX_SHEET_GAME_TEXT_BYTES) ||
+        // The player's own comments: the Coach's comments and line marks are left out.
+        coachGameContext(source.root, headers, [], MAX_SHEET_GAME_TEXT_BYTES, "omit") ||
         "The game is too long to include.";
     const packet = sheetReviewPacket(source, headers);
     const sheet = `${head}${gameHeading}${gameText}${packetHeading}${packet}`;

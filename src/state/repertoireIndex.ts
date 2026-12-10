@@ -477,6 +477,8 @@ function continuationText(node: TreeNode): string {
             comments: true,
             variations: true,
             extraMarkups: false,
+            // The Coach reads this: its own comments as plain prose, apart from the player's.
+            coachMarks: "readable",
         })
             // The position is in the turn's context already: its header lines are left out.
             .replace(/^(?:\[[^\n]*\]\n)*/, "")

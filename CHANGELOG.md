@@ -6,7 +6,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Coach
 
-- The personal Coach can add its own comments and variations to your games in a database or a Library collection. Its comments appear after yours, in italics behind "Coach", and its variations carry a small "Coach" tag. Your own comments and variations are never changed. Every change is listed under the Coach's answer and can be undone there or with "Undo all"; a game you changed since is left as it is. A game open in a tab with unsaved changes is never written. Turn it off with "Game comments" under Write access on the Coach page.
+- The personal Coach can annotate your games in a database or a Library collection: it can write, add to and delete comments, move symbols and variations, yours included, so you can ask it to add a sentence to your note on a move or to review your notes. The moves played are never changed. Its own comments appear after yours in a quiet blue-grey italic, and its variations start with a small Coach icon, so you always see which thoughts were yours. In the Annotate panel you can move a Coach comment into your own note or delete it. Every change is listed under the Coach's answer and can be undone there or with "Undo all"; a game you changed since is left as it is. A game open in a tab with unsaved changes is never written. Turn it off with "Game comments" under Write access on the Coach page.
 
 ### Databases
 

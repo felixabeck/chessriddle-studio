@@ -24,9 +24,28 @@ vi.mock("./OpeningName", () => ({ default: () => null }));
 vi.mock("./GameReference", () => ({
   GameReferenceProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock("@/components/common/Comment", () => ({
-  default: ({ comment }: { comment: string }) => <span data-comment>{comment}</span>,
-}));
+vi.mock("@/components/common/Comment", () => {
+  const Comment = ({ comment }: { comment: string; annotatedNode?: unknown; coach?: boolean }) => (
+    <span data-comment>{comment}</span>
+  );
+  return {
+    default: Comment,
+    MoveComments: ({
+      comment,
+      coachComment,
+      annotatedNode,
+    }: {
+      comment?: string;
+      coachComment?: string;
+      annotatedNode?: any;
+    }) => (
+      <>
+        {comment && <Comment comment={comment} annotatedNode={annotatedNode} />}
+        {coachComment && <Comment comment={coachComment} annotatedNode={annotatedNode} coach />}
+      </>
+    ),
+  };
+});
 vi.mock("@/chessground/Chessground", () => ({
   Chessground: (props: any) => (
     <div

@@ -188,7 +188,8 @@ async function examine(
     if (commentChars(playerRoot, true) < MIN_COMMENT_CHARS) {
         return { kind: "left", reason: "noComments" };
     }
-    const written = commentedGameText(playerRoot, headers);
+    // Only the player's own words: the Coach's comments and line marks are left out.
+    const written = commentedGameText(playerRoot, headers, "omit");
     if (!written) return { kind: "left", reason: "tooLong" };
     if (!written.variations && commentChars(playerRoot, false) < MIN_COMMENT_CHARS) {
         return { kind: "left", reason: "noComments" };

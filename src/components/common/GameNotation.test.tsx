@@ -266,23 +266,40 @@ vi.mock("lucide-react", async (importOriginal) => {
     Plus: Icon,
   };
 });
-vi.mock("@/components/common/Comment", () => ({
-  default: ({
+vi.mock("@/components/common/Comment", () => {
+  const Comment = ({
     comment,
     annotatedNode,
-    coachLabel,
+    coach,
   }: {
     comment: string;
     annotatedNode?: { fen: string };
-    coachLabel?: string;
+    coach?: boolean;
   }) => (
     <span
       data-comment={comment}
       data-annotated-fen={annotatedNode?.fen}
-      data-coach-label={coachLabel}
+      data-coach={coach ? "" : undefined}
     />
-  ),
-}));
+  );
+  return {
+    default: Comment,
+    MoveComments: ({
+      comment,
+      coachComment,
+      annotatedNode,
+    }: {
+      comment?: string;
+      coachComment?: string;
+      annotatedNode?: any;
+    }) => (
+      <>
+        {comment && <Comment comment={comment} annotatedNode={annotatedNode} />}
+        {coachComment && <Comment comment={coachComment} annotatedNode={annotatedNode} coach />}
+      </>
+    ),
+  };
+});
 vi.mock("./GameReference", () => ({
   GameReferenceProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -1966,11 +1983,11 @@ test.each([false, true])(
     const diagram = diagrams[0];
     const shown = [...diagram.querySelectorAll("[data-comment]")].map((node) => [
       node.getAttribute("data-comment"),
-      node.getAttribute("data-coach-label"),
+      node.getAttribute("data-coach"),
     ]);
     expect(shown).toEqual([
       ["Mine.", null],
-      ["The Coach's.", "Notation.CoachCommentLabel"],
+      ["The Coach's.", ""],
     ]);
     // Inline, the cell leaves it to the diagram row (a table cell never shows comments). Without a
     // diagram the cell shows it inline; in table view a comment row does.
@@ -1980,11 +1997,11 @@ test.each([false, true])(
     expect({
       e4Inline: tableView ? null : e4Cell?.getAttribute("data-coach-comment"),
       nf3Cell: tableView ? null : nf3Cell?.getAttribute("data-coach-comment"),
-      row: rowComment?.getAttribute("data-coach-label") ?? null,
+      row: rowComment?.getAttribute("data-coach") ?? null,
     }).toEqual({
       e4Inline: null,
       nf3Cell: tableView ? null : "Develops.",
-      row: tableView ? "Notation.CoachCommentLabel" : null,
+      row: tableView ? "" : null,
     });
   },
 );

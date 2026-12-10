@@ -230,7 +230,19 @@ describe("buildGameSheet (step 4b L1)", () => {
         expect(sheet.userResult).toBe("win");
         expect(sheet.opening).toBe("Sicilian Defense: Najdorf Variation");
         expect(sheet.eco).toBe("B90");
-        expect(GAME_SHEET_VERSION).toBeGreaterThanOrEqual(1);
+        // 2: the Coach's comments and line marks are left out of the game text.
+        expect(GAME_SHEET_VERSION).toBe(2);
+    });
+
+    test("the game text keeps the player's comments and leaves the Coach's out", () => {
+        const root = structuredClone(buildTree(MAIN, { annotate: true }));
+        const e4 = root.children[0];
+        e4.comment = "My plan.";
+        e4.coachComment = "The Coach's view.";
+        e4.children[0].coachLine = true;
+        const sheet = buildGameSheet(source({ root }));
+        expect(sheet.text).toContain("My plan.");
+        expect(sheet.text).not.toMatch(/Coach's view|crcoach/);
     });
 
     test("its game text and packet are what step 4's functions write for the same game and bound", () => {
@@ -255,7 +267,7 @@ describe("buildGameSheet (step 4b L1)", () => {
             eco: "B90",
         };
         expect(sheet.text).toContain(
-            coachGameContext(src.root, headers, [], MAX_SHEET_GAME_TEXT_BYTES),
+            coachGameContext(src.root, headers, [], MAX_SHEET_GAME_TEXT_BYTES, "omit"),
         );
         const scored = cloneMainlineWithDerivedReport(src.root, src.derived, { writeMarks: false });
         const packet = reviewPacketFromGame({

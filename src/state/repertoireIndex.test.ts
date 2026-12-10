@@ -128,6 +128,19 @@ test("repertoire files anywhere in the workspace are indexed; other files are no
     expect(mocks.readGame).toHaveBeenCalledTimes(2);
 });
 
+test("the Coach reads its own comments in a repertoire as plain prose, without the line mark", async () => {
+    games["Open games"] = [
+        "1. e4 e5 2. Nf3 {Mine. [%crcoach The main move.]} Nc6 (2... Nf6 {[%crcoachline] [%crcoach Petroff.]}) *",
+    ];
+    serve([file("Open games", "repertoire", 1)]);
+    await refreshRepertoireIndex(workspace);
+    const context = await repertoireContext(AFTER_E4_E5);
+    expect(context.text).toContain(
+        "2. Nf3 {Mine. Coach: The main move.} Nc6 (2... Nf6 {Coach: Petroff.}",
+    );
+    expect(context.text).not.toContain("crcoach");
+});
+
 test("a position outside the repertoire has no text, and without a workspace nothing is asked", async () => {
     serve([file("Vienna", "repertoire", 1)]);
     await refreshRepertoireIndex(workspace);

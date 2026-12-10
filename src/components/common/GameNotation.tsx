@@ -50,7 +50,7 @@ import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { isTreeViewDeferred, useTreeView, useTreeViewDeferred } from "@/state/deferredTreeView";
-import Comment from "@/components/common/Comment";
+import { MoveComments } from "@/components/common/Comment";
 import IconAction from "@/components/common/IconAction";
 import { NotationIcon } from "@/components/common/iconCatalog";
 import PanelHeader from "@/components/boards/PanelHeader";
@@ -1712,7 +1712,11 @@ function CommentRow({
           <Table.Tr>
             <Table.Td colSpan={3}>
               <Box pl="sm" pt="xs">
-                <RowComments row={row} annotatedNode={row.annotatedNode} />
+                <MoveComments
+                  comment={row.comment}
+                  coachComment={row.coachComment}
+                  annotatedNode={row.annotatedNode}
+                />
               </Box>
             </Table.Td>
           </Table.Tr>
@@ -1722,31 +1726,12 @@ function CommentRow({
   }
   return (
     <Box pl="sm" pt="xs">
-      <RowComments row={row} annotatedNode={row.annotatedNode} />
+      <MoveComments
+        comment={row.comment}
+        coachComment={row.coachComment}
+        annotatedNode={row.annotatedNode}
+      />
     </Box>
-  );
-}
-
-/** A row's comments: the player's, then the Coach's behind its label. */
-function RowComments({
-  row,
-  annotatedNode,
-}: {
-  row: { comment: string; coachComment?: string };
-  annotatedNode: TreeNode;
-}) {
-  const { t } = useTranslation();
-  return (
-    <>
-      {row.comment && <Comment comment={row.comment} annotatedNode={annotatedNode} />}
-      {row.coachComment && (
-        <Comment
-          comment={row.coachComment}
-          annotatedNode={annotatedNode}
-          coachLabel={t("Notation.CoachCommentLabel")}
-        />
-      )}
-    </>
   );
 }
 
@@ -1779,7 +1764,11 @@ function DiagramRow({
       </UnstyledButton>
       {(row.comment || row.coachComment) && (
         <Box pt="xs">
-          <RowComments row={row} annotatedNode={node} />
+          <MoveComments
+            comment={row.comment}
+            coachComment={row.coachComment}
+            annotatedNode={node}
+          />
         </Box>
       )}
     </Box>

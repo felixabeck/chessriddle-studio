@@ -6,19 +6,24 @@ vi.mock("@mantine/core", () => ({
   Typography: ({
     children,
     className,
+    title,
     "data-notation-coach-comment": coach,
   }: {
     children: React.ReactNode;
     className?: string;
+    title?: string;
     "data-notation-coach-comment"?: string;
   }) => (
-    <div className={className} data-notation-coach-comment={coach}>
+    <div className={className} title={title} data-notation-coach-comment={coach}>
       {children}
     </div>
   ),
+  VisuallyHidden: ({ children }: { children: React.ReactNode }) => (
+    <span data-visually-hidden>{children}</span>
+  ),
 }));
 
-import Comment from "./Comment";
+import Comment, { MoveComments } from "./Comment";
 import { parseNotationComment } from "@/utils/commentNotation";
 import {
   commentDialectCases,
@@ -244,17 +249,45 @@ test("does not pair delimiters in literal tables across a paragraph", async () =
   expect(container.querySelector(forbiddenCommentElements)).toBeNull();
 });
 
-test("a Coach comment starts with its label; the player's has none", async () => {
+test("a Coach comment carries no word label, only its look and a hidden name", async () => {
   await act(async () => {
-    root.render(<Comment comment="The centre ++holds++." coachLabel="Coach" />);
+    root.render(<Comment comment="The centre ++holds++." coach />);
   });
-  expect(container.textContent).toBe("Coach The centre holds.");
   const coach = container.querySelector("[data-notation-coach-comment]");
   expect(coach?.className).toMatch(/coachComment/);
+  expect(coach?.getAttribute("title")).toBe("Notation.CoachCommentHint");
+  // Only assistive technology hears who wrote it; the visible text is the comment alone.
+  expect(container.querySelector("[data-visually-hidden]")?.textContent).toBe(
+    "Notation.CoachCommentHint: ",
+  );
+  expect(coach?.textContent).toBe("Notation.CoachCommentHint: The centre holds.");
   expect(container.querySelector("u")?.textContent).toBe("holds");
   await act(async () => {
     root.render(<Comment comment="Mine." />);
   });
   expect(container.textContent).toBe("Mine.");
   expect(container.querySelector("[data-notation-coach-comment]")).toBeNull();
+  expect(container.querySelector("[data-visually-hidden]")).toBeNull();
+});
+
+test("a move's comments show the player's first, then the Coach's in its look", async () => {
+  await act(async () => {
+    root.render(<MoveComments comment="Mine." coachComment="The Coach's." />);
+  });
+  const shown = [...container.children].map((node) => [
+    node.textContent,
+    node.getAttribute("data-notation-coach-comment"),
+  ]);
+  expect(shown).toEqual([
+    ["Mine.", null],
+    ["Notation.CoachCommentHint: The Coach's.", ""],
+  ]);
+  await act(async () => {
+    root.render(<MoveComments coachComment="Only the Coach." />);
+  });
+  expect(container.children).toHaveLength(1);
+  await act(async () => {
+    root.render(<MoveComments comment="" />);
+  });
+  expect(container.children).toHaveLength(0);
 });

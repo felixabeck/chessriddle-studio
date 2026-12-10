@@ -55,16 +55,18 @@ for (const tableView of [false, true]) {
         const notation = page.locator("#bottomRight");
         // The marks themselves are never shown as text.
         await expect(notation).not.toContainText("crcoach");
-        await expect(notation.locator("[data-notation-coach-comment]").first()).toHaveText(
-            "Coach Takes the centre at once.",
-        );
+        // No word label: the look and a name for assistive technology say it is the Coach's.
+        const coach = notation.locator("[data-notation-coach-comment]");
+        await expect(coach.first()).toHaveText("From the Coach: Takes the centre at once.");
+        await expect(coach.first()).toHaveAttribute("title", "From the Coach");
+        await expect(coach.first()).toHaveCSS("font-style", "italic");
         await expect(notation).toContainText("My usual start.");
-        await expect(notation).toContainText("Coach The Sicilian is the sharper reply.");
-        // One tag, on the Coach's variation; the player's 1... e6 has none.
-        const tags = notation.locator("[data-notation-coach-line]");
-        await expect(tags).toHaveCount(1);
-        await expect(tags).toHaveText("Coach");
-        await expect(tags).toHaveAttribute("title", "A variation the Coach added");
+        await expect(coach.nth(1)).toHaveText("From the Coach: The Sicilian is the sharper reply.");
+        // One icon, on the Coach's variation; the player's 1... e6 has none.
+        const icons = notation.locator("[data-notation-coach-line]");
+        await expect(icons).toHaveCount(1);
+        await expect(icons).toHaveText("");
+        await expect(icons).toHaveAttribute("aria-label", "A variation the Coach added");
 
         // The player's comment comes first.
         const text = (await notation.textContent()) ?? "";

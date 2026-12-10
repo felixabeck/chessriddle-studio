@@ -1,5 +1,6 @@
 import {
   Box,
+  Button,
   Collapse,
   Divider,
   Group,
@@ -14,6 +15,7 @@ import { atom, useAtom } from "jotai";
 import { memo, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
+import Comment from "@/components/common/Comment";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { clockEntryFocusFamily } from "@/state/atoms";
 import { useTabAtom } from "@/state/tabScope";
@@ -197,6 +199,35 @@ function ClockInput() {
   );
 }
 
+/**
+ * The Coach's comment on the current move, read-only: the player keeps it, moves it into their own
+ * comment, or deletes it. Both are one undoable step; the player never types into it.
+ */
+function CoachCommentBlock() {
+  const { t } = useTranslation();
+  const store = useContext(TreeStateContext)!;
+  const coachComment = useStore(store, (s) => getNodeAtPath(s.root, s.position)?.coachComment);
+  const deleteCoachComment = useStore(store, (s) => s.deleteCoachComment);
+  const moveCoachCommentToNote = useStore(store, (s) => s.moveCoachCommentToNote);
+  if (coachComment === undefined) return null;
+  return (
+    <Box data-annotate-coach-comment mt="sm" mr="sm">
+      <Text size="xs" c="dimmed" fw={600}>
+        {t("Notation.CoachCommentHint")}
+      </Text>
+      <Comment comment={coachComment} coach />
+      <Group gap="xs" mt={4}>
+        <Button size="compact-xs" variant="subtle" onClick={moveCoachCommentToNote}>
+          {t("Annotate.MoveCoachCommentToNote")}
+        </Button>
+        <Button size="compact-xs" variant="subtle" onClick={deleteCoachComment}>
+          {t("Annotate.DeleteCoachComment")}
+        </Button>
+      </Group>
+    </Box>
+  );
+}
+
 function AnnotationPanel() {
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
@@ -254,6 +285,7 @@ function AnnotationPanel() {
 
       <ScrollArea offsetScrollbars pl="sm">
         <AnnotationEditor />
+        <CoachCommentBlock />
       </ScrollArea>
     </Stack>
   );

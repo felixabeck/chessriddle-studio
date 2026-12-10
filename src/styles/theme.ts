@@ -215,6 +215,13 @@ const dim = {
     inset: "hsl(30 6% 92% / 0.08)",
 } as const;
 
+/** The Coach comment colour per scheme (`--cf-coach-comment`). */
+const COACH_COMMENT_COLOR = {
+    light: "hsl(217 44% 41%)",
+    dark: "hsl(215 48% 67%)",
+    dim: "hsl(215 55% 78%)",
+} as const;
+
 export const chessRiddleTokens = { light, dark, dim } as const;
 export type ChessRiddleScheme = keyof typeof chessRiddleTokens;
 
@@ -347,6 +354,9 @@ function schemeVariables(theme: MantineTheme, scheme: ChessRiddleScheme) {
             : scheme === "dim"
               ? `color-mix(in srgb, ${tokens["chart-4"]} 55%, white)`
               : `color-mix(in srgb, ${tokens["chart-4"]} 70%, white)`;
+    // A Coach comment and the icon on a Coach variation: a muted blue-grey that no
+    // move-quality mark uses, at 4.5:1 on the card, the page and the inset variation blocks.
+    variables["--cf-coach-comment"] = COACH_COMMENT_COLOR[scheme];
     for (const fill of ANNOTATION_FILLS) {
         variables[`--cf-annotation-${fill}-on-fill`] = annotationFillForeground(
             theme,

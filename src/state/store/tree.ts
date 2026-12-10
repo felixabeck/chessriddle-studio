@@ -220,6 +220,10 @@ export interface TreeStoreState extends TreeState {
     /** Sets or clears the current move's remaining clock time in seconds; refused at root or out of bounds. */
     setClock: (seconds: number | undefined) => void;
     setComment: (payload: string) => void;
+    /** Deletes the Coach's comment on the current move. */
+    deleteCoachComment: () => void;
+    /** Appends the Coach's comment on the current move to the player's and deletes the Coach's. */
+    moveCoachCommentToNote: () => void;
     /**
      * Replaces the prose of the comment in front of the current move, keeping the commands it
      * carries; empty prose with no commands removes it. Only where `acceptsStartingComment` holds.
@@ -724,6 +728,8 @@ type TreeMarkupActions = Pick<
     | "setAnnotation"
     | "setClock"
     | "setComment"
+    | "deleteCoachComment"
+    | "moveCoachCommentToNote"
     | "setStartingComment"
     | "toggleDiagram"
     | "setGameEnd"
@@ -1325,6 +1331,28 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     }
                 }),
             ),
+        deleteCoachComment: () =>
+            set(
+                produce((state) => {
+                    const node = getNodeAtPath(state.root, state.position);
+                    if (node?.coachComment === undefined) return;
+                    state.dirty = true;
+                    delete node.coachComment;
+                }),
+            ),
+        moveCoachCommentToNote: () =>
+            set(
+                produce((state) => {
+                    const node = getNodeAtPath(state.root, state.position);
+                    if (node?.coachComment === undefined) return;
+                    state.dirty = true;
+                    node.comment =
+                        node.comment.trim() === ""
+                            ? node.coachComment
+                            : `${node.comment.trimEnd()}\n${node.coachComment}`;
+                    delete node.coachComment;
+                }),
+            ),
         setStartingComment: (payload) =>
             set(
                 produce((state) => {
@@ -1553,6 +1581,8 @@ const UNDOABLE_EDITS = [
     "setAnnotation",
     "setClock",
     "setComment",
+    "deleteCoachComment",
+    "moveCoachCommentToNote",
     "setStartingComment",
     "toggleDiagram",
     "setGameEnd",

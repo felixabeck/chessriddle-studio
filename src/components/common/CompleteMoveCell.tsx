@@ -20,8 +20,9 @@ import { createContext, memo, useContext, useMemo, useState, type MouseEvent } f
 import { useTranslation } from "react-i18next";
 import { useFileChapterSwitch } from "@/components/boards/gameSwitchContext";
 import { usePlayFromHere } from "@/components/boards/usePlayFromHere";
-import Comment from "@/components/common/Comment";
+import Comment, { MoveComments } from "@/components/common/Comment";
 import IconAction from "@/components/common/IconAction";
+import { AiChatIcon } from "@/components/common/iconCatalog";
 import { formatClock } from "@/components/boards/Clock";
 import { canAddTakeawayForMove, gameNoteRequestFamily, showClockTimesAtom } from "@/state/atoms";
 import {
@@ -222,13 +223,15 @@ function CompleteMoveCell({
         }}
       >
         {node.coachLine && (
-          // A variation the Coach wrote: one quiet tag before its first move.
+          // A variation the Coach wrote: a small Coach icon before its first move.
           <span
             className={classes.coachLine}
             data-notation-coach-line
+            role="img"
             title={t("Notation.CoachLineHint")}
+            aria-label={t("Notation.CoachLineHint")}
           >
-            {t("Notation.CoachLineTag")}
+            <AiChatIcon aria-hidden />
           </span>
         )}
         {hasNumber && <span className={classes.moveNumber}>{moveNumber}</span>}
@@ -287,15 +290,8 @@ function CompleteMoveCell({
           />
         )}
       </Box>
-      {showComments && !tableLayout && comment && (
-        <Comment comment={comment} annotatedNode={node} />
-      )}
-      {showComments && !tableLayout && coachComment && (
-        <Comment
-          comment={coachComment}
-          annotatedNode={node}
-          coachLabel={t("Notation.CoachCommentLabel")}
-        />
+      {showComments && !tableLayout && (
+        <MoveComments comment={comment} coachComment={coachComment} annotatedNode={node} />
       )}
     </>
   );

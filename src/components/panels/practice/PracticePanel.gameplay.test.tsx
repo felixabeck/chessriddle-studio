@@ -162,6 +162,8 @@ async function mountStudy(
     grading?: "auto" | "manual";
     settle?: boolean;
     comment?: string;
+    /** The Coach's comment on the same move as `comment`. */
+    coachComment?: string;
     comments?: { path: number[]; text: string }[];
     annotations?: { path: number[]; annotation: "?" | "??" | "?!" }[];
     newLimit?: number;
@@ -174,6 +176,12 @@ async function mountStudy(
     expect(tree.getState().makeMoves({ payload }).success).toBe(true);
   }
   if (options.comment) tree.getState().setComment(options.comment);
+  if (options.coachComment) {
+    const state = tree.getState();
+    const root = structuredClone(state.root);
+    getNodeAtPath(root, state.position).coachComment = options.coachComment;
+    state.setState({ ...state, root });
+  }
   for (const { path, text } of options.comments ?? []) {
     tree.getState().goToMove(path);
     tree.getState().setComment(text);
@@ -1287,6 +1295,19 @@ test.each([false, true])("comments stay visible until Continue, unseen=%s", asyn
   expect(phase()).toBe(unseen ? "advancing" : "correct");
   await click("Board.Practice.Continue");
   expect(phase()).toBe(unseen ? "waiting" : "idle");
+});
+
+test("a Coach comment alone shows in the Coach's look and waits for Continue", async () => {
+  const card = await mountStudy(cases[0], undefined, false, { coachComment: "The Coach's idea." });
+  await answer(card.answer);
+  const coach = host.querySelector("[data-notation-coach-comment]");
+  expect(coach?.textContent).toContain("The Coach's idea.");
+  const position = tree.getState().position;
+  await tick(5_000);
+  expect(tree.getState().position).toBe(position);
+  expect(phase()).toBe("correct");
+  await click("Board.Practice.Continue");
+  expect(phase()).toBe("idle");
 });
 
 test("Space reveals and plays the move, and respects blocking dialogs", async () => {

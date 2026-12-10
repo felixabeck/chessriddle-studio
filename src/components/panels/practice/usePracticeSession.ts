@@ -254,6 +254,9 @@ export function usePracticeSession({
             : liveCard?.answer;
     const answerNode = answerFrame?.node.children.find((child) => child.san === shownAnswer);
     const answerComment = answerNode?.comment?.trim() || "";
+    const answerCoachComment = answerNode?.coachComment?.trim() || "";
+    // Either kind of comment on the answer pauses before the next card.
+    const answerCommented = answerComment !== "" || answerCoachComment !== "";
     const manualPrompt =
         practiceState.phase === "correct" &&
         sessionStats.mode === "anki" &&
@@ -596,12 +599,18 @@ export function usePracticeSession({
         if (
             (practiceState.phase !== "correct" && practiceState.phase !== "advancing") ||
             manualPrompt ||
-            answerComment
+            answerCommented
         )
             return;
         const token = sessionRef.current.token;
         return scheduleForSession(token, advancePresentation, PRACTICE_ADVANCE_DELAY_MS);
-    }, [practiceState.phase, manualPrompt, answerComment, scheduleForSession, advancePresentation]);
+    }, [
+        practiceState.phase,
+        manualPrompt,
+        answerCommented,
+        scheduleForSession,
+        advancePresentation,
+    ]);
 
     useEffect(() => {
         if (practiceState.phase === "idle") {
@@ -674,7 +683,7 @@ export function usePracticeSession({
                     state.headers.start || [],
                 );
                 if (card) submitMove(card.answer);
-            } else if (!manualPrompt && answerComment) advancePresentation();
+            } else if (!manualPrompt && answerCommented) advancePresentation();
         },
         {
             ...backgroundHotkeyOptions,
@@ -683,7 +692,7 @@ export function usePracticeSession({
                 practiceState.phase === "learning" ||
                 practiceState.phase === "revealed" ||
                 (!manualPrompt &&
-                    !!answerComment &&
+                    answerCommented &&
                     (practiceState.phase === "correct" || practiceState.phase === "advancing")),
         },
     );
@@ -770,6 +779,7 @@ export function usePracticeSession({
         liveCard,
         answerFrame,
         answerComment,
+        answerCoachComment,
         manualPrompt,
         startPractice,
         startFullPractice,

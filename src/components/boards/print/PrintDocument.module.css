@@ -18,6 +18,8 @@
   --mantine-color-text: var(--print-text);
   --mantine-color-dimmed: var(--print-muted);
   --mantine-color-anchor: var(--print-text);
+  /* A Coach comment prints in a dark blue-grey ink (its italics carry it in black and white). */
+  --cf-coach-comment: #2f4b78;
   color: var(--print-text);
   background: #fff;
   font-family: var(--mantine-font-family);

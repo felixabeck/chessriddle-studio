@@ -289,6 +289,24 @@ describe("notation mark colours", () => {
         },
     );
 
+    test.each(["light", "dark", "dim"] as const)(
+        "a Coach comment reads as text on the card, the page and inset blocks in %s",
+        (scheme) => {
+            const tokens = chessRiddleTokens[scheme];
+            const coach = hsl(resolvedScheme(theme, scheme)["--cf-coach-comment"]);
+            const backgrounds = {
+                card: hsl(tokens.card),
+                page: hsl(tokens.background),
+                inset: hsl(tokens["surface-inset"]),
+            };
+            const below = Object.entries(backgrounds)
+                .map(([name, background]) => [name, contrast(coach, background)] as const)
+                .filter(([, ratio]) => ratio < 4.5)
+                .map(([name, ratio]) => `${name}: ${ratio.toFixed(2)}`);
+            expect(below).toEqual([]);
+        },
+    );
+
     const blackOrWhite = (value: string): Rgb => {
         if (value === "var(--mantine-color-black)") return hex(theme.black);
         if (value === "var(--mantine-color-white)") return hex(theme.white);

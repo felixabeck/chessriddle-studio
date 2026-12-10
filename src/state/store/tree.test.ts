@@ -3716,3 +3716,43 @@ test("a Coach line mark leaves a move that becomes its parent's first child", ()
     expect(children[0].san).toBe("c");
     expect(children[0].coachLine).toBeUndefined();
 });
+
+test("the Annotate panel's Coach actions delete or move the Coach's comment, each one undo step", () => {
+    const tree = defaultTree();
+    tree.root.children = [{ ...fixtureNode("e4"), comment: "Mine.", coachComment: "The Coach's." }];
+    const store = createTreeStore(undefined, tree);
+    store.getState().goToMove([0]);
+    const before = store.getState().root;
+    const steps = store.getState().history.past.length;
+
+    store.getState().moveCoachCommentToNote();
+    let node = getNodeAtPath(store.getState().root, [0]);
+    expect(node.comment).toBe("Mine.\nThe Coach's.");
+    expect(node.coachComment).toBeUndefined();
+    expect(store.getState().history.past).toHaveLength(steps + 1);
+    store.getState().undo();
+    expect(store.getState().root).toEqual(before);
+    store.getState().redo();
+    expect(getNodeAtPath(store.getState().root, [0]).comment).toBe("Mine.\nThe Coach's.");
+    store.getState().undo();
+
+    store.getState().deleteCoachComment();
+    node = getNodeAtPath(store.getState().root, [0]);
+    expect(node.comment).toBe("Mine.");
+    expect(node.coachComment).toBeUndefined();
+    store.getState().undo();
+    expect(store.getState().root).toEqual(before);
+
+    // Moved into an empty comment, the Coach's text becomes the whole comment.
+    store.getState().setComment("  ");
+    store.getState().moveCoachCommentToNote();
+    expect(getNodeAtPath(store.getState().root, [0]).comment).toBe("The Coach's.");
+
+    // A move without a Coach comment: neither action changes anything or records a step.
+    const settled = store.getState().root;
+    const past = store.getState().history.past.length;
+    store.getState().moveCoachCommentToNote();
+    store.getState().deleteCoachComment();
+    expect(store.getState().root).toBe(settled);
+    expect(store.getState().history.past).toHaveLength(past);
+});

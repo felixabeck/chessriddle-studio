@@ -326,8 +326,8 @@ export function planScoresheetContinuation(
 }
 
 /**
- * Whether the line starting at `startNode` is plain: no sub-variations, comments, annotations,
- * shapes, NAGs, diagram markers, or non-final game-end markers. `unsure` marks and a `gameEnd`
+ * Whether the line starting at `startNode` is plain: no sub-variations, comments (the Coach's
+ * included), annotations, shapes, NAGs, diagram markers, or non-final game-end markers. `unsure` marks and a `gameEnd`
  * marker on the line's last move do not disqualify it.
  */
 export function isPlainScoresheetLine(startNode: TreeNode): boolean {
@@ -337,6 +337,8 @@ export function isPlainScoresheetLine(startNode: TreeNode): boolean {
         if (
             cur.children.length > 1 ||
             cur.comment !== "" ||
+            cur.coachComment !== undefined ||
+            cur.coachLine !== undefined ||
             cur.startingComment !== undefined ||
             cur.commands !== undefined ||
             cur.nags.length > 0 ||
