@@ -33098,3 +33098,20 @@ Correction by the filer (Grok Bot, 2026-12-10): the "Found by" line says `rg rev
   1. **Recommended:** reword to "Every version from 6 on has `Entries.PictureId`, so the range runs to the current `SCHEMA_VERSION`; a migration that moves the column must change this arm." (and drop the 8/9 list).
   2. Leave it. Weaker: the list is already out of date after one schema bump.
 * **Found by:** review of the photo sweep's mark sources against the notebook schema history. Verified by reading `notebook.rs:6673-6713` and `SCHEMA_VERSION` (10).
+
+---
+
+## 2026-12-10 — filed through the inbox spool
+
+### Find player keeps a database choice that no longer exists and then shows "no database"
+
+* **ID:** f-20261210-05 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Spotted outside diff:** yes (full-scope review of the explorer player tabs, Felix t105u, on local master `c562922d7`)
+* **Where:** `src/components/panels/database/FindPlayerPopover.tsx:111-125`: `const databaseKey = chosenKey ?? defaultKey; const database = databaseHandleFromKey(readable, databaseKey);`
+* **Defect:** `chosenKey` is component state that survives the popover closing, and it is only validated against nothing. `defaultKey` is checked against `readable`, but a `chosenKey` is used as is. `databaseHandleFromKey` returns `null` for a key that is no longer in `readable` (`src/utils/db.ts:299-305`), so the popover renders the "no database" text and a Select with no selected value although other readable databases are listed.
+* **Failure scenario:** the player picks database X in Find player, adds a player, later deletes or removes X from the Library (or X becomes unreadable), then opens Find player again: the popover says there is no database and shows an empty Select. The player has to notice that the Select still offers the other databases; the default database is never offered again until the app restarts.
+* **Options:**
+  1. **Recommended:** derive the key as `chosenKey` only when `readable` still contains it, else `defaultKey` (one `some` check, the same as for `defaultKey`); a test with the chosen database removed.
+  2. Reset `chosenKey` in `onClose`, so every opening starts from the tab's database. Simpler, but forgets a deliberate choice between two uses of the popover.
+* **Found by:** reading `FindPlayerPopover.tsx` and `databaseHandleFromKey`; not run in the app. The stale-key path follows from the code: `chosenKey` is only ever set by the Select's `onChange`.
