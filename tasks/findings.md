@@ -33315,7 +33315,7 @@ Already fixed by 159355c29 ("page the Notebook and Training reload tests at two 
 
 ### Scheduled Mutation run 48599411661: frontend-mutation (workspace-storage) and (tree-path) red with one survivor each in the Coach-comment code
 
-* **ID:** f-20261210-14 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-14 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-10, `pnpm ci:remote:check` before the Coach training-writes push
 * **CI run:** 48599411661
@@ -33325,6 +33325,9 @@ Already fixed by 159355c29 ("page the Notebook and Training reload tests at two 
 * **Failure scenario:** `frontend-mutation (workspace-storage)`: "Final mutation score 99.94 under breaking threshold 100", survivor ConditionalExpression at `tabStorage.ts:543` (`split.coachComment !== undefined ||` → `false ||`). `frontend-mutation (tree-path)`: survivor ConditionalExpression at `treeReducer.ts:655` (`if (!child) break;` → `if (false) break;` in `pathAcrossTrees`). `pnpm ci:remote:check` refuses every code push while the jobs stay red.
 * **Defect:** No test migrates stored commands whose only mark is a Coach comment, and no test passes `pathAcrossTrees` an index beyond the current tree's moves.
 * **Proof:** Both mutations applied by hand make the new tests fail; the next scheduled Mutation run's two jobs are green.
+
+Fixed in ef18e6735. `src/state/store/tabStorage.test.ts` migrates a stored move whose commands hold only `[%crcoach Only this.]` and asserts the lifted Coach comment and empty commands; `src/utils/tests/treeReducer.test.ts` gives `pathAcrossTrees` indices past the current tree's moves at the start and inside a path, and asserts that nothing after a missing move is followed. With each surviving mutation applied by hand the new test fails; unchanged, 315 tests pass in the two files. Reviewed by the agy tests lens (approved; its two should-fix cases and nit were added). Proof on CI: the next scheduled Mutation run's two jobs.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"5b672533bb9b3686473091921c19595994b232133555f9eaa94e8cc753f5cabb","header_sha256":"a64cd80bf8246e3ec93dad1e02df0f58c6fb5902579940c0e0c439181e24c7b3","header_status":"handled","input_sha256":"ffe0eb8354959a906ba8bc87513d6b29dfd2bc6cd4e699228229a4d5b6119529","kind":"mutation-receipt","operation":"d8dca27606f9dcd87c0986a5761ae676d19eb1f2668f4ca7345f2b45b3d446f5","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-14"],"target":"f-20261210-14","v":1} -->
 
 ---
 
