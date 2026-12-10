@@ -261,6 +261,47 @@ describe("ProfileSection", () => {
     expect(host.querySelector('[data-testid="coach-profile-error"]')).toBeNull();
   });
 
+  test("a reload keeps a draft the player has not saved and refreshes untouched fields", async () => {
+    mocks.notebookGetPlayerProfile
+      .mockResolvedValueOnce({ fields: [] } satisfies PlayerProfile)
+      .mockResolvedValueOnce({
+        fields: [
+          { field: "style", text: "Aggressive", writer: "coach", updatedAt: 2 },
+          { field: "other", text: "Weekends", writer: "coach", updatedAt: 2 },
+        ],
+      } satisfies PlayerProfile);
+    mocks.notebookSetPlayerProfileField.mockResolvedValueOnce({
+      fields: [{ field: "style", text: "Sharp in open games", writer: "user", updatedAt: 3 }],
+    } satisfies PlayerProfile);
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <ProfileSection revision={1} />
+        </MantineProvider>,
+      );
+    });
+    // The player is still typing (no blur) when a Coach turn settles and the revision moves on.
+    await type(field("style"), "Sharp in open games");
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <ProfileSection revision={2} />
+        </MantineProvider>,
+      );
+    });
+    expect(field("style").value).toBe("Sharp in open games");
+    expect(field("other").value).toBe("Weekends");
+
+    // The later blur still saves the typed text over the reloaded one.
+    await act(async () => {
+      field("style").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(mocks.notebookSetPlayerProfileField).toHaveBeenCalledWith(
+      "style",
+      "Sharp in open games",
+    );
+  });
+
   test("typing after a blur keeps the new text when the earlier save answers", async () => {
     mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
     let answer!: (profile: PlayerProfile) => void;

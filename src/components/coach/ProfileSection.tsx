@@ -51,12 +51,36 @@ function textsOf(profile: PlayerProfile): Texts {
 }
 
 /**
+ * The drafts after a reload brought `next`: a field the player has changed since `previous` was
+ * loaded keeps its draft, since a field saves only on blur and an unsaved draft lives nowhere
+ * else; every untouched field shows the stored text. Without drafts (the first load) or a
+ * previous profile, the stored text replaces everything.
+ */
+function reloadedDrafts(
+  drafts: Texts | null,
+  previous: PlayerProfile | null,
+  next: PlayerProfile,
+): { drafts: Texts; kept: Set<ProfileField> } {
+  const stored = textsOf(next);
+  const kept = new Set<ProfileField>();
+  if (!drafts || !previous) return { drafts: stored, kept };
+  const loaded = textsOf(previous);
+  for (const field of PROFILE_FIELDS) {
+    if (drafts[field] !== loaded[field]) {
+      stored[field] = drafts[field];
+      kept.add(field);
+    }
+  }
+  return { drafts: stored, kept };
+}
+
+/**
  * What the Coach knows about the player (step 21): six short fields in the player's own words that
  * the Coach keeps current with `update_profile` and reads with every question, the Coach's notes,
  * and the chess background (step 19, E), which the Coach saves from a long message with
  * `save_background` and reads with `read_background` when a question needs it. Each field is
  * saved when it loses focus; a field over its limit is not saved and says so; `revision` reloads
- * it after a Coach change.
+ * it after a Coach change, keeping any field the player has changed and not yet saved.
  */
 export function ProfileSection({ revision }: { revision?: number }) {
   const { t } = useTranslation();
@@ -78,8 +102,10 @@ export function ProfileSection({ revision }: { revision?: number }) {
   // One token per field: only the newest save of a field may write its result back.
   const saveTokensRef = useRef<Partial<Record<ProfileField, number>>>({});
   const draftsRef = useRef<Texts | null>(null);
+  const profileRef = useRef<PlayerProfile | null>(null);
   const mountedRef = useRef(true);
   draftsRef.current = drafts;
+  profileRef.current = profile;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -105,9 +131,12 @@ export function ProfileSection({ revision }: { revision?: number }) {
       const next = await tauri.notebookGetPlayerProfile();
       if (!mountedRef.current || token !== loadTokenRef.current) return;
       setStoreFatal(null);
+      // A Coach turn, an import or an undo reloads while the player may be typing: keep what
+      // they changed and have not saved yet.
+      const reloaded = reloadedDrafts(draftsRef.current, profileRef.current, next);
       setProfile(next);
-      setDrafts(textsOf(next));
-      setInvalidField(null);
+      setDrafts(reloaded.drafts);
+      setInvalidField((current) => (current && reloaded.kept.has(current) ? current : null));
     } catch (error) {
       if (!mountedRef.current || token !== loadTokenRef.current) return;
       failWith(notebookErrorCode(error), setLoadError);
