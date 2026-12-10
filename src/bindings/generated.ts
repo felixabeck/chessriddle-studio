@@ -2873,17 +2873,17 @@ async notebookListCoachChanges(turnId: string | null) : Promise<Result<CoachChan
     else return { status: "error", error: e  as any };
 }
 },
-async notebookUndoCoachChange(changeId: string) : Promise<Result<null, NotebookError>> {
+async notebookUndoCoachChange(changeId: string, sources: ReviewSourceInput[]) : Promise<Result<null, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_undo_coach_change", { changeId }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_undo_coach_change", { changeId, sources }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async notebookUndoCoachTurn(turnId: string) : Promise<Result<CoachTurnUndoResult, NotebookError>> {
+async notebookUndoCoachTurn(turnId: string, sources: ReviewSourceInput[]) : Promise<Result<CoachTurnUndoResult, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_undo_coach_turn", { turnId }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_undo_coach_turn", { turnId, sources }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3003,6 +3003,7 @@ assistantTurnEvent: AssistantTurnEvent,
 bestMovesPayload: BestMovesPayload,
 chessBaseSelected: ChessBaseSelected,
 clockUpdateEvent: ClockUpdateEvent,
+coachGameChanged: CoachGameChanged,
 coachTurnEvent: CoachTurnEvent,
 completionChanged: CompletionChanged,
 convertProgress: ConvertProgress,
@@ -3022,6 +3023,7 @@ assistantTurnEvent: "assistant-turn-event",
 bestMovesPayload: "best-moves-payload",
 chessBaseSelected: "chess-base-selected",
 clockUpdateEvent: "clock-update-event",
+coachGameChanged: "coach-game-changed",
 coachTurnEvent: "coach-turn-event",
 completionChanged: "completion-changed",
 convertProgress: "convert-progress",
@@ -3188,6 +3190,10 @@ export type BestMovesPayload = { bestLines: BestMoves[]; engine: string; tab: st
 export type BoardNoteGameInput = { white: string; black: string; date?: string | null; result: string; event: string; orientation: BoardOrientation }
 export type BoardOrientation = "white" | "black"
 /**
+ * The stored game behind the board, sent only while the board's tab has no unsaved changes.
+ */
+export type BoardStoredGameInput = { kind: "database"; database: DatabaseHandle; gameId: number } | { kind: "file"; file: FileWorkspaceHandle; gameNumber: number }
+/**
  * One diagram found on a page.
  */
 export type BookDiagram = { 
@@ -3278,6 +3284,12 @@ export type BookPage = {
  */
 picture: string; diagrams: BookDiagram[] }
 /**
+ * A stored game open in a tab with unsaved changes, in conflict, or unreadable: the Coach does
+ * not write it. A linked game blocks by its file and position whatever the stamp, and by its
+ * stamp.
+ */
+export type BusyGameInput = { kind: "database"; database: DatabaseHandle; gameId: number } | { kind: "file"; file: FileWorkspaceHandle; gameNumber: number; stamp?: string | null }
+/**
  * A date the player entered: a tournament, a club evening, or another date.
  */
 export type CalendarEvent = { id: string; kind: CalendarEventKind; title: string; startDate: string; endDate: string; 
@@ -3364,7 +3376,12 @@ export type CoachChangeKind = "principle" | "lesson" | "note" | "coachNote" | "p
 /**
  * A game note (Coach write access, area 1); `entry_id` is the note's analysis key.
  */
-"gameNote"
+"gameNote" | 
+/**
+ * The Coach's comments and variations in a stored game (area 2); `entry_id` names the game
+ * by its source and, in a plain database, its id.
+ */
+"gameComment"
 /**
  * One record from the Coach's change log (C2, C7).
  */
@@ -3534,6 +3551,12 @@ export type CoachError =
  */
 "materialStoreFull"
 /**
+ * A Coach write or restore changed a stored game: open views of it read it again. A plain
+ * database's game names its database and id; a linked collection's game names its PGN file and
+ * position.
+ */
+export type CoachGameChanged = { database: DatabaseHandle | null; gameId: number | null; file: FileWorkspaceHandle | null; gameNumber: number | null }
+/**
  * Broadcast to every window; the receiver keeps only the turn it is waiting for.
  */
 export type CoachTurnEvent = { tab: string; 
@@ -3544,7 +3567,11 @@ turn: string; update: TurnUpdate }
 /**
  * What the renderer's "Undo all" learns (area 1).
  */
-export type CoachTurnUndoResult = { undone: number; skipped: number }
+export type CoachTurnUndoResult = { undone: number; skipped: number; 
+/**
+ * Games whose restore failed.
+ */
+failed: number }
 export type CollectionDescriptor = { id: string; name: string; file: FileWorkspaceHandle; database: DatabaseHandle | null; account: AccountIdentity | null; status: CollectionStatus; generation: string; omitted: number; retiredDatabase: DatabaseHandle | null; fetchSinceMs: string | null; pendingBatch?: FileWorkspaceHandle | null }
 export type CollectionEdit = { kind: "delete"; games: LinkedGameLocator[] } | { kind: "cleanup"; empty: boolean; duplicates: boolean } | { kind: "renamePlayer"; from: string; to: string }
 export type CollectionStatus = "ready" | "stale" | "missing" | "retired" | "preservedOriginal" | "unavailable" | "trashed"
@@ -4406,7 +4433,12 @@ export type NotebookError =
 /**
  * The operation was cancelled.
  */
-"cancelled"
+"cancelled" | 
+/**
+ * A game the Coach wrote could not be restored (its database or file failed); the notebook
+ * itself is fine.
+ */
+"gameNotRestored"
 export type NotebookKindCounts = { principles: number; lessons: number; notes: number; coachNotes: number; gameNotes: number }
 export type NotebookListQuery = { kind: NotebookEntryKind; includeArchived: boolean; search: string | null; limit: number; offset: number }
 export type NotebookListResult = { entries: NotebookEntry[]; total: number; counts: NotebookKindCounts; focusCount: number; groups: string[]; latestBackupDate: string | null }
@@ -4477,6 +4509,10 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
  * The Coach writes down the proposed game note (debrief only, K4).
  */
 "gameNote" | 
+/**
+ * The Coach writes its comments and variations into stored games (area 2).
+ */
+"gameComment" | 
 /**
  * The Coach looks through the player's reviewed games (`find_games`, step 4b).
  */
@@ -4556,7 +4592,11 @@ debrief: boolean;
  * The board's game as its tree holds it, for a game note the Coach writes with game
  * `board` (area 1).
  */
-noteGame?: BoardNoteGameInput | null }
+noteGame?: BoardNoteGameInput | null; 
+/**
+ * The stored game behind the board, only while its tab has no unsaved changes (area 2).
+ */
+storedGame?: BoardStoredGameInput | null }
 export type PersonalColor = "white" | "black"
 /**
  * A game of the player's own source that an answer links to (step 9), as
@@ -4752,7 +4792,17 @@ writesGameNotes?: boolean | null;
  * The review sources Studio found ready (area 1): where a reviewed game the Coach writes a
  * note for is read from.
  */
-reviewSources?: ReviewSourceInput[] | null }
+reviewSources?: ReviewSourceInput[] | null; 
+/**
+ * Whether the player lets the Coach write its comments and variations into stored games
+ * (area 2). An older renderer sends none, and then the Coach writes none.
+ */
+writesGameComments?: boolean | null; 
+/**
+ * The stored games open in a tab with unsaved changes, in conflict, or unreadable (area 2):
+ * the Coach writes none of them.
+ */
+busyGames?: BusyGameInput[] | null }
 /**
  * What a running personal Coach turn tells the renderer.
  */

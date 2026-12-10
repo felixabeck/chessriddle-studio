@@ -35,7 +35,9 @@ pub(crate) use profile::PlayerProfile;
 
 use crate::{
     coach::{
+        game_comments::NativeCoachGames,
         game_note_proposal::{merge_conclusion, merge_takeaway_text},
+        game_note_tools::ReviewSourceInput,
         material_file::{
             remove_after_material_delete, summaries_or_unavailable, MaterialFileInfo,
             MaterialFileStore,
@@ -79,7 +81,8 @@ const SCHEMA_VERSION_V6: i32 = 6;
 const SCHEMA_VERSION_V7: i32 = 7;
 const SCHEMA_VERSION_V8: i32 = 8;
 const SCHEMA_VERSION_V9: i32 = 9;
-const SCHEMA_VERSION: i32 = 10;
+const SCHEMA_VERSION_V10: i32 = 10;
+const SCHEMA_VERSION: i32 = 11;
 const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -144,6 +147,8 @@ const NOTEBOOK_V8_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 /// Schema 10 adds columns and rebuilds a table under the same name, so version 9 requires the
 /// same tables.
 const NOTEBOOK_V9_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+/// Schema 11 rebuilds a table under the same name, so version 10 requires the same tables.
+const NOTEBOOK_V10_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -180,15 +185,24 @@ const MIGRATION_V9_BACKUP_NAME: &str = "notebook-before-v9.db3";
 const MIGRATION_V9_TMP_NAME: &str = "notebook-before-v9.tmp";
 const MIGRATION_V10_BACKUP_NAME: &str = "notebook-before-v10.db3";
 const MIGRATION_V10_TMP_NAME: &str = "notebook-before-v10.tmp";
+const MIGRATION_V11_BACKUP_NAME: &str = "notebook-before-v11.db3";
+const MIGRATION_V11_TMP_NAME: &str = "notebook-before-v11.tmp";
 /// Maximum store changes of entries, profile fields and materials the Coach may make in a single
 /// turn (C2); game notes have their own cap.
 pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 6;
 /// Maximum game-note changes the Coach may make in a single turn (Coach write access, area 1): a
 /// batch of 20 notes per call fits the turn's rounds.
 pub(crate) const MAX_COACH_GAME_NOTE_CHANGES_PER_TURN: usize = 60;
+/// Maximum game-comment changes the Coach may make in a single turn (Coach write access, area
+/// 2): one change per game written.
+pub(crate) const MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN: usize = 20;
 /// Maximum changes one undo by ids takes: every change a turn may make.
-pub(crate) const MAX_COACH_UNDO_IDS: usize =
-    MAX_COACH_CHANGES_PER_TURN + MAX_COACH_GAME_NOTE_CHANGES_PER_TURN;
+pub(crate) const MAX_COACH_UNDO_IDS: usize = MAX_COACH_CHANGES_PER_TURN
+    + MAX_COACH_GAME_NOTE_CHANGES_PER_TURN
+    + MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN;
+/// The newest game-comment changes that keep the game content their undo restores; an older one
+/// keeps its record but can no longer be undone (each content is at most 256 KiB).
+pub(crate) const MAX_COACH_GAME_COMMENT_CONTENTS: usize = 100;
 /// Maximum number of Coach change log records retained; older records are pruned (C2).
 pub(crate) const MAX_COACH_CHANGES_LOG: usize = 500;
 /// Maximum number of Coach change log records returned in a single list query (C2, C7).
@@ -332,6 +346,9 @@ pub(crate) enum NotebookError {
     WriteFailed,
     /// The operation was cancelled.
     Cancelled,
+    /// A game the Coach wrote could not be restored (its database or file failed); the notebook
+    /// itself is fine.
+    GameNotRestored,
 }
 
 impl fmt::Display for NotebookError {
@@ -347,6 +364,7 @@ impl fmt::Display for NotebookError {
             Self::Storage => f.write_str("notebook storage failure"),
             Self::WriteFailed => f.write_str("notebook export write failed"),
             Self::Cancelled => f.write_str("notebook operation cancelled"),
+            Self::GameNotRestored => f.write_str("a game could not be restored"),
         }
     }
 }
@@ -506,6 +524,9 @@ pub(crate) enum CoachChangeKind {
     Material,
     /// A game note (Coach write access, area 1); `entry_id` is the note's analysis key.
     GameNote,
+    /// The Coach's comments and variations in a stored game (area 2); `entry_id` names the game
+    /// by its source and, in a plain database, its id.
+    GameComment,
 }
 
 impl CoachChangeKind {
@@ -518,6 +539,7 @@ impl CoachChangeKind {
             Self::Profile => "profile",
             Self::Material => "material",
             Self::GameNote => "gameNote",
+            Self::GameComment => "gameComment",
         }
     }
 
@@ -530,6 +552,7 @@ impl CoachChangeKind {
             "profile" => Ok(Self::Profile),
             "material" => Ok(Self::Material),
             "gameNote" => Ok(Self::GameNote),
+            "gameComment" => Ok(Self::GameComment),
             other => Err(rusqlite::Error::FromSqlConversionFailure(
                 5,
                 rusqlite::types::Type::Text,
@@ -4877,6 +4900,7 @@ impl NotebookStore {
                                AND (e.Writer = 'coach' OR e.CoachChangeId = c.Id)) \
                               OR (pp.Field IS NOT NULL AND pp.Writer = 'coach') \
                               OR (gn.AnalysisKey IS NOT NULL AND gn.CoachChangeId = c.Id) \
+                              OR (c.EntryKind = 'gameComment' AND c.PreviousGame IS NOT NULL) \
                               OR (m.Id IS NOT NULL AND m.CoachChangeId = c.Id \
                                   AND NOT EXISTS ( \
                                       SELECT 1 FROM TrainingSessionNotes s \
@@ -4884,18 +4908,18 @@ impl NotebookStore {
                                   AND NOT EXISTS ( \
                                       SELECT 1 FROM TrainingTasks t \
                                       WHERE t.MaterialId = m.Id))) \
-                         AND NOT EXISTS ( \
+                         AND (c.EntryKind = 'gameComment' OR NOT EXISTS ( \
                              SELECT 1 FROM CoachChanges later \
                              WHERE later.EntryId = c.EntryId \
                                AND later.Seq > c.Seq \
                                AND later.Undone = 0 \
-                         ) \
+                         )) \
                         THEN 1 \
                         ELSE 0 \
                     END AS CanUndo \
                  FROM CoachChanges c \
                  LEFT JOIN Entries e \
-                     ON c.EntryKind NOT IN ('profile', 'material', 'gameNote') \
+                     ON c.EntryKind NOT IN ('profile', 'material', 'gameNote', 'gameComment') \
                     AND e.Id = c.EntryId \
                  LEFT JOIN PlayerProfile pp ON c.EntryKind = 'profile' AND pp.Field = c.EntryId \
                  LEFT JOIN TrainingMaterials m ON c.EntryKind = 'material' AND m.Id = c.EntryId \
@@ -4905,7 +4929,7 @@ impl NotebookStore {
                  ORDER BY c.Seq DESC \
                  LIMIT ?2",
             )?;
-            // One turn's list holds every change of the turn (bounded by the two per-turn caps);
+            // One turn's list holds every change of the turn (bounded by the per-turn caps);
             // the list across turns keeps its limit. A negative LIMIT is none in SQLite.
             let limit = if turn_id.is_some() {
                 -1
@@ -4967,18 +4991,7 @@ impl NotebookStore {
         self: &Arc<Self>,
         selection: CoachUndoSelection,
     ) -> Result<CoachUndoOutcome, NotebookError> {
-        match &selection {
-            CoachUndoSelection::Turn(turn_id) => validate_id(turn_id)?,
-            CoachUndoSelection::LastAnswer { current_turn_id } => validate_id(current_turn_id)?,
-            CoachUndoSelection::Ids(ids) => {
-                if ids.is_empty() || ids.len() > MAX_COACH_UNDO_IDS {
-                    return Err(NotebookError::InvalidInput);
-                }
-                for id in ids {
-                    validate_id(id)?;
-                }
-            }
-        }
+        validate_undo_selection(&selection)?;
         let now = self.now_ms();
         let today = self.local_now().date();
 
@@ -5012,6 +5025,178 @@ impl NotebookStore {
             tx.commit()?;
             Ok(outcome)
         })
+        .await
+    }
+
+    /// Records a Coach change of a stored game's comments before the game is written (area 2):
+    /// the change's `PreviousGame` holds the content its undo restores. Refused (`Full`) past
+    /// [`MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN`] changes in the turn. Only the newest
+    /// [`MAX_COACH_GAME_COMMENT_CONTENTS`] game-comment changes keep their content.
+    pub(crate) async fn record_coach_game_comment(
+        self: &Arc<Self>,
+        record: CoachGameCommentRecord,
+    ) -> Result<String, NotebookError> {
+        validate_id(&record.turn_id)?;
+        let now = self.now_ms();
+        self.run_db(
+            "record_coach_game_comment",
+            move |open, _max_entries, _cancel| {
+                let tx = open.connection.unchecked_transaction()?;
+                let count: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM CoachChanges WHERE TurnId = ?1 AND EntryKind = 'gameComment'",
+                params![record.turn_id],
+                |row| row.get(0),
+            )?;
+                if count >= MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN as i64 {
+                    return Err(StoreOpError::Domain(NotebookError::Full));
+                }
+                let change_id = Uuid::new_v4().to_string();
+                tx.execute(
+                    "INSERT INTO CoachChanges ( \
+                    Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, PreviousGame, \
+                    Undone \
+                 ) VALUES (?1, ?2, ?3, 'changed', ?4, 'gameComment', ?5, ?6, 0)",
+                    params![
+                        change_id,
+                        now,
+                        record.turn_id,
+                        record.entry_id,
+                        record.title,
+                        record.previous_game,
+                    ],
+                )?;
+                prune_coach_changes_log(&tx)?;
+                tx.execute(
+                    "UPDATE CoachChanges SET PreviousGame = NULL \
+                 WHERE EntryKind = 'gameComment' AND PreviousGame IS NOT NULL AND Seq NOT IN ( \
+                     SELECT Seq FROM CoachChanges WHERE EntryKind = 'gameComment' \
+                     ORDER BY Seq DESC LIMIT ?1)",
+                    params![MAX_COACH_GAME_COMMENT_CONTENTS as i64],
+                )?;
+                tx.commit()?;
+                Ok(change_id)
+            },
+        )
+        .await
+    }
+
+    /// Replaces a game-comment change's `PreviousGame` (the written stamp read back after the
+    /// write).
+    pub(crate) async fn update_coach_game_comment(
+        self: &Arc<Self>,
+        change_id: String,
+        previous_game: String,
+    ) -> Result<(), NotebookError> {
+        validate_id(&change_id)?;
+        self.run_db(
+            "update_coach_game_comment",
+            move |open, _max_entries, _cancel| {
+                open.connection.execute(
+                    "UPDATE CoachChanges SET PreviousGame = ?2 \
+                 WHERE Id = ?1 AND EntryKind = 'gameComment' AND Undone = 0",
+                    params![change_id, previous_game],
+                )?;
+                Ok(())
+            },
+        )
+        .await
+    }
+
+    /// Removes the record of a game-comment change whose write never happened.
+    pub(crate) async fn void_coach_game_comment(
+        self: &Arc<Self>,
+        change_id: String,
+    ) -> Result<(), NotebookError> {
+        validate_id(&change_id)?;
+        self.run_db("void_coach_game_comment", move |open, _max_entries, _cancel| {
+            open.connection.execute(
+                "DELETE FROM CoachChanges WHERE Id = ?1 AND EntryKind = 'gameComment' AND Undone = 0",
+                params![change_id],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Marks a game-comment change undone after its game was restored (or found restored).
+    pub(crate) async fn mark_coach_game_comment_undone(
+        self: &Arc<Self>,
+        change_id: String,
+    ) -> Result<(), NotebookError> {
+        validate_id(&change_id)?;
+        self.run_db(
+            "mark_coach_game_comment_undone",
+            move |open, _max_entries, _cancel| {
+                open.connection.execute(
+                "UPDATE CoachChanges SET Undone = 1 WHERE Id = ?1 AND EntryKind = 'gameComment'",
+                params![change_id],
+            )?;
+                Ok(())
+            },
+        )
+        .await
+    }
+
+    /// The changes an undo of several takes, in the groups it tries (one group, or for
+    /// [`CoachUndoSelection::LastAnswer`] each earlier turn with a live change, newest first),
+    /// every group newest first. Nothing is undone.
+    pub(crate) async fn coach_undo_plan(
+        self: &Arc<Self>,
+        selection: CoachUndoSelection,
+    ) -> Result<Vec<CoachUndoGroup>, NotebookError> {
+        validate_undo_selection(&selection)?;
+        self.run_db("coach_undo_plan", move |open, _max_entries, _cancel| {
+            let conn = &open.connection;
+            let groups = match selection {
+                CoachUndoSelection::Turn(turn_id) => vec![CoachUndoGroup {
+                    turn_id: None,
+                    changes: planned_changes(conn, &coach_change_ids_of_turn(conn, &turn_id)?)?,
+                }],
+                CoachUndoSelection::Ids(ids) => {
+                    let mut seen = std::collections::HashSet::new();
+                    let unique: Vec<String> = ids
+                        .into_iter()
+                        .filter(|id| seen.insert(id.clone()))
+                        .collect();
+                    let mut changes = planned_changes(conn, &unique)?;
+                    changes.sort_by_key(|change| std::cmp::Reverse(change.seq));
+                    vec![CoachUndoGroup {
+                        turn_id: None,
+                        changes,
+                    }]
+                }
+                CoachUndoSelection::LastAnswer { current_turn_id } => {
+                    let mut groups = Vec::new();
+                    for turn_id in recent_turns_with_live_changes(conn, &current_turn_id)? {
+                        let changes =
+                            planned_changes(conn, &coach_change_ids_of_turn(conn, &turn_id)?)?;
+                        groups.push(CoachUndoGroup {
+                            turn_id: Some(turn_id),
+                            changes,
+                        });
+                    }
+                    groups
+                }
+            };
+            Ok(groups)
+        })
+        .await
+    }
+
+    /// One change's kind and, for a game-comment change, its state and kept content.
+    pub(crate) async fn planned_coach_change(
+        self: &Arc<Self>,
+        change_id: String,
+    ) -> Result<Option<PlannedCoachChange>, NotebookError> {
+        validate_id(&change_id)?;
+        self.run_db(
+            "planned_coach_change",
+            move |open, _max_entries, _cancel| {
+                Ok(planned_changes(&open.connection, &[change_id])?
+                    .into_iter()
+                    .find(|change| change.kind.is_some()))
+            },
+        )
         .await
     }
 
@@ -5979,6 +6164,47 @@ const V10_ADDITIONS_SQL: &str = "\
     CREATE INDEX CoachChangesByEntry \
         ON CoachChanges(EntryId, Seq DESC);";
 
+/// `CoachChanges` rebuilt so that a Coach change of a stored game's comments (area 2) is recorded
+/// with the game content its undo restores (`PreviousGame`, JSON).
+const V11_ADDITIONS_SQL: &str = "\
+    CREATE TABLE CoachChanges_v11 ( \
+        Seq INTEGER PRIMARY KEY AUTOINCREMENT, \
+        Id TEXT NOT NULL UNIQUE, \
+        ChangedAt INTEGER NOT NULL, \
+        TurnId TEXT NOT NULL, \
+        Action TEXT NOT NULL CHECK (Action IN ('written', 'changed', 'archived')), \
+        EntryId TEXT NOT NULL, \
+        EntryKind TEXT NOT NULL CHECK (EntryKind IN ( \
+            'principle', 'lesson', 'note', 'coachNote', 'profile', 'material', 'gameNote', \
+            'gameComment' \
+        )), \
+        EntryTitle TEXT NOT NULL, \
+        PreviousTitle TEXT, \
+        PreviousBody TEXT, \
+        PreviousGroup TEXT, \
+        PreviousWriter TEXT CHECK (PreviousWriter IS NULL OR PreviousWriter IN ('user', 'coach')), \
+        PreviousCoachChangeId TEXT, \
+        PreviousGameNote TEXT, \
+        PreviousGame TEXT, \
+        Undone INTEGER NOT NULL DEFAULT 0 CHECK (Undone IN (0, 1)) \
+    ); \
+    INSERT INTO CoachChanges_v11 ( \
+        Seq, Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+        PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
+        PreviousGameNote, PreviousGame, Undone \
+    ) \
+    SELECT \
+        Seq, Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+        PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
+        PreviousGameNote, NULL, Undone \
+    FROM CoachChanges; \
+    DROP TABLE CoachChanges; \
+    ALTER TABLE CoachChanges_v11 RENAME TO CoachChanges; \
+    CREATE INDEX CoachChangesByTurn \
+        ON CoachChanges(TurnId, Seq DESC); \
+    CREATE INDEX CoachChangesByEntry \
+        ON CoachChanges(EntryId, Seq DESC);";
+
 fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
@@ -5995,6 +6221,7 @@ fn notebook_schema_sql() -> String {
          {V8_ADDITIONS_SQL} \
          {V9_ADDITIONS_SQL} \
          {V10_ADDITIONS_SQL} \
+         {V11_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
@@ -6058,6 +6285,28 @@ fn notebook_v7_schema_sql() -> String {
          {V6_ADDITIONS_SQL} \
          {V7_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION_V7}; \
+         COMMIT;"
+    )
+}
+
+#[cfg(test)]
+fn notebook_v10_schema_sql() -> String {
+    format!(
+        "PRAGMA journal_mode=DELETE; \
+         PRAGMA synchronous=NORMAL; \
+         PRAGMA temp_store=FILE; \
+         BEGIN IMMEDIATE; \
+         {V1_ENTRIES_SCHEMA_SQL} \
+         {V2_ADDITIONS_SQL} \
+         {V3_ADDITIONS_SQL} \
+         {V4_ADDITIONS_SQL} \
+         {V5_ADDITIONS_SQL} \
+         {V6_ADDITIONS_SQL} \
+         {V7_ADDITIONS_SQL} \
+         {V8_ADDITIONS_SQL} \
+         {V9_ADDITIONS_SQL} \
+         {V10_ADDITIONS_SQL} \
+         PRAGMA user_version = {SCHEMA_VERSION_V10}; \
          COMMIT;"
     )
 }
@@ -6229,11 +6478,19 @@ const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V9,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V10,
         from_required_tables: NOTEBOOK_V9_REQUIRED_TABLES,
         additions_sql: V10_ADDITIONS_SQL,
         backup_name: MIGRATION_V10_BACKUP_NAME,
         tmp_name: MIGRATION_V10_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V10,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V10_REQUIRED_TABLES,
+        additions_sql: V11_ADDITIONS_SQL,
+        backup_name: MIGRATION_V11_BACKUP_NAME,
+        tmp_name: MIGRATION_V11_TMP_NAME,
     },
 ];
 
@@ -6550,7 +6807,8 @@ fn open_notebook_store(
                 found:
                     found @ (SCHEMA_VERSION_V1 | SCHEMA_VERSION_V2 | SCHEMA_VERSION_V3
                     | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5 | SCHEMA_VERSION_V6
-                    | SCHEMA_VERSION_V7 | SCHEMA_VERSION_V8 | SCHEMA_VERSION_V9),
+                    | SCHEMA_VERSION_V7 | SCHEMA_VERSION_V8 | SCHEMA_VERSION_V9
+                    | SCHEMA_VERSION_V10),
                 ..
             }) => migrate_notebook_from(
                 dir,
@@ -8130,6 +8388,72 @@ pub(crate) enum CoachUndoSelection {
     LastAnswer { current_turn_id: String },
 }
 
+/// What a game-comment change records before its game is written (area 2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CoachGameCommentRecord {
+    pub(crate) turn_id: String,
+    pub(crate) entry_id: String,
+    pub(crate) title: String,
+    /// The content the undo restores and how to find the game, as JSON (`game_comments`).
+    pub(crate) previous_game: String,
+}
+
+/// The changes one attempt of an undo takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CoachUndoGroup {
+    /// The turn a [`CoachUndoSelection::LastAnswer`] attempt undoes.
+    pub(crate) turn_id: Option<String>,
+    pub(crate) changes: Vec<PlannedCoachChange>,
+}
+
+/// One change of an undo's plan; `kind` is `None` for an id without a record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PlannedCoachChange {
+    pub(crate) change_id: String,
+    seq: i64,
+    pub(crate) kind: Option<CoachChangeKind>,
+    pub(crate) title: Option<String>,
+    pub(crate) undone: bool,
+    pub(crate) previous_game: Option<String>,
+}
+
+fn planned_changes(
+    conn: &Connection,
+    ids: &[String],
+) -> Result<Vec<PlannedCoachChange>, StoreOpError<NotebookError>> {
+    let mut changes = Vec::with_capacity(ids.len());
+    for id in ids {
+        let row = conn
+            .query_row(
+                "SELECT Seq, EntryKind, EntryTitle, Undone, PreviousGame \
+                 FROM CoachChanges WHERE Id = ?1",
+                params![id],
+                |row| {
+                    let kind: String = row.get(1)?;
+                    let undone: i32 = row.get(3)?;
+                    Ok(PlannedCoachChange {
+                        change_id: id.clone(),
+                        seq: row.get(0)?,
+                        kind: Some(CoachChangeKind::from_db(&kind)?),
+                        title: Some(row.get(2)?),
+                        undone: undone != 0,
+                        previous_game: row.get(4)?,
+                    })
+                },
+            )
+            .optional()?;
+        changes.push(row.unwrap_or(PlannedCoachChange {
+            change_id: id.clone(),
+            seq: i64::MIN,
+            kind: None,
+            title: None,
+            undone: false,
+            previous_game: None,
+        }));
+    }
+    Ok(changes)
+}
+
 /// One change an undo of several looked at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CoachUndoItem {
@@ -8137,6 +8461,8 @@ pub(crate) struct CoachUndoItem {
     pub(crate) entry_kind: Option<CoachChangeKind>,
     pub(crate) entry_title: Option<String>,
     pub(crate) undone: bool,
+    /// A game's restore failed (not skipped: nothing had changed it).
+    pub(crate) failed: bool,
 }
 
 /// What an undo of several did: the changes undone and skipped, newest first, the materials whose
@@ -8154,7 +8480,17 @@ impl CoachUndoOutcome {
     }
 
     pub(crate) fn skipped(&self) -> u32 {
-        u32::try_from(self.items.iter().filter(|item| !item.undone).count()).unwrap_or(u32::MAX)
+        u32::try_from(
+            self.items
+                .iter()
+                .filter(|item| !item.undone && !item.failed)
+                .count(),
+        )
+        .unwrap_or(u32::MAX)
+    }
+
+    pub(crate) fn failed(&self) -> u32 {
+        u32::try_from(self.items.iter().filter(|item| item.failed).count()).unwrap_or(u32::MAX)
     }
 }
 
@@ -8164,6 +8500,8 @@ impl CoachUndoOutcome {
 pub(crate) struct CoachTurnUndoResult {
     pub(crate) undone: u32,
     pub(crate) skipped: u32,
+    /// Games whose restore failed.
+    pub(crate) failed: u32,
 }
 
 /// The complete game note a Coach change replaced, as recorded in `PreviousGameNote`.
@@ -8286,6 +8624,11 @@ fn undo_one_coach_change(
         CoachChangeKind::GameNote => {
             undo_coach_game_note(conn, &record, change_id)?;
             None
+        }
+        // A game's restore writes another store first (`game_comments::undo_everywhere`); it is
+        // never undone inside a notebook transaction.
+        CoachChangeKind::GameComment => {
+            return Err(StoreOpError::Domain(NotebookError::InvalidInput))
         }
         CoachChangeKind::Principle
         | CoachChangeKind::Lesson
@@ -8507,6 +8850,7 @@ fn order_coach_change_ids(
                 entry_kind: None,
                 entry_title: None,
                 undone: false,
+                failed: false,
             }),
         }
     }
@@ -8562,6 +8906,7 @@ fn undo_coach_change_set(
             entry_kind,
             entry_title,
             undone,
+            failed: false,
         });
     }
     Ok(())
@@ -8661,7 +9006,8 @@ fn ensure_coach_turn_change_capacity(
     turn_id: &str,
 ) -> Result<(), StoreOpError<NotebookError>> {
     let count: i64 = tx.query_row(
-        "SELECT COUNT(*) FROM CoachChanges WHERE TurnId = ?1 AND EntryKind != 'gameNote'",
+        "SELECT COUNT(*) FROM CoachChanges \
+         WHERE TurnId = ?1 AND EntryKind NOT IN ('gameNote', 'gameComment')",
         params![turn_id],
         |row| row.get(0),
     )?;
@@ -10589,9 +10935,55 @@ pub(crate) async fn notebook_list_coach_changes(
 #[specta::specta]
 pub(crate) async fn notebook_undo_coach_change(
     change_id: String,
+    sources: Vec<ReviewSourceInput>,
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), NotebookError> {
-    undo_coach_change_with_file(&state.notebook, &state.material_files, change_id).await
+    // A game-comment change restores a game in a Library database (area 2).
+    state
+        .folder_switch
+        .wait_for_migration(
+            crate::infra::path_authority::FolderSwitchKind::Database,
+            None,
+        )
+        .await
+        .map_err(migration_failed)?;
+    let games = NativeCoachGames::of(&app);
+    super::game_comments::undo_one_everywhere(
+        &state.notebook,
+        &state.material_files,
+        games.as_deref(),
+        &sources,
+        change_id,
+        &CancellationToken::new(),
+    )
+    .await
+}
+
+/// The ids an undo selection names are well-formed and within [`MAX_COACH_UNDO_IDS`].
+fn validate_undo_selection(selection: &CoachUndoSelection) -> Result<(), NotebookError> {
+    match selection {
+        CoachUndoSelection::Turn(turn_id) => validate_id(turn_id),
+        CoachUndoSelection::LastAnswer { current_turn_id } => validate_id(current_turn_id),
+        CoachUndoSelection::Ids(ids) => {
+            if ids.is_empty() || ids.len() > MAX_COACH_UNDO_IDS {
+                return Err(NotebookError::InvalidInput);
+            }
+            ids.iter().try_for_each(|id| validate_id(id))
+        }
+    }
+}
+
+/// A Databases-folder move that failed before an undo could restore a game; a shutdown cancels.
+fn migration_failed(error: crate::error::Error) -> NotebookError {
+    if matches!(error, crate::error::Error::Cancellation) {
+        return NotebookError::Cancelled;
+    }
+    log::warn!(
+        "notebook: undo waited for a Databases move and failed: {}",
+        error.diagnostic()
+    );
+    NotebookError::GameNotRestored
 }
 
 /// Undoes a set of Coach changes ([`CoachUndoSelection`]: one turn's "Undo all", the Coach's ids,
@@ -10613,17 +11005,32 @@ pub(crate) async fn undo_coach_changes_with_files(
 #[specta::specta]
 pub(crate) async fn notebook_undo_coach_turn(
     turn_id: String,
+    sources: Vec<ReviewSourceInput>,
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<CoachTurnUndoResult, NotebookError> {
-    let outcome = undo_coach_changes_with_files(
+    state
+        .folder_switch
+        .wait_for_migration(
+            crate::infra::path_authority::FolderSwitchKind::Database,
+            None,
+        )
+        .await
+        .map_err(migration_failed)?;
+    let games = NativeCoachGames::of(&app);
+    let outcome = super::game_comments::undo_everywhere(
         &state.notebook,
         &state.material_files,
+        games.as_deref(),
+        &sources,
         CoachUndoSelection::Turn(turn_id),
+        &CancellationToken::new(),
     )
     .await?;
     Ok(CoachTurnUndoResult {
         undone: outcome.undone(),
         skipped: outcome.skipped(),
+        failed: outcome.failed(),
     })
 }
 
@@ -19467,5 +19874,58 @@ mod tests {
             .join(BACKUPS_DIR_NAME)
             .join(MIGRATION_V10_BACKUP_NAME);
         assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V9);
+    }
+
+    /// Area 2: a v10 notebook (the released area 1) migrates to v11: the log keeps its records
+    /// and their undo, and admits game-comment changes with their previous game.
+    #[tokio::test]
+    async fn migrates_a_v10_notebook_keeping_the_change_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v10_schema_sql()).unwrap();
+            conn.execute_batch(
+                "INSERT INTO Entries ( \
+                    Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt \
+                 ) VALUES ('e-v10', 'coachNote', 'coach', 'Kept', 'Body', NULL, NULL, 0, 0, \
+                    NULL, NULL, NULL, 'kept', 1000, 1000); \
+                 INSERT INTO CoachChanges ( \
+                    Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, Undone \
+                 ) VALUES ('c-v10', 1000, 'turn-v10', 'written', 'e-v10', 'coachNote', 'Kept', \
+                    0);",
+            )
+            .unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let changes = store
+            .list_coach_changes(Some("turn-v10".into()))
+            .await
+            .unwrap();
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        assert_eq!(changes.len(), 1);
+        assert!(changes[0].can_undo, "a v10 Coach entry keeps its undo");
+        let recorded = store
+            .record_coach_game_comment(CoachGameCommentRecord {
+                turn_id: "turn-v11".into(),
+                entry_id: "database:games.db3#7".into(),
+                title: "A - B".into(),
+                previous_game: "{}".into(),
+            })
+            .await
+            .unwrap();
+        let written = store
+            .list_coach_changes(Some("turn-v11".into()))
+            .await
+            .unwrap();
+        assert_eq!(written[0].id, recorded);
+        assert_eq!(written[0].entry_kind, CoachChangeKind::GameComment);
+        let backup = coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V11_BACKUP_NAME);
+        assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V10);
     }
 }

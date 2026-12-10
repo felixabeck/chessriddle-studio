@@ -19,21 +19,24 @@ use tokio_util::sync::CancellationToken;
 use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
+    game_comments::{undo_everywhere, CoachGameStore},
     game_note_game::{
         board_note_game, stored_note_game, NoteGame, NoteGameError, NoteGameFields, NoteGameRefusal,
     },
     lines::GameLine,
     material_file::MaterialFileStore,
     notebook::{
-        undo_coach_changes_with_files, CoachGameNoteMark, CoachGameNoteOutcome,
-        CoachGameNoteRefusal, CoachGameNoteTakeaway, CoachGameNoteWrite, CoachUndoSelection,
-        GameNote, GameNoteHeader, GameNoteWriteMode, NotebookError, NotebookStore,
-        MAX_COACH_UNDO_IDS, MAX_PRINCIPLE_MARKS_PER_NOTE, MAX_TAKEAWAYS_PER_NOTE,
+        CoachGameNoteMark, CoachGameNoteOutcome, CoachGameNoteRefusal, CoachGameNoteTakeaway,
+        CoachGameNoteWrite, CoachUndoSelection, GameNote, GameNoteHeader, GameNoteWriteMode,
+        NotebookError, NotebookStore, MAX_COACH_UNDO_IDS, MAX_PRINCIPLE_MARKS_PER_NOTE,
+        MAX_TAKEAWAYS_PER_NOTE,
     },
     personal::{PersonalActivity, PersonalActivitySource},
     personal_databases::{bounded_lookup, LookupDatabases, LookupList, LOOKUP_DEADLINE},
     personal_tools::{bound_tool_result, error_result},
-    review_cache::{normalized_game_id, ReviewCache, ReviewCacheError, ReviewUserSide},
+    review_cache::{
+        normalized_game_id, GameNoteTarget, ReviewCache, ReviewCacheError, ReviewUserSide,
+    },
 };
 use crate::{
     db::{BoardOrientation, DbGameLookup},
@@ -165,8 +168,8 @@ fn write_spec() -> ToolSpec {
 fn undo_spec() -> ToolSpec {
     ToolSpec {
         name: UNDO_CHANGES,
-        description: "Undo your changes in the player's notebook, game notes, profile and \
-                      materials: last_answer undoes the changes of your most recent earlier \
+        description: "Undo your changes in the player's notebook, game notes, profile, \
+                      materials and game comments: last_answer undoes the changes of your most recent earlier \
                       answer that still has one to undo; change_ids undoes the changes you name \
                       (ids from write results). Give exactly one of the two. A change the player \
                       has changed since is skipped.",
@@ -301,6 +304,8 @@ pub(crate) struct NoteWriteTools<'a> {
     sources: &'a [ReviewSourceInput],
     access: Option<Arc<dyn LookupDatabases>>,
     board: Option<BoardNote<'a>>,
+    /// Where an undo of the Coach's game comments restores the games (area 2).
+    games: Option<Arc<dyn CoachGameStore>>,
     cancellation: CancellationToken,
     deadline: Duration,
 }
@@ -331,9 +336,16 @@ impl<'a> NoteWriteTools<'a> {
             sources,
             access,
             board,
+            games: None,
             cancellation,
             deadline: LOOKUP_DEADLINE,
         }
+    }
+
+    /// Undo restores the Coach's game comments through `games` (area 2).
+    pub(crate) fn with_game_store(mut self, games: Option<Arc<dyn CoachGameStore>>) -> Self {
+        self.games = games;
+        self
     }
 
     /// Runs `call` when it is one of these tools; `None` otherwise. A call of
@@ -538,64 +550,48 @@ impl<'a> NoteWriteTools<'a> {
             })
             .map_err(note_game_refusal_text));
         }
-        if let Some((alias, id)) = game.split_once(':') {
-            let Ok(id) = id.trim().parse::<i32>() else {
-                return Ok(Err(
-                    "A Library game is named '<database alias>:<id>'.".to_owned()
-                ));
-            };
-            let Some(side) = side_of(side) else {
-                return Ok(Err(
-                    "Say the player's side ('white' or 'black') for a Library game.".to_owned(),
-                ));
-            };
-            let Some(db) = self.list.find(alias.trim()) else {
-                return Ok(Err("No database of this turn has that alias.".to_owned()));
-            };
-            let handle = db.handle.clone();
-            return Ok(match self.read_game(handle, id, &db.alias).await? {
-                Ok(found) => stored_note_game(&found, side, None)
-                    .map(|(header, game)| ResolvedGame {
-                        header,
-                        game,
-                        link: None,
-                    })
-                    .map_err(note_game_refusal_text),
-                Err(refusal) => Err(refusal.into_text()),
-            });
-        }
-        let Some(id) = normalized_game_id(game) else {
-            return Ok(Err(
-                "Name the game by a reviewed game's identifier, '<alias>:<id>' or 'board'."
-                    .to_owned(),
-            ));
-        };
-        let target = match self
-            .review_cache
-            .note_target(id.clone(), self.rules_version)
-            .await
+        let named = match resolve_stored_game_name(
+            game,
+            self.list,
+            self.sources,
+            &self.review_cache,
+            self.rules_version,
+            WRITE_GAME_NOTES,
+            &self.turn_id,
+        )
+        .await?
         {
-            Ok(Some(target)) => target,
-            Ok(None) => {
-                return Ok(Err("No reviewed game has this identifier.".to_owned()));
-            }
-            Err(ReviewCacheError::Cancelled) => return Err(CoachError::Cancelled),
-            Err(err) => {
-                log::warn!(
-                    "personal_coach: write_game_notes could not read the reviews (turn_id={}): {err:?}",
-                    self.turn_id
-                );
-                return Ok(Err("The reviewed games could not be read.".to_owned()));
-            }
+            Ok(named) => named,
+            Err(refusal) => return Ok(Err(refusal)),
         };
-        let Some(source) = self
-            .sources
-            .iter()
-            .find(|source| source.source_id == target.source_id)
-        else {
-            return Ok(Err(
-                "The game's source is not available in Studio right now.".to_owned(),
-            ));
+        let (id, target, source, row) = match named {
+            StoredGameName::Library {
+                database,
+                game_id,
+                alias,
+            } => {
+                let Some(side) = side_of(side) else {
+                    return Ok(Err(
+                        "Say the player's side ('white' or 'black') for a Library game.".to_owned(),
+                    ));
+                };
+                return Ok(match self.read_game(database, game_id, &alias).await? {
+                    Ok(found) => stored_note_game(&found, side, None)
+                        .map(|(header, game)| ResolvedGame {
+                            header,
+                            game,
+                            link: None,
+                        })
+                        .map_err(note_game_refusal_text),
+                    Err(refusal) => Err(refusal.into_text()),
+                });
+            }
+            StoredGameName::Reviewed {
+                id,
+                target,
+                source,
+                row,
+            } => (id, target, source, row),
         };
         let side = match target.user_side {
             Some(ReviewUserSide::White) => BoardOrientation::White,
@@ -608,9 +604,6 @@ impl<'a> NoteWriteTools<'a> {
                     ))
                 }
             },
-        };
-        let Ok(row) = i32::try_from(target.row_number_hint) else {
-            return Ok(Err(NOT_WHERE_REVIEWED.to_owned()));
         };
         Ok(
             match self
@@ -698,7 +691,16 @@ impl<'a> NoteWriteTools<'a> {
         if self.cancellation.is_cancelled() {
             return Err(CoachError::Cancelled);
         }
-        match undo_coach_changes_with_files(&self.notebook, &self.files, selection).await {
+        match undo_everywhere(
+            &self.notebook,
+            &self.files,
+            self.games.as_deref(),
+            self.sources,
+            selection,
+            &self.cancellation,
+        )
+        .await
+        {
             Ok(outcome) if outcome.items.is_empty() => {
                 Ok(json!({ "result": "Nothing to undo." }).to_string())
             }
@@ -711,6 +713,7 @@ impl<'a> NoteWriteTools<'a> {
                             "change_id": item.change_id,
                             "title": item.entry_title,
                             "undone": item.undone,
+                            "failed": item.failed,
                         })
                     })
                     .collect();
@@ -719,6 +722,7 @@ impl<'a> NoteWriteTools<'a> {
                     &serde_json::to_string_pretty(&json!({
                         "undone": outcome.undone(),
                         "skipped_because_the_player_changed_them": outcome.skipped(),
+                        "failed": outcome.failed(),
                         "changes": items,
                     }))
                     .unwrap_or_default(),
@@ -739,7 +743,85 @@ impl<'a> NoteWriteTools<'a> {
     }
 }
 
-const NOT_WHERE_REVIEWED: &str =
+/// A stored game a Coach write names (areas 1 and 2), besides `board`.
+pub(crate) enum StoredGameName<'s> {
+    /// `<alias>:<id>`: a game of a database the turn lists.
+    Library {
+        database: DatabaseHandle,
+        game_id: i32,
+        alias: String,
+    },
+    /// A reviewed game's identifier, found in the source it was reviewed from.
+    Reviewed {
+        id: String,
+        target: GameNoteTarget,
+        source: &'s ReviewSourceInput,
+        row: i32,
+    },
+}
+
+/// Resolves `<alias>:<id>` or a reviewed game's identifier (`board` is each tool's own). The
+/// inner `Err` is the refusal the model reads; `tool` names the caller in the log.
+pub(crate) async fn resolve_stored_game_name<'s>(
+    name: &str,
+    list: &LookupList,
+    sources: &'s [ReviewSourceInput],
+    review_cache: &Arc<ReviewCache>,
+    rules_version: u32,
+    tool: &str,
+    turn_id: &str,
+) -> Result<Result<StoredGameName<'s>, String>, CoachError> {
+    if let Some((alias, id)) = name.split_once(':') {
+        let Ok(id) = id.trim().parse::<i32>() else {
+            return Ok(Err(
+                "A Library game is named '<database alias>:<id>'.".to_owned()
+            ));
+        };
+        let Some(db) = list.find(alias.trim()) else {
+            return Ok(Err("No database of this turn has that alias.".to_owned()));
+        };
+        return Ok(Ok(StoredGameName::Library {
+            database: db.handle.clone(),
+            game_id: id,
+            alias: db.alias.clone(),
+        }));
+    }
+    let Some(id) = normalized_game_id(name) else {
+        return Ok(Err(
+            "Name the game by a reviewed game's identifier, '<alias>:<id>' or 'board'.".to_owned(),
+        ));
+    };
+    let target = match review_cache.note_target(id.clone(), rules_version).await {
+        Ok(Some(target)) => target,
+        Ok(None) => return Ok(Err("No reviewed game has this identifier.".to_owned())),
+        Err(ReviewCacheError::Cancelled) => return Err(CoachError::Cancelled),
+        Err(err) => {
+            log::warn!(
+                "personal_coach: {tool} could not read the reviews (turn_id={turn_id}): {err:?}"
+            );
+            return Ok(Err("The reviewed games could not be read.".to_owned()));
+        }
+    };
+    let Some(source) = sources
+        .iter()
+        .find(|source| source.source_id == target.source_id)
+    else {
+        return Ok(Err(
+            "The game's source is not available in Studio right now.".to_owned(),
+        ));
+    };
+    let Ok(row) = i32::try_from(target.row_number_hint) else {
+        return Ok(Err(NOT_WHERE_REVIEWED.to_owned()));
+    };
+    Ok(Ok(StoredGameName::Reviewed {
+        id,
+        target,
+        source,
+        row,
+    }))
+}
+
+pub(crate) const NOT_WHERE_REVIEWED: &str =
     "The game is no longer where it was reviewed, or it changed since; it was not written.";
 
 fn note_game_refusal_text(refusal: NoteGameRefusal) -> Refused {
@@ -799,7 +881,7 @@ fn read_back(note: &GameNote) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
     use super::*;
@@ -817,8 +899,8 @@ mod tests {
     use crate::db::{NormalizedGame, Outcome};
     use crate::infra::path_authority::AppDataDir;
 
-    const RULES: u32 = 1;
-    const MOVES: &str = "1. e4 e5 2. Nf3 Nc6 *";
+    pub(crate) const RULES: u32 = 1;
+    pub(crate) const MOVES: &str = "1. e4 e5 2. Nf3 Nc6 *";
     const CONTENT: &str = "abcdef012345abcdef012345abcdef012345abcdef012345abcdef0123456789";
 
     fn stored_game(id: i32, moves: &str) -> NormalizedGame {
@@ -850,7 +932,7 @@ mod tests {
         }
     }
 
-    fn notebook(locked: bool) -> (Arc<NotebookStore>, tempfile::TempDir) {
+    pub(crate) fn notebook(locked: bool) -> (Arc<NotebookStore>, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let counter = Arc::new(AtomicI64::new(1_700_000_000_000));
         let clock = Arc::new(move || counter.fetch_add(1_000, Ordering::SeqCst));
@@ -860,7 +942,7 @@ mod tests {
     }
 
     /// A review cache holding one reviewed game of source `src` at row 7 under the key of `MOVES`.
-    async fn reviewed_cache() -> (Arc<ReviewCache>, tempfile::TempDir) {
+    pub(crate) async fn reviewed_cache() -> (Arc<ReviewCache>, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let cache = ReviewCache::for_test_default(AppDataDir::for_test(dir.path()));
         let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
@@ -980,7 +1062,7 @@ mod tests {
     }
 
     /// The JSON inside a fenced tool result, or the plain JSON of an error result.
-    fn parse_result(result: &str) -> Value {
+    pub(crate) fn parse_result(result: &str) -> Value {
         let body = result
             .find('{')
             .and_then(|start| result.rfind('}').map(|end| &result[start..=end]))
@@ -988,7 +1070,7 @@ mod tests {
         serde_json::from_str(body).unwrap_or_else(|_| json!({ "raw": result }))
     }
 
-    fn review_id() -> String {
+    pub(crate) fn review_id() -> String {
         CONTENT[..12].to_owned()
     }
 

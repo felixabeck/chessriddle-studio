@@ -8,9 +8,6 @@
 //! variations), never changes the main line, and applies a batch of operations all or nothing.
 //! `src/utils/coach/coachCommentCases.json` pins the comment encoding to the renderer's.
 
-// Used by the Coach tool of the next phase; until then only by tests.
-#![allow(dead_code)]
-
 use shakmaty::{san::San, Chess, Color, Move, Position};
 use tokio_util::sync::CancellationToken;
 
@@ -361,6 +358,21 @@ fn main_moves(nodes: &[RawGameNode], start: &Chess) -> Result<Vec<MainMove>, Err
         position.play_unchecked(&mv);
     }
     Ok(moves)
+}
+
+/// The main line of a stored move stream in UCI, castling written as the king taking its rook
+/// (the spelling the analysis key hashes, as `NoteGame` writes it).
+pub(crate) fn mainline_uci(moves: &[u8], start: &Chess) -> Result<Vec<String>, Error> {
+    let mut position = start.clone();
+    let mut uci = Vec::new();
+    for byte in iter_mainline_move_bytes(moves) {
+        let mv = decode_move(byte, &position).ok_or(Error::StaleGame)?;
+        uci.push(
+            shakmaty::uci::UciMove::from_move(&mv, shakmaty::CastlingMode::Chess960).to_string(),
+        );
+        position.play_unchecked(&mv);
+    }
+    Ok(uci)
 }
 
 /// The legal move a SAN names in `position`.

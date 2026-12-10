@@ -916,7 +916,8 @@ pub(crate) fn map_store_error(
         | NotebookError::Storage
         | NotebookError::WriteFailed
         | NotebookError::Full
-        | NotebookError::FocusLimit => {
+        | NotebookError::FocusLimit
+        | NotebookError::GameNotRestored => {
             log::warn!(
                 "personal_coach: tool store read failed (turn_id={turn_id}, tool={tool}): {err:?}"
             );
@@ -957,7 +958,8 @@ fn map_write_store_error(
         | NotebookError::TooNew
         | NotebookError::Storage
         | NotebookError::WriteFailed
-        | NotebookError::FocusLimit => {
+        | NotebookError::FocusLimit
+        | NotebookError::GameNotRestored => {
             log::warn!(
                 "personal_coach: tool store write failed (turn_id={turn_id}, tool={tool}): {err:?}"
             );

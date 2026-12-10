@@ -33,6 +33,7 @@ import * as tabs from "@/utils/tabs";
 import type { Tab } from "@/utils/tabs";
 import type { NormalizedGame } from "@/bindings";
 import FileFreshnessGate from "./FileFreshnessGate";
+import { refreshCoachGameTabs } from "@/state/coachGameTabs";
 import * as deferredView from "@/state/deferredTreeView";
 import TreeRecoveryGate from "./TreeRecoveryGate";
 
@@ -1476,6 +1477,63 @@ test("a changed poll revision reconciles a mounted gate before restoring its boa
   expect(treeStore.getState().headers.event).toBe("Fresh from disk");
   expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
   stop();
+});
+
+test.each(["event first", "poll first"] as const)(
+  "a Coach write reaches a clean linked tab through one file check, keeping its own state (%s)",
+  async (order) => {
+    vi.useFakeTimers();
+    await setup({ freshness: "verified" });
+    setFileFreshness(tabId, "verified", { verifiedRevision: "before-write" });
+    // Tab-local state a replacement of the whole tab would drop.
+    const report = { ...treeStore.getState().report };
+    treeStore.setState({ report });
+    mocks.readFileGame.mockResolvedValue({
+      ...stampedGame(changedStamp, '[Event "Game"]\n\n1. e4 *'),
+      revision: "after-write",
+    });
+    const getTabs = () => jotaiStore.get(tabsAtom);
+    const event = { database: null, gameId: null, file: file.handle, gameNumber: 0 };
+    if (order === "event first") await act(async () => refreshCoachGameTabs({ getTabs }, event));
+    const stop = startFileRevisionPoll({
+      getTabs,
+      fileRevision: vi.fn(async () => "after-write"),
+      subscribeFocus: () => () => undefined,
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    if (order === "poll first") await act(async () => refreshCoachGameTabs({ getTabs }, event));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+
+    expect(getFileFreshness(tabId)).toMatchObject({
+      state: "verified",
+      verifiedRevision: "after-write",
+    });
+    expect(treeStore.getState()).toMatchObject({ sourceStamp: changedStamp, dirty: false });
+    expect(treeStore.getState().report).toBe(report);
+    expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
+    stop();
+  },
+);
+
+test("a Coach write event leaves a tab of another game or file unchecked", async () => {
+  await setup({ freshness: "verified" });
+  const before = getFileFreshness(tabId);
+  const getTabs = () => jotaiStore.get(tabsAtom);
+  const otherFile = { ...file.handle, id: { id: "other-file" } };
+  await act(async () =>
+    refreshCoachGameTabs(
+      { getTabs },
+      { database: null, gameId: null, file: file.handle, gameNumber: 1 },
+    ),
+  );
+  await act(async () =>
+    refreshCoachGameTabs(
+      { getTabs },
+      { database: null, gameId: null, file: otherFile, gameNumber: 0 },
+    ),
+  );
+  expect(getFileFreshness(tabId)).toBe(before);
+  expect(mocks.readFileGame).not.toHaveBeenCalled();
 });
 
 test("one changed shared handle reconciles every mounted tab that references it", async () => {

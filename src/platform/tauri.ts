@@ -785,6 +785,8 @@ export const tauriSubscriptions = {
         events.gameLinkPending.listen(callback),
     librarySyncChanged: (callback: Parameters<typeof events.librarySyncChanged.listen>[0]) =>
         events.librarySyncChanged.listen(callback),
+    coachGameChanged: (callback: Parameters<typeof events.coachGameChanged.listen>[0]) =>
+        events.coachGameChanged.listen(callback),
     gameMove: eventSubscription(
         (callback) => events.gameMoveEvent.listen(callback),
         normalizeGameMoveEvent,

@@ -31,6 +31,8 @@ async function render(store: ReturnType<typeof createStore>) {
 
 const gameNotesSwitch = () =>
   host.querySelector<HTMLInputElement>('[data-testid="coach-write-access-game-notes"] input')!;
+const gameCommentsSwitch = () =>
+  host.querySelector<HTMLInputElement>('[data-testid="coach-write-access-game-comments"] input')!;
 
 describe("WriteAccessCard", () => {
   beforeEach(() => {
@@ -44,17 +46,43 @@ describe("WriteAccessCard", () => {
     localStorage.clear();
   });
 
-  test("game notes are on by default, and switching them off is stored", async () => {
+  test("both switches are on by default, and each is stored on its own", async () => {
     const store = createStore();
     await render(store);
     expect(gameNotesSwitch().checked).toBe(true);
+    expect(gameCommentsSwitch().checked).toBe(true);
     expect(host.querySelector('[data-testid="coach-write-access-unreadable"]')).toBeNull();
     await act(async () => gameNotesSwitch().click());
-    expect(store.get(coachWritesAtom)).toEqual({ version: 1, gameNotes: false });
-    expect(JSON.parse(localStorage.getItem(COACH_WRITES_STORAGE_KEY)!)).toEqual({
-      version: 1,
+    expect(store.get(coachWritesAtom)).toEqual({
+      version: 2,
       gameNotes: false,
+      gameComments: true,
     });
+    await act(async () => gameCommentsSwitch().click());
+    expect(store.get(coachWritesAtom)).toEqual({
+      version: 2,
+      gameNotes: false,
+      gameComments: false,
+    });
+    expect(JSON.parse(localStorage.getItem(COACH_WRITES_STORAGE_KEY)!)).toEqual({
+      version: 2,
+      gameNotes: false,
+      gameComments: false,
+    });
+    await act(async () => gameNotesSwitch().click());
+    expect(store.get(coachWritesAtom)).toEqual({
+      version: 2,
+      gameNotes: true,
+      gameComments: false,
+    });
+  });
+
+  test("a stored version 1 shows its game-notes choice with game comments on", async () => {
+    localStorage.setItem(COACH_WRITES_STORAGE_KEY, '{"version":1,"gameNotes":false}');
+    const store = createStore();
+    await render(store);
+    expect(gameNotesSwitch().checked).toBe(false);
+    expect(gameCommentsSwitch().checked).toBe(true);
   });
 
   test("an unreadable setting writes nothing, keeps its bytes and offers Reset", async () => {
@@ -64,12 +92,19 @@ describe("WriteAccessCard", () => {
     expect(host.querySelector('[data-testid="coach-write-access-unreadable"]')).not.toBeNull();
     expect(gameNotesSwitch().checked).toBe(false);
     expect(gameNotesSwitch().disabled).toBe(true);
+    expect(gameCommentsSwitch().checked).toBe(false);
+    expect(gameCommentsSwitch().disabled).toBe(true);
     expect(localStorage.getItem(COACH_WRITES_STORAGE_KEY)).toBe('{"version":2,"gameNotes":true}');
     const reset = [...host.querySelectorAll("button")].find(
       (node) => node.textContent === "Coach.WriteAccess.Reset",
     )!;
     await act(async () => reset.click());
-    expect(store.get(coachWritesAtom)).toEqual({ version: 1, gameNotes: true });
+    expect(store.get(coachWritesAtom)).toEqual({
+      version: 2,
+      gameNotes: true,
+      gameComments: true,
+    });
     expect(gameNotesSwitch().checked).toBe(true);
+    expect(gameCommentsSwitch().checked).toBe(true);
   });
 });

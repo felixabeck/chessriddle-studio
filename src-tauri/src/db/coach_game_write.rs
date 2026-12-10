@@ -9,9 +9,6 @@
 //! previous content back under the stamp the Coach wrote, so the row or file is byte-identical
 //! to before the write.
 
-// Used by the Coach tool of the next phase; until then only by tests.
-#![allow(dead_code)]
-
 use std::sync::Arc;
 
 use diesel::prelude::*;
@@ -105,6 +102,41 @@ pub(crate) struct GameForEdit {
     linked: Option<LinkedText>,
     /// Plain: the row with its photos, for computing the stamp of the written row.
     plain_row: Option<(Game, Option<String>)>,
+}
+
+impl GameForEdit {
+    /// The game's start FEN as stored; `None` for the standard start.
+    pub(crate) fn start_fen(&self) -> Option<&str> {
+        self.start_fen.as_deref()
+    }
+
+    /// A plain database's game from the standard start, for tests of the write flow.
+    #[cfg(test)]
+    pub(crate) fn plain_for_test(database: DatabaseHandle, game_id: i32, moves: Vec<u8>) -> Self {
+        let row = Game {
+            id: game_id,
+            moves: moves.clone(),
+            ..Game::default()
+        };
+        Self {
+            location: GameLocation::Plain { database, game_id },
+            start: Chess::default(),
+            start_fen: None,
+            stamp: game_row_stamp_with_photos(&row, None),
+            previous: moves.clone(),
+            moves,
+            linked: None,
+            plain_row: Some((row, None)),
+        }
+    }
+}
+
+impl PreparedWrite {
+    /// The content the write installs (plain: the new `Moves`).
+    #[cfg(test)]
+    pub(crate) fn content(&self) -> &[u8] {
+        &self.content
+    }
 }
 
 /// Why a game cannot be edited, in words the Coach can act on.

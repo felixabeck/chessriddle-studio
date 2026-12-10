@@ -44,6 +44,7 @@ const notificationMaxHeight = "calc(100dvh - 2 * var(--mantine-spacing-md))";
 import ErrorComponent from "@/components/ErrorComponent";
 import ThemeVariantSync from "@/styles/ThemeVariantSync";
 import { useConversionProgress } from "@/hooks/useConversionProgress";
+import { useCoachGameChanges } from "@/hooks/useCoachGameChanges";
 import { useLibrarySyncWrites } from "@/hooks/useLibrarySyncWrites";
 import { useDatabaseContentValidation } from "@/hooks/useDatabaseContentValidation";
 import { useDocumentLanguage } from "@/hooks/useDocumentLanguage";
@@ -260,6 +261,7 @@ export default function App() {
   useDocumentLanguage();
   useConversionProgress();
   useLibrarySyncWrites();
+  useCoachGameChanges();
   useDatabaseContentValidation();
 
   useEffect(() => installNativeContextMenuSuppression(), []);

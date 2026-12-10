@@ -9,6 +9,18 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 const mocks = vi.hoisted(() => ({
   notebookUndoCoachChange: vi.fn(),
   notebookUndoCoachTurn: vi.fn(),
+  lookup: { kind: "list", databases: [] } as { kind: string; databases?: unknown[] },
+  reviewSources: [
+    { sourceId: "database:games.db3", database: { id: { id: "games-db" }, kind: "database" } },
+  ],
+}));
+
+// An undo restores the Coach's game comments in the Library's sources as they are when it runs.
+vi.mock("@/utils/coach/lookupDatabases", () => ({
+  loadTurnDatabases: vi.fn(async () => ({
+    lookup: mocks.lookup,
+    reviewSources: mocks.reviewSources,
+  })),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -132,6 +144,7 @@ describe("CoachChangeLine", () => {
     { entryKind: "material" as const, label: "Coach.Notebook.Changes.Kind.Material" },
     { entryKind: "lesson" as const, label: "Coach.Notebook.Kind.Lesson" },
     { entryKind: "gameNote" as const, label: "Coach.Notebook.Changes.Kind.GameNote" },
+    { entryKind: "gameComment" as const, label: "Coach.Notebook.Changes.Kind.GameComment" },
   ])(
     "a $entryKind change names its kind beside its title (step 21)",
     async ({ entryKind, label }) => {
@@ -153,6 +166,59 @@ describe("CoachChangeLine", () => {
       expect(host.textContent).toContain("Michel's notes");
     },
   );
+
+  test("a game-comment change offers Undo but no Open button (area 2)", async () => {
+    const change = makeChange({ id: "chg-game", entryKind: "gameComment" });
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={change} onOpen={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+    expect(host.querySelector('[data-testid="coach-change-open-chg-game"]')).toBeNull();
+    expect(host.querySelector('[data-testid="coach-change-undo-chg-game"]')).not.toBeNull();
+  });
+
+  test("without a Library listing a game comment's undo fails and can be tried again; a note's undo runs", async () => {
+    mocks.lookup = { kind: "unavailable" };
+    try {
+      const game = makeChange({ id: "chg-game", entryKind: "gameComment" });
+      await act(async () => {
+        root.render(
+          <MantineProvider env="test">
+            <CoachChangeLine change={game} />
+          </MantineProvider>,
+        );
+      });
+      await act(async () => {
+        (
+          host.querySelector('[data-testid="coach-change-undo-chg-game"]') as HTMLButtonElement
+        ).click();
+      });
+      expect(mocks.notebookUndoCoachChange).not.toHaveBeenCalled();
+      expect(host.textContent).toContain("Coach.Notebook.Error.GameNotRestored");
+      expect(host.querySelector('[data-testid="coach-change-undo-chg-game"]')).not.toBeNull();
+
+      mocks.notebookUndoCoachChange.mockResolvedValueOnce(null);
+      const note = makeChange({ id: "chg-note" });
+      await act(async () => {
+        root.render(
+          <MantineProvider env="test">
+            <CoachChangeLine change={note} />
+          </MantineProvider>,
+        );
+      });
+      await act(async () => {
+        (
+          host.querySelector('[data-testid="coach-change-undo-chg-note"]') as HTMLButtonElement
+        ).click();
+      });
+      expect(mocks.notebookUndoCoachChange).toHaveBeenCalledWith("chg-note", mocks.reviewSources);
+    } finally {
+      mocks.lookup = { kind: "list", databases: [] };
+    }
+  });
 
   test("disables Undo while running and transitions to undone on success", async () => {
     const pending = deferred<null>();
@@ -176,7 +242,7 @@ describe("CoachChangeLine", () => {
     await act(async () => {
       undoBtn.click();
     });
-    expect(mocks.notebookUndoCoachChange).toHaveBeenCalledWith("chg-1");
+    expect(mocks.notebookUndoCoachChange).toHaveBeenCalledWith("chg-1", mocks.reviewSources);
     expect(undoBtn.disabled).toBe(true);
 
     await act(async () => {
@@ -492,26 +558,38 @@ describe("CoachUndoAll", () => {
   });
 
   test("undoes the turn, reports skipped changes, and lets the host reload", async () => {
-    mocks.notebookUndoCoachTurn.mockResolvedValueOnce({ undone: 1, skipped: 1 });
+    mocks.notebookUndoCoachTurn.mockResolvedValueOnce({ undone: 1, skipped: 1, failed: 0 });
     const { onUndone } = await renderUndoAll(twoUndoable);
     await clickUndoAll();
-    expect(mocks.notebookUndoCoachTurn).toHaveBeenCalledWith("turn-1");
+    expect(mocks.notebookUndoCoachTurn).toHaveBeenCalledWith("turn-1", mocks.reviewSources);
     expect(onUndone).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[data-testid="coach-changes-undo-all-skipped"]')?.textContent).toBe(
       "Coach.Notebook.Changes.UndoAllSkipped",
     );
+    expect(host.querySelector('[data-testid="coach-changes-undo-all-games-failed"]')).toBeNull();
   });
 
-  test("a failed undo shows its typed error and reloads nothing", async () => {
+  test("games that could not be written back are named apart from skipped changes", async () => {
+    mocks.notebookUndoCoachTurn.mockResolvedValueOnce({ undone: 1, skipped: 0, failed: 1 });
+    const { onUndone } = await renderUndoAll(twoUndoable);
+    await clickUndoAll();
+    expect(onUndone).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[data-testid="coach-changes-undo-all-skipped"]')).toBeNull();
+    expect(
+      host.querySelector('[data-testid="coach-changes-undo-all-games-failed"]')?.textContent,
+    ).toBe("Coach.Notebook.Changes.UndoAllGamesFailed");
+  });
+
+  test("a failed undo shows its typed error and still reloads: games may have been restored", async () => {
     mocks.notebookUndoCoachTurn.mockRejectedValueOnce(new NotebookCommandError("damaged"));
     const { onUndone } = await renderUndoAll(twoUndoable);
     await clickUndoAll();
-    expect(onUndone).not.toHaveBeenCalled();
+    expect(onUndone).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[data-testid="coach-changes-undo-all-failed"]')).not.toBeNull();
   });
 
   test("after a full undo nothing is left to show", async () => {
-    mocks.notebookUndoCoachTurn.mockResolvedValueOnce({ undone: 2, skipped: 0 });
+    mocks.notebookUndoCoachTurn.mockResolvedValueOnce({ undone: 2, skipped: 0, failed: 0 });
     const onUndone = vi.fn();
     await renderUndoAll(twoUndoable, onUndone);
     await clickUndoAll();
@@ -523,7 +601,7 @@ describe("CoachUndoAll", () => {
   });
 
   test("an answer for an earlier turn is not shown under the next turn", async () => {
-    const pending = deferred<{ undone: number; skipped: number }>();
+    const pending = deferred<{ undone: number; skipped: number; failed: number }>();
     mocks.notebookUndoCoachTurn.mockReturnValueOnce(pending.promise);
     const onUndone = vi.fn();
     await renderUndoAll(twoUndoable, onUndone);
@@ -536,7 +614,7 @@ describe("CoachUndoAll", () => {
       );
     });
     await act(async () => {
-      pending.resolve({ undone: 1, skipped: 1 });
+      pending.resolve({ undone: 1, skipped: 1, failed: 0 });
     });
     expect(onUndone).not.toHaveBeenCalled();
     expect(host.querySelector('[data-testid="coach-changes-undo-all-skipped"]')).toBeNull();
@@ -546,11 +624,11 @@ describe("CoachUndoAll", () => {
     ).toBe(false);
   });
 
-  test("a cancelled undo returns to the button without a message", async () => {
+  test("a cancelled undo returns to the button without a message and reloads", async () => {
     mocks.notebookUndoCoachTurn.mockRejectedValueOnce(new NotebookCommandError("cancelled"));
     const { onUndone } = await renderUndoAll(twoUndoable);
     await clickUndoAll();
-    expect(onUndone).not.toHaveBeenCalled();
+    expect(onUndone).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[data-testid="coach-changes-undo-all-failed"]')).toBeNull();
     expect(host.querySelector('[data-testid="coach-changes-undo-all-button"]')).not.toBeNull();
   });

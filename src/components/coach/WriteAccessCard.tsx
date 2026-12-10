@@ -7,8 +7,8 @@ import { coachWritesAtom, DEFAULT_COACH_WRITES } from "@/state/atoms";
 import classes from "./CoachPage.module.css";
 
 /**
- * What the Coach may write on its own (area 1): game notes. Every change it makes is listed under
- * its answer and can be undone there.
+ * What the Coach may write on its own: game notes (area 1) and its comments and variations in
+ * stored games (area 2). Every change it makes is listed under its answer and can be undone there.
  */
 export function WriteAccessCard() {
   const { t } = useTranslation();
@@ -57,7 +57,20 @@ export function WriteAccessCard() {
             description={t("Coach.WriteAccess.GameNotesHint")}
             checked={preference.gameNotes}
             disabled={preference.unreadable}
-            onChange={(on) => setPreference({ version: 1, gameNotes: on })}
+            onChange={(on) =>
+              setPreference({ version: 2, gameNotes: on, gameComments: preference.gameComments })
+            }
+          />
+          <SwitchRow
+            className={classes.sourceRow}
+            data-testid="coach-write-access-game-comments"
+            label={t("Coach.WriteAccess.GameComments")}
+            description={t("Coach.WriteAccess.GameCommentsHint")}
+            checked={preference.gameComments}
+            disabled={preference.unreadable}
+            onChange={(on) =>
+              setPreference({ version: 2, gameNotes: preference.gameNotes, gameComments: on })
+            }
           />
         </Paper>
       </Stack>

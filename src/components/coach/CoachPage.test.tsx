@@ -796,7 +796,7 @@ describe("CoachPage states (O9)", () => {
       [...host.querySelectorAll("p")].find((node) => node.textContent === text)!;
     const localDatabase = { kind: "database", fileName: "local.db3" };
 
-    // The sources, the Write access switch and both Review status switches are switch rows with
+    // The sources, both Write access switches and both Review status switches are switch rows with
     // the one shared size.
     const switchRows = [...host.querySelectorAll<HTMLElement>("[data-switch-row]")];
     expect(switchRows.map((row) => row.querySelector("input")!.getAttribute("aria-label"))).toEqual(
@@ -804,6 +804,7 @@ describe("CoachPage states (O9)", () => {
         'Coach.YourGames.ToggleSource:{"name":"Local DB"}',
         'Coach.Lookups.Toggle:{"name":"Local DB"}',
         "Coach.WriteAccess.GameNotes",
+        "Coach.WriteAccess.GameComments",
         "Settings.BackgroundReview.Enabled",
         "Settings.BackgroundReview.IncludeOlder",
       ],

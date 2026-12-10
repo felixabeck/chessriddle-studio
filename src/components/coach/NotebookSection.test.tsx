@@ -1974,7 +1974,7 @@ describe("Coach's notes tab and writer badge", () => {
       (host.querySelector('[data-testid="coach-change-undo-chg-1"]') as HTMLButtonElement).click();
     });
     await act(async () => {});
-    expect(mocks.notebookUndoCoachChange).toHaveBeenCalledWith("chg-1");
+    expect(mocks.notebookUndoCoachChange).toHaveBeenCalledWith("chg-1", expect.any(Array));
     expect(mocks.notebookListEntries.mock.calls.length).toBe(listCallsBeforeUndo + 1);
     expect(mocks.notebookListCoachChanges.mock.calls.length).toBe(changeCallsBeforeUndo + 1);
 

@@ -1,0 +1,107 @@
+import { createStore, Provider } from "jotai";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { CoachGameChanged, DatabaseHandle, FileWorkspaceHandle } from "@/bindings";
+import type { Tab } from "@/state/workspaceTypes";
+
+const mocks = vi.hoisted(() => ({
+  listen: vi.fn(),
+  recordDatabaseWrite: vi.fn(),
+  refreshDatabaseGameQueriesOrNotify: vi.fn(async () => {}),
+  refreshCoachGameTabs: vi.fn(async () => {}),
+  notifyListenerError: vi.fn(),
+}));
+
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("@/components/files/notifyError", () => ({
+  notifyListenerError: mocks.notifyListenerError,
+}));
+vi.mock("@/bindings/generated", () => ({
+  commands: {},
+  events: { coachGameChanged: { listen: mocks.listen } },
+}));
+vi.mock("@/platform/databaseWrites", () => ({ recordDatabaseWrite: mocks.recordDatabaseWrite }));
+vi.mock("@/components/databases/databaseMutation", () => ({
+  refreshDatabaseGameQueriesOrNotify: mocks.refreshDatabaseGameQueriesOrNotify,
+}));
+vi.mock("@/state/coachGameTabs", () => ({ refreshCoachGameTabs: mocks.refreshCoachGameTabs }));
+
+import { tabsAtom } from "@/state/atoms";
+import { useCoachGameChanges } from "./useCoachGameChanges";
+
+const database: DatabaseHandle = { id: { id: "games-db" }, kind: "database" };
+const file = { id: { id: "games-pgn" }, kind: "fileWorkspace" } as FileWorkspaceHandle;
+const tab: Tab = {
+  value: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  name: "Game",
+  type: "analysis",
+  gameOrigin: { kind: "database", database, gameId: 7 },
+};
+
+let handler: ((event: { payload: CoachGameChanged }) => void) | undefined;
+let root: Root;
+let container: HTMLDivElement;
+let store: ReturnType<typeof createStore>;
+
+function Probe() {
+  useCoachGameChanges();
+  return null;
+}
+
+beforeEach(async () => {
+  handler = undefined;
+  vi.clearAllMocks();
+  mocks.listen.mockImplementation((next: (event: { payload: CoachGameChanged }) => void) => {
+    handler = next;
+    return Promise.resolve(() => {});
+  });
+  store = createStore();
+  store.set(tabsAtom, [tab], tab.value);
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <Provider store={store}>
+        <Probe />
+      </Provider>,
+    );
+  });
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+test("a plain database's game refreshes its views and the open tabs", async () => {
+  const payload = { database, gameId: 7, file: null, gameNumber: null };
+  await act(async () => handler?.({ payload }));
+  expect(mocks.recordDatabaseWrite).toHaveBeenCalledWith([database]);
+  expect(mocks.refreshDatabaseGameQueriesOrNotify).toHaveBeenCalledWith(
+    expect.objectContaining({
+      file: database,
+      refreshFailedTitle: "Databases.Game.SavedRefreshFailed",
+    }),
+  );
+  expect(mocks.refreshCoachGameTabs).toHaveBeenCalledWith(expect.anything(), payload);
+  const [host] = mocks.refreshCoachGameTabs.mock.calls[0] as unknown as [{ getTabs: () => Tab[] }];
+  expect(host.getTabs()).toEqual([tab]);
+});
+
+test("a linked game's change only asks its tabs to check the file", async () => {
+  const payload = { database: null, gameId: null, file, gameNumber: 2 };
+  await act(async () => handler?.({ payload }));
+  expect(mocks.recordDatabaseWrite).not.toHaveBeenCalled();
+  expect(mocks.refreshDatabaseGameQueriesOrNotify).not.toHaveBeenCalled();
+  expect(mocks.refreshCoachGameTabs).toHaveBeenCalledWith(expect.anything(), payload);
+});
+
+test("a failed tab refresh reaches the listener's error notice", async () => {
+  mocks.refreshCoachGameTabs.mockRejectedValueOnce(new Error("refresh failed"));
+  await act(async () =>
+    handler?.({ payload: { database: null, gameId: null, file, gameNumber: 2 } }),
+  );
+  expect(mocks.notifyListenerError).toHaveBeenCalledTimes(1);
+});

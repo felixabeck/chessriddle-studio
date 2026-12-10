@@ -864,7 +864,7 @@ function sampleChange(overrides: Partial<CoachChangeRecord> = {}): CoachChangeRe
     };
 }
 
-describe("game-note writing on the turn request and earlier answers' changes (area 1)", () => {
+describe("game-note and game-comment writing on the turn request and earlier answers' changes (areas 1 and 2)", () => {
     const sendOpts = (question: string) => ({
         question,
         connection: "conn-1",
@@ -884,13 +884,23 @@ describe("game-note writing on the turn request and earlier answers' changes (ar
         store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
         mocks.personalTurn.mockResolvedValue(completed);
         await sendPersonalCoachMessage(store, sendOpts("Q1"));
-        expect(mocks.personalTurn.mock.calls[0][2].writesGameNotes).toBe(true);
-        store.set(coachWritesAtom, { version: 1, gameNotes: false });
+        const input = (call: number) => mocks.personalTurn.mock.calls[call][2];
+        expect(input(0).writesGameNotes).toBe(true);
+        expect(input(0).writesGameComments).toBe(true);
+        // No tab holds a game with unsaved changes, so the turn names none.
+        expect(input(0)).not.toHaveProperty("busyGames");
+        store.set(coachWritesAtom, { version: 2, gameNotes: false, gameComments: true });
         await sendPersonalCoachMessage(store, sendOpts("Q2"));
-        expect(mocks.personalTurn.mock.calls[1][2].writesGameNotes).toBe(false);
-        store.set(coachWritesAtom, UNREADABLE_COACH_WRITES);
+        expect(input(1).writesGameNotes).toBe(false);
+        expect(input(1).writesGameComments).toBe(true);
+        store.set(coachWritesAtom, { version: 2, gameNotes: true, gameComments: false });
         await sendPersonalCoachMessage(store, sendOpts("Q3"));
-        expect(mocks.personalTurn.mock.calls[2][2].writesGameNotes).toBe(false);
+        expect(input(2).writesGameNotes).toBe(true);
+        expect(input(2).writesGameComments).toBe(false);
+        store.set(coachWritesAtom, UNREADABLE_COACH_WRITES);
+        await sendPersonalCoachMessage(store, sendOpts("Q4"));
+        expect(input(3).writesGameNotes).toBe(false);
+        expect(input(3).writesGameComments).toBe(false);
     });
 
     test("a settled turn reads an earlier answer's loaded changes again and bumps the notebook once they were undone", async () => {

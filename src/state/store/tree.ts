@@ -80,6 +80,7 @@ import {
     getEffectiveGameEnd,
     getEffectiveTermination,
     getResolvedPathLength,
+    pathAcrossTrees,
     acceptsStartingComment,
     MAX_GAME_END_TERMINATION_LENGTH,
     treeIterator,
@@ -283,6 +284,12 @@ export interface TreeStoreState extends TreeState {
     setPracticePath: (path: number[] | null) => void;
 
     setState: (state: CompleteTreeState) => void;
+    /**
+     * Installs a newer version of the tab's stored game. The same game with other annotations (a
+     * Coach write or undo, an edit elsewhere) stays the same document: the tab keeps its
+     * conversation, review, sessions and cursor (following its moves). Another game replaces it.
+     */
+    installStoredGame: (state: CompleteTreeState) => void;
     reset: () => void;
     save: (stamp?: string, revision?: string) => void;
     setSourceStamp: (stamp: string | null, revision?: string) => void;
@@ -346,6 +353,14 @@ export function subscribeTreeStoreCreated(
 
 export function getCachedTreeStore(tab: string): TreeStore | undefined {
     return treeStores.get(tab);
+}
+
+/** Whether two trees hold the same game: the same start position and main line. */
+export function sameMainLine(current: TreeNode, next: TreeNode): boolean {
+    if (current.fen !== next.fen) return false;
+    const a = getMainLine(current);
+    const b = getMainLine(next);
+    return a.length === b.length && a.every((move, index) => move === b[index]);
 }
 
 function treeReplacementState(tree: CompleteTreeState) {
@@ -1739,6 +1754,22 @@ export const createTreeStore = (
         setState: (state) => {
             if (id) notifyScoresheetReviewEnded(id);
             set(() => treeReplacementState(state));
+        },
+
+        installStoredGame: (tree) => {
+            if (!sameMainLine(get().root, tree.root)) {
+                get().setState(tree);
+                return;
+            }
+            set((state) => ({
+                ...treeReplacementState(tree),
+                documentId: state.documentId,
+                coachSession: state.coachSession,
+                scoresheetReview: state.scoresheetReview,
+                puzzleSession: state.puzzleSession,
+                report: state.report,
+                position: pathAcrossTrees(state.root, state.position, tree.root),
+            }));
         },
 
         reset: () => {

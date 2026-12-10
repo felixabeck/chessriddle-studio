@@ -618,6 +618,30 @@ export function getResolvedPathLength(root: PathWalkNode, path: readonly unknown
 }
 
 /**
+ * The path in `next` that plays the moves `path` plays in `current`, as far as `next` holds them:
+ * a cursor kept across a newer version of the same game follows its moves, never its indices.
+ */
+export function pathAcrossTrees(
+    current: TreeNode,
+    path: readonly number[],
+    next: TreeNode,
+): number[] {
+    const result: number[] = [];
+    let from = current;
+    let to = next;
+    for (const index of path) {
+        const child = from.children[index];
+        if (!child) break;
+        const at = to.children.findIndex((candidate) => candidate.san === child.san);
+        if (at < 0) break;
+        result.push(at);
+        from = child;
+        to = to.children[at];
+    }
+    return result;
+}
+
+/**
  * Whether the move at `path` can carry a comment in front of it. PGN keeps one comment slot
  * between two moves of a line, so a separate "before" comment exists only where a move opens a
  * variation: it is an alternative to its parent's main continuation. A move that already carries

@@ -65,7 +65,9 @@ vi.mock("@/platform/native", () => ({
 }));
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 
-const { closingTabsAtom } = await import("./atoms");
+const { closingTabsAtom, tabsAtom } = await import("./atoms");
+const { tabStorage } = await import("./store/tabStorage");
+const { MAX_BUSY_GAMES } = await import("./coachGameTabs");
 const {
     boundPersonalConversation,
     personalCoachNoticeAcceptedAtom,
@@ -255,6 +257,78 @@ describe("the board part of a personal turn (step 4, K1)", () => {
             { role: "user", text: "What now?" },
             { role: "assistant", text: "Play [[Nf3]]." },
         ]);
+    });
+
+    test("names the stored game behind a clean board tab and the games open with unsaved changes (area 2)", async () => {
+        const atoms = acceptedStore();
+        const database: DatabaseHandle = { id: { id: "games-db" }, kind: "database" };
+        const tab = "cccccccc-cccc-4ccc-8ccc-000000000001";
+        tabs.push(tab);
+        const tree = createTreeStore(tab);
+        tree.getState().setState(defaultTree());
+        tree.getState().makeMoves({ payload: ["e4", "e5"] });
+        tree.getState().save("b".repeat(64));
+        const busyTab = "cccccccc-cccc-4ccc-8ccc-000000000002";
+        tabStorage.seed(busyTab, { ...defaultTree(), dirty: true });
+        atoms.set(
+            tabsAtom,
+            [
+                {
+                    value: tab,
+                    name: "Game",
+                    type: "analysis",
+                    gameOrigin: { kind: "database", database, gameId: 7 },
+                },
+                {
+                    value: busyTab,
+                    name: "Busy",
+                    type: "analysis",
+                    gameOrigin: { kind: "database", database, gameId: 9 },
+                },
+            ],
+            tab,
+        );
+        mocks.personalTurn.mockResolvedValue(completedBoard);
+        try {
+            await sendPersonalCoachMessage(atoms, request(boardSend(tab, tree)));
+            let input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+            expect(input.board?.storedGame).toEqual({ kind: "database", database, gameId: 7 });
+            expect(input.busyGames).toEqual([{ kind: "database", database, gameId: 9 }]);
+            expect(input.writesGameComments).toBe(true);
+
+            // Unsaved changes on the board: the board names no stored game.
+            tree.getState().setComment("an edit");
+            await sendPersonalCoachMessage(atoms, request(boardSend(tab, tree)));
+            input = mocks.personalTurn.mock.calls[1][2] as PersonalTurnInput;
+            expect(input.board?.storedGame).toBeUndefined();
+        } finally {
+            tabStorage.remove(busyTab);
+        }
+    });
+
+    test("more games open with unsaved changes than a turn names write no comments", async () => {
+        const atoms = acceptedStore();
+        const database: DatabaseHandle = { id: { id: "games-db" }, kind: "database" };
+        const busy = Array.from({ length: MAX_BUSY_GAMES + 1 }, (_, index) => {
+            const value = `dddddddd-dddd-4ddd-8ddd-${String(index).padStart(12, "0")}`;
+            tabStorage.seed(value, { ...defaultTree(), dirty: true });
+            return {
+                value,
+                name: "Busy",
+                type: "analysis" as const,
+                gameOrigin: { kind: "database" as const, database, gameId: index + 1 },
+            };
+        });
+        atoms.set(tabsAtom, busy, busy[0].value);
+        mocks.personalTurn.mockResolvedValue(completedBoard);
+        try {
+            await sendPersonalCoachMessage(atoms, request());
+            const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+            expect(input.writesGameComments).toBe(false);
+            expect(input).not.toHaveProperty("busyGames");
+        } finally {
+            for (const tab of busy) tabStorage.remove(tab.value);
+        }
     });
 
     test("carries the chosen reference database, as the board's own turn does", async () => {

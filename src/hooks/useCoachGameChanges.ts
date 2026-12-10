@@ -1,0 +1,53 @@
+import { useStore } from "jotai";
+import { useCallback } from "react";
+import { useTranslation } from "react-i18next";
+import { useSWRConfig } from "swr";
+import type { CoachGameChanged } from "@/bindings";
+import { refreshDatabaseGameQueriesOrNotify } from "@/components/databases/databaseMutation";
+import { notifyListenerError } from "@/components/files/notifyError";
+import { recordDatabaseWrite } from "@/platform/databaseWrites";
+import { tauriSubscriptions } from "@/platform/tauri";
+import { useTauriListener } from "@/platform/useTauriListener";
+import { tabsAtom } from "@/state/atoms";
+
+/**
+ * Brings open views to a game the Coach wrote or restored, whatever started it (a turn, Undo in
+ * an answer or on the Notebook page, the Coach's own undo tool).
+ *
+ * Mounted application-wide: a turn keeps writing while the Coach page is closed, and an undo can
+ * come from the Notebook page while the game's tab is in the background.
+ */
+export function useCoachGameChanges() {
+    const { t } = useTranslation();
+    const { cache, mutate } = useSWRConfig();
+    const store = useStore();
+    const subscribe = useCallback(
+        (listener: (event: { payload: CoachGameChanged }) => void) =>
+            tauriSubscriptions.coachGameChanged(listener),
+        [],
+    );
+    useTauriListener(
+        subscribe,
+        async ({ payload }) => {
+            // Loaded on the first change, so the window's shell does not carry it.
+            const refreshes: Promise<unknown>[] = [
+                import("@/state/coachGameTabs").then(({ refreshCoachGameTabs }) =>
+                    refreshCoachGameTabs({ getTabs: () => store.get(tabsAtom) }, payload),
+                ),
+            ];
+            if (payload.database) {
+                recordDatabaseWrite([payload.database]);
+                refreshes.push(
+                    refreshDatabaseGameQueriesOrNotify({
+                        file: payload.database,
+                        cache,
+                        mutate,
+                        refreshFailedTitle: t("Databases.Game.SavedRefreshFailed"),
+                    }),
+                );
+            }
+            await Promise.all(refreshes);
+        },
+        { onError: notifyListenerError },
+    );
+}

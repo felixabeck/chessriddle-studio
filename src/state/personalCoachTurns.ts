@@ -1,4 +1,5 @@
 import type {
+    BusyGameInput,
     CoachChangeRecord,
     PersonalBoardInput,
     PersonalLookupInput,
@@ -26,7 +27,7 @@ import {
 } from "./aiTurnController";
 import { coachWritesAtom } from "./atoms/coachWrites";
 import { fileWorkspaceAtom } from "./atoms/directories";
-import { closingTabsAtom } from "./atoms/tabs";
+import { closingTabsAtom, tabsAtom } from "./atoms/tabs";
 import { readPageContext } from "./pageContext";
 import { servePersonalTools } from "./personalToolOwner";
 import type { PersonalBoardSend } from "./personalCoachBoard";
@@ -130,6 +131,11 @@ type PersonalTurnPrepared = {
     overview?: PersonalOverviewInput;
     /** The ready review sources a note the Coach writes reads its game from (area 1). */
     reviewSources?: ReviewSourceInput[];
+    /**
+     * The stored games open with unsaved changes, which the Coach's comments leave alone (area 2);
+     * `null` when there are too many to name, so the turn writes no comments.
+     */
+    busyGames?: BusyGameInput[] | null;
 };
 
 let nextChangeRequestToken = 0;
@@ -340,7 +346,23 @@ const controller = createAiTurnController<
                 (): PersonalOverviewInput => ({ kind: "unavailable", reason: "repertoire" }),
             ),
         ]);
-        return { digest, pageText, board, lookup, overview, reviewSources };
+        // Read last, when the turn is about to start: the games open with unsaved changes, and the
+        // stored game behind the board while its tab shows it unchanged (area 2).
+        const { boardStoredGame, busyGames } = await import("./coachGameTabs");
+        const tabs = atoms.get(tabsAtom);
+        const storedGame =
+            board && request.board
+                ? boardStoredGame(tabs, request.board.tab, request.board.tree)
+                : undefined;
+        return {
+            digest,
+            pageText,
+            board: board && storedGame ? { ...board, storedGame } : board,
+            lookup,
+            overview,
+            reviewSources,
+            busyGames: busyGames(tabs),
+        };
     },
     isPrepareCancelled: (prepared) =>
         prepared.digest.kind === "cancelled" || prepared.board === null,
@@ -371,6 +393,10 @@ const controller = createAiTurnController<
             ...(prepared.overview ? { overview: prepared.overview } : {}),
             // Read when the turn starts: the native side offers game-note writing only when on.
             writesGameNotes: atoms.get(coachWritesAtom).gameNotes,
+            // Without a complete list of the games open with unsaved changes, no comment is written.
+            writesGameComments:
+                atoms.get(coachWritesAtom).gameComments && prepared.busyGames != null,
+            ...(prepared.busyGames?.length ? { busyGames: prepared.busyGames } : {}),
             ...(prepared.reviewSources?.length ? { reviewSources: prepared.reviewSources } : {}),
         };
         // The window serves the repertoire, preparation and practice tools of this turn; the

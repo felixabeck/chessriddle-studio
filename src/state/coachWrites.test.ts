@@ -19,21 +19,35 @@ function storageOf(value: string | null | (() => never)) {
     };
 }
 
-describe("the Coach's write access preference (area 1)", () => {
-    test("an absent value reads as game notes on", () => {
+describe("the Coach's write access preference (areas 1 and 2)", () => {
+    test("an absent value reads as both switches on", () => {
         const { storage } = storageOf(null);
         expect(createCoachWritesStorage(storage).getItem("k", DEFAULT_COACH_WRITES)).toEqual({
-            version: 1,
+            version: 2,
             gameNotes: true,
+            gameComments: true,
         });
     });
 
     test("a stored choice reads back", () => {
-        const { storage } = storageOf('{"version":1,"gameNotes":false}');
+        const { storage } = storageOf('{"version":2,"gameNotes":true,"gameComments":false}');
         expect(createCoachWritesStorage(storage).getItem("k", DEFAULT_COACH_WRITES)).toEqual({
-            version: 1,
-            gameNotes: false,
+            version: 2,
+            gameNotes: true,
+            gameComments: false,
         });
+    });
+
+    test("a valid version 1 keeps its game-notes choice and turns game comments on", () => {
+        for (const gameNotes of [true, false]) {
+            const { storage, written } = storageOf(JSON.stringify({ version: 1, gameNotes }));
+            expect(createCoachWritesStorage(storage).getItem("k", DEFAULT_COACH_WRITES)).toEqual({
+                version: 2,
+                gameNotes,
+                gameComments: true,
+            });
+            expect(written).toEqual([]);
+        }
     });
 
     test("unreadable storage, invalid JSON, a failed schema or an unknown version write nothing", () => {
@@ -43,7 +57,11 @@ describe("the Coach's write access preference (area 1)", () => {
             '{"version":1}',
             '{"version":1,"gameNotes":"yes"}',
             '{"version":1,"gameNotes":true,"extra":1}',
+            '{"version":1,"gameNotes":true,"gameComments":false}',
             '{"version":2,"gameNotes":true}',
+            '{"version":2,"gameNotes":true,"gameComments":"no"}',
+            '{"version":2,"gameNotes":true,"gameComments":true,"extra":1}',
+            '{"version":3,"gameNotes":true,"gameComments":true}',
             () => {
                 throw new Error("storage unavailable");
             },
@@ -55,6 +73,7 @@ describe("the Coach's write access preference (area 1)", () => {
             );
             expect(written).toEqual([]);
         }
+        expect(UNREADABLE_COACH_WRITES).toMatchObject({ gameNotes: false, gameComments: false });
     });
 
     test("the unreadable sentinel is never written over the stored bytes; a readable value is", () => {
@@ -62,7 +81,7 @@ describe("the Coach's write access preference (area 1)", () => {
         const writes = createCoachWritesStorage(storage);
         writes.setItem("k", UNREADABLE_COACH_WRITES);
         expect(written).toEqual([]);
-        writes.setItem("k", { version: 1, gameNotes: false });
-        expect(written).toEqual(['{"version":1,"gameNotes":false}']);
+        writes.setItem("k", { version: 2, gameNotes: false, gameComments: true });
+        expect(written).toEqual(['{"version":2,"gameNotes":false,"gameComments":true}']);
     });
 });

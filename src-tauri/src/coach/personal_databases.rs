@@ -559,7 +559,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: READ_DB_GAME,
             description: "Read one game of a database by its reference from player_games: the \
-                          headers and the main line in SAN. Databases keep no comments.",
+                          headers and the moves in SAN with the game's comments and variations.",
             parameters: json!({
                 "type": "object",
                 "properties": {

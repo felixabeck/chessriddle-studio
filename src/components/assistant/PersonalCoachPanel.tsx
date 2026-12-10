@@ -323,6 +323,8 @@ function formatRunningActivity(
         : t("PersonalCoach.Noting");
     case "gameNote":
       return t("PersonalCoach.WritingGameNote");
+    case "gameComment":
+      return t("PersonalCoach.WritingGameComments");
     case "findingGames":
       return t("PersonalCoach.FindingGames");
     case "readingGame":
@@ -504,6 +506,8 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
         });
         return;
       }
+      // A game comment has no page of its own (the change line shows no Open for it).
+      if (change.entryKind === "gameComment") return;
       atoms.set(coachSectionAtom, "notebook");
       atoms.set(coachNotebookKindAtom, change.entryKind);
       // A game note opens itself in the Game notes tab (area 1).

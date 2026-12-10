@@ -21,6 +21,10 @@ pub(crate) mod driver;
 pub(crate) mod engine;
 pub(crate) mod error;
 pub(crate) mod game_comment_edit;
+pub(crate) mod game_comment_tools;
+pub(crate) mod game_comments;
+#[cfg(test)]
+mod game_comments_tests;
 pub(crate) mod game_note_game;
 pub(crate) mod game_note_import;
 pub(crate) mod game_note_proposal;
@@ -1577,6 +1581,23 @@ pub(crate) async fn personal_turn(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
 ) -> Result<PersonalTurnUpdate, CoachError> {
+    // The turn may write the Coach's comments into a Library database or restore one (area 2):
+    // it waits while the Databases folder moves.
+    state
+        .folder_switch
+        .wait_for_migration(
+            crate::infra::path_authority::FolderSwitchKind::Database,
+            None,
+        )
+        .await
+        .map_err(|error| match error {
+            crate::error::Error::Cancellation => CoachError::Cancelled,
+            // The move did not finish in time: the app is busy, not the provider.
+            other => {
+                log::warn!("personal turn: the Databases folder wait failed: {other}");
+                CoachError::Busy
+            }
+        })?;
     start_personal_turn(id, ticket, turn, state.inner(), app, window.label()).await
 }
 
@@ -3355,10 +3376,13 @@ mod tests {
                 review_packet: None,
                 debrief: false,
                 note_game: None,
+                stored_game: None,
             }),
             lookup: Default::default(),
             overview: Default::default(),
             writes_game_notes: None,
+            writes_game_comments: None,
+            busy_games: None,
             review_sources: None,
         }
     }
@@ -3588,6 +3612,8 @@ mod tests {
             lookup: Default::default(),
             overview: Default::default(),
             writes_game_notes: None,
+            writes_game_comments: None,
+            busy_games: None,
             review_sources: None,
         };
 
@@ -3793,6 +3819,8 @@ mod tests {
             lookup: Default::default(),
             overview: Default::default(),
             writes_game_notes: None,
+            writes_game_comments: None,
+            busy_games: None,
             review_sources: None,
         };
 

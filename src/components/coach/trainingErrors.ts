@@ -72,5 +72,7 @@ export function formatTrainingErrorMessage(
             return t("Coach.Notebook.Error.WriteFailed");
         case "cancelled":
             return t("Coach.Notebook.Error.Cancelled");
+        case "gameNotRestored":
+            return t("Coach.Notebook.Error.GameNotRestored");
     }
 }

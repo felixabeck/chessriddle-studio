@@ -30,6 +30,8 @@ use super::{
     driver::{self, DrivenTurn, TurnOutcome, UpdateEmitter},
     engine::Analyst,
     error::CoachError,
+    game_comment_tools::{self, BoardStoredGameInput, CommentWriteTools},
+    game_comments::{self, BusyGameInput, CoachGameStore, NativeCoachGames},
     game_note_tools::{self, BoardNoteGameInput, NoteWriteTools, ReviewSourceInput},
     lines::{GameLine, TurnPosition},
     lookup_record::LookupRecord,
@@ -259,6 +261,16 @@ pub(crate) struct PersonalTurnInput {
     #[serde(default)]
     #[specta(optional)]
     pub review_sources: Option<Vec<ReviewSourceInput>>,
+    /// Whether the player lets the Coach write its comments and variations into stored games
+    /// (area 2). An older renderer sends none, and then the Coach writes none.
+    #[serde(default)]
+    #[specta(optional)]
+    pub writes_game_comments: Option<bool>,
+    /// The stored games open in a tab with unsaved changes, in conflict, or unreadable (area 2):
+    /// the Coach writes none of them.
+    #[serde(default)]
+    #[specta(optional)]
+    pub busy_games: Option<Vec<BusyGameInput>>,
 }
 
 /// The board part of a personal turn (step 4, K1): the position, the game, the repertoire, the
@@ -298,6 +310,10 @@ pub(crate) struct PersonalBoardInput {
     #[serde(default)]
     #[specta(optional)]
     pub note_game: Option<BoardNoteGameInput>,
+    /// The stored game behind the board, only while its tab has no unsaved changes (area 2).
+    #[serde(default)]
+    #[specta(optional)]
+    pub stored_game: Option<BoardStoredGameInput>,
 }
 
 /// Source of an activity update during a running personal Coach turn (Carried item 5).
@@ -312,6 +328,8 @@ pub(crate) enum PersonalActivitySource {
     Database,
     /// The Coach writes down the proposed game note (debrief only, K4).
     GameNote,
+    /// The Coach writes its comments and variations into stored games (area 2).
+    GameComment,
     /// The Coach looks through the player's reviewed games (`find_games`, step 4b).
     FindingGames,
     /// The Coach reads one of the player's games (`read_game`); the text names its players.
@@ -595,8 +613,13 @@ pub(crate) struct PersonalTurnRequest {
     pub overview: Option<PersonalOverviewInput>,
     /// The player lets the Coach write game notes (area 1).
     pub writes_game_notes: bool,
-    /// Where reviewed games are read from (area 1).
+    /// Where reviewed games are read from (area 1), and the stable keys of the databases the
+    /// Coach writes and restores games in (area 2).
     pub review_sources: Vec<ReviewSourceInput>,
+    /// The player lets the Coach write game comments (area 2).
+    pub writes_game_comments: bool,
+    /// The stored games the Coach does not write (area 2).
+    pub busy_games: Vec<BusyGameInput>,
 }
 
 impl PersonalTurnRequest {
@@ -622,6 +645,8 @@ pub(crate) struct PersonalBoardRequest {
     pub evidence_key: EvidenceKey,
     /// The board's game for a game note the Coach writes (area 1).
     pub note_game: Option<BoardNoteGameInput>,
+    /// The stored game behind the board (area 2).
+    pub stored_game: Option<BoardStoredGameInput>,
 }
 
 /// What the command claims for a board part (K1): the tab (its board slot and analysis
@@ -782,6 +807,7 @@ fn validate_board(
             debrief: board.debrief,
             evidence_key,
             note_game: board.note_game,
+            stored_game: board.stored_game,
         },
         PersonalBoardClaim {
             tab: board.tab,
@@ -819,6 +845,10 @@ impl PersonalTurnInput {
         let lookup = personal_databases::validate_lookup(self.lookup)?;
         let overview = personal_overview::validate_overview(self.overview)?;
         let review_sources = validate_review_sources(self.review_sources.unwrap_or_default())?;
+        let busy_games = self.busy_games.unwrap_or_default();
+        if busy_games.len() > game_comments::MAX_BUSY_GAMES {
+            return Err(CoachError::InvalidInput);
+        }
 
         Ok(PersonalTurnParts {
             connection: self.connection,
@@ -840,6 +870,8 @@ impl PersonalTurnInput {
                 overview,
                 writes_game_notes: self.writes_game_notes.unwrap_or(false),
                 review_sources,
+                writes_game_comments: self.writes_game_comments.unwrap_or(false),
+                busy_games,
             },
             board_claim,
         })
@@ -1155,6 +1187,8 @@ struct PersonalExecutor<'a, 'b> {
     board: Option<(&'a PersonalBoardRequest, PersonalBoardTools<'a, 'b>)>,
     /// `write_game_notes` and `undo_changes`, in every personal turn (area 1).
     game_notes: NoteWriteTools<'a>,
+    /// `write_game_comments`, while the player lets the Coach write them (area 2).
+    game_comments: CommentWriteTools<'a>,
     /// Counts the executed calls for the turn's log line (step 7, S5).
     usage: &'a TurnUsage,
     record: LookupRecord,
@@ -1167,6 +1201,9 @@ impl PersonalExecutor<'_, '_> {
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
         if let Some(result) = self.game_notes.execute(call, on_activity).await {
+            return result;
+        }
+        if let Some(result) = self.game_comments.execute(call, on_activity).await {
             return result;
         }
         if let Some(result) = self.games.execute(call, on_activity).await {
@@ -1229,6 +1266,8 @@ pub(crate) struct TurnContext {
     /// How the turn asks its window for the renderer-served tools; `None` answers them
     /// unavailable (step 18, G).
     tool_bridge: Option<Arc<dyn PersonalToolBridge>>,
+    /// How the turn writes and restores the player's stored games; `None` writes none (area 2).
+    game_store: Option<Arc<dyn CoachGameStore>>,
 }
 
 impl TurnContext {
@@ -1242,6 +1281,12 @@ impl TurnContext {
     /// The turn reads the player's databases through `access`.
     pub(crate) fn with_lookup_access(mut self, access: Arc<dyn LookupDatabases>) -> Self {
         self.lookup_access = Some(access);
+        self
+    }
+
+    /// The turn writes and restores the player's stored games through `store`.
+    pub(crate) fn with_game_store(mut self, store: Arc<dyn CoachGameStore>) -> Self {
+        self.game_store = Some(store);
         self
     }
 
@@ -1504,6 +1549,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         tool_list.extend(tools::specs_with_game_moves(with_statistics));
     }
     tool_list.extend(game_note_tools::tool_specs(request.writes_game_notes));
+    tool_list.extend(game_comment_tools::tool_specs(request.writes_game_comments));
     let work = if debrief {
         Some(prompt::PersonalWork::Debrief)
     } else {
@@ -1570,6 +1616,24 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
                     analysis_key: board.analysis_key.as_deref(),
                 })
             }),
+            cancellation.clone(),
+        )
+        .with_game_store(context.game_store.clone()),
+        game_comments: CommentWriteTools::new(
+            Arc::clone(notebook),
+            context.game_store.clone(),
+            Arc::clone(review_cache),
+            request.rules_version,
+            turn_id.to_owned(),
+            request.writes_game_comments,
+            &lookup,
+            &request.review_sources,
+            context.lookup_access.clone(),
+            request
+                .board
+                .as_ref()
+                .and_then(|board| Some((board.stored_game.as_ref()?, board.note_game.as_ref()))),
+            &request.busy_games,
             cancellation.clone(),
         ),
         board,
@@ -1703,6 +1767,7 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
                 PersonalActivitySource::LookingUp
                 | PersonalActivitySource::Noting
                 | PersonalActivitySource::GameNote
+                | PersonalActivitySource::GameComment
                 | PersonalActivitySource::FindingGames
                 | PersonalActivitySource::ReadingGame
                 | PersonalActivitySource::SearchingMaterials
@@ -1894,6 +1959,9 @@ async fn drive_counted_turn<'a, R: tauri::Runtime>(
     let mut context = TurnContext::new(start.take_transcript());
     if let Some(access) = native_lookup_access(app, turn_id) {
         context = context.with_lookup_access(access);
+    }
+    if let Some(store) = NativeCoachGames::of(app) {
+        context = context.with_game_store(store);
     }
     if let Some(bridge) = tool_bridge {
         context = context.with_tool_bridge(bridge);
@@ -2454,6 +2522,8 @@ pub(crate) mod tests {
             lookup: Default::default(),
             overview: Default::default(),
             writes_game_notes: false,
+            writes_game_comments: false,
+            busy_games: Vec::new(),
             review_sources: Vec::new(),
         }
     }
@@ -2508,6 +2578,8 @@ pub(crate) mod tests {
             lookup: Default::default(),
             overview: Default::default(),
             writes_game_notes: None,
+            writes_game_comments: None,
+            busy_games: None,
             review_sources: None,
         };
         assert_eq!(
@@ -2536,6 +2608,8 @@ pub(crate) mod tests {
                 lookup: Default::default(),
                 overview: Default::default(),
                 writes_game_notes: None,
+                writes_game_comments: None,
+                busy_games: None,
                 review_sources: None,
             };
         let packet = |bytes: usize| PersonalGamesDigest::Packet {
@@ -2584,6 +2658,8 @@ pub(crate) mod tests {
             lookup: Default::default(),
             overview: Default::default(),
             writes_game_notes: None,
+            writes_game_comments: None,
+            busy_games: None,
             review_sources: None,
         };
         assert_eq!(over_lang.into_parts().err(), Some(CoachError::InvalidInput));
@@ -2618,6 +2694,8 @@ pub(crate) mod tests {
             lookup: Default::default(),
             overview: Default::default(),
             writes_game_notes: None,
+            writes_game_comments: None,
+            busy_games: None,
             review_sources: None,
         };
         let overview = |text: &str| {
@@ -2638,6 +2716,8 @@ pub(crate) mod tests {
         let control = PersonalTurnInput {
             overview: overview("White\u{7}"),
             writes_game_notes: None,
+            writes_game_comments: None,
+            busy_games: None,
             review_sources: None,
             history: vec![],
             ..valid.clone()
@@ -2667,6 +2747,8 @@ pub(crate) mod tests {
             lookup: Default::default(),
             overview: Default::default(),
             writes_game_notes: None,
+            writes_game_comments: None,
+            busy_games: None,
             review_sources: None,
         };
 
@@ -5497,6 +5579,7 @@ pub(crate) mod tests {
             review_packet: None,
             debrief: false,
             note_game: None,
+            stored_game: None,
         }
     }
 
@@ -5519,6 +5602,8 @@ pub(crate) mod tests {
             lookup: Default::default(),
             overview: Default::default(),
             writes_game_notes: None,
+            writes_game_comments: None,
+            busy_games: None,
             review_sources: None,
         }
     }

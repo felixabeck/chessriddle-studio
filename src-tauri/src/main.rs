@@ -2215,6 +2215,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::personal_bridge::PersonalToolCancel,
             coach::ScoresheetPhotosDropped,
             library_sync::LibrarySyncChanged,
+            coach::game_comments::CoachGameChanged,
             pgn_drop::PgnFileDrag
         ));
 
@@ -4912,19 +4913,47 @@ mod blocking_offload_scans {
             "{lichess_runtime}"
         );
 
-        for (command, core_name, owner_name) in [
-            ("delete_game", "delete_game_core", "delete_game_core"),
-            ("move_games", "move_games_core", "move_games_core"),
-            ("write_game", "write_game_core", "mutate_game_core"),
-            ("set_game_section", "mutate_game_core", "mutate_game_core"),
+        let pgn = include_str!("pgn.rs");
+        // The command and the Coach's game writes share one owner that takes the app state.
+        let write_command = body_at_indent(pgn, "pub async fn write_game(");
+        assert_eq!(
+            write_command.matches("write_game_with_state(").count(),
+            1,
+            "{write_command}"
+        );
+        for (signature, command, core_name, owner_name) in [
             (
+                "pub async fn",
+                "delete_game",
+                "delete_game_core",
+                "delete_game_core",
+            ),
+            (
+                "pub async fn",
+                "move_games",
+                "move_games_core",
+                "move_games_core",
+            ),
+            (
+                "pub(crate) async fn",
+                "write_game_with_state",
+                "write_game_core",
+                "mutate_game_core",
+            ),
+            (
+                "pub async fn",
+                "set_game_section",
+                "mutate_game_core",
+                "mutate_game_core",
+            ),
+            (
+                "pub async fn",
                 "set_game_orientation",
                 "mutate_game_core",
                 "mutate_game_core",
             ),
         ] {
-            let pgn = include_str!("pgn.rs");
-            let body = body_at_indent(pgn, &format!("pub async fn {command}("));
+            let body = body_at_indent(pgn, &format!("{signature} {command}("));
             let core = format!("{core_name}(");
             assert!(
                 body.contains("state.operations.accept("),
@@ -7034,10 +7063,6 @@ mod blocking_offload_scans {
                 "runs LLM-only Assistant turn over HTTPS; never opens Database/Puzzle/Engine roots",
             ),
             (
-                "personal_turn",
-                "runs personal Coach turn reading the app-data notebook store over HTTPS and, read-only, the player's databases through their path-authority grants; never builds a search index or opens Puzzle/Engine roots",
-            ),
-            (
                 "personal_tool_answer",
                 "delivers the window's answer to a pending renderer-served Coach tool call in memory only; no filesystem access",
             ),
@@ -7356,14 +7381,6 @@ mod blocking_offload_scans {
             (
                 "notebook_list_coach_changes",
                 "lists Coach change log records (all of one turn or newest 50) in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
-            ),
-            (
-                "notebook_undo_coach_change",
-                "undoes one Coach change log record in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
-            ),
-            (
-                "notebook_undo_coach_turn",
-                "undoes every Coach change of one turn in app-owned Coach root (notebook.db3) and removes the files of Coach-created materials it removed in the app-owned material store only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_get_player_profile",

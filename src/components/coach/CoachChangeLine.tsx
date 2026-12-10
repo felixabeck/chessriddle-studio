@@ -1,9 +1,11 @@
 import { Badge, Button, Group, Text } from "@mantine/core";
+import { useStore } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CoachChangeAction, CoachChangeRecord, NotebookError } from "@/bindings";
-import { notebookErrorCode } from "@/platform/coach";
+import { NotebookCommandError, notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { loadTurnDatabases } from "@/utils/coach/lookupDatabases";
 import classes from "./CoachPage.module.css";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
@@ -33,15 +35,35 @@ function formatChangeAction(
 type UndoAllState =
   | { status: "idle" }
   | { status: "running" }
-  | { status: "done"; skipped: number }
+  | { status: "done"; skipped: number; failed: number }
   | { status: "failed"; code: NotebookError };
+
+/**
+ * The game sources an undo restores the Coach's game comments in (area 2): the Library's
+ * databases and collections by their stable key, read when the player undoes. When game comments
+ * are among the changes and the Library cannot be listed, the undo fails as "not restored", so
+ * the player can try again, instead of reporting the games as changed in the meantime.
+ */
+function useUndoSources() {
+  const store = useStore();
+  return useCallback(
+    async (restoresGames: boolean) => {
+      const { lookup, reviewSources } = await loadTurnDatabases(store);
+      if (restoresGames && lookup.kind === "unavailable") {
+        throw new NotebookCommandError("gameNotRestored");
+      }
+      return reviewSources;
+    },
+    [store],
+  );
+}
 
 /**
  * "Undo all" under an answer (Coach write access, area 1): undoes every change of the answer's
  * turn that can still be undone, says how many could not, and lets the host reload the lists.
- * Shown only while two or more of the answer's changes can be undone. A failed undo changed
- * nothing (the store undoes a turn in one transaction), so it shows its error and reloads
- * nothing.
+ * Shown only while two or more of the answer's changes can be undone. Games are restored one by
+ * one before the notebook's own changes (area 2), so a failed undo may have undone some: the
+ * host reloads the lists either way.
  */
 export function CoachUndoAll({
   turnId,
@@ -68,24 +90,30 @@ export function CoachUndoAll({
     setState({ status: "idle" });
   }, [turnId]);
   const undoable = changes.filter((change) => change.canUndo && !change.undone).length;
+  const undoSources = useUndoSources();
 
   const handleUndoAll = useCallback(async () => {
     const token = ++requestTokenRef.current;
     setState({ status: "running" });
     try {
-      const result = await tauri.notebookUndoCoachTurn(turnId);
+      const restoresGames = changes.some(
+        (change) => change.entryKind === "gameComment" && change.canUndo && !change.undone,
+      );
+      const result = await tauri.notebookUndoCoachTurn(turnId, await undoSources(restoresGames));
       if (!mountedRef.current || requestTokenRef.current !== token) return;
-      setState({ status: "done", skipped: result.skipped });
+      setState({ status: "done", skipped: result.skipped, failed: result.failed });
       onUndone();
     } catch (error) {
       if (!mountedRef.current || requestTokenRef.current !== token) return;
       const code = notebookErrorCode(error);
       setState(code === "cancelled" ? { status: "idle" } : { status: "failed", code });
+      onUndone();
     }
-  }, [onUndone, turnId]);
+  }, [changes, onUndone, turnId, undoSources]);
 
   const skippedNote = state.status === "done" && state.skipped > 0;
-  if (undoable < 2 && !skippedNote && state.status !== "failed") return null;
+  const failedNote = state.status === "done" && state.failed > 0;
+  if (undoable < 2 && !skippedNote && !failedNote && state.status !== "failed") return null;
   return (
     <Group gap="xs" align="center" wrap="wrap" data-testid="coach-changes-undo-all">
       {undoable >= 2 && (
@@ -103,6 +131,11 @@ export function CoachUndoAll({
       {skippedNote && (
         <Text size="xs" c="dimmed" data-testid="coach-changes-undo-all-skipped">
           {t("Coach.Notebook.Changes.UndoAllSkipped", { skipped: state.skipped })}
+        </Text>
+      )}
+      {failedNote && (
+        <Text size="xs" c="danger" data-testid="coach-changes-undo-all-games-failed">
+          {t("Coach.Notebook.Changes.UndoAllGamesFailed", { failed: state.failed })}
         </Text>
       )}
       {state.status === "failed" && (
@@ -148,6 +181,7 @@ export function CoachChangeLine({
   const [undoState, setUndoState] = useState<UndoState>({ status: "idle" });
   const mountedRef = useRef(true);
   const requestTokenRef = useRef(0);
+  const undoSources = useUndoSources();
 
   useEffect(() => {
     mountedRef.current = true;
@@ -166,7 +200,10 @@ export function CoachChangeLine({
     const token = ++requestTokenRef.current;
     setUndoState({ status: "running" });
     try {
-      await tauri.notebookUndoCoachChange(change.id);
+      await tauri.notebookUndoCoachChange(
+        change.id,
+        await undoSources(change.entryKind === "gameComment"),
+      );
       if (!mountedRef.current || requestTokenRef.current !== token) return;
       setUndoState({ status: "undone" });
       onUndone?.(change);
@@ -190,7 +227,7 @@ export function CoachChangeLine({
       }
       setUndoState({ status: "failed", code });
     }
-  }, [change, onStoreFatal, onUndone]);
+  }, [change, onStoreFatal, onUndone, undoSources]);
 
   const isUndone = change.undone || undoState.status === "undone";
   const isRunning = undoState.status === "running";
@@ -219,13 +256,16 @@ export function CoachChangeLine({
           </Badge>
           {(change.entryKind === "material" ||
             change.entryKind === "lesson" ||
-            change.entryKind === "gameNote") && (
+            change.entryKind === "gameNote" ||
+            change.entryKind === "gameComment") && (
             <Text size="sm" c="dimmed" data-testid={`coach-change-kind-${change.id}`}>
               {change.entryKind === "material"
                 ? t("Coach.Notebook.Changes.Kind.Material")
                 : change.entryKind === "gameNote"
                   ? t("Coach.Notebook.Changes.Kind.GameNote")
-                  : t("Coach.Notebook.Kind.Lesson")}
+                  : change.entryKind === "gameComment"
+                    ? t("Coach.Notebook.Changes.Kind.GameComment")
+                    : t("Coach.Notebook.Kind.Lesson")}
             </Text>
           )}
           <Text size="sm" fw={500} className={classes.coachChangeLineTitle}>
@@ -239,7 +279,8 @@ export function CoachChangeLine({
         </Group>
 
         <Group gap="xs" align="center" wrap="nowrap" className={classes.coachChangeLineActions}>
-          {onOpen && (
+          {/* A game comment's game is opened from the answer's game links. */}
+          {onOpen && change.entryKind !== "gameComment" && (
             <Button
               size="xs"
               variant="subtle"

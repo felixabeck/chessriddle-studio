@@ -70,7 +70,8 @@ function useInstallTree(
       deferTreeView(store);
       try {
         const previousHeaders = store.getState().headers;
-        store.getState().setState(tree);
+        // Whichever reload reaches the tab first, the same game keeps the tab's own state.
+        store.getState().installStoredGame(tree);
         onInstalled?.(previousHeaders, store.getState().headers);
         const hooks = globalThis as {
           __verifyAppRecordTreeApplied?: () => void;

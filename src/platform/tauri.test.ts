@@ -842,9 +842,9 @@ test.each([
             case "notebookListCoachChanges":
                 return tauri.notebookListCoachChanges(null);
             case "notebookUndoCoachChange":
-                return tauri.notebookUndoCoachChange("change-1");
+                return tauri.notebookUndoCoachChange("change-1", []);
             case "notebookUndoCoachTurn":
-                return tauri.notebookUndoCoachTurn("turn-1");
+                return tauri.notebookUndoCoachTurn("turn-1", []);
             case "notebookGetPlayerProfile":
                 return tauri.notebookGetPlayerProfile();
             case "notebookSetPlayerProfileField":
@@ -1293,6 +1293,7 @@ vi.mock("@/bindings/generated", () => ({
             "convertProgress",
             "gameLinkPending",
             "librarySyncChanged",
+            "coachGameChanged",
         ].map((name) => [
             name,
             {
@@ -1429,6 +1430,7 @@ describe("tauri command facade", () => {
         ["databaseContentFailure", "databaseContentFailure"],
         ["gameLinkPending", "gameLinkPending"],
         ["librarySyncChanged", "librarySyncChanged"],
+        ["coachGameChanged", "coachGameChanged"],
     ] as const;
     // Subscriptions with their own tests in this file (normalisation, window events, progress).
     const SPECIALLY_TESTED_SUBSCRIPTIONS = [

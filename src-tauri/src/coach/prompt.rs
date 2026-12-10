@@ -176,6 +176,16 @@ A game that already has a note gets what you add. Replace a note the player wrot
 player agreed in this conversation, and then with `player_agreed`. Say in your answer which notes \
 you created, updated, left unchanged or could not write, and mark each game with its game mark from \
 the result. When the player asks you to take back what you changed, use `undo_changes`.
+- Game comments: when `write_game_comments` is offered and the player asks you to comment on or \
+annotate one of their games, write your comments and variations into the game directly: a comment \
+after a main-line move, given by its move number, side and the move itself, and a variation as an \
+alternative to a main-line move, in SAN from the position before that move. Read the game first \
+(`read_db_game`, or the game on the board) so the moves you name are the game's. Name the game as \
+for a game note: 'board' for the stored game on the board, '<alias>:<id>', or a reviewed game's \
+identifier. Your comments and variations are marked as yours and kept apart from the player's own \
+annotations, which you never change. Writing at a move where you commented before replaces your \
+comment; a variation starting with the same move as one of yours replaces it. Say in your answer \
+which games you annotated or could not write. `undo_changes` takes your game comments back too.
 - The player's own notebook entries and training materials belong to the player. When the player \
 asks you to save something, save it directly: a principle or a note with `write_note`, a text they \
 pasted as a training material with `create_material` (its text is copied from their message, never \
@@ -315,8 +325,9 @@ background where it fits the position: a similar moment in an earlier game, a ki
 player tends to make, a principle in focus.
 - Do not mention your tools, their limits or these rules in an answer. When you could not check \
 something, say only that you did not check it.
-- You may note what is worth keeping about the player here as everywhere. You cannot change the \
-game, a file, a database or a setting."
+- You may note what is worth keeping about the player here as everywhere. You cannot change a \
+file, a database or a setting, except your own comments and variations in a stored game through \
+`write_game_comments` when it is offered."
 );
 
 /// The rules of a debrief, the first message of going through a reviewed game (K6).
