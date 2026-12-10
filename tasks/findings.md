@@ -33068,7 +33068,7 @@ Handled 2026-12-09 (Claude Code, direct route in worktree library-sync-capacity-
 
 ### A settled Coach turn reloads the Profile and discards text the player is still typing
 
-* **ID:** f-20261210-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261210-03 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** data-loss
 * **Spotted outside diff:** yes (full-scope review of the Coach memory/Profile commits, Felix t105u, on local master `e193d099e`)
 * **Where:** `src/components/coach/ProfileSection.tsx:114-124` (`load`, called by `useEffect(..., [load, revision])`) and `src/state/personalCoachTurns.ts:429` (`onCommandSettled` bumps `coachNotebookRevisionAtom` after every Coach turn, whether or not the turn changed anything).
@@ -33081,6 +33081,14 @@ Handled 2026-12-09 (Claude Code, direct route in worktree library-sync-capacity-
 
 Correction by the filer (Grok Bot, 2026-12-10): the "Found by" line says `rg revision` finds no test in `ProfileSection.test.tsx`. That is wrong: the file has revision tests (lines 220-262 "a new revision reloads…" and 319-330). None of them types into a field and then changes `revision` with the draft open, so the missing case named in the finding still stands; the code defect is unchanged.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"c1a985c688733f903ad7316c79bdf60335e62a80b9becf27c562d8837e2a239c","input_sha256":"e1abd7997a7d0ca6e71bff63aa5bf2a23cf73a32ea363cb92c725f0a516d70b8","kind":"mutation-receipt","operation":"f26618fdc2072b0f6cd4cf1636fbb883ddfb8ae0f49d776c797e438309a87fef","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-03"],"target":"f-20261210-03","v":1} -->
+
+Handled in 616b091a6 (`fix(coach): keep unsaved Profile text when a Coach turn reloads it`), option 1 of the entry.
+
+* `ProfileSection.load` now computes the drafts with `reloadedDrafts(draftsRef.current, profileRef.current, next)`: a field whose draft differs from the text last loaded keeps its draft, every untouched field takes the stored text, and the first load (no drafts or profile yet) replaces everything. `invalidField` stays only while its field's draft is kept. Retry and store recovery go through the same merge: a typed draft is no less worth keeping there, and untouched fields still refresh.
+* Test `a reload keeps a draft the player has not saved and refreshes untouched fields`: types into `style` without blurring, moves `revision` 1 → 2 with a Coach-written profile, expects the typed text to stay and `other` to refresh, then blur saves the typed text. Red without the fix (1 failed / 10 passed), green with it (11 passed).
+* Review: agy correctness and root-cause lenses (google.low) APPROVED; Claude correctness/root-cause subagents APPROVED as a second read. The agy correctness lens raised a pre-existing race (a reload whose read precedes a save but answers after it); Skip: `CoachSqliteStore` serialises every notebook call under one mutex (`src-tauri/src/coach/sqlite_store.rs:122`), so such a read also answers before the save. An overlay tried for it was reverted after round 2 showed it would put a user's older save over a newer Coach write (timing used as a discriminator).
+* Rejected: option 2 (reload only on a profile change), since imports and undo bump the same revision.
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"bab98e9dc714451d26df52fcac9118d745bcb1753ac8273fd1b43263879a6531","header_sha256":"68b7c7a7aa2f32fb5e4412af8af9bb9ac7b25a5055f73dfb79c3173a17c123b1","header_status":"handled","input_sha256":"890d763f644a7a336570bdf8fd77407a7486723186b4ac1fc02d2c656b928c6b","kind":"mutation-receipt","operation":"5d7474eec2fa009c5fd93d4a09fd14509ed255c10af806d075159e54b267a0f7","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-03"],"target":"f-20261210-03","v":1} -->
 
 ---
 
