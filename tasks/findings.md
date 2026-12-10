@@ -33061,3 +33061,20 @@ Handled 2026-12-09 (Claude Code, direct route in worktree library-sync-capacity-
   1. **Recommended:** move the "Keeps what `book_open` or `book_info` answered…" comment onto `rememberBookInfo` (adding "at most 16 books, newest first"), leave "Drops what is remembered…" on `forgetBookInfo`, and move the `rememberedBooks` declaration above `clearBookPagesForTests`.
   2. Leave as is. Weaker: the mismatch is the kind of comment that outlives the next edit.
 * **Found by:** review of the book PDF area (065727cca and follow-ups). Verified by reading `src/state/bookPages.ts` in full and the two call sites.
+
+---
+
+## 2026-12-10 — filed through the inbox spool
+
+### A settled Coach turn reloads the Profile and discards text the player is still typing
+
+* **ID:** f-20261210-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** data-loss
+* **Spotted outside diff:** yes (full-scope review of the Coach memory/Profile commits, Felix t105u, on local master `e193d099e`)
+* **Where:** `src/components/coach/ProfileSection.tsx:114-124` (`load`, called by `useEffect(..., [load, revision])`) and `src/state/personalCoachTurns.ts:429` (`onCommandSettled` bumps `coachNotebookRevisionAtom` after every Coach turn, whether or not the turn changed anything).
+* **Defect:** `ProfileSection` reloads on every `revision` change and `load` does `setDrafts(textsOf(next))`, replacing the drafts of all six fields with the stored text. A profile field saves only when it loses focus (`onBlur={() => save(field)}`), so text typed into a focused field, or a draft over its limit that is deliberately not sent, exists only in `drafts`. The reload wipes it. The save-race guard in `save` ("typing after the blur wins") covers a save answering late, not a reload.
+* **Failure scenario:** the player asks the Coach a question in the docked panel, switches to the Coach page's Profile section while the answer streams, and starts typing a field (for example the chess background, up to the question limit). The answer settles, `revision` increments, `load` runs, and the textarea snaps back to the stored text. The typed text is gone with no message; the later blur finds the draft equal to the stored text and saves nothing.
+* **Options:**
+  1. **Recommended:** on a revision reload keep the draft of any field that differs from the text last loaded (track the loaded text per field, or compare with `textsOf(profile)`), and replace only untouched drafts; keep the full replacement for the explicit first load, retry and store-recovery paths. Add a test: type into a field, bump `revision`, expect the draft to stay.
+  2. Reload only when the turn actually changed the profile (the answer's change list names a profile change). Weaker: other revision bumps (imports, undo) still reach the same reload.
+* **Found by:** review of the Profile section (9d9034ec1) against the revision bumps in `personalCoachTurns.ts`. Verified by reading `ProfileSection.tsx` in full, `personalCoachTurns.ts:255-270` and `:420-432`, and that `ProfileSection.test.tsx` has no case for a revision change while a draft is open (`rg revision` finds none).
