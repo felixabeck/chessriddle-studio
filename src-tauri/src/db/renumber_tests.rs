@@ -280,6 +280,28 @@ fn renumber_closes_gaps_and_ignores_the_list_filters() {
 }
 
 #[test]
+fn renumber_refuses_when_a_game_is_missing_from_the_list() {
+    let case = Case::new(3);
+    // A game whose event row is gone (written with foreign keys off) is not in the game list.
+    case.with_db(|db| {
+        db.batch_execute(
+            "PRAGMA foreign_keys = OFF;
+             INSERT INTO Events (Name) VALUES ('Orphaned');
+             UPDATE Games SET EventID = last_insert_rowid() WHERE ID = 2;
+             DELETE FROM Events WHERE Name = 'Orphaned';
+             PRAGMA foreign_keys = ON;",
+        )
+        .unwrap();
+    });
+    let before = case.games();
+    let refused = case.renumber(GameSort::Date, SortDirection::Asc, vec![]);
+    assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
+    assert_eq!(case.games(), before);
+    let stored = case.with_db(|db| games::table.count().get_result::<i64>(db).unwrap());
+    assert_eq!(stored, 3);
+}
+
+#[test]
 fn renumber_returns_new_numbers_and_new_stamps_only_for_current_stamps() {
     let case = Case::new(3);
     let state = case.state();

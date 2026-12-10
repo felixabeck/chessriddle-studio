@@ -207,6 +207,16 @@ pub(super) fn renumber_in_transaction(
     let ids = queries::game_list_ids(db, authority, file, order.into_query(), cancellation)?;
     let games = u32::try_from(ids.len())
         .map_err(|_| Error::ResourceLimit("too many games to renumber".into()))?;
+    // The list joins each game's players, event and site, so a game whose reference is dangling
+    // is not in `ids`, and the rebuild below would drop it with the old table.
+    let stored = games::table.count().get_result::<i64>(db)?;
+    if stored != i64::from(games) {
+        return Err(Error::Conflict(format!(
+            "{} of {stored} games refer to a player, event or site the database does not hold; \
+             renumbering would lose them",
+            stored - i64::from(games)
+        )));
+    }
 
     db.batch_execute(
         "DROP TABLE IF EXISTS temp.RenumberMap;
