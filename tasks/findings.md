@@ -33185,3 +33185,19 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 * **Defect:** the test's timeout window is shorter than what a loaded test runner guarantees, or another timeout path can win the race; either way a red CI run can come from load alone.
 * **Open question:** none; read the test's timing (which deadline races which) before changing it, and prove with a loop of the filtered test under `stress` or a parallel full-suite run.
 * **Proof:** the filtered test passes 50 runs in a row under load, and the full suite passes.
+
+---
+
+## 2026-12-10 — filed through the inbox spool
+
+### A same-game reload keeps the repertoire notation's focus, so lines added outside it stay hidden and e2e (3/3) is red after 580c84c13
+
+* **ID:** f-20261210-10 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.5), build run coach-game-comments, CI wait after pushing 12a050488
+* **CI run:** 48499542329
+* **Repair owner:** Claude Code session 74555936 on tuxedo-atlas, 2026-12-10T09:44:56+01:00
+* **Where:** `src/state/store/tree.ts` `installStoredGame` (from e737f856a), `src/components/boards/useNotationFocus.ts`; failing test `e2e/repertoire-single-tree.spec.ts:134`.
+* **Failure scenario:** a repertoire tab is open on the named position "Open game"; another board adds 1. d4 through "Add lines to a repertoire…". The file reload keeps the main line, so `installStoredGame` keeps the tab's `documentId` (so a running Coach turn stays bound to the board). The notation focus is keyed by `documentId`, so it survives and the new 1. d4 lies outside the shown part: the test finds no `d4` button in `#bottomRight`. First red run 48499037822 (580c84c13, first SHA carrying e737f856a); run 48499542329 for 12a050488. Reproduced in the e2e container.
+* **Defect:** before e737f856a every reload minted a new `documentId`, which dropped the focus; the state-keeping reload lost that effect.
+* **Open question:** none; keep the document id and clear the tab's focus on a same-game reload.
