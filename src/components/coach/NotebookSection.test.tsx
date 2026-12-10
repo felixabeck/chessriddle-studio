@@ -78,6 +78,13 @@ vi.mock("@/components/tabs/TabCommands", () => ({
   useTabCommands: () => ({ showPageTab: vi.fn() }),
 }));
 
+// A small page keeps the paging tests to a handful of cards: 201 real cards rendered twice took
+// longer than the 5 s test timeout on the loaded CI runner (CI run 48509388942).
+vi.mock("@/utils/coach/notebook", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/coach/notebook")>()),
+  NOTEBOOK_PAGE_SIZE: 2,
+}));
+
 vi.mock("@/platform/tauri", () => ({
   tauri: {
     coachAvailable: mocks.coachAvailable,
@@ -2312,16 +2319,16 @@ describe("Coach's notes tab and writer badge", () => {
     expect(host.querySelector('[data-testid="notebook-coach-changes-loading"]')).toBeNull();
   });
 
-  // 201 cards render twice (a full page plus one); CI's runner took over 5 s (f-20261210-11).
   test("a reload after Load more reads as many entries as are shown, page by page (2026-12-10)", async () => {
-    const entries = Array.from({ length: 201 }, (_, i) =>
+    // NOTEBOOK_PAGE_SIZE is 2 in this file: three entries make one full page and one short page.
+    const entries = Array.from({ length: 3 }, (_, i) =>
       makeEntry({ id: `p-${i}`, title: `Principle ${i}` }),
     );
     const page = (offset: number) =>
       makeListResult({
-        entries: entries.slice(offset, offset + 200),
-        total: 201,
-        counts: { principles: 201, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        entries: entries.slice(offset, offset + 2),
+        total: 3,
+        counts: { principles: 3, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
       });
     mocks.notebookListEntries.mockImplementation(async ({ offset }: { offset: number }) =>
       page(offset),
@@ -2332,16 +2339,16 @@ describe("Coach's notes tab and writer badge", () => {
       (host.querySelector('[data-testid="notebook-load-more"]') as HTMLButtonElement).click(),
     );
     const cards = () => host.querySelectorAll('[data-testid^="notebook-entry-card-p-"]').length;
-    expect(cards()).toBe(201);
+    expect(cards()).toBe(3);
 
     mocks.notebookListEntries.mockClear();
     await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
     await act(async () => {});
     expect(
       mocks.notebookListEntries.mock.calls.map((call) => (call[0] as { offset: number }).offset),
-    ).toEqual([0, 200]);
-    expect(cards()).toBe(201);
-  }, 20_000);
+    ).toEqual([0, 2]);
+    expect(cards()).toBe(3);
+  });
 
   test("an empty tab stays empty through a reload, with no spinner in between (2026-12-10)", async () => {
     mocks.notebookListEntries.mockResolvedValue(

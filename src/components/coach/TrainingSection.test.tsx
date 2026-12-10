@@ -28,6 +28,7 @@ import {
   TRAINING_MAX_SESSION_MINUTES,
   TRAINING_MAX_SESSION_NOTES,
   TRAINING_MAX_SESSION_TEXT_BYTES,
+  TRAINING_LIST_PAGE_SIZE,
   TRAINING_MAX_WEEKLY_TARGET_MINUTES,
 } from "@/utils/coach/training";
 import {
@@ -86,6 +87,13 @@ vi.mock("react-i18next", () => ({
       params ? `${key}:${JSON.stringify(params)}` : key,
     i18n: { language: "en-US" },
   }),
+}));
+
+// A small page keeps the paging tests to a handful of cards instead of a production page of 100
+// real cards rendered twice, the cost that timed out NotebookSection's twin test on CI.
+vi.mock("@/utils/coach/training", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/coach/training")>()),
+  TRAINING_LIST_PAGE_SIZE: 2,
 }));
 
 vi.mock("@/platform/tauri", () => ({
@@ -907,7 +915,7 @@ describe("TrainingSection", () => {
     });
     expect(mocks.notebookListMaterials).toHaveBeenLastCalledWith({
       includeFinished: true,
-      limit: 100,
+      limit: TRAINING_LIST_PAGE_SIZE,
       offset: 0,
     });
 
@@ -1013,11 +1021,12 @@ describe("TrainingSection", () => {
 
   test("a Coach answer's reload reads every shown page of materials with their files (2026-12-10)", async () => {
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
-    const all = Array.from({ length: 101 }, (_, i) => makeMaterial({ id: `m-${i}` }));
+    // TRAINING_LIST_PAGE_SIZE is 2 in this file: three materials make one full page and one short.
+    const all = Array.from({ length: 3 }, (_, i) => makeMaterial({ id: `m-${i}` }));
     mocks.notebookListMaterials.mockImplementation(async ({ offset }: { offset: number }) =>
       makeMaterialsResult({
-        materials: all.slice(offset, offset + 100),
-        total: 101,
+        materials: all.slice(offset, offset + 2),
+        total: 3,
         // Only the first page could not read its files.
         filesUnavailable: offset === 0,
       }),
@@ -1029,15 +1038,15 @@ describe("TrainingSection", () => {
         ?.click();
     });
     const cards = () => container.querySelectorAll('[data-testid="training-material-card"]');
-    expect(cards()).toHaveLength(101);
+    expect(cards()).toHaveLength(3);
 
     mocks.notebookListMaterials.mockClear();
     await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
     await act(async () => {});
     expect(
       mocks.notebookListMaterials.mock.calls.map((call) => (call[0] as { offset: number }).offset),
-    ).toEqual([0, 100]);
-    expect(cards()).toHaveLength(101);
+    ).toEqual([0, 2]);
+    expect(cards()).toHaveLength(3);
     expect(
       container.querySelector('[data-testid="training-materials-files-unavailable"]'),
     ).not.toBeNull();
@@ -1931,7 +1940,7 @@ describe("TrainingSection", () => {
 
     expect(mocks.notebookListMaterials).toHaveBeenCalledWith({
       includeFinished: true,
-      limit: 100,
+      limit: TRAINING_LIST_PAGE_SIZE,
       offset: 0,
     });
     const minutesInput = document.querySelector(
@@ -2303,7 +2312,7 @@ describe("TrainingSection", () => {
     expect(mocks.notebookListSessionNotes).toHaveBeenLastCalledWith({
       startDate: "2026-11-23",
       endDate: "2026-11-29",
-      limit: 100,
+      limit: TRAINING_LIST_PAGE_SIZE,
       offset: 1,
     });
     expect(container.textContent).toContain("Page one note");
