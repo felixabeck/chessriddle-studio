@@ -24,6 +24,7 @@ import {
     lineToTree,
     nextInNotationOrder,
     normalizeTreeHalfMoves,
+    pathAcrossTrees,
     practiceCardNodes,
     rootHalfMoves,
     treeIterator,
@@ -144,6 +145,26 @@ test("normalizing a branched tree completes and derives every ply from its depth
     expect([root.halfMoves, first.halfMoves, reply.halfMoves, sibling.halfMoves]).toEqual([
         45, 46, 47, 46,
     ]);
+});
+
+describe("pathAcrossTrees", () => {
+    test("follows the moves into the newer tree and stops where either tree ends", () => {
+        const current = fixtureNode("root", {
+            children: [fixtureNode("e4", { children: [fixtureNode("e5")] }), fixtureNode("d4")],
+        });
+        const next = fixtureNode("root", {
+            children: [fixtureNode("d4"), fixtureNode("e4", { children: [fixtureNode("c5")] })],
+        });
+        expect(pathAcrossTrees(current, [0], next)).toEqual([1]);
+        // The newer tree does not hold 1... e5: the path ends at 1. e4.
+        expect(pathAcrossTrees(current, [0, 0], next)).toEqual([1]);
+        // An index past the current tree's moves ends the path there, without throwing.
+        expect(pathAcrossTrees(current, [1, 3], next)).toEqual([0]);
+        expect(pathAcrossTrees(current, [0, 3], next)).toEqual([1]);
+        expect(pathAcrossTrees(current, [5], next)).toEqual([]);
+        // Nothing after the missing move is followed.
+        expect(pathAcrossTrees(current, [5, 0], next)).toEqual([]);
+    });
 });
 
 describe("game display name", () => {

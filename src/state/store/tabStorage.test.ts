@@ -3908,6 +3908,15 @@ test("tab storage keeps the Coach's marks where they belong and reads invalid or
     expect(hydrated.root.children[0].coachLine).toBeUndefined();
 });
 
+test("legacy migration lifts a Coach comment that is the only mark in a move's commands", () => {
+    const legacy = treeWithPaths({});
+    legacy.root.children[0].commands = "[%crcoach Only this.]";
+
+    const migrated = migrateTreeForStorage(legacy) as ReturnType<typeof defaultTree>;
+    expect(migrated.root.children[0].coachComment).toBe("Only this.");
+    expect(migrated.root.children[0].commands).toBe("");
+});
+
 test("legacy migration lifts the Coach's marks out of comments and commands, a line mark only on a variation's first move", () => {
     const legacy = treeWithPaths({});
     legacy.root.children[0].comment = "[%crcoach Good.] [%crcoachline] Mine";
