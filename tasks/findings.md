@@ -33130,6 +33130,9 @@ Correction to the failure scenario: "the default database is never offered again
 Fixed in 20c9160bb (option 1). `FindPlayerPopover` now uses the kept `chosenKey` only while `readable` still contains it, otherwise `defaultKey`; both keys go through one `isReadable` check. New `FindPlayerPopover.test.tsx` picks a second database, re-renders without it and asserts the Select shows the default database and the name search, not "no database"; it fails with the fix reverted ("expected 'Other' to be 'Primary'"). Rejected: option 2 (reset in `onClose`), which forgets a deliberate choice between two uses. Lenses review-correctness and review-root-cause: APPROVED.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"38ad3262edb7b88ffb7c3f7438a16ce022be7ca0550b841246feecc4496c8058","header_sha256":"43d83d92b0eb6b3eda3d8d827efcc4b6b175c235e3b439d6a5c716d1c27f193f","header_status":"handled","input_sha256":"97c5d684fb169902af5c19e5b67faaadd9d81712ca6e09cae2324d78daf7e242","kind":"mutation-receipt","operation":"480b2c8eda9fe780a651c40174e8db2a32be82e1d782cf640d77c9f52148337a","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-05"],"target":"f-20261210-05","v":1} -->
 
+Hash correction: after a rebase onto 19106fb70 the fix is commit 9f82097e9 (was 20c9160bb before the rebase).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"99f52e15bbea4e142c409bd33f962ca2aefe5246a7fe662cd38c2b606c9fb45a","input_sha256":"a5980ffbb2edb829b6162c93cd35967dd05aa47e916338d1d41d5a325b9ee8bb","kind":"mutation-receipt","operation":"9b8714acb9f84539734928d5e8c13842d19aedb055406464f434f9177f9885a7","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-05"],"target":"f-20261210-05","v":1} -->
+
 ---
 
 ## 2026-12-10 — filed through the inbox spool
