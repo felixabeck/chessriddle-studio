@@ -33218,3 +33218,20 @@ Correction to the failure scenario: "too large for the open-time `validate_conte
 * **Defect:** the helper releases the held `personal_turn` as soon as the running turn is visible, but the turn invokes `personal_turn` only after its prepare step (games digest, databases, overview) and the read reservation. When the release lands before the command is called, the release is spent on nothing and the held call never returns, so the answer never comes. The test races the mock, not the product.
 * **Open question:** none; check how `__E2E_TAURI__.release` treats a release with no held call (queue it or wait for the call), and make the helper wait until the command was invoked before releasing.
 * **Proof:** the same `--repeat-each=20` command passes all runs in every coach-board project.
+
+---
+
+## 2026-12-10 — filed through the inbox spool
+
+### The waiting-question push turned CI red: a Notebook reload test times out and three coach-page projects lack the re-recorded snapshots
+
+* **ID:** f-20261210-11 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.5), Coach waiting-question session, CI of the push, 2026-12-10
+* **CI run:** 48509388942
+* **Repair owner:** 3be4a3cb-cd9d-4091-bdf9-daf104f8da1c on tuxedo-felix, 2026-12-10T10:34:54+01:00
+* **Where:** `src/components/coach/NotebookSection.test.tsx` ("a reload after Load more reads as many entries as are shown, page by page"); `e2e/coach-page.spec.ts:3247` and `:3635` in the projects coach-page-dim, coach-page-320 and coach-page-scaled.
+* **Failure scenario:** Test run 48509388942 on `b2793246f`: job frontend fails with "Test timed out in 5000ms" in the 201-entry reload test (it renders 201 cards twice); jobs e2e (1/3) and (3/3) fail on the coach-4b-reading-game and coach-6-reading-material screenshots in those three projects, because only coach-page and coach-page-dark were re-recorded after Send began to show beside Stop while an answer runs. The coach-board-scaled red in the same run is f-20261210-09.
+* **Defect:** the test's cost was measured on the laptop only, and the snapshot prediction named two of the page's five projects.
+* **Open question:** none; give the test a budget that fits CI or make it cheaper, and re-record the six snapshots in the container after reading each diff.
+* **Proof:** a Test run of the repair is green in frontend and all e2e shards apart from the f-20261210-09 flake.
