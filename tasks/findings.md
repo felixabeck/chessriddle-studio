@@ -32943,7 +32943,7 @@ Fixed in 99cafe1b6: a player tab's form takes the popover's initial focus (`data
 
 ### `pnpm verify:app` still waits for the old database route, so 15 real-app database checks fail
 
-* **ID:** f-20261209-09 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261209-09 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
 
 * **Impact class:** tooling
 * **Found by:** explorer-speeds-player-tabs build run (Claude Code), real-app check after installing d7c6f24fa
@@ -32952,6 +32952,8 @@ Fixed in 99cafe1b6: a player tab's form takes the popover's initial focus (`data
 * **Failure scenario:** `pnpm verify:app` on d7c6f24fa (release build of the main checkout): 185 ok, 15 failed — LU2, GO3–GO7, DS2, AO1, AO2, PO1–PO6. Each failure is "timed out waiting for opened database route" (or setup of the same), with renderer state showing `"path":"/database-tabs/<uuid>"`. The workspace-restore, Files, citation and folder checks pass.
 * **Proof:** log of that run, renderer state of GO3: `{"selected":[],"controls":[{"disabled":true,"text":"Open game"}],"path":"/database-tabs/fc99aff2-97eb-427f-9dce-e8e9bbe7f5ee","currentGameRows":[]}`.
 * **Fix:** wait for the database tab route the app now uses (the tab id comes from the opened tab, not the database id) and read the database from that tab, in every route wait of the verifier; then rerun `pnpm verify:app` to green.
+* **Handled (2026-12-10).** `scripts/verify-app.mjs` waits for the open database tab at `/database-tabs/<tab id>` against `pageTabs.databases` (`openedDatabaseTabRecord` / `readOpenedDatabaseTab`, using `databaseTabIdFromPath` and `decodeCompressedOrJson`). DS2 reads `storage_size` from `get_db_info` on that tab's handle (`d-20261209-02`: `pageTabs` does not persist it; `database-view` is retired). LU2 waits for Explore as a `<button>` (`DatabaseLibraryDetail` after `f5e08cbf5`). Commit `77e3252ac`. Proof: `node --test scripts/app-driver-tests.mjs` 57 pass; `pnpm verify:app` LU2, GO3–GO7, DS2, AO1–AO2, PO1–PO6 ok; `pnpm verify:app --database-selection` and `--library-drag` all checks passed. The same default run still failed three loopback sound-server checks (`port 0` / fetch failed / shutdown not signalled); those are outside this finding. **Rejected:** waiting on `/databases/<id>` as a fallback (that path only redirects to a new tab). Review: agy `review-correctness`, `review-root-cause`, `review-tests` (Grok orchestrator, family-separated). r1 REVISE on LU2 Explore `<a>` and helper unit-test gaps: Fix. DS2 assertion-label nit: Skip (historical name still describes the size check).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"3a8ccfa75b43443554aa5cbcb57bb981ae5a31b89b5e6d6afbbadd2516273d96","header_sha256":"7b4270b73b1583acdf0fbe843a796f079fb82cdbe2a1c6662c4951e12746c038","header_status":"handled","input_sha256":"a81261eac65478c1dbfe9c77ae5d7eefac47cf488db2c4ad58042d9e290a1573","kind":"mutation-receipt","operation":"c7cc28d869a71b4714fbbb4c2ce898beb9fa4fb69e6c810438dc895c4b9857ad","options":{"section":null},"request_id_sha256":null,"results":["f-20261209-09"],"target":"f-20261209-09","v":1} -->
 
 ---
 
