@@ -196,7 +196,7 @@ vi.mock("jotai", async () => {
         () => notationSettings.evaluations,
       );
       if (atom === atoms.variations) return notationSettings.showVariations;
-      if (atom === atoms.diagrams) return true;
+      if (atom === atoms.diagrams) return notationSettings.showDiagrams;
       if (atom === atoms.evaluations) return evaluations;
       if (atom === atoms.comments) return notationSettings.showComments;
       if (atom === atoms.opponentPreparation) return prep;
@@ -1560,6 +1560,155 @@ describe("notation follow-scroll", () => {
     }
   });
 
+  // The engine's live score is written into the current move's node: a new root and new node
+  // objects, but neither a cursor move nor a view change.
+  async function writeEngineScore(value: number) {
+    await act(async () =>
+      store.getState().setEngineScore({ value: { type: "cp" as const, value }, wdl: null }),
+    );
+  }
+
+  test("an engine score leaves a list the user scrolled away from where it is (row 71)", async () => {
+    // The cursor sits on the last move; the user has scrolled up to the start of the game.
+    const game = await settled({ start: 40 }, 600);
+    try {
+      // The opening's centring has settled; the user then scrolled to the top.
+      game.queue.flush();
+      game.reset();
+      game.scrollTo(0);
+      await writeEngineScore(31);
+      await writeEngineScore(32);
+      game.queue.flush();
+      expect(virtualizerMock.offsetCalls).toEqual([]);
+      expect(virtualizerMock.indexRequests).toEqual([]);
+      expect(game.viewport.scrollTop).toBe(0);
+    } finally {
+      await game.restore();
+    }
+  });
+
+  test("an engine score during a page turn lets the turn finish", async () => {
+    const game = await settled({ start: 17, reducedMotion: false }, 0);
+    try {
+      await game.goTo(18);
+      game.queue.flushOne();
+      game.advanceClock(75);
+      game.queue.flushOne();
+      expect(virtualizerMock.offsetCalls).toEqual([0, 362.25]);
+      game.reset();
+      await writeEngineScore(20);
+      game.advanceClock(100);
+      game.queue.flush();
+      // The turn runs on to its target and settles there; nothing centres.
+      expect(virtualizerMock.offsetCalls[0]).toBe(414);
+      expect(new Set(virtualizerMock.offsetCalls)).toEqual(new Set([414]));
+      expect(virtualizerMock.indexRequests).toEqual([]);
+    } finally {
+      await game.restore();
+    }
+  });
+
+  test("a step after an engine score still follows instead of centring", async () => {
+    const game = await settled({ start: 17 }, 0);
+    try {
+      await writeEngineScore(20);
+      await game.goTo(18);
+      expect(virtualizerMock.offsetCalls).toEqual([414]);
+      expect(virtualizerMock.indexRequests).toEqual([]);
+    } finally {
+      await game.restore();
+    }
+  });
+
+  test("an engine score right after a click that navigated nowhere leaves the next step a key step", async () => {
+    const game = await settled({ start: 17 }, 0);
+    const child = document.createElement("button");
+    child.addEventListener("click", (event) => event.stopPropagation());
+    game.viewport.append(child);
+    try {
+      // The score lands before the task that drops the click: it replaces the current node.
+      await act(async () => {
+        child.click();
+        store.getState().setEngineScore({ value: { type: "cp" as const, value: 12 }, wdl: null });
+        await new Promise((resolve) => setTimeout(resolve));
+      });
+      // A key step into the bottom margin turns the page; an inherited click would keep it still.
+      await game.goTo(18);
+      expect(virtualizerMock.offsetCalls).toEqual([414]);
+    } finally {
+      child.remove();
+      await game.restore();
+    }
+  });
+
+  test.each([
+    ["Show variations", () => notationSettings.setShowVariations((value) => !value)],
+    ["Show diagrams", () => notationSettings.setShowDiagrams((value) => !value)],
+  ])("%s centres instead of following", async (_name, toggle) => {
+    const game = await settled({ start: 10 }, 0);
+    try {
+      await act(async () => toggle());
+      expect(virtualizerMock.indexRequests).toContainEqual(
+        expect.objectContaining({ align: "center" }),
+      );
+    } finally {
+      await game.restore();
+    }
+  });
+
+  test("another tree in the same tab centres even with an equal cursor path", async () => {
+    const game = await settled({ start: 10 }, 0);
+    const replace = () =>
+      act(async () =>
+        store.getState().setState({
+          ...defaultTree(),
+          root: structuredClone(store.getState().root),
+          position: Array(10).fill(0),
+        }),
+      );
+    try {
+      // The first replacement also drops the first document's fold memory; the second changes
+      // nothing but the document.
+      await replace();
+      game.queue.flush();
+      game.scrollTo(0);
+      game.reset();
+      await replace();
+      expect(virtualizerMock.indexRequests).toContainEqual(
+        expect.objectContaining({ align: "center" }),
+      );
+    } finally {
+      await game.restore();
+    }
+  });
+
+  test("a file install scrolls nothing over the previous rows and centres once it releases the view", async () => {
+    const game = await settled({ start: 5 }, 0);
+    try {
+      game.queue.flush();
+      game.reset();
+      // As the file freshness gate installs a reloaded file: the view keeps the previous tree's
+      // rows while the store already holds the new document and cursor.
+      deferTreeView(store);
+      await act(async () =>
+        store.getState().setState({
+          ...defaultTree(),
+          root: store.getState().root,
+          position: Array(30).fill(0),
+        }),
+      );
+      game.queue.flush();
+      expect(virtualizerMock.offsetCalls).toEqual([]);
+      expect(virtualizerMock.indexRequests).toEqual([]);
+      await act(async () => releaseTreeView(store));
+      expect(virtualizerMock.indexRequests).toContainEqual(
+        expect.objectContaining({ align: "center" }),
+      );
+    } finally {
+      await game.restore();
+    }
+  });
+
   test("a page turn removes its listeners when it settles", async () => {
     const game = await settled({ start: 17, reducedMotion: false }, 0);
     const listeners = trackListeners(game.viewport.parentElement!);
@@ -2854,8 +3003,13 @@ describe("opponent preparation notation filtering", () => {
     const allButton = [...header.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
       (btn) => btn.textContent === "Notation.PreparationAllLines",
     )!;
+    virtualizerMock.indexRequests.length = 0;
     await act(async () => allButton.click());
     expect(prepState.view?.showAllLines).toBe(true);
+    // Showing all lines is a view change with the cursor in place: it centres the current move.
+    expect(virtualizerMock.indexRequests).toContainEqual(
+      expect.objectContaining({ align: "center" }),
+    );
 
     // Re-render / remount keeps showAllLines from tabPreparationViewFamily.
     await act(async () => root.render(null));
@@ -3406,12 +3560,17 @@ describe("repertoire view: focus and folding", () => {
     expect(shown()).toEqual(["e4", "e5", "Nf3", "Nc6"]);
     const header = host.querySelector("[data-notation-focus-header]")!;
     expect(header.textContent).toContain("Notation.Focus.Showing");
+    virtualizerMock.indexRequests.length = 0;
     await act(async () => {
       [...header.querySelectorAll("button")]
         .find((button) => button.textContent === "Notation.Focus.ShowWhole")!
         .click();
     });
     expect(focusState.value).toBeNull();
+    // Clearing the focus is a view change with the cursor in place: it centres the current move.
+    expect(virtualizerMock.indexRequests).toContainEqual(
+      expect.objectContaining({ align: "center" }),
+    );
     expect(host.querySelector("[data-notation-focus-boundary]")).toBeNull();
     // "Open game" titles its continuation, which comes before the alternative 1...c5.
     expect(shown()).toEqual(["e4", "e5", "Nf3", "Nc6", "c5", "Nc3"]);

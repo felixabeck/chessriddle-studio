@@ -147,6 +147,15 @@ const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 type NotationStep = "forward" | "backward" | "jump";
 
+/**
+ * A move path's indices as one comparable value: the cursor and the focus compared across tree
+ * writes that replace the node objects but move neither (the engine's live score on the current
+ * move, an annotation elsewhere).
+ */
+function movePathKey(path: readonly number[]): string {
+  return path.join(",");
+}
+
 function prefersReducedMotion(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia(REDUCED_MOTION_QUERY).matches;
 }
@@ -526,16 +535,18 @@ function GameNotation({
   const storedPreparation = useAtomValue(opponentPreparationAtom);
   const [preparationView, setPreparationView] = useAtom(useTabAtom(tabPreparationViewFamily));
   const viewport = useRef<HTMLDivElement>(null);
-  // Follow-scroll bookkeeping, read and reset by the scroll effect on every run.
+  // Follow-scroll bookkeeping: the scroll effect reads and resets it on every run, and a model
+  // rebuilt in between (a tree write that moved neither the cursor nor the view) refreshes it.
   const previousModel = useRef<NotationRows | null>(null);
   const previousNode = useRef<TreeNode | null>(null);
-  // The current move when a click inside the notation began (set in the viewport's capture phase,
+  // The cursor path when a click inside the notation began (set in the viewport's capture phase,
   // before the move cell navigates). The scroll effect consumes it for the navigation that click
   // caused. A click that navigated nowhere (the current move, a comment, a game reference that
   // stops propagation, empty space) is dropped by a task queued behind the click's dispatch: the
-  // store updates synchronously inside the click, so an unchanged current node then proves the click
-  // did not navigate, and the next key, button or wheel step never inherits it.
-  const notationClickFrom = useRef<TreeNode | null>(null);
+  // store updates synchronously inside the click, so an unchanged cursor path then proves the click
+  // did not navigate, and the next key, button or wheel step never inherits it. The path, not the
+  // node: an engine score written in between replaces the node without moving the cursor.
+  const notationClickFrom = useRef<string | null>(null);
   const notationClickCheck = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const interruptedTarget = useRef<number | null>(null);
   // A heading or side-line toggle keeps its row where it was on screen: the toggled row and its
@@ -696,6 +707,10 @@ function GameNotation({
     store,
     fixedView,
   ]);
+  // Scroll-effect triggers that a tree write keeps equal: the cursor and focus paths by their
+  // indices, not the arrays (the focus path is resolved anew from every root).
+  const positionKey = movePathKey(position);
+  const focusKey = movePathKey(focusPath);
   const startNode = useMemo(() => getNodeAtPath(root, headers.start || []), [root, headers.start]);
 
   // A cursor that lands inside a collapsed or preparation-hidden variation opens it, so the
@@ -703,7 +718,6 @@ function GameNotation({
   // replaces its node, and that must not reopen a variation the user has just collapsed around it.
   const revealedPosition = useRef<string | null>(null);
   useEffect(() => {
-    const positionKey = position.join(",");
     if (revealedPosition.current !== positionKey) {
       revealedPosition.current = positionKey;
       const hiding = collapseKeysOnPath(root, position);
@@ -724,7 +738,7 @@ function GameNotation({
         return next;
       });
     }
-  }, [position, root, hiddenVariations]);
+  }, [position, positionKey, root, hiddenVariations]);
 
   // The same for fold points: when the cursor lands below folded points (a new cursor position, a
   // focus that widened or was cleared, folding that became active, another document), every fold
@@ -732,7 +746,7 @@ function GameNotation({
   const foldsActive = folds !== undefined;
   const revealedFold = useRef<string | null>(null);
   useEffect(() => {
-    const revealKey = `${documentId}|${focusPath.length}|${foldsActive}|${position.join(",")}`;
+    const revealKey = `${documentId}|${focusPath.length}|${foldsActive}|${positionKey}`;
     if (revealedFold.current === revealKey) return;
     revealedFold.current = revealKey;
     if (!foldsActive) return;
@@ -744,7 +758,7 @@ function GameNotation({
       for (const key of folding) next.set(key, false);
       return next;
     });
-  }, [documentId, focusPath.length, foldsActive, position, root, updateFoldStates]);
+  }, [documentId, focusPath.length, foldsActive, position, positionKey, root, updateFoldStates]);
 
   const anchorToggledRow = useCallback(
     (type: ToggleAnchor["type"], node: TreeNode) => {
@@ -824,9 +838,11 @@ function GameNotation({
   }, [documentId]);
 
   useEffect(() => {
-    if (invisible) {
-      // No rows are mounted. Forget the last measured list so revealing centres the current move
-      // through the new-model path instead of following from a position the list never showed.
+    if (invisible || viewDeferred) {
+      // No rows of this tree are mounted: the moves are hidden, or a file install shows the
+      // previous tree's rows until it releases the view. Forget the last measured list so
+      // revealing or the release centres the current move through the new-model path instead of
+      // following from a position the list never showed.
       previousModel.current = null;
       previousNode.current = null;
       return undefined;
@@ -965,7 +981,43 @@ function GameNotation({
       return scrollNotationToIndex(rowVirtualizer, 0, "start");
     }
     return undefined;
-  }, [currentNode, model, rowVirtualizer, invisible, collapseAllRequest]);
+    // Only a cursor move, a view change, hiding or revealing, "Collapse all", or a file install's
+    // deferral and release run this effect. Any other tree write (the engine's live score on the current move, a
+    // report's annotations, an edit elsewhere) rebuilds the model with new node objects, but it
+    // moves no list: a centring would pull the reader back from where they scrolled, and the
+    // effect's cleanup would cut a page turn or centring short (row 71 of the feedback sheet).
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberate, see above
+  }, [
+    positionKey,
+    documentId,
+    viewDeferred,
+    showVariations,
+    showComments,
+    showDiagrams,
+    tableLayout,
+    collapsedVariations,
+    revealedVariations,
+    preparationInChapter,
+    activePreparation?.id,
+    preparationView?.showAllLines,
+    markOpenVariations,
+    fixedView,
+    focusKey,
+    foldStates,
+    foldByDefault,
+    rowVirtualizer,
+    invisible,
+    collapseAllRequest,
+  ]);
+
+  // A model rebuilt without a run of the scroll effect above replaces the node objects, so the
+  // next cursor move compares against the current model and node, not stale ones. Hidden moves
+  // and a deferred view keep the cleared bookkeeping, so revealing or the release still centres.
+  useEffect(() => {
+    if (invisible || viewDeferred || previousModel.current === null) return;
+    previousModel.current = model;
+    previousNode.current = currentNode;
+  }, [model, currentNode, invisible, viewDeferred]);
 
   useHotkeys(keyMap.TOGGLE_BLUR.keys, () => setInvisible((value) => !value), {
     ...backgroundHotkeyOptions,
@@ -1026,11 +1078,14 @@ function GameNotation({
           viewportRef={viewport}
           viewportProps={{
             onClickCapture: () => {
-              const from = store.getState().currentNode();
+              const from = movePathKey(store.getState().position);
               notationClickFrom.current = from;
               clearTimeout(notationClickCheck.current);
               notationClickCheck.current = setTimeout(() => {
-                if (notationClickFrom.current === from && store.getState().currentNode() === from) {
+                if (
+                  notationClickFrom.current === from &&
+                  movePathKey(store.getState().position) === from
+                ) {
                   notationClickFrom.current = null;
                 }
               });

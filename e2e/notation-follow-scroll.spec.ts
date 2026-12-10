@@ -1,13 +1,16 @@
 import type { Page } from "@playwright/test";
 import type { Token } from "../src/bindings/generated";
 import {
+    bestMovesPayload,
     expect,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
     pgnFileCommands,
+    seedAnalysisEngines,
     selectFilesTreeRow,
     test,
     toggleNotationViewOption,
+    type AnalysisRequest,
     type MockScenario,
 } from "./fixtures";
 
@@ -143,6 +146,9 @@ const LAYOUT_TOLERANCE_PX = 2;
 // followNotationMove) and falls back after SETTLE_FRAME_CAP_MS so a stalled rAF cannot sit
 // through the 135 s slow-test budget (f-20261128-05).
 const SETTLE_FRAMES = 3;
+// Frames for a centring to run its course: GameNotation's scrollNotationToIndex checks up to ten
+// times, two frames apart (20 frames), plus a margin; the same count as repertoire-focus.spec.ts.
+const CENTRING_FRAMES = 24;
 const SETTLE_FRAME_CAP_MS = 100;
 // One evaluate of the whole 120-ply walk still exceeded the 135 s slow-test budget on hosted
 // WebKit: rAF inside a long evaluate can stall, so the walk returns to Playwright every chunk
@@ -511,6 +517,84 @@ test("notation-follow-scroll: held arrow key keeps the list with the board while
         moveText(60),
     );
     expectVisible(await followState(page, 1), "after 60 fast steps");
+});
+
+test("notation-follow-scroll: engine results leave the list where the user scrolled it (row 71)", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+}) => {
+    await seedAnalysisEngines(page, [
+        { id: "e2e-engine", name: "E2E Stockfish", handleId: "e2e-engine-handle" },
+    ]);
+    await openLongGame(page, mockScenario);
+    // The cursor on the last move, as after playing through or importing a game.
+    await page.mouse.click(5, 5);
+    await page.keyboard.press("Shift+ArrowDown");
+    await expect(page.locator('[data-notation-current="true"] button').first()).toHaveText(
+        moveText(SANS.length),
+    );
+    await page.getByRole("tab", { name: "Analysis", exact: true }).click();
+    await page.getByRole("button", { name: "Enable engine", exact: true }).click();
+    const lastSearch = () =>
+        page.evaluate(
+            (plies) =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .filter(({ command }) => command === "get_best_moves")
+                    .map(({ args }) => args)
+                    .findLast(
+                        (args) =>
+                            (args as { options: { moves: string[] } }).options.moves.length ===
+                            plies,
+                    ) ?? null,
+            SANS.length,
+        );
+    await expect.poll(lastSearch).not.toBeNull();
+    const request = (await lastSearch()) as AnalysisRequest;
+
+    // The user wheels the notation up to the first move.
+    const viewport = page
+        .locator(".mantine-ScrollArea-viewport")
+        .filter({ has: page.locator("[data-index]") })
+        .first();
+    const box = (await viewport.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(async () => {
+        await page.mouse.wheel(0, -4000);
+        expect(await viewport.evaluate((element) => element.scrollTop)).toBe(0);
+    }).toPass({ timeout: 10_000 });
+
+    // Two deeper results with new scores, as the engine reports depth after depth.
+    const engine = page.locator('[data-engine-card-id="e2e-engine"]');
+    for (const score of [31, 32]) {
+        await emitTauriEvent({
+            event: "best-moves-payload",
+            payload: bestMovesPayload(request, ["Rxd1"], ["g1d1"], score),
+        });
+        await expect(engine.getByText(`+0.${score}`, { exact: true }).first()).toBeVisible();
+    }
+    // Give a centring the results would start its frames, each frame capped so a stalled rAF
+    // cannot hold the test.
+    const top = await viewport.evaluate(
+        async (element, { frames, frameCapMs }) => {
+            for (let i = 0; i < frames; i += 1) {
+                await new Promise<void>((resolve) => {
+                    let done = false;
+                    const finish = () => {
+                        if (done) return;
+                        done = true;
+                        resolve();
+                    };
+                    requestAnimationFrame(finish);
+                    setTimeout(finish, frameCapMs);
+                });
+            }
+            return element.scrollTop;
+        },
+        { frames: CENTRING_FRAMES, frameCapMs: SETTLE_FRAME_CAP_MS },
+    );
+    expect(top, "the list stays at the first move after the engine results").toBe(0);
 });
 
 type NextMove = { x: number; y: number; bottom: number; height: number };
