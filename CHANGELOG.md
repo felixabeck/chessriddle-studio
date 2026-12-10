@@ -2,12 +2,22 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
-## Unreleased
+## 1.10.0
+
+This release lets the personal Coach write for you, with every change listed and undoable: game notes, comments and variations in your stored games, and your training. It also takes pictures in the chat, keeps its memory of you on a Profile you can edit, and the opening explorer gets time-control buttons and player tabs.
 
 ### Coach
 
-- The personal Coach can annotate your games in a database or a Library collection: it can write, add to and delete comments, move symbols and variations, yours included, so you can ask it to add a sentence to your note on a move or to review your notes. The moves played are never changed. Its own comments appear after yours in a quiet blue-grey italic, and its variations start with a small Coach icon, so you always see which thoughts were yours. In the Annotate panel you can move a Coach comment into your own note or delete it. Every change is listed under the Coach's answer and can be undone there or with "Undo all"; a game you changed since is left as it is. A game open in a tab with unsaved changes is never written. Turn it off with "Game comments" under Write access on the Coach page.
-- The personal Coach can now work on your training directly when you ask: create or change your training plan, add, move, tick off and delete tasks and dates in the calendar, log training sessions, save your weekly and monthly reviews and change the details and text of your materials. Discuss a week with the Coach and say "save this as my weekly review": it writes your answers only from what you said and leaves a rating empty unless you gave one, and the facts from your training log stay apart from your answers. What the Coach wrote carries a small Coach icon until you change it, and something you wrote yourself is changed only after you agree. Every change is listed under the Coach's answer and can be undone there. Turn it off with "Training" under Write access on the Coach page.
+- The personal Coach can write notes for your games when you ask: it creates a note for a game or adds to the note it already has. A note you wrote yourself is replaced only after you agree in the conversation. Every change is listed under the Coach's answer and can be undone there; a note you edited afterwards is left as it is. Turn it off with "Game notes" under Write access in My games on the Coach page.
+- The personal Coach can annotate your games in a database or a Library collection: it can write, add to and delete comments, move symbols and variations, yours included, so you can ask it to add a sentence to your note on a move or to review your notes. The moves played are never changed. Its own comments appear after yours in a quiet blue-grey italic, and its variations start with a small Coach icon, so you always see which thoughts were yours. In the Annotate panel you can move a Coach comment into your own note or delete it. Every change is listed under the Coach's answer and can be undone there or with "Undo all"; a game you changed since is left as it is, and only the newest 100 comment changes can be undone. A game open in a tab with unsaved changes is never written. Turn it off with "Game comments" under Write access in My games on the Coach page.
+- The personal Coach can now work on your training directly when you ask: create or change your training plan, add, move, tick off and delete tasks and dates in the calendar, log training sessions, save your weekly and monthly reviews and change the details and text of your materials. Discuss a week with the Coach and say "save this as my weekly review": it writes your answers only from what you said and leaves a rating empty unless you gave one, and the facts from your training log stay apart from your answers. Tasks, dates, logged sessions and review answers and ratings the Coach wrote carry a small Coach icon until you change them. Something you wrote yourself is changed or deleted only after you ask for it or agree in the conversation; ticking a task off and adding to a task comment or a material's note need no agreement. Every change is listed under the Coach's answer and can be undone there; something you edited afterwards is left as it is. Turn it off with "Training" under Write access in My games on the Coach page.
+- "Notes from my tracking sheet…" on the Game notes tab reads your own record of your games (a Word, text or Markdown file, or pasted text) with your AI connection, finds each game it describes among your games on this computer, and saves a game note for it or adds to the note the game already has. You review the notes before they are saved. The sheet's text goes to your AI provider part by part; your games stay on this computer.
+- The Coach page's Profile is now "What the Coach knows about you": your profile fields, the Coach's notes about you (moved there from the Notebook) and your chess background in its own card. The Coach keeps its notes up to date on its own; you can edit, archive or delete them and undo each of its changes.
+- The Coach can also change or archive the notes, lessons and principles you wrote, but only after you asked for it or agreed in the conversation. They then show "Changed by the Coach", and you can undo each change. Text you paste into a question can become a training material.
+- Attach up to three pictures to a question in the personal Coach and in the Help assistant: paste them, use the paperclip beside Send, or drop photo files on the question field. A picture goes to your AI provider with its question and nowhere else. "Read the position" under a picture opens a board beside it: set up the position yourself, or let your AI connection read it, which sends the picture again after its own notice. "Analyze on a new board" then opens the position you confirmed.
+- While the personal Coach answers, you can already send the next question. It waits and goes out when the answer is complete; further questions join it. The up arrow in the empty field brings it back to edit. Stop or a failed answer gives it back to the question field.
+- The conversation stays at its newest line while an answer arrives, and a question you send shows at once. If you scroll up to read, the conversation stays where you are, and "Latest" brings you back to the end.
+- Players whose games Studio does not know yet see "Let Studio review your games" on the Coach page, with "Connect an account" and "Add your player name". The engine review works without an AI connection.
 
 ### Databases
 
@@ -20,6 +30,24 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 - After the right arrow key follows a transposition into another branch, the left arrow key brings you back to the line you came from, as long as you stay in that branch.
 - A named position you add in a line reached through a transposition is listed below the named part you came from, not at the top of the list.
+
+### Endgames
+
+- The Endgames tab shows the moves with the same notation bar as a game against the engine, follows your notation settings, and plays move sounds for your moves and Studio's replies.
+
+### Fixed
+
+- A game against the engine keeps running when you switch to another tab and back, and a move you drop on the board no longer jumps back and replays.
+- Scrolling the notation no longer jumps back to the current move each time the running engine reports a new depth.
+- Text you are still typing in a Coach Profile field is kept when a Coach answer arrives.
+- The Coach page's lists no longer empty and fill again after each Coach answer.
+- Library sync no longer sends a file the website refused (for example because the account is full) again every minute. The reason stays visible on the file's row, and "Sync now" tries once more.
+- Renumbering a database whose game list misses a stored game is refused, so no game is lost.
+- In dark mode, the black pieces in the material count have a sharp outline instead of a blurry glow.
+- A tab's icon keeps its size beside a long title.
+- A chosen time-control button in the explorer shows its icon clearly, and the Filters button no longer repeats the chosen time controls.
+- A player tab's filters no longer open the From calendar by themselves.
+- Find player chooses the tab's default database when the database chosen before was removed.
 
 ## 1.9.0
 
