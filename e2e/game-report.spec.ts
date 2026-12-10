@@ -14,6 +14,7 @@ import {
     type GameReportFixture,
     type MockScenario,
     waitForTransitionsSettled,
+    releaseHeld,
 } from "./fixtures";
 import type { Locator, Page } from "@playwright/test";
 import type { PersonalTurnInput, PersonalTurnUpdate } from "../src/bindings/generated";
@@ -1137,7 +1138,7 @@ test("game report: Debrief with the Coach starts the debrief in the board's Coac
             stylePath: scrollbarFreeScreenshot,
         });
     }
-    await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+    await releaseHeld(page, "personal_turn");
     await expect(body.getByTestId("personal-coach-question")).toHaveText(
         "Go through this game with me.",
     );

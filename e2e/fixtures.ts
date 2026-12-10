@@ -47,7 +47,8 @@ type MockCommand = {
     byRequestKind?: Record<string, unknown>;
     delay?: number;
     /**
-     * Keep the command pending until `window.__E2E_TAURI__.release(command)` runs.
+     * Keep the command pending until `window.__E2E_TAURI__.release(command)` runs; tests call it
+     * through `releaseHeld`, which waits for the call to be made.
      * When set, `delay` is ignored so a screenshot cannot race the mock timer.
      */
     hold?: boolean;
@@ -215,6 +216,22 @@ export function localRequestFailure(request: Request, allowedOrigin: string): st
         return null;
     }
     return `Failed local request: ${request.url()}`;
+}
+
+/**
+ * Release the held call `index` of `command` (by default the oldest), waiting until the page has
+ * made that call. A release before the call reaches the mock finds nothing held and returns false,
+ * so it must be retried rather than assumed to have landed.
+ */
+export async function releaseHeld(page: Page, command: string, index = 0) {
+    await expect
+        .poll(() =>
+            page.evaluate(([name, at]) => window.__E2E_TAURI__.release(name, at), [
+                command,
+                index,
+            ] as const),
+        )
+        .toBe(true);
 }
 
 export async function expectNotificationSettled(notification: Locator) {

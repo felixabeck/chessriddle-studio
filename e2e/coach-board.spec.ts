@@ -11,6 +11,7 @@ import {
     seedAnalysisEngines,
     test,
     waitForTransitionsSettled,
+    releaseHeld,
 } from "./fixtures";
 import type { Locator, Page } from "@playwright/test";
 
@@ -562,7 +563,7 @@ test("the Coach's transcript keeps its end in view: a sent question at once, not
     const answered = async (question: string, count: number) => {
         await askCoach(dock, question);
         await expect(dock.getByTestId("personal-coach-running")).toBeVisible();
-        await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+        await releaseHeld(page, "personal_turn");
         await expect(dock.getByTestId("personal-coach-answer")).toHaveCount(count);
     };
     await answered("How should I use my clock?", 1);
@@ -580,7 +581,7 @@ test("the Coach's transcript keeps its end in view: a sent question at once, not
     await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1);
 
     // The answer ends; its notebook change arrives later and is brought into view too.
-    await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+    await releaseHeld(page, "personal_turn");
     const change = dock.getByTestId("personal-coach-changes");
     await expect(change).toContainText("Plays 1. e4");
     await expect(change).toBeInViewport();
@@ -652,13 +653,13 @@ test("a question sent while the Coach answers waits, comes back with ↑ to edit
     await expect(waiting).toContainText("With 30 seconds a move.");
 
     // The answer ends: the waiting question goes out by itself.
-    await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+    await releaseHeld(page, "personal_turn");
     await expect(dock.getByTestId("personal-coach-answer")).toHaveCount(1);
     await expect(waiting).toHaveCount(0);
     await expect(dock.getByTestId("personal-coach-running")).toBeVisible();
     await expect(
         dock.getByText("And what about quiet positions? With 30 seconds a move.", { exact: true }),
     ).toBeVisible();
-    await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+    await releaseHeld(page, "personal_turn");
     await expect(dock.getByTestId("personal-coach-answer")).toHaveCount(2);
 });

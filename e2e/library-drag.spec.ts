@@ -10,6 +10,7 @@ import {
     test,
     waitForFontsSettled,
     type MockScenario,
+    releaseHeld,
 } from "./fixtures";
 
 const folder = filesWorkspaceFixture.openingDirectory;
@@ -385,7 +386,7 @@ test("library-drag: an os drop on a converting database imports nothing and says
     expect(await invocations(page, "convert_pgn")).toHaveLength(1);
     expect(await invocations(page, "count_pgn_games")).toEqual([]);
     await expect(page).toHaveURL("/library");
-    await page.evaluate(() => window.__E2E_TAURI__.release("convert_pgn"));
+    await releaseHeld(page, "convert_pgn");
     await expect(progress).toHaveCount(0);
 });
 

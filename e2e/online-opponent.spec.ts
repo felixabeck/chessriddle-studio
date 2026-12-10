@@ -9,6 +9,7 @@ import {
     waitForTransitionsSettled,
     type MockScenario,
     DATABASE_TAB_URL,
+    releaseHeld,
 } from "./fixtures";
 import { preparationCommands } from "./opponentPreparationFixtures";
 
@@ -242,9 +243,7 @@ test("online-opponent: imports an online-only opponent from the Library and open
         stylePath: scrollbarFreeScreenshot,
     });
 
-    expect(await page.evaluate(() => window.__E2E_TAURI__.release("import_opponent_games"))).toBe(
-        true,
-    );
+    await releaseHeld(page, "import_opponent_games");
     const preview = await expectOpponentPreparationCard(page);
     await expect(downloadModal).toHaveCount(0);
 

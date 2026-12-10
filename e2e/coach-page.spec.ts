@@ -10,6 +10,7 @@ import {
     scrollbarFreeScreenshot,
     test,
     waitForTransitionsSettled,
+    releaseHeld,
 } from "./fixtures";
 import { lex } from "../src/state/tests/lexPgn";
 import { switchRowLook } from "./switchRow";
@@ -2089,11 +2090,7 @@ test("Coach Training Materials view shows attached files, the attach action, rea
     await expect(page).toHaveScreenshot("coach-training-materials-reading.png", {
         stylePath: scrollbarFreeScreenshot,
     });
-    await page.evaluate(() =>
-        (
-            window as unknown as { __E2E_TAURI__: { release: (command: string) => void } }
-        ).__E2E_TAURI__.release("coach_attach_material_file"),
-    );
+    await releaseHeld(page, "coach_attach_material_file");
     await expect(page.getByTestId("training-material-file-attach")).toBeVisible();
 
     // A store that cannot be read: one line, no file lines, no attach action.
@@ -3364,7 +3361,7 @@ test("Personal Coach: a scripted turn finds and reads one of the player's games,
             },
         },
     });
-    await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+    await releaseHeld(page, "personal_turn");
     await expect(panel.getByTestId("personal-coach-answer")).toContainText(
         "your own comment there says you were unsure",
     );
@@ -3597,7 +3594,7 @@ test("Personal Coach: an answer links one of the player's games, never shows the
     await expect(running).toContainText("against Elena . It went wrong");
     await expect(running).not.toContainText("game:");
 
-    await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+    await releaseHeld(page, "personal_turn");
     const answer = panel.getByTestId("personal-coach-answer");
     const link = answer.getByRole("button", {
         name: "Open the game Felix – Elena, Nov 27, 2026",
@@ -3724,7 +3721,7 @@ test("Personal Coach: a scripted turn searches and reads an attached file, its a
         stylePath: scrollbarFreeScreenshot,
     });
 
-    await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+    await releaseHeld(page, "personal_turn");
     await expect(panel.getByTestId("personal-coach-answer")).toContainText(
         "builds the bridge with the rook on the fourth rank",
     );
@@ -4614,17 +4611,10 @@ test("Coach Notebook principle card keeps its box and contents in place when foc
         await expect(card).toHaveScreenshot("coach-notebook-principle-in-focus.png");
     }
 
-    const release = () =>
-        page.evaluate(() =>
-            (
-                window as unknown as { __E2E_TAURI__: { release(command: string): boolean } }
-            ).__E2E_TAURI__.release("notebook_set_principle_focus"),
-        );
-
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-busy", "true");
     expect(await layout("stable")).toEqual(stableInFocus);
-    expect(await release()).toBe(true);
+    await releaseHeld(page, "notebook_set_principle_focus");
     await expect(badge).toBeHidden();
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await page.mouse.move(10, 10);
@@ -4639,7 +4629,7 @@ test("Coach Notebook principle card keeps its box and contents in place when foc
     }
 
     await toggle.click();
-    expect(await release()).toBe(true);
+    await releaseHeld(page, "notebook_set_principle_focus");
     await expect(badge).toBeVisible();
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
@@ -4778,19 +4768,6 @@ test("Coach Training setup card offers Plan it with the Coach first while the pe
         });
     }
 
-    const releaseTurn = () =>
-        expect
-            .poll(() =>
-                page.evaluate(() =>
-                    (
-                        window as unknown as {
-                            __E2E_TAURI__: { release(command: string): boolean };
-                        }
-                    ).__E2E_TAURI__.release("personal_turn"),
-                ),
-            )
-            .toBe(true);
-
     // A conversation is already under way: the start procedure asks first (step 8, R3.3).
     await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
     const panel = page.getByTestId("assistant-panel");
@@ -4800,7 +4777,7 @@ test("Coach Training setup card offers Plan it with the Coach first while the pe
     });
     await composer.fill("How many hours a week should I train?");
     await composer.press("Enter");
-    await releaseTurn();
+    await releaseHeld(page, "personal_turn");
     await expect(panel).toContainText("About five hours suit most club players.");
     // On a narrow window the panel overlays the page: put it away to reach the card.
     if ((await panel.getAttribute("data-overlay")) === "true") {
@@ -4821,7 +4798,7 @@ test("Coach Training setup card offers Plan it with the Coach first while the pe
     await expect(panel).not.toContainText("About five hours suit most club players.");
     // While the turn runs, the button cannot send a second question.
     await expect(page.getByTestId("training-setup-plan-with-coach")).toBeDisabled();
-    await releaseTurn();
+    await releaseHeld(page, "personal_turn");
     await expect(panel).toContainText(
         "Gladly. What would you like to reach in the next three months?",
     );
@@ -5464,21 +5441,9 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
         await expect(dialog).toHaveScreenshot("note-import-progress.png");
     }
 
-    const release = () =>
-        expect
-            .poll(() =>
-                page.evaluate(() =>
-                    (
-                        window as unknown as {
-                            __E2E_TAURI__: { release(command: string): boolean };
-                        }
-                    ).__E2E_TAURI__.release("coach_import_part"),
-                ),
-            )
-            .toBe(true);
-    await release();
+    await releaseHeld(page, "coach_import_part");
     await expect(progress).toHaveText("Reading part 2 of 2…");
-    await release();
+    await releaseHeld(page, "coach_import_part");
     const review = page.getByTestId("note-import-review");
     await expect(review).toBeVisible();
     await expect(review.getByTestId("note-import-proposal")).toHaveCount(7);
@@ -5783,19 +5748,13 @@ test("Coach Notebook import reads three parts at the same time, keeps the docume
                 .map(({ args }) => (args as { input: { number: number } }).input.number),
         );
     expect(await parts()).toEqual([1, 2, 3]);
-    const release = (index: number) =>
-        expect
-            .poll(() =>
-                page.evaluate((at) => window.__E2E_TAURI__.release("coach_import_part", at), index),
-            )
-            .toBe(true);
     // Part 3 answers first, then part 2: nothing is shown as found before part 1.
-    await release(2);
+    await releaseHeld(page, "coach_import_part", 2);
     await expect(progress).toHaveText("Reading parts 1 to 2 of 3…");
-    await release(1);
+    await releaseHeld(page, "coach_import_part", 1);
     await expect(progress).toHaveText("Reading part 1 of 3…");
     await expect(dialog.getByTestId("note-import-found")).toHaveText("0 proposals so far");
-    await release(0);
+    await releaseHeld(page, "coach_import_part", 0);
     const review = page.getByTestId("note-import-review");
     await expect(review).toBeVisible();
     await expect(review.getByTestId("note-import-proposal")).toHaveCount(4);
@@ -6295,23 +6254,11 @@ test("Coach Game notes from annotated games: the counts before the button that n
         await expect(dialog).toHaveScreenshot("game-import-progress.png");
     }
 
-    const release = () =>
-        expect
-            .poll(() =>
-                page.evaluate(() =>
-                    (
-                        window as unknown as {
-                            __E2E_TAURI__: { release(command: string): boolean };
-                        }
-                    ).__E2E_TAURI__.release("coach_read_game_note"),
-                ),
-            )
-            .toBe(true);
-    await release();
+    await releaseHeld(page, "coach_read_game_note");
     await expect(progress).toHaveText("Reading game 2 of 2…");
     const second = (await modelCommands())[1].args as { input: Record<string, unknown> };
     expect(second.input.userSide).toBe("black");
-    await release();
+    await releaseHeld(page, "coach_read_game_note");
     const review = page.getByTestId("game-import-review");
     await expect(review).toBeVisible();
     await expect(review.getByTestId("game-import-proposal")).toHaveCount(2);
@@ -6360,9 +6307,7 @@ test("Coach Game notes from annotated games: the counts before the button that n
         notebook_save_game_notes: { result: { saved: 2, leftOut: 0 } },
         ...historySavedCommands(saves[0].notes),
     });
-    expect(
-        await page.evaluate(() => window.__E2E_TAURI__.release("notebook_save_game_notes")),
-    ).toBe(true);
+    await releaseHeld(page, "notebook_save_game_notes");
     await expect(page.getByTestId("game-import-dialog")).toHaveCount(0);
     expect(saves[0].notes.map((note) => [note.white, note.black, note.conclusion])).toEqual([
         ["Felix", "Elena", "Black is better. My centre is weak and I am behind in development."],
