@@ -33138,3 +33138,18 @@ Correction to the failure scenario: "the default database is never offered again
 
 Correction to the failure scenario: "too large for the open-time `validate_content` pass, which a test shows is skipped over the size cap" is not supported. The test I had in mind (`sync_export.rs`, `over_cap_legacy_database_skips_schema_access_and_validate_content`) is about the sync export of a legacy database, not about opening a database for use, and I did not trace where `validate_content` runs on an ordinary open. Treat the scenario as a database with dangling foreign keys that reached Studio without that check (hand-edited or written by another tool); whether that is reachable through the normal open path is unverified, which is why the recommended fix is a cheap count guard and not a change to the list query.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"2286a00cb751402989b97bfd0d47145d3dd88161195f2faf2c1ea04e79bc48c9","input_sha256":"3db249a7aa410022b956990136a02b0d8df4b157f9a80d178ed6aa96e456a393","kind":"mutation-receipt","operation":"4955740b266ab322b2c8353dfb9025bd8e40fc341150460f8c64a8d0095f70b8","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-06"],"target":"f-20261210-06","v":1} -->
+
+---
+
+## 2026-12-10 — filed through the inbox spool
+
+### database-list-position "All mode … comes back from" times out on dblclick under full-suite load
+
+* **ID:** f-20261210-07 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Where:** `e2e/database-list-position.spec.ts:128-163`, the `toPass` loop at 150-156 followed by `target.dblclick()` at 157.
+* **Failure scenario:** full local container run (`pnpm test:e2e:container`, 2026-12-10, worktree `build/notation-engine-scroll-20261210` on `98a02740f` plus a GameNotation scroll change that does not touch the database list): the loop scrolls the virtualized games table up 200 px per attempt until "White 121" is visible for 200 ms, then `dblclick` waits for that row until the 45 s test timeout ("waiting for … tbody tr filter White 121"). The row passed the visibility check and was no longer rendered when the double-click looked for it, so the loop's success and the click act on different list states. 1 failed / 1050 passed; the same project then passed 15 of 15 alone (`--project=database-list-position --repeat-each=3`), so it shows only under load. A red `e2e` shard on CI blocks every following push (`pnpm ci:remote:check`).
+* **Spotted outside diff:** yes, unrelated to the notation change under test.
+* **Fix:** double-click inside the same retry as the visibility check (or scroll the row into view with `scrollIntoViewIfNeeded` and click within one `toPass` attempt), so the click uses the row the check just saw.
+* **Proof:** the test passes repeatedly in the container under parallel load (full suite or `--repeat-each` with the default workers), and reverting the fix brings the timeout back under the same load or a stubbed slow frame.
+* **Found by:** Claude Code (Opus 5.5), row-71 notation scroll session, 2026-12-10, full e2e run log.
