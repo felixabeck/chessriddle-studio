@@ -243,7 +243,9 @@ import { Chess, makeSquare } from "chessops";
 import { makeFen, parseFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
 import { createEmptyCard } from "ts-fsrs";
+import { databaseTabIdFromPath } from "../src/components/tabs/boardTabDom.ts";
 import {
+  decodeCompressedOrJson,
   deserializeStorageValue,
   serializeStorageValue,
 } from "../src/state/store/debouncedStorage.ts";
@@ -359,7 +361,49 @@ const IPC_PROBE_TIMEOUT_MS = 5_000;
 const INSTANCE_PROBE_TIMEOUT_MS = 15_000;
 const CSP_PROBE_TIMEOUT_MS = 4_000;
 const FILES_PROBE_TIMEOUT_MS = 20_000;
+// PAGE_TABS_STORAGE_KEY in src/state/pageTabs.ts; imported as a string so this
+// Node script does not load the renderer store.
+const PAGE_TABS_STORAGE_KEY = "pageTabs";
 const FEEDBACK_CAPTURE_TIMEOUT_MS = 30_000;
+
+/**
+ * The open database tab the current route shows, when it is that database.
+ * The tab id is in the path (`/database-tabs/<tab id>`); the database id is not.
+ */
+export function openedDatabaseTabRecord(pageTabs, pathname, database) {
+  const tabId = databaseTabIdFromPath(pathname);
+  if (!tabId || pageTabs == null || typeof pageTabs !== "object") return null;
+  const records = pageTabs.databases;
+  if (!Array.isArray(records)) return null;
+  const record = records.find((tab) => tab != null && tab.id === tabId);
+  if (!record) return null;
+  if (
+    database != null &&
+    (record.database?.id?.id !== database.id?.id || record.database?.kind !== database.kind)
+  ) {
+    return null;
+  }
+  return record;
+}
+
+export function isOpenedDatabaseTabPath(pathname) {
+  return databaseTabIdFromPath(pathname) !== null;
+}
+
+async function readOpenedDatabaseTab(session, database) {
+  const snapshot = await session.execute(`
+    return {
+      path: location.pathname,
+      pageTabs: sessionStorage.getItem(${JSON.stringify(PAGE_TABS_STORAGE_KEY)}),
+    };
+  `);
+  return openedDatabaseTabRecord(
+    decodeCompressedOrJson(snapshot.pageTabs),
+    snapshot.path,
+    database,
+  );
+}
+
 const PRACTICE_RENDERER_TIMEOUT_MS = 600_000;
 // Keep aligned with FILE_REVISION_INTERVAL_MS in src/state/fileFreshness.ts.
 const FILE_FRESHNESS_POLL_INTERVAL_MS = 2_000;
@@ -1700,7 +1744,10 @@ async function showLibraryOverview(session) {
     () =>
       session.execute(`
     if (location.pathname === "/library") return true;
-    const back = location.pathname.startsWith("/databases/") && document.querySelector('button[aria-label="Back"]');
+    const onDatabase =
+      location.pathname.startsWith("/databases/") ||
+      location.pathname.startsWith("/database-tabs/");
+    const back = onDatabase && document.querySelector('button[aria-label="Back"]');
     const link = document.querySelector('nav a[aria-label="Library"]');
     if (back) back.click();
     else if (link) link.click();
@@ -4212,11 +4259,7 @@ async function verifyDatabaseOrientation(session) {
       [title],
     );
     await clickAt(session, opener.x, opener.y);
-    await wait("orientation database route", () =>
-      session.execute("return location.pathname === arguments[0]", [
-        `/databases/${database.id.id}`,
-      ]),
-    );
+    await wait("orientation database route", () => readOpenedDatabaseTab(session, database));
     const gameRow = await coordinates(
       "orientation game row",
       `[...document.querySelectorAll('tbody tr')].find(node => node.textContent.includes(arguments[0]) && node.textContent.includes(arguments[1]))`,
@@ -4472,11 +4515,7 @@ async function verifyPlayerOverview(session) {
         [title],
       );
       await clickAt(session, opener.x, opener.y);
-      await wait("player overview database route", () =>
-        session.execute("return location.pathname === arguments[0]", [
-          `/databases/${database.id.id}`,
-        ]),
-      );
+      await wait("player overview database route", () => readOpenedDatabaseTab(session, database));
       const players = await pointer(
         "player overview Players tab",
         `[...document.querySelectorAll('[role="tab"]')].find(node => node.textContent.trim() === 'Players')`,
@@ -4939,7 +4978,7 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
       await clickAt(session, row.x, row.y);
       await wait(
         "database detail after file selection",
-        `return [...document.querySelectorAll('a')].some(node => node.textContent.trim() === "Explore") && [...document.querySelectorAll('button')].some(node => node.textContent.trim() === "Add Games") && ![...document.querySelectorAll('button')].some(node => node.textContent.trim() === "Open game")`,
+        `return [...document.querySelectorAll('button')].some(node => node.textContent.trim() === "Explore") && [...document.querySelectorAll('button')].some(node => node.textContent.trim() === "Add Games") && ![...document.querySelectorAll('button')].some(node => node.textContent.trim() === "Open game")`,
       );
     },
   );
@@ -4947,9 +4986,9 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
     await overview();
     const open = await button("Open database");
     await clickAt(session, open.x, open.y);
-    await wait("opened database route", "return location.pathname === arguments[0]", [
-      `/databases/${database.id.id}`,
-    ]);
+    await waitFor("opened database route", () => readOpenedDatabaseTab(session, database), {
+      timeoutMs: FILES_PROBE_TIMEOUT_MS,
+    });
   };
   const databaseRow = (game) =>
     coordinates(
@@ -5031,19 +5070,16 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
     "DS2 database explorer persists the successful selection with its exact decimal storage_size",
     async () => {
       requireSeed();
-      const raw = await session.execute("return sessionStorage.getItem('database-view')");
-      const selected = raw && deserializeStorageValue(raw)?.state?.database;
+      const tab = await readOpenedDatabaseTab(session, database);
       const expected = (
         await stat(join(ownedRoot, "verify-game-opening.db3"), { bigint: true })
       ).size.toString();
-      if (
-        selected?.type !== "success" ||
-        selected.file?.kind !== database.kind ||
-        selected.file?.id?.id !== database.id.id ||
-        selected.storage_size !== expected
-      )
+      const metadata = tab
+        ? await invoke("get_db_info", { file: tab.database, ticket: null })
+        : null;
+      if (!tab || metadata?.status !== "ready" || metadata.storage_size !== expected)
         throw new Error(
-          `expected successful selection ${database.id.id} with storage_size ${JSON.stringify(expected)}, received ${JSON.stringify(selected)}`,
+          `expected successful selection ${database.id.id} with storage_size ${JSON.stringify(expected)}, received ${JSON.stringify({ tab, metadata })}`,
         );
     },
   );
@@ -5061,7 +5097,7 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
       );
       if (
         JSON.stringify(await snapshot()) !== JSON.stringify(before) ||
-        !(await session.execute("return location.pathname.startsWith('/databases/')"))
+        !isOpenedDatabaseTabPath(await session.execute("return location.pathname"))
       )
         throw new Error("single click opened a tab");
     },
@@ -14491,6 +14527,7 @@ ${libraryDragPgn(LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_COPIED_MOVES)}`;
             session.execute(
               `const rows = [...document.querySelectorAll('tbody tr')].map(node => node.textContent);
                return { path: location.pathname,
+                        pageTabs: sessionStorage.getItem(${JSON.stringify(PAGE_TABS_STORAGE_KEY)}),
                         games: arguments[0].map(white => rows.filter(row => row.includes(white)).length) };`,
               [[LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_SEED_WHITE]],
             );
@@ -14498,7 +14535,11 @@ ${libraryDragPgn(LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_COPIED_MOVES)}`;
             await waitFor("the database page to list both games", async () => {
               const state = await pageState();
               return (
-                state.path === `/databases/${database.id.id}` &&
+                openedDatabaseTabRecord(
+                  decodeCompressedOrJson(state.pageTabs),
+                  state.path,
+                  database,
+                ) &&
                 // The table renders each row in its fixed-column copy too.
                 state.games.every((count) => count >= 1)
               );
@@ -14666,6 +14707,7 @@ async function verifyDatabaseSelection(profileDirectory, screenshotDirectory) {
        const seen = new Set();
        return {
          path: location.pathname,
+         pageTabs: sessionStorage.getItem(${JSON.stringify(PAGE_TABS_STORAGE_KEY)}),
          rows: rows.map(row => ({ text: row.textContent, selected: row.getAttribute('aria-selected') }))
            .filter(row => !seen.has(row.text) && seen.add(row.text)),
          bar: document.querySelector('[role="toolbar"][aria-label="Selected games"]')?.textContent ?? null,
@@ -14730,7 +14772,10 @@ async function verifyDatabaseSelection(profileDirectory, screenshotDirectory) {
       await clickAt(session, opener.x, opener.y);
       await waitFor("the database page with four rows", async () => {
         const state = await pageState();
-        return state.path === `/databases/${database.id.id}` && state.rows.length === 4;
+        return (
+          openedDatabaseTabRecord(decodeCompressedOrJson(state.pageTabs), state.path, database) &&
+          state.rows.length === 4
+        );
       });
     });
     const selected = await ds(
@@ -14824,11 +14869,10 @@ async function verifyDatabaseSelection(profileDirectory, screenshotDirectory) {
         `[...document.querySelectorAll('header a, header button, header [role="tab"]')].find((node) => node.textContent.trim() === 'Library')`,
       );
       await clickAt(session, library.x, library.y);
-      await waitFor("the Library page", () =>
-        session.execute(
-          "return location.pathname === '/library' || location.pathname.startsWith('/databases/')",
-        ),
-      );
+      await waitFor("the Library page", async () => {
+        const path = await session.execute("return location.pathname");
+        return path === "/library" || isOpenedDatabaseTabPath(path);
+      });
       if ((await pageState()).path === "/library") {
         const opener = await reachableStableCoordinates(
           session,

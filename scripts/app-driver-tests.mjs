@@ -57,7 +57,9 @@ import {
   generatePrivateDbusConfig,
   hasSecretServiceSearchItemsMatch,
   mainlineMovesFromTree,
+  isOpenedDatabaseTabPath,
   openAssertionSession,
+  openedDatabaseTabRecord,
   parseBusctlReadAliasOutput,
   requirePrivateSecretServicePrerequisites,
   shownMoveText,
@@ -219,6 +221,42 @@ test("prerequisites report wl-copy with its wl-clipboard install hint when missi
     () => requirePrerequisites(application),
     (error) => error.message.includes("wl-copy — install with: sudo apt install wl-clipboard"),
   );
+});
+
+test("openedDatabaseTabRecord matches the shown tab id, not the database id in the path", () => {
+  const database = { id: { id: "db-1" }, kind: "database" };
+  const other = { id: { id: "db-2" }, kind: "database" };
+  const linked = { id: { id: "db-1" }, kind: "linked" };
+  const tabId = "fc99aff2-97eb-427f-9dce-e8e9bbe7f5ee";
+  const otherTabId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const pageTabs = {
+    pages: [],
+    databases: [
+      { id: otherTabId, database: other },
+      { id: tabId, database },
+    ],
+  };
+  assert.equal(openedDatabaseTabRecord(pageTabs, `/database-tabs/${tabId}`, database)?.id, tabId);
+  assert.equal(openedDatabaseTabRecord(pageTabs, `/database-tabs/${tabId}/`, database)?.id, tabId);
+  assert.equal(openedDatabaseTabRecord(pageTabs, `/database-tabs/${otherTabId}`, database), null);
+  assert.equal(openedDatabaseTabRecord(pageTabs, `/databases/${database.id.id}`, database), null);
+  assert.equal(openedDatabaseTabRecord(pageTabs, `/database-tabs/${tabId}`, other), null);
+  assert.equal(openedDatabaseTabRecord(pageTabs, `/database-tabs/${tabId}`, linked), null);
+  assert.equal(openedDatabaseTabRecord(null, `/database-tabs/${tabId}`, database), null);
+  assert.equal(
+    openedDatabaseTabRecord({ pages: [], databases: [] }, `/database-tabs/${tabId}`, database),
+    null,
+  );
+  assert.equal(
+    openedDatabaseTabRecord(
+      { pages: [], databases: { id: tabId, database } },
+      `/database-tabs/${tabId}`,
+      database,
+    ),
+    null,
+  );
+  assert.equal(isOpenedDatabaseTabPath(`/database-tabs/${tabId}`), true);
+  assert.equal(isOpenedDatabaseTabPath(`/databases/${database.id.id}`), false);
 });
 
 test("verify-app single-flow modes including --coach-notebook, --coach-review, --scoresheet-paste, --external-link and --library-drag are mutually exclusive", () => {
