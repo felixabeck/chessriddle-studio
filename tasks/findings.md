@@ -33348,3 +33348,20 @@ Fixed in ef18e6735. `src/state/store/tabStorage.test.ts` migrates a stored move 
 
 A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 48616736986 --failed`) was green in 12 minutes (21:24 to 21:36 UTC), the same commit's other jobs were green, and the commit changed only `tasks/build-ledger.md`. Proof on CI: the job on the next pushed commit.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"70b21bf1a9b5a4539b487be115f33ec2a8cea709e0508e6c177c8e7554971018","header_sha256":"7e38d94a96388b8e403e449d03078b563cc4ac9ad9736994e6a2192f22c8151f","header_status":"handled","input_sha256":"1e7304333e3d57d068d708271bab5a455785a47f22aa1cc5594e1ca334e36dda","kind":"mutation-receipt","operation":"f128fc16086e9a65ed142529a596c2aba67a45e742bee5a80c4ba8fec13247da","options":{"section":null},"request_id_sha256":null,"results":["f-20261210-15"],"target":"f-20261210-15","v":1} -->
+
+---
+
+## 2026-12-11 — filed through the inbox spool
+
+### PlayerTable's search handler still sets `page: 1` by hand, which the store's page reset has made redundant
+
+* **ID:** f-20261211-01 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Spotted outside diff:** yes (full-scope review of the database tab UI, Felix t109u, at local master `622e25129`)
+* **Where:** `src/components/databases/PlayerTable.tsx:87-97` (the search `TextInput` `onChange`: `options: { ...query.options, page: 1 }`); `src/state/store/database.ts:368-382` (`withPageResetUnlessOnlyPageChanged`) and `:782-791` (`setPlayersQuery`).
+* **Defect:** code quality, low. Since f-20261101-21 (commit 56125d43), every database list query setter goes through `withPageResetUnlessOnlyPageChanged`, which sets `options.page` to 1 whenever anything other than the page changes. A name change is such a change, so the hand-written `page: 1` in PlayerTable's search handler does nothing. It is the only handler that still does this. The Elo bound handlers in the same file, and every GameTable and TournamentTable filter handler, rely on the store. f-20261101-21's `Where` even cites "`PlayerTable.tsx` resets `page: 1` on search" as the pattern from before the fix.
+* **Failure scenario:** none at runtime. A reader takes the explicit reset as required and copies it into new filter handlers, or thinks the Elo handlers next to it are missing it. If it were ever removed from the store helper on the assumption that handlers reset the page themselves, every other handler would regress to the f-20261101-21 "No games/players found" page-past-the-end bug.
+* **Options:**
+  1. **Recommended:** drop the `options` spread from the handler (`setQuery({ ...query, name: e.currentTarget.value })`). The existing store tests in `src/state/store/database.test.ts` already cover the reset.
+  2. Keep it, with a comment saying the store resets the page anyway. Not worth it.
+* **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `PlayerTable.tsx` against `setPlayersQuery` and `withPageResetUnlessOnlyPageChanged`. Not run.
