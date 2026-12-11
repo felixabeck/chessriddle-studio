@@ -140,7 +140,7 @@ describe("DatabaseLoader", () => {
     const status = () => container.querySelector('[role="status"]')?.textContent;
     await emit({ progress: 0, phase: "searchIndex", revision: 1 });
     expect(status()).toBe(
-      "Preparing the search index for this database. This happens once and can take a minute for a large database.",
+      "Preparing the search index for this database. This happens after an update or a change to the database and can take a minute for a large database.",
     );
     expect(barValue()).toBe(100);
     await emit({ progress: 0, phase: null, revision: 2 });

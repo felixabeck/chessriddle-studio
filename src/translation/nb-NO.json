@@ -2050,7 +2050,7 @@
     "Databases.Renumber.Title": "Omnummerer partier",
     "Databases.Renumber.VersionNote": "Hvis versjonshistorikk er slått på for denne databasen, lagres den nåværende tilstanden først som en versjon.",
     "Databases.SearchIndex.Building": "Forbereder søkeindeksen…",
-    "Databases.SearchIndex.Preparing": "Forbereder søkeindeksen for denne databasen. Dette skjer én gang og kan ta et minutt for en stor database.",
+    "Databases.SearchIndex.Preparing": "Forbereder søkeindeksen for denne databasen. Dette skjer etter en oppdatering eller en endring i databasen og kan ta et minutt for en stor database.",
     "Databases.Selection.AllSelected": "Alle resultater valgt",
     "Databases.Selection.Clear": "Fjern utvalg",
     "Databases.Selection.Copied_one": "{{count}} parti kopiert til {{database}}.",

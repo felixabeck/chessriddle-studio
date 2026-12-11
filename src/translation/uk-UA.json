@@ -2224,7 +2224,7 @@
     "Databases.Renumber.Title": "Перенумерувати партії",
     "Databases.Renumber.VersionNote": "Якщо для цієї бази увімкнено історію версій, її поточний стан спершу зберігається як версія.",
     "Databases.SearchIndex.Building": "Підготовка пошукового індексу…",
-    "Databases.SearchIndex.Preparing": "Готується пошуковий індекс цієї бази. Це відбувається один раз і для великої бази може тривати хвилину.",
+    "Databases.SearchIndex.Preparing": "Готується пошуковий індекс цієї бази. Це відбувається після оновлення або зміни бази і для великої бази може тривати хвилину.",
     "Databases.Selection.AllSelected": "Вибрано всі результати",
     "Databases.Selection.Clear": "Зняти виділення",
     "Databases.Selection.Copied_one": "{{count}} партію скопійовано до {{database}}.",

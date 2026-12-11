@@ -2224,7 +2224,7 @@
     "Databases.Renumber.Title": "Przenumeruj partie",
     "Databases.Renumber.VersionNote": "Jeśli historia wersji jest włączona dla tej bazy, jej obecny stan zostanie najpierw zapisany jako wersja.",
     "Databases.SearchIndex.Building": "Przygotowywanie indeksu wyszukiwania…",
-    "Databases.SearchIndex.Preparing": "Przygotowywanie indeksu wyszukiwania tej bazy danych. Dzieje się to raz i w przypadku dużej bazy może potrwać minutę.",
+    "Databases.SearchIndex.Preparing": "Przygotowywanie indeksu wyszukiwania tej bazy danych. Dzieje się to po aktualizacji lub zmianie bazy danych i w przypadku dużej bazy może potrwać minutę.",
     "Databases.Selection.AllSelected": "Zaznaczono wszystkie wyniki",
     "Databases.Selection.Clear": "Wyczyść zaznaczenie",
     "Databases.Selection.Copied_one": "Skopiowano {{count}} partię do {{database}}.",

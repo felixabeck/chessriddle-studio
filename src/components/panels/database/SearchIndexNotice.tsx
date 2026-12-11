@@ -13,7 +13,7 @@ export function useSearchIndexText() {
   const { t } = useTranslation();
   return t("Databases.SearchIndex.Preparing", {
     defaultValue:
-      "Preparing the search index for this database. This happens once and can take a minute for a large database.",
+      "Preparing the search index for this database. This happens after an update or a change to the database and can take a minute for a large database.",
   });
 }
 

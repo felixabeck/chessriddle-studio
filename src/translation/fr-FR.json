@@ -2137,7 +2137,7 @@
     "Databases.Renumber.Title": "Renuméroter les parties",
     "Databases.Renumber.VersionNote": "Si l'historique des versions est activé pour cette base, son état actuel est d'abord enregistré comme version.",
     "Databases.SearchIndex.Building": "Préparation de l’index de recherche…",
-    "Databases.SearchIndex.Preparing": "Préparation de l’index de recherche de cette base de données. Cela n’arrive qu’une fois et peut prendre une minute pour une grande base.",
+    "Databases.SearchIndex.Preparing": "Préparation de l’index de recherche de cette base de données. Cela arrive après une mise à jour ou une modification de la base et peut prendre une minute pour une grande base.",
     "Databases.Selection.AllSelected": "Tous les résultats sélectionnés",
     "Databases.Selection.Clear": "Effacer la sélection",
     "Databases.Selection.Copied_one": "{{count}} partie copiée dans {{database}}.",

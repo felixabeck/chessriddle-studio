@@ -2050,7 +2050,7 @@
     "Databases.Renumber.Title": "Renumber games",
     "Databases.Renumber.VersionNote": "If version history is on for this database, its current state is saved as a version first.",
     "Databases.SearchIndex.Building": "Preparing the search index…",
-    "Databases.SearchIndex.Preparing": "Preparing the search index for this database. This happens once and can take a minute for a large database.",
+    "Databases.SearchIndex.Preparing": "Preparing the search index for this database. This happens after an update or a change to the database and can take a minute for a large database.",
     "Databases.Selection.AllSelected": "All results selected",
     "Databases.Selection.Clear": "Clear selection",
     "Databases.Selection.Copied_one": "{{count}} game copied to {{database}}.",

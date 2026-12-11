@@ -2137,7 +2137,7 @@
     "Databases.Renumber.Title": "Renumerar partidas",
     "Databases.Renumber.VersionNote": "Se o histórico de versões estiver ativo para esta base de dados, o seu estado atual é primeiro guardado como versão.",
     "Databases.SearchIndex.Building": "A preparar o índice de pesquisa…",
-    "Databases.SearchIndex.Preparing": "A preparar o índice de pesquisa desta base de dados. Acontece uma vez e pode demorar um minuto numa base de dados grande.",
+    "Databases.SearchIndex.Preparing": "A preparar o índice de pesquisa desta base de dados. Acontece após uma atualização ou uma alteração da base de dados e pode demorar um minuto numa base de dados grande.",
     "Databases.Selection.AllSelected": "Todos os resultados selecionados",
     "Databases.Selection.Clear": "Limpar seleção",
     "Databases.Selection.Copied_one": "{{count}} partida copiada para {{database}}.",

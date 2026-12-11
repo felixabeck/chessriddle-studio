@@ -2137,7 +2137,7 @@
     "Databases.Renumber.Title": "Rinumera le partite",
     "Databases.Renumber.VersionNote": "Se la cronologia delle versioni è attiva per questo database, il suo stato attuale viene prima salvato come versione.",
     "Databases.SearchIndex.Building": "Preparazione dell’indice di ricerca…",
-    "Databases.SearchIndex.Preparing": "Preparazione dell’indice di ricerca di questo database. Avviene una sola volta e può richiedere un minuto per un database grande.",
+    "Databases.SearchIndex.Preparing": "Preparazione dell’indice di ricerca di questo database. Avviene dopo un aggiornamento o una modifica del database e può richiedere un minuto per un database grande.",
     "Databases.Selection.AllSelected": "Tutti i risultati selezionati",
     "Databases.Selection.Clear": "Annulla selezione",
     "Databases.Selection.Copied_one": "{{count}} partita copiata in {{database}}.",
