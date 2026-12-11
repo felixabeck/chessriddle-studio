@@ -33377,7 +33377,7 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 
 ### NavigationRow's `tabStopId` has a first fallback clause that the second one always covers
 
-* **ID:** f-20261211-02 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261211-02 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Spotted outside diff:** yes (full-scope review of the tab row, Felix t109u, at local master `622e25129`)
 * **Where:** `src/components/tabs/NavigationRow.tsx:427-431` (`const tabStopId = (onBoards ? tabs.find((tab) => tab.value === activeTab)?.value : null) ?? (activeTab && tabs.some((tab) => tab.value === activeTab) ? activeTab : null) ?? tabs[0]?.value ?? null`).
@@ -33388,6 +33388,8 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
   2. If off the boards page the tab stop was meant to differ (for example, always the first tab), write that explicitly and add a test for it.
 * **Proof:** after the change `rg -n 'onBoards \? tabs.find' src/components/tabs/NavigationRow.tsx` is empty, and `pnpm vitest run src/components/tabs/NavigationRow.test.tsx` passes unchanged.
 * **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `NavigationRow.tsx`. Not run.
+* **Closed 2026-12-11 (drain):** removed the `onBoards`-gated first clause of `tabStopId` (option 1), commit `ed0c6357e`. Behaviour identical for every real tab id (only a `""` tab id would differ, which no tab carries). `git log -L` showed both clauses arrived together in `48707f6a9`, no lost intent. Proof: `rg -n 'onBoards \? tabs.find' src/components/tabs/NavigationRow.tsx` empty; `pnpm vitest run src/components/tabs/NavigationRow.test.tsx` 49/49 passed unchanged. review-correctness and review-root-cause APPROVED.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"9f3fd0ed43eb565b1a1d353321207216605bb3c7ab7dadbafe56b6943f30951a","header_sha256":"c78d37b6ff1e8fcbe795150fb5968ca0f16093ec18f8f941fbb20b953573567e","header_status":"handled","input_sha256":"baac5273536578b9ff3b6f571cfe05770d4ae0b33585b3df7e07c56e90fc474e","kind":"mutation-receipt","operation":"7c6c2d001944d4691b50766dd557261b111c62db2e3159fd335a1c802a12d0af","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-02"],"target":"f-20261211-02","v":1} -->
 
 ---
 
