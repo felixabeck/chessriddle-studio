@@ -33541,3 +33541,20 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 
 Fixed in af3a5af68 (test defect, no product change). Cause (measured): when headings arrive, `GameSelector`'s anchor correction moves the offset in its layout effect and the virtualizer renders earlier rows from its old offset until its scroll handler runs, so for about 5 ms row 39 is unmounted (MutationObserver probe: rows 37-39 → 34-38 → 37-39, scrollTop 2005 → 2195, scrollHeight 2138 → 2328). The test's `relativeTop` read the late row through its locator in that window and got a detached node. A requestAnimationFrame scheduled at each of 162 removals across 160 runs found the row back every time, so the state is never painted. `relativeTop` now measures inside the next animation frame from the persistent list and fails if the row is not rendered there. Proof: unfixed 1/160 and 7/160 failed under `--repeat-each=160 --workers=20`; fixed 160/160 twice and the whole spec 27/27; with the read pointed at a missing row the test fails with "the late row is not rendered in a painted frame". Review: agy correctness, root-cause, tests, code-quality approved.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ebe7bd6fdba5556aa50c1dce5e55e33ec4d84e33e3e7395f6f4caeeb7f17bd61","header_sha256":"1613095d59ba60f0003758a4d08ceee4eb6e8f228cd91656369f184d92ee8f72","header_status":"handled","input_sha256":"36a00d48497650b5f1d14e6e078611f22be3c21da8127fe7224ae8d38e589b6d","kind":"mutation-receipt","operation":"4d2d11608a25b3c7bd01b4ce3239b4362c8c26efe14512fd1d5d0fd46f42dc08","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-09"],"target":"f-20261211-09","v":1} -->
+
+---
+
+## 2026-12-11 — filed through the inbox spool
+
+### e2e "a late game stays in place when headings above it load" reads the late row in two round-trips and fails when the virtualizer swaps it out
+
+* **ID:** f-20261211-08 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 490a1af1-cfc9-491d-b91d-a78453fc87fc
+* **Impact class:** tooling
+* **Found by:** Test run 48746602109 on 62a60ba8c (job `e2e (3/3)`), Claude Code 2026-12-11, post-push CI wait of f-20261211-04
+* **CI run:** 48746602109
+* **Repair owner:** 490a1af1-cfc9-491d-b91d-a78453fc87fc on tuxedo-atlas, 2026-12-11T10:31:05+01:00
+* **Where:** `e2e/files-preview.spec.ts:492-498` `relativeTop` (`late.evaluate(element => element.getBoundingClientRect().top - element.closest(".mantine-ScrollArea-viewport")!.getBoundingClientRect().top)`), row keys in `src/components/panels/info/GameSelector.tsx:400-402`.
+* **Defect:** `locator.evaluate` resolves the late row and evaluates on it in separate round-trips. The virtualized list can unmount that row in between (the test's own comment at `:505` says it may), and a detached element has no `.mantine-ScrollArea-viewport` ancestor, so `closest(...)` is null and the evaluation throws. The pushed range (f-20261211-04, a Coach text formatter) does not touch the Library preview; the previous master run on b4d13e0f3 was green. Related, different mechanism: f-20261206-03 (handled, scroll-anchor correction dropped).
+* **Failure scenario:** CI `e2e (3/3)` failed with `TypeError: Cannot read properties of null (reading 'getBoundingClientRect')` at `relativeTop (e2e/files-preview.spec.ts:493)` called from `:498`; 321 other tests passed.
+* **Proof:** the row's offset is measured in one evaluation from a stable ancestor, and the test passes repeatedly in the e2e container.
