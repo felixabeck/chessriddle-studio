@@ -1487,7 +1487,7 @@ pub(super) fn append_markdown_calendar(
             out.push_str(&escape_markdown_inline(&format_event_line(event, None)));
             if !event.note.trim().is_empty() {
                 out.push_str(": ");
-                out.push_str(event.note.trim());
+                out.push_str(&super::indent_list_item_text(event.note.trim()));
             }
             out.push('\n');
         }

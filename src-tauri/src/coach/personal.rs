@@ -2351,6 +2351,78 @@ pub(crate) mod tests {
         assert!(!last.contains("next_offset"));
     }
 
+    /// f-20261211-06: the briefing dates the profile and a Coach note by the player's local day,
+    /// like its `Today:` line. Written at 2026-12-10T23:30Z, they read as 2026-12-11 at UTC+1.
+    #[tokio::test]
+    async fn briefing_dates_store_stamps_by_the_local_day() {
+        use crate::coach::personal_tools::{UPDATE_PROFILE, WRITE_NOTE};
+        let dir = tempfile::tempdir().unwrap();
+        let counter = Arc::new(AtomicI64::new(1_796_945_400_000));
+        let clock = Arc::new(move || counter.fetch_add(1_000, Ordering::SeqCst));
+        let store = NotebookStore::for_test_in_zone(
+            AppDataDir::for_test(dir.path()),
+            true,
+            MAX_ENTRIES,
+            clock,
+            chrono::FixedOffset::east_opt(3_600).unwrap(),
+        );
+        let call = |name: &str, arguments: serde_json::Value| ToolCall {
+            id: "c".into(),
+            name: name.into(),
+            arguments: arguments.to_string(),
+            extra_content: None,
+        };
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            unavailable_material_files(),
+            "t-1".into(),
+        );
+        for (name, arguments) in [
+            (
+                UPDATE_PROFILE,
+                json!({ "field": "mentalGame", "text": "Calm" }),
+            ),
+            (
+                WRITE_NOTE,
+                json!({ "kind": "coachNote", "title": "Late note", "body": "b" }),
+            ),
+        ] {
+            let out = tools
+                .execute(&call(name, arguments), &mut |_| {})
+                .await
+                .unwrap();
+            assert!(!out.contains("\"error\""), "{out}");
+        }
+        store
+            .set_player_profile_field(
+                crate::coach::notebook::profile::ProfileField::Background,
+                "Club player since 2010".into(),
+            )
+            .await
+            .unwrap();
+        let briefing = build_briefing(
+            &store,
+            &unavailable_material_files(),
+            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            "en-US",
+            &PersonalGamesDigest::None,
+        )
+        .await
+        .unwrap();
+        assert!(
+            briefing.starts_with("The player's profile, in their own words (updated 2026-12-11)"),
+            "{briefing}"
+        );
+        assert!(
+            briefing.contains("Late note (updated 2026-12-11)"),
+            "{briefing}"
+        );
+        assert!(
+            briefing.contains(", last changed 2026-12-11. Read it with read_background."),
+            "{briefing}"
+        );
+    }
+
     /// Step 18, A/B: `update_profile` sets a field the briefing shows first; a Coach note that would
     /// push the notes past their budget is refused with the largest and oldest notes named, while
     /// a change that does not grow them passes.
@@ -11219,7 +11291,7 @@ pub(crate) mod tests {
             "{out}"
         );
         assert_eq!(
-            format_background_line(None),
+            format_background_line(None, &|_| None),
             format!(
                 "The player's chess background, in their own words: {}",
                 crate::coach::personal_briefing::STORE_UNREADABLE_LINE

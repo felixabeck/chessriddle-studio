@@ -21,7 +21,7 @@ use std::{
     sync::Arc,
 };
 
-use chrono::{DateTime, Local, NaiveDate, NaiveDateTime};
+use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -1404,6 +1404,15 @@ struct OpenNotebook {
 
 type ClockFn = Arc<dyn Fn() -> i64 + Send + Sync>;
 type LocalDateTimeFn = Arc<dyn Fn() -> NaiveDateTime + Send + Sync>;
+/// The player's local calendar day of a store timestamp in epoch milliseconds (`CreatedAt`,
+/// `UpdatedAt`): `chrono::Local` in the app, a fixed zone in tests.
+pub(crate) type LocalDayFn = Arc<dyn Fn(f64) -> Option<NaiveDate> + Send + Sync>;
+
+/// The calendar day in `zone` of a store timestamp in epoch milliseconds.
+fn date_of_millis_in<Tz: TimeZone>(timestamp_ms: f64, zone: &Tz) -> Option<NaiveDate> {
+    DateTime::from_timestamp_millis(timestamp_ms as i64)
+        .map(|at| at.with_timezone(zone).date_naive())
+}
 
 #[cfg(test)]
 #[derive(Clone, Copy, Debug)]
@@ -1447,6 +1456,7 @@ pub(crate) struct NotebookStore {
     max_reviews: usize,
     clock: ClockFn,
     local_clock: LocalDateTimeFn,
+    local_day: LocalDayFn,
     #[cfg(test)]
     recovery_fault: std::sync::Mutex<Option<RecoveryFault>>,
     #[cfg(test)]
@@ -1480,9 +1490,11 @@ impl NotebookStore {
             MAX_TRAINING_REVIEWS,
             Arc::new(|| chrono::Utc::now().timestamp_millis()),
             Arc::new(|| Local::now().naive_local()),
+            Arc::new(|timestamp_ms| date_of_millis_in(timestamp_ms, &Local)),
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn with_config(
         max_entries: usize,
         max_game_notes: usize,
@@ -1491,6 +1503,7 @@ impl NotebookStore {
         max_reviews: usize,
         clock: ClockFn,
         local_clock: LocalDateTimeFn,
+        local_day: LocalDayFn,
     ) -> Self {
         Self {
             store: Arc::new(CoachSqliteStore::new("notebook")),
@@ -1501,6 +1514,7 @@ impl NotebookStore {
             max_reviews,
             clock,
             local_clock,
+            local_day,
             #[cfg(test)]
             recovery_fault: std::sync::Mutex::new(None),
             #[cfg(test)]
@@ -1538,6 +1552,30 @@ impl NotebookStore {
         Self::for_test_with_local_clock(app_data, app_data_locked, max_entries, clock, local_clock)
     }
 
+    /// A test store whose local day is the day in `zone` (the default test store uses UTC).
+    #[cfg(test)]
+    pub(crate) fn for_test_in_zone(
+        app_data: AppDataDir,
+        app_data_locked: bool,
+        max_entries: usize,
+        clock: ClockFn,
+        zone: chrono::FixedOffset,
+    ) -> Arc<Self> {
+        let local_clock: LocalDateTimeFn = Arc::new(|| {
+            NaiveDate::from_ymd_opt(2026, 11, 28)
+                .and_then(|d| d.and_hms_opt(12, 0, 0))
+                .unwrap_or_default()
+        });
+        Self::for_test_with_zone(
+            app_data,
+            app_data_locked,
+            max_entries,
+            clock,
+            local_clock,
+            zone,
+        )
+    }
+
     #[cfg(test)]
     fn for_test_with_local_clock(
         app_data: AppDataDir,
@@ -1545,6 +1583,25 @@ impl NotebookStore {
         max_entries: usize,
         clock: ClockFn,
         local_clock: LocalDateTimeFn,
+    ) -> Arc<Self> {
+        Self::for_test_with_zone(
+            app_data,
+            app_data_locked,
+            max_entries,
+            clock,
+            local_clock,
+            chrono::FixedOffset::east_opt(0).expect("zero offset is valid"),
+        )
+    }
+
+    #[cfg(test)]
+    fn for_test_with_zone(
+        app_data: AppDataDir,
+        app_data_locked: bool,
+        max_entries: usize,
+        clock: ClockFn,
+        local_clock: LocalDateTimeFn,
+        zone: chrono::FixedOffset,
     ) -> Arc<Self> {
         let notebook = Arc::new(Self::with_config(
             max_entries,
@@ -1554,6 +1611,7 @@ impl NotebookStore {
             max_entries,
             clock,
             local_clock,
+            Arc::new(move |timestamp_ms| date_of_millis_in(timestamp_ms, &zone)),
         ));
         notebook.store.configure_for_test(app_data, app_data_locked);
         notebook
@@ -1647,6 +1705,11 @@ impl NotebookStore {
 
     fn local_now(&self) -> NaiveDateTime {
         (self.local_clock)()
+    }
+
+    /// The player's local calendar day of a store timestamp (see [`LocalDayFn`]).
+    pub(crate) fn local_day(&self) -> LocalDayFn {
+        Arc::clone(&self.local_day)
     }
 
     /// Cancels any running statements and drops the open SQLite connection on exit.
@@ -2177,6 +2240,7 @@ impl NotebookStore {
         self: &Arc<Self>,
         files: Option<HashMap<String, MaterialFileInfo>>,
     ) -> Result<String, NotebookError> {
+        let local_day = self.local_day();
         self.run_db("export_markdown", move |open, _max_entries, cancel| {
             let mut entries = Vec::new();
             {
@@ -2286,6 +2350,7 @@ impl NotebookStore {
                 files.as_ref(),
                 &session_notes,
                 &reviews,
+                local_day.as_ref(),
             );
             calendar::append_markdown_calendar(&mut markdown, &events, &tasks);
             Ok(markdown)
@@ -7511,10 +7576,33 @@ fn escape_markdown_inline(text: &str) -> String {
     out
 }
 
-fn format_utc_date(timestamp_ms: f64) -> String {
-    DateTime::from_timestamp_millis(timestamp_ms as i64)
-        .map(|dt| dt.format("%Y-%m-%d").to_string())
+/// The player's local calendar day of a store timestamp, as the export's "Created:" and
+/// "Updated:" lines print it (f-20261211-06: the UTC day disagreed with every other local date).
+fn format_local_date(local_day: &dyn Fn(f64) -> Option<NaiveDate>, timestamp_ms: f64) -> String {
+    local_day(timestamp_ms)
+        .map(|date| date.format("%Y-%m-%d").to_string())
         .unwrap_or_else(|| "1970-01-01".to_owned())
+}
+
+/// A free text placed after a list marker, with every line after the first indented by two
+/// spaces so the whole text stays inside the list item: a blank line or a `## ` line in a note is
+/// then content, not a new paragraph or section of the export (f-20261211-07). Blank lines stay
+/// empty. A bare `\r` counts as a line break, as in CommonMark (the store keeps it).
+fn indent_list_item_text(text: &str) -> String {
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let mut out = String::with_capacity(normalized.len());
+    for (index, line) in normalized.split('\n').enumerate() {
+        if index == 0 {
+            out.push_str(line);
+        } else {
+            out.push('\n');
+            if !line.trim().is_empty() {
+                out.push_str("  ");
+                out.push_str(line);
+            }
+        }
+    }
+    out
 }
 
 /// Formats a lesson's SAN move list with move numbers anchored to `position_fen`'s side to move
@@ -7553,7 +7641,12 @@ fn format_lesson_line_san(position_fen: &str, line_san: &[String]) -> String {
     parts.join(" ")
 }
 
-fn append_markdown_entry(out: &mut String, entry: &NotebookEntry, include_group_line: bool) {
+fn append_markdown_entry(
+    out: &mut String,
+    entry: &NotebookEntry,
+    include_group_line: bool,
+    local_day: &dyn Fn(f64) -> Option<NaiveDate>,
+) {
     out.push_str("#### ");
     out.push_str(&escape_markdown_inline(&entry.title));
     out.push('\n');
@@ -7578,10 +7671,10 @@ fn append_markdown_entry(out: &mut String, entry: &NotebookEntry, include_group_
         out.push('\n');
     }
     out.push_str("- Created: ");
-    out.push_str(&format_utc_date(entry.created_at));
+    out.push_str(&format_local_date(local_day, entry.created_at));
     out.push('\n');
     out.push_str("- Updated: ");
-    out.push_str(&format_utc_date(entry.updated_at));
+    out.push_str(&format_local_date(local_day, entry.updated_at));
     out.push('\n');
 
     if entry.kind == NotebookEntryKind::Lesson {
@@ -7609,6 +7702,7 @@ fn append_markdown_game_note(
     out: &mut String,
     note: &GameNote,
     category_names: &std::collections::HashMap<&str, &str>,
+    local_day: &dyn Fn(f64) -> Option<NaiveDate>,
 ) {
     out.push_str("### ");
     let white = if note.white.is_empty() {
@@ -7642,10 +7736,10 @@ fn append_markdown_game_note(
         out.push('\n');
     }
     out.push_str("- Created: ");
-    out.push_str(&format_utc_date(note.created_at));
+    out.push_str(&format_local_date(local_day, note.created_at));
     out.push('\n');
     out.push_str("- Updated: ");
-    out.push_str(&format_utc_date(note.updated_at));
+    out.push_str(&format_local_date(local_day, note.updated_at));
     out.push('\n');
 
     if !note.conclusion.trim().is_empty() {
@@ -7946,7 +8040,7 @@ fn append_markdown_session_notes(out: &mut String, session_notes: &[TrainingSess
         }
         if !note.text.trim().is_empty() {
             out.push_str(": ");
-            out.push_str(note.text.trim());
+            out.push_str(&indent_list_item_text(note.text.trim()));
         }
         out.push('\n');
     }
@@ -8119,6 +8213,7 @@ fn build_notebook_markdown(
     files: Option<&HashMap<String, MaterialFileInfo>>,
     session_notes: &[TrainingSessionNote],
     reviews: &[ExportTrainingReview],
+    local_day: &dyn Fn(f64) -> Option<NaiveDate>,
 ) -> String {
     let mut out = String::from("# Coach Notebook\n\n");
 
@@ -8165,7 +8260,7 @@ fn build_notebook_markdown(
         if !focused.is_empty() {
             out.push_str("### In focus\n\n");
             for entry in focused {
-                append_markdown_entry(&mut out, entry, true);
+                append_markdown_entry(&mut out, entry, true, local_day);
             }
         }
 
@@ -8174,7 +8269,7 @@ fn build_notebook_markdown(
                 out.push_str("### Ungrouped\n\n");
             }
             for entry in ungrouped {
-                append_markdown_entry(&mut out, entry, false);
+                append_markdown_entry(&mut out, entry, false, local_day);
             }
         }
 
@@ -8183,7 +8278,7 @@ fn build_notebook_markdown(
             out.push_str(&escape_markdown_inline(group_label));
             out.push_str("\n\n");
             for entry in bucket {
-                append_markdown_entry(&mut out, entry, false);
+                append_markdown_entry(&mut out, entry, false, local_day);
             }
         }
     }
@@ -8204,7 +8299,7 @@ fn build_notebook_markdown(
             out.push_str(heading);
             out.push_str("\n\n");
             for entry in bucket {
-                append_markdown_entry(&mut out, entry, true);
+                append_markdown_entry(&mut out, entry, true, local_day);
             }
         }
     }
@@ -8216,7 +8311,7 @@ fn build_notebook_markdown(
             .collect();
         out.push_str("## Game notes\n\n");
         for note in game_notes {
-            append_markdown_game_note(&mut out, note, &category_names);
+            append_markdown_game_note(&mut out, note, &category_names, local_day);
         }
     }
 
@@ -17180,6 +17275,89 @@ mod tests {
         assert_eq!(summary.takeaways_by_category[0].count, 1);
         assert_eq!(summary.takeaways_by_category[1].category_id, None);
         assert_eq!(summary.takeaways_by_category[1].count, 1);
+    }
+
+    #[tokio::test]
+    async fn export_markdown_dates_entries_by_the_local_day() {
+        // f-20261211-06: an entry written at 2026-12-10T23:30Z is dated 2026-12-11 at UTC+1.
+        let dir = tempfile::tempdir().unwrap();
+        let store = NotebookStore::for_test_in_zone(
+            AppDataDir::for_test(dir.path()),
+            true,
+            100,
+            test_clock(1_796_945_400_000),
+            chrono::FixedOffset::east_opt(3_600).unwrap(),
+        );
+        store.create_entry(principle_input("Late")).await.unwrap();
+        store
+            .save_game_note(
+                sample_game_note_input(sample_analysis_key("cd")),
+                EditBase::Replace,
+            )
+            .await
+            .unwrap();
+
+        let markdown = store.export_markdown().await.unwrap();
+        assert!(markdown.contains("## Game notes"), "{markdown}");
+        // One entry and one game note, each with a Created and an Updated line.
+        assert_eq!(
+            markdown.matches("- Created: 2026-12-11\n").count(),
+            2,
+            "{markdown}"
+        );
+        assert_eq!(
+            markdown.matches("- Updated: 2026-12-11\n").count(),
+            2,
+            "{markdown}"
+        );
+    }
+
+    #[tokio::test]
+    async fn export_markdown_keeps_multi_line_session_and_event_notes_inside_their_bullet() {
+        // f-20261211-07: a blank line or a "## " line in a note stays inside its list item.
+        use super::calendar::{CalendarEventInput, CalendarEventKind};
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 100);
+        store
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-11-18".into(),
+                minutes: 30,
+                area_id: None,
+                material_id: None,
+                text: "a\n\n## b\r\n- c\r## d".into(),
+            })
+            .await
+            .unwrap();
+        store
+            .create_event(CalendarEventInput {
+                kind: CalendarEventKind::Club,
+                title: "Club evening".into(),
+                start_date: "2026-12-16".into(),
+                end_date: "2026-12-16".into(),
+                start_time: None,
+                end_time: None,
+                location: String::new(),
+                note: "a\n\n## b".into(),
+                repeat_weekly: false,
+                repeat_until: None,
+            })
+            .await
+            .unwrap();
+
+        let markdown = store.export_markdown().await.unwrap();
+        assert!(
+            markdown.contains("** — 30 min: a\n\n  ## b\n  - c\n  ## d\n"),
+            "{markdown}"
+        );
+        assert!(
+            markdown.contains("Club evening: a\n\n  ## b\n"),
+            "{markdown}"
+        );
+        let headings: Vec<&str> = markdown
+            .lines()
+            .filter(|line| line.starts_with("## "))
+            .collect();
+        assert_eq!(headings, ["## Session notes", "## Calendar"], "{markdown}");
     }
 
     #[tokio::test]

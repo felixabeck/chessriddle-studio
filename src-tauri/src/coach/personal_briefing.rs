@@ -274,15 +274,13 @@ pub(crate) fn handle_store_read<T>(
     }
 }
 
-/// The local calendar date of a store timestamp in milliseconds.
-fn date_of_millis(millis: f64) -> Option<NaiveDate> {
-    chrono::DateTime::from_timestamp_millis(millis as i64).map(|at| at.date_naive())
-}
-
 /// The player's chess background line (step 21, B): the background is a look-up, so the briefing
 /// names only whether it exists, its length, its last change and the tool that reads it. Says the
 /// profile could not be read when it could not (never that no background exists).
-pub(crate) fn format_background_line(profile: Option<&PlayerProfile>) -> String {
+pub(crate) fn format_background_line(
+    profile: Option<&PlayerProfile>,
+    local_day: &dyn Fn(f64) -> Option<NaiveDate>,
+) -> String {
     const HEADING: &str = "The player's chess background, in their own words:";
     let Some(profile) = profile else {
         return format!("{HEADING} {STORE_UNREADABLE_LINE}");
@@ -294,7 +292,7 @@ pub(crate) fn format_background_line(profile: Option<&PlayerProfile>) -> String 
     {
         None => format!("{HEADING} The player has not given their background yet."),
         Some(value) => {
-            let changed = date_of_millis(value.updated_at)
+            let changed = local_day(value.updated_at)
                 .map(|date| format!(", last changed {date}"))
                 .unwrap_or_default();
             format!(
@@ -308,7 +306,10 @@ pub(crate) fn format_background_line(profile: Option<&PlayerProfile>) -> String 
 /// The player's profile part (step 18, A): each short field with text, in field order, fenced as
 /// data, after the date its newest field was updated (step 21, B). The background has its own
 /// line.
-fn format_profile_part(profile: Option<&PlayerProfile>) -> String {
+fn format_profile_part(
+    profile: Option<&PlayerProfile>,
+    local_day: &dyn Fn(f64) -> Option<NaiveDate>,
+) -> String {
     const HEADING: &str = "The player's profile, in their own words";
     let short = |profile: &PlayerProfile| {
         profile
@@ -328,7 +329,7 @@ fn format_profile_part(profile: Option<&PlayerProfile>) -> String {
                 .fields
                 .iter()
                 .filter(|value| value.field != ProfileField::Background)
-                .filter_map(|value| date_of_millis(value.updated_at))
+                .filter_map(|value| local_day(value.updated_at))
                 .max()
                 .map(|date| format!(" (updated {date})"))
                 .unwrap_or_default();
@@ -465,13 +466,16 @@ fn format_minutes(minutes: u32) -> String {
     }
 }
 
-fn format_coach_note_item(entry: &NotebookEntry) -> String {
+fn format_coach_note_item(
+    entry: &NotebookEntry,
+    local_day: &dyn Fn(f64) -> Option<NaiveDate>,
+) -> String {
     let group_part = match &entry.group {
         Some(group) if !group.is_empty() => format!(" [group: {group}]"),
         _ => String::new(),
     };
     // Step 18, B: the date the note was last updated, so the Coach can judge what is stale.
-    let suffix = match date_of_millis(entry.updated_at) {
+    let suffix = match local_day(entry.updated_at) {
         Some(updated) => format!("{group_part} (updated {updated})"),
         None => group_part,
     };
@@ -1138,8 +1142,10 @@ pub(crate) async fn build_briefing_parts(
 
     // The short fields of the profile (step 18, A; <= 4 KiB), then one line on the chess
     // background, which is a look-up since step 21.
-    sections.push(format_profile_part(profile.as_ref()));
-    sections.push(format_background_line(profile.as_ref()));
+    // Store timestamps are dated by the player's local day, like `today` (f-20261211-06).
+    let local_day = notebook.local_day();
+    sections.push(format_profile_part(profile.as_ref(), local_day.as_ref()));
+    sections.push(format_background_line(profile.as_ref(), local_day.as_ref()));
 
     // Part 1 + Part 7 (<= 0.5 KiB combined), in the activity part.
     let counts_line = match counts {
@@ -1168,7 +1174,10 @@ pub(crate) async fn build_briefing_parts(
         None => format!("Coach's notes:\n{STORE_UNREADABLE_LINE}"),
         Some(entries) if entries.is_empty() => "Coach's notes:\nNone yet.".to_owned(),
         Some(entries) => {
-            let formatted: Vec<String> = entries.iter().map(format_coach_note_item).collect();
+            let formatted: Vec<String> = entries
+                .iter()
+                .map(|entry| format_coach_note_item(entry, local_day.as_ref()))
+                .collect();
             let packed = pack_whole_items(
                 "coach_notes",
                 &formatted,
