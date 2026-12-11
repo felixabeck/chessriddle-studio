@@ -489,12 +489,20 @@ test("files-preview: a late game stays in place when headings above it load", as
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     });
+    // When headings arrive, the anchor's correction moves the offset and the virtualizer renders
+    // earlier rows from its old offset until its scroll handler runs, all before the next frame is
+    // painted. A read in between finds the late row unmounted, so read it in the next animation
+    // frame, the state that is painted, where it must be rendered.
     const relativeTop = () =>
-        late.evaluate(
-            (element) =>
-                element.getBoundingClientRect().top -
-                element.closest(".mantine-ScrollArea-viewport")!.getBoundingClientRect().top,
-        );
+        list.evaluate(async (listElement) => {
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+            const row = listElement.querySelector('[data-line-index="39"] [role="button"]');
+            const viewport = listElement.closest(".mantine-ScrollArea-viewport");
+            if (row === null || viewport === null) {
+                throw new Error("the late row is not rendered in a painted frame");
+            }
+            return row.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+        });
     const top = await relativeTop();
     // Height and offset are read in one evaluation, so a page cannot commit between the two.
     const geometry = () =>
