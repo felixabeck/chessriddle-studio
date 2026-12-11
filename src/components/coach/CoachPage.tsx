@@ -482,7 +482,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
       <div className={classes.page} data-section={activeSection} data-testid="coach-page">
         <Stack gap="md">
           <div className={classes.pageHeader} data-testid="coach-page-header">
-            <Group gap="xs" align="center">
+            <Group gap="xs" align="center" data-testid="coach-page-title">
               <Emoji glyph={emojiOf("coach")} size="1.5rem" />
               <Title order={1} size="h3">
                 {t("SideBar.Coach")}

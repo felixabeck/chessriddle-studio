@@ -152,6 +152,18 @@
   flex-wrap: wrap;
 }
 
+/*
+ * On the wide page "My games" is wider than the other sections, but all of them share the page's
+ * centre line, so the section switch sits on that line and stays in one place when the section
+ * changes. The title keeps the content's left edge. (After the rule above, which it overrides.)
+ */
+@container coach-page (min-width: 82rem) {
+  .pageHeader {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+}
+
 .notebookToolbar {
   display: flex;
   align-items: center;

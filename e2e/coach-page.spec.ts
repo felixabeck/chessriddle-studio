@@ -356,14 +356,25 @@ test("Coach My games uses two columns only when the page itself is wide enough, 
     const near = (actual: number, expected: number) =>
         expect(Math.abs(actual - expected)).toBeLessThan(1.5);
 
-    // The header spans the content's outer edges: its left edge is the first column's, its right
-    // edge (the section switch) the last column's.
-    const expectHeaderOnContentEdges = async (left: number, right: number) => {
+    // The header spans the content's outer edges, the title on the first column's left edge. In the
+    // reading column the section switch ends on the right edge; on the wide page it sits on the
+    // centre line every section shares, so it stays put when the section changes.
+    const expectHeaderOnContentEdges = async (
+        left: number,
+        right: number,
+        switchPlace: "end" | "centre",
+    ) => {
         const header = await box("coach-page-header");
+        const title = await box("coach-page-title");
         const sectionSwitch = await box("coach-section-switch");
         near(header.x, left);
         near(header.x + header.width, right);
-        near(sectionSwitch.x + sectionSwitch.width, right);
+        near(title.x, left);
+        if (switchPlace === "end") {
+            near(sectionSwitch.x + sectionSwitch.width, right);
+        } else {
+            near(sectionSwitch.x + sectionSwitch.width / 2, (left + right) / 2);
+        }
     };
 
     const expectStacked = async () => {
@@ -374,7 +385,7 @@ test("Coach My games uses two columns only when the page itself is wide enough, 
         expect(main.y).toBeGreaterThanOrEqual(setup.y + setup.height);
         // Stacked is today's reading column: at most 60rem less the page's 1rem padding each side.
         expect(setup.width).toBeLessThanOrEqual(58 * rem + 1);
-        await expectHeaderOnContentEdges(setup.x, setup.x + setup.width);
+        await expectHeaderOnContentEdges(setup.x, setup.x + setup.width, "end");
     };
 
     // 1. Wide window, no side panel: the setup cards sit in a narrow column left of Insights.
@@ -390,7 +401,7 @@ test("Coach My games uses two columns only when the page itself is wide enough, 
         near(cardBox.x, main.x);
         near(cardBox.width, main.width);
     }
-    await expectHeaderOnContentEdges(setup.x, main.x + main.width);
+    await expectHeaderOnContentEdges(setup.x, main.x + main.width, "centre");
     // Insights keeps its own two-column arrangement in the right column.
     const kinds = page.getByRole("heading", { name: "Mistakes per game by kind", exact: true });
     const time = page.getByRole("heading", { name: "Time management", exact: true });
@@ -443,12 +454,29 @@ test("Coach My games uses two columns only when the page itself is wide enough, 
     await expectStacked();
     await assertNoHorizontalOverflow();
 
-    // The Notebook and Training keep the reading column on the wide window.
+    // The Notebook and Training keep the reading column on the wide window, and the section switch
+    // stays where it was on "My games", so switching back and forth needs no mouse movement.
     await page.setViewportSize({ width: 1600, height: 1000 });
-    for (const section of ["Notebook", "Training"]) {
-        await page.getByTestId("coach-section-switch").getByText(section).click();
+    await expect
+        .poll(async () => Math.abs((await box("coach-games-main")).y - setup.y))
+        .toBeLessThan(1.5);
+    const wideSwitch = await box("coach-section-switch");
+    for (const section of ["Profile", "Notebook", "Training", "My games"]) {
+        await page.getByTestId("coach-section-switch").getByText(section, { exact: true }).click();
+        await expect(page.getByTestId("coach-page")).toHaveAttribute(
+            "data-section",
+            { Profile: "profile", Notebook: "notebook", Training: "training", "My games": "games" }[
+                section
+            ]!,
+        );
         const header = await box("coach-page-header");
-        expect(header.width).toBeLessThanOrEqual(58 * rem + 1);
+        if (section !== "My games") {
+            expect(header.width).toBeLessThanOrEqual(58 * rem + 1);
+        }
+        const sectionSwitch = await box("coach-section-switch");
+        near(sectionSwitch.x, wideSwitch.x);
+        near(sectionSwitch.y, wideSwitch.y);
+        near(sectionSwitch.width, wideSwitch.width);
     }
 });
 
