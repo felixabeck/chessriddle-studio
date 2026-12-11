@@ -2926,7 +2926,11 @@ test("Coach Profile section shows the player's words, marks the Coach's, and sav
             .map((call) => call.args),
     );
     expect(saves).toEqual([
-        { field: "style", text: "Aggressive, likes open positions and the King's Gambit." },
+        {
+            field: "style",
+            text: "Aggressive, likes open positions and the King's Gambit.",
+            base: { kind: "loaded", updatedAt: 1_764_000_000_000 },
+        },
     ]);
 });
 
@@ -6582,7 +6586,13 @@ test("Coach Training Calendar: add, tick and comment a task, add a tournament, a
     await page.getByTestId("training-task-comment-input").press("Control+Enter");
     await expect
         .poll(() => invocations("notebook_set_task_comment"))
-        .toEqual([{ id: "task-2", comment: "Lost on time in a won position." }]);
+        .toEqual([
+            {
+                id: "task-2",
+                comment: "Lost on time in a won position.",
+                base: { kind: "loaded", updatedAt: 1700000001000 },
+            },
+        ]);
 
     // Add a tournament through the date dialog.
     await page.getByTestId("training-day-add-event").click();

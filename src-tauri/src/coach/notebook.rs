@@ -19518,7 +19518,11 @@ mod tests {
         assert_eq!(profile.text_of(ProfileField::Style), Some("Positional"));
         assert_eq!(profile.text_of(ProfileField::Other), Some("Blitz fan"));
         let profile = store
-            .set_player_profile_field(ProfileField::Background, "Ich spiele seit 1998.".into())
+            .set_player_profile_field(
+                ProfileField::Background,
+                "Ich spiele seit 1998.".into(),
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert_eq!(

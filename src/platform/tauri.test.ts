@@ -870,7 +870,7 @@ test.each([
             case "notebookGetPlayerProfile":
                 return tauri.notebookGetPlayerProfile();
             case "notebookSetPlayerProfileField":
-                return tauri.notebookSetPlayerProfileField("style", "Solid");
+                return tauri.notebookSetPlayerProfileField("style", "Solid", { kind: "replace" });
             case "notebookListCalendar":
                 return tauri.notebookListCalendar({
                     startDate: "2026-12-07",
@@ -900,7 +900,7 @@ test.each([
             case "notebookSetTaskDone":
                 return tauri.notebookSetTaskDone("task-1", true);
             case "notebookSetTaskComment":
-                return tauri.notebookSetTaskComment("task-1", "Went well");
+                return tauri.notebookSetTaskComment("task-1", "Went well", { kind: "replace" });
             case "notebookDeleteTask":
                 return tauri.notebookDeleteTask("task-1", "one");
             case "notebookCreateEvent":

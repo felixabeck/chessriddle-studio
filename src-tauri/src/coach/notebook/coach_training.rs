@@ -1980,12 +1980,57 @@ mod tests {
         assert!(back.events[0].repeat_weekly);
     }
 
+    /// f-20261211-10: a comment saved from a field opened before the Coach added to it is refused,
+    /// the Coach's addition stays, and a save based on the stored task goes through.
+    #[tokio::test]
+    async fn a_comment_save_based_on_an_older_task_keeps_the_coach_addition() {
+        let (store, _dir) = test_store().await;
+        let task = player_task(&store, "Tactics").await;
+        let opened = EditBase::Loaded {
+            updated_at: task.updated_at,
+        };
+        let added = store
+            .coach_comment_task(
+                TURN.into(),
+                task.id.clone(),
+                "Slow down on move 20.".into(),
+                CoachTextMode::Add,
+                false,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            store
+                .set_task_comment(task.id.clone(), "Too fast.".into(), opened)
+                .await,
+            Err(NotebookError::Conflict)
+        );
+        // Nothing was written: the Coach's comment and its stamp stay, and the Coach's change can
+        // still be undone (no player write was marked).
+        let range = store.list_calendar(day(&task.date)).await.unwrap();
+        assert_eq!(range.tasks[0].comment, "Slow down on move 20.");
+        assert_eq!(range.tasks[0].updated_at, added.item.updated_at);
+        assert!(change_of(&store, &added.change_id).await.can_undo);
+        let stored = EditBase::Loaded {
+            updated_at: added.item.updated_at,
+        };
+        assert_eq!(
+            store
+                .set_task_comment(task.id, "Slow down on move 20. Mine".into(), stored)
+                .await
+                .unwrap()
+                .comment,
+            "Slow down on move 20. Mine"
+        );
+    }
+
     #[tokio::test]
     async fn a_comment_is_added_freely_and_replaced_only_with_agreement() {
         let (store, _dir) = test_store().await;
         let task = player_task(&store, "Tactics").await;
         store
-            .set_task_comment(task.id.clone(), "Too fast.".into())
+            .set_task_comment(task.id.clone(), "Too fast.".into(), EditBase::Replace)
             .await
             .unwrap();
         let added = store

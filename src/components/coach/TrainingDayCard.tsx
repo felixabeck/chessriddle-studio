@@ -41,6 +41,7 @@ import {
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
 } from "./coachPageState";
+import { editBaseOf, isEditConflict } from "./editBase";
 import { TrainingEventLine } from "./TrainingEventLine";
 import { RangeState } from "./TrainingPeriodDays";
 import { formatTrainingErrorMessage } from "./trainingErrors";
@@ -333,10 +334,16 @@ function TrainingTaskRow({
   const [draft, setDraft] = useState(task.comment);
   const [saving, setSaving] = useState(false);
   const [commentError, setCommentError] = useState<string | null>(null);
+  // The task as the comment field opened it (f-20261211-10): a Coach addition stored after that is
+  // refused, not replaced, and the next save after a refusal replaces it on purpose.
+  const commentBaseRef = useRef(task.updatedAt);
+  const replaceCommentRef = useRef(false);
 
   const openComment = () => {
     setDraft(task.comment);
     setCommentError(null);
+    commentBaseRef.current = task.updatedAt;
+    replaceCommentRef.current = false;
     setEditing(true);
   };
 
@@ -353,13 +360,23 @@ function TrainingTaskRow({
     setSaving(true);
     setCommentError(null);
     try {
-      const stored = await tauri.notebookSetTaskComment(task.id, draft);
+      const stored = await tauri.notebookSetTaskComment(
+        task.id,
+        draft,
+        editBaseOf(commentBaseRef.current, replaceCommentRef.current),
+      );
       if (!mountedRef.current) return;
       onStored(stored);
       setEditing(false);
     } catch (cause) {
       if (!mountedRef.current) return;
       const code = onError(cause);
+      if (code && isEditConflict(code)) {
+        // Keep the draft for a deliberate replace, and reload so the row (and Escape) shows the
+        // comment as stored now.
+        replaceCommentRef.current = true;
+        onChanged();
+      }
       if (code) setCommentError(formatTrainingErrorMessage(t, code, "tasks"));
     } finally {
       if (mountedRef.current) setSaving(false);

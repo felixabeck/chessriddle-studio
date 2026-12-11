@@ -190,7 +190,7 @@ describe("Training calendar view", () => {
     document.body.innerHTML = "";
   });
 
-  async function render(store = createStore(), plan: TrainingPlan | null = null) {
+  async function render(store = createStore(), plan: TrainingPlan | null = null, reloadKey = 0) {
     await act(async () => {
       root.render(
         <MantineProvider env="test">
@@ -201,7 +201,7 @@ describe("Training calendar view", () => {
               planError={null}
               onRetryPlan={() => {}}
               today={TODAY}
-              reloadKey={0}
+              reloadKey={reloadKey}
               onChanged={onChanged}
               onStoreFatal={onStoreFatal}
               onEditSession={() => {}}
@@ -331,7 +331,10 @@ describe("Training calendar view", () => {
     await act(async () => setInputValue(field, "Missed a fork"));
     await act(async () => field.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
     await flush();
-    expect(mocks.notebookSetTaskComment).toHaveBeenCalledWith("t1", "Missed a fork");
+    expect(mocks.notebookSetTaskComment).toHaveBeenCalledWith("t1", "Missed a fork", {
+      kind: "loaded",
+      updatedAt: 0,
+    });
     field = container.querySelector<HTMLTextAreaElement>(
       '[data-testid="training-task-comment-input"]',
     )!;
@@ -346,6 +349,11 @@ describe("Training calendar view", () => {
       ),
     );
     await flush();
+    // A failure other than a conflict does not arm a replace.
+    expect(mocks.notebookSetTaskComment).toHaveBeenLastCalledWith("t1", "Missed a fork", {
+      kind: "loaded",
+      updatedAt: 0,
+    });
     expect(container.querySelector('[data-testid="training-task-comment-input"]')).toBeNull();
     expect(rows()[0].textContent).toContain("Missed a fork");
 
@@ -363,6 +371,74 @@ describe("Training calendar view", () => {
     expect(container.querySelector('[data-testid="training-task-comment-input"]')).toBeNull();
     expect(rows()[1].textContent).toContain("Lucena twice");
     expect(mocks.notebookSetTaskComment).toHaveBeenCalledTimes(2);
+  });
+
+  test("a comment refused over a Coach addition keeps the draft, reloads, and the next save replaces", async () => {
+    const store = await render();
+    const openComment = async () => {
+      const open = rows()[0].querySelector<HTMLButtonElement>(
+        '[data-testid="training-task-comment-open"]',
+      )!;
+      await act(async () => open.click());
+    };
+    const input = () =>
+      container.querySelector<HTMLTextAreaElement>('[data-testid="training-task-comment-input"]')!;
+    await openComment();
+    // The Coach adds to the comment while the player types, and the turn's reload arrives: the
+    // draft stays, still based on the task as the field opened it, so the store refuses it.
+    await act(async () => setInputValue(input(), "Missed a fork"));
+    stored.tasks[0] = { ...stored.tasks[0], comment: "Coach: slow down.", updatedAt: 5 };
+    await render(store, null, 1);
+    expect(input().value).toBe("Missed a fork");
+    mocks.notebookSetTaskComment.mockRejectedValueOnce(new NotebookCommandError("conflict"));
+    await act(async () => input().dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    await flush();
+    expect(mocks.notebookSetTaskComment).toHaveBeenLastCalledWith("t1", "Missed a fork", {
+      kind: "loaded",
+      updatedAt: 0,
+    });
+    expect(input().value).toBe("Missed a fork");
+    expect(rows()[0].textContent).toContain("Coach.Notebook.Error.Conflict");
+    // The row asks the views around it to read the day again.
+    expect(onChanged).toHaveBeenCalled();
+
+    // Escape keeps the Coach's comment, which the reload brought.
+    await act(async () =>
+      input().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
+    expect(rows()[0].textContent).toContain("Coach: slow down.");
+
+    // Reopened, the field is based on the stored task and no longer replaces.
+    await openComment();
+    mocks.notebookSetTaskComment.mockResolvedValueOnce(
+      makeTask({ id: "t1", comment: "Coach: slow down. Mine", updatedAt: 6 }),
+    );
+    await act(async () => setInputValue(input(), "Coach: slow down. Mine"));
+    await act(async () => input().dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    await flush();
+    expect(mocks.notebookSetTaskComment).toHaveBeenLastCalledWith("t1", "Coach: slow down. Mine", {
+      kind: "loaded",
+      updatedAt: 5,
+    });
+
+    // After a refusal, the next save replaces on purpose.
+    await openComment();
+    mocks.notebookSetTaskComment
+      .mockRejectedValueOnce(new NotebookCommandError("conflict"))
+      .mockResolvedValueOnce(makeTask({ id: "t1", comment: "Mine only", updatedAt: 8 }));
+    await act(async () => setInputValue(input(), "Mine only"));
+    await act(async () => input().dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    await flush();
+    await act(async () =>
+      input().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }),
+      ),
+    );
+    await flush();
+    expect(mocks.notebookSetTaskComment).toHaveBeenLastCalledWith("t1", "Mine only", {
+      kind: "replace",
+    });
+    expect(container.querySelector('[data-testid="training-task-comment-input"]')).toBeNull();
   });
 
   test("Enter adds a task once, and a failed add keeps the title", async () => {

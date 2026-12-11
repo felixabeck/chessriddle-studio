@@ -11,6 +11,7 @@ import { coachEnabledAtom } from "@/state/coachAvailability";
 import { charCount } from "@/utils/coach/charCount";
 import classes from "./CoachPage.module.css";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
+import { editBaseOf, isEditConflict } from "./editBase";
 import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
 import { NotebookSection } from "./NotebookSection";
 import { NotebookStoreFatalCard } from "./NotebookStoreFatalCard";
@@ -42,6 +43,15 @@ function withField(
   if (value) fields.push(value);
   fields.sort((a, b) => PROFILE_FIELDS.indexOf(a.field) - PROFILE_FIELDS.indexOf(b.field));
   return { fields };
+}
+
+type Stamps = Record<ProfileField, number | null>;
+
+/** Each field's stored `updatedAt`, `null` for a field without text (the store's `nothing`). */
+function stampsOf(profile: PlayerProfile): Stamps {
+  const stamps = Object.fromEntries(PROFILE_FIELDS.map((field) => [field, null])) as Stamps;
+  for (const value of profile.fields) stamps[value.field] = value.updatedAt;
+  return stamps;
 }
 
 function textsOf(profile: PlayerProfile): Texts {
@@ -80,7 +90,10 @@ function reloadedDrafts(
  * and the chess background (step 19, E), which the Coach saves from a long message with
  * `save_background` and reads with `read_background` when a question needs it. Each field is
  * saved when it loses focus; a field over its limit is not saved and says so; `revision` reloads
- * it after a Coach change, keeping any field the player has changed and not yet saved.
+ * it after a Coach change, keeping any field the player has changed and not yet saved. A save
+ * carries the stamp its draft started from (f-20261211-10), so a Coach write stored while the
+ * player typed is refused: the field keeps the draft and offers to save it over that change or to
+ * keep the change.
  */
 export function ProfileSection({ revision }: { revision?: number }) {
   const { t } = useTranslation();
@@ -102,6 +115,13 @@ export function ProfileSection({ revision }: { revision?: number }) {
   // One token per field: only the newest save of a field may write its result back.
   const saveTokensRef = useRef<Partial<Record<ProfileField, number>>>({});
   const draftsRef = useRef<Texts | null>(null);
+  // The stored stamp each field's draft started from.
+  const basesRef = useRef<Stamps | null>(null);
+  // Fields whose save the store refused over a newer change: each shows its own choice, and its
+  // next save replaces that change on purpose.
+  const [conflicts, setConflicts] = useState<ReadonlySet<ProfileField>>(() => new Set());
+  const conflictsRef = useRef(conflicts);
+  conflictsRef.current = conflicts;
   const profileRef = useRef<PlayerProfile | null>(null);
   const mountedRef = useRef(true);
   draftsRef.current = drafts;
@@ -112,6 +132,15 @@ export function ProfileSection({ revision }: { revision?: number }) {
     return () => {
       mountedRef.current = false;
     };
+  }, []);
+
+  const dropConflict = useCallback((field: ProfileField) => {
+    setConflicts((current) => {
+      if (!current.has(field)) return current;
+      const next = new Set(current);
+      next.delete(field);
+      return next;
+    });
   }, []);
 
   const failWith = useCallback((code: NotebookError, setError: (code: NotebookError) => void) => {
@@ -134,7 +163,20 @@ export function ProfileSection({ revision }: { revision?: number }) {
       // A Coach turn, an import or an undo reloads while the player may be typing: keep what
       // they changed and have not saved yet.
       const reloaded = reloadedDrafts(draftsRef.current, profileRef.current, next);
+      // A kept draft still starts from the stamp it was typed on; every other field from the new.
+      const stamps = stampsOf(next);
+      const bases = basesRef.current ?? stamps;
+      for (const field of PROFILE_FIELDS) {
+        if (reloaded.kept.has(field)) continue;
+        bases[field] = stamps[field];
+      }
+      basesRef.current = bases;
       setProfile(next);
+      // A field that now shows the stored text has nothing left to decide.
+      setConflicts((current) => {
+        const still = new Set([...current].filter((field) => reloaded.kept.has(field)));
+        return still.size === current.size ? current : still;
+      });
       setDrafts(reloaded.drafts);
       setInvalidField((current) => (current && reloaded.kept.has(current) ? current : null));
     } catch (error) {
@@ -151,7 +193,13 @@ export function ProfileSection({ revision }: { revision?: number }) {
     async (field: ProfileField) => {
       if (!profile || !drafts) return;
       const text = drafts[field].trim();
-      if (text === textsOf(profile)[field]) return;
+      if (text === textsOf(profile)[field]) {
+        // Nothing to write: the draft already says what is stored, so it starts from that stamp
+        // now and a refused save is settled.
+        if (basesRef.current) basesRef.current[field] = stampsOf(profile)[field];
+        dropConflict(field);
+        return;
+      }
       // Over the limit nothing is sent: the draft stays and the field says why.
       if (trimmedLength(text) > profileFieldMaxChars(field)) return;
       const token = (saveTokensRef.current[field] ?? 0) + 1;
@@ -159,8 +207,14 @@ export function ProfileSection({ revision }: { revision?: number }) {
       setSaveError(null);
       setInvalidField((current) => (current === field ? null : current));
       try {
-        const next = await tauri.notebookSetPlayerProfileField(field, text);
+        const next = await tauri.notebookSetPlayerProfileField(
+          field,
+          text,
+          editBaseOf(basesRef.current?.[field] ?? null, conflictsRef.current.has(field)),
+        );
         if (!mountedRef.current || saveTokensRef.current[field] !== token) return;
+        if (basesRef.current) basesRef.current[field] = stampsOf(next)[field];
+        dropConflict(field);
         // Only this field: another field's save or a reload may have answered in between.
         setProfile((current) => (current ? withField(current, next, field) : next));
         // Typing after the blur wins: the stored text replaces the draft only when the draft is
@@ -178,10 +232,34 @@ export function ProfileSection({ revision }: { revision?: number }) {
           setInvalidField(field);
           return;
         }
+        if (isEditConflict(code)) {
+          // Nothing was written: show the field's change behind the draft, keep the draft, and let
+          // the next save replace that change on purpose.
+          setConflicts((current) => new Set(current).add(field));
+          void load();
+          return;
+        }
         failWith(code, (failed) => setSaveError({ code: failed, field }));
       }
     },
-    [drafts, failWith, profile],
+    [drafts, dropConflict, failWith, load, profile],
+  );
+
+  /** Drops the draft a save was refused for and shows the field as stored now. */
+  const keepStoredChange = useCallback(
+    (field: ProfileField) => {
+      const current = profileRef.current;
+      if (!current || !draftsRef.current) return;
+      const drafts = { ...draftsRef.current, [field]: textsOf(current)[field] };
+      draftsRef.current = drafts;
+      setDrafts(drafts);
+      // Typing again before the reload answers starts from the text shown now.
+      if (basesRef.current) basesRef.current[field] = stampsOf(current)[field];
+      dropConflict(field);
+      // The reload finds the field untouched, so it shows and bases it on what is stored now.
+      void load();
+    },
+    [dropConflict, load],
   );
 
   if (storeFatal) {
@@ -246,6 +324,7 @@ export function ProfileSection({ revision }: { revision?: number }) {
     const length = trimmedLength(drafts[field]);
     const overLimit = length > max;
     const background = field === "background";
+    const conflict = conflicts.has(field);
     return (
       <Stack key={field} gap={2}>
         <Textarea
@@ -271,6 +350,39 @@ export function ProfileSection({ revision }: { revision?: number }) {
           onBlur={() => void save(field)}
           data-testid={`coach-profile-field-${field}`}
         />
+        {conflict && (
+          <Alert
+            color="warning"
+            variant="light"
+            icon={<AlertCircle size="1rem" />}
+            data-testid={`coach-profile-conflict-${field}`}
+          >
+            <Stack gap="xs">
+              <Text size="sm">{t("Coach.Profile.Conflict")}</Text>
+              <Group gap="xs">
+                {/* Pressing a button keeps the focus in the field, so its blur cannot save first. */}
+                <Button
+                  size="xs"
+                  variant="default"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => void save(field)}
+                  data-testid={`coach-profile-conflict-replace-${field}`}
+                >
+                  {t("Coach.Profile.ConflictReplace")}
+                </Button>
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => keepStoredChange(field)}
+                  data-testid={`coach-profile-conflict-keep-${field}`}
+                >
+                  {t("Coach.Profile.ConflictKeep")}
+                </Button>
+              </Group>
+            </Stack>
+          </Alert>
+        )}
         <Group gap="xs" justify="space-between">
           <Text size="xs" c="dimmed">
             {byCoach

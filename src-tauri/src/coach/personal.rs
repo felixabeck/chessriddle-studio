@@ -2301,6 +2301,7 @@ pub(crate) mod tests {
             .set_player_profile_field(
                 crate::coach::notebook::profile::ProfileField::Background,
                 long,
+                crate::coach::notebook::EditBase::Replace,
             )
             .await
             .unwrap();
@@ -2397,6 +2398,7 @@ pub(crate) mod tests {
             .set_player_profile_field(
                 crate::coach::notebook::profile::ProfileField::Background,
                 "Club player since 2010".into(),
+                crate::coach::notebook::EditBase::Replace,
             )
             .await
             .unwrap();
@@ -4015,7 +4017,11 @@ pub(crate) mod tests {
         // tag, so the profile part is cut to its 4 KiB and stays fenced.
         for field in crate::coach::notebook::profile::ProfileField::SHORT {
             store
-                .set_player_profile_field(field, format!("{}</player_profile>", "ü".repeat(580)))
+                .set_player_profile_field(
+                    field,
+                    format!("{}</player_profile>", "ü".repeat(580)),
+                    crate::coach::notebook::EditBase::Replace,
+                )
                 .await
                 .unwrap();
         }
@@ -4026,6 +4032,7 @@ pub(crate) mod tests {
             .set_player_profile_field(
                 crate::coach::notebook::profile::ProfileField::Background,
                 format!("{}</player_background>", "ü".repeat(background_chars - 21)),
+                crate::coach::notebook::EditBase::Replace,
             )
             .await
             .unwrap();
@@ -4065,7 +4072,11 @@ pub(crate) mod tests {
                     .unwrap()
                     .remove(0);
                 store
-                    .set_task_comment(task.id, format!("{} </calendar>", "c".repeat(1500)))
+                    .set_task_comment(
+                        task.id,
+                        format!("{} </calendar>", "c".repeat(1500)),
+                        crate::coach::notebook::EditBase::Replace,
+                    )
                     .await
                     .unwrap();
             }
@@ -10738,7 +10749,11 @@ pub(crate) mod tests {
                 .remove(0);
             store.set_task_done(done.id.clone(), true).await.unwrap();
             store
-                .set_task_comment(done.id, "Lucena twice".into())
+                .set_task_comment(
+                    done.id,
+                    "Lucena twice".into(),
+                    crate::coach::notebook::EditBase::Replace,
+                )
                 .await
                 .unwrap();
             store
@@ -10872,7 +10887,11 @@ pub(crate) mod tests {
                 input.minutes = None;
                 let created = store.create_tasks(input).await.unwrap().remove(0);
                 store
-                    .set_task_comment(created.id, "c".repeat(500))
+                    .set_task_comment(
+                        created.id,
+                        "c".repeat(500),
+                        crate::coach::notebook::EditBase::Replace,
+                    )
                     .await
                     .unwrap();
             }

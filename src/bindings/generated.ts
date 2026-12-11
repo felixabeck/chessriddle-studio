@@ -2909,9 +2909,9 @@ async notebookGetPlayerProfile() : Promise<Result<PlayerProfile, NotebookError>>
     else return { status: "error", error: e  as any };
 }
 },
-async notebookSetPlayerProfileField(field: ProfileField, text: string) : Promise<Result<PlayerProfile, NotebookError>> {
+async notebookSetPlayerProfileField(field: ProfileField, text: string, base: EditBase) : Promise<Result<PlayerProfile, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_set_player_profile_field", { field, text }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_set_player_profile_field", { field, text, base }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2949,9 +2949,9 @@ async notebookSetTaskDone(id: string, done: boolean) : Promise<Result<TrainingTa
     else return { status: "error", error: e  as any };
 }
 },
-async notebookSetTaskComment(id: string, comment: string) : Promise<Result<TrainingTask, NotebookError>> {
+async notebookSetTaskComment(id: string, comment: string, base: EditBase) : Promise<Result<TrainingTask, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_set_task_comment", { id, comment }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_set_task_comment", { id, comment, base }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };

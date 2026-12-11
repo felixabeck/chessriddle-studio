@@ -14,9 +14,9 @@ use specta::Type;
 use uuid::Uuid;
 
 use super::{
-    ensure_coach_turn_change_capacity, maybe_run_daily_backup, record_coach_change, validate_id,
-    CoachChangeAction, CoachChangeKind, NewCoachChange, NotebookEntryWriter, NotebookError,
-    NotebookStore, StoreOpError, StoredCoachChangeRow,
+    ensure_coach_turn_change_capacity, ensure_edit_base, maybe_run_daily_backup,
+    record_coach_change, validate_id, CoachChangeAction, CoachChangeKind, EditBase, NewCoachChange,
+    NotebookEntryWriter, NotebookError, NotebookStore, StoreOpError, StoredCoachChangeRow,
 };
 use crate::AppState;
 
@@ -206,6 +206,18 @@ fn read_field(conn: &Connection, field: ProfileField) -> rusqlite::Result<Option
     .optional()
 }
 
+/// The `UpdatedAt` of a field as the player's editor sees it: `None` when the field holds no text,
+/// since [`read_profile`] leaves an empty (Coach-cleared) row out and the editor shows it empty.
+fn shown_field_stamp(conn: &Connection, field: ProfileField) -> rusqlite::Result<Option<f64>> {
+    conn.query_row(
+        "SELECT UpdatedAt FROM PlayerProfile WHERE Field = ?1 AND Text <> ''",
+        params![field.as_str()],
+        |row| row.get::<_, i64>(0),
+    )
+    .optional()
+    .map(|stamp| stamp.map(|stamp| stamp as f64))
+}
+
 fn read_profile(conn: &Connection) -> rusqlite::Result<PlayerProfile> {
     let mut stmt = conn.prepare("SELECT Field, Text, Writer, UpdatedAt FROM PlayerProfile")?;
     let rows = stmt.query_map([], |row| {
@@ -266,11 +278,14 @@ impl NotebookStore {
     }
 
     /// The player sets a field; empty text clears it. The field is the player's from then on, so a
-    /// Coach change before it can no longer be undone.
+    /// Coach change before it can no longer be undone. `base` is the field as the player's draft
+    /// started from it, [`EditBase::Nothing`] for a field that was empty ([`ensure_edit_base`]), so
+    /// a Coach write made while the player typed is refused with `Conflict`, not replaced.
     pub(crate) async fn set_player_profile_field(
         self: &Arc<Self>,
         field: ProfileField,
         text: String,
+        base: EditBase,
     ) -> Result<PlayerProfile, NotebookError> {
         let text = validate_profile_text(field, &text)?;
         let now = self.now_ms();
@@ -278,6 +293,7 @@ impl NotebookStore {
         self.run_db(
             "set_player_profile_field",
             move |open, _max_entries, cancel| {
+                ensure_edit_base(base, shown_field_stamp(&open.connection, field)?)?;
                 maybe_run_daily_backup(open, today, cancel);
                 if text.is_empty() {
                     open.connection.execute(
@@ -475,9 +491,13 @@ pub(crate) async fn notebook_get_player_profile(
 pub(crate) async fn notebook_set_player_profile_field(
     field: ProfileField,
     text: String,
+    base: EditBase,
     state: tauri::State<'_, AppState>,
 ) -> Result<PlayerProfile, NotebookError> {
-    state.notebook.set_player_profile_field(field, text).await
+    state
+        .notebook
+        .set_player_profile_field(field, text, base)
+        .await
 }
 
 #[cfg(test)]
@@ -491,11 +511,15 @@ mod tests {
     async fn player_sets_and_clears_fields_in_field_order() {
         let (store, _dir) = test_store().await;
         store
-            .set_player_profile_field(ProfileField::Weaknesses, " Endgames \n".into())
+            .set_player_profile_field(
+                ProfileField::Weaknesses,
+                " Endgames \n".into(),
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         let profile = store
-            .set_player_profile_field(ProfileField::Style, "Aggressive".into())
+            .set_player_profile_field(ProfileField::Style, "Aggressive".into(), EditBase::Replace)
             .await
             .unwrap();
         assert_eq!(
@@ -504,7 +528,7 @@ mod tests {
         );
         assert_eq!(profile.text_of(ProfileField::Weaknesses), Some("Endgames"));
         let profile = store
-            .set_player_profile_field(ProfileField::Style, "  ".into())
+            .set_player_profile_field(ProfileField::Style, "  ".into(), EditBase::Replace)
             .await
             .unwrap();
         assert_eq!(profile.text_of(ProfileField::Style), None);
@@ -516,18 +540,22 @@ mod tests {
         let long = "x".repeat(MAX_PROFILE_FIELD_CHARS + 1);
         assert_eq!(
             store
-                .set_player_profile_field(ProfileField::Other, long)
+                .set_player_profile_field(ProfileField::Other, long, EditBase::Replace)
                 .await,
             Err(NotebookError::InvalidInput)
         );
         assert_eq!(
             store
-                .set_player_profile_field(ProfileField::Other, "a\u{7}b".into())
+                .set_player_profile_field(ProfileField::Other, "a\u{7}b".into(), EditBase::Replace)
                 .await,
             Err(NotebookError::InvalidInput)
         );
         assert!(store
-            .set_player_profile_field(ProfileField::Other, "x".repeat(MAX_PROFILE_FIELD_CHARS))
+            .set_player_profile_field(
+                ProfileField::Other,
+                "x".repeat(MAX_PROFILE_FIELD_CHARS),
+                EditBase::Replace
+            )
             .await
             .is_ok());
     }
@@ -536,7 +564,11 @@ mod tests {
     async fn coach_change_is_listed_and_undo_restores_the_players_text() {
         let (store, _dir) = test_store().await;
         store
-            .set_player_profile_field(ProfileField::TimeManagement, "Often short of time".into())
+            .set_player_profile_field(
+                ProfileField::TimeManagement,
+                "Often short of time".into(),
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         store
@@ -575,7 +607,7 @@ mod tests {
         let (store, _dir) = test_store().await;
         let long = "y".repeat(MAX_BACKGROUND_CHARS);
         let profile = store
-            .set_player_profile_field(ProfileField::Background, long.clone())
+            .set_player_profile_field(ProfileField::Background, long.clone(), EditBase::Replace)
             .await
             .unwrap();
         assert_eq!(
@@ -586,7 +618,8 @@ mod tests {
             store
                 .set_player_profile_field(
                     ProfileField::Background,
-                    "y".repeat(MAX_BACKGROUND_CHARS + 1)
+                    "y".repeat(MAX_BACKGROUND_CHARS + 1),
+                    EditBase::Replace
                 )
                 .await,
             Err(NotebookError::InvalidInput)
@@ -595,7 +628,8 @@ mod tests {
             store
                 .set_player_profile_field(
                     ProfileField::Style,
-                    "y".repeat(MAX_PROFILE_FIELD_CHARS + 1)
+                    "y".repeat(MAX_PROFILE_FIELD_CHARS + 1),
+                    EditBase::Replace
                 )
                 .await,
             Err(NotebookError::InvalidInput)
@@ -698,7 +732,11 @@ mod tests {
             .await
             .unwrap();
         store
-            .set_player_profile_field(ProfileField::Style, "Solid, but sharp in rapid".into())
+            .set_player_profile_field(
+                ProfileField::Style,
+                "Solid, but sharp in rapid".into(),
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         let change = store
@@ -717,7 +755,7 @@ mod tests {
     async fn a_cleared_field_and_sequential_coach_changes_undo_in_order() {
         let (store, _dir) = test_store().await;
         store
-            .set_player_profile_field(ProfileField::Style, "Solid".into())
+            .set_player_profile_field(ProfileField::Style, "Solid".into(), EditBase::Replace)
             .await
             .unwrap();
         store
@@ -745,6 +783,75 @@ mod tests {
         let profile = store.get_player_profile().await.unwrap();
         assert_eq!(profile.text_of(ProfileField::Style), Some("Solid"));
         assert_eq!(profile.fields[0].writer, NotebookEntryWriter::User);
+    }
+
+    /// f-20261211-10: a field saved from a draft taken before a Coach write is refused and the
+    /// Coach's text stays; a field the editor showed empty is checked as `Nothing`.
+    #[tokio::test]
+    async fn a_field_save_based_on_an_older_draft_is_refused() {
+        let (store, _dir) = test_store().await;
+        store
+            .coach_save_background("t1".into(), BackgroundMode::Replace, "Seit 1998.".into())
+            .await
+            .unwrap();
+        let shown = store.get_player_profile().await.unwrap();
+        let loaded = EditBase::Loaded {
+            updated_at: shown.fields[0].updated_at,
+        };
+        // The Coach appends while the player types (the test clock moves on with every write).
+        store
+            .coach_save_background("t2".into(), BackgroundMode::Append, "Ziel: 2000".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .set_player_profile_field(
+                    ProfileField::Background,
+                    "Seit 1998. Mine".into(),
+                    loaded
+                )
+                .await,
+            Err(NotebookError::Conflict)
+        );
+        assert_eq!(
+            store
+                .get_player_profile()
+                .await
+                .unwrap()
+                .text_of(ProfileField::Background),
+            Some("Seit 1998.\n\nZiel: 2000")
+        );
+        // The next save after the refusal replaces on purpose.
+        store
+            .set_player_profile_field(
+                ProfileField::Background,
+                "Seit 1998. Mine".into(),
+                EditBase::Replace,
+            )
+            .await
+            .unwrap();
+
+        // An empty field the Coach filled meanwhile.
+        store
+            .coach_update_profile("t3".into(), ProfileField::Style, "Solid".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .set_player_profile_field(ProfileField::Style, "Sharp".into(), EditBase::Nothing)
+                .await,
+            Err(NotebookError::Conflict)
+        );
+        // A Coach-cleared field is empty to the editor, so `Nothing` still matches it.
+        store
+            .coach_update_profile("t4".into(), ProfileField::Style, String::new())
+            .await
+            .unwrap();
+        let profile = store
+            .set_player_profile_field(ProfileField::Style, "Sharp".into(), EditBase::Nothing)
+            .await
+            .unwrap();
+        assert_eq!(profile.text_of(ProfileField::Style), Some("Sharp"));
     }
 
     #[test]

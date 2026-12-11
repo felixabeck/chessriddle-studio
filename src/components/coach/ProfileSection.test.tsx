@@ -120,6 +120,7 @@ describe("ProfileSection", () => {
     expect(mocks.notebookSetPlayerProfileField).toHaveBeenCalledWith(
       "mentalGame",
       "Nervous when better",
+      { kind: "nothing" },
     );
     expect(host.textContent).toContain("Coach.Profile.Saved");
   });
@@ -151,7 +152,9 @@ describe("ProfileSection", () => {
     await act(async () => {
       field("background").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
     });
-    expect(mocks.notebookSetPlayerProfileField).toHaveBeenCalledWith("background", long);
+    expect(mocks.notebookSetPlayerProfileField).toHaveBeenCalledWith("background", long, {
+      kind: "nothing",
+    });
 
     // Over the limit: the draft stays, the field says why, nothing is sent.
     mocks.notebookSetPlayerProfileField.mockClear();
@@ -245,7 +248,10 @@ describe("ProfileSection", () => {
     await act(async () => {
       field("style").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
     });
-    expect(mocks.notebookSetPlayerProfileField).toHaveBeenCalledWith("style", "");
+    expect(mocks.notebookSetPlayerProfileField).toHaveBeenCalledWith("style", "", {
+      kind: "loaded",
+      updatedAt: 1,
+    });
     expect(host.querySelector('[data-testid="coach-profile-save-error"]')).toBeNull();
 
     mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
@@ -292,14 +298,163 @@ describe("ProfileSection", () => {
     expect(field("style").value).toBe("Sharp in open games");
     expect(field("other").value).toBe("Weekends");
 
-    // The later blur still saves the typed text over the reloaded one.
+    // The later blur sends the typed text based on the empty field it was typed on, so the store
+    // can refuse it over the Coach's text; the untouched field is based on the reload.
     await act(async () => {
       field("style").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
     });
     expect(mocks.notebookSetPlayerProfileField).toHaveBeenCalledWith(
       "style",
       "Sharp in open games",
+      { kind: "nothing" },
     );
+    await type(field("other"), "Weekends and evenings");
+    await act(async () => {
+      field("other").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(mocks.notebookSetPlayerProfileField).toHaveBeenLastCalledWith(
+      "other",
+      "Weekends and evenings",
+      { kind: "loaded", updatedAt: 2 },
+    );
+  });
+
+  test("a save refused over a Coach write keeps the draft, says so, and replaces or keeps on request", async () => {
+    const background = (text: string, writer: "coach" | "user", updatedAt: number) =>
+      ({ fields: [{ field: "background", text, writer, updatedAt }] }) satisfies PlayerProfile;
+    mocks.notebookGetPlayerProfile
+      .mockResolvedValueOnce(background("Since 1998.", "user", 1))
+      // The Coach appended while the player typed.
+      .mockResolvedValue(background("Since 1998.\n\nGoal: 2000", "coach", 2));
+    mocks.notebookSetPlayerProfileField
+      .mockRejectedValueOnce(new NotebookCommandError("conflict"))
+      .mockResolvedValueOnce(background("Since 1998. Club player", "user", 3));
+    await render();
+
+    await type(field("background"), "Since 1998. Club player");
+    await act(async () => {
+      field("background").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(mocks.notebookSetPlayerProfileField).toHaveBeenLastCalledWith(
+      "background",
+      "Since 1998. Club player",
+      { kind: "loaded", updatedAt: 1 },
+    );
+    const conflict = '[data-testid="coach-profile-conflict-background"]';
+    expect(host.querySelector(conflict)?.textContent).toContain("Coach.Profile.Conflict");
+    expect(field("background").value).toBe("Since 1998. Club player");
+    expect(host.querySelector('[data-testid="coach-profile-save-error"]')).toBeNull();
+
+    // Save my text replaces the Coach's change on purpose.
+    await act(async () => {
+      host
+        .querySelector<HTMLButtonElement>(
+          '[data-testid="coach-profile-conflict-replace-background"]',
+        )
+        ?.click();
+    });
+    expect(mocks.notebookSetPlayerProfileField).toHaveBeenLastCalledWith(
+      "background",
+      "Since 1998. Club player",
+      { kind: "replace" },
+    );
+    expect(host.querySelector(conflict)).toBeNull();
+
+    // A second refusal, then Keep that change shows the stored text and drops the draft.
+    mocks.notebookGetPlayerProfile.mockResolvedValue(
+      background("Since 1998. Club player\n\nRapid only", "coach", 4),
+    );
+    mocks.notebookSetPlayerProfileField.mockRejectedValueOnce(new NotebookCommandError("conflict"));
+    await type(field("background"), "Since 1998. Club player, blitz too");
+    await act(async () => {
+      field("background").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(mocks.notebookSetPlayerProfileField).toHaveBeenLastCalledWith(
+      "background",
+      "Since 1998. Club player, blitz too",
+      { kind: "loaded", updatedAt: 3 },
+    );
+    await act(async () => {
+      host
+        .querySelector<HTMLButtonElement>('[data-testid="coach-profile-conflict-keep-background"]')
+        ?.click();
+    });
+    expect(field("background").value).toBe("Since 1998. Club player\n\nRapid only");
+    expect(host.querySelector(conflict)).toBeNull();
+
+    // The kept field is based on the stored text again, not on a replace.
+    mocks.notebookSetPlayerProfileField.mockResolvedValueOnce(
+      background("Since 1998. Club player\n\nRapid and blitz", "user", 5),
+    );
+    await type(field("background"), "Since 1998. Club player\n\nRapid and blitz");
+    await act(async () => {
+      field("background").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(mocks.notebookSetPlayerProfileField).toHaveBeenLastCalledWith(
+      "background",
+      "Since 1998. Club player\n\nRapid and blitz",
+      { kind: "loaded", updatedAt: 4 },
+    );
+  });
+
+  test("a conflict stays on its own field, its buttons keep the focus, and a draft equal to the stored text settles it", async () => {
+    const fields = (style: string, other: string, updatedAt: number): PlayerProfile => ({
+      fields: [
+        { field: "style", text: style, writer: "coach", updatedAt },
+        ...(other
+          ? [{ field: "other" as const, text: other, writer: "user" as const, updatedAt: 1 }]
+          : []),
+      ],
+    });
+    mocks.notebookGetPlayerProfile
+      .mockResolvedValueOnce(fields("Solid", "", 1))
+      .mockResolvedValue(fields("Sharp", "", 2));
+    mocks.notebookSetPlayerProfileField
+      .mockRejectedValueOnce(new NotebookCommandError("conflict"))
+      .mockResolvedValueOnce(fields("Sharp", "Weekends", 2));
+    await render();
+
+    await type(field("style"), "Positional");
+    await act(async () => {
+      field("style").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    const conflict = '[data-testid="coach-profile-conflict-style"]';
+    expect(host.querySelector(conflict)).not.toBeNull();
+
+    // Pressing a button does not take the focus from the field (its blur would save first).
+    for (const id of [
+      "coach-profile-conflict-replace-style",
+      "coach-profile-conflict-keep-style",
+    ]) {
+      const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+      host.querySelector(`[data-testid="${id}"]`)?.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
+    }
+
+    // Saving another field leaves this field's choice in place.
+    await type(field("other"), "Weekends");
+    await act(async () => {
+      field("other").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(host.querySelector(conflict)).not.toBeNull();
+
+    // Typing the stored text by hand settles the conflict without a write.
+    const calls = mocks.notebookSetPlayerProfileField.mock.calls.length;
+    await type(field("style"), "Sharp");
+    await act(async () => {
+      field("style").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(mocks.notebookSetPlayerProfileField.mock.calls.length).toBe(calls);
+    expect(host.querySelector(conflict)).toBeNull();
+    mocks.notebookSetPlayerProfileField.mockResolvedValueOnce(fields("Sharper", "Weekends", 3));
+    await type(field("style"), "Sharper");
+    await act(async () => {
+      field("style").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(mocks.notebookSetPlayerProfileField).toHaveBeenLastCalledWith("style", "Sharper", {
+      kind: "loaded",
+      updatedAt: 2,
+    });
   });
 
   test("typing after a blur keeps the new text when the earlier save answers", async () => {

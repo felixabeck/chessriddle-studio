@@ -1058,18 +1058,22 @@ impl NotebookStore {
         .await
     }
 
-    /// Writes a task's comment (empty clears it).
+    /// Writes a task's comment (empty clears it). `base` is the task as the player's comment field
+    /// opened it ([`super::ensure_edit_base`]), so a Coach addition made while the player typed is
+    /// refused with `Conflict`, not replaced.
     pub(crate) async fn set_task_comment(
         self: &Arc<Self>,
         id: String,
         comment: String,
+        base: EditBase,
     ) -> Result<TrainingTask, NotebookError> {
         validate_id(&id)?;
         validate_bounded_text(&comment, MAX_TASK_COMMENT_BYTES)?;
         let now = self.now_ms();
         let today = self.local_now().date();
         self.run_db("set_task_comment", move |open, _max_entries, cancel| {
-            fetch_task_or_not_found(&open.connection, &id)?;
+            let stored = fetch_task_or_not_found(&open.connection, &id)?;
+            super::ensure_edit_base(base, Some(stored.updated_at))?;
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
             set_task_comment_tx(&tx, &id, &comment, now)?;
@@ -1562,9 +1566,10 @@ pub(crate) async fn notebook_set_task_done(
 pub(crate) async fn notebook_set_task_comment(
     id: String,
     comment: String,
+    base: EditBase,
     state: tauri::State<'_, AppState>,
 ) -> Result<TrainingTask, NotebookError> {
-    state.notebook.set_task_comment(id, comment).await
+    state.notebook.set_task_comment(id, comment, base).await
 }
 
 #[tauri::command]
@@ -1855,7 +1860,7 @@ mod tests {
 
         // Each day has its own tick and comment.
         store
-            .set_task_comment(created[1].id.clone(), "Hard set".into())
+            .set_task_comment(created[1].id.clone(), "Hard set".into(), EditBase::Replace)
             .await
             .unwrap();
         store
@@ -1955,7 +1960,11 @@ mod tests {
         );
         assert_eq!(
             store
-                .set_task_comment(other.id.clone(), "x".repeat(MAX_TASK_COMMENT_BYTES + 1))
+                .set_task_comment(
+                    other.id.clone(),
+                    "x".repeat(MAX_TASK_COMMENT_BYTES + 1),
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::InvalidInput)
         );
@@ -1996,7 +2005,11 @@ mod tests {
             .remove(0);
         store.set_task_done(t.id.clone(), true).await.unwrap();
         store
-            .set_task_comment(t.id.clone(), "Line 2\nwith a break".into())
+            .set_task_comment(
+                t.id.clone(),
+                "Line 2\nwith a break".into(),
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         let moved = store
@@ -2017,7 +2030,10 @@ mod tests {
         assert_eq!(moved.title, "Tactics (set B)");
         assert!(moved.done);
         assert_eq!(moved.comment, "Line 2\nwith a break");
-        let cleared = store.set_task_comment(t.id, String::new()).await.unwrap();
+        let cleared = store
+            .set_task_comment(t.id, String::new(), EditBase::Replace)
+            .await
+            .unwrap();
         assert_eq!(cleared.comment, "");
     }
 
@@ -2346,7 +2362,7 @@ mod tests {
             .remove(0);
         store.set_task_done(t.id.clone(), true).await.unwrap();
         store
-            .set_task_comment(t.id, "Lucena twice".into())
+            .set_task_comment(t.id, "Lucena twice".into(), EditBase::Replace)
             .await
             .unwrap();
         let md = store.export_markdown().await.unwrap();
