@@ -33385,3 +33385,31 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
   2. If off the boards page the tab stop was meant to differ (for example, always the first tab), write that explicitly and add a test for it.
 * **Proof:** after the change `rg -n 'onBoards \? tabs.find' src/components/tabs/NavigationRow.tsx` is empty, and `pnpm vitest run src/components/tabs/NavigationRow.test.tsx` passes unchanged.
 * **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `NavigationRow.tsx`. Not run.
+
+---
+
+## 2026-12-11 — filed through the inbox spool
+
+### The reviewed-games window counts a game once per source, while the Coach's sheet tools count it once
+
+* **ID:** f-20261211-03 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (full-scope review of `coach/review_cache.rs`, Felix t109u, at local master `13541e278`)
+* **Where:**
+  * `src-tauri/src/coach/review_cache.rs` `query_reviewed_window` (`:1208-1312`): `SELECT ... FROM GameSummaries g WHERE g.State = 'reviewed' ... {NEWEST_FIRST_SQL} LIMIT ?10`, with no one-per-content step.
+  * `query_counts` (`:1686-1700`), which counts with `COUNT(*)` over `GameSummaries`.
+  * In contrast, `for_each_filtered_sheet` (`:1741ff`) yields "one row per content (the same game in two sources is one game)", and d-20261203-05 ("a `LIMIT` in SQL ... counts fewer than N games when one game is in two sources").
+  * Renderer consumers: `src/utils/coach/reviewedWindow.ts` `fetchValidReviewedWindow`, `src/utils/coach/insights.ts` `splitInsightsWindow` (`matching.slice(0, size)`), `src/utils/coach/gamesDigest.ts` `loadGamesDigest`, `src/components/coach/CoachPage.tsx:367,408`, and `src/utils/coach/trainingReviewFacts.ts:78`. None of them deduplicates by `contentId`.
+* **Defect:** `GameSummaries` is keyed by `(SourceId, ContentId)`. `ContentId` is a hash of players, date, time, result, time control, start FEN and moves (`computeGameContentId`), so it is the same for one game read from two sources. The sources are the connected accounts' databases plus every database or collection the player marks as their own games (`gameSources.ts`). The design already expects one game in two sources: the Coach's sheet tools (`find_games`, the opening counts, `read_game`) collapse them. The reviewed window and the reviewed count do not:
+  * the window returns one row per source, newest first, cut at `2 * N` or by the date range;
+  * `query_counts` counts each source's row.
+* **Failure scenario:** Lichess is connected (games in its account database), and the player has also marked a database of their own games that holds the same Lichess games (for example an earlier import or a merged "My games" database). Both get reviewed. Then:
+  * The Coach page's Insights "Last 30" shows the newest 30 rows, which can be 15 games each counted twice. Win rate, accuracy and trend are weighted by duplicates, and the "previous 30" comparison window shifts.
+  * The games digest the personal Coach reads lists the same game twice under the same id.
+  * The reviewed count overstates the number of games.
+  * The Coach's own `find_games` answer for the same filter reports half as many games, so the Coach and the page disagree.
+* **Options:**
+  1. **Recommended:** make `query_reviewed_window` yield one row per `ContentId`, using the same rule as `for_each_filtered_sheet`: walk `NEWEST_FIRST_SQL` and keep the first row per content, without an SQL `LIMIT` before that step (stop once `effective_limit + 1` distinct contents are seen). Count distinct `ContentId` in `query_counts`. Add a cache test with the same content under two sources, asserting one row in both window modes and a reviewed count of 1, plus an Insights test where 30 duplicated rows give 30 distinct games.
+  2. Deduplicate in `fetchValidReviewedWindow` on the renderer. That is smaller, but `cut` and the `2 * N` fetch would still be computed on duplicated rows, so the windows come out short. Not recommended.
+* **Proof:** after the fix, a `review_cache` test that puts one reviewed summary with the same `content_id` under two `source_id`s gets one row from `query_reviewed_window` (Count `{ count: 1 }` and a DateRange covering it) and `reviewed == 1` from the counts. A `splitInsightsWindow` / `loadGamesDigest` test with such rows lists the game once.
+* **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `query_reviewed_window` and `query_counts` against `for_each_filtered_sheet` and the renderer consumers. Not run. No probe cache was built, so the duplicate scenario is shown by the schema and code paths, not by a run.
