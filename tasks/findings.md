@@ -33469,3 +33469,21 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 
   Proof for the grouped fix: per store, a test that reads an item, changes it through its Coach writer, and then saves the player's update with the first read's stamp gets the conflict, and the Coach's text stays. Not run.
 <!-- ledger-meta {"command":"annotate","effect_lines":10,"effect_sha256":"a5f6854150bb82b9d3a77170b8787031a8f3b4ab3afb69a750ffc3ea697e2adc","input_sha256":"774fab2732fe29499ece56a9e38eb8ee7cc5ad550e3a9484fdbe2242e1ddbb61","kind":"mutation-receipt","operation":"70c4bf70729b062ec2d65491af1a41896d4b051cdd687784f4952b18a79b52fe","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-05"],"target":"f-20261211-05","v":1} -->
+
+---
+
+## 2026-12-11 — filed through the inbox spool
+
+### The notebook's Markdown export dates entries and game notes by the UTC day
+
+* **ID:** f-20261211-06 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (full-scope review of the Coach code, Felix t109u, at local master `7123d8f3a`)
+* **Where:** `src-tauri/src/coach/notebook.rs:7430-7434` `format_utc_date` (`DateTime::from_timestamp_millis(..).format("%Y-%m-%d")`, which is UTC). It is used for the "- Created:" and "- Updated:" lines of each entry (`append_markdown_entry`, `:7496-7501`) and of each game note (`append_markdown_game_note`, `:7560-7565`) in `export_markdown_with_files` (`:2129`).
+* **Defect:** low. `CreatedAt` and `UpdatedAt` are epoch milliseconds, and the export prints their UTC calendar day. Everywhere else the notebook dates things by the player's local day: session-note `Date`, calendar tasks and events, review periods, and `self.local_now()` for the daily backup. The same file exports these local days next to the UTC ones. The UI never shows these two stamps, so the export is the only place the player sees them.
+* **Failure scenario:** a player in Berlin writes a principle at 00:30 on 2026-12-11. The export says "Created: 2026-12-10", while a session note logged in the same minute says 2026-12-11. West of UTC, every entry written after 19:00 in New York (EST) is dated the next day.
+* **Options:**
+  1. **Recommended:** format the stamps as local days. Either pass the store's local offset into the builder, or format with `chrono::Local` (`Local.timestamp_millis_opt(ms).single()`), which is what `local_clock` (`:1438`) already uses. Rename the helper to `format_local_date`. Add a test that fixes the offset and uses a stamp at 23:30 UTC.
+  2. Keep UTC, but write "(UTC)" after the date so that the export says what it means. Not recommended, because everything else in the notebook uses the local day.
+* **Proof:** after the fix, an export test with a fixed UTC+1 offset and an entry whose `CreatedAt` is 2026-12-10T23:30Z prints "- Created: 2026-12-11".
+* **Found by:** Grok Bot (Studio Code), 2026-12-11, reading the Markdown export in `coach/notebook.rs`. Not run.
