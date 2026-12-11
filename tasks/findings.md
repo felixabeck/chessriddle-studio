@@ -33530,7 +33530,7 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 
 ### e2e "a late game stays in place when headings above it load" fails in CI because the late row has left the scroll viewport when its position is read
 
-* **ID:** f-20261211-09 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261211-09 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Test run 48746602109 on 62a60ba8c (job `e2e (3/3)`), Claude Code 2026-12-11
 * **Where:** `e2e/files-preview.spec.ts:493` (`relativeTop` in "files-preview: a late game stays in place when headings above it load"), `src/components/panels/info/GameSelector.tsx` (virtualised rows and scroll anchor).
@@ -33538,3 +33538,6 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 * **Defect:** Unconfirmed: either the test reads the row before the virtualiser has settled after the jump to the list end (test defect), or the row the user sees at the end is unmounted and remounted when headings above arrive (visible flicker of the late row). Related: f-20261206-03, f-20261206-01, f-20261113-02.
 * **Proof:** the journey passes repeatedly under CI-like load (e2e container, parallel workers, slowed `read_games`), and a product cause, if found, has a unit test that goes red with the fix reverted.
 * **CI run:** 48746602109
+
+Fixed in af3a5af68 (test defect, no product change). Cause (measured): when headings arrive, `GameSelector`'s anchor correction moves the offset in its layout effect and the virtualizer renders earlier rows from its old offset until its scroll handler runs, so for about 5 ms row 39 is unmounted (MutationObserver probe: rows 37-39 → 34-38 → 37-39, scrollTop 2005 → 2195, scrollHeight 2138 → 2328). The test's `relativeTop` read the late row through its locator in that window and got a detached node. A requestAnimationFrame scheduled at each of 162 removals across 160 runs found the row back every time, so the state is never painted. `relativeTop` now measures inside the next animation frame from the persistent list and fails if the row is not rendered there. Proof: unfixed 1/160 and 7/160 failed under `--repeat-each=160 --workers=20`; fixed 160/160 twice and the whole spec 27/27; with the read pointed at a missing row the test fails with "the late row is not rendered in a painted frame". Review: agy correctness, root-cause, tests, code-quality approved.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ebe7bd6fdba5556aa50c1dce5e55e33ec4d84e33e3e7395f6f4caeeb7f17bd61","header_sha256":"1613095d59ba60f0003758a4d08ceee4eb6e8f228cd91656369f184d92ee8f72","header_status":"handled","input_sha256":"36a00d48497650b5f1d14e6e078611f22be3c21da8127fe7224ae8d38e589b6d","kind":"mutation-receipt","operation":"4d2d11608a25b3c7bd01b4ce3239b4362c8c26efe14512fd1d5d0fd46f42dc08","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-09"],"target":"f-20261211-09","v":1} -->
