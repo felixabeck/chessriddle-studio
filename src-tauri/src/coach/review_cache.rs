@@ -1233,7 +1233,6 @@ impl ReviewCache {
 
         self.run_db("query_reviewed_window", move |open, bounds, cancel| {
             let effective_limit = limit.min(bounds.max_window_rows);
-            let fetch_limit = effective_limit.saturating_add(1) as i64;
             let (tc, tc_filtered) = time_class_slots(&query.time_classes);
             let side = query.user_side.map(ReviewUserSide::as_str);
 
@@ -1255,8 +1254,7 @@ impl ReviewCache {
                    AND (?2 = 0 OR g.TimeClass IN (?3, ?4, ?5, ?6)) \
                    AND (?7 IS NULL OR g.UserSide = ?7) \
                    AND (?8 IS NULL OR (g.DateKey IS NOT NULL AND g.DateKey >= ?8 AND g.DateKey <= ?9)) \
-                 {NEWEST_FIRST_SQL} \
-                 LIMIT ?10",
+                 {NEWEST_FIRST_SQL}",
             ))?;
             let mapped = stmt.query_map(
                 params![
@@ -1268,8 +1266,7 @@ impl ReviewCache {
                     tc[3],
                     side,
                     start_date,
-                    end_date,
-                    fetch_limit
+                    end_date
                 ],
                 |row| {
                     let facts = read_game_facts(row, 4)?;
@@ -1284,12 +1281,23 @@ impl ReviewCache {
                     })
                 },
             )?;
+            // One row per content, the newest, like the Coach's tools (`for_each_filtered_sheet`):
+            // the same game in two sources is one game. No SQL `LIMIT`, which would cut before
+            // this step; the walk stops at the first content past the limit.
             let mut rows_out = Vec::new();
+            let mut seen: HashSet<String> = HashSet::new();
             for row in mapped {
                 if cancel.is_cancelled() {
                     return Err(DbOpError::Cancelled);
                 }
-                rows_out.push(row?);
+                let row = row?;
+                if !seen.insert(row.content_id.clone()) {
+                    continue;
+                }
+                rows_out.push(row);
+                if rows_out.len() > effective_limit {
+                    break;
+                }
             }
 
             let cut = rows_out.len() > effective_limit;
@@ -1683,18 +1691,24 @@ fn sheet_is_pending(sheet: Option<StoredSheet>, sheet_version: u32) -> bool {
 /// A summary whose content a complete listing of its source no longer holds (`UnseenPasses > 0`,
 /// for example the copy before a game got its clock comments) is kept for reuse until deletion,
 /// but counted and shown nowhere: the game's current content has its own row.
+///
+/// Counted per content, like the reviewed window: the same game in two sources is one game, and a
+/// game reviewed in one source and failed in another counts as reviewed.
 fn query_counts(tx: &Connection, rules_version: u32) -> Result<ReviewCacheCounts, rusqlite::Error> {
-    let reviewed: u32 = tx.query_row(
-        "SELECT COUNT(*) FROM GameSummaries WHERE State = 'reviewed' AND RulesVersion = ?1 AND UnseenPasses = 0",
+    tx.query_row(
+        "SELECT COALESCE(SUM(Reviewed), 0), COALESCE(SUM(1 - Reviewed), 0) FROM ( \
+             SELECT MAX(State = 'reviewed') AS Reviewed FROM GameSummaries \
+             WHERE State IN ('reviewed', 'failed') AND RulesVersion = ?1 AND UnseenPasses = 0 \
+             GROUP BY ContentId \
+         )",
         params![rules_version],
-        |row| row.get(0),
-    )?;
-    let failed: u32 = tx.query_row(
-        "SELECT COUNT(*) FROM GameSummaries WHERE State = 'failed' AND RulesVersion = ?1 AND UnseenPasses = 0",
-        params![rules_version],
-        |row| row.get(0),
-    )?;
-    Ok(ReviewCacheCounts { reviewed, failed })
+        |row| {
+            Ok(ReviewCacheCounts {
+                reviewed: row.get(0)?,
+                failed: row.get(1)?,
+            })
+        },
+    )
 }
 
 /// The time-class filter as four statement slots, one per class in a fixed order, so the
@@ -3401,6 +3415,119 @@ mod tests {
             .unwrap();
         assert!(dated_cut.cut);
         assert_eq!(dated_cut.rows.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn window_and_counts_take_a_game_in_two_sources_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        let shared = hex_key_num(1);
+        let older = hex_key_num(2);
+        let failed_and_reviewed = hex_key_num(3);
+        let only_failed = hex_key_num(4);
+        let summaries = [
+            ("lichess", &shared, GameSummaryState::Reviewed, "20261128"),
+            ("mine", &shared, GameSummaryState::Reviewed, "20261128"),
+            ("mine", &older, GameSummaryState::Reviewed, "20261001"),
+            (
+                "lichess",
+                &failed_and_reviewed,
+                GameSummaryState::Failed,
+                "20260901",
+            ),
+            (
+                "mine",
+                &failed_and_reviewed,
+                GameSummaryState::Reviewed,
+                "20260901",
+            ),
+            (
+                "lichess",
+                &only_failed,
+                GameSummaryState::Failed,
+                "20260801",
+            ),
+            ("mine", &only_failed, GameSummaryState::Failed, "20260801"),
+        ];
+        for (row, (source, content, state, date)) in summaries.into_iter().enumerate() {
+            let failed_attempts = u32::from(state == GameSummaryState::Failed);
+            cache
+                .put_game_summary(sample_summary(
+                    source,
+                    content.clone(),
+                    state,
+                    1,
+                    Some(date),
+                    None,
+                    Some(ReviewTimeClass::Blitz),
+                    Some(ReviewUserSide::White),
+                    row as u32 + 1,
+                    failed_attempts,
+                ))
+                .await
+                .unwrap();
+        }
+        let window = |mode| ReviewedWindowQuery {
+            rules_version: 1,
+            mode,
+            time_classes: Vec::new(),
+            user_side: None,
+        };
+        let ids = |result: &ReviewedWindowResult| {
+            result
+                .rows
+                .iter()
+                .map(|r| (r.source_id.clone(), r.content_id.clone()))
+                .collect::<Vec<_>>()
+        };
+
+        // Count { 1 } asks for 2 rows: two different games, not one game twice.
+        let counted = cache
+            .query_reviewed_window(window(ReviewedWindowMode::Count { count: 1 }))
+            .await
+            .unwrap();
+        assert!(!counted.cut);
+        assert_eq!(
+            ids(&counted),
+            vec![
+                ("lichess".to_string(), shared.clone()),
+                ("mine".to_string(), older.clone())
+            ]
+        );
+        let dated = cache
+            .query_reviewed_window(window(ReviewedWindowMode::DateRange {
+                start_date_key: "20261101".into(),
+                end_date_key: "20261231".into(),
+            }))
+            .await
+            .unwrap();
+        assert!(!dated.cut);
+        assert_eq!(ids(&dated), vec![("lichess".to_string(), shared.clone())]);
+        let all = cache
+            .query_reviewed_window(window(ReviewedWindowMode::Count { count: 10 }))
+            .await
+            .unwrap();
+        assert_eq!(
+            ids(&all)
+                .into_iter()
+                .map(|(_, content)| content)
+                .collect::<Vec<_>>(),
+            vec![shared, older, failed_and_reviewed]
+        );
+
+        let counts = cache
+            .prune_sources(vec!["lichess".into(), "mine".into()], 1)
+            .await
+            .unwrap();
+        assert_eq!(
+            counts.reviewed, 3,
+            "one per game, a reviewed copy wins over a failed one"
+        );
+        assert_eq!(counts.failed, 1);
     }
 
     #[tokio::test]
