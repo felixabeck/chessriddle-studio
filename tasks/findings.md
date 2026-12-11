@@ -33488,6 +33488,9 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 * **Proof:** after the fix, an export test with a fixed UTC+1 offset and an entry whose `CreatedAt` is 2026-12-10T23:30Z prints "- Created: 2026-12-11".
 * **Found by:** Grok Bot (Studio Code), 2026-12-11, reading the Markdown export in `coach/notebook.rs`. Not run.
 
+**Also affected, same root cause and fix (2026-12-11, Grok Bot):** the Coach's personal briefing makes the same UTC-day mistake. `src-tauri/src/coach/personal_briefing.rs:277-280` `date_of_millis` says "The local calendar date of a store timestamp", but it returns `DateTime::from_timestamp_millis(ms).date_naive()`, which is the UTC day. It feeds three dates the Coach sees: the background line's "last changed" (`:297`), the profile's "(updated …)" (`:331`), and each Coach note's "(updated …)" (`:474`, step 18 B: "so the Coach can judge what is stale"). The same briefing dates its calendar part by the local `today` (`:122-132`), so a note updated at 00:30 Berlin time reads as updated "yesterday" next to today's calendar. The fix is this entry's option 1: one shared local-day helper (`Local.timestamp_millis_opt(ms).single()` or the store's `local_clock` offset) used by both `format_utc_date` and `date_of_millis`. **Proof:** after the fix, a briefing test with a fixed UTC+1 offset and an entry whose `UpdatedAt` is 2026-12-10T23:30Z prints "(updated 2026-12-11)". Not run.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"7314aba4f3545f155ad26dfc7cbaf0611fceedf51737047e80e254a6c23244e9","input_sha256":"3d436a76daae7782bf8ed639ec191976ebf7b4bada82df447828f5473bc7b679","kind":"mutation-receipt","operation":"e79322111c81de45ce3eeae4ace93efc613131eaa1dc489ef1f05a326b1bdfe0","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-06"],"target":"f-20261211-06","v":1} -->
+
 ---
 
 ## 2026-12-11 — filed through the inbox spool
