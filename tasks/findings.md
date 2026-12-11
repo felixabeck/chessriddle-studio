@@ -33597,3 +33597,21 @@ Fixed in af3a5af68 (test defect, no product change). Cause (measured): when head
   * Review: agy lenses correctness, root-cause, tests, error-handling, code-quality, minimalism, ipc-contract (round 1: two e2e call-site assertions, blur-before-click, per-field conflict, task reload, test strength — all fixed; round 2 approved after two base-stamp should-fixes were applied).
   * Rejected: a text compare-and-set for the comment (d-20261211-02 settled on `UpdatedAt`; a tick bumping the stamp gives at worst a conservative refusal).
 <!-- ledger-meta {"command":"close","effect_lines":7,"effect_sha256":"2b9a788c37785e8156e90515e05ee12157385e250c2b027df06a55c2713ad8d7","header_sha256":"7505d618829cd6cdfd280df0b710075e4303d6ce13c354244c65661253fba399","header_status":"handled","input_sha256":"768ca703eae30eae42f215469bacec34a2e355fb2207f5cbb3196913aa9affc0","kind":"mutation-receipt","operation":"a7edd9b1386621168617b5ba69bcdb3afe8bd073a62e1658f920be94fcb448cf","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-10"],"target":"f-20261211-10","v":1} -->
+
+---
+
+## 2026-12-11 — filed through the inbox spool
+
+### Test run 48791492123: rust red on real_child_termination_failures_cover_error_and_timeout_reap_branches, whose 30 ms kill-reap budget times out under load
+
+* **ID:** f-20261211-11 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 80f27b7f-5bf9-4a60-a9d6-3430d368dba8
+* **Impact class:** tooling
+* **Found by:** Claude Code drain 2026-12-11, CI wait after pushing 3682851ba (f-20261211-10)
+* **CI run:** 48791492123
+* **Repair owner:** 80f27b7f-5bf9-4a60-a9d6-3430d368dba8 on tuxedo-atlas, 2026-12-11T13:46:00Z
+* **First red:** Test run 48791492123 on `3682851ba`; the `rust` job was green on `442b965bb` (run 48779354376). The pushed range (62a8c1409, 3682851ba) touches only the Coach notebook, the renderer and the ledger, not the engine.
+* **Where:** `src-tauri/src/engine/process/tests.rs` `real_child_termination_failures_cover_error_and_timeout_reap_branches` and `assert_child_is_reaped`; `src-tauri/src/engine/process/child.rs` `force_kill_and_reap` / `map_force_kill_and_reap`.
+* **Failure scenario:** CI log: `child 17147 still exists after spawn failure`, `left: 0, right: -1` at `tests.rs:9998`. The `QuitKillReap` case runs with `kill_reap: 30ms`. The injected kill error is always `Some`, so a reap that exceeds 30 ms maps to `ReapTimedOut { kill_error: Some }` → `OperationAndCleanup`, which the test accepts as if the reap ran; the child is then still unreaped, and `assert_child_is_reaped` polls only ~100 ms before failing.
+* **Defect:** test-only: the QuitKillReap branch borrows the ReapTimeout branch's 30 ms budget, so the branch it means to cover (reap ran, then failed) silently becomes the timeout branch on a loaded runner. Related: f-20261210-08 (same file, another load-sensitive engine test, separate cause).
+* **Proof:** the QuitKillReap case gets a generous kill-reap budget and asserts the cleanup text names the failed reap (not an exceeded budget); `engine::process::` passes; the next Test run's `rust` job is green.
