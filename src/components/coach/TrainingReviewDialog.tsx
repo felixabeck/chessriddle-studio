@@ -49,6 +49,7 @@ import {
 import { CoachTrendPlot } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
 import { formatCalendarDateRange } from "./coachPageState";
+import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { type FactBlockState, TrainingReviewFactsView } from "./TrainingReviewFactsView";
 
@@ -121,6 +122,10 @@ export function TrainingReviewDialog({
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [editReviewId, setEditReviewId] = useState<string | null>(null);
+  // The `updatedAt` of the review being edited as loaded, and whether the next save replaces a
+  // change made since then (see `editBaseOf`).
+  const [loadedUpdatedAt, setLoadedUpdatedAt] = useState<number | null>(null);
+  const [replaceChange, setReplaceChange] = useState(false);
 
   const [trainingBlock, setTrainingBlock] = useState<FactBlockState<ReviewFactsTrainingBlock>>({
     status: "loading",
@@ -183,6 +188,7 @@ export function TrainingReviewDialog({
       setHeaderError(null);
       setFieldErrors({ answerByKey: {}, ratingByKey: {} });
       setSubmitError(null);
+      setReplaceChange(false);
       setSubmitting(false);
       setStoredFactsReadable(true);
       setTrainingBlock({ status: "loading" });
@@ -193,6 +199,7 @@ export function TrainingReviewDialog({
 
       if (current.mode === "edit") {
         setEditReviewId(null);
+        setLoadedUpdatedAt(null);
         setPeriodKind("week");
         setStartDate("");
         setEndDate("");
@@ -207,6 +214,7 @@ export function TrainingReviewDialog({
           if (isStale()) return;
 
           setEditReviewId(review.id);
+          setLoadedUpdatedAt(review.updatedAt);
           setPeriodKind(review.periodKind);
           setStartDate(review.startDate);
           setEndDate(review.endDate);
@@ -383,11 +391,14 @@ export function TrainingReviewDialog({
     setSubmitting(true);
     try {
       if (target.mode === "edit" && editReviewId) {
-        const saved = await tauri.notebookUpdateTrainingReview({
-          id: editReviewId,
-          answers: prepared.answers,
-          ratings: prepared.ratings,
-        });
+        const saved = await tauri.notebookUpdateTrainingReview(
+          {
+            id: editReviewId,
+            answers: prepared.answers,
+            ratings: prepared.ratings,
+          },
+          editBaseOf(loadedUpdatedAt, replaceChange),
+        );
         if (!openedRef.current) return;
         onSaved(saved);
         return;
@@ -424,6 +435,7 @@ export function TrainingReviewDialog({
     } catch (error) {
       if (!openedRef.current) return;
       const code = notebookErrorCode(error);
+      if (isEditConflict(code)) setReplaceChange(true);
       if (code !== "cancelled") {
         setSubmitError(code);
       }

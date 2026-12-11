@@ -43,6 +43,7 @@ import {
 import { getDefaultMistakeCategoryNames, MistakeCategoriesDialog } from "./MistakeCategoriesDialog";
 import classes from "./GameNoteDialog.module.css";
 import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
+import { editBaseOf, isEditConflict } from "./editBase";
 
 const WHOLE_GAME_VALUE = "__whole__";
 /** Wider than the `lg` form dialogs (620px), still leaving the board beside it in view. */
@@ -176,6 +177,7 @@ export function GameNoteDialog({
     null,
   );
   const [submitError, setSubmitError] = useState<NotebookError | null>(null);
+  const [replaceChange, setReplaceChange] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [confirmDeleteEmpty, setConfirmDeleteEmpty] = useState(false);
@@ -199,6 +201,7 @@ export function GameNoteDialog({
     setLoaded(false);
     setLoadError(null);
     setSubmitError(null);
+    setReplaceChange(false);
     setValidation(null);
     setEmptyNoteHint(false);
     setInitialTakeawayWarning(null);
@@ -445,13 +448,17 @@ export function GameNoteDialog({
 
     setSaving(true);
     try {
-      const saved = await tauri.notebookSaveGameNote(checked.payload);
+      const saved = await tauri.notebookSaveGameNote(
+        checked.payload,
+        editBaseOf(existingNote?.updatedAt ?? null, replaceChange),
+      );
       if (!openedRef.current) return;
       onSaved?.(saved);
       onClose();
     } catch (error) {
       if (!openedRef.current) return;
       const code = notebookErrorCode(error);
+      if (isEditConflict(code)) setReplaceChange(true);
       if (code !== "cancelled") {
         setSubmitError(code);
       }
@@ -467,13 +474,17 @@ export function GameNoteDialog({
     setSubmitError(null);
     setSaving(true);
     try {
-      await tauri.notebookDeleteGameNote(snapshot.analysisKey);
+      await tauri.notebookDeleteGameNote(
+        snapshot.analysisKey,
+        editBaseOf(existingNote?.updatedAt ?? null, replaceChange),
+      );
       if (!openedRef.current) return;
       onDeleted?.();
       onClose();
     } catch (error) {
       if (!openedRef.current) return;
       const code = notebookErrorCode(error);
+      if (isEditConflict(code)) setReplaceChange(true);
       if (code !== "cancelled") {
         setSubmitError(code);
       }

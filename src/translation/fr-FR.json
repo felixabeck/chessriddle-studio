@@ -1154,6 +1154,7 @@
     "Coach.Notebook.EmptyKind.Principles": "Aucun principe pour le moment.",
     "Coach.Notebook.EmptySearch.Body": "Aucune entrée ne correspond à votre recherche.",
     "Coach.Notebook.Error.Cancelled": "La requête du carnet a été annulée.",
+    "Coach.Notebook.Error.Conflict": "Cet élément a été modifié pendant que vous l'éditiez, par exemple par le Coach. Rien n'a été enregistré. Enregistrez à nouveau pour remplacer cette modification par la vôtre, ou fermez pour la conserver.",
     "Coach.Notebook.Error.Damaged": "Le fichier du carnet n’a pas pu être lu et est resté intact.",
     "Coach.Notebook.Error.FocusLimit": "Cinq principes au maximum peuvent être en priorité. Retirez-en un d’abord.",
     "Coach.Notebook.Error.Full": "Le carnet a atteint sa limite de 5 000 entrées. Supprimez d’anciennes entrées pour en ajouter de nouvelles.",

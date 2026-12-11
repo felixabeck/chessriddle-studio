@@ -42,6 +42,7 @@ import { LessonBoardPreview } from "./LessonBoardPreview";
 import { LessonPicture, type LessonPictureView } from "./LessonPicture";
 import { LessonPositionSetup } from "./LessonPositionSetup";
 import { NotebookKindDescription, notebookKindDescriptionId } from "./NotebookKindDescription";
+import { editBaseOf, isEditConflict } from "./editBase";
 import { useStoredPicture } from "./useStoredPicture";
 
 const CHOOSABLE_KINDS: readonly NotebookEntryKind[] = ["principle", "lesson", "note"];
@@ -124,6 +125,8 @@ export function formatNotebookErrorMessage(
       return t("Coach.Notebook.Error.Cancelled");
     case "gameNotRestored":
       return t("Coach.Notebook.Error.GameNotRestored");
+    case "conflict":
+      return t("Coach.Notebook.Error.Conflict");
   }
 }
 
@@ -175,6 +178,10 @@ export function NotebookEntryDialog({
   const [lineText, setLineText] = useState("");
   const [fieldErrors, setFieldErrors] = useState<NotebookDraftErrors>({});
   const [submitError, setSubmitError] = useState<NotebookError | null>(null);
+  // The `updatedAt` of the entry the form was filled from, and whether the next save replaces a
+  // change made since then (see `editBaseOf`).
+  const [loadedUpdatedAt, setLoadedUpdatedAt] = useState<number | null>(null);
+  const [replaceChange, setReplaceChange] = useState(false);
   const [pictureSaveFailed, setPictureSaveFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   // The lesson's picture: `pictureId` is the reference that is saved and changes only on Remove or
@@ -222,6 +229,8 @@ export function NotebookEntryDialog({
     setSetUpOpen(false);
     setFieldErrors({});
     setSubmitError(null);
+    setLoadedUpdatedAt(mode === "edit" && entry ? entry.updatedAt : null);
+    setReplaceChange(false);
     setPictureSaveFailed(false);
     setSubmitting(false);
   }, [opened, mode, entry, initialKind, initialDraft]);
@@ -323,7 +332,10 @@ export function NotebookEntryDialog({
       };
       const saved =
         mode === "edit" && entry
-          ? await tauri.notebookUpdateEntry({ id: entry.id, ...payload, pictureId: savedPictureId })
+          ? await tauri.notebookUpdateEntry(
+              { id: entry.id, ...payload, pictureId: savedPictureId },
+              editBaseOf(loadedUpdatedAt, replaceChange),
+            )
           : await tauri.notebookCreateEntry({
               kind: effectiveKind,
               ...payload,
@@ -332,6 +344,7 @@ export function NotebookEntryDialog({
       onSaved(saved);
     } catch (error) {
       const code = notebookErrorCode(error);
+      if (isEditConflict(code)) setReplaceChange(true);
       if (code !== "cancelled") {
         setSubmitError(code);
       }

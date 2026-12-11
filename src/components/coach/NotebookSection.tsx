@@ -554,7 +554,8 @@ export function NotebookSection({
       if (deleteTarget.kind === "entry") {
         await tauri.notebookDeleteEntry(deleteTarget.entry.id);
       } else {
-        await tauri.notebookDeleteGameNote(deleteTarget.note.analysisKey);
+        // A deliberate delete of the listed note by its key, whatever it holds by now.
+        await tauri.notebookDeleteGameNote(deleteTarget.note.analysisKey, { kind: "replace" });
       }
       if (!mountedRef.current) return;
       setDeleteTarget(null);

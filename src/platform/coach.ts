@@ -128,6 +128,7 @@ const notebookErrors: Record<NotebookError, true> = {
     writeFailed: true,
     cancelled: true,
     gameNotRestored: true,
+    conflict: true,
 };
 
 const notebookBoundary = createClosedCommandError(

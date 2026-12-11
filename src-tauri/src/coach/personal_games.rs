@@ -603,6 +603,7 @@ impl GameTools {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::coach::notebook::EditBase;
     use crate::coach::{
         notebook::{SaveGameNoteInput, MAX_ENTRIES},
         personal::PersonalActivitySource,
@@ -1357,22 +1358,25 @@ mod tests {
         assert_eq!(listed(&found.unwrap()), vec![id('a')]);
 
         // With a game note for the sheet's analysis key.
-        nb.save_game_note(SaveGameNoteInput {
-            analysis_key: hex_key('a'),
-            white: "Me".into(),
-            black: "Twice".into(),
-            date: "2026.11.01".into(),
-            date_key: Some("20261101".into()),
-            result: "1-0".into(),
-            event: "Club".into(),
-            mainline_plies: 2,
-            start_fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
-            orientation: BoardOrientation::White,
-            mainline_san: vec!["e4".into(), "e5".into()],
-            conclusion: "MY-NOTE: calculate more".into(),
-            takeaways: Vec::new(),
-            principle_marks: Vec::new(),
-        })
+        nb.save_game_note(
+            SaveGameNoteInput {
+                analysis_key: hex_key('a'),
+                white: "Me".into(),
+                black: "Twice".into(),
+                date: "2026.11.01".into(),
+                date_key: Some("20261101".into()),
+                result: "1-0".into(),
+                event: "Club".into(),
+                mainline_plies: 2,
+                start_fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+                orientation: BoardOrientation::White,
+                mainline_san: vec!["e4".into(), "e5".into()],
+                conclusion: "MY-NOTE: calculate more".into(),
+                takeaways: Vec::new(),
+                principle_marks: Vec::new(),
+            },
+            EditBase::Replace,
+        )
         .await
         .unwrap();
         let (res, _) = call(&tools, READ_GAME, json!({ "id": id('a') })).await;
@@ -1424,22 +1428,25 @@ mod tests {
         let mut long = game('b', "20261101", "Long");
         long.sheet = "z".repeat(crate::coach::review_cache::MAX_GAME_SHEET_BYTES);
         put(&cache, &long).await;
-        nb.save_game_note(SaveGameNoteInput {
-            analysis_key: hex_key('b'),
-            white: "Me".into(),
-            black: "Long".into(),
-            date: "2026.11.01".into(),
-            date_key: Some("20261101".into()),
-            result: "1-0".into(),
-            event: "Club".into(),
-            mainline_plies: 2,
-            start_fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
-            orientation: BoardOrientation::White,
-            mainline_san: vec!["e4".into(), "e5".into()],
-            conclusion: "n".repeat(4 * 1024),
-            takeaways: Vec::new(),
-            principle_marks: Vec::new(),
-        })
+        nb.save_game_note(
+            SaveGameNoteInput {
+                analysis_key: hex_key('b'),
+                white: "Me".into(),
+                black: "Long".into(),
+                date: "2026.11.01".into(),
+                date_key: Some("20261101".into()),
+                result: "1-0".into(),
+                event: "Club".into(),
+                mainline_plies: 2,
+                start_fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+                orientation: BoardOrientation::White,
+                mainline_san: vec!["e4".into(), "e5".into()],
+                conclusion: "n".repeat(4 * 1024),
+                takeaways: Vec::new(),
+                principle_marks: Vec::new(),
+            },
+            EditBase::Replace,
+        )
         .await
         .unwrap_or_else(|_| panic!("note"));
         let (res, _) = call(&tools_for(&cache, &nb), READ_GAME, json!({ "id": id('b') })).await;
@@ -1571,22 +1578,25 @@ mod tests {
             put(&cache, &game(ch, day, "Opp")).await;
         }
         let (nb, _nb_dir) = notebook();
-        nb.save_game_note(SaveGameNoteInput {
-            analysis_key: hex_key('c'),
-            white: "Me".into(),
-            black: "Opp".into(),
-            date: "2026.11.03".into(),
-            date_key: Some("20261103".into()),
-            result: "1-0".into(),
-            event: "Club".into(),
-            mainline_plies: 2,
-            start_fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
-            orientation: BoardOrientation::White,
-            mainline_san: vec!["e4".into(), "e5".into()],
-            conclusion: "Noted.".into(),
-            takeaways: Vec::new(),
-            principle_marks: Vec::new(),
-        })
+        nb.save_game_note(
+            SaveGameNoteInput {
+                analysis_key: hex_key('c'),
+                white: "Me".into(),
+                black: "Opp".into(),
+                date: "2026.11.03".into(),
+                date_key: Some("20261103".into()),
+                result: "1-0".into(),
+                event: "Club".into(),
+                mainline_plies: 2,
+                start_fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+                orientation: BoardOrientation::White,
+                mainline_san: vec!["e4".into(), "e5".into()],
+                conclusion: "Noted.".into(),
+                takeaways: Vec::new(),
+                principle_marks: Vec::new(),
+            },
+            EditBase::Replace,
+        )
         .await
         .unwrap();
         let tools = tools_for(&cache, &nb);

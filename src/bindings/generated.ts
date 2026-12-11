@@ -2509,9 +2509,9 @@ async notebookImportSave(entries: ImportSaveEntry[], source: string) : Promise<R
     else return { status: "error", error: e  as any };
 }
 },
-async notebookUpdateEntry(input: UpdateNotebookEntryInput) : Promise<Result<NotebookEntry, NotebookError>> {
+async notebookUpdateEntry(input: UpdateNotebookEntryInput, base: EditBase) : Promise<Result<NotebookEntry, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_update_entry", { input }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_update_entry", { input, base }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2629,9 +2629,9 @@ async notebookGetGameNote(analysisKey: string) : Promise<Result<GameNote | null,
     else return { status: "error", error: e  as any };
 }
 },
-async notebookSaveGameNote(input: SaveGameNoteInput) : Promise<Result<GameNote, NotebookError>> {
+async notebookSaveGameNote(input: SaveGameNoteInput, base: EditBase) : Promise<Result<GameNote, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_save_game_note", { input }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_save_game_note", { input, base }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2657,9 +2657,9 @@ async notebookImportGameNotes(notes: SaveGameNoteInput[]) : Promise<Result<GameN
     else return { status: "error", error: e  as any };
 }
 },
-async notebookDeleteGameNote(analysisKey: string) : Promise<Result<null, NotebookError>> {
+async notebookDeleteGameNote(analysisKey: string, base: EditBase) : Promise<Result<null, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_delete_game_note", { analysisKey }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_delete_game_note", { analysisKey, base }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2705,9 +2705,9 @@ async notebookDismissTrainingSetup() : Promise<Result<null, NotebookError>> {
     else return { status: "error", error: e  as any };
 }
 },
-async notebookSaveTrainingPlan(input: SaveTrainingPlanInput) : Promise<Result<TrainingPlan, NotebookError>> {
+async notebookSaveTrainingPlan(input: SaveTrainingPlanInput, base: EditBase) : Promise<Result<TrainingPlan, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_save_training_plan", { input }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_save_training_plan", { input, base }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2729,9 +2729,9 @@ async notebookCreateMaterial(input: CreateTrainingMaterialInput) : Promise<Resul
     else return { status: "error", error: e  as any };
 }
 },
-async notebookUpdateMaterial(input: UpdateTrainingMaterialInput) : Promise<Result<TrainingMaterial, NotebookError>> {
+async notebookUpdateMaterial(input: UpdateTrainingMaterialInput, base: EditBase) : Promise<Result<TrainingMaterial, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_update_material", { input }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_update_material", { input, base }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2769,9 +2769,9 @@ async notebookCreateSessionNote(input: CreateTrainingSessionNoteInput) : Promise
     else return { status: "error", error: e  as any };
 }
 },
-async notebookUpdateSessionNote(input: UpdateTrainingSessionNoteInput) : Promise<Result<TrainingSessionNote, NotebookError>> {
+async notebookUpdateSessionNote(input: UpdateTrainingSessionNoteInput, base: EditBase) : Promise<Result<TrainingSessionNote, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_update_session_note", { input }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_update_session_note", { input, base }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2817,9 +2817,9 @@ async notebookSkipTrainingReview(input: SkipTrainingReviewInput) : Promise<Resul
     else return { status: "error", error: e  as any };
 }
 },
-async notebookUpdateTrainingReview(input: UpdateTrainingReviewInput) : Promise<Result<TrainingReview, NotebookError>> {
+async notebookUpdateTrainingReview(input: UpdateTrainingReviewInput, base: EditBase) : Promise<Result<TrainingReview, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_update_training_review", { input }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_update_training_review", { input, base }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2933,9 +2933,9 @@ async notebookCreateTasks(input: CreateTrainingTasksInput) : Promise<Result<Trai
     else return { status: "error", error: e  as any };
 }
 },
-async notebookUpdateTask(input: UpdateTrainingTaskInput) : Promise<Result<TrainingTask, NotebookError>> {
+async notebookUpdateTask(input: UpdateTrainingTaskInput, base: EditBase) : Promise<Result<TrainingTask, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_update_task", { input }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_update_task", { input, base }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2973,9 +2973,9 @@ async notebookCreateEvent(input: CalendarEventInput) : Promise<Result<CalendarEv
     else return { status: "error", error: e  as any };
 }
 },
-async notebookUpdateEvent(id: string, input: CalendarEventInput) : Promise<Result<CalendarEvent, NotebookError>> {
+async notebookUpdateEvent(id: string, input: CalendarEventInput, base: EditBase) : Promise<Result<CalendarEvent, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_update_event", { id, input }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_update_event", { id, input, base }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3789,6 +3789,24 @@ export type DocumentPicture =
 export type DrawReason = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoveRule" | "agreement"
 export type DurabilityStage = "ArchiveCommitMarker" | "ArchiveReservationJournal" | "DatabasePgnReplacement" | "DirectoryInstall" | "DownloadTargetReplacement" | "NativeExport" | "OldDirectoryCleanup" | "OldDirectoryCleanupSync" | "PgnEdit" | "PgnCacheInvalidation" | "CollectionIndexRefresh" | "PgnCapabilityRebind" | "RegistryReplacement" | "SearchIndexReplacement" | "WorkspaceDirectoryCreation" | "WorkspacePgnCreation" | "WorkspaceRemoval" | "WorkspaceRename" | "WorkspaceSidecarCreation" | "WorkspaceSidecarReplacement" | "PracticePositions" | "PracticeReviewShard" | "PracticeState" | "UnsavedGame" | "WorkspaceSession"
 export type EarlierMonthlyRatings = { startDate: string; endDate: string; ratings: TrainingReviewRatingLine[] }
+/**
+ * What a player's editor loaded before it saves (f-20261211-05). A player's save replaces the
+ * whole item, so without this a write the Coach, an import or another window made after the load
+ * would be lost without notice.
+ */
+export type EditBase = 
+/**
+ * The editor loaded the item as stored at this `updatedAt`.
+ */
+{ kind: "loaded"; updatedAt: number } | 
+/**
+ * The editor found no stored item (a game without a note, no training plan yet).
+ */
+{ kind: "nothing" } | 
+/**
+ * The player was told the item changed meanwhile and saves their version anyway.
+ */
+{ kind: "replace" }
 export type EloFill = { game_id: number; side: EloSide; 
 /**
  * The rating the renderer read for this side (absent for an empty one). The write happens
@@ -4487,7 +4505,12 @@ export type NotebookError =
  * A game the Coach wrote could not be restored (its database or file failed); the notebook
  * itself is fine.
  */
-"gameNotRestored"
+"gameNotRestored" | 
+/**
+ * A player's save was refused because the item changed after the editor loaded it (the Coach,
+ * an import or another window wrote it meanwhile); nothing was written.
+ */
+"conflict"
 export type NotebookKindCounts = { principles: number; lessons: number; notes: number; coachNotes: number; gameNotes: number }
 export type NotebookListQuery = { kind: NotebookEntryKind; includeArchived: boolean; search: string | null; limit: number; offset: number }
 export type NotebookListResult = { entries: NotebookEntry[]; total: number; counts: NotebookKindCounts; focusCount: number; groups: string[]; latestBackupDate: string | null }

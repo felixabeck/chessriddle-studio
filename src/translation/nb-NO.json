@@ -1104,6 +1104,7 @@
     "Coach.Notebook.EmptyKind.Principles": "Ingen prinsipper ennå.",
     "Coach.Notebook.EmptySearch.Body": "Ingen innlegg samsvarer med søket.",
     "Coach.Notebook.Error.Cancelled": "Notatbokforespørselen ble avbrutt.",
+    "Coach.Notebook.Error.Conflict": "Dette ble endret mens du redigerte det, for eksempel av Coach. Ingenting ble lagret. Lagre igjen for å erstatte endringen med din, eller lukk for å beholde den.",
     "Coach.Notebook.Error.Damaged": "Notatbokfilen kunne ikke leses og ble liggende urørt.",
     "Coach.Notebook.Error.FocusLimit": "Høyst fem prinsipper kan være i fokus. Fjern ett fra fokus først.",
     "Coach.Notebook.Error.Full": "Notatboken har nådd grensen på 5 000 innlegg. Slett gamle innlegg for å legge til nye.",

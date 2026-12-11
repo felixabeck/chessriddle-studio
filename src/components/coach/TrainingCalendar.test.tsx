@@ -534,14 +534,17 @@ describe("Training calendar view", () => {
     await type(inputOf("training-task-minutes-input"), "45");
     mocks.notebookUpdateTask.mockResolvedValueOnce(makeTask({ id: "t1", minutes: 45 }));
     await click(byTestId("training-task-save-button"));
-    expect(mocks.notebookUpdateTask).toHaveBeenCalledWith({
-      id: "t1",
-      date: TODAY,
-      title: "Tactics set A",
-      minutes: 45,
-      areaId: null,
-      materialId: null,
-    });
+    expect(mocks.notebookUpdateTask).toHaveBeenCalledWith(
+      {
+        id: "t1",
+        date: TODAY,
+        title: "Tactics set A",
+        minutes: 45,
+        areaId: null,
+        materialId: null,
+      },
+      { kind: "loaded", updatedAt: 0 },
+    );
     expect(mocks.notebookCreateTasks).not.toHaveBeenCalled();
   });
 
@@ -703,6 +706,7 @@ describe("Training calendar view", () => {
         startTime: "19:30",
         repeatWeekly: true,
       }),
+      { kind: "loaded", updatedAt: 0 },
     );
 
     await click(byTestId("training-event-edit"));

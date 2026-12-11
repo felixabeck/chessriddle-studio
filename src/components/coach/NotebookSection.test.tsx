@@ -798,18 +798,21 @@ describe("NotebookSection states (N3, N7)", () => {
       (document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
     });
     await act(async () => {});
-    expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith({
-      id: "p-1",
-      title: "Updated principle",
-      body: "Revised body",
-      group: "Opening",
-      source: "Coach",
-      inFocus: false,
-      positionFen: null,
-      orientation: null,
-      lineSan: [],
-      pictureId: null,
-    });
+    expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith(
+      {
+        id: "p-1",
+        title: "Updated principle",
+        body: "Revised body",
+        group: "Opening",
+        source: "Coach",
+        inFocus: false,
+        positionFen: null,
+        orientation: null,
+        lineSan: [],
+        pictureId: null,
+      },
+      { kind: "loaded", updatedAt: 1700000000000 },
+    );
 
     // 3. Successful focus (in place, no reload that would reorder the list), archive, restore, and delete
     const callsBeforeFocus = mocks.notebookListEntries.mock.calls.length;
@@ -1226,6 +1229,7 @@ describe("NotebookSection states (N3, N7)", () => {
 
     expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith(
       expect.objectContaining({ id: "l-picture", pictureId }),
+      { kind: "loaded", updatedAt: 1700000000000 },
     );
   });
 
@@ -1289,18 +1293,21 @@ describe("NotebookSection states (N3, N7)", () => {
     });
     await act(async () => {});
 
-    expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith({
-      id: "l-edit",
-      title: "C-file counterplay",
-      body: "Original body",
-      group: "Middlegame",
-      source: "Felix – Elena, Club Rapid 2026",
-      inFocus: false,
-      positionFen: blackAt15,
-      orientation: "white",
-      lineSan: ["Bd7", "a3", "Rc8"],
-      pictureId: null,
-    });
+    expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith(
+      {
+        id: "l-edit",
+        title: "C-file counterplay",
+        body: "Original body",
+        group: "Middlegame",
+        source: "Felix – Elena, Club Rapid 2026",
+        inFocus: false,
+        positionFen: blackAt15,
+        orientation: "white",
+        lineSan: ["Bd7", "a3", "Rc8"],
+        pictureId: null,
+      },
+      { kind: "loaded", updatedAt: 1700000000000 },
+    );
   });
 });
 

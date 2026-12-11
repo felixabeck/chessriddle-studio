@@ -1217,6 +1217,76 @@ describe("TrainingSection", () => {
     expect(container.querySelector(`[data-testid="${testId}"]`)).not.toBeNull();
   });
 
+  test("a material save refused as changed meanwhile keeps the text, says why, replaces on the next save, and starts over on reopen (f-20261211-05)", async () => {
+    const existing = makeMaterial({
+      id: "mat-conflict-1",
+      title: "Original Book",
+      updatedAt: 4321,
+    });
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookListMaterials.mockResolvedValue(
+      makeMaterialsResult({
+        materials: [existing],
+        total: 1,
+        kinds: [],
+        areas: makePlan().areas,
+      }),
+    );
+    await renderTraining("materials");
+
+    const openEdit = async () => {
+      await act(async () => {
+        (
+          container.querySelector('[data-testid="training-material-edit"]') as HTMLButtonElement
+        ).click();
+      });
+    };
+    const titleInput = () =>
+      document.querySelector('[data-testid="training-material-title-input"]') as HTMLInputElement;
+    const save = async () => {
+      await act(async () => {
+        (
+          document.querySelector(
+            '[data-testid="training-material-save-button"]',
+          ) as HTMLButtonElement
+        ).click();
+      });
+    };
+
+    await openEdit();
+    await act(async () => {
+      setInputValue(titleInput(), "Mine");
+    });
+    mocks.notebookUpdateMaterial.mockRejectedValueOnce(new NotebookCommandError("conflict"));
+    await save();
+    expect(mocks.notebookUpdateMaterial).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: "mat-conflict-1", title: "Mine" }),
+      { kind: "loaded", updatedAt: 4321 },
+    );
+    expect(
+      document.querySelector('[data-testid="training-material-dialog-error"]')?.textContent,
+    ).toContain("Coach.Notebook.Error.Conflict");
+    expect(titleInput().value).toBe("Mine");
+
+    mocks.notebookUpdateMaterial.mockResolvedValueOnce(
+      makeMaterial({ ...existing, title: "Mine" }),
+    );
+    await save();
+    expect(mocks.notebookUpdateMaterial).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "Mine" }),
+      { kind: "replace" },
+    );
+
+    // A fresh edit is based on what it loads again, not on the earlier replace.
+    await openEdit();
+    mocks.notebookUpdateMaterial.mockResolvedValueOnce(existing);
+    await save();
+    expect(mocks.notebookUpdateMaterial).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: "mat-conflict-1" }),
+      { kind: "loaded", updatedAt: 4321 },
+    );
+  });
+
   test("material edit mode hydrates fields, updates via notebookUpdateMaterial, and keeps text with no field error on native invalidInput", async () => {
     const existing = makeMaterial({
       id: "mat-edit-1",
@@ -1295,6 +1365,7 @@ describe("TrainingSection", () => {
     });
     expect(mocks.notebookUpdateMaterial).toHaveBeenLastCalledWith(
       expect.objectContaining({ id: "mat-edit-1", title: "Revised Book" }),
+      { kind: "loaded", updatedAt: 2000 },
     );
   });
 
@@ -1980,14 +2051,17 @@ describe("TrainingSection", () => {
         document.querySelector('[data-testid="training-session-save-button"]') as HTMLButtonElement
       ).click();
     });
-    expect(mocks.notebookUpdateSessionNote).toHaveBeenCalledWith({
-      id: "sn-edit",
-      date: "2026-11-25",
-      minutes: 50,
-      areaId: "area-1",
-      materialId: "mat-finished",
-      text: "Original session",
-    });
+    expect(mocks.notebookUpdateSessionNote).toHaveBeenCalledWith(
+      {
+        id: "sn-edit",
+        date: "2026-11-25",
+        minutes: 50,
+        areaId: "area-1",
+        materialId: "mat-finished",
+        text: "Original session",
+      },
+      { kind: "loaded", updatedAt: 2000 },
+    );
   });
 
   test.each([
@@ -2620,17 +2694,20 @@ describe("TrainingSection", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(mocks.notebookSaveTrainingPlan).toHaveBeenCalledWith({
-      goal: "Reach 1950 rapid",
-      note: "Rest on Sundays.",
-      firstWeekday: 7,
-      areas: [
-        { id: "area-tactics", name: "tactics", weeklyTargetMinutes: 120 },
-        { id: null, name: "Endgames", weeklyTargetMinutes: 60 },
-      ],
-      weeklyQuestions: ["What worked?"],
-      monthlyQuestions: ["What improved?"],
-    });
+    expect(mocks.notebookSaveTrainingPlan).toHaveBeenCalledWith(
+      {
+        goal: "Reach 1950 rapid",
+        note: "Rest on Sundays.",
+        firstWeekday: 7,
+        areas: [
+          { id: "area-tactics", name: "tactics", weeklyTargetMinutes: 120 },
+          { id: null, name: "Endgames", weeklyTargetMinutes: 60 },
+        ],
+        weeklyQuestions: ["What worked?"],
+        monthlyQuestions: ["What improved?"],
+      },
+      { kind: "loaded", updatedAt: 2000 },
+    );
   });
 
   test("drops an expired plan proposal request, replaces an unmodified open editor without asking, and asks before replacing unsaved changes", async () => {

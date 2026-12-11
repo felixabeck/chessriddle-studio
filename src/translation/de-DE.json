@@ -1104,6 +1104,7 @@
     "Coach.Notebook.EmptyKind.Principles": "Noch keine Prinzipien.",
     "Coach.Notebook.EmptySearch.Body": "Keine Einträge passen zur Suche.",
     "Coach.Notebook.Error.Cancelled": "Die Notizbuch-Anfrage wurde abgebrochen.",
+    "Coach.Notebook.Error.Conflict": "Das wurde geändert, während du es bearbeitet hast, zum Beispiel vom Coach. Nichts wurde gespeichert. Speichere noch einmal, um diese Änderung durch deine zu ersetzen, oder schließe, um sie zu behalten.",
     "Coach.Notebook.Error.Damaged": "Die Notizbuchdatei konnte nicht gelesen werden und blieb unverändert.",
     "Coach.Notebook.Error.FocusLimit": "Höchstens fünf Prinzipien können im Fokus stehen. Nimm zuerst eines heraus.",
     "Coach.Notebook.Error.Full": "Das Notizbuch hat das Limit von 5.000 Einträgen erreicht. Lösche alte Einträge, um neue anzulegen.",

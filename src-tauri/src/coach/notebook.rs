@@ -357,6 +357,9 @@ pub(crate) enum NotebookError {
     /// A game the Coach wrote could not be restored (its database or file failed); the notebook
     /// itself is fine.
     GameNotRestored,
+    /// A player's save was refused because the item changed after the editor loaded it (the Coach,
+    /// an import or another window wrote it meanwhile); nothing was written.
+    Conflict,
 }
 
 impl fmt::Display for NotebookError {
@@ -373,11 +376,49 @@ impl fmt::Display for NotebookError {
             Self::WriteFailed => f.write_str("notebook export write failed"),
             Self::Cancelled => f.write_str("notebook operation cancelled"),
             Self::GameNotRestored => f.write_str("a game could not be restored"),
+            Self::Conflict => f.write_str("notebook item changed since it was loaded"),
         }
     }
 }
 
 impl std::error::Error for NotebookError {}
+
+/// What a player's editor loaded before it saves (f-20261211-05). A player's save replaces the
+/// whole item, so without this a write the Coach, an import or another window made after the load
+/// would be lost without notice.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum EditBase {
+    /// The editor loaded the item as stored at this `updatedAt`.
+    Loaded {
+        #[serde(rename = "updatedAt")]
+        updated_at: f64,
+    },
+    /// The editor found no stored item (a game without a note, no training plan yet).
+    Nothing,
+    /// The player was told the item changed meanwhile and saves their version anyway.
+    Replace,
+}
+
+/// Refuses a player's save with [`NotebookError::Conflict`] when the stored item is no longer the
+/// one the editor loaded. `stored_updated_at` is the item's current `updatedAt`, `None` when there
+/// is none. Callers run it inside the same `run_db` operation as the write, so no other writer can
+/// come between the check and the write.
+pub(super) fn ensure_edit_base(
+    base: EditBase,
+    stored_updated_at: Option<f64>,
+) -> Result<(), StoreOpError<NotebookError>> {
+    let unchanged = match base {
+        EditBase::Replace => true,
+        EditBase::Nothing => stored_updated_at.is_none(),
+        EditBase::Loaded { updated_at } => stored_updated_at == Some(updated_at),
+    };
+    if unchanged {
+        Ok(())
+    } else {
+        Err(StoreOpError::Domain(NotebookError::Conflict))
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1948,9 +1989,11 @@ impl NotebookStore {
         .await
     }
 
+    /// `base` is the entry as the player's dialog loaded it ([`ensure_edit_base`]).
     pub(crate) async fn update_entry(
         self: &Arc<Self>,
         input: UpdateNotebookEntryInput,
+        base: EditBase,
     ) -> Result<NotebookEntry, NotebookError> {
         validate_id(&input.id)?;
         let title = validate_title(&input.title)?;
@@ -1973,6 +2016,7 @@ impl NotebookStore {
         self.run_db("update_entry", move |open, _max_entries, cancel| {
             let existing = fetch_entry_by_id(&open.connection, &id)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            ensure_edit_base(base, Some(existing.updated_at))?;
 
             if in_focus && (existing.kind != NotebookEntryKind::Principle || existing.archived) {
                 return Err(StoreOpError::Domain(NotebookError::InvalidInput));
@@ -2971,9 +3015,12 @@ impl NotebookStore {
         .await
     }
 
+    /// `base` is the note as the player's dialog loaded it, [`EditBase::Nothing`] for a game that
+    /// had none ([`ensure_edit_base`]).
     pub(crate) async fn save_game_note(
         self: &Arc<Self>,
         input: SaveGameNoteInput,
+        base: EditBase,
     ) -> Result<GameNote, NotebookError> {
         let validated = validate_game_note_input(input)?;
         let max_game_notes = self.max_game_notes;
@@ -2981,14 +3028,16 @@ impl NotebookStore {
         let today = self.local_now().date();
 
         self.run_db("save_game_note", move |open, _max_entries, cancel| {
-            let existing_created_at: Option<i64> = open
+            let existing: Option<(i64, i64)> = open
                 .connection
                 .query_row(
-                    "SELECT CreatedAt FROM GameNotes WHERE AnalysisKey = ?1",
+                    "SELECT CreatedAt, UpdatedAt FROM GameNotes WHERE AnalysisKey = ?1",
                     params![&validated.analysis_key],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()?;
+            ensure_edit_base(base, existing.map(|(_, updated_at)| updated_at as f64))?;
+            let existing_created_at = existing.map(|(created_at, _)| created_at);
 
             if existing_created_at.is_none() {
                 let count: i64 =
@@ -3030,9 +3079,12 @@ impl NotebookStore {
         .await
     }
 
+    /// `base` is the note as the deleting editor loaded it ([`ensure_edit_base`]): the game note
+    /// dialog deletes a note the player emptied, which must not take a Coach write made since.
     pub(crate) async fn delete_game_note(
         self: &Arc<Self>,
         analysis_key: String,
+        base: EditBase,
     ) -> Result<(), NotebookError> {
         if !is_valid_sha256_hex(&analysis_key) {
             return Err(NotebookError::InvalidInput);
@@ -3040,18 +3092,18 @@ impl NotebookStore {
         let today = self.local_now().date();
 
         self.run_db("delete_game_note", move |open, _max_entries, cancel| {
-            let exists: bool = open
+            let stored_updated_at: Option<i64> = open
                 .connection
                 .query_row(
-                    "SELECT 1 FROM GameNotes WHERE AnalysisKey = ?1",
+                    "SELECT UpdatedAt FROM GameNotes WHERE AnalysisKey = ?1",
                     params![&analysis_key],
-                    |_| Ok(true),
+                    |row| row.get(0),
                 )
-                .optional()?
-                .unwrap_or(false);
-            if !exists {
+                .optional()?;
+            let Some(stored_updated_at) = stored_updated_at else {
                 return Err(StoreOpError::Domain(NotebookError::NotFound));
-            }
+            };
+            ensure_edit_base(base, Some(stored_updated_at as f64))?;
 
             maybe_run_daily_backup(open, today, cancel);
 
@@ -3376,15 +3428,20 @@ impl NotebookStore {
         .await
     }
 
+    /// `base` is the plan as the player's dialog loaded it, [`EditBase::Nothing`] when there was
+    /// none ([`ensure_edit_base`]).
     pub(crate) async fn save_training_plan(
         self: &Arc<Self>,
         input: SaveTrainingPlanInput,
+        base: EditBase,
     ) -> Result<TrainingPlan, NotebookError> {
         let validated = validate_training_plan_input(input)?;
         let now = self.now_ms();
         let today = self.local_now().date();
 
         self.run_db("save_training_plan", move |open, _max_entries, cancel| {
+            let stored = fetch_training_plan(&open.connection, cancel)?;
+            ensure_edit_base(base, stored.map(|plan| plan.updated_at))?;
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
             write_training_plan_tx(&tx, &validated, now, cancel)?;
@@ -3570,9 +3627,11 @@ impl NotebookStore {
         .await
     }
 
+    /// `base` is the material as the player's dialog loaded it ([`ensure_edit_base`]).
     pub(crate) async fn update_material(
         self: &Arc<Self>,
         input: UpdateTrainingMaterialInput,
+        base: EditBase,
     ) -> Result<TrainingMaterial, NotebookError> {
         validate_id(&input.id)?;
         let validated = validate_material_fields(
@@ -3587,9 +3646,9 @@ impl NotebookStore {
         let today = self.local_now().date();
 
         self.run_db("update_material", move |open, _max_entries, cancel| {
-            if fetch_material_by_id(&open.connection, &id)?.is_none() {
-                return Err(StoreOpError::Domain(NotebookError::NotFound));
-            }
+            let stored = fetch_material_by_id(&open.connection, &id)?
+                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            ensure_edit_base(base, Some(stored.updated_at))?;
 
             maybe_run_daily_backup(open, today, cancel);
 
@@ -3810,9 +3869,11 @@ impl NotebookStore {
         .await
     }
 
+    /// `base` is the session note as the player's dialog loaded it ([`ensure_edit_base`]).
     pub(crate) async fn update_session_note(
         self: &Arc<Self>,
         input: UpdateTrainingSessionNoteInput,
+        base: EditBase,
     ) -> Result<TrainingSessionNote, NotebookError> {
         validate_id(&input.id)?;
         let validated = validate_session_note_fields(
@@ -3827,9 +3888,9 @@ impl NotebookStore {
         let today = self.local_now().date();
 
         self.run_db("update_session_note", move |open, _max_entries, cancel| {
-            if fetch_session_note_by_id(&open.connection, &id)?.is_none() {
-                return Err(StoreOpError::Domain(NotebookError::NotFound));
-            }
+            let stored = fetch_session_note_by_id(&open.connection, &id)?
+                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            ensure_edit_base(base, Some(stored.updated_at))?;
 
             maybe_run_daily_backup(open, today, cancel);
 
@@ -4104,9 +4165,11 @@ impl NotebookStore {
         .await
     }
 
+    /// `base` is the review as the player's dialog loaded it ([`ensure_edit_base`]).
     pub(crate) async fn update_training_review(
         self: &Arc<Self>,
         input: UpdateTrainingReviewInput,
+        base: EditBase,
     ) -> Result<TrainingReview, NotebookError> {
         validate_id(&input.id)?;
         let answers = validate_review_answers(&input.answers)?;
@@ -4123,9 +4186,9 @@ impl NotebookStore {
         self.run_db(
             "update_training_review",
             move |open, _max_entries, cancel| {
-                if fetch_training_review_by_id(&open.connection, &id)?.is_none() {
-                    return Err(StoreOpError::Domain(NotebookError::NotFound));
-                }
+                let stored = fetch_training_review_by_id(&open.connection, &id)?
+                    .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+                ensure_edit_base(base, Some(stored.updated_at))?;
 
                 maybe_run_daily_backup(open, today, cancel);
 
@@ -10036,9 +10099,10 @@ pub(crate) async fn notebook_import_save(
 #[specta::specta]
 pub(crate) async fn notebook_update_entry(
     input: UpdateNotebookEntryInput,
+    base: EditBase,
     state: tauri::State<'_, AppState>,
 ) -> Result<NotebookEntry, NotebookError> {
-    state.notebook.update_entry(input).await
+    state.notebook.update_entry(input, base).await
 }
 
 #[tauri::command]
@@ -10202,18 +10266,20 @@ pub(crate) async fn notebook_import_game_notes(
 #[specta::specta]
 pub(crate) async fn notebook_save_game_note(
     input: SaveGameNoteInput,
+    base: EditBase,
     state: tauri::State<'_, AppState>,
 ) -> Result<GameNote, NotebookError> {
-    state.notebook.save_game_note(input).await
+    state.notebook.save_game_note(input, base).await
 }
 
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_delete_game_note(
     analysis_key: String,
+    base: EditBase,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), NotebookError> {
-    state.notebook.delete_game_note(analysis_key).await
+    state.notebook.delete_game_note(analysis_key, base).await
 }
 
 #[tauri::command]
@@ -10892,9 +10958,10 @@ pub(crate) async fn notebook_dismiss_training_setup(
 #[specta::specta]
 pub(crate) async fn notebook_save_training_plan(
     input: SaveTrainingPlanInput,
+    base: EditBase,
     state: tauri::State<'_, AppState>,
 ) -> Result<TrainingPlan, NotebookError> {
-    state.notebook.save_training_plan(input).await
+    state.notebook.save_training_plan(input, base).await
 }
 
 #[tauri::command]
@@ -10945,9 +11012,10 @@ pub(crate) async fn notebook_create_material(
 #[specta::specta]
 pub(crate) async fn notebook_update_material(
     input: UpdateTrainingMaterialInput,
+    base: EditBase,
     state: tauri::State<'_, AppState>,
 ) -> Result<TrainingMaterial, NotebookError> {
-    state.notebook.update_material(input).await
+    state.notebook.update_material(input, base).await
 }
 
 #[tauri::command]
@@ -11003,9 +11071,10 @@ pub(crate) async fn notebook_create_session_note(
 #[specta::specta]
 pub(crate) async fn notebook_update_session_note(
     input: UpdateTrainingSessionNoteInput,
+    base: EditBase,
     state: tauri::State<'_, AppState>,
 ) -> Result<TrainingSessionNote, NotebookError> {
-    state.notebook.update_session_note(input).await
+    state.notebook.update_session_note(input, base).await
 }
 
 #[tauri::command]
@@ -11208,9 +11277,10 @@ pub(crate) async fn notebook_skip_training_review(
 #[specta::specta]
 pub(crate) async fn notebook_update_training_review(
     input: UpdateTrainingReviewInput,
+    base: EditBase,
     state: tauri::State<'_, AppState>,
 ) -> Result<TrainingReview, NotebookError> {
-    state.notebook.update_training_review(input).await
+    state.notebook.update_training_review(input, base).await
 }
 
 /// Stores the facts of a review the Coach created without them (area 3): only while the review
@@ -11749,7 +11819,9 @@ mod tests {
                 Err(NotebookError::InvalidInput)
             );
             assert_eq!(
-                store.update_entry(update_input(bad_id, "Valid")).await,
+                store
+                    .update_entry(update_input(bad_id, "Valid"), EditBase::Replace)
+                    .await,
                 Err(NotebookError::InvalidInput)
             );
         }
@@ -11840,18 +11912,21 @@ mod tests {
 
         // Update
         let updated = store
-            .update_entry(UpdateNotebookEntryInput {
-                id: created.id.clone(),
-                title: "Develop before attacking".into(),
-                body: "Castle early.".into(),
-                group: Some("   ".into()), // whitespace normalizes to None
-                source: None,
-                in_focus: true,
-                position_fen: None,
-                orientation: None,
-                line_san: Vec::new(),
-                picture_id: None,
-            })
+            .update_entry(
+                UpdateNotebookEntryInput {
+                    id: created.id.clone(),
+                    title: "Develop before attacking".into(),
+                    body: "Castle early.".into(),
+                    group: Some("   ".into()), // whitespace normalizes to None
+                    source: None,
+                    in_focus: true,
+                    position_fen: None,
+                    orientation: None,
+                    line_san: Vec::new(),
+                    picture_id: None,
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert_eq!(updated.title, "Develop before attacking");
@@ -11941,18 +12016,21 @@ mod tests {
 
         // Updating an already-focused principle keeps focus
         store
-            .update_entry(UpdateNotebookEntryInput {
-                id: ids[0].clone(),
-                title: "P1 edited".into(),
-                body: "Updated".into(),
-                group: None,
-                source: None,
-                in_focus: true,
-                position_fen: None,
-                orientation: None,
-                line_san: Vec::new(),
-                picture_id: None,
-            })
+            .update_entry(
+                UpdateNotebookEntryInput {
+                    id: ids[0].clone(),
+                    title: "P1 edited".into(),
+                    body: "Updated".into(),
+                    group: None,
+                    source: None,
+                    in_focus: true,
+                    position_fen: None,
+                    orientation: None,
+                    line_san: Vec::new(),
+                    picture_id: None,
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
 
@@ -11978,25 +12056,34 @@ mod tests {
         // update_entry domain errors: NotFound, focus on note, focus on archived principle, 6th focus
         assert_eq!(
             store
-                .update_entry(update_input("does-not-exist".into(), "Missing"))
+                .update_entry(
+                    update_input("does-not-exist".into(), "Missing"),
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::NotFound)
         );
         assert_eq!(
             store
-                .update_entry(UpdateNotebookEntryInput {
-                    in_focus: true,
-                    ..update_input(note.id, "Note focused")
-                })
+                .update_entry(
+                    UpdateNotebookEntryInput {
+                        in_focus: true,
+                        ..update_input(note.id, "Note focused")
+                    },
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::InvalidInput)
         );
         assert_eq!(
             store
-                .update_entry(UpdateNotebookEntryInput {
-                    in_focus: true,
-                    ..update_input(ids[0].clone(), "Archived focused")
-                })
+                .update_entry(
+                    UpdateNotebookEntryInput {
+                        in_focus: true,
+                        ..update_input(ids[0].clone(), "Archived focused")
+                    },
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::InvalidInput)
         );
@@ -12004,10 +12091,13 @@ mod tests {
         let p7 = store.create_entry(principle_input("P7")).await.unwrap();
         assert_eq!(
             store
-                .update_entry(UpdateNotebookEntryInput {
-                    in_focus: true,
-                    ..update_input(p7.id, "P7 focused")
-                })
+                .update_entry(
+                    UpdateNotebookEntryInput {
+                        in_focus: true,
+                        ..update_input(p7.id, "P7 focused")
+                    },
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::FocusLimit)
         );
@@ -12165,7 +12255,7 @@ mod tests {
         );
         assert_eq!(
             store
-                .update_entry(update_input("any-id".into(), "Title"))
+                .update_entry(update_input("any-id".into(), "Title"), EditBase::Replace)
                 .await,
             Err(expected)
         );
@@ -12413,38 +12503,44 @@ mod tests {
 
         // Update lesson position, orientation, and line; then clear them
         let updated = store
-            .update_entry(UpdateNotebookEntryInput {
-                id: created.id.clone(),
-                title: "Sicilian updated".into(),
-                body: "Updated note.".into(),
-                group: None,
-                source: Some("Club rapid".into()),
-                in_focus: false,
-                position_fen: Some(
-                    "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2".into(),
-                ),
-                orientation: Some(BoardOrientation::White),
-                line_san: vec!["d6".into(), "d4".into(), "cxd4".into()],
-                picture_id: None,
-            })
+            .update_entry(
+                UpdateNotebookEntryInput {
+                    id: created.id.clone(),
+                    title: "Sicilian updated".into(),
+                    body: "Updated note.".into(),
+                    group: None,
+                    source: Some("Club rapid".into()),
+                    in_focus: false,
+                    position_fen: Some(
+                        "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2".into(),
+                    ),
+                    orientation: Some(BoardOrientation::White),
+                    line_san: vec!["d6".into(), "d4".into(), "cxd4".into()],
+                    picture_id: None,
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert_eq!(updated.orientation, Some(BoardOrientation::White));
         assert_eq!(updated.line_san, vec!["d6", "d4", "cxd4"]);
 
         let cleared = store
-            .update_entry(UpdateNotebookEntryInput {
-                id: created.id.clone(),
-                title: "Sicilian cleared".into(),
-                body: String::new(),
-                group: None,
-                source: None,
-                in_focus: false,
-                position_fen: None,
-                orientation: None,
-                line_san: Vec::new(),
-                picture_id: None,
-            })
+            .update_entry(
+                UpdateNotebookEntryInput {
+                    id: created.id.clone(),
+                    title: "Sicilian cleared".into(),
+                    body: String::new(),
+                    group: None,
+                    source: None,
+                    in_focus: false,
+                    position_fen: None,
+                    orientation: None,
+                    line_san: Vec::new(),
+                    picture_id: None,
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert_eq!(cleared.position_fen, None);
@@ -12480,10 +12576,13 @@ mod tests {
         let p = store.create_entry(principle_input("P")).await.unwrap();
         assert_eq!(
             store
-                .update_entry(UpdateNotebookEntryInput {
-                    orientation: Some(BoardOrientation::White),
-                    ..update_input(p.id, "P")
-                })
+                .update_entry(
+                    UpdateNotebookEntryInput {
+                        orientation: Some(BoardOrientation::White),
+                        ..update_input(p.id, "P")
+                    },
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::InvalidInput)
         );
@@ -12998,7 +13097,7 @@ mod tests {
         // Day 2: update_entry
         *local_cell.lock().unwrap() = ymd_hms(2026, 11, 2, 9, 0, 0);
         store
-            .update_entry(update_input(entry.id.clone(), "Updated"))
+            .update_entry(update_input(entry.id.clone(), "Updated"), EditBase::Replace)
             .await
             .unwrap();
         assert!(backups_dir.join("notebook-20261102.db3").exists());
@@ -13750,7 +13849,10 @@ mod tests {
         let key = sample_analysis_key("aa");
         let mut input = sample_game_note_input(key.clone());
         input.takeaways[0].category_id = Some(c1.id.clone());
-        let saved = store.save_game_note(input).await.unwrap();
+        let saved = store
+            .save_game_note(input, EditBase::Replace)
+            .await
+            .unwrap();
         assert_eq!(
             saved.takeaways[0].category_id.as_deref(),
             Some(c1.id.as_str())
@@ -13782,7 +13884,10 @@ mod tests {
         let without = sample_analysis_key("0b");
         let mut input = sample_game_note_input(with_note.clone());
         input.principle_marks.clear();
-        store.save_game_note(input).await.unwrap();
+        store
+            .save_game_note(input, EditBase::Replace)
+            .await
+            .unwrap();
 
         assert_eq!(
             store
@@ -13855,7 +13960,10 @@ mod tests {
             .await
             .unwrap();
         let board_input = import_note("a1", Some(&board_categories[1].id));
-        let from_board = board.save_game_note(board_input).await.unwrap();
+        let from_board = board
+            .save_game_note(board_input, EditBase::Replace)
+            .await
+            .unwrap();
         assert_eq!(stored.conclusion, from_board.conclusion);
         assert_eq!(stored.mainline_san, from_board.mainline_san);
         assert_eq!(stored.white, from_board.white);
@@ -13917,7 +14025,10 @@ mod tests {
         let mut board = sample_game_note_input(sample_analysis_key("c1"));
         board.conclusion = "Played too fast.".into();
         board.takeaways[0].category_id = Some(categories[0].id.clone());
-        let before = store.save_game_note(board).await.unwrap();
+        let before = store
+            .save_game_note(board, EditBase::Replace)
+            .await
+            .unwrap();
 
         let answer = store
             .import_game_notes(vec![
@@ -14070,7 +14181,10 @@ mod tests {
         let store = make_store(&dir, true, MAX_ENTRIES);
         let mut existing = import_note("b1", None);
         existing.conclusion = "Written at the board".into();
-        store.save_game_note(existing).await.unwrap();
+        store
+            .save_game_note(existing, EditBase::Replace)
+            .await
+            .unwrap();
 
         let answer = store
             .save_game_notes(vec![
@@ -14191,7 +14305,7 @@ mod tests {
         empty.principle_marks.clear();
         empty.takeaways.clear();
         assert_eq!(
-            store.save_game_note(empty).await,
+            store.save_game_note(empty, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -14199,7 +14313,7 @@ mod tests {
         let mut bad_cat = sample_game_note_input(key1.clone());
         bad_cat.takeaways[0].category_id = Some("does-not-exist".into());
         assert_eq!(
-            store.save_game_note(bad_cat).await,
+            store.save_game_note(bad_cat, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -14235,7 +14349,7 @@ mod tests {
                 text: "First move".into(),
             },
         ];
-        let saved = store.save_game_note(note).await.unwrap();
+        let saved = store.save_game_note(note, EditBase::Replace).await.unwrap();
         assert_eq!(saved.takeaways.len(), 3);
         assert_eq!(saved.takeaways[0].moves_before, Some(0));
         assert_eq!(saved.takeaways[1].moves_before, Some(5));
@@ -14245,7 +14359,10 @@ mod tests {
         let mut updated_input = sample_game_note_input(key1.clone());
         updated_input.mainline_san.clear(); // without mainline (e.g. > 600 moves)
         updated_input.conclusion = "Updated conclusion".into();
-        let updated = store.save_game_note(updated_input).await.unwrap();
+        let updated = store
+            .save_game_note(updated_input, EditBase::Replace)
+            .await
+            .unwrap();
         assert_eq!(updated.created_at, saved.created_at);
         assert!(updated.updated_at > saved.updated_at);
         assert!(updated.mainline_san.is_empty());
@@ -14253,24 +14370,29 @@ mod tests {
         // Second note fills max_game_notes = 2; third fails with Full; updating key1 still works.
         let key2 = sample_analysis_key("02");
         store
-            .save_game_note(sample_game_note_input(key2.clone()))
+            .save_game_note(sample_game_note_input(key2.clone()), EditBase::Replace)
             .await
             .unwrap();
         let key3 = sample_analysis_key("03");
         assert_eq!(
-            store.save_game_note(sample_game_note_input(key3)).await,
+            store
+                .save_game_note(sample_game_note_input(key3), EditBase::Replace)
+                .await,
             Err(NotebookError::Full)
         );
         store
-            .save_game_note(sample_game_note_input(key1.clone()))
+            .save_game_note(sample_game_note_input(key1.clone()), EditBase::Replace)
             .await
             .unwrap();
 
         // Delete works and second delete returns NotFound.
-        store.delete_game_note(key1.clone()).await.unwrap();
+        store
+            .delete_game_note(key1.clone(), EditBase::Replace)
+            .await
+            .unwrap();
         assert_eq!(store.get_game_note(key1.clone()).await.unwrap(), None);
         assert_eq!(
-            store.delete_game_note(key1).await,
+            store.delete_game_note(key1, EditBase::Replace).await,
             Err(NotebookError::NotFound)
         );
     }
@@ -14284,12 +14406,12 @@ mod tests {
         // Bad analysis key (short / uppercase)
         let mut bad = sample_game_note_input("short".into());
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
         bad = sample_game_note_input("AB".repeat(32));
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -14297,7 +14419,7 @@ mod tests {
         bad = sample_game_note_input(key.clone());
         bad.conclusion = "x".repeat(MAX_CONCLUSION_BYTES + 1);
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -14314,7 +14436,7 @@ mod tests {
             })
             .collect();
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -14322,7 +14444,7 @@ mod tests {
         bad = sample_game_note_input(key.clone());
         bad.takeaways[0].text = "x".repeat(MAX_TAKEAWAY_TEXT_BYTES + 1);
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -14336,7 +14458,7 @@ mod tests {
             })
             .collect();
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -14344,7 +14466,7 @@ mod tests {
         bad = sample_game_note_input(key.clone());
         bad.white = "a".repeat(MAX_GAME_META_CHARS + 1);
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -14352,13 +14474,13 @@ mod tests {
         bad = sample_game_note_input(key.clone());
         bad.start_fen = "a".repeat(MAX_POSITION_FEN_CHARS + 1);
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
         bad = sample_game_note_input(key.clone());
         bad.start_fen = "rnbqkbnr/é".into();
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -14366,13 +14488,13 @@ mod tests {
         bad = sample_game_note_input(key.clone());
         bad.mainline_san = vec!["e4".into(); MAX_GAME_MAINLINE_MOVES + 1];
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
         bad = sample_game_note_input(key.clone());
         bad.mainline_san = vec!["bad move".into()];
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -14380,13 +14502,13 @@ mod tests {
         bad = sample_game_note_input(key.clone());
         bad.takeaways[0].moves_before = Some(MAX_TAKEAWAY_MOVES_BEFORE + 1);
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
         bad = sample_game_note_input(key.clone());
         bad.takeaways[0].move_label = Some("1".repeat(MAX_MOVE_LABEL_CHARS + 1));
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -14394,7 +14516,7 @@ mod tests {
         bad = sample_game_note_input(key.clone());
         bad.takeaways[0].moves_before = None;
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -14403,7 +14525,7 @@ mod tests {
             bad = sample_game_note_input(key.clone());
             bad.date_key = Some(bad_date_key.into());
             assert_eq!(
-                store.save_game_note(bad).await,
+                store.save_game_note(bad, EditBase::Replace).await,
                 Err(NotebookError::InvalidInput),
                 "expected invalid date_key {bad_date_key} to be refused"
             );
@@ -14431,7 +14553,7 @@ mod tests {
             bad = sample_game_note_input(key.clone());
             bad.takeaways[0].text = bad_text.into();
             assert_eq!(
-                store.save_game_note(bad).await,
+                store.save_game_note(bad, EditBase::Replace).await,
                 Err(NotebookError::InvalidInput)
             );
         }
@@ -14441,13 +14563,13 @@ mod tests {
         bad = sample_game_note_input(key.clone());
         bad.mainline_san = vec![long_move.clone()];
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
         bad = sample_game_note_input(key.clone());
         bad.takeaways[0].move_san = Some(long_move);
         assert_eq!(
-            store.save_game_note(bad).await,
+            store.save_game_note(bad, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -14455,7 +14577,10 @@ mod tests {
         let mut cut_title_input = sample_game_note_input(key);
         let long_title = format!("{}TAIL", "P".repeat(MAX_TITLE_CHARS));
         cut_title_input.principle_marks[0].principle_title = long_title;
-        let saved = store.save_game_note(cut_title_input).await.unwrap();
+        let saved = store
+            .save_game_note(cut_title_input, EditBase::Replace)
+            .await
+            .unwrap();
         assert_eq!(
             saved.principle_marks[0].principle_title.chars().count(),
             MAX_TITLE_CHARS
@@ -14520,7 +14645,10 @@ mod tests {
         old_note.date = "2026.10.01".into();
         old_note.date_key = Some("20261001".into());
         old_note.conclusion = "Endgame technique".into();
-        store.save_game_note(old_note).await.unwrap();
+        store
+            .save_game_note(old_note, EditBase::Replace)
+            .await
+            .unwrap();
 
         let mut new_note = sample_game_note_input(key_new.clone());
         new_note.white = "Felix".into();
@@ -14529,7 +14657,10 @@ mod tests {
         new_note.date_key = Some("20261120".into());
         new_note.conclusion = "Solid opening".into();
         new_note.takeaways[0].text = "Missed rook lift".into();
-        store.save_game_note(new_note).await.unwrap();
+        store
+            .save_game_note(new_note, EditBase::Replace)
+            .await
+            .unwrap();
 
         let mut same_date = sample_game_note_input(key_same_date_newer.clone());
         same_date.white = "Felix".into();
@@ -14537,7 +14668,10 @@ mod tests {
         same_date.date = "2026.11.20".into();
         same_date.date_key = Some("20261120".into());
         same_date.conclusion = "Time trouble".into();
-        store.save_game_note(same_date).await.unwrap();
+        store
+            .save_game_note(same_date, EditBase::Replace)
+            .await
+            .unwrap();
 
         let mut nodate = sample_game_note_input(key_nodate.clone());
         nodate.white = "Clara".into();
@@ -14545,7 +14679,10 @@ mod tests {
         nodate.date = "".into();
         nodate.date_key = None;
         nodate.conclusion = "Undated blitz".into();
-        store.save_game_note(nodate).await.unwrap();
+        store
+            .save_game_note(nodate, EditBase::Replace)
+            .await
+            .unwrap();
 
         // Page 1 of size 2: newest date first, then updated_at desc, undated last
         let page1 = store
@@ -14678,7 +14815,10 @@ mod tests {
             input.date = format!("2026.11.{day}");
             input.date_key = Some(format!("202611{day}"));
             input.takeaways = takeaways;
-            store.save_game_note(input).await.unwrap();
+            store
+                .save_game_note(input, EditBase::Replace)
+                .await
+                .unwrap();
         }
 
         let query = |search: Option<&str>, category_id: Option<&str>| GameNoteListQuery {
@@ -14804,7 +14944,10 @@ mod tests {
                     });
                 }
             }
-            store.save_game_note(input).await.unwrap();
+            store
+                .save_game_note(input, EditBase::Replace)
+                .await
+                .unwrap();
         }
 
         // Last 10: 10 notes (25..35), 20 calc, 5 eval (26,28,30,32,34), 0 uncategorized
@@ -14929,7 +15072,10 @@ mod tests {
                     kept: i != 2, // 2 kept of 3 rated
                 });
             }
-            store.save_game_note(input).await.unwrap();
+            store
+                .save_game_note(input, EditBase::Replace)
+                .await
+                .unwrap();
         }
 
         // Interleave 3 notes that do NOT mark p_active (newer dates)
@@ -14939,7 +15085,10 @@ mod tests {
             input.date = format!("2026.11.{j:02}");
             input.date_key = Some(format!("202611{j:02}"));
             input.principle_marks.clear();
-            store.save_game_note(input).await.unwrap();
+            store
+                .save_game_note(input, EditBase::Replace)
+                .await
+                .unwrap();
         }
 
         // Delete p_deleted from Entries; marks outlive the principle
@@ -15048,7 +15197,10 @@ mod tests {
             category_id: Some(cats[0].id.clone()),
             text: "Missed central break".into(),
         }];
-        store.save_game_note(input).await.unwrap();
+        store
+            .save_game_note(input, EditBase::Replace)
+            .await
+            .unwrap();
 
         let md = store.export_markdown().await.unwrap();
         let entries_pos = md.find("## Principles").expect("entries section");
@@ -15102,7 +15254,10 @@ mod tests {
         let _ = active;
 
         store
-            .save_game_note(sample_game_note_input(sample_analysis_key("aa")))
+            .save_game_note(
+                sample_game_note_input(sample_analysis_key("aa")),
+                EditBase::Replace,
+            )
             .await
             .unwrap();
 
@@ -15168,7 +15323,10 @@ mod tests {
                 text: "Second calculation miss".into(),
             },
         ];
-        store.save_game_note(input).await.unwrap();
+        store
+            .save_game_note(input, EditBase::Replace)
+            .await
+            .unwrap();
 
         let tally_before = store.mistake_tally(MistakeTallyWindow::All).await.unwrap();
         assert_eq!(tally_before.category_totals, vec![2, 0]);
@@ -15499,25 +15657,28 @@ mod tests {
         assert!(reopened.setup_dismissed);
 
         let saved = store2
-            .save_training_plan(SaveTrainingPlanInput {
-                goal: "Reach 1800 FIDE".into(),
-                note: "Rest on Sundays.".into(),
-                first_weekday: 7,
-                areas: vec![
-                    SaveTrainingAreaInput {
-                        id: None,
-                        name: "  Tactics  ".into(),
-                        weekly_target_minutes: Some(90),
-                    },
-                    SaveTrainingAreaInput {
-                        id: None,
-                        name: "Endgames".into(),
-                        weekly_target_minutes: None,
-                    },
-                ],
-                weekly_questions: vec!["What went well?".into()],
-                monthly_questions: vec!["What improved?".into(), "Focus next month?".into()],
-            })
+            .save_training_plan(
+                SaveTrainingPlanInput {
+                    goal: "Reach 1800 FIDE".into(),
+                    note: "Rest on Sundays.".into(),
+                    first_weekday: 7,
+                    areas: vec![
+                        SaveTrainingAreaInput {
+                            id: None,
+                            name: "  Tactics  ".into(),
+                            weekly_target_minutes: Some(90),
+                        },
+                        SaveTrainingAreaInput {
+                            id: None,
+                            name: "Endgames".into(),
+                            weekly_target_minutes: None,
+                        },
+                    ],
+                    weekly_questions: vec!["What went well?".into()],
+                    monthly_questions: vec!["What improved?".into(), "Focus next month?".into()],
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
 
@@ -15542,25 +15703,28 @@ mod tests {
         let store = make_store(&dir, true, MAX_ENTRIES);
 
         let plan1 = store
-            .save_training_plan(SaveTrainingPlanInput {
-                goal: String::new(),
-                note: String::new(),
-                first_weekday: 1,
-                areas: vec![
-                    SaveTrainingAreaInput {
-                        id: None,
-                        name: "Tactics".into(),
-                        weekly_target_minutes: Some(60),
-                    },
-                    SaveTrainingAreaInput {
-                        id: None,
-                        name: "Endgames".into(),
-                        weekly_target_minutes: Some(45),
-                    },
-                ],
-                weekly_questions: vec![],
-                monthly_questions: vec![],
-            })
+            .save_training_plan(
+                SaveTrainingPlanInput {
+                    goal: String::new(),
+                    note: String::new(),
+                    first_weekday: 1,
+                    areas: vec![
+                        SaveTrainingAreaInput {
+                            id: None,
+                            name: "Tactics".into(),
+                            weekly_target_minutes: Some(60),
+                        },
+                        SaveTrainingAreaInput {
+                            id: None,
+                            name: "Endgames".into(),
+                            weekly_target_minutes: Some(45),
+                        },
+                    ],
+                    weekly_questions: vec![],
+                    monthly_questions: vec![],
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         let tactics_id = plan1.areas[0].id.clone();
@@ -15612,25 +15776,28 @@ mod tests {
         // Duplicate name without regard to case is refused.
         assert_eq!(
             store
-                .save_training_plan(SaveTrainingPlanInput {
-                    goal: String::new(),
-                    note: String::new(),
-                    first_weekday: 1,
-                    areas: vec![
-                        SaveTrainingAreaInput {
-                            id: Some(tactics_id.clone()),
-                            name: "Tactics".into(),
-                            weekly_target_minutes: None,
-                        },
-                        SaveTrainingAreaInput {
-                            id: None,
-                            name: "tactics".into(),
-                            weekly_target_minutes: None,
-                        },
-                    ],
-                    weekly_questions: vec![],
-                    monthly_questions: vec![],
-                })
+                .save_training_plan(
+                    SaveTrainingPlanInput {
+                        goal: String::new(),
+                        note: String::new(),
+                        first_weekday: 1,
+                        areas: vec![
+                            SaveTrainingAreaInput {
+                                id: Some(tactics_id.clone()),
+                                name: "Tactics".into(),
+                                weekly_target_minutes: None,
+                            },
+                            SaveTrainingAreaInput {
+                                id: None,
+                                name: "tactics".into(),
+                                weekly_target_minutes: None,
+                            },
+                        ],
+                        weekly_questions: vec![],
+                        monthly_questions: vec![],
+                    },
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::InvalidInput)
         );
@@ -15638,18 +15805,21 @@ mod tests {
         // Unknown area id is refused.
         assert_eq!(
             store
-                .save_training_plan(SaveTrainingPlanInput {
-                    goal: String::new(),
-                    note: String::new(),
-                    first_weekday: 1,
-                    areas: vec![SaveTrainingAreaInput {
-                        id: Some("does-not-exist".into()),
-                        name: "Ghost".into(),
-                        weekly_target_minutes: None,
-                    }],
-                    weekly_questions: vec![],
-                    monthly_questions: vec![],
-                })
+                .save_training_plan(
+                    SaveTrainingPlanInput {
+                        goal: String::new(),
+                        note: String::new(),
+                        first_weekday: 1,
+                        areas: vec![SaveTrainingAreaInput {
+                            id: Some("does-not-exist".into()),
+                            name: "Ghost".into(),
+                            weekly_target_minutes: None,
+                        }],
+                        weekly_questions: vec![],
+                        monthly_questions: vec![],
+                    },
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::InvalidInput)
         );
@@ -15658,25 +15828,28 @@ mod tests {
         // placeholder lies outside the valid name domain and never collides.
         let old_tmp_pattern = format!("__tmp_{endgames_id}");
         let plan_with_pattern = store
-            .save_training_plan(SaveTrainingPlanInput {
-                goal: String::new(),
-                note: String::new(),
-                first_weekday: 1,
-                areas: vec![
-                    SaveTrainingAreaInput {
-                        id: Some(tactics_id.clone()),
-                        name: old_tmp_pattern.clone(),
-                        weekly_target_minutes: Some(60),
-                    },
-                    SaveTrainingAreaInput {
-                        id: Some(endgames_id.clone()),
-                        name: "Endgames".into(),
-                        weekly_target_minutes: Some(45),
-                    },
-                ],
-                weekly_questions: vec![],
-                monthly_questions: vec![],
-            })
+            .save_training_plan(
+                SaveTrainingPlanInput {
+                    goal: String::new(),
+                    note: String::new(),
+                    first_weekday: 1,
+                    areas: vec![
+                        SaveTrainingAreaInput {
+                            id: Some(tactics_id.clone()),
+                            name: old_tmp_pattern.clone(),
+                            weekly_target_minutes: Some(60),
+                        },
+                        SaveTrainingAreaInput {
+                            id: Some(endgames_id.clone()),
+                            name: "Endgames".into(),
+                            weekly_target_minutes: Some(45),
+                        },
+                    ],
+                    weekly_questions: vec![],
+                    monthly_questions: vec![],
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert_eq!(plan_with_pattern.areas[0].id, tactics_id);
@@ -15686,25 +15859,28 @@ mod tests {
         // Rename tactics_id to "Calculation", add a new area named "Tactics" (its old name),
         // and remove endgames_id in one transaction.
         let plan2 = store
-            .save_training_plan(SaveTrainingPlanInput {
-                goal: String::new(),
-                note: String::new(),
-                first_weekday: 1,
-                areas: vec![
-                    SaveTrainingAreaInput {
-                        id: Some(tactics_id.clone()),
-                        name: "Calculation".into(),
-                        weekly_target_minutes: Some(90),
-                    },
-                    SaveTrainingAreaInput {
-                        id: None,
-                        name: "Tactics".into(),
-                        weekly_target_minutes: Some(30),
-                    },
-                ],
-                weekly_questions: vec![],
-                monthly_questions: vec![],
-            })
+            .save_training_plan(
+                SaveTrainingPlanInput {
+                    goal: String::new(),
+                    note: String::new(),
+                    first_weekday: 1,
+                    areas: vec![
+                        SaveTrainingAreaInput {
+                            id: Some(tactics_id.clone()),
+                            name: "Calculation".into(),
+                            weekly_target_minutes: Some(90),
+                        },
+                        SaveTrainingAreaInput {
+                            id: None,
+                            name: "Tactics".into(),
+                            weekly_target_minutes: Some(30),
+                        },
+                    ],
+                    weekly_questions: vec![],
+                    monthly_questions: vec![],
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert_eq!(plan2.areas.len(), 2);
@@ -15773,21 +15949,21 @@ mod tests {
         let mut over_goal = base();
         over_goal.goal = "a".repeat(MAX_PLAN_GOAL_BYTES + 1);
         assert_eq!(
-            store.save_training_plan(over_goal).await,
+            store.save_training_plan(over_goal, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
         let mut nul_goal = base();
         nul_goal.goal = "ok\0bad".into();
         assert_eq!(
-            store.save_training_plan(nul_goal).await,
+            store.save_training_plan(nul_goal, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
         let mut over_note = base();
         over_note.note = "b".repeat(MAX_PLAN_NOTE_BYTES + 1);
         assert_eq!(
-            store.save_training_plan(over_note).await,
+            store.save_training_plan(over_note, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -15795,7 +15971,7 @@ mod tests {
             let mut bad = base();
             bad.first_weekday = bad_day;
             assert_eq!(
-                store.save_training_plan(bad).await,
+                store.save_training_plan(bad, EditBase::Replace).await,
                 Err(NotebookError::InvalidInput)
             );
         }
@@ -15809,7 +15985,9 @@ mod tests {
             });
         }
         assert_eq!(
-            store.save_training_plan(too_many_areas).await,
+            store
+                .save_training_plan(too_many_areas, EditBase::Replace)
+                .await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -15820,7 +15998,9 @@ mod tests {
             weekly_target_minutes: Some(MAX_WEEKLY_TARGET_MINUTES + 1),
         });
         assert_eq!(
-            store.save_training_plan(over_target).await,
+            store
+                .save_training_plan(over_target, EditBase::Replace)
+                .await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -15831,7 +16011,7 @@ mod tests {
             weekly_target_minutes: None,
         });
         assert_eq!(
-            store.save_training_plan(long_area).await,
+            store.save_training_plan(long_area, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -15840,7 +16020,9 @@ mod tests {
             .map(|i| format!("Q{i}"))
             .collect();
         assert_eq!(
-            store.save_training_plan(too_many_wq).await,
+            store
+                .save_training_plan(too_many_wq, EditBase::Replace)
+                .await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -15849,14 +16031,16 @@ mod tests {
             .map(|i| format!("M{i}"))
             .collect();
         assert_eq!(
-            store.save_training_plan(too_many_mq).await,
+            store
+                .save_training_plan(too_many_mq, EditBase::Replace)
+                .await,
             Err(NotebookError::InvalidInput)
         );
 
         let mut long_q = base();
         long_q.weekly_questions = vec!["?".repeat(MAX_REVIEW_QUESTION_CHARS + 1)];
         assert_eq!(
-            store.save_training_plan(long_q).await,
+            store.save_training_plan(long_q, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
     }
@@ -15867,18 +16051,21 @@ mod tests {
         let store = make_store(&dir, true, MAX_ENTRIES);
 
         let plan = store
-            .save_training_plan(SaveTrainingPlanInput {
-                goal: String::new(),
-                note: String::new(),
-                first_weekday: 1,
-                areas: vec![SaveTrainingAreaInput {
-                    id: None,
-                    name: "Openings".into(),
-                    weekly_target_minutes: None,
-                }],
-                weekly_questions: vec![],
-                monthly_questions: vec![],
-            })
+            .save_training_plan(
+                SaveTrainingPlanInput {
+                    goal: String::new(),
+                    note: String::new(),
+                    first_weekday: 1,
+                    areas: vec![SaveTrainingAreaInput {
+                        id: None,
+                        name: "Openings".into(),
+                        weekly_target_minutes: None,
+                    }],
+                    weekly_questions: vec![],
+                    monthly_questions: vec![],
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         let area_id = plan.areas[0].id.clone();
@@ -15903,14 +16090,17 @@ mod tests {
         assert!(!created.finished);
 
         let updated = store
-            .update_material(UpdateTrainingMaterialInput {
-                id: created.id.clone(),
-                title: "Sicilian Najdorf 2nd ed".into(),
-                kind: Some("Book".into()),
-                area_id: None,
-                location: Some("Shelf 2".into()),
-                note: "Updated note".into(),
-            })
+            .update_material(
+                UpdateTrainingMaterialInput {
+                    id: created.id.clone(),
+                    title: "Sicilian Najdorf 2nd ed".into(),
+                    kind: Some("Book".into()),
+                    area_id: None,
+                    location: Some("Shelf 2".into()),
+                    note: "Updated note".into(),
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert_eq!(updated.title, "Sicilian Najdorf 2nd ed");
@@ -15922,27 +16112,33 @@ mod tests {
         // and leaves the existing material unchanged.
         assert_eq!(
             store
-                .update_material(UpdateTrainingMaterialInput {
-                    id: "missing-material".into(),
-                    title: "Ghost".into(),
-                    kind: None,
-                    area_id: None,
-                    location: None,
-                    note: String::new(),
-                })
+                .update_material(
+                    UpdateTrainingMaterialInput {
+                        id: "missing-material".into(),
+                        title: "Ghost".into(),
+                        kind: None,
+                        area_id: None,
+                        location: None,
+                        note: String::new(),
+                    },
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::NotFound)
         );
         assert_eq!(
             store
-                .update_material(UpdateTrainingMaterialInput {
-                    id: created.id.clone(),
-                    title: "Should not save".into(),
-                    kind: None,
-                    area_id: Some("unknown-area".into()),
-                    location: None,
-                    note: String::new(),
-                })
+                .update_material(
+                    UpdateTrainingMaterialInput {
+                        id: created.id.clone(),
+                        title: "Should not save".into(),
+                        kind: None,
+                        area_id: Some("unknown-area".into()),
+                        location: None,
+                        note: String::new(),
+                    },
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::InvalidInput)
         );
@@ -16192,25 +16388,28 @@ mod tests {
         let store = make_store(&dir, true, 4);
 
         let plan = store
-            .save_training_plan(SaveTrainingPlanInput {
-                goal: String::new(),
-                note: String::new(),
-                first_weekday: 1,
-                areas: vec![
-                    SaveTrainingAreaInput {
-                        id: None,
-                        name: "Tactics".into(),
-                        weekly_target_minutes: Some(90),
-                    },
-                    SaveTrainingAreaInput {
-                        id: None,
-                        name: "Endgames".into(),
-                        weekly_target_minutes: Some(60),
-                    },
-                ],
-                weekly_questions: vec![],
-                monthly_questions: vec![],
-            })
+            .save_training_plan(
+                SaveTrainingPlanInput {
+                    goal: String::new(),
+                    note: String::new(),
+                    first_weekday: 1,
+                    areas: vec![
+                        SaveTrainingAreaInput {
+                            id: None,
+                            name: "Tactics".into(),
+                            weekly_target_minutes: Some(90),
+                        },
+                        SaveTrainingAreaInput {
+                            id: None,
+                            name: "Endgames".into(),
+                            weekly_target_minutes: Some(60),
+                        },
+                    ],
+                    weekly_questions: vec![],
+                    monthly_questions: vec![],
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         let tactics_id = plan.areas[0].id.clone();
@@ -16389,14 +16588,17 @@ mod tests {
 
         // Update n2 -> move to tactics, change minutes and text.
         let updated = store
-            .update_session_note(UpdateTrainingSessionNoteInput {
-                id: n2.id.clone(),
-                date: "2026-11-25".into(),
-                minutes: 50,
-                area_id: Some(tactics_id.clone()),
-                material_id: None,
-                text: "Updated note".into(),
-            })
+            .update_session_note(
+                UpdateTrainingSessionNoteInput {
+                    id: n2.id.clone(),
+                    date: "2026-11-25".into(),
+                    minutes: 50,
+                    area_id: Some(tactics_id.clone()),
+                    material_id: None,
+                    text: "Updated note".into(),
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert_eq!(updated.date, "2026-11-25");
@@ -16424,14 +16626,17 @@ mod tests {
         );
         assert_eq!(
             store
-                .update_session_note(UpdateTrainingSessionNoteInput {
-                    id: n4.id,
-                    date: "2026-11-25".into(),
-                    minutes: 10,
-                    area_id: None,
-                    material_id: None,
-                    text: String::new(),
-                })
+                .update_session_note(
+                    UpdateTrainingSessionNoteInput {
+                        id: n4.id,
+                        date: "2026-11-25".into(),
+                        minutes: 10,
+                        area_id: None,
+                        material_id: None,
+                        text: String::new(),
+                    },
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::NotFound)
         );
@@ -16654,15 +16859,18 @@ mod tests {
 
         // Update keeps facts untouched while updating answers and ratings.
         let updated = store
-            .update_training_review(UpdateTrainingReviewInput {
-                id: r1.id.clone(),
-                answers: vec![TrainingReviewAnswer {
-                    question: "What went well?".into(),
-                    answer: "Updated answer".into(),
-                    writer: NotebookEntryWriter::User,
-                }],
-                ratings: Vec::new(),
-            })
+            .update_training_review(
+                UpdateTrainingReviewInput {
+                    id: r1.id.clone(),
+                    answers: vec![TrainingReviewAnswer {
+                        question: "What went well?".into(),
+                        answer: "Updated answer".into(),
+                        writer: NotebookEntryWriter::User,
+                    }],
+                    ratings: Vec::new(),
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert_eq!(updated.answers[0].answer, "Updated answer");
@@ -16924,21 +17132,33 @@ mod tests {
 
         // Full date inside cross-month range 20261026..20261101.
         store
-            .save_game_note(make_note(&"a".repeat(64), Some("20261028"), true, true))
+            .save_game_note(
+                make_note(&"a".repeat(64), Some("20261028"), true, true),
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         store
-            .save_game_note(make_note(&"b".repeat(64), Some("20261101"), false, false))
+            .save_game_note(
+                make_note(&"b".repeat(64), Some("20261101"), false, false),
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         // Partial date key 20261100 sorts between 20261026 and 20261101, MUST be excluded (difference 4).
         store
-            .save_game_note(make_note(&"c".repeat(64), Some("20261100"), true, true))
+            .save_game_note(
+                make_note(&"c".repeat(64), Some("20261100"), true, true),
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         // Outside range.
         store
-            .save_game_note(make_note(&"d".repeat(64), Some("20261102"), true, true))
+            .save_game_note(
+                make_note(&"d".repeat(64), Some("20261102"), true, true),
+                EditBase::Replace,
+            )
             .await
             .unwrap();
 
@@ -16968,18 +17188,21 @@ mod tests {
         let store = make_store(&dir, true, 100);
 
         let plan = store
-            .save_training_plan(SaveTrainingPlanInput {
-                goal: "Reach 1800 rapid".into(),
-                note: "Sunday rest".into(),
-                first_weekday: 1,
-                areas: vec![SaveTrainingAreaInput {
-                    id: None,
-                    name: "Tactics".into(),
-                    weekly_target_minutes: Some(120),
-                }],
-                weekly_questions: vec!["What went well?".into()],
-                monthly_questions: vec!["What improved?".into()],
-            })
+            .save_training_plan(
+                SaveTrainingPlanInput {
+                    goal: "Reach 1800 rapid".into(),
+                    note: "Sunday rest".into(),
+                    first_weekday: 1,
+                    areas: vec![SaveTrainingAreaInput {
+                        id: None,
+                        name: "Tactics".into(),
+                        weekly_target_minutes: Some(120),
+                    }],
+                    weekly_questions: vec!["What went well?".into()],
+                    monthly_questions: vec!["What improved?".into()],
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         let tactics_id = plan.areas[0].id.clone();
@@ -17172,11 +17395,14 @@ mod tests {
         // Update checks fetch_training_review_by_id first, so it fails with Storage and never overwrites.
         assert_eq!(
             make_store(&dir, true, 100)
-                .update_training_review(UpdateTrainingReviewInput {
-                    id: r1.id.clone(),
-                    answers: Vec::new(),
-                    ratings: Vec::new(),
-                })
+                .update_training_review(
+                    UpdateTrainingReviewInput {
+                        id: r1.id.clone(),
+                        answers: Vec::new(),
+                        ratings: Vec::new(),
+                    },
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::Storage)
         );
@@ -17354,11 +17580,14 @@ mod tests {
         // Update on missing review -> NotFound.
         assert_eq!(
             store
-                .update_training_review(UpdateTrainingReviewInput {
-                    id: "missing-review-id".into(),
-                    answers: Vec::new(),
-                    ratings: Vec::new(),
-                })
+                .update_training_review(
+                    UpdateTrainingReviewInput {
+                        id: "missing-review-id".into(),
+                        answers: Vec::new(),
+                        ratings: Vec::new(),
+                    },
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::NotFound)
         );
@@ -17386,11 +17615,14 @@ mod tests {
         };
         assert_eq!(
             store
-                .update_training_review(UpdateTrainingReviewInput {
-                    id: skipped_id,
-                    answers: Vec::new(),
-                    ratings: Vec::new(),
-                })
+                .update_training_review(
+                    UpdateTrainingReviewInput {
+                        id: skipped_id,
+                        answers: Vec::new(),
+                        ratings: Vec::new(),
+                    },
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::NotFound)
         );
@@ -17951,7 +18183,7 @@ mod tests {
         assert!(change.can_undo);
 
         let edited = store
-            .update_entry(edit_input(&changed, "Edited by me"))
+            .update_entry(edit_input(&changed, "Edited by me"), EditBase::Replace)
             .await
             .unwrap();
         assert!(!edited.coach_changed, "a player write clears the mark");
@@ -18101,7 +18333,7 @@ mod tests {
             .await
             .unwrap();
         let e1_edited = store
-            .update_entry(edit_input(&e1, "Edited by user"))
+            .update_entry(edit_input(&e1, "Edited by user"), EditBase::Replace)
             .await
             .unwrap();
         assert_eq!(e1_edited.writer, NotebookEntryWriter::User);
@@ -19259,7 +19491,7 @@ mod tests {
         let mut update = update_input(note.id.clone(), "A note");
         update.picture_id = Some(photo_id('d'));
         assert_eq!(
-            store.update_entry(update).await,
+            store.update_entry(update, EditBase::Replace).await,
             Err(NotebookError::InvalidInput)
         );
 
@@ -19271,10 +19503,13 @@ mod tests {
         assert_eq!(archived.picture_id, Some(photo_id('b')));
         let mut update = update_input(lesson.id.clone(), "Pictured");
         update.picture_id = Some(photo_id('e'));
-        let updated = store.update_entry(update).await.unwrap();
+        let updated = store.update_entry(update, EditBase::Replace).await.unwrap();
         assert_eq!(updated.picture_id, Some(photo_id('e')));
         let updated = store
-            .update_entry(update_input(lesson.id.clone(), "Pictured"))
+            .update_entry(
+                update_input(lesson.id.clone(), "Pictured"),
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert_eq!(updated.picture_id, None);
@@ -19579,14 +19814,17 @@ mod tests {
             .await
             .unwrap();
         store
-            .update_material(UpdateTrainingMaterialInput {
-                id: edited.material.id.clone(),
-                title: "Edited by me".into(),
-                kind: None,
-                area_id: None,
-                location: None,
-                note: String::new(),
-            })
+            .update_material(
+                UpdateTrainingMaterialInput {
+                    id: edited.material.id.clone(),
+                    title: "Edited by me".into(),
+                    kind: None,
+                    area_id: None,
+                    location: None,
+                    note: String::new(),
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert!(!store.list_coach_changes(Some("t1".into())).await.unwrap()[0].can_undo);
@@ -19863,6 +20101,269 @@ mod tests {
         store.get_game_note(note_key(key)).await.unwrap()
     }
 
+    /// f-20261211-05: the game note dialog's save is refused when the Coach wrote the note after
+    /// the dialog loaded it, and the Coach's note stays. After the conflict the player can still
+    /// save their version on purpose.
+    #[tokio::test]
+    async fn a_player_save_over_a_game_note_the_coach_wrote_meanwhile_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let mut draft = sample_game_note_input(note_key("a"));
+        draft.conclusion = "Mine.".into();
+
+        // The dialog opened on a game without a note; the Coach writes one meanwhile.
+        let (coach_note, _) = created_change(
+            store
+                .coach_write_game_note(coach_note_write("t1", "a", "Coach text."))
+                .await
+                .unwrap(),
+        );
+        assert_eq!(
+            store.save_game_note(draft.clone(), EditBase::Nothing).await,
+            Err(NotebookError::Conflict)
+        );
+        assert_eq!(stored_note(&store, "a").await, Some(coach_note.clone()));
+
+        // A dialog that loaded the Coach's note saves over it.
+        let saved = store
+            .save_game_note(
+                draft.clone(),
+                EditBase::Loaded {
+                    updated_at: coach_note.updated_at,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(saved.conclusion, "Mine.");
+
+        // The Coach adds to it; the stamp the dialog loaded is now stale.
+        let (added, _) = created_change(
+            store
+                .coach_write_game_note(coach_note_write("t2", "a", "More."))
+                .await
+                .unwrap(),
+        );
+        assert_eq!(
+            store
+                .save_game_note(
+                    draft.clone(),
+                    EditBase::Loaded {
+                        updated_at: saved.updated_at,
+                    },
+                )
+                .await,
+            Err(NotebookError::Conflict)
+        );
+        assert_eq!(stored_note(&store, "a").await, Some(added.clone()));
+
+        // Emptying the note it loaded deletes nothing the Coach wrote since.
+        assert_eq!(
+            store
+                .delete_game_note(
+                    note_key("a"),
+                    EditBase::Loaded {
+                        updated_at: saved.updated_at,
+                    },
+                )
+                .await,
+            Err(NotebookError::Conflict)
+        );
+        assert_eq!(stored_note(&store, "a").await, Some(added));
+
+        // Told about the change, the player saves their version anyway.
+        let replaced = store
+            .save_game_note(draft, EditBase::Replace)
+            .await
+            .unwrap();
+        assert_eq!(replaced.conclusion, "Mine.");
+    }
+
+    /// f-20261211-05: a note entry the Coach changed while the player's dialog was open is not
+    /// overwritten by the dialog's save.
+    #[tokio::test]
+    async fn a_player_save_over_an_entry_the_coach_changed_meanwhile_is_refused() {
+        let (store, _dir) = test_store().await;
+        let loaded = store.create_entry(note_input("Calculate")).await.unwrap();
+        store
+            .coach_change_entry(CoachChangeEntryInput {
+                turn_id: "turn-1".into(),
+                id: loaded.id.clone(),
+                title: "Calculate".into(),
+                body: "Coach body.".into(),
+                group: None,
+            })
+            .await
+            .unwrap()
+            .done();
+        assert_eq!(
+            store
+                .update_entry(
+                    update_input(loaded.id.clone(), "Mine"),
+                    EditBase::Loaded {
+                        updated_at: loaded.updated_at,
+                    },
+                )
+                .await,
+            Err(NotebookError::Conflict)
+        );
+        let stored = store.list_entries_for_test(NotebookEntryKind::Note).await;
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].body, "Coach body.");
+    }
+
+    /// f-20261211-05: every other player editor of a training item refuses a save based on an
+    /// older load. The Coach's writers store through the same `*_tx` helpers as these player
+    /// saves, so a second save stands in for the Coach's write.
+    #[tokio::test]
+    async fn training_saves_based_on_an_older_load_are_refused() {
+        let (store, _dir) = test_store().await;
+        let plan_input = |goal: &str| SaveTrainingPlanInput {
+            goal: goal.into(),
+            note: String::new(),
+            first_weekday: 1,
+            areas: Vec::new(),
+            weekly_questions: Vec::new(),
+            monthly_questions: Vec::new(),
+        };
+        let plan = store
+            .save_training_plan(plan_input("First"), EditBase::Nothing)
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .save_training_plan(plan_input("Second"), EditBase::Nothing)
+                .await,
+            Err(NotebookError::Conflict),
+            "a dialog that found no plan cannot replace one stored meanwhile"
+        );
+        store
+            .save_training_plan(
+                plan_input("Second"),
+                EditBase::Loaded {
+                    updated_at: plan.updated_at,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .save_training_plan(
+                    plan_input("Third"),
+                    EditBase::Loaded {
+                        updated_at: plan.updated_at,
+                    },
+                )
+                .await,
+            Err(NotebookError::Conflict)
+        );
+        let stored_plan = store.get_training_plan().await.unwrap().plan.unwrap();
+        assert_eq!(stored_plan.goal, "Second");
+
+        let material_input = |id: &str, note: &str| UpdateTrainingMaterialInput {
+            id: id.into(),
+            title: "Woodpecker".into(),
+            kind: None,
+            area_id: None,
+            location: None,
+            note: note.into(),
+        };
+        let material = store
+            .create_material(CreateTrainingMaterialInput {
+                title: "Woodpecker".into(),
+                kind: None,
+                area_id: None,
+                location: None,
+                note: String::new(),
+            })
+            .await
+            .unwrap();
+        let loaded = EditBase::Loaded {
+            updated_at: material.updated_at,
+        };
+        store
+            .update_material(material_input(&material.id, "Other window."), loaded)
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .update_material(material_input(&material.id, "Mine."), loaded)
+                .await,
+            Err(NotebookError::Conflict)
+        );
+
+        let session_input = |id: &str, text: &str| UpdateTrainingSessionNoteInput {
+            id: id.into(),
+            date: "2026-11-26".into(),
+            minutes: 30,
+            area_id: None,
+            material_id: None,
+            text: text.into(),
+        };
+        let session = store
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-11-26".into(),
+                minutes: 30,
+                area_id: None,
+                material_id: None,
+                text: "Lucena drill".into(),
+            })
+            .await
+            .unwrap();
+        let loaded = EditBase::Loaded {
+            updated_at: session.updated_at,
+        };
+        store
+            .update_session_note(session_input(&session.id, "Other window."), loaded)
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .update_session_note(session_input(&session.id, "Mine."), loaded)
+                .await,
+            Err(NotebookError::Conflict)
+        );
+
+        let answer = |text: &str| TrainingReviewAnswer {
+            question: "What went well?".into(),
+            answer: text.into(),
+            writer: NotebookEntryWriter::User,
+        };
+        let review = store
+            .create_training_review(CreateTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Week,
+                start_date: "2026-11-16".into(),
+                end_date: "2026-11-22".into(),
+                answers: vec![answer("Tactics")],
+                ratings: Vec::new(),
+                facts_json: None,
+            })
+            .await
+            .unwrap();
+        let review_input = |text: &str| UpdateTrainingReviewInput {
+            id: review.id.clone(),
+            answers: vec![answer(text)],
+            ratings: Vec::new(),
+        };
+        let loaded = EditBase::Loaded {
+            updated_at: review.updated_at,
+        };
+        store
+            .update_training_review(review_input("Tactics and a Coach addition."), loaded)
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .update_training_review(review_input("Mine."), loaded)
+                .await,
+            Err(NotebookError::Conflict)
+        );
+        let stored_review = store.get_training_review(review.id.clone()).await.unwrap();
+        assert_eq!(
+            stored_review.answers[0].answer,
+            "Tactics and a Coach addition."
+        );
+    }
+
     /// Area 1: the Coach creates a note (its own), adds to it, a repeated write changes and records
     /// nothing, and both changes undo in order back to no note.
     #[tokio::test]
@@ -20000,12 +20501,15 @@ mod tests {
             .unwrap();
         let mut mine = sample_game_note_input(note_key("b"));
         mine.principle_marks.clear();
-        store.save_game_note(mine.clone()).await.unwrap();
+        store
+            .save_game_note(mine.clone(), EditBase::Replace)
+            .await
+            .unwrap();
         store
             .coach_write_game_note(coach_note_write("t2", "b", "Added."))
             .await
             .unwrap();
-        store.save_game_note(mine).await.unwrap();
+        store.save_game_note(mine, EditBase::Replace).await.unwrap();
         let outcome = store
             .undo_coach_changes(CoachUndoSelection::LastAnswer {
                 current_turn_id: "t3".into(),
@@ -20026,7 +20530,10 @@ mod tests {
         let store = make_store(&dir, true, MAX_ENTRIES);
         let mut mine = sample_game_note_input(note_key("b"));
         mine.principle_marks.clear();
-        store.save_game_note(mine.clone()).await.unwrap();
+        store
+            .save_game_note(mine.clone(), EditBase::Replace)
+            .await
+            .unwrap();
 
         let (note, added) = created_change(
             store
@@ -20071,7 +20578,7 @@ mod tests {
             "the mark of the earlier change came back"
         );
 
-        store.save_game_note(mine).await.unwrap();
+        store.save_game_note(mine, EditBase::Replace).await.unwrap();
         let saved = stored_note(&store, "b").await.unwrap();
         assert!(!saved.coach_changed);
         assert_eq!(saved.writer, NotebookEntryWriter::User);
@@ -20276,12 +20783,15 @@ mod tests {
             .unwrap();
         let mut mine = sample_game_note_input(note_key("b"));
         mine.principle_marks.clear();
-        store.save_game_note(mine.clone()).await.unwrap();
+        store
+            .save_game_note(mine.clone(), EditBase::Replace)
+            .await
+            .unwrap();
         store
             .coach_write_game_note(coach_note_write("t1", "b", "Added."))
             .await
             .unwrap();
-        store.save_game_note(mine).await.unwrap();
+        store.save_game_note(mine, EditBase::Replace).await.unwrap();
 
         let outcome =
             undo_coach_changes_with_files(&store, &files, CoachUndoSelection::Turn("t1".into()))

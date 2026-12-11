@@ -1154,6 +1154,7 @@
     "Coach.Notebook.EmptyKind.Principles": "Nessun principio al momento.",
     "Coach.Notebook.EmptySearch.Body": "Nessuna voce corrisponde alla ricerca.",
     "Coach.Notebook.Error.Cancelled": "La richiesta del taccuino è stata annullata.",
+    "Coach.Notebook.Error.Conflict": "È stato modificato mentre lo stavi modificando, ad esempio dal Coach. Non è stato salvato nulla. Salva di nuovo per sostituire quella modifica con la tua, oppure chiudi per mantenerla.",
     "Coach.Notebook.Error.Damaged": "Impossibile leggere il file del taccuino; è stato lasciato intatto.",
     "Coach.Notebook.Error.FocusLimit": "Puoi tenere in evidenza al massimo cinque principi. Rimuovine prima uno.",
     "Coach.Notebook.Error.Full": "Il taccuino ha raggiunto il limite di 5.000 voci. Elimina vecchie voci per aggiungerne di nuove.",

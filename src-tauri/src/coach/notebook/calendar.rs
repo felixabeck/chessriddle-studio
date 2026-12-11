@@ -26,7 +26,8 @@ use super::{
     ensure_training_row_exists, escape_markdown_inline, map_native_export_error,
     maybe_run_daily_backup, parse_calendar_date, training_row_exists, truncate_chars,
     validate_bounded_text, validate_id, validate_optional_id, validate_optional_short,
-    validate_required_short, NotebookError, NotebookStore, StoreOpError, TrainingRefTable,
+    validate_required_short, EditBase, NotebookError, NotebookStore, StoreOpError,
+    TrainingRefTable,
 };
 use crate::AppState;
 
@@ -1003,10 +1004,12 @@ impl NotebookStore {
         .await
     }
 
-    /// Changes one task's day, title, minutes, area and material; its tick and comment stay.
+    /// Changes one task's day, title, minutes, area and material; its tick and comment stay. `base`
+    /// is the task as the player's dialog loaded it ([`super::ensure_edit_base`]).
     pub(crate) async fn update_task(
         self: &Arc<Self>,
         input: UpdateTrainingTaskInput,
+        base: EditBase,
     ) -> Result<TrainingTask, NotebookError> {
         validate_id(&input.id)?;
         let fields = validate_task_fields(
@@ -1020,7 +1023,8 @@ impl NotebookStore {
         let today = self.local_now().date();
 
         self.run_db("update_task", move |open, _max_entries, cancel| {
-            fetch_task_or_not_found(&open.connection, &input.id)?;
+            let stored = fetch_task_or_not_found(&open.connection, &input.id)?;
+            super::ensure_edit_base(base, Some(stored.updated_at))?;
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
             update_task_tx(&tx, &input.id, &fields, now)?;
@@ -1198,20 +1202,22 @@ impl NotebookStore {
         .await
     }
 
-    /// Changes a date (a weekly date changes for every week).
+    /// Changes a date (a weekly date changes for every week). `base` is the date as the player's
+    /// dialog loaded it ([`super::ensure_edit_base`]).
     pub(crate) async fn update_event(
         self: &Arc<Self>,
         id: String,
         input: CalendarEventInput,
+        base: EditBase,
     ) -> Result<CalendarEvent, NotebookError> {
         validate_id(&id)?;
         let event = validate_event(&input)?;
         let now = self.now_ms();
         let today = self.local_now().date();
         self.run_db("update_event", move |open, _max_entries, cancel| {
-            if fetch_event(&open.connection, &id)?.is_none() {
-                return Err(StoreOpError::Domain(NotebookError::NotFound));
-            }
+            let stored = fetch_event(&open.connection, &id)?
+                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            super::ensure_edit_base(base, Some(stored.updated_at))?;
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
             update_event_tx(&tx, &id, &event, now)?;
@@ -1535,9 +1541,10 @@ pub(crate) async fn notebook_create_tasks(
 #[specta::specta]
 pub(crate) async fn notebook_update_task(
     input: UpdateTrainingTaskInput,
+    base: EditBase,
     state: tauri::State<'_, AppState>,
 ) -> Result<TrainingTask, NotebookError> {
-    state.notebook.update_task(input).await
+    state.notebook.update_task(input, base).await
 }
 
 #[tauri::command]
@@ -1593,9 +1600,10 @@ pub(crate) async fn notebook_create_event(
 pub(crate) async fn notebook_update_event(
     id: String,
     input: CalendarEventInput,
+    base: EditBase,
     state: tauri::State<'_, AppState>,
 ) -> Result<CalendarEvent, NotebookError> {
-    state.notebook.update_event(id, input).await
+    state.notebook.update_event(id, input, base).await
 }
 
 #[tauri::command]
@@ -1697,21 +1705,24 @@ mod tests {
 
     async fn plan_with_area(store: &Arc<NotebookStore>, names: &[&str]) -> Vec<String> {
         let plan = store
-            .save_training_plan(SaveTrainingPlanInput {
-                goal: String::new(),
-                note: String::new(),
-                first_weekday: 1,
-                areas: names
-                    .iter()
-                    .map(|name| SaveTrainingAreaInput {
-                        id: None,
-                        name: (*name).into(),
-                        weekly_target_minutes: None,
-                    })
-                    .collect(),
-                weekly_questions: vec![],
-                monthly_questions: vec![],
-            })
+            .save_training_plan(
+                SaveTrainingPlanInput {
+                    goal: String::new(),
+                    note: String::new(),
+                    first_weekday: 1,
+                    areas: names
+                        .iter()
+                        .map(|name| SaveTrainingAreaInput {
+                            id: None,
+                            name: (*name).into(),
+                            weekly_target_minutes: None,
+                        })
+                        .collect(),
+                    weekly_questions: vec![],
+                    monthly_questions: vec![],
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         plan.areas.into_iter().map(|a| a.id).collect()
@@ -1783,18 +1794,21 @@ mod tests {
 
         // Keep only "Endgames": the task's area is cleared, its minutes have no area now.
         store
-            .save_training_plan(SaveTrainingPlanInput {
-                goal: String::new(),
-                note: String::new(),
-                first_weekday: 1,
-                areas: vec![SaveTrainingAreaInput {
-                    id: Some(areas[1].clone()),
-                    name: "Endgames".into(),
-                    weekly_target_minutes: None,
-                }],
-                weekly_questions: vec![],
-                monthly_questions: vec![],
-            })
+            .save_training_plan(
+                SaveTrainingPlanInput {
+                    goal: String::new(),
+                    note: String::new(),
+                    first_weekday: 1,
+                    areas: vec![SaveTrainingAreaInput {
+                        id: Some(areas[1].clone()),
+                        name: "Endgames".into(),
+                        weekly_target_minutes: None,
+                    }],
+                    weekly_questions: vec![],
+                    monthly_questions: vec![],
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         store.delete_material(material.id).await.unwrap();
@@ -1925,14 +1939,17 @@ mod tests {
             .remove(0);
         assert_eq!(
             store
-                .update_task(UpdateTrainingTaskInput {
-                    id: other.id.clone(),
-                    date: "2026-12-07".into(),
-                    title: "move me".into(),
-                    minutes: None,
-                    area_id: None,
-                    material_id: None,
-                })
+                .update_task(
+                    UpdateTrainingTaskInput {
+                        id: other.id.clone(),
+                        date: "2026-12-07".into(),
+                        title: "move me".into(),
+                        minutes: None,
+                        area_id: None,
+                        material_id: None,
+                    },
+                    EditBase::Replace
+                )
                 .await,
             Err(NotebookError::Full)
         );
@@ -1983,14 +2000,17 @@ mod tests {
             .await
             .unwrap();
         let moved = store
-            .update_task(UpdateTrainingTaskInput {
-                id: t.id.clone(),
-                date: "2026-12-09".into(),
-                title: "Tactics (set B)".into(),
-                minutes: Some(40),
-                area_id: None,
-                material_id: None,
-            })
+            .update_task(
+                UpdateTrainingTaskInput {
+                    id: t.id.clone(),
+                    date: "2026-12-09".into(),
+                    title: "Tactics (set B)".into(),
+                    minutes: Some(40),
+                    area_id: None,
+                    material_id: None,
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert_eq!(moved.date, "2026-12-09");
@@ -1999,6 +2019,66 @@ mod tests {
         assert_eq!(moved.comment, "Line 2\nwith a break");
         let cleared = store.set_task_comment(t.id, String::new()).await.unwrap();
         assert_eq!(cleared.comment, "");
+    }
+
+    /// f-20261211-05: the task and date dialogs refuse a save based on an older load (the Coach's
+    /// changes store through the same `update_task_tx` / `update_event_tx`).
+    #[tokio::test]
+    async fn task_and_date_saves_based_on_an_older_load_are_refused() {
+        let (store, _dir) = test_store().await;
+        let t = store
+            .create_tasks(task("2026-12-07", "Tactics", Some(30)))
+            .await
+            .unwrap()
+            .remove(0);
+        let task_input = |title: &str| UpdateTrainingTaskInput {
+            id: t.id.clone(),
+            date: "2026-12-07".into(),
+            title: title.into(),
+            minutes: Some(30),
+            area_id: None,
+            material_id: None,
+        };
+        let loaded = EditBase::Loaded {
+            updated_at: t.updated_at,
+        };
+        store
+            .update_task(task_input("Tactics (Coach)"), loaded)
+            .await
+            .unwrap();
+        assert_eq!(
+            store.update_task(task_input("Mine"), loaded).await,
+            Err(NotebookError::Conflict)
+        );
+
+        let club = store
+            .create_event(event(CalendarEventKind::Club, "2026-12-10", "2026-12-10"))
+            .await
+            .unwrap();
+        let loaded = EditBase::Loaded {
+            updated_at: club.updated_at,
+        };
+        let mut changed = event(CalendarEventKind::Club, "2026-12-10", "2026-12-10");
+        changed.note = "Coach note.".into();
+        store
+            .update_event(club.id.clone(), changed, loaded)
+            .await
+            .unwrap();
+        let mut mine = event(CalendarEventKind::Club, "2026-12-10", "2026-12-10");
+        mine.note = "Mine.".into();
+        assert_eq!(
+            store.update_event(club.id.clone(), mine, loaded).await,
+            Err(NotebookError::Conflict)
+        );
+        let range = store
+            .list_calendar(CalendarRangeQuery {
+                start_date: "2026-12-07".into(),
+                end_date: "2026-12-10".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(range.events[0].note, "Coach note.");
+        assert_eq!(range.tasks[0].title, "Tactics (Coach)");
     }
 
     #[test]
@@ -2145,7 +2225,10 @@ mod tests {
 
         let mut changed = event(CalendarEventKind::Club, "2026-12-04", "2026-12-04");
         changed.title = "Club (Friday)".into();
-        let updated = store.update_event(club.id.clone(), changed).await.unwrap();
+        let updated = store
+            .update_event(club.id.clone(), changed, EditBase::Replace)
+            .await
+            .unwrap();
         assert_eq!(updated.title, "Club (Friday)");
         assert!(!updated.repeat_weekly);
         store.delete_event(club.id.clone()).await.unwrap();
@@ -2410,14 +2493,17 @@ mod tests {
         ] {
             assert_eq!(
                 store
-                    .update_task(UpdateTrainingTaskInput {
-                        id: created.id.clone(),
-                        date: "2026-12-07".into(),
-                        title: "x".into(),
-                        minutes: None,
-                        area_id,
-                        material_id,
-                    })
+                    .update_task(
+                        UpdateTrainingTaskInput {
+                            id: created.id.clone(),
+                            date: "2026-12-07".into(),
+                            title: "x".into(),
+                            minutes: None,
+                            area_id,
+                            material_id,
+                        },
+                        EditBase::Replace
+                    )
                     .await,
                 Err(NotebookError::InvalidInput)
             );
@@ -2439,14 +2525,17 @@ mod tests {
             );
         }
         let edited = store
-            .update_task(UpdateTrainingTaskInput {
-                id: ids[3].clone(),
-                date: "2026-12-07".into(),
-                title: "renamed".into(),
-                minutes: Some(10),
-                area_id: None,
-                material_id: None,
-            })
+            .update_task(
+                UpdateTrainingTaskInput {
+                    id: ids[3].clone(),
+                    date: "2026-12-07".into(),
+                    title: "renamed".into(),
+                    minutes: Some(10),
+                    area_id: None,
+                    material_id: None,
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert_eq!(edited.title, "renamed");

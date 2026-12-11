@@ -1054,6 +1054,7 @@
     "Coach.Notebook.EmptyKind.Principles": "還沒有原則。",
     "Coach.Notebook.EmptySearch.Body": "沒有符合搜尋條件的條目。",
     "Coach.Notebook.Error.Cancelled": "筆記本請求已取消。",
+    "Coach.Notebook.Error.Conflict": "在你編輯期間，此內容已被更改（例如被 Coach）。未儲存任何內容。再次儲存可用你的內容取代該更改，或關閉以保留它。",
     "Coach.Notebook.Error.Damaged": "無法讀取筆記本檔案，原檔案未被更動。",
     "Coach.Notebook.Error.FocusLimit": "最多只能將五條原則設為重點。請先取消其中一條的重點狀態。",
     "Coach.Notebook.Error.Full": "筆記本已達 5,000 筆記錄上限。請刪除舊條目後再新增。",

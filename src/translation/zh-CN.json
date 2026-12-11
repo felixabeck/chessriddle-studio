@@ -1054,6 +1054,7 @@
     "Coach.Notebook.EmptyKind.Principles": "还没有原则。",
     "Coach.Notebook.EmptySearch.Body": "没有与搜索条件匹配的条目。",
     "Coach.Notebook.Error.Cancelled": "笔记本请求已取消。",
+    "Coach.Notebook.Error.Conflict": "在你编辑期间，此内容已被更改（例如被 Coach）。未保存任何内容。再次保存可用你的内容替换该更改，或关闭以保留它。",
     "Coach.Notebook.Error.Damaged": "无法读取笔记本文件，原文件未被改动。",
     "Coach.Notebook.Error.FocusLimit": "最多只能将五条原则设为重点。请先取消其中一条的重点状态。",
     "Coach.Notebook.Error.Full": "笔记本已达到 5,000 条记录上限。请删除旧条目后再添加新条目。",

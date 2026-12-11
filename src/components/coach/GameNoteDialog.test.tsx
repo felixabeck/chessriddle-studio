@@ -399,6 +399,58 @@ describe("GameNoteDialog", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  test("a save refused as changed meanwhile keeps the draft, says why, and the next save replaces on purpose (f-20261211-05)", async () => {
+    const loaded = makeExistingNote({ updatedAt: 1234 });
+    mocks.notebookGetGameNote.mockResolvedValueOnce(loaded);
+    mocks.notebookSaveGameNote
+      .mockRejectedValueOnce(new NotebookCommandError("conflict"))
+      .mockResolvedValueOnce(loaded);
+    const onClose = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened snapshot={SAMPLE_SNAPSHOT} onClose={onClose} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    const conclusionEl = document.querySelector<HTMLTextAreaElement>(
+      '[data-testid="game-note-conclusion"]',
+    )!;
+    await act(async () => {
+      setInputValue(conclusionEl, "Mine");
+    });
+    const saveBtn = document.querySelector<HTMLButtonElement>('[data-testid="game-note-save"]')!;
+    await act(async () => {
+      saveBtn.click();
+    });
+    await flushMicrotasks();
+
+    // The save named the note it was based on and was refused: the draft stays, the reason shows.
+    expect(mocks.notebookSaveGameNote).toHaveBeenLastCalledWith(
+      expect.objectContaining({ conclusion: "Mine" }),
+      { kind: "loaded", updatedAt: 1234 },
+    );
+    expect(document.querySelector('[data-testid="game-note-submit-error"]')?.textContent).toContain(
+      "Coach.Notebook.Error.Conflict",
+    );
+    expect(conclusionEl.value).toBe("Mine");
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Saving again replaces the change on purpose.
+    await act(async () => {
+      saveBtn.click();
+    });
+    await flushMicrotasks();
+    expect(mocks.notebookSaveGameNote).toHaveBeenLastCalledWith(
+      expect.objectContaining({ conclusion: "Mine" }),
+      { kind: "replace" },
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   test("emptying an existing note asks before deleting and failed delete keeps dialog", async () => {
     mocks.notebookGetGameNote.mockResolvedValueOnce(
       makeExistingNote({ principleMarks: [], takeaways: [], conclusion: "Old" }),
@@ -434,7 +486,10 @@ describe("GameNoteDialog", () => {
         .click();
     });
     await flushMicrotasks();
-    expect(mocks.notebookDeleteGameNote).toHaveBeenCalledWith(KEY_1);
+    expect(mocks.notebookDeleteGameNote).toHaveBeenCalledWith(KEY_1, {
+      kind: "loaded",
+      updatedAt: 2000,
+    });
     expect(document.querySelector('[data-testid="game-note-submit-error"]')).not.toBeNull();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -774,6 +829,7 @@ describe("GameNoteDialog", () => {
           },
         ],
       }),
+      { kind: "nothing" },
     );
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -850,6 +906,7 @@ describe("GameNoteDialog", () => {
           },
         ],
       }),
+      { kind: "nothing" },
     );
     expect(onClose1).toHaveBeenCalledTimes(1);
     getDefaultStore().set(moveNotationTypeAtom, "english");
@@ -910,6 +967,7 @@ describe("GameNoteDialog", () => {
           },
         ],
       }),
+      { kind: "nothing" },
     );
     expect(onClose2).toHaveBeenCalledTimes(1);
     expect(treeStore.getState().dirty).toBe(false);
@@ -1215,6 +1273,7 @@ describe("GameNoteDialog", () => {
           },
         ],
       }),
+      { kind: "loaded", updatedAt: 2000 },
     );
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -1427,6 +1486,7 @@ describe("MistakeCategoriesDialog", () => {
       expect.objectContaining({
         takeaways: [expect.objectContaining({ categoryId: null })],
       }),
+      { kind: "loaded", updatedAt: 2000 },
     );
   });
 

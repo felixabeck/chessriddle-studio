@@ -1154,6 +1154,7 @@
     "Coach.Notebook.EmptyKind.Principles": "Ainda não existem princípios.",
     "Coach.Notebook.EmptySearch.Body": "Nenhuma entrada corresponde à sua pesquisa.",
     "Coach.Notebook.Error.Cancelled": "O pedido do caderno foi cancelado.",
+    "Coach.Notebook.Error.Conflict": "Isto foi alterado enquanto o editava, por exemplo pelo Coach. Nada foi guardado. Guarde novamente para substituir essa alteração pela sua, ou feche para a manter.",
     "Coach.Notebook.Error.Damaged": "Não foi possível ler o ficheiro do caderno; ficou intacto.",
     "Coach.Notebook.Error.FocusLimit": "Podem estar no máximo cinco princípios em foco. Retire um do foco primeiro.",
     "Coach.Notebook.Error.Full": "O caderno atingiu o limite de 5.000 entradas. Elimine entradas antigas para adicionar novas.",

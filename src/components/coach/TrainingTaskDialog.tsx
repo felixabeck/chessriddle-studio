@@ -30,6 +30,7 @@ import {
 import { addCalendarDays, type CalendarDate, weekdayOfCalendarDate } from "@/utils/coach/week";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { StrictCalendarDateInput } from "./StrictCalendarDateInput";
+import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { useTrainingMaterialOptions } from "./useTrainingMaterialOptions";
 
@@ -101,6 +102,8 @@ export function TrainingTaskDialog({
   const [until, setUntil] = useState("");
   const [errors, setErrors] = useState<TaskDraftErrors>({});
   const [submitError, setSubmitError] = useState<NotebookError | null>(null);
+  // Whether the next save replaces a change made since the form was filled (see `editBaseOf`).
+  const [replaceChange, setReplaceChange] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const openedRef = useRef(opened);
@@ -137,6 +140,7 @@ export function TrainingTaskDialog({
     setRepeat(false);
     setErrors({});
     setSubmitError(null);
+    setReplaceChange(false);
     setSubmitting(false);
   }, [target]);
 
@@ -163,7 +167,13 @@ export function TrainingTaskDialog({
       };
       const saved =
         target.mode === "edit"
-          ? [await tauri.notebookUpdateTask({ id: target.task.id, ...fields })]
+          ? [
+              await tauri.notebookUpdateTask(
+                { id: target.task.id, ...fields },
+                // The form was filled from `target.task` when the target was set.
+                editBaseOf(target.task.updatedAt, replaceChange),
+              ),
+            ]
           : await tauri.notebookCreateTasks({
               ...fields,
               repeat: repeat ? { weekdays: [...weekdays].sort(), until } : null,
@@ -174,6 +184,7 @@ export function TrainingTaskDialog({
       if (!openedRef.current) return;
       const code = notebookErrorCode(cause);
       if (code === "cancelled") return;
+      if (isEditConflict(code)) setReplaceChange(true);
       if (isNotebookStoreFatalError(code)) {
         onStoreFatal(code);
         onClose();

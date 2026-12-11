@@ -25,6 +25,7 @@ import {
 } from "@/utils/coach/training";
 import type { CalendarDate } from "@/utils/coach/week";
 import { StrictCalendarDateInput } from "./StrictCalendarDateInput";
+import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { useTrainingMaterialOptions } from "./useTrainingMaterialOptions";
 
@@ -76,6 +77,9 @@ export function TrainingSessionNoteDialog({
   const [text, setText] = useState("");
   const [fieldErrors, setFieldErrors] = useState<TrainingSessionNoteDraftErrors>({});
   const [submitError, setSubmitError] = useState<NotebookError | null>(null);
+  // The `updatedAt` of the session note the form was filled from (see `editBaseOf`).
+  const [loadedUpdatedAt, setLoadedUpdatedAt] = useState<number | null>(null);
+  const [replaceChange, setReplaceChange] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const openedRef = useRef(opened);
@@ -113,6 +117,8 @@ export function TrainingSessionNoteDialog({
     }
     setFieldErrors({});
     setSubmitError(null);
+    setLoadedUpdatedAt(mode === "edit" && note ? note.updatedAt : null);
+    setReplaceChange(false);
     setSubmitting(false);
   }, [opened, mode, note, today]);
 
@@ -138,13 +144,17 @@ export function TrainingSessionNoteDialog({
       };
       const saved =
         mode === "edit" && note
-          ? await tauri.notebookUpdateSessionNote({ id: note.id, ...payload })
+          ? await tauri.notebookUpdateSessionNote(
+              { id: note.id, ...payload },
+              editBaseOf(loadedUpdatedAt, replaceChange),
+            )
           : await tauri.notebookCreateSessionNote(payload);
       if (!openedRef.current) return;
       onSaved(saved);
     } catch (error) {
       if (!openedRef.current) return;
       const code = notebookErrorCode(error);
+      if (isEditConflict(code)) setReplaceChange(true);
       if (code !== "cancelled") {
         setSubmitError(code);
       }

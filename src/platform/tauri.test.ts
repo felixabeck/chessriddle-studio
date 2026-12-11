@@ -650,18 +650,21 @@ test.each([
                     "Import, pasted text, 2026-11-30",
                 );
             case "notebookUpdateEntry":
-                return tauri.notebookUpdateEntry({
-                    id: "entry-1",
-                    title: "Develop pieces",
-                    body: "",
-                    group: null,
-                    source: null,
-                    inFocus: false,
-                    positionFen: null,
-                    orientation: null,
-                    lineSan: [],
-                    pictureId: null,
-                });
+                return tauri.notebookUpdateEntry(
+                    {
+                        id: "entry-1",
+                        title: "Develop pieces",
+                        body: "",
+                        group: null,
+                        source: null,
+                        inFocus: false,
+                        positionFen: null,
+                        orientation: null,
+                        lineSan: [],
+                        pictureId: null,
+                    },
+                    { kind: "replace" },
+                );
             case "notebookSetEntryArchived":
                 return tauri.notebookSetEntryArchived("entry-1", true);
             case "notebookSetPrincipleFocus":
@@ -700,24 +703,27 @@ test.each([
             case "notebookGetGameNote":
                 return tauri.notebookGetGameNote(key);
             case "notebookSaveGameNote":
-                return tauri.notebookSaveGameNote({
-                    analysisKey: key,
-                    white: "White",
-                    black: "Black",
-                    date: "2026.11.28",
-                    dateKey: "20261128",
-                    result: "1-0",
-                    event: "Match",
-                    mainlinePlies: 1,
-                    startFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-                    orientation: "white",
-                    mainlineSan: ["e4"],
-                    conclusion: "Good game",
-                    principleMarks: [],
-                    takeaways: [],
-                });
+                return tauri.notebookSaveGameNote(
+                    {
+                        analysisKey: key,
+                        white: "White",
+                        black: "Black",
+                        date: "2026.11.28",
+                        dateKey: "20261128",
+                        result: "1-0",
+                        event: "Match",
+                        mainlinePlies: 1,
+                        startFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                        orientation: "white",
+                        mainlineSan: ["e4"],
+                        conclusion: "Good game",
+                        principleMarks: [],
+                        takeaways: [],
+                    },
+                    { kind: "replace" },
+                );
             case "notebookDeleteGameNote":
-                return tauri.notebookDeleteGameNote(key);
+                return tauri.notebookDeleteGameNote(key, { kind: "replace" });
             case "notebookListGameNotes":
                 return tauri.notebookListGameNotes({
                     includeArchived: false,
@@ -734,14 +740,17 @@ test.each([
             case "notebookDismissTrainingSetup":
                 return tauri.notebookDismissTrainingSetup();
             case "notebookSaveTrainingPlan":
-                return tauri.notebookSaveTrainingPlan({
-                    goal: "",
-                    note: "",
-                    firstWeekday: 1,
-                    areas: [],
-                    weeklyQuestions: [],
-                    monthlyQuestions: [],
-                });
+                return tauri.notebookSaveTrainingPlan(
+                    {
+                        goal: "",
+                        note: "",
+                        firstWeekday: 1,
+                        areas: [],
+                        weeklyQuestions: [],
+                        monthlyQuestions: [],
+                    },
+                    { kind: "replace" },
+                );
             case "notebookListMaterials":
                 return tauri.notebookListMaterials({
                     includeFinished: false,
@@ -757,14 +766,17 @@ test.each([
                     note: "",
                 });
             case "notebookUpdateMaterial":
-                return tauri.notebookUpdateMaterial({
-                    id: "mat-1",
-                    title: "Woodpecker",
-                    kind: null,
-                    areaId: null,
-                    location: null,
-                    note: "",
-                });
+                return tauri.notebookUpdateMaterial(
+                    {
+                        id: "mat-1",
+                        title: "Woodpecker",
+                        kind: null,
+                        areaId: null,
+                        location: null,
+                        note: "",
+                    },
+                    { kind: "replace" },
+                );
             case "notebookSetMaterialFinished":
                 return tauri.notebookSetMaterialFinished("mat-1", true);
             case "notebookDeleteMaterial":
@@ -785,14 +797,17 @@ test.each([
                     text: "Tactics",
                 });
             case "notebookUpdateSessionNote":
-                return tauri.notebookUpdateSessionNote({
-                    id: "sn-1",
-                    date: "2026-11-28",
-                    minutes: 60,
-                    areaId: null,
-                    materialId: null,
-                    text: "Updated",
-                });
+                return tauri.notebookUpdateSessionNote(
+                    {
+                        id: "sn-1",
+                        date: "2026-11-28",
+                        minutes: 60,
+                        areaId: null,
+                        materialId: null,
+                        text: "Updated",
+                    },
+                    { kind: "replace" },
+                );
             case "notebookDeleteSessionNote":
                 return tauri.notebookDeleteSessionNote("sn-1");
             case "notebookTrainingMinutesSummary":
@@ -823,11 +838,14 @@ test.each([
                     endDate: "2026-11-22",
                 });
             case "notebookUpdateTrainingReview":
-                return tauri.notebookUpdateTrainingReview({
-                    id: "rev-1",
-                    answers: [],
-                    ratings: [],
-                });
+                return tauri.notebookUpdateTrainingReview(
+                    {
+                        id: "rev-1",
+                        answers: [],
+                        ratings: [],
+                    },
+                    { kind: "replace" },
+                );
             case "notebookFillTrainingReviewFacts":
                 return tauri.notebookFillTrainingReviewFacts("rev-1", "{}");
             case "notebookDeleteTrainingReview":
@@ -868,14 +886,17 @@ test.each([
                     repeat: null,
                 });
             case "notebookUpdateTask":
-                return tauri.notebookUpdateTask({
-                    id: "task-1",
-                    date: "2026-12-07",
-                    title: "Tactics",
-                    minutes: null,
-                    areaId: null,
-                    materialId: null,
-                });
+                return tauri.notebookUpdateTask(
+                    {
+                        id: "task-1",
+                        date: "2026-12-07",
+                        title: "Tactics",
+                        minutes: null,
+                        areaId: null,
+                        materialId: null,
+                    },
+                    { kind: "replace" },
+                );
             case "notebookSetTaskDone":
                 return tauri.notebookSetTaskDone("task-1", true);
             case "notebookSetTaskComment":
@@ -896,18 +917,22 @@ test.each([
                     repeatUntil: null,
                 });
             case "notebookUpdateEvent":
-                return tauri.notebookUpdateEvent("event-1", {
-                    kind: "club",
-                    title: "Club",
-                    startDate: "2026-12-10",
-                    endDate: "2026-12-10",
-                    startTime: "19:00",
-                    endTime: null,
-                    location: "",
-                    note: "",
-                    repeatWeekly: true,
-                    repeatUntil: null,
-                });
+                return tauri.notebookUpdateEvent(
+                    "event-1",
+                    {
+                        kind: "club",
+                        title: "Club",
+                        startDate: "2026-12-10",
+                        endDate: "2026-12-10",
+                        startTime: "19:00",
+                        endTime: null,
+                        location: "",
+                        note: "",
+                        repeatWeekly: true,
+                        repeatUntil: null,
+                    },
+                    { kind: "replace" },
+                );
             case "notebookDeleteEvent":
                 return tauri.notebookDeleteEvent("event-1");
             case "notebookExportCalendar":

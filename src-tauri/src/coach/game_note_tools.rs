@@ -885,6 +885,7 @@ pub(crate) mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
     use super::*;
+    use crate::coach::notebook::EditBase;
     use crate::coach::{
         notebook::{NotebookEntryWriter, MAX_ENTRIES},
         personal_databases::{
@@ -1295,22 +1296,25 @@ pub(crate) mod tests {
             .unwrap()
             .unwrap();
         notebook
-            .save_game_note(crate::coach::notebook::SaveGameNoteInput {
-                analysis_key: note.analysis_key,
-                white: note.white,
-                black: note.black,
-                date: note.date,
-                date_key: note.date_key,
-                result: note.result,
-                event: note.event,
-                mainline_plies: note.mainline_plies,
-                start_fen: note.start_fen,
-                orientation: note.orientation,
-                mainline_san: note.mainline_san,
-                conclusion: conclusion.into(),
-                principle_marks: Vec::new(),
-                takeaways: Vec::new(),
-            })
+            .save_game_note(
+                crate::coach::notebook::SaveGameNoteInput {
+                    analysis_key: note.analysis_key,
+                    white: note.white,
+                    black: note.black,
+                    date: note.date,
+                    date_key: note.date_key,
+                    result: note.result,
+                    event: note.event,
+                    mainline_plies: note.mainline_plies,
+                    start_fen: note.start_fen,
+                    orientation: note.orientation,
+                    mainline_san: note.mainline_san,
+                    conclusion: conclusion.into(),
+                    principle_marks: Vec::new(),
+                    takeaways: Vec::new(),
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
     }

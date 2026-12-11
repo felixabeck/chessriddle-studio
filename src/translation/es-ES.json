@@ -1154,6 +1154,7 @@
     "Coach.Notebook.EmptyKind.Principles": "Aún no hay principios.",
     "Coach.Notebook.EmptySearch.Body": "Ninguna entrada coincide con tu búsqueda.",
     "Coach.Notebook.Error.Cancelled": "Se canceló la solicitud del cuaderno.",
+    "Coach.Notebook.Error.Conflict": "Esto se modificó mientras lo editabas, por ejemplo, el Coach. No se ha guardado nada. Guarda de nuevo para sustituir ese cambio por el tuyo o cierra para conservarlo.",
     "Coach.Notebook.Error.Damaged": "No se pudo leer el archivo del cuaderno y se dejó intacto.",
     "Coach.Notebook.Error.FocusLimit": "Puede haber como máximo cinco principios en foco. Quita uno del foco primero.",
     "Coach.Notebook.Error.Full": "El cuaderno alcanzó el límite de 5.000 entradas. Elimina entradas antiguas para añadir nuevas.",

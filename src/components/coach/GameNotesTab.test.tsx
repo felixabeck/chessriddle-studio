@@ -651,7 +651,9 @@ describe("Game notes tab (G5, G7)", () => {
         document.querySelector('[data-testid="notebook-delete-confirm"]') as HTMLButtonElement
       ).click();
     });
-    expect(mocks.notebookDeleteGameNote).toHaveBeenCalledWith(note.analysisKey);
+    expect(mocks.notebookDeleteGameNote).toHaveBeenCalledWith(note.analysisKey, {
+      kind: "replace",
+    });
     expect(mocks.notificationsShow).toHaveBeenCalled();
     expect(host.querySelector(`[data-testid="game-note-card-${note.analysisKey}"]`)).not.toBeNull();
   });
@@ -826,7 +828,10 @@ describe("Game notes tab (G5, G7)", () => {
         document.querySelector('[data-testid="game-note-delete-empty-yes"]') as HTMLButtonElement
       ).click();
     });
-    expect(mocks.notebookDeleteGameNote).toHaveBeenCalledWith(note.analysisKey);
+    expect(mocks.notebookDeleteGameNote).toHaveBeenCalledWith(note.analysisKey, {
+      kind: "loaded",
+      updatedAt: 1700000001000,
+    });
     expect(mocks.notebookListGameNotes.mock.calls.length).toBeGreaterThan(listCallsBeforeEmptyDel);
   });
 
@@ -883,7 +888,9 @@ describe("Game notes tab (G5, G7)", () => {
         document.querySelector('[data-testid="notebook-delete-confirm"]') as HTMLButtonElement
       ).click();
     });
-    expect(mocks.notebookDeleteGameNote).toHaveBeenCalledWith(note1.analysisKey);
+    expect(mocks.notebookDeleteGameNote).toHaveBeenCalledWith(note1.analysisKey, {
+      kind: "replace",
+    });
     expect(mocks.notebookListGameNotes.mock.calls.length).toBeGreaterThan(listCallsBeforeDel);
 
     // Fatal store states on Game notes tab (list error) and propagated from tally

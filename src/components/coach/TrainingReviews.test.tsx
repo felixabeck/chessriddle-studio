@@ -856,11 +856,14 @@ describe("TrainingReviewDialog", () => {
       ).click();
     });
     await flush();
-    expect(mocks.notebookUpdateTrainingReview).toHaveBeenCalledWith({
-      id: "rev-edit-1",
-      answers: [{ question: "Stored question?", answer: "Edited answer", writer: "user" }],
-      ratings: [{ label: "Rapid", value: 1650, writer: "user" }],
-    });
+    expect(mocks.notebookUpdateTrainingReview).toHaveBeenCalledWith(
+      {
+        id: "rev-edit-1",
+        answers: [{ question: "Stored question?", answer: "Edited answer", writer: "user" }],
+        ratings: [{ label: "Rapid", value: 1650, writer: "user" }],
+      },
+      { kind: "loaded", updatedAt: 1 },
+    );
     expect(onSaved).toHaveBeenCalledTimes(1);
 
     // Unreadable facts in edit mode shows the one line + answers.

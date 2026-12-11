@@ -41,6 +41,7 @@ import {
   type TrainingPlanDraftErrors,
   validateTrainingPlanDraft,
 } from "@/utils/coach/training";
+import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { weekdaySelectOptions } from "./trainingFormat";
 
@@ -236,6 +237,10 @@ export function TrainingPlanDialog({
   const [monthlyQuestions, setMonthlyQuestions] = useState<PlanQuestionDraftRow[]>([]);
   const [fieldErrors, setFieldErrors] = useState<TrainingPlanDraftErrors>(EMPTY_ERRORS);
   const [submitError, setSubmitError] = useState<NotebookError | null>(null);
+  // The `updatedAt` of the stored plan when the form was filled (`null`: there was none), and
+  // whether the next save replaces a change made since then (see `editBaseOf`).
+  const [loadedUpdatedAt, setLoadedUpdatedAt] = useState<number | null>(null);
+  const [replaceChange, setReplaceChange] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const openedRef = useRef(opened);
@@ -324,6 +329,8 @@ export function TrainingPlanDialog({
     onDirtyChange?.(false);
     setFieldErrors(EMPTY_ERRORS);
     setSubmitError(null);
+    setLoadedUpdatedAt(initialPlan?.updatedAt ?? null);
+    setReplaceChange(false);
     setSubmitting(false);
   }, [opened, initialPlan, suggestion, onDirtyChange]);
 
@@ -366,23 +373,27 @@ export function TrainingPlanDialog({
 
     setSubmitting(true);
     try {
-      const saved = await tauri.notebookSaveTrainingPlan({
-        goal,
-        note,
-        firstWeekday,
-        areas: areas.map((row) => ({
-          id: row.id,
-          name: row.name.trim(),
-          weeklyTargetMinutes: prepared.parsedTargetsByKey[row.key] ?? null,
-        })),
-        weeklyQuestions: weeklyQuestions.map((row) => row.text.trim()),
-        monthlyQuestions: monthlyQuestions.map((row) => row.text.trim()),
-      });
+      const saved = await tauri.notebookSaveTrainingPlan(
+        {
+          goal,
+          note,
+          firstWeekday,
+          areas: areas.map((row) => ({
+            id: row.id,
+            name: row.name.trim(),
+            weeklyTargetMinutes: prepared.parsedTargetsByKey[row.key] ?? null,
+          })),
+          weeklyQuestions: weeklyQuestions.map((row) => row.text.trim()),
+          monthlyQuestions: monthlyQuestions.map((row) => row.text.trim()),
+        },
+        editBaseOf(loadedUpdatedAt, replaceChange),
+      );
       if (!openedRef.current) return;
       onSaved(saved);
     } catch (error) {
       if (!openedRef.current) return;
       const code = notebookErrorCode(error);
+      if (isEditConflict(code)) setReplaceChange(true);
       if (code !== "cancelled") {
         setSubmitError(code);
       }

@@ -1204,6 +1204,7 @@
     "Coach.Notebook.EmptyKind.Principles": "Brak zasad.",
     "Coach.Notebook.EmptySearch.Body": "Żaden wpis nie pasuje do wyszukiwania.",
     "Coach.Notebook.Error.Cancelled": "Żądanie notatnika zostało anulowane.",
+    "Coach.Notebook.Error.Conflict": "To zostało zmienione podczas Twojej edycji, na przykład przez Coach. Nic nie zostało zapisane. Zapisz ponownie, aby zastąpić tę zmianę swoją, lub zamknij, aby ją zachować.",
     "Coach.Notebook.Error.Damaged": "Nie udało się odczytać pliku notatnika; plik pozostał nienaruszony.",
     "Coach.Notebook.Error.FocusLimit": "W priorytecie może być najwyżej pięć zasad. Najpierw usuń jedną z priorytetów.",
     "Coach.Notebook.Error.Full": "Notatnik osiągnął limit 5000 wpisów. Usuń stare wpisy, aby dodać nowe.",

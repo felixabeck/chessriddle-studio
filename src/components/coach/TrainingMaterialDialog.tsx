@@ -25,6 +25,7 @@ import {
   type TrainingMaterialFieldError,
   validateTrainingMaterialDraft,
 } from "@/utils/coach/training";
+import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 
 function formatMaterialFieldError(
@@ -82,6 +83,9 @@ export function TrainingMaterialDialog({
   const [note, setNote] = useState("");
   const [fieldErrors, setFieldErrors] = useState<TrainingMaterialDraftErrors>({});
   const [submitError, setSubmitError] = useState<NotebookError | null>(null);
+  // The `updatedAt` of the material the form was filled from (see `editBaseOf`).
+  const [loadedUpdatedAt, setLoadedUpdatedAt] = useState<number | null>(null);
+  const [replaceChange, setReplaceChange] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const openedRef = useRef(opened);
@@ -104,6 +108,8 @@ export function TrainingMaterialDialog({
     }
     setFieldErrors({});
     setSubmitError(null);
+    setLoadedUpdatedAt(mode === "edit" && material ? material.updatedAt : null);
+    setReplaceChange(false);
     setSubmitting(false);
   }, [opened, mode, material]);
 
@@ -126,13 +132,17 @@ export function TrainingMaterialDialog({
       };
       const saved =
         mode === "edit" && material
-          ? await tauri.notebookUpdateMaterial({ id: material.id, ...payload })
+          ? await tauri.notebookUpdateMaterial(
+              { id: material.id, ...payload },
+              editBaseOf(loadedUpdatedAt, replaceChange),
+            )
           : await tauri.notebookCreateMaterial(payload);
       if (!openedRef.current) return;
       onSaved(saved);
     } catch (error) {
       if (!openedRef.current) return;
       const code = notebookErrorCode(error);
+      if (isEditConflict(code)) setReplaceChange(true);
       if (code !== "cancelled") {
         setSubmitError(code);
       }

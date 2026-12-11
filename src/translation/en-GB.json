@@ -1104,6 +1104,7 @@
     "Coach.Notebook.EmptyKind.Principles": "No principles yet.",
     "Coach.Notebook.EmptySearch.Body": "No entries match your search.",
     "Coach.Notebook.Error.Cancelled": "The notebook request was cancelled.",
+    "Coach.Notebook.Error.Conflict": "This was changed while you were editing it, for example by the Coach. Nothing was saved. Save again to replace that change with yours, or close to keep it.",
     "Coach.Notebook.Error.Damaged": "The notebook file could not be read and was left untouched.",
     "Coach.Notebook.Error.FocusLimit": "At most five principles can be in focus. Remove one from focus first.",
     "Coach.Notebook.Error.Full": "The notebook reached its limit of 5,000 entries. Delete old entries to add new ones.",

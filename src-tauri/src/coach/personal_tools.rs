@@ -962,7 +962,10 @@ pub(crate) fn map_store_error(
         | NotebookError::WriteFailed
         | NotebookError::Full
         | NotebookError::FocusLimit
-        | NotebookError::GameNotRestored => {
+        | NotebookError::GameNotRestored
+        // Only a player's save is refused as changed meanwhile; listed so a Coach tool that ever
+        // meets it reports a store failure rather than panicking.
+        | NotebookError::Conflict => {
             log::warn!(
                 "personal_coach: tool store read failed (turn_id={turn_id}, tool={tool}): {err:?}"
             );
@@ -1004,7 +1007,10 @@ fn map_write_store_error(
         | NotebookError::Storage
         | NotebookError::WriteFailed
         | NotebookError::FocusLimit
-        | NotebookError::GameNotRestored => {
+        | NotebookError::GameNotRestored
+        // Only a player's save is refused as changed meanwhile; listed so a Coach tool that ever
+        // meets it reports a store failure rather than panicking.
+        | NotebookError::Conflict => {
             log::warn!(
                 "personal_coach: tool store write failed (turn_id={turn_id}, tool={tool}): {err:?}"
             );

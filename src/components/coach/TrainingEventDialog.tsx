@@ -34,6 +34,7 @@ import { type CalendarDate, isValidCalendarDate } from "@/utils/coach/week";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { StrictCalendarDateInput } from "./StrictCalendarDateInput";
 import { useEventKindLabel } from "./TrainingEventLine";
+import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 
 /** What the dialog opens with: a new date on a day, or a date to edit. */
@@ -142,6 +143,8 @@ export function TrainingEventDialog({
   const [input, setInput] = useState<CalendarEventInput>(emptyInput("2026-01-01"));
   const [errors, setErrors] = useState<EventDraftErrors>({});
   const [submitError, setSubmitError] = useState<NotebookError | null>(null);
+  // Whether the next save replaces a change made since the form was filled (see `editBaseOf`).
+  const [replaceChange, setReplaceChange] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   /** The last real date in "From", so a date typed one character at a time still moves "To". */
   const validStartRef = useRef("");
@@ -161,6 +164,7 @@ export function TrainingEventDialog({
     setInput(initial);
     setErrors({});
     setSubmitError(null);
+    setReplaceChange(false);
     setSubmitting(false);
   }, [target]);
 
@@ -180,7 +184,12 @@ export function TrainingEventDialog({
     try {
       const saved =
         target.mode === "edit"
-          ? await tauri.notebookUpdateEvent(target.event.id, payload)
+          ? await tauri.notebookUpdateEvent(
+              target.event.id,
+              payload,
+              // The form was filled from `target.event` when the target was set.
+              editBaseOf(target.event.updatedAt, replaceChange),
+            )
           : await tauri.notebookCreateEvent(payload);
       if (!openedRef.current) return;
       onSaved(saved);
@@ -188,6 +197,7 @@ export function TrainingEventDialog({
       if (!openedRef.current) return;
       const code = notebookErrorCode(cause);
       if (code === "cancelled") return;
+      if (isEditConflict(code)) setReplaceChange(true);
       if (isNotebookStoreFatalError(code)) {
         onStoreFatal(code);
         onClose();

@@ -775,6 +775,7 @@ describe("the picture is kept with the lesson", () => {
     await click(button("notebook-dialog-save"));
     expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith(
       expect.objectContaining({ id: "l-1", pictureId: null }),
+      { kind: "loaded", updatedAt: 1000 },
     );
     expect(mocks.scoresheetStorePhotos).not.toHaveBeenCalled();
   });
@@ -816,6 +817,7 @@ describe("the picture is kept with the lesson", () => {
       await click(button("notebook-dialog-save"));
       expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith(
         expect.objectContaining({ pictureId: STORED_ID }),
+        { kind: "loaded", updatedAt: 1000 },
       );
     }
     expect(mocks.scoresheetStorePhotos).not.toHaveBeenCalled();
@@ -843,6 +845,7 @@ describe("the picture is kept with the lesson", () => {
     await click(button("notebook-dialog-save"));
     expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith(
       expect.objectContaining({ pictureId: null }),
+      { kind: "loaded", updatedAt: 1000 },
     );
   });
 });

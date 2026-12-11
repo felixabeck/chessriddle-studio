@@ -1104,6 +1104,7 @@
     "Coach.Notebook.EmptyKind.Principles": "Henüz ilke yok.",
     "Coach.Notebook.EmptySearch.Body": "Aramanızla eşleşen kayıt yok.",
     "Coach.Notebook.Error.Cancelled": "Defter isteği iptal edildi.",
+    "Coach.Notebook.Error.Conflict": "Siz düzenlerken bu değiştirildi, örneğin Coach tarafından. Hiçbir şey kaydedilmedi. Bu değişikliği kendinizinkiyle değiştirmek için yeniden kaydedin veya korumak için kapatın.",
     "Coach.Notebook.Error.Damaged": "Defter dosyası okunamadı ve değiştirilmeden bırakıldı.",
     "Coach.Notebook.Error.FocusLimit": "En fazla beş ilke odakta olabilir. Önce birini odaktan çıkarın.",
     "Coach.Notebook.Error.Full": "Defter 5.000 kayıt sınırına ulaştı. Yeni kayıt eklemek için eski kayıtları silin.",

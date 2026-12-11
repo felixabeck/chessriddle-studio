@@ -1727,6 +1727,7 @@ mod tests {
         SkipTrainingReviewInput, UpdateTrainingReviewInput,
     };
     use super::*;
+    use crate::coach::notebook::EditBase;
 
     const TURN: &str = "turn-training";
 
@@ -1865,14 +1866,17 @@ mod tests {
         let (store, _dir) = test_store().await;
         let done = add_task(&store, "Calculation").await;
         store
-            .update_task(UpdateTrainingTaskInput {
-                id: done.item.id.clone(),
-                date: "2026-12-18".into(),
-                title: "Calculation (mine)".into(),
-                minutes: Some(30),
-                area_id: None,
-                material_id: None,
-            })
+            .update_task(
+                UpdateTrainingTaskInput {
+                    id: done.item.id.clone(),
+                    date: "2026-12-18".into(),
+                    title: "Calculation (mine)".into(),
+                    minutes: Some(30),
+                    area_id: None,
+                    material_id: None,
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert!(!change_of(&store, &done.change_id).await.can_undo);
@@ -2049,7 +2053,7 @@ mod tests {
         assert!(store.get_training_plan().await.unwrap().plan.is_none());
         // A plan the player saved is patched only with agreement.
         store
-            .save_training_plan(plan_input("Mine", &["Openings"]))
+            .save_training_plan(plan_input("Mine", &["Openings"]), EditBase::Replace)
             .await
             .unwrap();
         let refused = store
@@ -2070,7 +2074,7 @@ mod tests {
     async fn a_review_is_saved_from_the_conversation_and_keeps_the_players_answers() {
         let (store, _dir) = test_store().await;
         store
-            .save_training_plan(plan_input("Goal", &["Tactics"]))
+            .save_training_plan(plan_input("Goal", &["Tactics"]), EditBase::Replace)
             .await
             .unwrap();
         let written = store
@@ -2097,11 +2101,14 @@ mod tests {
         answers[0].answer = "The Sicilian prep.".into();
         answers[0].writer = NotebookEntryWriter::User;
         store
-            .update_training_review(UpdateTrainingReviewInput {
-                id: review.id.clone(),
-                answers,
-                ratings: vec![],
-            })
+            .update_training_review(
+                UpdateTrainingReviewInput {
+                    id: review.id.clone(),
+                    answers,
+                    ratings: vec![],
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         let refused = store
@@ -2120,7 +2127,7 @@ mod tests {
     async fn a_skipped_period_becomes_a_review_and_undo_skips_it_again() {
         let (store, _dir) = test_store().await;
         store
-            .save_training_plan(plan_input("Goal", &[]))
+            .save_training_plan(plan_input("Goal", &[]), EditBase::Replace)
             .await
             .unwrap();
         store
@@ -2249,14 +2256,17 @@ mod tests {
         );
         // The player edits it: from then on it is the player's.
         store
-            .update_session_note(super::super::UpdateTrainingSessionNoteInput {
-                id: logged.item.id.clone(),
-                date: "2026-12-16".into(),
-                minutes: 45,
-                area_id: None,
-                material_id: None,
-                text: "Endgames, mine".into(),
-            })
+            .update_session_note(
+                super::super::UpdateTrainingSessionNoteInput {
+                    id: logged.item.id.clone(),
+                    date: "2026-12-16".into(),
+                    minutes: 45,
+                    area_id: None,
+                    material_id: None,
+                    text: "Endgames, mine".into(),
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         assert!(!change_of(&store, &changed.change_id).await.can_undo);
@@ -2377,7 +2387,7 @@ mod tests {
     async fn an_addition_to_the_players_answer_leaves_it_the_players() {
         let (store, _dir) = test_store().await;
         store
-            .save_training_plan(plan_input("Goal", &[]))
+            .save_training_plan(plan_input("Goal", &[]), EditBase::Replace)
             .await
             .unwrap();
         let first = store
@@ -2398,11 +2408,14 @@ mod tests {
         answers[0].answer = "My reflection".into();
         answers[0].writer = NotebookEntryWriter::User;
         store
-            .update_training_review(UpdateTrainingReviewInput {
-                id: first.item.id.clone(),
-                answers,
-                ratings: vec![],
-            })
+            .update_training_review(
+                UpdateTrainingReviewInput {
+                    id: first.item.id.clone(),
+                    answers,
+                    ratings: vec![],
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         let added = store
@@ -2470,14 +2483,17 @@ mod tests {
         let area = created.item.areas[0].id.clone();
         let task = player_task(&store, "Puzzles").await;
         store
-            .update_task(UpdateTrainingTaskInput {
-                id: task.id.clone(),
-                date: task.date.clone(),
-                title: task.title.clone(),
-                minutes: task.minutes,
-                area_id: Some(area),
-                material_id: None,
-            })
+            .update_task(
+                UpdateTrainingTaskInput {
+                    id: task.id.clone(),
+                    date: task.date.clone(),
+                    title: task.title.clone(),
+                    minutes: task.minutes,
+                    area_id: Some(area),
+                    material_id: None,
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         store
@@ -2496,7 +2512,7 @@ mod tests {
             .unwrap()
             .unwrap();
         store
-            .save_training_plan(plan_input("Mine now", &[]))
+            .save_training_plan(plan_input("Mine now", &[]), EditBase::Replace)
             .await
             .unwrap();
         assert!(!change_of(&store, &again.change_id).await.can_undo);
@@ -2531,6 +2547,7 @@ mod tests {
                     title: "Lesson with Anna".into(),
                     ..input
                 },
+                EditBase::Replace,
             )
             .await
             .unwrap();
@@ -2547,7 +2564,7 @@ mod tests {
     async fn the_facts_of_a_coach_review_are_filled_once_and_keep_its_undo() {
         let (store, _dir) = test_store().await;
         store
-            .save_training_plan(plan_input("Goal", &[]))
+            .save_training_plan(plan_input("Goal", &[]), EditBase::Replace)
             .await
             .unwrap();
         let written = store
@@ -2643,7 +2660,7 @@ mod tests {
     async fn undoing_a_material_edit_keeps_the_links_to_it_and_a_task_change_keeps_its_links() {
         let (store, _dir) = test_store().await;
         let plan = store
-            .save_training_plan(plan_input("Goal", &["Tactics"]))
+            .save_training_plan(plan_input("Goal", &["Tactics"]), EditBase::Replace)
             .await
             .unwrap();
         let area = plan.areas[0].id.clone();
@@ -2712,21 +2729,27 @@ mod tests {
     async fn undoing_a_plan_patch_keeps_links_to_its_areas_even_after_a_name_swap() {
         let (store, _dir) = test_store().await;
         let plan = store
-            .save_training_plan(plan_input("Goal", &["Tactics", "Endgames"]))
+            .save_training_plan(
+                plan_input("Goal", &["Tactics", "Endgames"]),
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         let tactics = plan.areas[0].id.clone();
         let endgames = plan.areas[1].id.clone();
         let task = player_task(&store, "Puzzles").await;
         store
-            .update_task(UpdateTrainingTaskInput {
-                id: task.id.clone(),
-                date: task.date.clone(),
-                title: task.title.clone(),
-                minutes: task.minutes,
-                area_id: Some(tactics.clone()),
-                material_id: None,
-            })
+            .update_task(
+                UpdateTrainingTaskInput {
+                    id: task.id.clone(),
+                    date: task.date.clone(),
+                    title: task.title.clone(),
+                    minutes: task.minutes,
+                    area_id: Some(tactics.clone()),
+                    material_id: None,
+                },
+                EditBase::Replace,
+            )
             .await
             .unwrap();
         let rename = |name: &str, new_name: &str| CoachAreaChange {
