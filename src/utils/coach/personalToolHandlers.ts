@@ -29,6 +29,7 @@ import {
     type RepertoireSnapshot,
     repertoireContextWith,
 } from "@/state/repertoireIndex";
+import { localTodayCalendarDate } from "@/utils/coach/week";
 import { databaseHandleKey, getDatabases } from "@/utils/db";
 import { formatNumberedMove, numberMoves } from "@/utils/format";
 import {
@@ -165,11 +166,11 @@ function practiceText(practice: FilePractice): string {
     return `practice: ${practice.due} due, ${practice.practisedOnce} practised at least once, ${practice.never} never practised${failed ? `; ${failed}` : ""}`;
 }
 
-/** The state of one practice card, as the Coach reads it. */
+/** The state of one practice card, as the Coach reads it; the due day is the player's local day. */
 function cardText(card: Position): string {
     if (getCardStatus(card.card) === "unseen") return "never practised";
     const due = new Date(card.card.due);
-    return `${due <= new Date() ? "due" : `due ${due.toISOString().slice(0, 10)}`}, ${card.card.reps} reviews, ${card.card.lapses} lapses`;
+    return `${due <= new Date() ? "due" : `due ${localTodayCalendarDate(due)}`}, ${card.card.reps} reviews, ${card.card.lapses} lapses`;
 }
 
 /** The repertoire index for the window's workspace, brought up to date. */

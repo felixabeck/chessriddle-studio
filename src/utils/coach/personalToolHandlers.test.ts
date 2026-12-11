@@ -339,6 +339,32 @@ describe("answerPersonalTool", () => {
         ).toEqual({ kind: "error", code: "unavailable" });
     });
 
+    test("repertoire_lookup names a future card's due day in the player's local day, not UTC", async () => {
+        vi.stubEnv("TZ", "America/New_York");
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-12-10T12:00:00Z"));
+        try {
+            const fens = fensAfter(["e4", "c5"]);
+            mocks.readRepertoireIndex.mockReturnValue(snapshot([chapter(0, ["e4", "c5"])]));
+            // Practised at 21:00 in New York: due at 02:00 UTC, which is still the 14th there.
+            mocks.readPracticeDeckPositions.mockResolvedValue([
+                card(fens[1], 2, "2026-12-15T02:00:00Z"),
+            ]);
+            mocks.repertoireContextWith.mockResolvedValue({ text: "line", partial: false });
+            const outcome = await answerPersonalTool(
+                atoms(),
+                { kind: "repertoireLookup", fen: fens[1], color: "white" },
+                signal(),
+            );
+            expect(textOf(outcome)).toContain(
+                "practice card (due 2026-12-14, 2 reviews, 0 lapses)",
+            );
+        } finally {
+            vi.useRealTimers();
+            vi.unstubAllEnvs();
+        }
+    });
+
     test("an answer over its bound is cut to fit and says so", async () => {
         mocks.readRepertoireIndex.mockReturnValue(snapshot([chapter(0, ["e4"])]));
         mocks.repertoireContextWith.mockResolvedValue({
