@@ -33487,3 +33487,25 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
   2. Keep UTC, but write "(UTC)" after the date so that the export says what it means. Not recommended, because everything else in the notebook uses the local day.
 * **Proof:** after the fix, an export test with a fixed UTC+1 offset and an entry whose `CreatedAt` is 2026-12-10T23:30Z prints "- Created: 2026-12-11".
 * **Found by:** Grok Bot (Studio Code), 2026-12-11, reading the Markdown export in `coach/notebook.rs`. Not run.
+
+---
+
+## 2026-12-11 — filed through the inbox spool
+
+### The Markdown export breaks its own structure on a multi-line session note or event note
+
+* **ID:** f-20261211-07 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (full-scope review of the Coach code, Felix t109u, at local master `a5ebfe72e`)
+* **Where:** two spots print a note's whole text, unindented, after the list marker on the same line:
+  - `src-tauri/src/coach/notebook.rs` `append_markdown_session_notes` (~:7863-7866): `out.push_str(": "); out.push_str(note.text.trim());` after `- **date** — n min ...`.
+  - `src-tauri/src/coach/notebook/calendar.rs:1480-1484` `append_markdown_calendar`: `out.push_str(": "); out.push_str(event.note.trim());` after `- <event line>`.
+
+  Both texts come from a `Textarea` (`TrainingSessionNoteDialog.tsx:269`, `TrainingEventDialog.tsx:308`). The store accepts any text without a NUL (`validate_bounded_text`, notebook.rs:10257), so newlines are kept.
+* **Defect:** low. The continuation lines are not indented under the list item. A blank line ends the item, so the rest of the note becomes a top-level paragraph between the bullets. A line starting with `#`, `-`, `1.` or `>` becomes a heading, a new bullet or a quote at the export's own level. A note line "## Plan" turns into a section on the same level as "## Session notes" and "## Calendar". No text is lost, but the export no longer shows which text belongs to which session or event. Elsewhere the export avoids this: entry bodies, material notes and the plan note get a block of their own, and task comments are joined onto one line (`format_task_line`, calendar.rs:1465).
+* **Failure scenario:** a session note "Endgames\n\n## Next time\n- rook endings" is exported as a bullet "… : Endgames", then an H2 "Next time" at section level, then a bullet "rook endings" that looks like another session.
+* **Options:**
+  1. **Recommended:** a shared helper that indents every line after the first by two spaces, so the whole text stays inside the list item and blank lines and `#` lines are just content. Use it in both spots. Add a test with a note that has a blank line and a `## ` line, checking that no line of the export starts with `## ` other than the export's own headings.
+  2. Join the lines into one, like task comments. Not recommended, because it drops the player's paragraphs.
+* **Proof:** after the fix, `export_markdown` for one session note and one event, each with "a\n\n## b", has every note line indented under its bullet.
+* **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `append_markdown_calendar` and the session-note export. Not run.
