@@ -33517,7 +33517,7 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 
 ### The Markdown export breaks its own structure on a multi-line session note or event note
 
-* **ID:** f-20261211-07 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261211-07 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Spotted outside diff:** yes (full-scope review of the Coach code, Felix t109u, at local master `a5ebfe72e`)
 * **Where:** two spots print a note's whole text, unindented, after the list marker on the same line:
@@ -33532,6 +33532,8 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
   2. Join the lines into one, like task comments. Not recommended, because it drops the player's paragraphs.
 * **Proof:** after the fix, `export_markdown` for one session note and one event, each with "a\n\n## b", has every note line indented under its bullet.
 * **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `append_markdown_calendar` and the session-note export. Not run.
+* **Closed 2026-12-11 (drain, Claude Code, co-located with f-20261211-06):** option 1. A shared `indent_list_item_text` in `coach/notebook.rs` indents every line after the first by two spaces (blank lines stay empty; `\r\n` and a bare `\r` count as line breaks) and is used by `append_markdown_session_notes` and `calendar::append_markdown_calendar`. Proof: `export_markdown_keeps_multi_line_session_and_event_notes_inside_their_bullet` (a session note "a\n\n## b\r\n- c\r## d" and an event note "a\n\n## b") passes, and the only top-level `## ` lines are "## Session notes" and "## Calendar". Rejected: joining lines into one (drops the player's paragraphs). Commit: 144f250ae.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"3cffaf65ece911836a41d3e8a4ecb1db8a2e734ca01c5e69a14108e46c27b4d2","header_sha256":"42028af17ec4a2daf38bf88f2a9f373f6d287f61c491370b2f1ae9de78e75245","header_status":"handled","input_sha256":"880ab4a89ae1de54ee1faa736ba6d7a4496f32b4cb6d01f5c37f3a3f66c022ca","kind":"mutation-receipt","operation":"f6767d7444b8a6d57c02d9bf3f0bd199ada9ad933837dc97596147da57b82846","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-07"],"target":"f-20261211-07","v":1} -->
 
 ---
 
