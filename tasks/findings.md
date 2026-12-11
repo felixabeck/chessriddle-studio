@@ -33612,7 +33612,7 @@ Duplicate of f-20261211-09, already fixed in af3a5af68 (on origin/master): same 
 
 ### Test run 48791492123: rust red on real_child_termination_failures_cover_error_and_timeout_reap_branches, whose 30 ms kill-reap budget times out under load
 
-* **ID:** f-20261211-11 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261211-11 · **Status:** handled · **Area:** engine-uci · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 80f27b7f-5bf9-4a60-a9d6-3430d368dba8
 * **Impact class:** tooling
 * **Found by:** Claude Code drain 2026-12-11, CI wait after pushing 3682851ba (f-20261211-10)
@@ -33623,3 +33623,5 @@ Duplicate of f-20261211-09, already fixed in af3a5af68 (on origin/master): same 
 * **Failure scenario:** CI log: `child 17147 still exists after spawn failure`, `left: 0, right: -1` at `tests.rs:9998`. The `QuitKillReap` case runs with `kill_reap: 30ms`. The injected kill error is always `Some`, so a reap that exceeds 30 ms maps to `ReapTimedOut { kill_error: Some }` → `OperationAndCleanup`, which the test accepts as if the reap ran; the child is then still unreaped, and `assert_child_is_reaped` polls only ~100 ms before failing.
 * **Defect:** test-only: the QuitKillReap branch borrows the ReapTimeout branch's 30 ms budget, so the branch it means to cover (reap ran, then failed) silently becomes the timeout branch on a loaded runner. Related: f-20261210-08 (same file, another load-sensitive engine test, separate cause).
 * **Proof:** the QuitKillReap case gets a generous kill-reap budget and asserts the cleanup text names the failed reap (not an exceeded budget); `engine::process::` passes; the next Test run's `rust` job is green.
+* **Closed 2026-12-11 (drain pickup re-check):** already fixed by ca13fcdf2 (repair owner's session). The QuitKillReap case now runs with a 10 s kill-reap budget, while ReapTimeout keeps 30 ms. The test also asserts that the cleanup text contains "final reap failed", so a reap that exceeded its budget can no longer pass as a failed reap. Proof: Test run 48796516931 on ca13fcdf2 passed, and so did runs 48807555405, 48816372972 and 48828059683 after it. No code change in this session.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e45efe2618f6801df608a9f3880058ff78ee84bf0c5cba30d2718de3a6cfd86e","header_sha256":"ba22b3b13f7facf5e3593c5599361ffc237a88dd04e46da9bf9c081e41aee63d","header_status":"handled","input_sha256":"3c65dc109199864ea70e164d8b818ee590d56965dd76e64e50bf0058447dff70","kind":"mutation-receipt","operation":"9f9daf81f3b6823bdb3a32e2a25090fc89d2776d051314b19c2940af430e3a0b","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-11"],"target":"f-20261211-11","v":1} -->
