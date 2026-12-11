@@ -425,7 +425,6 @@ export default function NavigationRow({
   }, [activeTab, tabs.length]);
 
   const tabStopId =
-    (onBoards ? tabs.find((tab) => tab.value === activeTab)?.value : null) ??
     (activeTab && tabs.some((tab) => tab.value === activeTab) ? activeTab : null) ??
     tabs[0]?.value ??
     null;
