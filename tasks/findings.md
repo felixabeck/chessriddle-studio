@@ -33564,3 +33564,23 @@ Fixed in af3a5af68 (test defect, no product change). Cause (measured): when head
 * **Defect:** `locator.evaluate` resolves the late row and evaluates on it in separate round-trips. The virtualized list can unmount that row in between (the test's own comment at `:505` says it may), and a detached element has no `.mantine-ScrollArea-viewport` ancestor, so `closest(...)` is null and the evaluation throws. The pushed range (f-20261211-04, a Coach text formatter) does not touch the Library preview; the previous master run on b4d13e0f3 was green. Related, different mechanism: f-20261206-03 (handled, scroll-anchor correction dropped).
 * **Failure scenario:** CI `e2e (3/3)` failed with `TypeError: Cannot read properties of null (reading 'getBoundingClientRect')` at `relativeTop (e2e/files-preview.spec.ts:493)` called from `:498`; 321 other tests passed.
 * **Proof:** the row's offset is measured in one evaluation from a stable ancestor, and the test passes repeatedly in the e2e container.
+
+---
+
+## 2026-12-11 — filed through the inbox spool
+
+### The profile fields and the task comment still overwrite a Coach write made while the player edits them
+
+* **ID:** f-20261211-10 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** ac2dc58a-680d-4367-afa1-6acb269a05fc
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (split from f-20261211-05, whose dialog editors now send an `EditBase`)
+* **Where:**
+  * `src/components/coach/ProfileSection.tsx:162` → `notebookSetPlayerProfileField(field, text)` → `src-tauri/src/coach/notebook/profile.rs` `set_player_profile_field`, against `coach_update_profile` / `coach_save_background`.
+  * `src/components/coach/TrainingDayCard.tsx:356` → `notebookSetTaskComment(id, text)` → `src-tauri/src/coach/notebook/calendar.rs` `set_task_comment`, against `coach_comment_task` (an addition needs no agreement).
+* **Defect:** both are inline editors that save the whole field text with no version, so a Coach write made after the editor took the text is replaced. f-20261211-05 added the store-wide guard (`EditBase`, `ensure_edit_base`, `NotebookError::Conflict`, renderer `editBaseOf`) to the eight dialog editors; these two were left out because they are not dialogs: they save on blur and reload on the Coach notebook revision, so their draft/reload handling must decide which stamp the draft is based on before the guard can be wired.
+* **Failure scenario:** the player is typing in the profile's background field while a Coach turn runs `save_background` (append). The player leaves the field; the save sends the old text plus the player's edit, and the Coach's appended message is gone. The same with a task comment while the Coach adds to it.
+* **Options:**
+  1. **Recommended:** send an `EditBase` taken when the draft started (the field's `updatedAt`, `nothing` when the field was empty), refuse with `conflict`, and show the existing conflict message beside the field; the next blur replaces on purpose.
+* **Proof:** a `profile.rs` and a `calendar.rs` test: read, write through the Coach writer, save with the first stamp → `conflict`, the Coach's text stays; a renderer test that the field shows the conflict message and keeps the draft.
+* **Found by:** Claude Code drain, 2026-12-11, while fixing f-20261211-05. Not run.
