@@ -85,16 +85,7 @@ function PlayerTable() {
               aria-label={t("Common.Search")}
               leftSection={<Search size="1rem" />}
               value={query.name ?? undefined}
-              onChange={(e) =>
-                setQuery({
-                  ...query,
-                  name: e.currentTarget.value,
-                  options: {
-                    ...query.options,
-                    page: 1,
-                  },
-                })
-              }
+              onChange={(e) => setQuery({ ...query, name: e.currentTarget.value })}
             />
             <IconAction
               label={t("Common.MoreOptions")}
