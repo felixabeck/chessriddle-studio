@@ -57,5 +57,25 @@ test("MiniBoard owns its width, takes no pointer events and draws the given shap
     ),
   );
   expect("shapes" in chessground.props.at(-1).drawable).toBe(false);
+  expect(host.querySelector("[data-mini-board]")!.getAttribute("data-width")).toBe(
+    String(MINI_BOARD_SIZE),
+  );
+
+  await act(async () =>
+    root.render(
+      <MiniBoard
+        fen="8/8/8/8/8/8/8/K6k w - - 0 1"
+        orientation="white"
+        turnColor="white"
+        size={288}
+      />,
+    ),
+  );
+  // A given size is in pixels, so it does not follow the text size as MINI_BOARD_SIZE does:
+  // it is a style width, never Mantine's `w`, which converts px to rem.
+  const sized = host.querySelector<HTMLElement>("[data-mini-board]")!;
+  expect(sized.hasAttribute("data-width")).toBe(false);
+  expect(sized.style.width).toBe("288px");
+  expect(sized.style.pointerEvents).toBe("none");
   await act(async () => root.unmount());
 });

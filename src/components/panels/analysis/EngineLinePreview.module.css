@@ -1,0 +1,11 @@
+/* The preview floats over the main board, usually in the same board theme, so a card frame and
+   an elevated shadow set it apart. Padding plus border is PREVIEW_FRAME_INSET in
+   EngineLinePreview.tsx. */
+.frame {
+  box-sizing: border-box;
+  padding: 4px;
+  background: var(--cf-popover);
+  border: 1px solid var(--cf-border-strong);
+  border-radius: var(--cf-radius-md);
+  box-shadow: var(--cf-shadow-elevated);
+}

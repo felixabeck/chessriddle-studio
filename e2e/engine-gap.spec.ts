@@ -865,7 +865,13 @@ test("engine-gap: engine cards pull out by drag and grip menu, support two windo
     expect(previewed.actual).toBe(previewed.expected);
     const previewBox = (await linePreview.boundingBox())!;
     const viewport = page.viewportSize()!;
-    expect(previewBox.width).toBeGreaterThan(150);
+    // A 288 px board inside a frame of 4 px padding and a 1 px border on each side.
+    expect(previewBox.width).toBe(298);
+    expect(previewBox.height).toBe(298);
+    const previewBoard = (await linePreview.locator("cg-board").boundingBox())!;
+    expect(previewBoard.width).toBe(288);
+    expect(previewBoard.x - previewBox.x).toBe(5);
+    expect(previewBoard.y - previewBox.y).toBe(5);
     expect(previewBox.x).toBeGreaterThanOrEqual(0);
     expect(previewBox.y).toBeGreaterThanOrEqual(0);
     expect(previewBox.x + previewBox.width).toBeLessThanOrEqual(viewport.width);
@@ -882,8 +888,33 @@ test("engine-gap: engine cards pull out by drag and grip menu, support two windo
         return hit !== null && node.contains(hit) ? "preview" : (hit?.tagName ?? "nothing");
     });
     expect(previewOnTop).toBe("preview");
+    // The framed preview over whatever lies beneath it, with room for its shadow.
+    const margin = 24;
+    await expect(page).toHaveScreenshot("engine-line-preview.png", {
+        clip: {
+            x: Math.max(0, previewBox.x - margin),
+            y: Math.max(0, previewBox.y - margin),
+            width: previewBox.width + 2 * margin,
+            height: previewBox.height + 2 * margin,
+        },
+    });
     await page.mouse.move(0, 0);
     await expect(linePreview).toHaveCount(0);
+
+    // The preview is sized in pixels, so a larger text size leaves it as large as its placement
+    // assumes (a rem size would double it to 596 px at 200%).
+    await page.evaluate(() => {
+        document.documentElement.style.fontSize = "200%";
+    });
+    await move.hover();
+    await expect(linePreview.locator("cg-board")).toBeVisible();
+    expect((await linePreview.boundingBox())?.width).toBe(298);
+    expect((await linePreview.locator("cg-board").boundingBox())?.width).toBe(288);
+    await page.mouse.move(0, 0);
+    await expect(linePreview).toHaveCount(0);
+    await page.evaluate(() => {
+        document.documentElement.style.fontSize = "";
+    });
 
     // Pull out the second engine via the grip menu ("Show as its own area").
     await page.locator('[data-arrange-grip="engine:e2e-engine-2"]').click();

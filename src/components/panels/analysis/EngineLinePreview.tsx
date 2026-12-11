@@ -7,13 +7,26 @@ import { parseSan } from "chessops/san";
 import { useAtomValue } from "jotai";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
-import { MINI_BOARD_SIZE, MiniBoard } from "@/components/common/MiniBoard";
+import { MiniBoard } from "@/components/common/MiniBoard";
 import { moveHighlightAtom, previewBoardOnHoverAtom } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import { positionFromFen } from "@/utils/chessops";
 import { backgroundHotkeyOptions, ENGINE_LINE_PREVIEW_ATTRIBUTE } from "@/utils/keyboardOwnership";
 import { ANALYSIS_PANEL_SCROLL_EVENT } from "./analysisPanelScroll";
+import classes from "./EngineLinePreview.module.css";
 import EngineLineMove from "./EngineLineMove";
+
+/**
+ * Edge length of the preview's board, in CSS pixels. It floats over the main board, so it is
+ * larger than the notation's diagrams: a position must read at a glance while the pointer rests
+ * on a move. The preview is sized in pixels, not rem, because its placement compares it with the
+ * window in pixels; a size that followed the text size would leave the window.
+ */
+export const PREVIEW_BOARD_SIZE = 288;
+/** The frame's padding plus its border on each side; must match EngineLinePreview.module.css. */
+const PREVIEW_FRAME_INSET = 4 + 1;
+/** Edge length of the whole framed preview, which placement keeps inside the window. */
+export const PREVIEW_SIZE = PREVIEW_BOARD_SIZE + 2 * PREVIEW_FRAME_INSET;
 
 /** The preview index of the line's start position, before its first move; only keys reach it. */
 const LINE_START = -1;
@@ -52,15 +65,23 @@ function startPosition(fen: string): PreviewPosition | null {
  * line) pinned to the bottom of the window, so the board is never cut off.
  */
 export function previewTop(top: number, bottom: number, viewportHeight: number) {
-  if (bottom + MINI_BOARD_SIZE <= viewportHeight) return bottom;
-  if (top - MINI_BOARD_SIZE >= 0) return top - MINI_BOARD_SIZE;
-  return Math.max(0, viewportHeight - MINI_BOARD_SIZE);
+  if (bottom + PREVIEW_SIZE <= viewportHeight) return bottom;
+  if (top - PREVIEW_SIZE >= 0) return top - PREVIEW_SIZE;
+  return Math.max(0, viewportHeight - PREVIEW_SIZE);
+}
+
+/** Where the preview's left edge goes: at the anchor's, moved left if it would leave the window. */
+export function previewLeft(left: number, viewportWidth: number) {
+  return Math.max(0, Math.min(left, viewportWidth - PREVIEW_SIZE));
 }
 
 function previewPlacement(anchor: HTMLElement | null) {
   const rect = anchor?.getBoundingClientRect();
   if (!rect) return { left: 0, top: 0 };
-  return { left: rect.left, top: previewTop(rect.top, rect.bottom, window.innerHeight) };
+  return {
+    left: previewLeft(rect.left, window.innerWidth),
+    top: previewTop(rect.top, rect.bottom, window.innerHeight),
+  };
 }
 
 /**
@@ -179,12 +200,18 @@ export function useEngineLinePreview({
       <Box
         data-testid="engine-line-preview"
         {...{ [ENGINE_LINE_PREVIEW_ATTRIBUTE]: true }}
-        w={MINI_BOARD_SIZE}
+        className={classes.frame}
         // The board may overlap the hovered move (a clamped placement); it must not take
         // the pointer from it, or the line's mouse-leave would dismiss the board.
         // It opens above a line below the board (the pinned engine) and so over the main
         // board, whose positioned chessground layers would otherwise paint over it.
-        style={{ ...placement, pointerEvents: "none", zIndex: getDefaultZIndex("popover") }}
+        // Its width is in style, not `w`, which Mantine would turn into rem.
+        style={{
+          ...placement,
+          width: PREVIEW_SIZE,
+          pointerEvents: "none",
+          zIndex: getDefaultZIndex("popover"),
+        }}
         pos="fixed"
       >
         <MiniBoard
@@ -193,6 +220,7 @@ export function useEngineLinePreview({
           lastMove={moveHighlight ? shown.lastMove : undefined}
           turnColor={shown.turn}
           check={moveHighlight && shown.isCheck}
+          size={PREVIEW_BOARD_SIZE}
         />
       </Box>
     </Portal>

@@ -18,6 +18,7 @@ export function MiniBoard({
   check,
   turnColor,
   shapes,
+  size,
 }: {
   fen: string;
   orientation: "white" | "black";
@@ -26,9 +27,19 @@ export function MiniBoard({
   check?: boolean;
   turnColor: Color;
   shapes?: DrawShape[];
+  /**
+   * Edge length in CSS pixels, fixed whatever the text size. Without it the board is
+   * MINI_BOARD_SIZE and, like other Mantine sizes, scales with the text size.
+   */
+  size?: number;
 }) {
   return (
-    <Box data-mini-board w={MINI_BOARD_SIZE} style={{ pointerEvents: "none" }}>
+    // Mantine converts every `w`, px strings included, to rem; a fixed size goes through style.
+    <Box
+      data-mini-board
+      w={size === undefined ? MINI_BOARD_SIZE : undefined}
+      style={{ pointerEvents: "none", ...(size !== undefined && { width: size }) }}
+    >
       <Chessground
         fen={fen}
         coordinates={false}
