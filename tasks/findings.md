@@ -33433,3 +33433,24 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
   2. Leave it as is and say "UTC" in the text, so the Coach can tell the player. Not recommended, because the player plans in local days.
 * **Proof:** after the fix, a `personalToolHandlers` test running under `TZ=America/New_York` with a card due `2026-12-15T02:00:00Z` sees "due 2026-12-14" in the `repertoire_lookup` answer.
 * **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `personalToolHandlers.ts`. Not run.
+
+---
+
+## 2026-12-11 — filed through the inbox spool
+
+### Saving the game note dialog overwrites a note the Coach or the sheet import wrote while it was open
+
+* **ID:** f-20261211-05 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (full-scope review of the Coach save paths, Felix t109u, at local master `6e6f91a8c`)
+* **Where:**
+  * `src/components/coach/GameNoteDialog.tsx:208-275` (`loadData` reads the note once with `notebookGetGameNote`) and `:404-466` (`handleSave` sends the whole draft through `notebookSaveGameNote`). It is used by the board's `GameNoteModal` and the Coach page's `NotebookSection`.
+  * `src-tauri/src/coach/notebook.rs:2971-3025` `save_game_note` → `write_game_note` (`:9419ff`): `ON CONFLICT(AnalysisKey) DO UPDATE SET ... Conclusion = excluded.Conclusion ...`, then `DELETE FROM GameNoteTakeaways` and `DELETE FROM GameNotePrincipleMarks` for the key, then the draft's rows are inserted. `SaveGameNoteInput` (`:896-911`) carries no version or `UpdatedAt` to compare.
+  * Other writers of the same row: `coach_write_game_note` (`:5132ff`, the Coach's game-note tool during a turn) and `import_game_notes` (`:2903ff`, the tracking-sheet import, which merges into the stored note).
+* **Defect:** real bug, data loss. The dialog is a read-modify-write with no conflict check. Whatever another writer stored for the game between the dialog's load and its save is replaced by the dialog's draft: conclusion, every takeaway and every principle mark. d-20261209 (tracking-sheet merge, decisions.md:20164) rejected exactly this pattern for the sheet import ("a renderer read-modify-write through the board's save (overwrites a note the board saved meanwhile)"), but the board's own save still does it.
+* **Failure scenario:** the player asks the Coach "write a note for this game" and, while the turn is still running, opens the game note dialog on the board (or has the same game's dialog open in a second window). The dialog loads no note, or the older one. The Coach's tool stores its conclusion and takeaways. The player adds one line in the dialog and presses Save. The note now holds only the player's draft, and the Coach's takeaways are gone without any notice. The Coach's change record still says it wrote them, and undoing that change restores the state before the Coach, not the Coach's text. The same happens with a tracking-sheet import run on the Coach page in another window while the board's dialog is open.
+* **Options:**
+  1. **Recommended:** add an optimistic check. Send the loaded note's `updatedAt` (or `null` for "no note") with `SaveGameNoteInput`. Make `save_game_note` refuse with a new `NotebookError::Conflict` when the stored `UpdatedAt` differs. The dialog then shows "This note changed meanwhile" with a reload that lays the draft over the new note using `mergeProposal`'s rules. Add a store test (load, write by `coach_write_game_note`, save with the old stamp → conflict, nothing written) and a dialog test.
+  2. Have the dialog reload and warn when `coachNotebookRevisionAtom` changes while it is open. That is smaller, but it does not cover a second window or the sheet import, and it races the save.
+* **Proof:** after the fix, a `notebook.rs` test that reads a note, writes it through `coach_write_game_note`, and then calls `save_game_note` with the first read's stamp gets the conflict error, and the stored takeaways are the Coach's. A `GameNoteDialog` test shows the conflict message instead of closing.
+* **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `GameNoteDialog` save, `save_game_note`/`write_game_note`, `coach_write_game_note` and `import_game_notes`. Not run.
