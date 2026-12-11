@@ -33523,3 +33523,18 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
   2. Join the lines into one, like task comments. Not recommended, because it drops the player's paragraphs.
 * **Proof:** after the fix, `export_markdown` for one session note and one event, each with "a\n\n## b", has every note line indented under its bullet.
 * **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `append_markdown_calendar` and the session-note export. Not run.
+
+---
+
+## 2026-12-11 — filed through the inbox spool
+
+### e2e "a late game stays in place when headings above it load" fails in CI because the late row has left the scroll viewport when its position is read
+
+* **ID:** f-20261211-09 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Test run 48746602109 on 62a60ba8c (job `e2e (3/3)`), Claude Code 2026-12-11
+* **Where:** `e2e/files-preview.spec.ts:493` (`relativeTop` in "files-preview: a late game stays in place when headings above it load"), `src/components/panels/info/GameSelector.tsx` (virtualised rows and scroll anchor).
+* **Failure scenario:** CI `e2e (3/3)` failed with `locator.evaluate: TypeError: Cannot read properties of null (reading 'getBoundingClientRect')` at `files-preview.spec.ts:493`, called from `:498`, right after the test scrolls the viewport to its end. `element.closest(".mantine-ScrollArea-viewport")` returned null, so the element the `late` locator resolved to was not inside the list's scroll viewport at that moment (unmounted or re-rendered by the virtualiser between resolution and evaluation). 1 failed, 321 passed. The commit (62a60ba8c, a findings-ledger close) changes no code; the previous master run on b4d13e0f3 was green. A different failure mode from f-20261206-03 (position moved), which was fixed in 4e0703de9.
+* **Defect:** Unconfirmed: either the test reads the row before the virtualiser has settled after the jump to the list end (test defect), or the row the user sees at the end is unmounted and remounted when headings above arrive (visible flicker of the late row). Related: f-20261206-03, f-20261206-01, f-20261113-02.
+* **Proof:** the journey passes repeatedly under CI-like load (e2e container, parallel workers, slowed `read_games`), and a product cause, if found, has a unit test that goes red with the fix reverted.
+* **CI run:** 48746602109
