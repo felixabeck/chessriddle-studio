@@ -8,6 +8,8 @@ import {
   Stack,
   Text,
   Title,
+  UnstyledButton,
+  VisuallyHidden,
 } from "@mantine/core";
 import { AlertCircle, Settings } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -21,12 +23,52 @@ import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coach
 import { MistakeCategoriesDialog } from "./MistakeCategoriesDialog";
 import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
 
+/** One kind of mistake in the summary: its total over the window, `id` null for takeaways without a kind. */
+interface TallyKindTotal {
+  id: string | null;
+  name: string;
+  total: number;
+}
+
+/** How strongly a per-game cell is tinted: one, two, or three and more takeaways of a kind. */
+function heatLevel(count: number): 0 | 1 | 2 | 3 {
+  if (count <= 0) return 0;
+  if (count >= 3) return 3;
+  return count as 1 | 2;
+}
+
+function HeatCell({ count, testId }: { count: number; testId: string }) {
+  const level = heatLevel(count);
+  return (
+    <td className={classes.tallyHeatCell} data-testid={testId}>
+      <span className={classes.tallyHeat} data-level={level}>
+        {level === 0 ? (
+          <>
+            <span className={classes.tallyHeatEmpty} aria-hidden />
+            <VisuallyHidden>0</VisuallyHidden>
+          </>
+        ) : (
+          count
+        )}
+      </span>
+    </td>
+  );
+}
+
 export function MistakeTallyCard({
   reloadKey,
+  activeCategoryId,
+  onFilterCategory,
+  onOpenNote,
   onStoreFatal,
   onCategoriesChanged,
 }: {
   reloadKey: number;
+  /** The kind of mistake the game-note list is narrowed to, if any. */
+  activeCategoryId: string | null;
+  onFilterCategory: (categoryId: string | null) => void;
+  /** Brings the game note of a tally row into view. */
+  onOpenNote: (analysisKey: string) => void;
   onStoreFatal: (state: NotebookStoreFatalState) => void;
   onCategoriesChanged: () => void;
 }) {
@@ -81,25 +123,28 @@ export function MistakeTallyCard({
 
   const showUncategorized = (tally?.uncategorizedTotal ?? 0) > 0;
 
-  const tallyScale = useMemo(() => {
-    if (!tally) return 0;
-    let maxVal = 0;
-    for (const total of tally.categoryTotals) {
-      if (total > maxVal) maxVal = total;
+  // The summary ranks the kinds by their total, most frequent first; equal totals keep the
+  // user's category order.
+  const kindTotals = useMemo<TallyKindTotal[]>(() => {
+    if (!tally) return [];
+    const totals: TallyKindTotal[] = tally.categories.map((cat, idx) => ({
+      id: cat.id,
+      name: cat.name,
+      total: tally.categoryTotals[idx] ?? 0,
+    }));
+    if (showUncategorized) {
+      totals.push({
+        id: null,
+        name: t("Coach.Notebook.GameNote.NoCategory"),
+        total: tally.uncategorizedTotal,
+      });
     }
-    if (showUncategorized && tally.uncategorizedTotal > maxVal) {
-      maxVal = tally.uncategorizedTotal;
-    }
-    for (const row of tally.rows) {
-      for (const count of row.categoryCounts) {
-        if (count > maxVal) maxVal = count;
-      }
-      if (showUncategorized && row.uncategorizedCount > maxVal) {
-        maxVal = row.uncategorizedCount;
-      }
-    }
-    return maxVal;
-  }, [showUncategorized, tally]);
+    return totals
+      .map((kind, order) => ({ kind, order }))
+      .sort((a, b) => b.kind.total - a.kind.total || a.order - b.order)
+      .map(({ kind }) => kind);
+  }, [showUncategorized, t, tally]);
+  const maxKindTotal = kindTotals.reduce((max, kind) => Math.max(max, kind.total), 0);
 
   // Hide the tally card when loaded with no game notes yet (or cancelled before any data) and no error.
   // A reload keeps what the last answer showed, hidden included (2026-12-10).
@@ -181,124 +226,138 @@ export function MistakeTallyCard({
           )}
 
           {!error && tally && tally.totalNotesInWindow > 0 && hasColumns && (
-            <div
-              className={classes.tallyScroll}
-              role="region"
-              aria-label={t("Coach.Notebook.Tally.Title")}
-              tabIndex={0}
-              data-testid="mistake-tally-table-wrap"
-            >
-              <table className={classes.tallyTable} data-testid="mistake-tally-table">
-                <thead>
-                  <tr>
-                    <th scope="col" className={classes.tallyGameCol}>
-                      {t("Files.FileType.Game")}
-                    </th>
-                    {tally.categories.map((cat) => (
-                      <th
-                        key={cat.id}
-                        scope="col"
-                        className={classes.tallyCatCol}
-                        data-testid={`tally-col-${cat.id}`}
-                      >
-                        {cat.name}
-                      </th>
-                    ))}
-                    {showUncategorized && (
-                      <th
-                        scope="col"
-                        className={classes.tallyCatCol}
-                        data-testid="tally-col-uncategorized"
-                      >
-                        {t("Coach.Notebook.GameNote.NoCategory")}
-                      </th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className={classes.tallyTotalRow} data-testid="tally-row-total">
-                    <th scope="row" className={classes.tallyGameCol}>
-                      {`${t("Board.Database.StatsTable.Total")} (${tally.totalNotesInWindow})`}
-                    </th>
-                    {tally.categories.map((cat, idx) => {
-                      const sum = tally.categoryTotals[idx] ?? 0;
-                      return (
-                        <td key={cat.id} className={classes.tallyCell}>
-                          <CoachMeter
-                            compact
-                            tone="mistakes"
-                            fraction={tallyScale > 0 && sum > 0 ? sum / tallyScale : null}
-                            value={String(sum)}
-                            muted={sum === 0}
-                            data-testid={`tally-sum-${cat.id}`}
-                          />
-                        </td>
-                      );
-                    })}
-                    {showUncategorized && (
-                      <td className={classes.tallyCell}>
-                        <CoachMeter
-                          compact
-                          tone="mistakes"
-                          fraction={
-                            tallyScale > 0 && tally.uncategorizedTotal > 0
-                              ? tally.uncategorizedTotal / tallyScale
-                              : null
-                          }
-                          value={String(tally.uncategorizedTotal)}
-                          muted={tally.uncategorizedTotal === 0}
-                          data-testid="tally-sum-uncategorized"
-                        />
-                      </td>
-                    )}
-                  </tr>
+            <>
+              <Text size="sm" c="dimmed" data-testid="mistake-tally-caption">
+                {t("Coach.Notebook.Tally.Caption", { count: tally.totalNotesInWindow })}
+              </Text>
 
-                  {tally.rows.map((row) => (
-                    <tr key={row.analysisKey} data-testid={`tally-row-${row.analysisKey}`}>
-                      <th scope="row" className={classes.tallyGameCol}>
-                        <span className={classes.tallyGameName}>
-                          {row.white || "?"} – {row.black || "?"}
-                        </span>
-                        {row.date && <span className={classes.tallyGameDate}>{row.date}</span>}
+              <div
+                className={classes.tallySummary}
+                role="group"
+                aria-label={t("Coach.Notebook.Tally.SummaryLabel")}
+                data-testid="mistake-tally-summary"
+              >
+                {kindTotals.map((kind) => {
+                  const meter = (
+                    <CoachMeter
+                      tone="mistakes"
+                      track
+                      fraction={
+                        maxKindTotal > 0 && kind.total > 0 ? kind.total / maxKindTotal : null
+                      }
+                      value={String(kind.total)}
+                      muted={kind.total === 0}
+                      data-testid={`tally-sum-${kind.id ?? "uncategorized"}`}
+                    />
+                  );
+                  if (kind.id === null) {
+                    return (
+                      <div
+                        key="uncategorized"
+                        className={classes.tallySummaryRow}
+                        data-testid="tally-summary-uncategorized"
+                      >
+                        <span className={classes.tallySummaryName}>{kind.name}</span>
+                        {meter}
+                      </div>
+                    );
+                  }
+                  const categoryId = kind.id;
+                  const active = activeCategoryId === categoryId;
+                  return (
+                    <UnstyledButton
+                      key={categoryId}
+                      className={classes.tallySummaryRow}
+                      data-active={active || undefined}
+                      aria-pressed={active}
+                      onClick={() => onFilterCategory(active ? null : categoryId)}
+                      data-testid={`tally-summary-${categoryId}`}
+                    >
+                      <span className={classes.tallySummaryName}>{kind.name}</span>
+                      {meter}
+                    </UnstyledButton>
+                  );
+                })}
+              </div>
+
+              <div
+                className={classes.tallyScroll}
+                role="region"
+                aria-label={t("Coach.Notebook.Tally.GamesLabel")}
+                tabIndex={0}
+                data-testid="mistake-tally-table-wrap"
+              >
+                <table className={classes.tallyTable} data-testid="mistake-tally-table">
+                  <thead>
+                    <tr>
+                      <th scope="col" className={classes.tallyGameCol}>
+                        {t("Files.FileType.Game")}
                       </th>
-                      {tally.categories.map((cat, idx) => {
-                        const count = row.categoryCounts[idx] ?? 0;
-                        return (
-                          <td key={cat.id} className={classes.tallyCell}>
-                            <CoachMeter
-                              compact
-                              tone="mistakes"
-                              soft
-                              fraction={tallyScale > 0 && count > 0 ? count / tallyScale : null}
-                              value={String(count)}
-                              muted={count === 0}
-                              data-testid={`tally-cell-${row.analysisKey}-${cat.id}`}
-                            />
-                          </td>
-                        );
-                      })}
+                      {tally.categories.map((cat) => (
+                        <th
+                          key={cat.id}
+                          scope="col"
+                          className={classes.tallyCatCol}
+                          data-active={activeCategoryId === cat.id || undefined}
+                          data-testid={`tally-col-${cat.id}`}
+                        >
+                          {cat.name}
+                        </th>
+                      ))}
                       {showUncategorized && (
-                        <td className={classes.tallyCell}>
-                          <CoachMeter
-                            compact
-                            tone="mistakes"
-                            soft
-                            fraction={
-                              tallyScale > 0 && row.uncategorizedCount > 0
-                                ? row.uncategorizedCount / tallyScale
-                                : null
-                            }
-                            value={String(row.uncategorizedCount)}
-                            muted={row.uncategorizedCount === 0}
-                            data-testid={`tally-cell-${row.analysisKey}-uncategorized`}
-                          />
-                        </td>
+                        <th
+                          scope="col"
+                          className={classes.tallyCatCol}
+                          data-testid="tally-col-uncategorized"
+                        >
+                          {t("Coach.Notebook.GameNote.NoCategory")}
+                        </th>
                       )}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {tally.rows.map((row) => (
+                      <tr
+                        key={row.analysisKey}
+                        className={classes.tallyRow}
+                        onClick={() => onOpenNote(row.analysisKey)}
+                        data-testid={`tally-row-${row.analysisKey}`}
+                      >
+                        <th scope="row" className={classes.tallyGameCol}>
+                          <UnstyledButton
+                            className={classes.tallyGameButton}
+                            onClick={(event) => {
+                              // The row's own click opens the note once.
+                              event.stopPropagation();
+                              onOpenNote(row.analysisKey);
+                            }}
+                            data-testid={`tally-open-${row.analysisKey}`}
+                          >
+                            <span className={classes.tallyGameName}>
+                              {row.white || "?"} – {row.black || "?"}
+                            </span>
+                            {row.date && <span className={classes.tallyGameDate}>{row.date}</span>}
+                          </UnstyledButton>
+                        </th>
+                        {tally.categories.map((cat, idx) => (
+                          <HeatCell
+                            key={cat.id}
+                            count={row.categoryCounts[idx] ?? 0}
+                            testId={`tally-cell-${row.analysisKey}-${cat.id}`}
+                          />
+                        ))}
+                        {showUncategorized && (
+                          <HeatCell
+                            count={row.uncategorizedCount}
+                            testId={`tally-cell-${row.analysisKey}-uncategorized`}
+                          />
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
 
           {!error && tally && tally.totalNotesInWindow > 0 && !hasColumns && (

@@ -3961,7 +3961,11 @@ coachChanged: boolean }
 export type GameNoteFactsCategoryCount = { categoryId: string | null; categoryName: string | null; count: number }
 export type GameNoteFactsQuery = { startDateKey: string; endDateKey: string }
 export type GameNoteFactsSummary = { noteCount: number; takeawaysByCategory: GameNoteFactsCategoryCount[]; principlesKept: number; principlesBroken: number }
-export type GameNoteListQuery = { includeArchived: boolean; search: string | null; limit: number; offset: number }
+export type GameNoteListQuery = { includeArchived: boolean; search: string | null; 
+/**
+ * Only notes with at least one takeaway of this kind of mistake (the filter in the tally summary).
+ */
+categoryId?: string | null; limit: number; offset: number }
 export type GameNoteListResult = { notes: GameNote[]; total: number; counts: NotebookKindCounts; categories: MistakeCategory[]; latestBackupDate: string | null }
 export type GameNotePrincipleMark = { principleId: string; principleTitle: string; kept: boolean }
 /**

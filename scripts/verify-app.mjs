@@ -9916,33 +9916,36 @@ export function evaluateCoachNotebookGameNotesView({
   }
   const matchingRow = tallyGameRows.find((row) =>
     categoryIndices.every(
-      ({ idx }) => row?.cellValues?.[idx] === "1" && Boolean(row?.cellBars?.[idx]),
+      ({ idx }) => row?.cellValues?.[idx] === "1" && Boolean(row?.cellTinted?.[idx]),
     ),
   );
   if (!matchingRow) {
     throw new Error(
-      `mistake tally missing game row with count 1 and bar in both categories: ${JSON.stringify(tallyGameRows)}`,
+      `mistake tally missing game row with tinted count 1 in both categories: ${JSON.stringify(tallyGameRows)}`,
     );
   }
 }
 
-export function evaluateCoachNotebookCoachNotesTab({
-  tabPresent,
-  tabText,
+/** CN16: the Coach's notes live on Profile since step 21, and the Notebook has no tab for them. */
+export function evaluateCoachProfileCoachNotes({
+  notebookTabPresent,
+  profileNotesPresent,
   emptyCardVisible,
   entryCardCount,
 }) {
-  if (!tabPresent) {
-    throw new Error("Notebook Coach's notes tab is missing");
+  if (notebookTabPresent) {
+    throw new Error("Notebook still shows a Coach's notes tab");
   }
-  if (typeof tabText !== "string" || !tabText.includes("0")) {
-    throw new Error(`Coach's notes tab missing empty count 0: ${String(tabText)}`);
+  if (!profileNotesPresent) {
+    throw new Error("Profile is missing the Coach's notes");
   }
   if (!emptyCardVisible) {
-    throw new Error("Coach's notes tab did not show the empty state card");
+    throw new Error("Coach's notes on Profile did not show the empty state card");
   }
   if (entryCardCount !== 0) {
-    throw new Error(`Coach's notes tab expected 0 entry cards, got ${String(entryCardCount)}`);
+    throw new Error(
+      `Coach's notes on Profile expected 0 entry cards, got ${String(entryCardCount)}`,
+    );
   }
 }
 
@@ -10143,25 +10146,40 @@ async function verifyCoachNotebookGameNotesTab(session) {
         !!document.querySelector('[data-testid="mistake-tally-table"]')
     `),
   );
+  // Game notes start collapsed: Expand all shows their takeaways.
+  const expandAll = await reachableStableCoordinates(
+    session,
+    "Game notes Expand all",
+    "document.querySelector('[data-testid=\"notebook-expand-all\"]')",
+  );
+  await clickAt(session, expandAll.x, expandAll.y);
+  await waitFor("game note takeaways shown", () =>
+    session.execute(
+      "return !!document.querySelector('[data-testid^=\"game-note-takeaways-list-\"]')",
+    ),
+  );
   const gameNotesObservation = await session.execute(`
     const table = document.querySelector('[data-testid="mistake-tally-table"]');
-    const tallyColumns = table
-      ? [...table.querySelectorAll('thead th[data-testid^="tally-col-"]')].map(th => th.textContent.trim())
+    const columnEls = table
+      ? [...table.querySelectorAll('thead th[data-testid^="tally-col-"]')]
       : [];
-    const totalRow = table?.querySelector('tr[data-testid="tally-row-total"]');
-    const totalMeters = totalRow
-      ? [...totalRow.querySelectorAll('[data-testid^="tally-sum-"]')]
-      : [];
-    const tallyTotalValues = totalMeters.map(el => el.textContent.trim());
-    const tallyTotalBars = totalMeters.map(el => !!el.querySelector('[data-bar-fill]'));
+    const tallyColumns = columnEls.map(th => th.textContent.trim());
+    // The summary holds each kind's total; read it in the grid's column order.
+    const totalMeters = columnEls.map(th =>
+      document.querySelector(
+        '[data-testid="' + th.dataset.testid.replace("tally-col-", "tally-sum-") + '"]',
+      ),
+    );
+    const tallyTotalValues = totalMeters.map(el => el?.textContent.trim() ?? null);
+    const tallyTotalBars = totalMeters.map(el => !!el?.querySelector('[data-bar-fill]'));
     const gameRowEls = table
-      ? [...table.querySelectorAll('tbody tr[data-testid^="tally-row-"]:not([data-testid="tally-row-total"])')]
+      ? [...table.querySelectorAll('tbody tr[data-testid^="tally-row-"]')]
       : [];
     const tallyGameRows = gameRowEls.map(row => {
       const cells = [...row.querySelectorAll('[data-testid^="tally-cell-"]')];
       return {
         cellValues: cells.map(el => el.textContent.trim()),
-        cellBars: cells.map(el => !!el.querySelector('[data-bar-fill]')),
+        cellTinted: cells.map(el => (el.querySelector('[data-level]')?.getAttribute('data-level') ?? "0") !== "0"),
       };
     });
     return {
@@ -11406,31 +11424,36 @@ async function verifyCoachNotebook({ profileDirectory } = {}) {
       },
     );
 
-    await assertion("CN16 Coach notebook shows the Coach's notes tab and it is empty", async () => {
-      if (!restarted) throw new Error("CN4 restart did not succeed");
-      await openCoachNotebookSection(session);
-      const coachNotesTab = await reachableStableCoordinates(
-        session,
-        "Notebook Coach's notes tab",
-        "document.querySelector('[data-testid=\"notebook-tab-coachNote\"]')",
-      );
-      await clickAt(session, coachNotesTab.x, coachNotesTab.y);
-      await waitFor("Coach's notes tab settled", () =>
-        session.execute(`
-            return !document.querySelector('[data-testid="notebook-loading"]') &&
+    await assertion(
+      "CN16 the Coach's notes sit on Profile and are empty, and the Notebook has no Coach's notes tab",
+      async () => {
+        if (!restarted) throw new Error("CN4 restart did not succeed");
+        await openCoachNotebookSection(session);
+        const notebookTabPresent = await session.execute(
+          "return !!document.querySelector('[data-testid=\"notebook-tab-coachNote\"]')",
+        );
+        await openCoachSection(session, {
+          label: "Profile",
+          sectionTestId: "coach-profile-section",
+          settledExpr: `
+            return !!document.querySelector('[data-testid="coach-profile-notes"]') &&
+              !document.querySelector('[data-testid="notebook-loading"]') &&
               !!document.querySelector('[data-testid="notebook-empty-coach-notes"]')
-          `),
-      );
-      const coachNotesObservation = await session.execute(`
+          `,
+        });
+        const coachNotesObservation = await session.execute(`
+          const notes = document.querySelector('[data-testid="coach-profile-notes"]');
           return {
-            tabPresent: !!document.querySelector('[data-testid="notebook-tab-coachNote"]'),
-            tabText: document.querySelector('[data-testid="notebook-tab-coachNote"]')?.innerText ?? "",
-            emptyCardVisible: !!document.querySelector('[data-testid="notebook-empty-coach-notes"]'),
-            entryCardCount: document.querySelectorAll('[data-testid^="notebook-entry-card-"]').length,
+            profileNotesPresent: !!notes,
+            emptyCardVisible: !!notes?.querySelector('[data-testid="notebook-empty-coach-notes"]'),
+            entryCardCount: notes
+              ? notes.querySelectorAll('[data-testid^="notebook-entry-card-"]').length
+              : -1,
           };
         `);
-      evaluateCoachNotebookCoachNotesTab(coachNotesObservation);
-    });
+        evaluateCoachProfileCoachNotes({ notebookTabPresent, ...coachNotesObservation });
+      },
+    );
 
     await assertion(
       "CN17 without an AI connection, Coach page shows the introduction card with Open settings and header has no Ask the Coach button",

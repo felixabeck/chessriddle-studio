@@ -18,6 +18,8 @@ import { notifications } from "@mantine/notifications";
 import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
 import {
   AlertCircle,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Ellipsis,
   FileInput,
   FileOutput,
@@ -79,7 +81,7 @@ import {
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
 } from "./coachPageState";
-import { GameNoteCard } from "./GameNoteCard";
+import { GameNoteCard, gameNoteCardId } from "./GameNoteCard";
 import { GameNoteDialog } from "./GameNoteDialog";
 import { MistakeTallyCard } from "./MistakeTallyCard";
 import { NotebookEntryCard } from "./NotebookEntryCard";
@@ -171,6 +173,15 @@ export function NotebookSection({
   const jotaiStore = useJotaiStore();
   const kindDescriptionIdPrefix = useId();
   const [search, setSearch] = useState("");
+  // The kind of mistake the game-note list is narrowed to, chosen in the tally's summary.
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  // Game notes shown with their takeaways; every other note is collapsed.
+  const [expandedNotes, setExpandedNotes] = useState<ReadonlySet<string>>(() => new Set());
+  // A game note the tally asked to bring into view, until the list holds it.
+  const [noteToReveal, setNoteToReveal] = useState<string | null>(null);
+  // The request token of the last list read (not a further page) that ended cancelled: while it is
+  // still the newest read, the list it was to show will not come.
+  const [cancelledListReadToken, setCancelledListReadToken] = useState(0);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const [loadedPage, setLoadedPage] = useState<LoadedPage | null>(null);
@@ -234,9 +245,10 @@ export function NotebookSection({
   const isGameNoteTab = kind === "gameNote";
 
   const isCoachNoteTab = kind === "coachNote";
+  const activeCategoryFilter = isGameNoteTab ? categoryFilter : null;
   const currentQueryKey = useMemo(
-    () => JSON.stringify([kind, showArchived, trimmedSearch]),
-    [kind, showArchived, trimmedSearch],
+    () => JSON.stringify([kind, showArchived, trimmedSearch, activeCategoryFilter]),
+    [kind, showArchived, trimmedSearch, activeCategoryFilter],
   );
 
   // What the list shows, for a reload of the same query (a Coach answer, an import, an undo).
@@ -285,6 +297,7 @@ export function NotebookSection({
               tauri.notebookListGameNotes({
                 includeArchived: showArchived,
                 search: trimmedSearch === "" ? null : trimmedSearch,
+                categoryId: activeCategoryFilter,
                 limit: GAME_NOTE_PAGE_SIZE,
                 offset: from,
               }),
@@ -350,7 +363,10 @@ export function NotebookSection({
       } catch (error) {
         if (!mountedRef.current || requestTokenRef.current !== token) return;
         const code = notebookErrorCode(error);
-        if (code === "cancelled") return;
+        if (code === "cancelled") {
+          if (!append) setCancelledListReadToken(token);
+          return;
+        }
         if (isNotebookStoreFatalError(code)) {
           setStoreFatal(code);
           setListError(null);
@@ -364,7 +380,7 @@ export function NotebookSection({
         }
       }
     },
-    [currentQueryKey, kind, searchError, showArchived, trimmedSearch],
+    [activeCategoryFilter, currentQueryKey, kind, searchError, showArchived, trimmedSearch],
   );
 
   useEffect(() => {
@@ -675,6 +691,114 @@ export function NotebookSection({
     return map;
   }, [categories]);
 
+  // A kind removed in Manage categories no longer narrows the list.
+  const gameNotesLoaded = loadedGameNotes !== null;
+  useEffect(() => {
+    if (categoryFilter !== null && gameNotesLoaded && !categoriesById.has(categoryFilter)) {
+      setCategoryFilter(null);
+    }
+  }, [categoriesById, categoryFilter, gameNotesLoaded]);
+
+  const toggleNoteExpanded = useCallback((note: GameNote) => {
+    setExpandedNotes((prev) => {
+      const next = new Set(prev);
+      if (next.has(note.analysisKey)) {
+        next.delete(note.analysisKey);
+      } else {
+        next.add(note.analysisKey);
+      }
+      return next;
+    });
+  }, []);
+  const allNotesExpanded =
+    gameNotes.length > 0 && gameNotes.every((note) => expandedNotes.has(note.analysisKey));
+
+  // A tally row brings its note into view, expanded: the list reads further pages until it holds
+  // the note, and drops a search or kind filter that hides it. The request ends when the note is
+  // gone, the tab is left, the list fails, or a read brings nothing (a cancelled or fatal read),
+  // so it never retries on its own.
+  const gameNotesQueryLoaded = loadedGameNotes?.queryKey === currentQueryKey;
+  // The further page the request last read: its query, offset and request token.
+  const revealPageReadRef = useRef<{ key: string; offset: number; token: number } | null>(null);
+  useEffect(() => {
+    if (noteToReveal === null) {
+      revealPageReadRef.current = null;
+      return;
+    }
+    if (!isGameNoteTab || listError !== null || storeFatal !== null) {
+      setNoteToReveal(null);
+      return;
+    }
+    if (searchError !== null) {
+      setSearch("");
+      return;
+    }
+    if (loading || loadingMore) return;
+    if (!gameNotesQueryLoaded) {
+      // `fetchPage` takes its token synchronously and the list effect runs before this one, so a
+      // read started in this commit already counts as newer than the cancelled one.
+      if (cancelledListReadToken !== 0 && cancelledListReadToken === requestTokenRef.current) {
+        setNoteToReveal(null);
+      }
+      return;
+    }
+    if (gameNotes.some((note) => note.analysisKey === noteToReveal)) {
+      setExpandedNotes((prev) => (prev.has(noteToReveal) ? prev : new Set(prev).add(noteToReveal)));
+      setNoteToReveal(null);
+      requestAnimationFrame(() => {
+        const card = document.getElementById(gameNoteCardId(noteToReveal));
+        if (!card) return;
+        const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        card.scrollIntoView?.({ block: "start", behavior: reduceMotion ? "auto" : "smooth" });
+        card.focus({ preventScroll: true });
+      });
+      return;
+    }
+    if (gameNotes.length < gameNotesTotal) {
+      const lastRead = revealPageReadRef.current;
+      if (
+        lastRead?.key === currentQueryKey &&
+        lastRead.offset === gameNotes.length &&
+        lastRead.token === requestTokenRef.current
+      ) {
+        // The page read for this offset was the newest read and came back without new notes
+        // (cancelled or fatal). A newer read (a reload) superseding it reads the page again.
+        setNoteToReveal(null);
+        return;
+      }
+      void fetchPage(gameNotes.length, true);
+      // `fetchPage` takes its token synchronously.
+      revealPageReadRef.current = {
+        key: currentQueryKey,
+        offset: gameNotes.length,
+        token: requestTokenRef.current,
+      };
+      return;
+    }
+    if (trimmedSearch !== "" || activeCategoryFilter !== null) {
+      setSearch("");
+      setCategoryFilter(null);
+      return;
+    }
+    setNoteToReveal(null);
+  }, [
+    activeCategoryFilter,
+    cancelledListReadToken,
+    currentQueryKey,
+    fetchPage,
+    gameNotes,
+    gameNotesQueryLoaded,
+    gameNotesTotal,
+    isGameNoteTab,
+    listError,
+    loading,
+    loadingMore,
+    noteToReveal,
+    searchError,
+    storeFatal,
+    trimmedSearch,
+  ]);
+
   const editingGameNoteSnapshot = useMemo(
     () => (editingGameNote ? buildGameNoteSnapshotFromNote(editingGameNote) : null),
     [editingGameNote],
@@ -749,12 +873,13 @@ export function NotebookSection({
     totalAcrossKinds === 0 &&
     trimmedSearch === "" &&
     !showArchived;
-  const isSearchEmpty =
+  // The query (a search, or on the Game notes tab a kind of mistake) matches nothing.
+  const isQueryEmpty =
     hasQueryResult &&
     !listError &&
     searchError === null &&
     (isGameNoteTab ? gameNotes.length === 0 : entries.length === 0) &&
-    trimmedSearch !== "";
+    (trimmedSearch !== "" || activeCategoryFilter !== null);
   const isCurrentKindEmpty =
     !isGameNoteTab &&
     !isCoachNoteTab &&
@@ -763,7 +888,7 @@ export function NotebookSection({
     searchError === null &&
     entries.length === 0 &&
     !isWholeNotebookEmpty &&
-    !isSearchEmpty;
+    !isQueryEmpty;
   const isCoachNotesEmpty =
     isCoachNoteTab &&
     hasQueryResult &&
@@ -777,7 +902,8 @@ export function NotebookSection({
     !listError &&
     searchError === null &&
     gameNotes.length === 0 &&
-    trimmedSearch === "";
+    trimmedSearch === "" &&
+    activeCategoryFilter === null;
 
   const tabLabels: Record<CoachNotebookKind, string> = {
     principle: t("Coach.Notebook.Tab.Principles"),
@@ -1002,6 +1128,9 @@ export function NotebookSection({
             {isGameNoteTab && (
               <MistakeTallyCard
                 reloadKey={reloadNonce + notebookRevision}
+                activeCategoryId={activeCategoryFilter}
+                onFilterCategory={setCategoryFilter}
+                onOpenNote={setNoteToReveal}
                 onStoreFatal={setStoreFatal}
                 onCategoriesChanged={() => setReloadNonce((n) => n + 1)}
               />
@@ -1130,7 +1259,7 @@ export function NotebookSection({
               </Card>
             )}
 
-            {isSearchEmpty && (
+            {isQueryEmpty && (
               <Card
                 withBorder
                 radius="lg"
@@ -1139,14 +1268,26 @@ export function NotebookSection({
                 data-testid="notebook-empty-search"
               >
                 <Stack gap="sm" align="flex-start">
-                  <Text size="sm">{t("Coach.Notebook.EmptySearch.Body")}</Text>
+                  <Text size="sm">
+                    {trimmedSearch === ""
+                      ? t("Coach.Notebook.GameNote.KindFilterEmpty")
+                      : t("Coach.Notebook.EmptySearch.Body")}
+                  </Text>
                   <Button
                     size="xs"
                     variant="default"
-                    onClick={() => setSearch("")}
+                    onClick={() => {
+                      if (trimmedSearch === "") {
+                        setCategoryFilter(null);
+                      } else {
+                        setSearch("");
+                      }
+                    }}
                     data-testid="notebook-empty-clear-search"
                   >
-                    {t("Coach.Notebook.ClearSearch")}
+                    {trimmedSearch === ""
+                      ? t("Coach.Notebook.GameNote.ClearKindFilter")
+                      : t("Coach.Notebook.ClearSearch")}
                   </Button>
                 </Stack>
               </Card>
@@ -1193,13 +1334,61 @@ export function NotebookSection({
               </Card>
             )}
 
-            {isGameNoteTab && !isGameNotesEmpty && !isSearchEmpty && gameNotes.length > 0 && (
+            {isGameNoteTab && !isGameNotesEmpty && !isQueryEmpty && gameNotes.length > 0 && (
               <Stack gap="sm" data-testid="notebook-game-notes-list">
+                <div className={classes.gameNoteListBar}>
+                  {activeCategoryFilter !== null && (
+                    <Group gap="xs" wrap="nowrap" data-testid="notebook-kind-filter">
+                      <Text size="sm">
+                        {t("Coach.Notebook.GameNote.KindFilter", {
+                          kind: categoriesById.get(activeCategoryFilter) ?? "",
+                          count: gameNotesTotal,
+                        })}
+                      </Text>
+                      <IconAction
+                        variant="subtle"
+                        color="gray"
+                        size="sm"
+                        label={t("Coach.Notebook.GameNote.ClearKindFilter")}
+                        onClick={() => setCategoryFilter(null)}
+                        data-testid="notebook-kind-filter-clear"
+                      >
+                        <X size="0.875rem" strokeWidth={2} aria-hidden />
+                      </IconAction>
+                    </Group>
+                  )}
+                  <Button
+                    size="compact-sm"
+                    variant="subtle"
+                    className={classes.pushEnd}
+                    leftSection={
+                      allNotesExpanded ? (
+                        <ChevronsDownUp size="0.875rem" strokeWidth={2} aria-hidden />
+                      ) : (
+                        <ChevronsUpDown size="0.875rem" strokeWidth={2} aria-hidden />
+                      )
+                    }
+                    onClick={() =>
+                      setExpandedNotes(
+                        allNotesExpanded
+                          ? new Set()
+                          : new Set(gameNotes.map((note) => note.analysisKey)),
+                      )
+                    }
+                    data-testid="notebook-expand-all"
+                  >
+                    {allNotesExpanded
+                      ? t("Coach.Notebook.GameNote.CollapseAll")
+                      : t("Coach.Notebook.GameNote.ExpandAll")}
+                  </Button>
+                </div>
                 {gameNotes.map((note) => (
                   <GameNoteCard
                     key={note.analysisKey}
                     note={note}
                     categoriesById={categoriesById}
+                    expanded={expandedNotes.has(note.analysisKey)}
+                    onToggleExpanded={toggleNoteExpanded}
                     pending={pendingEntryId === note.analysisKey}
                     onOpenGame={(item) => void handleOpenGameNote(item)}
                     onOpenTakeaway={(item, takeaway) => void handleOpenTakeaway(item, takeaway)}
@@ -1225,7 +1414,7 @@ export function NotebookSection({
 
             {!isGameNoteTab &&
               !isWholeNotebookEmpty &&
-              !isSearchEmpty &&
+              !isQueryEmpty &&
               !isCurrentKindEmpty &&
               entries.length > 0 && (
                 <Stack gap="lg">

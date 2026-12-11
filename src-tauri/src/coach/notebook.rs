@@ -934,6 +934,9 @@ pub(crate) struct GameNotesImportResult {
 pub(crate) struct GameNoteListQuery {
     pub(crate) include_archived: bool,
     pub(crate) search: Option<String>,
+    /// Only notes with at least one takeaway of this kind of mistake (the filter in the tally summary).
+    #[serde(default)]
+    pub(crate) category_id: Option<String>,
     pub(crate) limit: u32,
     pub(crate) offset: u32,
 }
@@ -3071,13 +3074,29 @@ impl NotebookStore {
             return Err(NotebookError::InvalidInput);
         }
         let search_lower = normalize_search(query.search.as_deref())?;
+        let category_id = query.category_id;
+        if let Some(id) = category_id.as_deref() {
+            validate_id(id)?;
+        }
 
         self.run_db("list_game_notes", move |open, _max_entries, cancel| {
             let conn = &open.connection;
             let search_param = search_lower.as_deref();
+            let category_param = category_id.as_deref();
 
             let counts = count_notebook_kinds(conn, query.include_archived, search_param, cancel)?;
-            let total = counts.game_notes;
+            // The tab keeps the search's count; the list's own total also follows the kind filter.
+            let total = match category_param {
+                None => counts.game_notes,
+                Some(_) => conn.query_row(
+                    "SELECT COUNT(*) FROM GameNotes \
+                     WHERE (?1 IS NULL OR INSTR(SearchText, ?1) > 0) \
+                     AND (?2 IS NULL OR EXISTS (SELECT 1 FROM GameNoteTakeaways t \
+                       WHERE t.AnalysisKey = GameNotes.AnalysisKey AND t.CategoryId = ?2))",
+                    params![search_param, category_param],
+                    |row| row.get(0),
+                )?,
+            };
             let categories = fetch_all_mistake_categories(conn, cancel)?;
 
             let mut keys = Vec::new();
@@ -3085,13 +3104,15 @@ impl NotebookStore {
                 let mut stmt = conn.prepare(
                     "SELECT AnalysisKey FROM GameNotes \
                      WHERE (?1 IS NULL OR INSTR(SearchText, ?1) > 0) \
+                     AND (?4 IS NULL OR EXISTS (SELECT 1 FROM GameNoteTakeaways t \
+                       WHERE t.AnalysisKey = GameNotes.AnalysisKey AND t.CategoryId = ?4)) \
                      ORDER BY (DateKey IS NULL) ASC, DateKey DESC, UpdatedAt DESC, AnalysisKey ASC \
                      LIMIT ?2 OFFSET ?3",
                 )?;
-                let rows = stmt
-                    .query_map(params![search_param, query.limit, query.offset], |row| {
-                        row.get::<_, String>(0)
-                    })?;
+                let rows = stmt.query_map(
+                    params![search_param, query.limit, query.offset, category_param],
+                    |row| row.get::<_, String>(0),
+                )?;
                 for row in rows {
                     if cancel.is_cancelled() {
                         return Err(StoreOpError::Cancelled);
@@ -14098,6 +14119,7 @@ mod tests {
                 .list_game_notes(GameNoteListQuery {
                     include_archived: true,
                     search: None,
+                    category_id: None,
                     limit: MAX_GAME_NOTES_PAGE_LIMIT,
                     offset: 0,
                 })
@@ -14455,6 +14477,7 @@ mod tests {
                 .list_game_notes(GameNoteListQuery {
                     include_archived: false,
                     search: None,
+                    category_id: None,
                     limit: 0,
                     offset: 0,
                 })
@@ -14466,6 +14489,7 @@ mod tests {
                 .list_game_notes(GameNoteListQuery {
                     include_archived: false,
                     search: None,
+                    category_id: None,
                     limit: MAX_GAME_NOTES_PAGE_LIMIT + 1,
                     offset: 0,
                 })
@@ -14477,6 +14501,7 @@ mod tests {
                 .list_game_notes(GameNoteListQuery {
                     include_archived: false,
                     search: Some("a".repeat(MAX_SEARCH_CHARS + 1)),
+                    category_id: None,
                     limit: 10,
                     offset: 0,
                 })
@@ -14527,6 +14552,7 @@ mod tests {
             .list_game_notes(GameNoteListQuery {
                 include_archived: false,
                 search: None,
+                category_id: None,
                 limit: 2,
                 offset: 0,
             })
@@ -14548,6 +14574,7 @@ mod tests {
             .list_game_notes(GameNoteListQuery {
                 include_archived: false,
                 search: None,
+                category_id: None,
                 limit: 2,
                 offset: 2,
             })
@@ -14568,6 +14595,7 @@ mod tests {
             .list_game_notes(GameNoteListQuery {
                 include_archived: false,
                 search: Some("ALICE".into()),
+                category_id: None,
                 limit: 50,
                 offset: 0,
             })
@@ -14580,6 +14608,7 @@ mod tests {
             .list_game_notes(GameNoteListQuery {
                 include_archived: false,
                 search: Some("ROOK LIFT".into()),
+                category_id: None,
                 limit: 50,
                 offset: 0,
             })
@@ -14597,6 +14626,7 @@ mod tests {
             .list_game_notes(GameNoteListQuery {
                 include_archived: false,
                 search: None,
+                category_id: None,
                 limit: 50,
                 offset: 0,
             })
@@ -14609,6 +14639,91 @@ mod tests {
                 .map(|c| (c.name.as_str(), c.sort_order))
                 .collect::<Vec<_>>(),
             vec![("Calculation", 0), ("Evaluation", 1)]
+        );
+    }
+
+    #[tokio::test]
+    async fn list_game_notes_filters_by_kind_of_mistake() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let cats = store
+            .list_mistake_categories(vec!["Calculation".into(), "Evaluation".into()])
+            .await
+            .unwrap();
+        let (cat_calc, cat_eval) = (cats[0].id.clone(), cats[1].id.clone());
+
+        let takeaway = |category: &str, text: &str| SaveGameNoteTakeawayInput {
+            moves_before: None,
+            position_fen: None,
+            move_san: None,
+            move_label: None,
+            category_id: Some(category.to_owned()),
+            text: text.into(),
+        };
+        let key_calc = sample_analysis_key("51");
+        let key_both = sample_analysis_key("52");
+        let key_eval = sample_analysis_key("53");
+        for (key, white, day, takeaways) in [
+            (&key_calc, "Anna", "01", vec![takeaway(&cat_calc, "calc")]),
+            (
+                &key_both,
+                "Berta",
+                "02",
+                vec![takeaway(&cat_calc, "calc"), takeaway(&cat_eval, "eval")],
+            ),
+            (&key_eval, "Anna", "03", vec![takeaway(&cat_eval, "eval")]),
+        ] {
+            let mut input = sample_game_note_input(key.clone());
+            input.white = white.into();
+            input.date = format!("2026.11.{day}");
+            input.date_key = Some(format!("202611{day}"));
+            input.takeaways = takeaways;
+            store.save_game_note(input).await.unwrap();
+        }
+
+        let query = |search: Option<&str>, category_id: Option<&str>| GameNoteListQuery {
+            include_archived: false,
+            search: search.map(str::to_owned),
+            category_id: category_id.map(str::to_owned),
+            limit: 50,
+            offset: 0,
+        };
+        let keys = |result: &GameNoteListResult| {
+            result
+                .notes
+                .iter()
+                .map(|n| n.analysis_key.clone())
+                .collect::<Vec<_>>()
+        };
+
+        // The kind filter narrows the list and its total; the tab count stays the search's.
+        let calc = store
+            .list_game_notes(query(None, Some(&cat_calc)))
+            .await
+            .unwrap();
+        assert_eq!(keys(&calc), vec![key_both.clone(), key_calc.clone()]);
+        assert_eq!(calc.total, 2);
+        assert_eq!(calc.counts.game_notes, 3);
+
+        // Search and kind filter combine.
+        let anna_eval = store
+            .list_game_notes(query(Some("anna"), Some(&cat_eval)))
+            .await
+            .unwrap();
+        assert_eq!(keys(&anna_eval), vec![key_eval.clone()]);
+        assert_eq!(anna_eval.total, 1);
+        assert_eq!(anna_eval.counts.game_notes, 2);
+
+        // A kind no takeaway carries lists nothing; a malformed id is refused.
+        let none = store
+            .list_game_notes(query(None, Some("no-such-kind")))
+            .await
+            .unwrap();
+        assert!(none.notes.is_empty());
+        assert_eq!(none.total, 0);
+        assert_eq!(
+            store.list_game_notes(query(None, Some(""))).await,
+            Err(NotebookError::InvalidInput)
         );
     }
 
@@ -14995,6 +15110,7 @@ mod tests {
             .list_game_notes(GameNoteListQuery {
                 include_archived: false,
                 search: None,
+                category_id: None,
                 limit: 50,
                 offset: 0,
             })
@@ -15008,6 +15124,7 @@ mod tests {
             .list_game_notes(GameNoteListQuery {
                 include_archived: true,
                 search: None,
+                category_id: None,
                 limit: 50,
                 offset: 0,
             })

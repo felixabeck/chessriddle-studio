@@ -1465,7 +1465,7 @@ test("Coach Notebook damaged state offers backup restore and start empty", async
     });
 });
 
-test("Coach Notebook Game notes tab renders mistake tally bars and game note cards", async ({
+test("Coach Notebook Game notes tab renders the mistake tally and collapsible game note cards", async ({
     page,
     mockScenario,
     assertAccessible,
@@ -1539,7 +1539,8 @@ test("Coach Notebook Game notes tab renders mistake tally bars and game note car
                             startFen,
                             orientation: "black",
                             mainlineSan: ["d4", "d5"],
-                            conclusion: "Active rook endgame saved the full point.",
+                            conclusion:
+                                "Active rook endgame saved the full point. I defended a worse middlegame for a long time, found counterplay on the queenside once the queens came off, and used the clock better than in my last games. The rook went behind the passed pawn at the right moment, and the king walked to the centre before my opponent's did.",
                             principleMarks: [],
                             takeaways: [
                                 {
@@ -1631,6 +1632,16 @@ test("Coach Notebook Game notes tab renders mistake tally bars and game note car
             .evaluate((element) => getComputedStyle(element).backgroundColor);
     expect(await markTint(keptChip)).not.toBe(await markTint(brokenChip));
 
+    // Notes start collapsed with their takeaways counted by kind; the first one is opened so the
+    // picture holds both forms.
+    await expect(page.getByTestId(`game-note-takeaways-list-${key2}`)).toHaveCount(0);
+    await expect(page.getByTestId(`game-note-kinds-${key2}`)).toHaveText(
+        "Own candidate move missed1",
+    );
+    await page.getByTestId(`game-note-toggle-${key1}`).click();
+    await expect(page.getByTestId(`game-note-takeaways-list-${key1}`)).toBeVisible();
+    await expect(page.getByTestId("tally-summary-cat-1")).toHaveAttribute("aria-pressed", "false");
+
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
     await assertNoHorizontalOverflow();
@@ -1639,6 +1650,33 @@ test("Coach Notebook Game notes tab renders mistake tally bars and game note car
     await expect(page).toHaveScreenshot("coach-notebook-game-notes.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+
+    // The collapsed note shows its conclusion's first two lines; opened, all of it.
+    const conclusion2 = page.getByTestId(`game-note-conclusion-${key2}`);
+    const lineHeight = await conclusion2.evaluate((element) =>
+        Number.parseFloat(getComputedStyle(element).lineHeight),
+    );
+    const collapsedHeight = (await conclusion2.boundingBox())!.height;
+    expect(collapsedHeight).toBeLessThanOrEqual(2 * lineHeight + 2);
+    expect(await conclusion2.evaluate((element) => element.scrollHeight)).toBeGreaterThan(
+        collapsedHeight + 1,
+    );
+
+    // A kind in the summary narrows the list and says so; the × lifts it.
+    await page.getByTestId("tally-summary-cat-1").click();
+    await expect(page.getByTestId("tally-summary-cat-1")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("notebook-kind-filter")).toContainText(
+        "Own candidate move missed",
+    );
+    await page.getByTestId("notebook-kind-filter-clear").click();
+    await expect(page.getByTestId("notebook-kind-filter")).toHaveCount(0);
+
+    // A game row brings its note into view, opened and focused.
+    await page.getByTestId(`tally-open-${key2}`).click();
+    await expect(page.getByTestId(`game-note-takeaways-list-${key2}`)).toBeVisible();
+    await expect(page.getByTestId(`game-note-card-${key2}`)).toBeFocused();
+    await expect(page.getByTestId(`game-note-card-${key2}`)).toBeInViewport();
+    expect((await conclusion2.boundingBox())!.height).toBeGreaterThan(collapsedHeight + 1);
 });
 
 test("Coach Notebook Principles tab renders kept-in-N-of-M meter on focused principles", async ({
@@ -6376,8 +6414,8 @@ test("Coach Game notes from annotated games: the counts before the button that n
     await expect(page.getByTestId("coach-notebook-section")).toContainText(
         "Black is better. My centre is weak and I am behind in development.",
     );
-    // The tally loads again after the save: its total row counts the two new notes.
-    await expect(page.getByTestId("tally-row-total")).toContainText("(2)");
+    // The tally loads again after the save: its caption counts the two new notes.
+    await expect(page.getByTestId("mistake-tally-caption")).toContainText("2 game notes");
     if (testInfo.project.name !== "coach-page-dark") {
         await page.mouse.move(10, 10);
         await waitForTransitionsSettled(page);

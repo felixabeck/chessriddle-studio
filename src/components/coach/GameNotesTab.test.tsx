@@ -2,7 +2,7 @@ import { MantineProvider } from "@mantine/core";
 import { createStore, Provider, useAtom } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import type {
   GameNote,
   GameNoteListResult,
@@ -12,6 +12,7 @@ import type {
   NotebookListResult,
 } from "@/bindings";
 import { NotebookCommandError } from "@/platform/coach";
+import { NOTEBOOK_MAX_SEARCH_CHARS } from "@/utils/coach/notebook";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import {
   coachGameNoteOpenRequestAtom,
@@ -295,6 +296,15 @@ async function renderSection(
   return store;
 }
 
+/** Opens a collapsed game note so its takeaways render. */
+async function expandNote(analysisKey: string) {
+  await act(async () => {
+    (
+      host.querySelector(`[data-testid="game-note-toggle-${analysisKey}"]`) as HTMLButtonElement
+    ).click();
+  });
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   host = document.createElement("div");
@@ -545,6 +555,7 @@ describe("Game notes tab (G5, G7)", () => {
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());
 
     await renderSection("gameNote", onNavigate);
+    await expandNote(note.analysisKey);
 
     // Invalid position takeaway renders text without board toggle or open button
     expect(host.querySelector('[data-testid="game-note-card-takeaway-tk-invalid"]')).not.toBeNull();
@@ -663,6 +674,7 @@ describe("Game notes tab (G5, G7)", () => {
       '[data-testid="notebook-search-input"]',
     ) as HTMLInputElement;
     expect(searchInput.placeholder).toBe("Coach.Notebook.GameNote.SearchPlaceholder");
+    await expandNote(note.analysisKey);
 
     // J13: move label and category/principle badges keep exact case without uppercase transform
     const takeawayEl = host.querySelector('[data-testid="game-note-card-takeaway-tk-1"]')!;
@@ -713,6 +725,7 @@ describe("Game notes tab (G5, G7)", () => {
 
     const store = await renderSection("gameNote");
     await act(async () => store.set(moveNotationTypeAtom, "symbols"));
+    await expandNote(note.analysisKey);
     const badge = host.querySelector(
       '[data-testid="game-note-card-takeaway-tk-1"] .mantine-Badge-root',
     );
@@ -908,7 +921,7 @@ describe("Game notes tab (G5, G7)", () => {
 });
 
 describe("Mistake tally (G5, G7, Contract-check difference 4)", () => {
-  test("renders proportional bar fills scaled to largest value, zero draws no fill, numbers as text, and toggles uncategorized column", async () => {
+  test("ranks the kinds by total with bars scaled to the largest, tints per-game counts by level, and toggles the uncategorized column", async () => {
     const note = makeGameNote();
     mocks.notebookListGameNotes.mockResolvedValue(
       makeGameNotesList({
@@ -917,16 +930,24 @@ describe("Mistake tally (G5, G7, Contract-check difference 4)", () => {
         counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
       }),
     );
-    // Max value in table is 4 (sum of cat-1).
-    // cat-1 sum = 4 -> 100%, cat-2 sum = 2 -> 50%
-    // row a: cat-1 = 3 -> 75%, cat-2 = 0 -> NO fill element
-    // row b: cat-1 = 1 -> 25%, cat-2 = 2 -> 50%
+    // cat-1 total = 4 -> 100%, cat-2 total = 2 -> 50%
+    // row a: cat-1 = 3 (level 3), cat-2 = 0 (dot, level 0)
+    // row b: cat-1 = 1 (level 1), cat-2 = 2 (level 2)
     // uncategorizedTotal = 0 -> no uncategorized column
     mocks.notebookMistakeTally.mockResolvedValueOnce(makeTally());
 
     await renderSection("gameNote");
 
     expect(host.querySelector('[data-testid="tally-col-uncategorized"]')).toBeNull();
+    expect(host.querySelector('[data-testid="mistake-tally-caption"]')!.textContent).toContain(
+      "Coach.Notebook.Tally.Caption",
+    );
+
+    // The summary lists the kinds most frequent first.
+    const summaryRows = Array.from(
+      host.querySelectorAll('[data-testid="mistake-tally-summary"] > *'),
+    ).map((row) => row.getAttribute("data-testid"));
+    expect(summaryRows).toEqual(["tally-summary-cat-1", "tally-summary-cat-2"]);
 
     const sumCat1 = host.querySelector('[data-testid="tally-sum-cat-1"]')!;
     expect(sumCat1.textContent).toBe("4");
@@ -936,14 +957,18 @@ describe("Mistake tally (G5, G7, Contract-check difference 4)", () => {
     expect(sumCat2.textContent).toBe("2");
     expect((sumCat2.querySelector("[data-bar-fill]") as HTMLElement).style.width).toBe("50%");
 
+    const level = (testId: string) =>
+      host.querySelector(`[data-testid="${testId}"] [data-level]`)!.getAttribute("data-level");
     const cellA1 = host.querySelector(`[data-testid="tally-cell-${"a".repeat(64)}-cat-1"]`)!;
     expect(cellA1.textContent).toBe("3");
-    expect((cellA1.querySelector("[data-bar-fill]") as HTMLElement).style.width).toBe("75%");
+    expect(level(`tally-cell-${"a".repeat(64)}-cat-1`)).toBe("3");
+    expect(level(`tally-cell-${"b".repeat(64)}-cat-1`)).toBe("1");
+    expect(level(`tally-cell-${"b".repeat(64)}-cat-2`)).toBe("2");
 
-    // Zero draws NO fill element, number still visible as text
+    // Zero is a dot, still read as 0 by assistive technology.
     const cellA2 = host.querySelector(`[data-testid="tally-cell-${"a".repeat(64)}-cat-2"]`)!;
     expect(cellA2.textContent).toBe("0");
-    expect(cellA2.querySelector("[data-bar-fill]")).toBeNull();
+    expect(level(`tally-cell-${"a".repeat(64)}-cat-2`)).toBe("0");
 
     // Switch window to "all" with uncategorized > 0 and removed category (only cat-1 present)
     mocks.notebookMistakeTally.mockResolvedValueOnce(
@@ -1077,7 +1102,7 @@ describe("Mistake tally (G5, G7, Contract-check difference 4)", () => {
     await renderSection("gameNote");
     expect(host.querySelector('[data-testid="mistake-tally-error"]')).not.toBeNull();
     expect(
-      host.querySelector('[data-testid="game-note-card-takeaway-tk-1"]')!.textContent,
+      host.querySelector(`[data-testid="game-note-kinds-${note.analysisKey}"]`)!.textContent,
     ).toContain("Calculation error");
 
     // J10 / K3: "Manage categories…" beside the tally opens MistakeCategoriesDialog and reloads both tally and list on close
@@ -1261,5 +1286,608 @@ describe("reloads after a Coach answer (2026-12-10)", () => {
     mocks.notebookMistakeTally.mockImplementationOnce(() => new Promise(() => {}));
     await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
     expect(host.querySelector('[data-testid="mistake-tally-card"]')).toBeNull();
+  });
+});
+
+describe("Game-note list navigation (collapsed notes, kind filter, tally rows)", () => {
+  const KEY_A = "a".repeat(64);
+  const KEY_B = "b".repeat(64);
+
+  test("notes start collapsed with their takeaways counted by kind; a note and the whole list expand and collapse", async () => {
+    const noteA = makeGameNote({
+      takeaways: [
+        {
+          id: "tk-1",
+          movesBefore: 1,
+          positionFen: AFTER_E4_FEN,
+          moveSan: "e5",
+          moveLabel: "1... e5",
+          categoryId: "cat-2",
+          text: "Double check tactical replies.",
+        },
+        {
+          id: "tk-2",
+          movesBefore: 0,
+          positionFen: null,
+          moveSan: null,
+          moveLabel: null,
+          categoryId: "cat-2",
+          text: "Second calculation slip.",
+        },
+        {
+          id: "tk-3",
+          movesBefore: 0,
+          positionFen: null,
+          moveSan: null,
+          moveLabel: null,
+          categoryId: null,
+          text: "Without a kind.",
+        },
+      ],
+    });
+    const noteB = makeGameNote({ analysisKey: KEY_B, white: "Marcus" });
+    mocks.notebookListGameNotes.mockResolvedValue(
+      makeGameNotesList({ notes: [noteA, noteB], total: 2 }),
+    );
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+
+    await renderSection("gameNote");
+
+    // Collapsed: no takeaway text, the kinds counted, the toggle names how many takeaways wait.
+    expect(host.querySelector(`[data-testid="game-note-takeaways-list-${KEY_A}"]`)).toBeNull();
+    expect(host.textContent).not.toContain("Second calculation slip.");
+    const kinds = host.querySelector(`[data-testid="game-note-kinds-${KEY_A}"]`)!;
+    expect(kinds.textContent).toContain("Calculation error2");
+    expect(kinds.textContent).toContain("Coach.Notebook.GameNote.NoCategory1");
+    const toggle = host.querySelector(
+      `[data-testid="game-note-toggle-${KEY_A}"]`,
+    ) as HTMLButtonElement;
+    expect(toggle.textContent).toContain("Coach.Notebook.GameNote.ShowTakeaways");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    await expandNote(KEY_A);
+    expect(host.querySelector(`[data-testid="game-note-takeaways-list-${KEY_A}"]`)).not.toBeNull();
+    expect(host.textContent).toContain("Second calculation slip.");
+    expect(host.querySelector(`[data-testid="game-note-kinds-${KEY_A}"]`)).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelector(`[data-testid="game-note-takeaways-list-${KEY_B}"]`)).toBeNull();
+
+    // Expand all opens every listed note; Collapse all closes them again.
+    const expandAll = () =>
+      host.querySelector('[data-testid="notebook-expand-all"]') as HTMLButtonElement;
+    expect(expandAll().textContent).toBe("Coach.Notebook.GameNote.ExpandAll");
+    await act(async () => expandAll().click());
+    expect(host.querySelector(`[data-testid="game-note-takeaways-list-${KEY_B}"]`)).not.toBeNull();
+    expect(expandAll().textContent).toBe("Coach.Notebook.GameNote.CollapseAll");
+    await act(async () => expandAll().click());
+    expect(host.querySelector(`[data-testid="game-note-takeaways-list-${KEY_A}"]`)).toBeNull();
+    expect(host.querySelector(`[data-testid="game-note-takeaways-list-${KEY_B}"]`)).toBeNull();
+  });
+
+  test("a note without takeaways whose conclusion is cut opens with Show more and closes with Show less", async () => {
+    // jsdom lays nothing out: the conclusion reports more height than its two-line box.
+    const scrollHeight = vi
+      .spyOn(HTMLElement.prototype, "scrollHeight", "get")
+      .mockReturnValue(120);
+    const clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
+    onTestFinished(() => {
+      scrollHeight.mockRestore();
+      clientHeight.mockRestore();
+    });
+    const note = makeGameNote({ takeaways: [], conclusion: "A long conclusion. ".repeat(20) });
+    mocks.notebookListGameNotes.mockResolvedValue(makeGameNotesList({ notes: [note], total: 1 }));
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+
+    await renderSection("gameNote");
+    const toggle = () =>
+      host.querySelector(`[data-testid="game-note-toggle-${KEY_A}"]`) as HTMLButtonElement | null;
+    const conclusion = () =>
+      host.querySelector(`[data-testid="game-note-conclusion-${KEY_A}"]`) as HTMLElement;
+    expect(toggle()!.textContent).toBe("Coach.Notebook.GameNote.ShowMore");
+    expect(conclusion().hasAttribute("data-clamped")).toBe(true);
+    await act(async () => toggle()!.click());
+    expect(toggle()!.textContent).toBe("Coach.Notebook.GameNote.ShowLess");
+    expect(conclusion().hasAttribute("data-clamped")).toBe(false);
+    await act(async () => toggle()!.click());
+    expect(toggle()!.textContent).toBe("Coach.Notebook.GameNote.ShowMore");
+  });
+
+  test("a conclusion longer than two lines keeps its toggle when it comes back open", async () => {
+    // With a line height to read, the conclusion is measured in lines, open or collapsed: an open
+    // note shows its whole text (scrollHeight equals clientHeight) and still knows it is long.
+    const getComputedStyleSpy = vi
+      .spyOn(window, "getComputedStyle")
+      .mockImplementation(() => ({ lineHeight: "20px" }) as CSSStyleDeclaration);
+    const scrollHeight = vi
+      .spyOn(HTMLElement.prototype, "scrollHeight", "get")
+      .mockReturnValue(100);
+    const clientHeight = vi
+      .spyOn(HTMLElement.prototype, "clientHeight", "get")
+      .mockReturnValue(100);
+    onTestFinished(() => {
+      getComputedStyleSpy.mockRestore();
+      scrollHeight.mockRestore();
+      clientHeight.mockRestore();
+    });
+    const note = makeGameNote({ takeaways: [], conclusion: "A long conclusion. ".repeat(20) });
+    mocks.notebookListGameNotes.mockResolvedValue(makeGameNotesList({ notes: [note], total: 1 }));
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+
+    const store = await renderSection("gameNote");
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-expand-all"]') as HTMLButtonElement).click();
+    });
+    // Leave the tab and come back: the card mounts open.
+    await act(async () => store.set(coachNotebookKindAtom, "principle"));
+    await act(async () => store.set(coachNotebookKindAtom, "gameNote"));
+    const toggle = host.querySelector(`[data-testid="game-note-toggle-${KEY_A}"]`);
+    expect(toggle?.textContent).toBe("Coach.Notebook.GameNote.ShowLess");
+
+    // Two lines of text are not longer than a collapsed note: no toggle.
+    scrollHeight.mockReturnValue(40);
+    clientHeight.mockReturnValue(40);
+    await act(async () => store.set(coachNotebookKindAtom, "principle"));
+    await act(async () => store.set(coachNotebookKindAtom, "gameNote"));
+    expect(host.querySelector(`[data-testid="game-note-toggle-${KEY_A}"]`)).toBeNull();
+  });
+
+  test("a note with nothing to cut has no toggle, also after Expand all", async () => {
+    const note = makeGameNote({ takeaways: [] });
+    mocks.notebookListGameNotes.mockResolvedValue(makeGameNotesList({ notes: [note], total: 1 }));
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+
+    await renderSection("gameNote");
+    const toggle = () => host.querySelector(`[data-testid="game-note-toggle-${KEY_A}"]`);
+    expect(toggle()).toBeNull();
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-expand-all"]') as HTMLButtonElement).click();
+    });
+    expect(toggle()).toBeNull();
+  });
+
+  test("the summary ranks kinds by total, equal totals in category order, and three or more takeaways take the strongest tint", async () => {
+    mocks.notebookListGameNotes.mockResolvedValue(
+      makeGameNotesList({ notes: [makeGameNote()], total: 1 }),
+    );
+    mocks.notebookMistakeTally.mockResolvedValue(
+      makeTally({
+        totalNotesInWindow: 1,
+        categoryTotals: [1, 4],
+        uncategorizedTotal: 4,
+        rows: [
+          {
+            analysisKey: KEY_A,
+            white: "Felix",
+            black: "Elena",
+            date: "2026.11.28",
+            categoryCounts: [1, 4],
+            uncategorizedCount: 4,
+          },
+        ],
+      }),
+    );
+
+    await renderSection("gameNote");
+    const summaryRows = Array.from(
+      host.querySelectorAll('[data-testid="mistake-tally-summary"] > *'),
+    ).map((row) => row.getAttribute("data-testid"));
+    expect(summaryRows).toEqual([
+      "tally-summary-cat-2",
+      "tally-summary-uncategorized",
+      "tally-summary-cat-1",
+    ]);
+    // Takeaways without a kind are counted but cannot narrow the list.
+    expect(host.querySelector('[data-testid="tally-summary-uncategorized"]')!.tagName).not.toBe(
+      "BUTTON",
+    );
+    expect(
+      host
+        .querySelector(`[data-testid="tally-cell-${KEY_A}-cat-2"] [data-level]`)!
+        .getAttribute("data-level"),
+    ).toBe("3");
+  });
+
+  test("a kind in the tally summary narrows the list to its games until it is selected again or cleared", async () => {
+    mocks.notebookListGameNotes.mockResolvedValue(
+      makeGameNotesList({ notes: [makeGameNote()], total: 1 }),
+    );
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+
+    await renderSection("gameNote");
+    expect(mocks.notebookListGameNotes).toHaveBeenLastCalledWith(
+      expect.objectContaining({ categoryId: null }),
+    );
+    expect(host.querySelector('[data-testid="notebook-kind-filter"]')).toBeNull();
+
+    const summaryRow = () =>
+      host.querySelector('[data-testid="tally-summary-cat-1"]') as HTMLButtonElement;
+    await act(async () => summaryRow().click());
+    expect(mocks.notebookListGameNotes).toHaveBeenLastCalledWith(
+      expect.objectContaining({ categoryId: "cat-1", offset: 0 }),
+    );
+    expect(summaryRow().getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector('[data-testid="notebook-kind-filter"]')!.textContent).toContain(
+      "Coach.Notebook.GameNote.KindFilter",
+    );
+
+    // Selecting the active kind again lifts the filter.
+    await act(async () => summaryRow().click());
+    expect(mocks.notebookListGameNotes).toHaveBeenLastCalledWith(
+      expect.objectContaining({ categoryId: null }),
+    );
+    expect(summaryRow().getAttribute("aria-pressed")).toBe("false");
+
+    // The × beside the filter line lifts it too.
+    await act(async () => summaryRow().click());
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="notebook-kind-filter-clear"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(mocks.notebookListGameNotes).toHaveBeenLastCalledWith(
+      expect.objectContaining({ categoryId: null }),
+    );
+    expect(host.querySelector('[data-testid="notebook-kind-filter"]')).toBeNull();
+  });
+
+  test("a tally row brings its note into view expanded, reading further pages and dropping a search that hides it", async () => {
+    // Watches the file's scrollIntoView stub; restored after the test.
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    onTestFinished(() => scrollIntoView.mockRestore());
+    const noteA = makeGameNote();
+    const noteB = makeGameNote({ analysisKey: KEY_B, white: "Marcus" });
+    mocks.notebookListGameNotes.mockImplementation(async (query) => {
+      if (query.search !== null) {
+        return makeGameNotesList({ notes: [], total: 0 });
+      }
+      return query.offset === 0
+        ? makeGameNotesList({ notes: [noteB], total: 2 })
+        : makeGameNotesList({ notes: [noteA], total: 2 });
+    });
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+
+    await renderSection("gameNote");
+    const searchInput = host.querySelector(
+      '[data-testid="notebook-search-input"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      setInputValue(searchInput, "nobody");
+    });
+    expect(host.querySelector(`[data-testid="game-note-card-${KEY_A}"]`)).toBeNull();
+
+    await act(async () => {
+      (host.querySelector(`[data-testid="tally-open-${KEY_A}"]`) as HTMLButtonElement).click();
+    });
+    await vi.waitFor(() => {
+      expect(
+        host.querySelector(`[data-testid="game-note-takeaways-list-${KEY_A}"]`),
+      ).not.toBeNull();
+    });
+
+    // The search was dropped and the second page read to reach the note.
+    expect(searchInput.value).toBe("");
+    expect(mocks.notebookListGameNotes).toHaveBeenCalledWith(
+      expect.objectContaining({ search: null, offset: 1 }),
+    );
+    // Only the requested note opens.
+    expect(host.querySelector(`[data-testid="game-note-takeaways-list-${KEY_B}"]`)).toBeNull();
+    await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    expect(document.activeElement?.id).toBe(`game-note-${KEY_A}`);
+  });
+  test("a tally row drops a kind filter that hides its note, and a note that is gone ends the request", async () => {
+    const noteB = makeGameNote({ analysisKey: KEY_B, white: "Marcus" });
+    mocks.notebookListGameNotes.mockImplementation(async (query) =>
+      query.categoryId === "cat-1"
+        ? makeGameNotesList({ notes: [], total: 0 })
+        : makeGameNotesList({ notes: [noteB], total: 1 }),
+    );
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+
+    await renderSection("gameNote");
+    await act(async () => {
+      (host.querySelector('[data-testid="tally-summary-cat-1"]') as HTMLButtonElement).click();
+    });
+    // No note has the kind: the empty state says so and offers to lift the filter.
+    const empty = host.querySelector('[data-testid="notebook-empty-search"]')!;
+    expect(empty.textContent).toContain("Coach.Notebook.GameNote.KindFilterEmpty");
+    expect(empty.textContent).toContain("Coach.Notebook.GameNote.ClearKindFilter");
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="notebook-empty-clear-search"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(mocks.notebookListGameNotes).toHaveBeenLastCalledWith(
+      expect.objectContaining({ categoryId: null }),
+    );
+    await act(async () => {
+      (host.querySelector('[data-testid="tally-summary-cat-1"]') as HTMLButtonElement).click();
+    });
+
+    // The row itself is the target; the note it names is in no list at all.
+    await act(async () => {
+      (host.querySelector(`[data-testid="tally-row-${KEY_A}"]`) as HTMLElement).click();
+    });
+    await vi.waitFor(() => {
+      expect(mocks.notebookListGameNotes).toHaveBeenLastCalledWith(
+        expect.objectContaining({ categoryId: null }),
+      );
+    });
+    const calls = mocks.notebookListGameNotes.mock.calls.length;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(mocks.notebookListGameNotes.mock.calls.length).toBe(calls);
+    expect(host.querySelector(`[data-testid="game-note-card-${KEY_B}"]`)).not.toBeNull();
+    expect(host.querySelector(`[data-testid="game-note-takeaways-list-${KEY_B}"]`)).toBeNull();
+  });
+
+  test("a cancelled or failed page read ends a tally row's request instead of reading again", async () => {
+    const noteB = makeGameNote({ analysisKey: KEY_B, white: "Marcus" });
+    let secondPage: () => Promise<GameNoteListResult> = () =>
+      Promise.reject(new NotebookCommandError("cancelled"));
+    mocks.notebookListGameNotes.mockImplementation(async (query) =>
+      query.offset === 0 ? makeGameNotesList({ notes: [noteB], total: 2 }) : secondPage(),
+    );
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+    const secondPageReads = () =>
+      mocks.notebookListGameNotes.mock.calls.filter(([query]) => query.offset === 1).length;
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+    await renderSection("gameNote");
+    const openA = () =>
+      (host.querySelector(`[data-testid="tally-open-${KEY_A}"]`) as HTMLButtonElement).click();
+
+    await act(async () => openA());
+    await settle();
+    expect(secondPageReads()).toBe(1);
+
+    secondPage = () => Promise.reject(new NotebookCommandError("storage"));
+    await act(async () => openA());
+    await settle();
+    expect(secondPageReads()).toBe(2);
+    expect(host.querySelector('[data-testid="notebook-list-error"]')).not.toBeNull();
+  });
+
+  test("the kind filter keeps the tab's count, names its own total, and ends when its kind is removed", async () => {
+    mocks.notebookListGameNotes.mockImplementation(async (query) =>
+      makeGameNotesList({
+        notes: [makeGameNote()],
+        total: query.categoryId === "cat-1" ? 1 : 5,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 5 },
+      }),
+    );
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+
+    await renderSection("gameNote");
+    await act(async () => {
+      (host.querySelector('[data-testid="tally-summary-cat-1"]') as HTMLButtonElement).click();
+    });
+    expect(host.querySelector('[data-testid="notebook-tab-gameNote"]')!.textContent).toContain("5");
+    const filterLine = host.querySelector('[data-testid="notebook-kind-filter"]')!.textContent;
+    expect(filterLine).toContain('"count":1');
+    expect(filterLine).toContain('"kind":"Own candidate missed"');
+
+    // Manage categories removes the kind: the next list no longer has it, so the filter ends.
+    mocks.notebookListGameNotes.mockImplementation(async () =>
+      makeGameNotesList({
+        notes: [makeGameNote()],
+        total: 5,
+        categories: [SAMPLE_CATEGORIES[1]],
+      }),
+    );
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="mistake-tally-manage-categories"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {
+      const closeBtn = Array.from(
+        document.querySelectorAll('[data-testid="mistake-categories-dialog"] button'),
+      ).find((b) => b.textContent === "Common.Close") as HTMLButtonElement;
+      closeBtn.click();
+    });
+    await vi.waitFor(() => {
+      expect(mocks.notebookListGameNotes).toHaveBeenLastCalledWith(
+        expect.objectContaining({ categoryId: null }),
+      );
+    });
+    expect(host.querySelector('[data-testid="notebook-kind-filter"]')).toBeNull();
+  });
+  test("a tally row clears a search that cannot be run, and leaving the tab or a damaged notebook ends its request", async () => {
+    const noteA = makeGameNote();
+    const noteB = makeGameNote({ analysisKey: KEY_B, white: "Marcus" });
+    let secondPage = deferred<GameNoteListResult>();
+    mocks.notebookListGameNotes.mockImplementation(async (query) =>
+      query.offset === 0 ? makeGameNotesList({ notes: [noteB], total: 2 }) : secondPage.promise,
+    );
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+    const store = await renderSection("gameNote");
+    const searchInput = () =>
+      host.querySelector('[data-testid="notebook-search-input"]') as HTMLInputElement;
+    const openA = () =>
+      act(async () => {
+        (host.querySelector(`[data-testid="tally-open-${KEY_A}"]`) as HTMLButtonElement).click();
+      });
+
+    // A search too long to run is dropped, and the request goes on to read the next page.
+    await act(async () => {
+      setInputValue(searchInput(), "x".repeat(NOTEBOOK_MAX_SEARCH_CHARS + 1));
+    });
+    await openA();
+    await vi.waitFor(() => expect(searchInput().value).toBe(""));
+    await vi.waitFor(() =>
+      expect(mocks.notebookListGameNotes).toHaveBeenLastCalledWith(
+        expect.objectContaining({ offset: 1 }),
+      ),
+    );
+
+    // Leaving the tab while the page is read ends the request: coming back opens nothing.
+    await act(async () => store.set(coachNotebookKindAtom, "principle"));
+    await act(async () => secondPage.resolve(makeGameNotesList({ notes: [noteA], total: 2 })));
+    await act(async () => store.set(coachNotebookKindAtom, "gameNote"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(host.querySelector(`[data-testid="game-note-takeaways-list-${KEY_A}"]`)).toBeNull();
+
+    // A damaged notebook during the page read ends the request without reading again.
+    secondPage = deferred<GameNoteListResult>();
+    const reads = () =>
+      mocks.notebookListGameNotes.mock.calls.filter(([query]) => query.offset === 1).length;
+    await openA();
+    const before = reads();
+    await act(async () => secondPage.reject(new NotebookCommandError("damaged")));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(host.querySelector('[data-testid="notebook-store-damaged"]')).not.toBeNull();
+    expect(reads()).toBe(before);
+  });
+  test("a tally row's request ends when the read after dropping a search is cancelled, so a later reload opens nothing", async () => {
+    const noteA = makeGameNote();
+    let unfiltered: () => Promise<GameNoteListResult> = async () =>
+      makeGameNotesList({ notes: [], total: 0 });
+    mocks.notebookListGameNotes.mockImplementation(async (query) =>
+      query.search !== null ? makeGameNotesList({ notes: [], total: 0 }) : unfiltered(),
+    );
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+    await renderSection("gameNote");
+    await act(async () => {
+      setInputValue(
+        host.querySelector('[data-testid="notebook-search-input"]') as HTMLInputElement,
+        "nobody",
+      );
+    });
+
+    unfiltered = () => Promise.reject(new NotebookCommandError("cancelled"));
+    await act(async () => {
+      (host.querySelector(`[data-testid="tally-open-${KEY_A}"]`) as HTMLButtonElement).click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    // A later reload that does list the note leaves it closed.
+    unfiltered = async () => makeGameNotesList({ notes: [noteA], total: 1 });
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="mistake-tally-manage-categories"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {
+      const closeBtn = Array.from(
+        document.querySelectorAll('[data-testid="mistake-categories-dialog"] button'),
+      ).find((b) => b.textContent === "Common.Close") as HTMLButtonElement;
+      closeBtn.click();
+    });
+    await vi.waitFor(() =>
+      expect(host.querySelector(`[data-testid="game-note-card-${KEY_A}"]`)).not.toBeNull(),
+    );
+    expect(host.querySelector(`[data-testid="game-note-takeaways-list-${KEY_A}"]`)).toBeNull();
+  });
+  test("a tally row clicked after the list's read was cancelled ends at once, so a later reload opens nothing", async () => {
+    const noteA = makeGameNote();
+    let listRead: () => Promise<GameNoteListResult> = () =>
+      Promise.reject(new NotebookCommandError("cancelled"));
+    mocks.notebookListGameNotes.mockImplementation(() => listRead());
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+    await renderSection("gameNote");
+    expect(host.querySelector('[data-testid="notebook-game-notes-list"]')).toBeNull();
+
+    await act(async () => {
+      (host.querySelector(`[data-testid="tally-open-${KEY_A}"]`) as HTMLButtonElement).click();
+    });
+
+    listRead = async () => makeGameNotesList({ notes: [noteA], total: 1 });
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="mistake-tally-manage-categories"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {
+      const closeBtn = Array.from(
+        document.querySelectorAll('[data-testid="mistake-categories-dialog"] button'),
+      ).find((b) => b.textContent === "Common.Close") as HTMLButtonElement;
+      closeBtn.click();
+    });
+    await vi.waitFor(() =>
+      expect(host.querySelector(`[data-testid="game-note-card-${KEY_A}"]`)).not.toBeNull(),
+    );
+    expect(host.querySelector(`[data-testid="game-note-takeaways-list-${KEY_A}"]`)).toBeNull();
+  });
+  test("an earlier cancelled list read does not end a tally row's request whose own read is still to come", async () => {
+    const noteA = makeGameNote();
+    let unfiltered: () => Promise<GameNoteListResult> = () =>
+      Promise.reject(new NotebookCommandError("cancelled"));
+    mocks.notebookListGameNotes.mockImplementation((query) =>
+      query.search !== null
+        ? Promise.resolve(makeGameNotesList({ notes: [], total: 0 }))
+        : unfiltered(),
+    );
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+    await renderSection("gameNote");
+    // The first read was cancelled; a search then lists nothing.
+    await act(async () => {
+      setInputValue(
+        host.querySelector('[data-testid="notebook-search-input"]') as HTMLInputElement,
+        "nobody",
+      );
+    });
+
+    // The row drops the search; the unfiltered read it starts now lists the note.
+    unfiltered = async () => makeGameNotesList({ notes: [noteA], total: 1 });
+    await act(async () => {
+      (host.querySelector(`[data-testid="tally-open-${KEY_A}"]`) as HTMLButtonElement).click();
+    });
+    await vi.waitFor(() =>
+      expect(
+        host.querySelector(`[data-testid="game-note-takeaways-list-${KEY_A}"]`),
+      ).not.toBeNull(),
+    );
+  });
+  test("a reload that supersedes a tally row's page read reads the page again and opens the note", async () => {
+    const noteA = makeGameNote();
+    const noteB = makeGameNote({ analysisKey: KEY_B, white: "Marcus" });
+    const firstSecondPage = deferred<GameNoteListResult>();
+    let secondPage: () => Promise<GameNoteListResult> = () => firstSecondPage.promise;
+    mocks.notebookListGameNotes.mockImplementation((query) =>
+      query.offset === 0
+        ? Promise.resolve(makeGameNotesList({ notes: [noteB], total: 2 }))
+        : secondPage(),
+    );
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+    await renderSection("gameNote");
+    const secondPageReads = () =>
+      mocks.notebookListGameNotes.mock.calls.filter(([query]) => query.offset === 1).length;
+
+    await act(async () => {
+      (host.querySelector(`[data-testid="tally-open-${KEY_A}"]`) as HTMLButtonElement).click();
+    });
+    expect(secondPageReads()).toBe(1);
+
+    // A reload (Manage categories closed) supersedes the page read before it answers.
+    secondPage = async () => makeGameNotesList({ notes: [noteA], total: 2 });
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="mistake-tally-manage-categories"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {
+      const closeBtn = Array.from(
+        document.querySelectorAll('[data-testid="mistake-categories-dialog"] button'),
+      ).find((b) => b.textContent === "Common.Close") as HTMLButtonElement;
+      closeBtn.click();
+    });
+    await act(async () => firstSecondPage.resolve(makeGameNotesList({ notes: [], total: 2 })));
+
+    await vi.waitFor(() =>
+      expect(
+        host.querySelector(`[data-testid="game-note-takeaways-list-${KEY_A}"]`),
+      ).not.toBeNull(),
+    );
+    expect(secondPageReads()).toBe(2);
   });
 });

@@ -41,7 +41,7 @@ import {
   readReviewCacheSheets,
   createScoresheetTestPng,
   createSinceOpenLogReader,
-  evaluateCoachNotebookCoachNotesTab,
+  evaluateCoachProfileCoachNotes,
   evaluateCoachNotebookGameNotesView,
   evaluateCoachNotebookPersistedView,
   evaluateCoachPersonalIntroState,
@@ -1957,7 +1957,7 @@ test("coach-notebook helper validates Game notes tab card and mistake tally coun
     tallyGameRows: [
       {
         cellValues: ["0", "0", "1", "1"],
-        cellBars: [false, false, true, true],
+        cellTinted: [false, false, true, true],
       },
     ],
   };
@@ -2010,11 +2010,11 @@ test("coach-notebook helper validates Game notes tab card and mistake tally coun
         tallyGameRows: [
           {
             cellValues: ["0", "0", "1", "0"],
-            cellBars: [false, false, true, false],
+            cellTinted: [false, false, true, false],
           },
         ],
       }),
-    /missing game row with count 1 and bar in both categories/u,
+    /missing game row with tinted count 1 in both categories/u,
   );
 });
 
@@ -2196,28 +2196,28 @@ test("coach-training helpers validate suggestion editor, plan view, and This wee
   );
 });
 
-test("coach-notebook helpers validate empty Coach's notes tab and personal intro card without connection", () => {
+test("coach-notebook helpers validate the empty Coach's notes on Profile and personal intro card without connection", () => {
   const validCoachNotes = {
-    tabPresent: true,
-    tabText: "Coach’s notes 0",
+    notebookTabPresent: false,
+    profileNotesPresent: true,
     emptyCardVisible: true,
     entryCardCount: 0,
   };
-  assert.doesNotThrow(() => evaluateCoachNotebookCoachNotesTab(validCoachNotes));
+  assert.doesNotThrow(() => evaluateCoachProfileCoachNotes(validCoachNotes));
   assert.throws(
-    () => evaluateCoachNotebookCoachNotesTab({ ...validCoachNotes, tabPresent: false }),
-    /tab is missing/u,
+    () => evaluateCoachProfileCoachNotes({ ...validCoachNotes, notebookTabPresent: true }),
+    /Notebook still shows a Coach's notes tab/u,
   );
   assert.throws(
-    () => evaluateCoachNotebookCoachNotesTab({ ...validCoachNotes, tabText: "Coach’s notes 1" }),
-    /empty count 0/u,
+    () => evaluateCoachProfileCoachNotes({ ...validCoachNotes, profileNotesPresent: false }),
+    /Profile is missing the Coach's notes/u,
   );
   assert.throws(
-    () => evaluateCoachNotebookCoachNotesTab({ ...validCoachNotes, emptyCardVisible: false }),
+    () => evaluateCoachProfileCoachNotes({ ...validCoachNotes, emptyCardVisible: false }),
     /empty state card/u,
   );
   assert.throws(
-    () => evaluateCoachNotebookCoachNotesTab({ ...validCoachNotes, entryCardCount: 1 }),
+    () => evaluateCoachProfileCoachNotes({ ...validCoachNotes, entryCardCount: 1 }),
     /expected 0 entry cards/u,
   );
 

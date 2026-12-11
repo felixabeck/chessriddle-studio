@@ -1,6 +1,6 @@
 import { Badge, Button, Card, Group, Stack, Text, Title } from "@mantine/core";
-import { Eye, EyeOff, Pencil, ScanSearch, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ChevronDown, ChevronUp, Eye, EyeOff, Pencil, ScanSearch, Trash2 } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatMoveLabel } from "@/utils/moveNotation";
@@ -108,10 +108,72 @@ function TakeawayRow({
   );
 }
 
+/** The element id of a game note's card, so the tally can bring it into view. */
+export function gameNoteCardId(analysisKey: string): string {
+  return `game-note-${analysisKey}`;
+}
+
+/** The conclusion lines a collapsed note shows; `.gameNoteConclusion[data-clamped]` matches. */
+const COLLAPSED_CONCLUSION_LINES = 2;
+
+/**
+ * Whether the conclusion runs longer than a collapsed note shows, measured open or collapsed and
+ * kept current as the card's width changes. Where no line height can be read (no layout), it
+ * falls back to whether the box cuts its content.
+ */
+function useLongerThanCollapsed(content: string, expanded: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [longer, setLonger] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) {
+      // No conclusion is shown.
+      setLonger(false);
+      return;
+    }
+    const measure = () => {
+      const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
+      setLonger(
+        Number.isFinite(lineHeight) && lineHeight > 0
+          ? element.scrollHeight > COLLAPSED_CONCLUSION_LINES * lineHeight + 1
+          : element.scrollHeight > element.clientHeight + 1,
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [content, expanded]);
+  return { ref, longer };
+}
+
+/** The takeaways of a note counted by kind of mistake, in the order the kinds first appear. */
+function countTakeawayKinds(
+  note: GameNote,
+  categoriesById: ReadonlyMap<string, string>,
+  noKindLabel: string,
+): { key: string; name: string; count: number }[] {
+  const counts = new Map<string, { key: string; name: string; count: number }>();
+  for (const takeaway of note.takeaways) {
+    const name = takeaway.categoryId ? categoriesById.get(takeaway.categoryId) : undefined;
+    const key = name !== undefined && takeaway.categoryId ? takeaway.categoryId : "";
+    const entry = counts.get(key);
+    if (entry) {
+      entry.count += 1;
+    } else {
+      counts.set(key, { key, name: name ?? noKindLabel, count: 1 });
+    }
+  }
+  return [...counts.values()];
+}
+
 export function GameNoteCard({
   note,
   categoriesById,
   pending,
+  expanded,
+  onToggleExpanded,
   onOpenGame,
   onOpenTakeaway,
   onEdit,
@@ -120,6 +182,9 @@ export function GameNoteCard({
   note: GameNote;
   categoriesById: ReadonlyMap<string, string>;
   pending: boolean;
+  /** Collapsed, the card shows the conclusion's first lines and its takeaways counted by kind. */
+  expanded: boolean;
+  onToggleExpanded: (note: GameNote) => void;
   onOpenGame: (note: GameNote) => void;
   onOpenTakeaway: (note: GameNote, takeaway: GameNoteTakeaway) => void;
   onEdit: (note: GameNote) => void;
@@ -130,6 +195,13 @@ export function GameNoteCard({
   const canOpenGame = useMemo(() => buildGameNoteAnalysisTree(note) !== null, [note]);
 
   const metaLine = [note.date, note.result, note.event].filter(Boolean).join(" · ");
+  const hasConclusion = note.conclusion.trim().length > 0;
+  const conclusionLength = useLongerThanCollapsed(note.conclusion, expanded);
+  const kindCounts = useMemo(
+    () => countTakeawayKinds(note, categoriesById, t("Coach.Notebook.GameNote.NoCategory")),
+    [categoriesById, note, t],
+  );
+  const canExpand = note.takeaways.length > 0 || conclusionLength.longer;
 
   return (
     <Card
@@ -137,6 +209,9 @@ export function GameNoteCard({
       radius="lg"
       padding="md"
       className={classes.card}
+      id={gameNoteCardId(note.analysisKey)}
+      tabIndex={-1}
+      data-expanded={expanded || undefined}
       data-testid={`game-note-card-${note.analysisKey}`}
     >
       <Stack gap="xs">
@@ -198,8 +273,15 @@ export function GameNoteCard({
           </div>
         </div>
 
-        {note.conclusion.trim().length > 0 && (
-          <PlainMarkupBody body={note.conclusion} className={classes.notebookCardBody} />
+        {hasConclusion && (
+          <div
+            ref={conclusionLength.ref}
+            className={classes.gameNoteConclusion}
+            data-clamped={expanded ? undefined : true}
+            data-testid={`game-note-conclusion-${note.analysisKey}`}
+          >
+            <PlainMarkupBody body={note.conclusion} className={classes.notebookCardBody} />
+          </div>
         )}
 
         {note.principleMarks.length > 0 && (
@@ -208,11 +290,11 @@ export function GameNoteCard({
               // The principle's title, then Kept or Broken as its own coloured mark.
               <span
                 key={mark.principleId}
-                className={classes.principleMarkChip}
+                className={classes.noteChip}
                 data-testid={`game-note-mark-${note.analysisKey}-${mark.principleId}`}
               >
-                <span className={classes.principleMarkTitle}>{mark.principleTitle}</span>
-                <span className={classes.principleMarkValue} data-kept={mark.kept}>
+                <span className={classes.noteChipLabel}>{mark.principleTitle}</span>
+                <span className={classes.noteChipValue} data-kept={mark.kept}>
                   {mark.kept
                     ? t("Coach.Notebook.GameNote.Kept")
                     : t("Coach.Notebook.GameNote.Broken")}
@@ -222,7 +304,48 @@ export function GameNoteCard({
           </Group>
         )}
 
-        {note.takeaways.length > 0 && (
+        {(!expanded && kindCounts.length > 0) || canExpand ? (
+          <div className={classes.gameNoteFooter}>
+            {!expanded && kindCounts.length > 0 && (
+              <Group gap="xs" wrap="wrap" data-testid={`game-note-kinds-${note.analysisKey}`}>
+                {kindCounts.map((kind) => (
+                  <span key={kind.key} className={classes.noteChip}>
+                    <span className={classes.noteChipLabel}>{kind.name}</span>
+                    <span className={classes.noteChipValue} data-count>
+                      {kind.count}
+                    </span>
+                  </span>
+                ))}
+              </Group>
+            )}
+            {canExpand && (
+              <Button
+                size="compact-sm"
+                variant="subtle"
+                className={classes.pushEnd}
+                rightSection={
+                  expanded ? (
+                    <ChevronUp size="0.875rem" strokeWidth={2} aria-hidden />
+                  ) : (
+                    <ChevronDown size="0.875rem" strokeWidth={2} aria-hidden />
+                  )
+                }
+                aria-expanded={expanded}
+                aria-controls={gameNoteCardId(note.analysisKey)}
+                onClick={() => onToggleExpanded(note)}
+                data-testid={`game-note-toggle-${note.analysisKey}`}
+              >
+                {expanded
+                  ? t("Coach.Notebook.GameNote.ShowLess")
+                  : note.takeaways.length > 0
+                    ? t("Coach.Notebook.GameNote.ShowTakeaways", { count: note.takeaways.length })
+                    : t("Coach.Notebook.GameNote.ShowMore")}
+              </Button>
+            )}
+          </div>
+        ) : null}
+
+        {expanded && note.takeaways.length > 0 && (
           <Stack gap="xs" data-testid={`game-note-takeaways-list-${note.analysisKey}`}>
             {note.takeaways.map((takeaway) => (
               <TakeawayRow
