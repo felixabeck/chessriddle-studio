@@ -11243,15 +11243,27 @@ async fn apple_fallback_materializes_and_runs_the_authorized_engine_image() {
 #[cfg(unix)]
 #[tokio::test]
 async fn real_child_termination_failures_cover_error_and_timeout_reap_branches() {
-    for (failure, expected_timeout) in [
-        (TerminateFailure::QuitKillReap, false),
-        (TerminateFailure::ReapTimeout, true),
+    // The QuitKillReap branch must reap the killed child before its injected reap error, so it
+    // gets a budget a loaded runner cannot exceed; with 30 ms the reap timed out instead, which
+    // also maps to OperationAndCleanup (the injected kill error is always set) and left the child
+    // unreaped. Only the ReapTimeout branch, whose wait never ends, needs the short budget.
+    for (failure, expected_timeout, kill_reap) in [
+        (
+            TerminateFailure::QuitKillReap,
+            false,
+            Duration::from_secs(10),
+        ),
+        (
+            TerminateFailure::ReapTimeout,
+            true,
+            Duration::from_millis(30),
+        ),
     ] {
         let directory = tempfile::tempdir().unwrap();
         let executable = stdin_waiting_observer_executable(&directory);
         let deadlines = EngineDeadlines {
             quit: Duration::from_millis(20),
-            kill_reap: Duration::from_millis(30),
+            kill_reap,
             ..EngineDeadlines::default()
         };
         let command_target = executable.command_target().to_path_buf();
@@ -11271,7 +11283,15 @@ async fn real_child_termination_failures_cover_error_and_timeout_reap_branches()
         if expected_timeout {
             assert!(matches!(result, Err(Error::EngineTimeout(_))));
         } else {
-            assert!(matches!(result, Err(Error::OperationAndCleanup { .. })));
+            // The reap ran and failed; an exceeded budget would be the timeout branch.
+            assert!(
+                matches!(
+                    &result,
+                    Err(Error::OperationAndCleanup { cleanup, .. })
+                        if cleanup.contains("final reap failed")
+                ),
+                "expected a failed (not timed-out) reap, got {result:?}"
+            );
         }
         drop(runtime);
         if !expected_timeout {
