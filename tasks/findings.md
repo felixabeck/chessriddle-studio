@@ -33367,3 +33367,21 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 * **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `PlayerTable.tsx` against `setPlayersQuery` and `withPageResetUnlessOnlyPageChanged`. Not run.
 * **Proof:** after the change `rg -n 'page: 1' src/components/databases/PlayerTable.tsx` is empty, and `pnpm vitest run src/state/store/database.test.ts` (the page-reset cases) passes unchanged.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"38c9a0ebc5678167e3a6f2cc947c76b652efb34c498c3b71389ad5e9b147b608","input_sha256":"4246f5b94d7e982db4b7ae758910817b6cf3cf801001a37083a9739c3bf7c711","kind":"mutation-receipt","operation":"ed50ea3163202ede7c7de3fdb443475b5fa2d7f8e49d1dfeee9590c9373f9687","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-01"],"target":"f-20261211-01","v":1} -->
+
+---
+
+## 2026-12-11 — filed through the inbox spool
+
+### NavigationRow's `tabStopId` has a first fallback clause that the second one always covers
+
+* **ID:** f-20261211-02 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Spotted outside diff:** yes (full-scope review of the tab row, Felix t109u, at local master `622e25129`)
+* **Where:** `src/components/tabs/NavigationRow.tsx:427-431` (`const tabStopId = (onBoards ? tabs.find((tab) => tab.value === activeTab)?.value : null) ?? (activeTab && tabs.some((tab) => tab.value === activeTab) ? activeTab : null) ?? tabs[0]?.value ?? null`).
+* **Defect:** code quality, low. The first clause yields `activeTab` only when `onBoards` is true and a tab has `value === activeTab`. The second clause yields the same `activeTab` whenever such a tab exists, whatever `onBoards` is. So the first clause never decides the result, and the `onBoards` condition in it suggests a distinction (a roving tab stop that differs on and off the boards page) that the code does not make.
+* **Failure scenario:** none at runtime. A reader trying to change which tab holds the roving tab stop off the boards page edits the first clause, sees no effect, and has to work out that the second clause masks it.
+* **Options:**
+  1. **Recommended:** reduce it to `const tabStopId = (activeTab && tabs.some((tab) => tab.value === activeTab) ? activeTab : null) ?? tabs[0]?.value ?? null;`. The behaviour is identical, so the existing NavigationRow keyboard tests should pass unchanged.
+  2. If off the boards page the tab stop was meant to differ (for example, always the first tab), write that explicitly and add a test for it.
+* **Proof:** after the change `rg -n 'onBoards \? tabs.find' src/components/tabs/NavigationRow.tsx` is empty, and `pnpm vitest run src/components/tabs/NavigationRow.test.tsx` passes unchanged.
+* **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `NavigationRow.tsx`. Not run.
