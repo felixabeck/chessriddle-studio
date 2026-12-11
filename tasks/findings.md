@@ -33428,7 +33428,7 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 
 ### The Coach's practice answers give a card's due day in UTC, not the player's day
 
-* **ID:** f-20261211-04 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261211-04 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Spotted outside diff:** yes (full-scope review of the Coach code, Felix t109u, at local master `64c01862d`)
 * **Where:** `src/utils/coach/personalToolHandlers.ts:168-173` `cardText`: `const due = new Date(card.card.due); return \`${due <= new Date() ? "due" : \`due ${due.toISOString().slice(0, 10)}\`}, ...\``. It is used by `repertoire_lookup` (`repertoireLookup`) and `opponent_preparation` (`preparationLineText`), and its text is what the personal Coach tells the player.
@@ -33439,6 +33439,11 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
   2. Leave it as is and say "UTC" in the text, so the Coach can tell the player. Not recommended, because the player plans in local days.
 * **Proof:** after the fix, a `personalToolHandlers` test running under `TZ=America/New_York` with a card due `2026-12-15T02:00:00Z` sees "due 2026-12-14" in the `repertoire_lookup` answer.
 * **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `personalToolHandlers.ts`. Not run.
+* **Handled 2026-12-11 (drain, inline):** `cardText` in `src/utils/coach/personalToolHandlers.ts` now formats a future card's due day with `localTodayCalendarDate(due)` (`src/utils/coach/week.ts`), the player's local `yyyy-mm-dd`, so both `repertoire_lookup` and `opponent_preparation` name the local day. Commit e2824633e.
+* **Proof:** new test in `src/utils/coach/personalToolHandlers.test.ts` stubs `TZ=America/New_York`, fakes Date at 2026-12-10T12:00Z and a card due 2026-12-15T02:00:00Z; it expects "due 2026-12-14". Red on the old `toISOString` code (printed 2026-12-15), green after; Vitest related 567 passed; pre-review checks green; review-correctness and review-root-cause approved.
+* **Rejected:** option 2 (say "UTC" in the text), because the player plans in local days.
+* **Not covered here:** the Rust Coach briefing/export UTC dates are the separate backend finding f-20261211-06.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"1a08f0db1e0247cbe33debebcdb6da96bba49fb46ee9e5aabdfe8e550110e34a","header_sha256":"b2c84c39919b852f0828ebc0e927e2ef5d99e6a87580d36c3984f2b5544dd849","header_status":"handled","input_sha256":"ed395c1b10c87e983987a062851535efd7a1f0fb2a433cf4999beed044458ab9","kind":"mutation-receipt","operation":"c106a88f5290717b0b2cfc6e00b5f456bdc9eb2d4ad75a993e167ac7c25a2aa4","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-04"],"target":"f-20261211-04","v":1} -->
 
 ---
 
