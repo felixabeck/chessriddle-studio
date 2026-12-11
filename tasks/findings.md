@@ -33415,3 +33415,21 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 * **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `query_reviewed_window` and `query_counts` against `for_each_filtered_sheet` and the renderer consumers. Not run. No probe cache was built, so the duplicate scenario is shown by the schema and code paths, not by a run.
 * **Also affected (2026-12-11, Grok Bot):** `src/utils/coach/trainingReviewFacts.ts` `loadTrainingReviewFactBlocks` sums the window's rows (`sumOwnGamesForReview`) into a weekly or monthly review's own-games facts. `fillReviewFacts` stores those facts once and "never again", so a review written while a game is in two sources keeps the doubled game count and mistake totals permanently, even after the window is fixed. The dedupe fix does not repair reviews already stored.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"455a2d8a20b632c3b57385897bbbc4095add6137653977166847e2b28c999d9b","input_sha256":"62004a04964ba95d3e768b5377515d2ff464a9497ce3f3b731e54b79bc88b428","kind":"mutation-receipt","operation":"28cd1c8ae108adec984649fbc78bd673447de928d2789e86997d5cbe5f5750ad","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-03"],"target":"f-20261211-03","v":1} -->
+
+---
+
+## 2026-12-11 — filed through the inbox spool
+
+### The Coach's practice answers give a card's due day in UTC, not the player's day
+
+* **ID:** f-20261211-04 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (full-scope review of the Coach code, Felix t109u, at local master `64c01862d`)
+* **Where:** `src/utils/coach/personalToolHandlers.ts:168-173` `cardText`: `const due = new Date(card.card.due); return \`${due <= new Date() ? "due" : \`due ${due.toISOString().slice(0, 10)}\`}, ...\``. It is used by `repertoire_lookup` (`repertoireLookup`) and `opponent_preparation` (`preparationLineText`), and its text is what the personal Coach tells the player.
+* **Defect:** low. `toISOString()` prints the UTC calendar day. ts-fsrs keeps the time of day of the review in `due` (the due time is the review time plus whole days), so a card's due day in UTC differs from the player's local day whenever the player practises at a time when the two days differ. In Berlin that is 00:00-01:00 (02:00 in summer). West of UTC it is every evening review after 19:00 in New York, for example. Elsewhere the app prints local days, for example the Coach page's calendar and `localTodayCalendarDate`.
+* **Failure scenario:** a player in New York practises a repertoire chapter at 21:00 local time. The card's next due time is 02:00 UTC, n days later. The Coach answers "this position is a practice card (due 2026-12-15, ...)" while the card comes up locally on Dec 14, so the Coach names the wrong day. A player in Berlin who practises at 00:30 gets the day before.
+* **Options:**
+  1. **Recommended:** format the due day in local time with the existing helper `localTodayCalendarDate(due)` (`src/utils/coach/week.ts:67`, local `yyyy-mm-dd`), and add a unit test that fixes `TZ` to a zone west of UTC with a due time after 19:00 local.
+  2. Leave it as is and say "UTC" in the text, so the Coach can tell the player. Not recommended, because the player plans in local days.
+* **Proof:** after the fix, a `personalToolHandlers` test running under `TZ=America/New_York` with a card due `2026-12-15T02:00:00Z` sees "due 2026-12-14" in the `repertoire_lookup` answer.
+* **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `personalToolHandlers.ts`. Not run.
