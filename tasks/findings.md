@@ -33355,7 +33355,7 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 
 ### PlayerTable's search handler still sets `page: 1` by hand, which the store's page reset has made redundant
 
-* **ID:** f-20261211-01 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261211-01 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Spotted outside diff:** yes (full-scope review of the database tab UI, Felix t109u, at local master `622e25129`)
 * **Where:** `src/components/databases/PlayerTable.tsx:87-97` (the search `TextInput` `onChange`: `options: { ...query.options, page: 1 }`); `src/state/store/database.ts:368-382` (`withPageResetUnlessOnlyPageChanged`) and `:782-791` (`setPlayersQuery`).
@@ -33367,6 +33367,9 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 * **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `PlayerTable.tsx` against `setPlayersQuery` and `withPageResetUnlessOnlyPageChanged`. Not run.
 * **Proof:** after the change `rg -n 'page: 1' src/components/databases/PlayerTable.tsx` is empty, and `pnpm vitest run src/state/store/database.test.ts` (the page-reset cases) passes unchanged.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"38c9a0ebc5678167e3a6f2cc947c76b652efb34c498c3b71389ad5e9b147b608","input_sha256":"4246f5b94d7e982db4b7ae758910817b6cf3cf801001a37083a9739c3bf7c711","kind":"mutation-receipt","operation":"ed50ea3163202ede7c7de3fdb443475b5fa2d7f8e49d1dfeee9590c9373f9687","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-01"],"target":"f-20261211-01","v":1} -->
+
+* **Handled 2026-12-11 (drain):** removed the `options: { ...query.options, page: 1 }` spread from PlayerTable's search `onChange`; it now calls `setQuery({ ...query, name: e.currentTarget.value })` and relies on `setPlayersQuery` → `withPageResetUnlessOnlyPageChanged`, like every other database filter handler. Commit 810f6ce24. Proof: `rg -n 'page: 1' src/components/databases/PlayerTable.tsx` is empty; `pnpm vitest run src/state/store/database.test.ts` 171/171 passed, including "resets the players page when a name filter changes". review-correctness and review-root-cause approved; the only behavioural difference is that a keystroke clamped away at the 200-character name limit no longer resets the page, which matches the unchanged query. Rejected: keeping it with a comment (option 2).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d992fecbc6b6b0781d66a925cf96f477a28eb9226d61439084418fdd00556a55","header_sha256":"7a7e20d01fd90ebddc6ef7818f819ac24f631b13f7061933a1909a611d46882c","header_status":"handled","input_sha256":"a569efe4a7d276c5ad7e60000bff7d65d795629f64e02eca8068cabfac61949d","kind":"mutation-receipt","operation":"aa981afdc76fea4403ee532af8f515852bae09f1154a5144c9592a7f11dcf38d","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-01"],"target":"f-20261211-01","v":1} -->
 
 ---
 
