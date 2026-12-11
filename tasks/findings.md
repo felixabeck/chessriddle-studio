@@ -33365,3 +33365,5 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
   1. **Recommended:** drop the `options` spread from the handler (`setQuery({ ...query, name: e.currentTarget.value })`). The existing store tests in `src/state/store/database.test.ts` already cover the reset.
   2. Keep it, with a comment saying the store resets the page anyway. Not worth it.
 * **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `PlayerTable.tsx` against `setPlayersQuery` and `withPageResetUnlessOnlyPageChanged`. Not run.
+* **Proof:** after the change `rg -n 'page: 1' src/components/databases/PlayerTable.tsx` is empty, and `pnpm vitest run src/state/store/database.test.ts` (the page-reset cases) passes unchanged.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"38c9a0ebc5678167e3a6f2cc947c76b652efb34c498c3b71389ad5e9b147b608","input_sha256":"4246f5b94d7e982db4b7ae758910817b6cf3cf801001a37083a9739c3bf7c711","kind":"mutation-receipt","operation":"ed50ea3163202ede7c7de3fdb443475b5fa2d7f8e49d1dfeee9590c9373f9687","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-01"],"target":"f-20261211-01","v":1} -->
