@@ -33576,7 +33576,7 @@ Fixed in af3a5af68 (test defect, no product change). Cause (measured): when head
 
 ### The profile fields and the task comment still overwrite a Coach write made while the player edits them
 
-* **ID:** f-20261211-10 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261211-10 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** ac2dc58a-680d-4367-afa1-6acb269a05fc
 * **Impact class:** behaviour
 * **Spotted outside diff:** yes (split from f-20261211-05, whose dialog editors now send an `EditBase`)
@@ -33589,3 +33589,11 @@ Fixed in af3a5af68 (test defect, no product change). Cause (measured): when head
   1. **Recommended:** send an `EditBase` taken when the draft started (the field's `updatedAt`, `nothing` when the field was empty), refuse with `conflict`, and show the existing conflict message beside the field; the next blur replaces on purpose.
 * **Proof:** a `profile.rs` and a `calendar.rs` test: read, write through the Coach writer, save with the first stamp → `conflict`, the Coach's text stays; a renderer test that the field shows the conflict message and keeps the draft.
 * **Found by:** Claude Code drain, 2026-12-11, while fixing f-20261211-05. Not run.
+* **Closed** 2026-12-11 by drain next-finding (Claude Code, Opus 5.5), commit 62a8c1409, as the finding's recommended option under d-20261211-02.
+  * Store: `set_player_profile_field` and `set_task_comment` (and their commands) take `base: EditBase`; `ensure_edit_base` runs inside the same `run_db` operation before any write. A profile field's stored stamp counts only when its row holds text (`shown_field_stamp`), because `read_profile` hides a Coach-cleared empty row, so the editor's `nothing` still matches it.
+  * Profile section: per-field base stamps (a reload keeps a typed draft on the stamp it was typed on), per-field conflict state with "Save my text" (replace) and "Keep that change" under the field; the buttons prevent the field's blur-save; a draft equal to the stored text settles the conflict.
+  * Task comment: base taken when the field opens; on conflict the draft stays, the existing conflict message shows, the day reloads, the next save replaces, Escape keeps the stored comment.
+  * Proof: `profile::tests::a_field_save_based_on_an_older_draft_is_refused`, `coach_training::tests::a_comment_save_based_on_an_older_task_keeps_the_coach_addition`, ProfileSection and TrainingCalendar renderer tests (comment test verified red with the base taken from the live task), e2e assertions on the wire `base`; container e2e for the profile and training specs green, conflict alert screenshotted in light and dim.
+  * Review: agy lenses correctness, root-cause, tests, error-handling, code-quality, minimalism, ipc-contract (round 1: two e2e call-site assertions, blur-before-click, per-field conflict, task reload, test strength — all fixed; round 2 approved after two base-stamp should-fixes were applied).
+  * Rejected: a text compare-and-set for the comment (d-20261211-02 settled on `UpdatedAt`; a tick bumping the stamp gives at worst a conservative refusal).
+<!-- ledger-meta {"command":"close","effect_lines":7,"effect_sha256":"2b9a788c37785e8156e90515e05ee12157385e250c2b027df06a55c2713ad8d7","header_sha256":"7505d618829cd6cdfd280df0b710075e4303d6ce13c354244c65661253fba399","header_status":"handled","input_sha256":"768ca703eae30eae42f215469bacec34a2e355fb2207f5cbb3196913aa9affc0","kind":"mutation-receipt","operation":"a7edd9b1386621168617b5ba69bcdb3afe8bd073a62e1658f920be94fcb448cf","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-10"],"target":"f-20261211-10","v":1} -->
