@@ -33451,7 +33451,7 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 
 ### Saving the game note dialog overwrites a note the Coach or the sheet import wrote while it was open
 
-* **ID:** f-20261211-05 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261211-05 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Spotted outside diff:** yes (full-scope review of the Coach save paths, Felix t109u, at local master `6e6f91a8c`)
 * **Where:**
@@ -33480,6 +33480,12 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 
   Proof for the grouped fix: per store, a test that reads an item, changes it through its Coach writer, and then saves the player's update with the first read's stamp gets the conflict, and the Coach's text stays. Not run.
 <!-- ledger-meta {"command":"annotate","effect_lines":10,"effect_sha256":"a5f6854150bb82b9d3a77170b8787031a8f3b4ab3afb69a750ffc3ea697e2adc","input_sha256":"774fab2732fe29499ece56a9e38eb8ee7cc5ad550e3a9484fdbe2242e1ddbb61","kind":"mutation-receipt","operation":"70c4bf70729b062ec2d65491af1a41896d4b051cdd687784f4952b18a79b52fe","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-05"],"target":"f-20261211-05","v":1} -->
+
+**Handled (2026-12-11, Claude Code drain):** one store-wide optimistic check, as the entry's second annotation asked. Each player update command takes a separate `base: EditBase` argument (`loaded { updatedAt }`, `nothing`, `replace`); `ensure_edit_base` in `coach/notebook.rs` refuses with the new `NotebookError::Conflict` inside the same `run_db` operation as the write, so nothing is written. Covered: `save_game_note` and the game note dialog's delete of an emptied note (`delete_game_note`), `update_entry`, `save_training_plan`, `update_material`, `update_session_note`, `update_training_review`, `update_task`, `update_event`. The eight dialogs send the stamp their form was filled from (`src/components/coach/editBase.ts`), keep the draft on a conflict, show "This was changed while you were editing it, for example by the Coach. Nothing was saved. Save again to replace that change with yours, or close to keep it." (16 catalogues), and send `replace` on the next save. The list-row game note delete stays a deliberate delete by key (`replace`). Commit `374078493`; decisions `d-20261211-02` (design) and `d-20261211-01` (bundle total ceiling 3,890,000 B).
+* **Proof:** `notebook.rs` tests `a_player_save_over_a_game_note_the_coach_wrote_meanwhile_is_refused` (real `coach_write_game_note`; `nothing` vs a new note, stale `loaded`, stale delete, `replace`), `a_player_save_over_an_entry_the_coach_changed_meanwhile_is_refused` (real `coach_change_entry`), `training_saves_based_on_an_older_load_are_refused`; `calendar.rs` `task_and_date_saves_based_on_an_older_load_are_refused` (the Coach's training writers store through the same `*_tx` helpers, which stamp `UpdatedAt`). Renderer: `GameNoteDialog` and material-dialog conflict → replace tests, `editBase.test.ts`, and every existing save assertion now checks the concrete base. `cargo test --bins coach::` 1016 passed (through agent-gate); Vitest `src/components/coach src/platform` 1034 passed; `pnpm checks:pre-review` green.
+* **Rejected:** reloading on `coachNotebookRevisionAtom` (misses a second window and the sheet import, races the save); a schema revision counter; merging the draft over the new note.
+* **Left open:** the inline profile-field and task-comment editors, filed through the inbox as their own finding ("The profile fields and the task comment still overwrite a Coach write made while the player edits them").
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"bc13940c5ef5663f23c10e64e7b99ce7238e06b5593f3c7c84ec09d98976fe70","header_sha256":"f2e761f4b03585692c2578e3c263b8811651aa9a7d5aeaf6af1537139f6b2884","header_status":"handled","input_sha256":"60461f6869a5418351f0b1186ff7465cc245a9b6d6c2e7d994bba15eb89bf500","kind":"mutation-receipt","operation":"62db9aaf6887c8e57d62f6a284701a66e3189934967c511d71460ef86454b4ee","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-05"],"target":"f-20261211-05","v":1} -->
 
 ---
 
