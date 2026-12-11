@@ -33392,7 +33392,7 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 
 ### The reviewed-games window counts a game once per source, while the Coach's sheet tools count it once
 
-* **ID:** f-20261211-03 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261211-03 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Spotted outside diff:** yes (full-scope review of `coach/review_cache.rs`, Felix t109u, at local master `13541e278`)
 * **Where:**
@@ -33415,6 +33415,12 @@ A runner hang, no code change. The rerun of the cancelled job (`gh run rerun 486
 * **Found by:** Grok Bot (Studio Code), 2026-12-11, reading `query_reviewed_window` and `query_counts` against `for_each_filtered_sheet` and the renderer consumers. Not run. No probe cache was built, so the duplicate scenario is shown by the schema and code paths, not by a run.
 * **Also affected (2026-12-11, Grok Bot):** `src/utils/coach/trainingReviewFacts.ts` `loadTrainingReviewFactBlocks` sums the window's rows (`sumOwnGamesForReview`) into a weekly or monthly review's own-games facts. `fillReviewFacts` stores those facts once and "never again", so a review written while a game is in two sources keeps the doubled game count and mistake totals permanently, even after the window is fixed. The dedupe fix does not repair reviews already stored.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"455a2d8a20b632c3b57385897bbbc4095add6137653977166847e2b28c999d9b","input_sha256":"62004a04964ba95d3e768b5377515d2ff464a9497ce3f3b731e54b79bc88b428","kind":"mutation-receipt","operation":"28cd1c8ae108adec984649fbc78bd673447de928d2789e86997d5cbe5f5750ad","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-03"],"target":"f-20261211-03","v":1} -->
+
+* **Handled (2026-12-11, drain, Claude Code Opus 5.5):** f1f8bcd0f. Option 1 as recommended, per d-20261203-05. `query_reviewed_window` drops its SQL `LIMIT`, walks `NEWEST_FIRST_SQL` and keeps the first (newest) row per `ContentId`, stopping at the first content past the limit. `cut` is computed on distinct games. `query_counts` groups by `ContentId`: a game counts once, and a game reviewed in one source and failed in another counts as reviewed, not failed. The renderer consumers (`fetchValidReviewedWindow`, `splitInsightsWindow`, `loadGamesDigest`, `CoachPage`, `trainingReviewFacts`) are unchanged and now receive one row per game.
+  * **Proof:** the new test `window_and_counts_take_a_game_in_two_sources_once` (the same content reviewed under `lichess` and `mine`, plus reviewed/failed and failed/failed pairs) gets two different games from `Count { 1 }`, one row from a DateRange, and counts reviewed 3 and failed 1. Before the fix it got the shared game twice and counted reviewed 4 and failed 3. `cargo test --bins coach::review_cache` passed 39 of 39. Lenses review-correctness and review-root-cause (agy) both APPROVED.
+  * **Rejected:** deduplicating in the renderer (option 2), because `cut` and the `2 * N` fetch would still be computed on duplicate rows. A renderer test with duplicate rows was not added, because the renderer is not meant to deduplicate and the native window is the only source.
+  * **Not repaired:** weekly or monthly review facts already stored from a doubled window (the 2026-12-11 annotation). Doubled rows cannot be told apart once the facts are stored, and `fillReviewFacts` writes them only once by design. New reviews are correct.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"e7888e037d7b36aea49e375ab8b679f23898ef8f8da9c4b2fc582dce748a0a27","header_sha256":"5a752175e024651b3e014b99602bc3979f7e2976ecb2f54819753f904b948375","header_status":"handled","input_sha256":"361af4ec2c179a968bd8195845491491be673c9c723ae53b5e4b9e676248d8ea","kind":"mutation-receipt","operation":"b3507252ade779b863c628170cfceaf5d3d5dc9915f972224f82a3f0b11c332f","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-03"],"target":"f-20261211-03","v":1} -->
 
 ---
 
