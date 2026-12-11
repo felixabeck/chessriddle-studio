@@ -20277,3 +20277,15 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Felix, 2026-12-10: "Do everything as you recommend." Plan reviewed in three rounds by agy lenses (15, 2 and 0 adoptions, approved). Reversal path: switch "Training" off (the proposal tools return) or drop the four tools; schema v12's columns stay unused.
 * **Decided by:** Claude Code (Opus 5.5), build run coach-training-writes, 2026-12-10 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"da1e6c79f6854c96952ee4c13eb86ae3ce218b0c00e76f87231e5bfcfc8db496","input_sha256":"b5701b58bfa8b68f7d19648ac0eeea15786ba038843d7d1accbaa58f3c0167c8","kind":"mutation-receipt","operation":"8cc5bfb70b4b35d64374ed0c59c30e3cbc5be90f76b01dc7ea83b6194af0e53f","options":{"section":null},"request_id_sha256":null,"results":["d-20261210-04"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-11 — recorded through the decisions lock
+
+### d-20261211-01 — Which total bundle ceiling holds the store-wide save conflict check (f-20261211-05)?
+
+* **Question:** The store-wide save conflict check of f-20261211-05 (the conflict message in all 16 catalogues, `editBaseOf` and the eight dialogs' base handling) exceeds the total ceiling of 3,880,000 B (`d-20261210-03`). What does the change measure, and which ceiling replaces it?
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** The feature-growth route of `docs/bundle-budgets.md`: base `2e22a4075`, built in a detached worktree, measured 724,391 B Entry, 713,504 B largest lazy (`src/routes/index.lazy.tsx`) and 3,879,106 B total; the candidate (the fix on that base) measured 724,465 B Entry, 713,469 B largest lazy and 3,880,506 B total, all gzip, both with `vite build` as `pnpm build-vite` runs it and production `buildBundleReport`, with byte-identical `package.json`, `pnpm-lock.yaml` and `vite.config.ts`. Deltas are +74 B Entry, -35 B largest lazy and +1,400 B total. No library was added. The total becomes 3,890,000 B (9,494 B margin); Entry keeps 730,000 B (5,535 B) and largest lazy 720,000 B (6,531 B).
+* **Rejected:** Trimming the conflict message (it is the only place the player learns why the save was refused and what Save again does).
+* **Reason:** The growth is a data-loss fix's code and text; the base had only 894 B of total margin left. Reversal path: lower the total again when a later change removes text or code.
+* **Decided by:** Claude Code (Opus 5.5), drain next-finding f-20261211-05, 2026-12-11 (full auto) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7c16450abd47b7bf5f78554f3fcaa70affc2e511ffb68a7876b108e897639ba6","input_sha256":"e29bc4c41cc256f620cae1b1adad1e4f0e69b60f34fbe85910d664377eb9437f","kind":"mutation-receipt","operation":"fc6397a9118d8eca2042773807ebe91053304c72e9a86795b5cd9948731ba2ee","options":{"section":null},"request_id_sha256":null,"results":["d-20261211-01"],"target":"decisions-ledger","v":1} -->
