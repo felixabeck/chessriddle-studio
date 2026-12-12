@@ -371,6 +371,10 @@ impl HistoryEntry for HistoryMessage {
     }
 }
 
+const PICTURE_NOTE_ONE: &str = "\n\n(The player attached 1 picture to this question.)";
+const PICTURE_NOTE_MANY_PREFIX: &str = "\n\n(The player attached ";
+const PICTURE_NOTE_MANY_SUFFIX: &str = " pictures to this question.)";
+
 /// A question as the provider reads it: the player's words and, when pictures came with it, one
 /// fixed line saying how many. The pictures themselves go only with their own question; a later
 /// request carries this line in their place. The same text is what a conversation's history is
@@ -379,9 +383,25 @@ pub(crate) fn with_picture_note(question: &str, pictures: usize) -> String {
     let question = question.trim();
     match pictures {
         0 => question.to_owned(),
-        1 => format!("{question}\n\n(The player attached 1 picture to this question.)"),
-        count => format!("{question}\n\n(The player attached {count} pictures to this question.)"),
+        1 => format!("{question}{PICTURE_NOTE_ONE}"),
+        count => format!("{question}{PICTURE_NOTE_MANY_PREFIX}{count}{PICTURE_NOTE_MANY_SUFFIX}"),
     }
+}
+
+/// The player's words of a stored exchange: Studio's picture-count suffix stripped when present.
+pub(crate) fn strip_picture_note(question: &str) -> &str {
+    if let Some(words) = question.strip_suffix(PICTURE_NOTE_ONE) {
+        return words;
+    }
+    if let Some(without_end) = question.strip_suffix(PICTURE_NOTE_MANY_SUFFIX) {
+        if let Some(idx) = without_end.rfind(PICTURE_NOTE_MANY_PREFIX) {
+            let count = &without_end[idx + PICTURE_NOTE_MANY_PREFIX.len()..];
+            if !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit()) {
+                return &question[..idx];
+            }
+        }
+    }
+    question
 }
 
 /// The pictures of a question as the renderer sent them: at most

@@ -32,7 +32,8 @@ use super::{
     },
     personal::PersonalActivity,
     personal_tools::{
-        bound_tool_result, error_result, message_text, resolve_area, MaterialTextSource,
+        bound_tool_result, error_result, material_text, resolve_area, CopySpeaker, CopyableMessage,
+        MaterialTextSource,
     },
 };
 
@@ -242,8 +243,8 @@ fn material_spec() -> ToolSpec {
         name: EDIT_MATERIAL,
         description: "Change one of the player's training materials by id: title, kind, area, \
                       finished, location (where to resume: a page, chapter or lesson), note \
-                      ('add' or 'replace'), and its text, which is copied from the player's \
-                      message of this turn like create_material's (only a text file is \
+                      ('add' or 'replace'), and its text, copied from a message of the running \
+                      conversation or composed like create_material's (only a text file is \
                       replaced). The location, finished and an added note need no agreement; \
                       the rest of the player's material needs player_agreed.",
         parameters: json!({
@@ -257,9 +258,12 @@ fn material_spec() -> ToolSpec {
                 "location": { "type": "string", "description": "'' removes it." },
                 "note": { "type": "string" },
                 "note_mode": { "type": "string", "enum": ["add", "replace"] },
-                "text": { "type": "string", "enum": ["whole_message", "passage"] },
+                "text": { "type": "string", "enum": ["whole_message", "passage", "composed"] },
+                "from": { "type": "string", "enum": ["player", "coach"] },
+                "message": { "type": "integer", "minimum": 0 },
                 "begins_with": { "type": "string" },
                 "ends_with": { "type": "string" },
+                "body": { "type": "string" },
                 "player_agreed": { "type": "boolean", "description": PLAYER_AGREED }
             },
             "required": ["id"],
@@ -426,9 +430,15 @@ struct MaterialArgs {
     #[serde(default)]
     text: Option<MaterialTextSource>,
     #[serde(default)]
+    from: Option<CopySpeaker>,
+    #[serde(default)]
+    message: Option<u32>,
+    #[serde(default)]
     begins_with: Option<String>,
     #[serde(default)]
     ends_with: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
     #[serde(default)]
     player_agreed: bool,
 }
@@ -558,8 +568,8 @@ pub(crate) struct TrainingWriteTools {
     files: Arc<MaterialFileStore>,
     turn_id: String,
     writes_training: bool,
-    /// The player's message of this turn, the only source of a material's new text.
-    question: Option<String>,
+    /// Newest-first copyable messages of the running conversation.
+    copy_messages: Vec<CopyableMessage>,
     cancellation: CancellationToken,
 }
 
@@ -577,9 +587,22 @@ impl TrainingWriteTools {
             files,
             turn_id,
             writes_training,
-            question,
+            copy_messages: question
+                .map(|text| {
+                    vec![CopyableMessage {
+                        speaker: CopySpeaker::Player,
+                        text,
+                    }]
+                })
+                .unwrap_or_default(),
             cancellation,
         }
+    }
+
+    /// The newest-first copyable messages `edit_material` searches.
+    pub(crate) fn with_copy_messages(mut self, messages: Vec<CopyableMessage>) -> Self {
+        self.copy_messages = messages;
+        self
     }
 
     /// Runs `call` when it is one of these tools; `None` otherwise. A call while the player does
@@ -1020,7 +1043,8 @@ impl TrainingWriteTools {
         let Ok(args) = serde_json::from_str::<MaterialArgs>(arguments) else {
             return Ok(error_result(
                 "Invalid arguments: expected { id, title?, kind?, area?, finished?, location?, \
-                 note?, note_mode?, text?: 'whole_message' | 'passage', begins_with?, ends_with?, \
+                 note?, note_mode?, text?: 'whole_message' | 'passage' | 'composed', from?: \
+                 'player' | 'coach', message?: integer, begins_with?, ends_with?, body?, \
                  player_agreed? }.",
             ));
         };
@@ -1049,17 +1073,17 @@ impl TrainingWriteTools {
                 }
             }
         };
-        let text = match args.text {
-            None => None,
-            Some(source) => match message_text(
-                self.question.as_deref(),
-                source,
-                args.begins_with.as_deref(),
-                args.ends_with.as_deref(),
-            ) {
-                Ok(text) => Some(text),
-                Err(refusal) => return Ok(refusal),
-            },
+        let text = match material_text(
+            &self.copy_messages,
+            args.text,
+            args.from,
+            args.message,
+            args.begins_with.as_deref(),
+            args.ends_with.as_deref(),
+            args.body.as_deref(),
+        ) {
+            Ok(text) => text,
+            Err(refusal) => return Ok(refusal),
         };
         let mut patch = CoachMaterialPatch {
             title: args.title,
@@ -1439,6 +1463,136 @@ mod tests {
         assert_eq!(
             titles.get(&material.id).map(String::as_str),
             Some("Endgame notes")
+        );
+    }
+
+    #[tokio::test]
+    async fn edit_material_copies_the_third_newest_player_message_through_the_shared_helper() {
+        use crate::coach::conversation::Exchange;
+        use crate::coach::personal_tools::copyable_messages;
+        let fx = fixture();
+        let id = material_with_text(&fx, "Old text.").await;
+        let third = "THIRD-START shared helper passage THIRD-END";
+        let exchanges = [
+            Exchange {
+                question: "oldest".into(),
+                lookups: None,
+                body: "oldest".into(),
+                answer: "c-old".into(),
+            },
+            Exchange {
+                question: third.into(),
+                lookups: None,
+                body: third.into(),
+                answer: "c-mid".into(),
+            },
+            Exchange {
+                question: "newest done".into(),
+                lookups: None,
+                body: "newest done".into(),
+                answer: "c-new".into(),
+            },
+        ];
+        let on = tools(&fx, true, "this turn", CancellationToken::new())
+            .with_copy_messages(copyable_messages("this turn", &exchanges));
+        let edited = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({
+                "id": id,
+                "text": "passage",
+                "from": "player",
+                "begins_with": "THIRD-START",
+                "ends_with": "THIRD-END",
+                "player_agreed": true
+            }),
+        )
+        .await;
+        assert_eq!(edited["outcome"], "done", "{edited}");
+        assert_eq!(file_text(&fx, &id).await.as_deref(), Some(third));
+        let whole = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({
+                "id": id,
+                "text": "whole_message",
+                "from": "player",
+                "message": 2,
+                "player_agreed": true
+            }),
+        )
+        .await;
+        assert_eq!(whole["outcome"], "done", "{whole}");
+        assert_eq!(file_text(&fx, &id).await.as_deref(), Some(third));
+        let composed = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({
+                "id": id,
+                "text": "composed",
+                "body": "Coach takeaway.",
+                "player_agreed": true
+            }),
+        )
+        .await;
+        assert_eq!(composed["outcome"], "done", "{composed}");
+        assert_eq!(
+            file_text(&fx, &id).await.as_deref(),
+            Some("Coach takeaway.")
+        );
+        let unused_body = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({
+                "id": id,
+                "body": "takeaway",
+                "player_agreed": true
+            }),
+        )
+        .await;
+        assert!(
+            unused_body["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("need text"),
+            "{unused_body}"
+        );
+        let composed_copy = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({
+                "id": id,
+                "text": "composed",
+                "body": "takeaway",
+                "from": "player",
+                "player_agreed": true
+            }),
+        )
+        .await;
+        assert!(
+            composed_copy["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("composed text uses body only"),
+            "{composed_copy}"
+        );
+        let whole_anchor = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({
+                "id": id,
+                "text": "whole_message",
+                "begins_with": "THIRD-START",
+                "player_agreed": true
+            }),
+        )
+        .await;
+        assert!(
+            whole_anchor["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("whole_message does not take body or anchors"),
+            "{whole_anchor}"
         );
     }
 

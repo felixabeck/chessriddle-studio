@@ -51,7 +51,7 @@ use super::{
     personal_games::{self, GameTools},
     personal_materials::{self, MaterialTools},
     personal_overview::{self, PersonalOverviewInput},
-    personal_tools::{self, PersonalTools},
+    personal_tools::{self, copyable_messages, PersonalTools},
     prompt,
     review_cache::ReviewCache,
     stats::Statistics,
@@ -1605,6 +1605,15 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         cancellation,
     };
     let position = request.board.as_ref().map(|board| &board.position);
+    let seed = match transcript {
+        Some(_) => Vec::new(),
+        None => conversation::exchanges_of(&request.history).unwrap_or_default(),
+    };
+    let completed: &[Exchange] = match transcript {
+        Some(transcript) => &transcript.turns,
+        None => &seed,
+    };
+    let copy_messages = copyable_messages(&request.question, completed);
     let mut executor = PersonalExecutor {
         notes: PersonalTools::new(
             Arc::clone(notebook),
@@ -1612,6 +1621,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             turn_id.to_owned(),
         )
         .with_question(request.question.clone())
+        .with_copy_messages(copy_messages.clone())
         .with_today(today),
         games: GameTools::new(
             Arc::clone(review_cache),
@@ -1672,7 +1682,8 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             request.writes_training,
             Some(request.question.clone()),
             cancellation.clone(),
-        ),
+        )
+        .with_copy_messages(copy_messages),
         board,
         usage: &context.usage,
         record: LookupRecord::default(),
@@ -1745,10 +1756,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             body,
             answer: answer.text.clone(),
         },
-        seed: match transcript {
-            Some(_) => Vec::new(),
-            None => conversation::exchanges_of(&request.history).unwrap_or_default(),
-        },
+        seed,
         lookups: pending_lookups,
         blocks: sent_blocks,
         evidence: evidence_state,
@@ -2052,7 +2060,8 @@ pub(crate) mod tests {
             MORE_MATERIALS_LINE, MORE_TO_LOOK_UP_LINE,
         },
         personal_tools::{
-            MAX_TOOL_RESULT_BYTES, READ_NOTEBOOK, REVIEWS, SEARCH_NOTEBOOK, TRAINING_LOG,
+            copyable_messages, MAX_TOOL_RESULT_BYTES, READ_NOTEBOOK, REVIEWS, SEARCH_NOTEBOOK,
+            TRAINING_LOG,
         },
         MAX_HISTORY_MESSAGES,
     };
@@ -11112,7 +11121,7 @@ pub(crate) mod tests {
         for (arguments, refusal) in [
             (
                 json!({ "title": "X", "text": "passage", "begins_with": "Queens", "ends_with": "pawns." }),
-                "not in the player's message",
+                "not in the message",
             ),
             (
                 json!({ "title": "X", "text": "passage", "begins_with": "Danke", "ends_with": "!" }),
@@ -11125,6 +11134,19 @@ pub(crate) mod tests {
             (
                 json!({ "title": "X", "text": "passage", "begins_with": "# Michel\nKnights", "ends_with": "# Michel" }),
                 "must come after",
+            ),
+            (json!({ "title": "X", "body": "takeaway" }), "need text"),
+            (
+                json!({ "title": "X", "text": "composed", "body": "takeaway", "from": "player" }),
+                "composed text uses body only",
+            ),
+            (
+                json!({ "title": "X", "text": "whole_message", "body": "x" }),
+                "whole_message does not take body",
+            ),
+            (
+                json!({ "title": "X", "text": "passage", "begins_with": "", "ends_with": "pawns." }),
+                "each anchor holds 1 to 200",
             ),
             (json!({ "title": "X", "area": "Endgames" }), "Unknown area"),
         ] {
@@ -11172,6 +11194,165 @@ pub(crate) mod tests {
             .unwrap();
         let with_area = run(&mut blank, json!({ "title": "Area", "area": "endgames" })).await;
         assert!(with_area.contains("\"created\""), "{with_area}");
+    }
+
+    /// Package A: anchors copy the third-newest player message byte for byte, refuse a duplicate
+    /// in the first matching message rather than skip, and composed text is bounded at 16 KiB.
+    #[tokio::test]
+    async fn create_material_copies_the_third_newest_player_message_and_composed_text() {
+        use crate::coach::conversation::Exchange;
+        use crate::coach::notebook::MAX_BODY_BYTES;
+        use crate::coach::personal_tools::CREATE_MATERIAL;
+        let (store, dir) = test_notebook();
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+        let third = "THIRD-START knights before bishops. THIRD-END";
+        let exchanges = [
+            Exchange {
+                question: "oldest player".into(),
+                lookups: None,
+                body: "oldest player".into(),
+                answer: "oldest coach".into(),
+            },
+            Exchange {
+                question: third.into(),
+                lookups: None,
+                body: third.into(),
+                answer: "mid coach".into(),
+            },
+            Exchange {
+                question: "foo twice foo then bar".into(),
+                lookups: None,
+                body: "foo twice foo then bar".into(),
+                answer: "newest coach".into(),
+            },
+        ];
+        let mut tools = PersonalTools::new(Arc::clone(&store), Arc::clone(&files), "t-copy".into())
+            .with_question("this turn".into())
+            .with_copy_messages(copyable_messages("this turn", &exchanges));
+        async fn run(tools: &mut PersonalTools, arguments: serde_json::Value) -> String {
+            tools
+                .execute(&memory_call(CREATE_MATERIAL, arguments), &mut |_| {})
+                .await
+                .unwrap()
+        }
+
+        let created = run(
+            &mut tools,
+            json!({
+                "title": "Third player",
+                "text": "passage",
+                "from": "player",
+                "begins_with": "THIRD-START",
+                "ends_with": "THIRD-END"
+            }),
+        )
+        .await;
+        assert!(created.contains("\"created\""), "{created}");
+        let id = serde_json::from_str::<serde_json::Value>(&created).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let parts = files.parts(id).await.unwrap();
+        let text: String = parts.iter().map(|part| part.text.as_str()).collect();
+        assert_eq!(text, third);
+
+        let duplicate = run(
+            &mut tools,
+            json!({
+                "title": "Dup",
+                "text": "passage",
+                "from": "player",
+                "begins_with": "foo",
+                "ends_with": "bar"
+            }),
+        )
+        .await;
+        assert!(duplicate.contains("more than once"), "{duplicate}");
+
+        let whole = run(
+            &mut tools,
+            json!({
+                "title": "Whole third",
+                "text": "whole_message",
+                "from": "player",
+                "message": 2
+            }),
+        )
+        .await;
+        assert!(whole.contains("\"created\""), "{whole}");
+        let whole_id = serde_json::from_str::<serde_json::Value>(&whole).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let whole_parts = files.parts(whole_id).await.unwrap();
+        let whole_text: String = whole_parts.iter().map(|part| part.text.as_str()).collect();
+        assert_eq!(whole_text, third);
+
+        let composed = run(
+            &mut tools,
+            json!({
+                "title": "Takeaway",
+                "text": "composed",
+                "body": "x".repeat(MAX_BODY_BYTES)
+            }),
+        )
+        .await;
+        assert!(composed.contains("\"created\""), "{composed}");
+        let over = run(
+            &mut tools,
+            json!({
+                "title": "Too long",
+                "text": "composed",
+                "body": "x".repeat(MAX_BODY_BYTES + 1)
+            }),
+        )
+        .await;
+        assert!(over.contains("16 KiB"), "{over}");
+    }
+
+    /// Package A: `run_turn_with_board_tools` wires the newest-first conversation into
+    /// `create_material`, so copying an earlier player message does not depend on the tool
+    /// constructor being given that list by hand.
+    #[tokio::test]
+    async fn a_turn_copies_material_from_an_earlier_player_message() {
+        let mut talk = Talk::new();
+        talk.files = MaterialFileStore::for_test(AppDataDir::for_test(talk._dir.path()));
+        let third = "THIRD-START knights before bishops. THIRD-END";
+        let history = [
+            ("oldest player", "oldest coach"),
+            (third, "mid coach"),
+            ("newest done", "newest coach"),
+        ];
+        let request = with_history(page_request("this turn"), &history);
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![ToolCall {
+                    id: "c1".into(),
+                    name: personal_tools::CREATE_MATERIAL.into(),
+                    arguments: json!({
+                        "title": "From history",
+                        "text": "passage",
+                        "from": "player",
+                        "begins_with": "THIRD-START",
+                        "ends_with": "THIRD-END"
+                    })
+                    .to_string(),
+                    extra_content: None,
+                }],
+                ..Round::default()
+            }),
+            answer("Saved."),
+        ]);
+        let outcome = talk.turn(&backend, &request, None).await;
+        assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+        let titles = talk.notebook.material_titles().await.unwrap();
+        let id = titles
+            .iter()
+            .find_map(|(id, title)| (title == "From history").then(|| id.clone()))
+            .expect("the turn created the material");
+        let parts = talk.files.parts(id).await.unwrap();
+        let text: String = parts.iter().map(|part| part.text.as_str()).collect();
+        assert_eq!(text, third);
     }
 
     /// Step 21, C: a file that cannot be stored takes the material and its change record back.
@@ -11292,6 +11473,7 @@ pub(crate) mod tests {
             "never small takeaways",
             "Change or archive an entry the player wrote only when the player asked for it or agreed to it in this conversation",
             "a text they pasted as a training material with `create_material`",
+            "a takeaway that exists verbatim in none of the messages is saved with",
         ] {
             assert!(prompt.contains(sentence), "missing: {sentence}");
         }
