@@ -33625,3 +33625,19 @@ Duplicate of f-20261211-09, already fixed in af3a5af68 (on origin/master): same 
 * **Proof:** the QuitKillReap case gets a generous kill-reap budget and asserts the cleanup text names the failed reap (not an exceeded budget); `engine::process::` passes; the next Test run's `rust` job is green.
 * **Closed 2026-12-11 (drain pickup re-check):** already fixed by ca13fcdf2 (repair owner's session). The QuitKillReap case now runs with a 10 s kill-reap budget, while ReapTimeout keeps 30 ms. The test also asserts that the cleanup text contains "final reap failed", so a reap that exceeded its budget can no longer pass as a failed reap. Proof: Test run 48796516931 on ca13fcdf2 passed, and so did runs 48807555405, 48816372972 and 48828059683 after it. No code change in this session.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e45efe2618f6801df608a9f3880058ff78ee84bf0c5cba30d2718de3a6cfd86e","header_sha256":"ba22b3b13f7facf5e3593c5599361ffc237a88dd04e46da9bf9c081e41aee63d","header_status":"handled","input_sha256":"3c65dc109199864ea70e164d8b818ee590d56965dd76e64e50bf0058447dff70","kind":"mutation-receipt","operation":"9f9daf81f3b6823bdb3a32e2a25090fc89d2776d051314b19c2940af430e3a0b","options":{"section":null},"request_id_sha256":null,"results":["f-20261211-11"],"target":"f-20261211-11","v":1} -->
+
+---
+
+## 2026-12-12 — filed through the inbox spool
+
+### Coach notebook toolbar buttons clip Inter cap height the same way the model selector did
+
+* **ID:** f-20261212-01 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Where:** src/components/coach/NotebookSection.tsx:1048, src/components/coach/NotebookSection.tsx:1059, src/components/coach/CoachPage.module.css:247-252
+* **Defect:** Notebook toolbar Buttons wrap their label in `<span className={classes.notebookToolbarButtonLabel}>` with `overflow: hidden` and no Inter ink-room padding. Mantine's button label already has `--cf-label-ink-room` in `src/styles/Button.module.css`; the nested span is a second clip box at `line-height: 1` and shaves Inter's cap height (the same mechanism as the Coach model selector's `.modelName`).
+* **Failure scenario:** Open the Coach page notebook with a long toolbar action label (or any compact-sm notebook toolbar Button). Capital letters such as G and the tops of lowercase letters with ascenders are flattened by one pixel. `assertButtonGlyphsUnclipped` does not catch it because it only checks `.mantine-Button-label` and its ancestors, not overflowing children inside the label.
+* **Fix shape:** Give the inner span the same `padding-block: var(--cf-label-ink-room)` as the shared button label, or drop the nested overflow box and ellipsize on the Mantine label with `display: block` so `text-overflow` still applies.
+* **Proof required:** `assertButtonGlyphsUnclipped` on the notebook toolbar buttons after the helper also inspects overflowing descendants inside `.mantine-Button-label`, or an equivalent range-rect check on the inner span.
+* **Spotted outside diff:** review-root-cause r1 of the Coach model-selector cap-height clip, 2026-12-12. Detection ran on agy (`google.low`).
+* **Found by:** review-root-cause r1, confidence 92. Same nested-overflow mechanism as `.modelName` on `AiModelButton`; this run only changes the model selector.
