@@ -423,7 +423,7 @@ function MaterialFileReader({
                 {t("Coach.Training.Materials.File.Previous")}
               </Button>
               <Text size="sm" data-testid="training-material-file-part-label">
-                {t("Coach.Training.Materials.File.Part", { n: partNumber, count: info.parts })}
+                {t("Coach.Training.Materials.File.Part", { n: partNumber, total: info.parts })}
               </Text>
               <Button
                 size="compact-xs"

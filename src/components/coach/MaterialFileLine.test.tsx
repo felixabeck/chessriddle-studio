@@ -310,6 +310,9 @@ describe("MaterialFileLine", () => {
     expect(
       document.querySelector('[data-testid="training-material-file-part-label"]')?.textContent,
     ).toContain('"n":1');
+    expect(
+      document.querySelector('[data-testid="training-material-file-part-label"]')?.textContent,
+    ).toContain('"total":2');
     expect(editor()?.value).toBe("first\nsecond");
     expect(byTestId("training-material-file-part-previous")?.disabled).toBe(true);
     await act(async () => {
