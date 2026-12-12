@@ -33,8 +33,9 @@ import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } fr
  * practice and database look-ups, `-v11` of step 19, whose notice names the chess background in
  * the profile, `-v12` of step 20, whose notice names the calendar dates and training tasks,
  * `-v13` of step 21, `-v14` of the tracking-sheet import, whose notice names the sheet's text
- * sent part by part, and `-v15` of the pictures in the chat, whose notice names the pictures
- * attached to a question.
+ * sent part by part, `-v15` of the pictures in the chat, whose notice names the pictures
+ * attached to a question, and `-v16` of the procedures index, whose notice names the title
+ * and when-to-use of each procedure sent with every question.
  * The last entry is the current key; a new notice text appends one key here.
  * The earlier keys are read only by `newestEarlierNoticeAcceptance` (step 8b), never written and
  * never removed.
@@ -59,6 +60,8 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     "personal-coach-notice-accepted-v14",
     // Pictures in the chat: the pictures attached to a question are sent with it.
     "personal-coach-notice-accepted-v15",
+    // Procedures: every question carries an index of title and when-to-use.
+    "personal-coach-notice-accepted-v16",
 ] as const;
 
 /** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */

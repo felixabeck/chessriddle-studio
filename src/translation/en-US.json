@@ -2969,7 +2969,7 @@
     "PersonalCoach.Notice.EveryQuestion.Games": "A summary of your reviewed games: dates, results, opponents' names, both players' ratings and the site, with your newest rating for each site and time control",
     "PersonalCoach.Notice.EveryQuestion.Log": "Your training log and reviews, with the material of each session",
     "PersonalCoach.Notice.EveryQuestion.Materials": "Your training materials with their notes, whether each is finished, the time logged with it, and whether a file is attached and how many parts it has",
-    "PersonalCoach.Notice.EveryQuestion.Notes": "The Coach's notes, your training plan, your principles in focus, and a map of your notebook: how many principles, lessons and notes you have and the names of their groups",
+    "PersonalCoach.Notice.EveryQuestion.Notes": "The Coach's notes, your training plan, your principles in focus, and a map of your notebook: how many principles, lessons and notes you have and the names of their groups, and an index of your procedures with title and when to use",
     "PersonalCoach.Notice.EveryQuestion.Overview": "An overview of your repertoire files with their main lines and named positions, your practice state, and the names of your databases",
     "PersonalCoach.Notice.EveryQuestion.Page": "What the open page shows",
     "PersonalCoach.Notice.EveryQuestion.Pictures": "Pictures you attach to a question, with that question only",

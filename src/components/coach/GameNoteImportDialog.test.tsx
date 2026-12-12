@@ -108,7 +108,8 @@ vi.mock("@/platform/tauri", () => ({
 
 const { GameNoteImportDialog } = await import("./GameNoteImportDialog");
 const { gameImportLastSourceAtom, gameNoteImportOpenAtom } = await import("@/state/gameNoteImport");
-const { personalCoachNoticeAcceptedAtom } = await import("@/state/personalCoach");
+const { PERSONAL_COACH_NOTICE_ACCEPTED_KEY, personalCoachNoticeAcceptedAtom } =
+  await import("@/state/personalCoach");
 const { ownGamesIdentityAtom, sessionsAtom } = await import("@/state/atoms");
 const { coachNotebookRevisionAtom, coachSectionAtom } = await import("./coachPageState");
 
@@ -303,7 +304,7 @@ describe("choosing the games (H1)", () => {
 
   test("a connection accepted only under the earlier notice text keeps the personal coach off", async () => {
     // A fresh store reads the acceptances from storage: only the earlier key holds this one.
-    localStorage.removeItem("personal-coach-notice-accepted-v15");
+    localStorage.removeItem(PERSONAL_COACH_NOTICE_ACCEPTED_KEY);
     localStorage.setItem("personal-coach-notice-accepted-v8", JSON.stringify(["conn-1"]));
     store = createStore();
     markedSource();

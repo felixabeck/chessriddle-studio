@@ -2859,7 +2859,7 @@
     "PersonalCoach.Notice.EveryQuestion.Games": "검토된 대국 요약: 날짜, 결과, 상대 이름, 양쪽 레이팅과 사이트, 사이트 및 시간 제한별 최신 레이팅 포함",
     "PersonalCoach.Notice.EveryQuestion.Log": "세션별 자료가 포함된 훈련 기록과 회고",
     "PersonalCoach.Notice.EveryQuestion.Materials": "메모, 완료 여부, 기록된 시간, 첨부 파일 여부와 그 파일의 부분 수가 포함된 훈련 자료",
-    "PersonalCoach.Notice.EveryQuestion.Notes": "코치의 메모, 훈련 계획, 집중 원칙, 그리고 노트북 지도: 원칙, 레슨, 노트가 각각 몇 개인지와 그룹 이름",
+    "PersonalCoach.Notice.EveryQuestion.Notes": "코치의 메모, 훈련 계획, 집중 원칙, 그리고 노트북 지도: 원칙, 레슨, 노트가 각각 몇 개인지와 그룹 이름, 그리고 절차 색인(제목과 사용 시점)",
     "PersonalCoach.Notice.EveryQuestion.Overview": "주요 변화와 이름 붙인 포지션이 담긴 레퍼토리 파일 개요, 연습 현황, 데이터베이스 이름",
     "PersonalCoach.Notice.EveryQuestion.Page": "현재 열린 페이지에 표시된 내용",
     "PersonalCoach.Notice.EveryQuestion.Pictures": "질문에 첨부한 사진(해당 질문과 함께만)",
