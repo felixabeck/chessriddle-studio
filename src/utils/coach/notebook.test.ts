@@ -18,6 +18,9 @@ import {
     buildTakeawayAnalysisTree,
     cutGameMetaField,
     formatLessonLine,
+    appendLessonLineMove,
+    takeBackLessonLine,
+    legalLessonLinePrefix,
     readNotebookRows,
     GAME_NOTE_MAX_CATEGORY_NAME_CHARS,
     GAME_NOTE_MAX_CONCLUSION_BYTES,
@@ -434,6 +437,59 @@ describe("lesson position and line validation (N2, N7)", () => {
             error: "lineMoveTooLong",
             invalidMove: "a".repeat(NOTEBOOK_MAX_LINE_MOVE_CHARS + 1),
         });
+    });
+
+    test("progresses a typed line to the last legal move and keeps an illegal token as an error", () => {
+        const start = validateLessonPosition(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        );
+        if (start.status !== "ok") throw new Error("expected valid start");
+
+        const illegal = legalLessonLinePrefix(start.position, "e4 e5 Qxe4");
+        expect(illegal.moves).toEqual(["e4", "e5"]);
+        expect(illegal.error).toEqual({ error: "lineIllegalMove", invalidMove: "Qxe4" });
+        expect(illegal.steps).toHaveLength(2);
+
+        const capped = legalLessonLinePrefix(start.position, "e4 e5 Nf3", 2);
+        expect(capped.moves).toEqual(["e4", "e5"]);
+        expect(capped.error).toEqual({ error: "lineTooManyMoves" });
+    });
+
+    test("appends and takes back a recorded line from a Black-to-move position", () => {
+        const blackAt15 = "r1bq1rk1/pp2bppp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 b - - 4 15";
+        const checked = validateLessonPosition(blackAt15);
+        if (checked.status !== "ok") throw new Error("expected valid position");
+        const bd7 = parseSan(checked.position, "Bd7");
+        if (!bd7) throw new Error("expected Bd7");
+        expect(appendLessonLineMove(checked.fen, checked.position, "", bd7)).toBe("15... Bd7");
+
+        const afterBd7 = checked.position.clone();
+        afterBd7.play(bd7);
+        const a3 = parseSan(afterBd7, "a3");
+        if (!a3) throw new Error("expected a3");
+        expect(appendLessonLineMove(checked.fen, checked.position, "15... Bd7", a3)).toBe(
+            "15... Bd7 16. a3",
+        );
+        expect(takeBackLessonLine(checked.fen, checked.position, "15... Bd7 16. a3")).toBe(
+            "15... Bd7",
+        );
+        expect(takeBackLessonLine(checked.fen, checked.position, "15... Bd7")).toBe("");
+    });
+
+    test("records castling and en passant through the same SAN path as the analysis board", () => {
+        const castleFen = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1";
+        const castle = validateLessonPosition(castleFen);
+        if (castle.status !== "ok") throw new Error("expected castle position");
+        const kingSide = parseSan(castle.position, "O-O");
+        if (!kingSide) throw new Error("expected O-O");
+        expect(appendLessonLineMove(castle.fen, castle.position, "", kingSide)).toBe("1. O-O");
+
+        const epFen = "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1";
+        const ep = validateLessonPosition(epFen);
+        if (ep.status !== "ok") throw new Error("expected en passant position");
+        const capture = parseSan(ep.position, "exd6");
+        if (!capture) throw new Error("expected exd6");
+        expect(appendLessonLineMove(ep.fen, ep.position, "", capture)).toBe("1. exd6");
     });
 
     test("formats move numbers anchored to the position's FEN (including Black to move at move 15)", () => {

@@ -1092,6 +1092,7 @@
     "Coach.Notebook.Dialog.SideToMove": "Side to move",
     "Coach.Notebook.Dialog.SourceLabel": "Source",
     "Coach.Notebook.Dialog.SourcePlaceholder": "Optional game, book, or coach reference",
+    "Coach.Notebook.Dialog.TakeBack": "Take back",
     "Coach.Notebook.Dialog.TitleLabel": "Title",
     "Coach.Notebook.Dialog.TitlePlaceholder": "Short summary of this entry",
     "Coach.Notebook.Dialog.WhenToUseHint": "One line, up to 200 characters. The Coach sees this in the index with every question.",

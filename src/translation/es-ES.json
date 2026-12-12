@@ -1142,6 +1142,7 @@
     "Coach.Notebook.Dialog.SideToMove": "Turno",
     "Coach.Notebook.Dialog.SourceLabel": "Fuente",
     "Coach.Notebook.Dialog.SourcePlaceholder": "Partida, libro o entrenador opcional",
+    "Coach.Notebook.Dialog.TakeBack": "Deshacer jugada",
     "Coach.Notebook.Dialog.TitleLabel": "Título",
     "Coach.Notebook.Dialog.TitlePlaceholder": "Resumen breve de esta entrada",
     "Coach.Notebook.Dialog.WhenToUseHint": "Una línea, hasta 200 caracteres. El Coach lo ve en el índice con cada pregunta.",

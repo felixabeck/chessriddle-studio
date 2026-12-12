@@ -1142,6 +1142,7 @@
     "Coach.Notebook.Dialog.SideToMove": "Trait",
     "Coach.Notebook.Dialog.SourceLabel": "Source",
     "Coach.Notebook.Dialog.SourcePlaceholder": "Partie, livre ou entraîneur facultatif",
+    "Coach.Notebook.Dialog.TakeBack": "Annuler le coup",
     "Coach.Notebook.Dialog.TitleLabel": "Titre",
     "Coach.Notebook.Dialog.TitlePlaceholder": "Résumé court de cette entrée",
     "Coach.Notebook.Dialog.WhenToUseHint": "Une ligne, 200 caractères au plus. Le Coach le voit dans l’index à chaque question.",

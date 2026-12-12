@@ -1092,6 +1092,7 @@
     "Coach.Notebook.Dialog.SideToMove": "Hamle sırası",
     "Coach.Notebook.Dialog.SourceLabel": "Kaynak",
     "Coach.Notebook.Dialog.SourcePlaceholder": "İsteğe bağlı oyun, kitap veya antrenör bilgisi",
+    "Coach.Notebook.Dialog.TakeBack": "Hamleyi geri al",
     "Coach.Notebook.Dialog.TitleLabel": "Başlık",
     "Coach.Notebook.Dialog.TitlePlaceholder": "Bu kaydın kısa özeti",
     "Coach.Notebook.Dialog.WhenToUseHint": "Bir satır, en fazla 200 karakter. Antrenör bunu her soruda dizinde görür.",

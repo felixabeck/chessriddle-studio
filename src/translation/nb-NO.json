@@ -1092,6 +1092,7 @@
     "Coach.Notebook.Dialog.SideToMove": "I trekket",
     "Coach.Notebook.Dialog.SourceLabel": "Kilde",
     "Coach.Notebook.Dialog.SourcePlaceholder": "Valgfritt parti, bok eller trener",
+    "Coach.Notebook.Dialog.TakeBack": "Angre trekk",
     "Coach.Notebook.Dialog.TitleLabel": "Tittel",
     "Coach.Notebook.Dialog.TitlePlaceholder": "Kort sammendrag av innlegget",
     "Coach.Notebook.Dialog.WhenToUseHint": "Én linje, høyst 200 tegn. Treneren ser dette i indeksen ved hvert spørsmål.",

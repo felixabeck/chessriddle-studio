@@ -1192,6 +1192,7 @@
     "Coach.Notebook.Dialog.SideToMove": "Очередь хода",
     "Coach.Notebook.Dialog.SourceLabel": "Источник",
     "Coach.Notebook.Dialog.SourcePlaceholder": "Необязательно: партия, книга или тренер",
+    "Coach.Notebook.Dialog.TakeBack": "Взять ход назад",
     "Coach.Notebook.Dialog.TitleLabel": "Заголовок",
     "Coach.Notebook.Dialog.TitlePlaceholder": "Краткое содержание записи",
     "Coach.Notebook.Dialog.WhenToUseHint": "Одна строка, не больше 200 знаков. Тренер видит её в индексе при каждом вопросе.",

@@ -1192,6 +1192,7 @@
     "Coach.Notebook.Dialog.SideToMove": "Черга ходу",
     "Coach.Notebook.Dialog.SourceLabel": "Джерело",
     "Coach.Notebook.Dialog.SourcePlaceholder": "Необов’язково: партія, книга чи тренер",
+    "Coach.Notebook.Dialog.TakeBack": "Взяти хід назад",
     "Coach.Notebook.Dialog.TitleLabel": "Заголовок",
     "Coach.Notebook.Dialog.TitlePlaceholder": "Короткий зміст запису",
     "Coach.Notebook.Dialog.WhenToUseHint": "Один рядок, не більше 200 знаків. Тренер бачить його в індексі під час кожного запитання.",

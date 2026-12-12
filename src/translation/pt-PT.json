@@ -1142,6 +1142,7 @@
     "Coach.Notebook.Dialog.SideToMove": "Vez de jogar",
     "Coach.Notebook.Dialog.SourceLabel": "Fonte",
     "Coach.Notebook.Dialog.SourcePlaceholder": "Partida, livro ou treinador opcional",
+    "Coach.Notebook.Dialog.TakeBack": "Anular lance",
     "Coach.Notebook.Dialog.TitleLabel": "Título",
     "Coach.Notebook.Dialog.TitlePlaceholder": "Resumo curto desta entrada",
     "Coach.Notebook.Dialog.WhenToUseHint": "Uma linha, no máximo 200 caracteres. O Coach vê isto no índice em cada pergunta.",

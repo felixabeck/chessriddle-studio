@@ -1092,6 +1092,7 @@
     "Coach.Notebook.Dialog.SideToMove": "Am Zug",
     "Coach.Notebook.Dialog.SourceLabel": "Quelle",
     "Coach.Notebook.Dialog.SourcePlaceholder": "Optionale Partie-, Buch- oder Trainerangabe",
+    "Coach.Notebook.Dialog.TakeBack": "Zug zurücknehmen",
     "Coach.Notebook.Dialog.TitleLabel": "Titel",
     "Coach.Notebook.Dialog.TitlePlaceholder": "Kurze Zusammenfassung dieses Eintrags",
     "Coach.Notebook.Dialog.WhenToUseHint": "Eine Zeile, höchstens 200 Zeichen. Der Coach sieht das im Index bei jeder Frage.",

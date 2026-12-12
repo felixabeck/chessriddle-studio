@@ -1192,6 +1192,7 @@
     "Coach.Notebook.Dialog.SideToMove": "Na posunięciu",
     "Coach.Notebook.Dialog.SourceLabel": "Źródło",
     "Coach.Notebook.Dialog.SourcePlaceholder": "Opcjonalna partia, książka lub trener",
+    "Coach.Notebook.Dialog.TakeBack": "Cofnij ruch",
     "Coach.Notebook.Dialog.TitleLabel": "Tytuł",
     "Coach.Notebook.Dialog.TitlePlaceholder": "Krótkie podsumowanie wpisu",
     "Coach.Notebook.Dialog.WhenToUseHint": "Jedna linia, najwyżej 200 znaków. Trener widzi to w indeksie przy każdym pytaniu.",

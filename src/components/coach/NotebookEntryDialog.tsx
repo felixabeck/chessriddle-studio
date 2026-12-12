@@ -290,12 +290,20 @@ export function NotebookEntryDialog({
   const writePositionField = useCallback((fen: string, nextOrientation?: BoardOrientation) => {
     setPositionFen(fen);
     if (nextOrientation) setOrientation(nextOrientation);
-    setFieldErrors((prev) =>
-      prev.positionFen || prev.line
-        ? { ...prev, positionFen: undefined, line: undefined, invalidMove: undefined }
-        : prev,
-    );
+    setFieldErrors((prev) => (prev.positionFen ? { ...prev, positionFen: undefined } : prev));
   }, []);
+
+  const handleLineValidity = useCallback(
+    (issue?: { error: NotebookFieldError; invalidMove?: string }) => {
+      setFieldErrors((prev) => {
+        if (prev.line === issue?.error && prev.invalidMove === issue?.invalidMove) {
+          return prev;
+        }
+        return { ...prev, line: issue?.error, invalidMove: issue?.invalidMove };
+      });
+    },
+    [],
+  );
 
   const removePicture = useCallback(() => {
     setPictureId(null);
@@ -406,6 +414,12 @@ export function NotebookEntryDialog({
         withoutFen: pictureView.status !== "none",
       }}
       setUp={{ onOpen: () => setSetUpOpen(true), disabled: submitting }}
+      recording={{
+        lineText,
+        onLineTextChange: setLineText,
+        onLineValidity: handleLineValidity,
+        disabled: submitting,
+      }}
       testIdPrefix="notebook-dialog"
     />
   );
@@ -573,20 +587,16 @@ export function NotebookEntryDialog({
               value={positionFen}
               onChange={(event) => {
                 setPositionFen(event.currentTarget.value);
-                if (fieldErrors.positionFen || fieldErrors.line) {
-                  setFieldErrors((prev) => ({
-                    ...prev,
-                    positionFen: undefined,
-                    line: undefined,
-                    invalidMove: undefined,
-                  }));
-                }
+                setFieldErrors((prev) =>
+                  prev.positionFen ? { ...prev, positionFen: undefined } : prev,
+                );
               }}
               error={formatNotebookFieldError(t, fieldErrors.positionFen)}
               disabled={submitting}
               data-testid="notebook-dialog-position"
             />
 
+            {/* The preview's onLineValidity owns the live Line error. */}
             <TextInput
               label={t("Coach.Notebook.Dialog.LineLabel")}
               description={t("Coach.Notebook.Dialog.LineHint")}
@@ -594,13 +604,6 @@ export function NotebookEntryDialog({
               value={lineText}
               onChange={(event) => {
                 setLineText(event.currentTarget.value);
-                if (fieldErrors.line) {
-                  setFieldErrors((prev) => ({
-                    ...prev,
-                    line: undefined,
-                    invalidMove: undefined,
-                  }));
-                }
               }}
               rightSection={
                 lineText.trim().length > 0 ? (
@@ -611,13 +614,6 @@ export function NotebookEntryDialog({
                     label={t("Coach.Notebook.Dialog.ClearLine")}
                     onClick={() => {
                       setLineText("");
-                      if (fieldErrors.line) {
-                        setFieldErrors((prev) => ({
-                          ...prev,
-                          line: undefined,
-                          invalidMove: undefined,
-                        }));
-                      }
                     }}
                     disabled={submitting}
                     data-testid="notebook-dialog-clear-line"

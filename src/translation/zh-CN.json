@@ -1042,6 +1042,7 @@
     "Coach.Notebook.Dialog.SideToMove": "轮到",
     "Coach.Notebook.Dialog.SourceLabel": "来源",
     "Coach.Notebook.Dialog.SourcePlaceholder": "可选对局、书籍或教练来源",
+    "Coach.Notebook.Dialog.TakeBack": "悔棋",
     "Coach.Notebook.Dialog.TitleLabel": "标题",
     "Coach.Notebook.Dialog.TitlePlaceholder": "此条目的简短摘要",
     "Coach.Notebook.Dialog.WhenToUseHint": "一行，最多 200 个字符。教练每次提问都会在索引中看到它。",

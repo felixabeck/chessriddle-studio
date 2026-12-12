@@ -1192,6 +1192,7 @@
     "Coach.Notebook.Dialog.SideToMove": "Чарга ходу",
     "Coach.Notebook.Dialog.SourceLabel": "Крыніца",
     "Coach.Notebook.Dialog.SourcePlaceholder": "Неабавязкова: партыя, кніга або трэнер",
+    "Coach.Notebook.Dialog.TakeBack": "Адмяніць ход",
     "Coach.Notebook.Dialog.TitleLabel": "Загаловак",
     "Coach.Notebook.Dialog.TitlePlaceholder": "Кароткі змест гэтага запісу",
     "Coach.Notebook.Dialog.WhenToUseHint": "Адзін радок, не больш за 200 знакаў. Трэнер бачыць яго ў індэксе пры кожным пытанні.",

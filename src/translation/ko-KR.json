@@ -1042,6 +1042,7 @@
     "Coach.Notebook.Dialog.SideToMove": "둘 차례",
     "Coach.Notebook.Dialog.SourceLabel": "출처",
     "Coach.Notebook.Dialog.SourcePlaceholder": "선택 사항 대국, 책 또는 코치 정보",
+    "Coach.Notebook.Dialog.TakeBack": "수 되돌리기",
     "Coach.Notebook.Dialog.TitleLabel": "제목",
     "Coach.Notebook.Dialog.TitlePlaceholder": "이 항목의 짧은 요약",
     "Coach.Notebook.Dialog.WhenToUseHint": "한 줄, 최대 200자. 코치는 질문할 때마다 색인에서 이것을 봅니다.",

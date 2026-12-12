@@ -334,6 +334,84 @@ export type LessonLineValidation =
       }
     | { status: "ok"; moves: string[] };
 
+export type ReplayedLessonStep = {
+    san: string;
+    move: Move;
+    fenAfter: string;
+};
+
+export type LessonLineProgressError = {
+    error: "lineTooManyMoves" | "lineMoveTooLong" | "lineIllegalMove";
+    invalidMove?: string;
+};
+
+/**
+ * The legal prefix of a typed line, plus the first error when one exists. The lesson dialog's
+ * recording board shows `steps.at(-1)` and keeps this error on the Line field.
+ */
+export type LessonLineProgress = {
+    moves: string[];
+    steps: ReplayedLessonStep[];
+    error?: LessonLineProgressError;
+};
+
+function walkLessonLineTokens(
+    position: Chess,
+    tokens: readonly string[],
+    limit: number,
+): LessonLineProgress {
+    const cursor = position.clone();
+    const moves: string[] = [];
+    const steps: ReplayedLessonStep[] = [];
+    const n = Math.min(tokens.length, limit);
+    for (let i = 0; i < n; i += 1) {
+        const token = tokens[i];
+        if (charCount(token) > NOTEBOOK_MAX_LINE_MOVE_CHARS) {
+            return { moves, steps, error: { error: "lineMoveTooLong", invalidMove: token } };
+        }
+        const move = parseSan(cursor, token);
+        if (!move) {
+            return { moves, steps, error: { error: "lineIllegalMove", invalidMove: token } };
+        }
+        const san = makeSan(cursor, move);
+        if (charCount(san) > NOTEBOOK_MAX_LINE_MOVE_CHARS) {
+            return { moves, steps, error: { error: "lineMoveTooLong", invalidMove: san } };
+        }
+        cursor.play(move);
+        moves.push(san);
+        steps.push({
+            san,
+            move,
+            fenAfter: normalizeFen(makeFen(cursor.toSetup())),
+        });
+    }
+    return { moves, steps };
+}
+
+/**
+ * The legal prefix of `rawLine` from `position`, plus the first error when one exists. An
+ * illegal or overlong token stops the walk; extra tokens beyond `maxMoves` keep the prefix and
+ * set `lineTooManyMoves`.
+ */
+export function legalLessonLinePrefix(
+    position: Chess,
+    rawLine: string | readonly string[],
+    maxMoves: number = NOTEBOOK_MAX_LINE_MOVES,
+): LessonLineProgress {
+    const tokens = typeof rawLine === "string" ? parseLessonLineTokens(rawLine) : [...rawLine];
+    if (tokens.length === 0) {
+        return { moves: [], steps: [] };
+    }
+    const walked = walkLessonLineTokens(position, tokens, maxMoves);
+    if (walked.error) {
+        return walked;
+    }
+    if (tokens.length > maxMoves) {
+        return { ...walked, error: { error: "lineTooManyMoves" } };
+    }
+    return walked;
+}
+
 /**
  * Validates that every SAN move in `rawLine` is legal in turn from `position` and within the
  * configured move bound (defaults to N1's 40 moves for lessons; parameterised to 600 for game
@@ -352,59 +430,33 @@ export function validateLessonLine(
         return { status: "error", error: "lineTooManyMoves" };
     }
 
-    const cursor = position.clone();
-    const canonicalMoves: string[] = [];
-    for (const token of tokens) {
-        if (charCount(token) > NOTEBOOK_MAX_LINE_MOVE_CHARS) {
-            return { status: "error", error: "lineMoveTooLong", invalidMove: token };
-        }
-        const move = parseSan(cursor, token);
-        if (!move) {
-            return { status: "error", error: "lineIllegalMove", invalidMove: token };
-        }
-        const san = makeSan(cursor, move);
-        if (charCount(san) > NOTEBOOK_MAX_LINE_MOVE_CHARS) {
-            return { status: "error", error: "lineMoveTooLong", invalidMove: san };
-        }
-        cursor.play(move);
-        canonicalMoves.push(san);
+    const walked = walkLessonLineTokens(position, tokens, maxMoves);
+    if (walked.error) {
+        return {
+            status: "error",
+            error: walked.error.error,
+            invalidMove: walked.error.invalidMove,
+        };
     }
-
-    return { status: "ok", moves: canonicalMoves };
+    return { status: "ok", moves: walked.moves };
 }
-
-export type ReplayedLessonStep = {
-    san: string;
-    move: Move;
-    fenAfter: string;
-};
 
 export type LessonLineReplay = { ok: true; steps: ReplayedLessonStep[] } | { ok: false };
 
 /**
  * Replays a stored SAN line from `position`. Returns `{ ok: false }` if any move is no longer
- * legal so the caller can show the line as plain text and omit it when opening an analysis tab.
+ * legal or longer than a stored move may be, so the caller can show the line as plain text and
+ * omit it when opening an analysis tab.
  */
 export function replayLessonLine(position: Chess, lineSan: readonly string[]): LessonLineReplay {
     if (lineSan.length === 0) {
         return { ok: true, steps: [] };
     }
-    const cursor = position.clone();
-    const steps: ReplayedLessonStep[] = [];
-    for (const token of lineSan) {
-        const move = parseSan(cursor, token);
-        if (!move) {
-            return { ok: false };
-        }
-        const san = makeSan(cursor, move);
-        cursor.play(move);
-        steps.push({
-            san,
-            move,
-            fenAfter: normalizeFen(makeFen(cursor.toSetup())),
-        });
+    const walked = walkLessonLineTokens(position, lineSan, lineSan.length);
+    if (walked.error) {
+        return { ok: false };
     }
-    return { ok: true, steps };
+    return { ok: true, steps: walked.steps };
 }
 
 /**
@@ -428,6 +480,45 @@ export function formatLessonLine(
     return numberMoves(lineSan, startHalfMoves)
         .map((move) => formatNumberedMove(move, formatSan))
         .join(" ");
+}
+
+/**
+ * Appends a legal `move` after the line's last legal token and formats the result from
+ * `positionFen`. Returns `null` when the move is illegal from that prefix or the cap is full.
+ */
+export function appendLessonLineMove(
+    positionFen: string,
+    position: Chess,
+    lineText: string,
+    move: Move,
+): string | null {
+    const progress = legalLessonLinePrefix(position, lineText);
+    if (progress.moves.length >= NOTEBOOK_MAX_LINE_MOVES) {
+        return null;
+    }
+    const cursor = position.clone();
+    for (const step of progress.steps) {
+        cursor.play(step.move);
+    }
+    if (!cursor.isLegal(move)) {
+        return null;
+    }
+    const san = makeSan(cursor, move);
+    if (charCount(san) > NOTEBOOK_MAX_LINE_MOVE_CHARS) {
+        return null;
+    }
+    return formatLessonLine(positionFen, [...progress.moves, san]);
+}
+
+/**
+ * Drops the last legal move of a typed line and formats the remainder from `positionFen`.
+ */
+export function takeBackLessonLine(positionFen: string, position: Chess, lineText: string): string {
+    const progress = legalLessonLinePrefix(position, lineText);
+    if (progress.moves.length === 0) {
+        return "";
+    }
+    return formatLessonLine(positionFen, progress.moves.slice(0, -1));
 }
 
 function normalizeSingleLineText(raw: string | null | undefined): string {

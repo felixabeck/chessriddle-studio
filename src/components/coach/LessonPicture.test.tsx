@@ -1041,3 +1041,22 @@ test("a reading that ends while Set up position is open leaves the edits there a
   expect(positionField().value).toBe("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1");
   expect(setUpFen().value).toBe("4k3/8/8/8/8/8/8/4K3 w - - 0 1");
 });
+
+test("typing an illegal token into Line shows the line error, and a legal line clears it", async () => {
+  const startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  await show({ initialKind: "lesson", positionFen: startFen });
+  const line = query("notebook-dialog-line") as HTMLInputElement;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(line, "e4 e5 Qxe4");
+    line.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {});
+  expect(document.body.textContent).toContain("Coach.Notebook.Validation.LineIllegalMove");
+  await act(async () => {
+    setter.call(line, "1. e4 e5");
+    line.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {});
+  expect(document.body.textContent).not.toContain("Coach.Notebook.Validation.LineIllegalMove");
+});

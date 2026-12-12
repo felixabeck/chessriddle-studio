@@ -1142,6 +1142,7 @@
     "Coach.Notebook.Dialog.SideToMove": "Tratto",
     "Coach.Notebook.Dialog.SourceLabel": "Fonte",
     "Coach.Notebook.Dialog.SourcePlaceholder": "Partita, libro o allenatore facoltativo",
+    "Coach.Notebook.Dialog.TakeBack": "Annulla mossa",
     "Coach.Notebook.Dialog.TitleLabel": "Titolo",
     "Coach.Notebook.Dialog.TitlePlaceholder": "Breve riepilogo di questa voce",
     "Coach.Notebook.Dialog.WhenToUseHint": "Una riga, al massimo 200 caratteri. Il Coach la vede nell’indice a ogni domanda.",

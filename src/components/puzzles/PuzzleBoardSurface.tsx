@@ -1,14 +1,14 @@
 import type { Config } from "@lichess-org/chessground/config";
 import { Box } from "@mantine/core";
 import { useElementSize, useForceUpdate } from "@mantine/hooks";
-import { type Chess, type Color, type Move, type NormalMove, parseSquare } from "chessops";
+import type { Chess, Color, Move } from "chessops";
 import { chessgroundDests, chessgroundMove } from "chessops/compat";
 import { makeFen } from "chessops/fen";
 import { useAtomValue } from "jotai";
-import { useState } from "react";
 import { Chessground } from "@/chessground/Chessground";
 import BoardFrame from "@/components/boards/BoardFrame";
 import PromotionModal from "@/components/boards/PromotionModal";
+import { usePromotionDrop } from "@/components/boards/usePromotionDrop";
 import { moveHighlightAtom, showCoordinatesAtom, showDestsAtom } from "@/state/atoms";
 import classes from "@/styles/Chessboard.module.css";
 import surfaceClasses from "./PuzzleBoardSurface.module.css";
@@ -40,9 +40,7 @@ export default function PuzzleBoardSurface({
 }) {
   const { ref, height } = useElementSize();
   const reset = useForceUpdate();
-  const [pending, setPending] = useState<{ move: NormalMove; fen: string } | null>(null);
   const positionFen = position ? makeFen(position.toSetup()) : undefined;
-  if (pending && pending.fen !== positionFen) setPending(null);
   const moveHighlight = useAtomValue(moveHighlightAtom);
   const coordinates = useAtomValue(showCoordinatesAtom);
   const showDests = useAtomValue(showDestsAtom);
@@ -51,7 +49,7 @@ export default function PuzzleBoardSurface({
     try {
       if (canPlay && position?.isLegal(move)) await onMove(move);
     } finally {
-      setPending(null);
+      drop.clearPending();
       reset();
     }
   }
@@ -59,6 +57,13 @@ export default function PuzzleBoardSurface({
   function play(move: Move) {
     void accept(move).catch(() => undefined);
   }
+  const drop = usePromotionDrop({
+    position,
+    positionFen,
+    canPlay,
+    play,
+    reset,
+  });
   // The board that takes the moves; over a still board it is invisible.
   const input = (
     <Chessground
@@ -73,21 +78,7 @@ export default function PuzzleBoardSurface({
         dests: position ? chessgroundDests(position) : new Map(),
         showDests,
         events: {
-          after: (orig, dest) => {
-            const from = parseSquare(orig);
-            const to = parseSquare(dest);
-            if (from === undefined || to === undefined || !canPlay || !position) {
-              reset();
-              return;
-            }
-            const move: NormalMove = { from, to };
-            if (
-              position.board.get(from)?.role === "pawn" &&
-              ((dest[1] === "8" && turn === "white") || (dest[1] === "1" && turn === "black"))
-            )
-              setPending({ move, fen: makeFen(position.toSetup()) });
-            else play(move);
-          },
+          after: drop.after,
         },
       }}
       lastMove={!stillPosition && moveHighlight && lastMove ? chessgroundMove(lastMove) : undefined}
@@ -101,14 +92,9 @@ export default function PuzzleBoardSurface({
       <BoardFrame style={{ maxWidth: height }} withVariationChooser={withVariationChooser}>
         <Box className={classes.chessboard}>
           <PromotionModal
-            pendingMove={pending && pending.fen === positionFen && canPlay ? pending.move : null}
-            cancelMove={() => {
-              setPending(null);
-              reset();
-            }}
-            confirmMove={(promotion) => {
-              if (pending && pending.fen === positionFen) play({ ...pending.move, promotion });
-            }}
+            pendingMove={drop.pendingMove}
+            cancelMove={drop.cancelMove}
+            confirmMove={drop.confirmMove}
             turn={turn}
             orientation={orientation}
           />
