@@ -2244,6 +2244,8 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         coach_pick_document: { error: "cancelled" },
         coach_attach_material_file: { error: "cancelled" },
         coach_remove_material_file: { result: null },
+        coach_read_material_file: { error: "notFound" },
+        coach_save_material_text: { error: "notFound" },
         coach_import_part: { error: "unavailable" },
         coach_import_compare: { error: "unavailable" },
         notebook_import_check: { error: "unavailable" },

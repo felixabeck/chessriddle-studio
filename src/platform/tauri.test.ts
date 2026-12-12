@@ -58,6 +58,8 @@ const mocks = vi.hoisted(() => ({
     coachReadTrackingSheetPart: vi.fn(),
     coachAttachMaterialFile: vi.fn(),
     coachRemoveMaterialFile: vi.fn(),
+    coachReadMaterialFile: vi.fn(),
+    coachSaveMaterialText: vi.fn(),
     reviewCacheReconcileSource: vi.fn(),
     reviewCachePruneSources: vi.fn(),
     reviewCacheGetAnalysis: vi.fn(),
@@ -365,6 +367,8 @@ test.each([
     "coachReadTrackingSheetPart",
     "coachAttachMaterialFile",
     "coachRemoveMaterialFile",
+    "coachReadMaterialFile",
+    "coachSaveMaterialText",
 ] as const)("%s uses the closed Coach boundary", async (command) => {
     const { tauri } = await import("./tauri");
     const invoke = async () => {
@@ -436,6 +440,10 @@ test.each([
                 return tauri.coachAttachMaterialFile("material-1");
             case "coachRemoveMaterialFile":
                 return tauri.coachRemoveMaterialFile("material-1");
+            case "coachReadMaterialFile":
+                return tauri.coachReadMaterialFile("material-1", 1);
+            case "coachSaveMaterialText":
+                return tauri.coachSaveMaterialText("material-1", "body");
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -1180,6 +1188,8 @@ vi.mock("@/bindings/generated", () => ({
         coachReadTrackingSheetPart: mocks.coachReadTrackingSheetPart,
         coachAttachMaterialFile: mocks.coachAttachMaterialFile,
         coachRemoveMaterialFile: mocks.coachRemoveMaterialFile,
+        coachReadMaterialFile: mocks.coachReadMaterialFile,
+        coachSaveMaterialText: mocks.coachSaveMaterialText,
         coachImportCompare: mocks.coachImportCompare,
         reviewCacheReconcileSource: mocks.reviewCacheReconcileSource,
         reviewCachePruneSources: mocks.reviewCachePruneSources,

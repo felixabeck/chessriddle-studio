@@ -1914,6 +1914,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_pick_document,
             coach::material_file::coach_attach_material_file,
             coach::material_file::coach_remove_material_file,
+            coach::material_file::coach_read_material_file,
+            coach::material_file::coach_save_material_text,
             coach::coach_import_part,
             coach::coach_import_compare,
             coach::coach_read_game_note,
@@ -7151,6 +7153,14 @@ mod blocking_offload_scans {
             (
                 "coach_remove_material_file",
                 "removes a material's stored text from the app-owned Coach root; touches no user file",
+            ),
+            (
+                "coach_read_material_file",
+                "reads one part of a material's stored text from the app-owned Coach root; touches no user file",
+            ),
+            (
+                "coach_save_material_text",
+                "stores edited text of a material's attached file in the app-owned Coach root; touches no user file",
             ),
             (
                 "scoresheet_store_photos",

@@ -2192,6 +2192,7 @@ test("Coach Training Materials view shows attached files, the attach action, rea
     await expect(page.getByTestId("training-material-file-unreadable")).toHaveText(
         "12 pages had no readable text.",
     );
+    await expect(page.getByTestId("training-material-file-open")).toHaveText("Open");
     await expect(page.getByTestId("training-material-file-attach")).toHaveText("Attach file…");
 
     await page.mouse.move(10, 10);

@@ -10,6 +10,8 @@ import { MaterialFileLine } from "./MaterialFileLine";
 const mocks = vi.hoisted(() => ({
   attach: vi.fn(),
   remove: vi.fn(),
+  read: vi.fn(),
+  save: vi.fn(),
   notificationsShow: vi.fn(),
 }));
 
@@ -29,6 +31,8 @@ vi.mock("@/platform/tauri", () => ({
   tauri: {
     coachAttachMaterialFile: mocks.attach,
     coachRemoveMaterialFile: mocks.remove,
+    coachReadMaterialFile: mocks.read,
+    coachSaveMaterialText: mocks.save,
   },
 }));
 
@@ -80,6 +84,8 @@ describe("MaterialFileLine", () => {
     root = createRoot(container);
     mocks.attach.mockReset();
     mocks.remove.mockReset();
+    mocks.read.mockReset();
+    mocks.save.mockReset();
     mocks.notificationsShow.mockReset();
     onChanged.mockReset();
   });
@@ -112,6 +118,26 @@ describe("MaterialFileLine", () => {
 
   const byTestId = (id: string) =>
     document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`);
+
+  const editor = () =>
+    document.querySelector<HTMLTextAreaElement>('[data-testid="training-material-file-editor"]');
+
+  function setEditorValue(value: string) {
+    const field = editor();
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    setter.call(field, value);
+    field!.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function mockTextParts(info: MaterialFileInfo, texts: Record<number, string>) {
+    mocks.read.mockImplementation(async (_id: string, part: number) => ({
+      info,
+      part:
+        texts[part] === undefined
+          ? null
+          : { number: part, label: `Part ${part}`, text: texts[part] },
+    }));
+  }
 
   test("offers the attach action only while the personal Coach is on", () => {
     render({ personalCoachOn: true });
@@ -258,5 +284,322 @@ describe("MaterialFileLine", () => {
       message: "Coach.Training.Materials.File.Error.Storage",
     });
     expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  test("Open is offered whether the personal Coach is on or off", () => {
+    render({ file: file(), personalCoachOn: true });
+    expect(byTestId("training-material-file-open")?.textContent).toContain(
+      "Coach.Training.Materials.File.Open",
+    );
+    render({ file: file(), personalCoachOn: false });
+    expect(byTestId("training-material-file-open")).not.toBeNull();
+  });
+
+  test("Open pages through parts and a text file's editor concatenates them for Save", async () => {
+    const info = file({ kind: "text", parts: 2, name: "notes.md" });
+    mockTextParts(info, { 1: "first", 2: "second" });
+    mocks.save.mockResolvedValue(info);
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    expect(mocks.read).toHaveBeenCalledWith("m1", 1);
+    expect(mocks.read).toHaveBeenCalledWith("m1", 2);
+    const reader = () => document.querySelector('[data-testid="training-material-file-reader"]');
+    expect(reader()?.textContent).toContain("first");
+    expect(
+      document.querySelector('[data-testid="training-material-file-part-label"]')?.textContent,
+    ).toContain('"n":1');
+    expect(editor()?.value).toBe("first\nsecond");
+    expect(byTestId("training-material-file-part-previous")?.disabled).toBe(true);
+    await act(async () => {
+      byTestId("training-material-file-part-next")?.click();
+    });
+    expect(document.querySelector('[data-testid="training-material-file-part"]')?.textContent).toBe(
+      "second",
+    );
+    await act(async () => {
+      byTestId("training-material-file-part-previous")?.click();
+    });
+    expect(document.querySelector('[data-testid="training-material-file-part"]')?.textContent).toBe(
+      "first",
+    );
+    expect(byTestId("training-material-file-part-previous")?.disabled).toBe(true);
+    await act(async () => {
+      byTestId("training-material-file-save")?.click();
+    });
+    expect(mocks.save).toHaveBeenCalledWith("m1", "first\nsecond");
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  test("Save sends the edited text and reloads the concatenated parts", async () => {
+    const info = file({ kind: "text", parts: 2, name: "notes.md" });
+    mockTextParts(info, { 1: "first", 2: "second" });
+    const saved = file({ kind: "text", parts: 2, name: "notes.md", textBytes: 20 });
+    mocks.save.mockImplementation(async () => {
+      mockTextParts(saved, { 1: "reloaded-a", 2: "reloaded-b" });
+      return saved;
+    });
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    await act(async () => {
+      setEditorValue("rewritten");
+    });
+    expect(editor()?.value).toBe("rewritten");
+    const readsBeforeSave = mocks.read.mock.calls.length;
+    await act(async () => {
+      byTestId("training-material-file-save")?.click();
+    });
+    expect(mocks.save).toHaveBeenCalledWith("m1", "rewritten");
+    expect(mocks.read.mock.calls.length).toBeGreaterThan(readsBeforeSave);
+    expect(editor()?.value).toBe("reloaded-a\nreloaded-b");
+    expect(document.querySelector('[data-testid="training-material-file-part"]')?.textContent).toBe(
+      "reloaded-a",
+    );
+    expect(byTestId("training-material-file-save")?.disabled).toBe(false);
+  });
+
+  test("a parent reload while the reader is open keeps the draft", async () => {
+    const info = file({ kind: "text", parts: 2, name: "notes.md" });
+    mockTextParts(info, { 1: "first", 2: "second" });
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    const readsAtOpen = mocks.read.mock.calls.length;
+    await act(async () => {
+      setEditorValue("kept while the list reloads");
+    });
+    render({ file: file({ kind: "text", parts: 2, name: "notes.md", textBytes: 2000 }) });
+    expect(editor()?.value).toBe("kept while the list reloads");
+    expect(mocks.read.mock.calls.length).toBe(readsAtOpen);
+  });
+
+  test("Save still finishes when the list reloads after a successful write", async () => {
+    const info = file({ kind: "text", parts: 1, name: "notes.md" });
+    mockTextParts(info, { 1: "original" });
+    const saved = file({ kind: "text", parts: 1, name: "notes.md", textBytes: 6 });
+    mocks.save.mockImplementation(async () => {
+      mockTextParts(saved, { 1: "edited" });
+      return saved;
+    });
+    onChanged.mockImplementation(() => {
+      render({ file: saved });
+    });
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    await act(async () => {
+      setEditorValue("edited");
+    });
+    await act(async () => {
+      byTestId("training-material-file-save")?.click();
+    });
+    expect(mocks.save).toHaveBeenCalledWith("m1", "edited");
+    expect(editor()?.value).toBe("edited");
+    expect(byTestId("training-material-file-save")?.disabled).toBe(false);
+    expect(document.querySelector('[data-testid="training-material-file-reader"]')).not.toBeNull();
+  });
+
+  test("a failed Save names the store and keeps the editor", async () => {
+    const info = file({ kind: "text", parts: 1, name: "notes.md" });
+    mockTextParts(info, { 1: "original" });
+    mocks.save.mockRejectedValue(new CoachCommandError("storage"));
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    await act(async () => {
+      setEditorValue("unsaved");
+    });
+    await act(async () => {
+      byTestId("training-material-file-save")?.click();
+    });
+    expect(mocks.notificationsShow).toHaveBeenCalledWith({
+      color: "danger",
+      message: "Coach.Training.Materials.File.Error.Storage",
+    });
+    expect(editor()?.value).toBe("unsaved");
+    expect(byTestId("training-material-file-save")?.disabled).toBe(false);
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  test("a failed page turn names the store and keeps the current part", async () => {
+    const info = file({ kind: "text", parts: 2, name: "notes.md" });
+    mockTextParts(info, { 1: "first", 2: "second" });
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    mocks.read.mockRejectedValue(new CoachCommandError("storage"));
+    await act(async () => {
+      byTestId("training-material-file-part-next")?.click();
+    });
+    expect(mocks.notificationsShow).toHaveBeenCalledWith({
+      color: "danger",
+      message: "Coach.Training.Materials.File.Error.Storage",
+    });
+    expect(document.querySelector('[data-testid="training-material-file-part"]')?.textContent).toBe(
+      "first",
+    );
+    expect(editor()?.value).toBe("first\nsecond");
+  });
+
+  test("Save is disabled while a page turn is in flight", async () => {
+    const info = file({ kind: "text", parts: 2, name: "notes.md" });
+    mockTextParts(info, { 1: "first", 2: "second" });
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    const page = deferred<{
+      info: MaterialFileInfo;
+      part: { number: number; label: string; text: string };
+    }>();
+    mocks.read.mockImplementation(() => page.promise);
+    act(() => byTestId("training-material-file-part-next")?.click());
+    expect(byTestId("training-material-file-save")?.disabled).toBe(true);
+    await act(async () => {
+      page.resolve({ info, part: { number: 2, label: "Part 2", text: "second" } });
+      await page.promise;
+    });
+    expect(byTestId("training-material-file-save")?.disabled).toBe(false);
+  });
+
+  test("an in-flight page turn is dropped when the view goes away", async () => {
+    const info = file({ kind: "text", parts: 2, name: "notes.md" });
+    mockTextParts(info, { 1: "first", 2: "second" });
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    const page = deferred<{
+      info: MaterialFileInfo;
+      part: { number: number; label: string; text: string };
+    }>();
+    mocks.read.mockImplementation(() => page.promise);
+    act(() => byTestId("training-material-file-part-next")?.click());
+    act(() => root.unmount());
+    await act(async () => {
+      page.reject(new CoachCommandError("storage"));
+      await page.promise.catch(() => undefined);
+    });
+    expect(mocks.notificationsShow).not.toHaveBeenCalled();
+    root = createRoot(container);
+  });
+
+  test("a single-part text file's editor is the first part", async () => {
+    const info = file({ kind: "text", parts: 1, name: "notes.md" });
+    mockTextParts(info, { 1: "only" });
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    expect(mocks.read).toHaveBeenCalledTimes(1);
+    expect(mocks.read).toHaveBeenCalledWith("m1", 1);
+    expect(editor()?.value).toBe("only");
+    expect(byTestId("training-material-file-part-next")?.disabled).toBe(true);
+    expect(byTestId("training-material-file-part-previous")?.disabled).toBe(true);
+  });
+
+  test("a missing part on a non-text file names the store and leaves the card", async () => {
+    const info = file({ kind: "pdf", parts: 1 });
+    mocks.read.mockResolvedValue({ info, part: null });
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    expect(mocks.notificationsShow).toHaveBeenCalledWith({
+      color: "danger",
+      message: "Coach.Training.Materials.File.Error.NotFound",
+    });
+    expect(document.querySelector('[data-testid="training-material-file-reader"]')).toBeNull();
+  });
+
+  test("a missing part on open names the store and leaves the card", async () => {
+    const info = file({ kind: "text", parts: 2, name: "notes.md" });
+    mocks.read.mockResolvedValue({ info, part: null });
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    expect(mocks.notificationsShow).toHaveBeenCalledWith({
+      color: "danger",
+      message: "Coach.Training.Materials.File.Error.NotFound",
+    });
+    expect(document.querySelector('[data-testid="training-material-file-reader"]')).toBeNull();
+    expect(byTestId("training-material-file-open")).not.toBeNull();
+  });
+
+  test("a missing later part on open names the store and leaves the card", async () => {
+    const info = file({ kind: "text", parts: 2, name: "notes.md" });
+    mocks.read.mockImplementation(async (_id: string, part: number) => ({
+      info,
+      part: part === 1 ? { number: 1, label: "Part 1", text: "first" } : null,
+    }));
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    expect(mocks.notificationsShow).toHaveBeenCalledWith({
+      color: "danger",
+      message: "Coach.Training.Materials.File.Error.NotFound",
+    });
+    expect(document.querySelector('[data-testid="training-material-file-reader"]')).toBeNull();
+  });
+
+  test("a missing part on a page turn names the store and keeps the current part", async () => {
+    const info = file({ kind: "text", parts: 2, name: "notes.md" });
+    mockTextParts(info, { 1: "first", 2: "second" });
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    mocks.read.mockResolvedValue({ info, part: null });
+    await act(async () => {
+      byTestId("training-material-file-part-next")?.click();
+    });
+    expect(mocks.notificationsShow).toHaveBeenCalledWith({
+      color: "danger",
+      message: "Coach.Training.Materials.File.Error.NotFound",
+    });
+    expect(document.querySelector('[data-testid="training-material-file-part"]')?.textContent).toBe(
+      "first",
+    );
+  });
+
+  test("a non-text file is read-only", async () => {
+    const info = file({ kind: "pdf", parts: 1 });
+    mocks.read.mockResolvedValue({
+      info,
+      part: { number: 1, label: "Page 1", text: "pdf text" },
+    });
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    expect(document.querySelector('[data-testid="training-material-file-part"]')?.textContent).toBe(
+      "pdf text",
+    );
+    expect(document.querySelector('[data-testid="training-material-file-editor"]')).toBeNull();
+    expect(byTestId("training-material-file-save")).toBeNull();
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  test("a failed open names the store and leaves the card", async () => {
+    mocks.read.mockRejectedValue(new CoachCommandError("storage"));
+    render({ file: file() });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    expect(mocks.notificationsShow).toHaveBeenCalledWith({
+      color: "danger",
+      message: "Coach.Training.Materials.File.Error.Storage",
+    });
+    expect(document.querySelector('[data-testid="training-material-file-reader"]')).toBeNull();
+    expect(byTestId("training-material-file-open")).not.toBeNull();
   });
 });

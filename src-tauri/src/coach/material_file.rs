@@ -3,10 +3,12 @@
 //! The player attaches one file to a material. Studio reads it once (the shared pick flow and
 //! conversion of [`super::document_text`]), splits its text into parts with a table of contents
 //! (F5) and keeps them in a store of its own, `coach/material-files.db3` (F6), never in the
-//! notebook's file, so the notebook's daily and migration backups stay small. Nothing of a file
-//! reaches the renderer: the commands answer only [`MaterialFileInfo`], a summary with the file's
-//! display name. No path is stored. Nothing is sent anywhere when a file is attached, replaced or
-//! removed; the personal Coach reads parts on demand through its own tools.
+//! notebook's file, so the notebook's daily and migration backups stay small. Attach, replace and
+//! remove answer only [`MaterialFileInfo`], a summary with the file's display name. The reader
+//! ([`coach_read_material_file`]) sends one part's text when the player opens it; a text file's
+//! editor ([`coach_save_material_text`]) stores the full string. No path is stored. Nothing is sent
+//! anywhere when a file is attached, replaced, opened, saved or removed; the personal Coach reads
+//! parts on demand through its own tools.
 //!
 //! Open policy (D10): a file of a newer schema is left untouched and answered unavailable; a
 //! damaged file or one of an older version is removed with its side files and created again empty.
@@ -129,7 +131,7 @@ impl MaterialFileKind {
     }
 }
 
-/// The summary of a material's attached file: everything the renderer learns of it.
+/// The summary of a material's attached file as the card shows it (name, kind, part count, cut).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MaterialFileInfo {
@@ -143,6 +145,24 @@ pub(crate) struct MaterialFileInfo {
     pub(crate) cut: bool,
     /// Pages of a PDF that held no readable text.
     pub(crate) unreadable_pages: u32,
+}
+
+/// One part as the reader shows it: its 1-based number, label and text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MaterialFilePartView {
+    pub(crate) number: u32,
+    pub(crate) label: String,
+    pub(crate) text: String,
+}
+
+/// One page of a material's file: its summary and the requested part, or `None` when the number
+/// is outside `1..=info.parts`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MaterialFileRead {
+    pub(crate) info: MaterialFileInfo,
+    pub(crate) part: Option<MaterialFilePartView>,
 }
 
 /// One part of a material's text.
@@ -778,7 +798,7 @@ type OpenFiles = BoundConnection<Connection>;
 /// Process-wide owner of `coach/material-files.db3`.
 pub(crate) struct MaterialFileStore {
     store: Arc<CoachSqliteStore<OpenFiles>>,
-    /// Materials whose attach runs; a second attach of the same material is `Busy`.
+    /// Materials whose attach or save runs; a second write of the same material is `Busy`.
     attaching: Arc<TurnSlots<String, MAX_TRAINING_MATERIALS>>,
     /// Whether this session's sweep ran.
     swept: AtomicBool,
@@ -834,8 +854,8 @@ impl MaterialFileStore {
         self.store.shutdown().await;
     }
 
-    /// The guard of one material's attach, or `Busy` while another attach of it runs. Dropping it
-    /// frees the material on every way the attach ends, Cancel included.
+    /// The guard of one material's attach or save, or `Busy` while another attach or save of it
+    /// runs. Dropping it frees the material on every way that write ends, Cancel included.
     pub(crate) fn begin_attach(
         &self,
         material_id: &str,
@@ -1824,6 +1844,88 @@ pub(crate) async fn remove_material_file(
     validate_material_id(&material_id)?;
     clear_coach_mark(&state.notebook, &material_id).await?;
     Ok(state.material_files.remove_file(material_id).await?)
+}
+
+/// Reads one part of a material's attached file (from 1). A material without a file is `notFound`;
+/// a number outside the file's parts answers the summary with `part` unset.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_read_material_file(
+    material_id: String,
+    part: u32,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<MaterialFileRead, CoachError> {
+    read_material_file(&state, material_id, part).await
+}
+
+/// See [`coach_read_material_file`]: the store alone, never the Coach switch.
+pub(crate) async fn read_material_file(
+    state: &crate::AppState,
+    material_id: String,
+    part: u32,
+) -> Result<MaterialFileRead, CoachError> {
+    validate_material_id(&material_id)?;
+    let Some((info, part_row)) = state
+        .material_files
+        .read_part(material_id, part, &CancellationToken::new())
+        .await?
+    else {
+        return Err(CoachError::NotFound);
+    };
+    Ok(MaterialFileRead {
+        info,
+        part: part_row.map(|row| MaterialFilePartView {
+            number: part,
+            label: row.label,
+            text: row.text,
+        }),
+    })
+}
+
+/// Replaces the text of a material's attached text file. Other kinds, a missing file, empty text
+/// and NUL are refused. The player's write clears the Coach's mark (step 21, C). A longer text is
+/// cut at the store's bound. Shares the material's attach busy guard.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_save_material_text(
+    material_id: String,
+    text: String,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<MaterialFileInfo, CoachError> {
+    save_material_text(&state, material_id, text).await
+}
+
+/// See [`coach_save_material_text`]: the store alone, never the Coach switch.
+pub(crate) async fn save_material_text(
+    state: &crate::AppState,
+    material_id: String,
+    text: String,
+) -> Result<MaterialFileInfo, CoachError> {
+    validate_material_id(&material_id)?;
+    let _guard = state.material_files.begin_attach(&material_id)?;
+    let info = state
+        .material_files
+        .summary(material_id.clone(), &CancellationToken::new())
+        .await?
+        .ok_or(CoachError::NotFound)?;
+    if info.kind != MaterialFileKind::Text {
+        return Err(CoachError::InvalidInput);
+    }
+    if text.contains('\0') {
+        return Err(CoachError::InvalidInput);
+    }
+    if text.trim().is_empty() {
+        return Err(CoachError::MaterialEmpty);
+    }
+    let parts = parts_from_text(&text, MaterialFileKind::Text);
+    if parts.parts.is_empty() {
+        return Err(CoachError::MaterialEmpty);
+    }
+    clear_coach_mark(&state.notebook, &material_id).await?;
+    Ok(state
+        .material_files
+        .store_file(material_id, info.name, text.len() as u64, parts)
+        .await?)
 }
 
 /// Clears the Coach's mark on a material before the player's file action (step 21, C); a failure
@@ -3599,6 +3701,175 @@ mod tests {
         assert_eq!(
             CoachError::from(MaterialStoreError::Cancelled),
             CoachError::Cancelled
+        );
+    }
+
+    #[tokio::test]
+    async fn read_and_save_round_trip_a_one_part_text_file() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let id = material(&f.notebook, "Notes").await;
+        f.files
+            .store_file(id.clone(), "notes.md".into(), 12, sample(1))
+            .await
+            .unwrap();
+        let read = read_material_file(&state, id.clone(), 1)
+            .await
+            .expect("read");
+        assert_eq!(read.info.name, "notes.md");
+        assert_eq!(read.info.kind, MaterialFileKind::Text);
+        assert_eq!(read.info.parts, 1);
+        let part = read.part.expect("part 1");
+        assert_eq!(part.number, 1);
+        assert_eq!(part.label, "Chapter 1");
+        assert_eq!(part.text, "# Chapter 1\nText 1");
+        let saved = save_material_text(&state, id.clone(), "Edited body".into())
+            .await
+            .expect("saved");
+        assert_eq!(saved.name, "notes.md");
+        assert_eq!(saved.kind, MaterialFileKind::Text);
+        let again = read_material_file(&state, id, 1).await.expect("reread");
+        assert_eq!(again.part.expect("part").text, "Edited body");
+    }
+
+    #[tokio::test]
+    async fn saving_a_two_part_text_file_without_edits_keeps_the_concatenated_text() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, None);
+        let id = material(&f.notebook, "Book").await;
+        f.files
+            .store_file(id.clone(), "book.md".into(), 24, sample(2))
+            .await
+            .unwrap();
+        let stored = f.files.parts(id.clone()).await.unwrap();
+        let concatenated = format!("{}\n{}", stored[0].text, stored[1].text);
+        assert_eq!(concatenated, "# Chapter 1\nText 1\n# Chapter 2\nText 2");
+        let info = save_material_text(&state, id.clone(), concatenated.clone())
+            .await
+            .expect("saved");
+        assert_eq!(info.parts, 2);
+        let again_one = read_material_file(&state, id.clone(), 1)
+            .await
+            .expect("part 1");
+        let again_two = read_material_file(&state, id.clone(), 2)
+            .await
+            .expect("part 2");
+        assert_eq!(
+            format!(
+                "{}\n{}",
+                again_one.part.expect("in range").text,
+                again_two.part.expect("in range").text
+            ),
+            concatenated
+        );
+        let outside = read_material_file(&state, id.clone(), 3)
+            .await
+            .expect("summary");
+        assert!(outside.part.is_none());
+        assert_eq!(outside.info.parts, 2);
+        assert_eq!(
+            read_material_file(&state, id, 0).await.expect("zero").part,
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn save_refuses_a_non_text_file_a_missing_id_empty_text_and_nul() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let id = material(&f.notebook, "Pdf").await;
+        let mut pdf = sample(1);
+        pdf.kind = MaterialFileKind::Pdf;
+        f.files
+            .store_file(id.clone(), "book.pdf".into(), 8, pdf)
+            .await
+            .unwrap();
+        assert_eq!(
+            save_material_text(&state, id.clone(), "new".into()).await,
+            Err(CoachError::InvalidInput)
+        );
+        assert_eq!(
+            f.files.parts(id.clone()).await.unwrap()[0].text,
+            "# Chapter 1\nText 1"
+        );
+        let missing = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned();
+        assert_eq!(
+            read_material_file(&state, missing.clone(), 1).await,
+            Err(CoachError::NotFound)
+        );
+        assert_eq!(
+            save_material_text(&state, missing, "text".into()).await,
+            Err(CoachError::NotFound)
+        );
+        assert_eq!(
+            read_material_file(&state, String::new(), 1).await,
+            Err(CoachError::InvalidInput)
+        );
+        assert_eq!(
+            save_material_text(&state, String::new(), "text".into()).await,
+            Err(CoachError::InvalidInput)
+        );
+        let text_id = material(&f.notebook, "Text").await;
+        f.files
+            .store_file(text_id.clone(), "a.md".into(), 1, sample(1))
+            .await
+            .unwrap();
+        assert_eq!(
+            save_material_text(&state, text_id.clone(), "  \n".into()).await,
+            Err(CoachError::MaterialEmpty)
+        );
+        assert_eq!(
+            save_material_text(&state, text_id.clone(), "ok\0no".into()).await,
+            Err(CoachError::InvalidInput)
+        );
+        let _guard = f.files.begin_attach(&text_id).unwrap();
+        assert_eq!(
+            save_material_text(&state, text_id, "busy".into()).await,
+            Err(CoachError::Busy)
+        );
+    }
+
+    #[tokio::test]
+    async fn saving_text_clears_the_coach_mark_so_undo_cannot_delete_the_file() {
+        use crate::coach::notebook::CoachCreateMaterialInput;
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let created = f
+            .notebook
+            .coach_create_material(CoachCreateMaterialInput {
+                turn_id: "t-save".into(),
+                title: "Coach notes".into(),
+                kind: None,
+                area_id: None,
+                note: String::new(),
+            })
+            .await
+            .unwrap();
+        f.files
+            .store_file(
+                created.material.id.clone(),
+                "notes.md".into(),
+                12,
+                sample(1),
+            )
+            .await
+            .unwrap();
+        save_material_text(&state, created.material.id.clone(), "Mine now".into())
+            .await
+            .expect("saved");
+        assert_eq!(
+            f.notebook.undo_coach_change(created.change_id).await,
+            Err(NotebookError::InvalidInput)
+        );
+        let kept = read_material_file(&state, created.material.id, 1)
+            .await
+            .expect("kept");
+        assert_eq!(kept.part.expect("part").text, "Mine now");
+        let (mut closed, _keys) = app_state(&f, Some(true));
+        closed.material_files = Arc::new(MaterialFileStore::new());
+        assert_eq!(
+            read_material_file(&closed, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(), 1).await,
+            Err(CoachError::Unavailable)
         );
     }
 

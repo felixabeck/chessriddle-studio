@@ -614,6 +614,31 @@ async coachRemoveMaterialFile(materialId: string) : Promise<Result<null, CoachEr
 }
 },
 /**
+ * Reads one part of a material's attached file (from 1). A material without a file is `notFound`;
+ * a number outside the file's parts answers the summary with `part` unset.
+ */
+async coachReadMaterialFile(materialId: string, part: number) : Promise<Result<MaterialFileRead, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_read_material_file", { materialId, part }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Replaces the text of a material's attached text file. Other kinds, a missing file, empty text
+ * and NUL are refused. The player's write clears the Coach's mark (step 21, C). A longer text is
+ * cut at the store's bound. Shares the material's attach busy guard.
+ */
+async coachSaveMaterialText(materialId: string, text: string) : Promise<Result<MaterialFileInfo, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_save_material_text", { materialId, text }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Reads one part of a notes import with the chosen connection and answers the model's
  * proposals for it (Coach 5a, I3).
  */
@@ -4207,8 +4232,8 @@ export type ImportPlanProposal = { proposal: PersonalPlanProposal;
 shortened: boolean }
 /**
  * One entry an import saves: what the player could have typed. A principle, a lesson or a note;
- * never a coach note. A lesson may carry the position the player confirmed from a picture of the
- * document (plan 5c, V4), checked as every lesson's position is (`validate_lesson_fields`).
+ * never a coach note or a procedure. A lesson may carry the position the player confirmed from a
+ * picture of the document (plan 5c, V4), checked as every lesson's position is (`validate_lesson_fields`).
  */
 export type ImportSaveEntry = { kind: NotebookEntryKind; title: string; body: string; group: string | null; 
 /**
@@ -4431,6 +4456,15 @@ unreadablePages: number }
  * The kind of an attached file, as the player sees it.
  */
 export type MaterialFileKind = "text" | "word" | "pdf" | "pgn"
+/**
+ * One part as the reader shows it: its 1-based number, label and text.
+ */
+export type MaterialFilePartView = { number: number; label: string; text: string }
+/**
+ * One page of a material's file: its summary and the requested part, or `None` when the number
+ * is outside `1..=info.parts`.
+ */
+export type MaterialFileRead = { info: MaterialFileInfo; part: MaterialFilePartView | null }
 /**
  * What a merge reads and what it writes into the target's `Info`.
  */
