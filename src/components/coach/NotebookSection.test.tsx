@@ -149,6 +149,11 @@ function makeEntry(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
     pictureId: null,
     whenToUse: null,
     coachChanged: false,
+    sourceId: null,
+    contentId: null,
+    rowNumberHint: null,
+    originLabel: null,
+    originWhite: null,
     ...overrides,
   };
 }
@@ -827,6 +832,11 @@ describe("NotebookSection states (N3, N7)", () => {
       lineSan: [],
       pictureId: null,
       whenToUse: null,
+      sourceId: null,
+      contentId: null,
+      rowNumberHint: null,
+      originLabel: null,
+      originWhite: null,
     });
     expect(document.querySelector('[data-testid="notebook-entry-dialog"]')).toBeNull();
 
@@ -865,6 +875,11 @@ describe("NotebookSection states (N3, N7)", () => {
         lineSan: [],
         pictureId: null,
         whenToUse: null,
+        sourceId: null,
+        contentId: null,
+        rowNumberHint: null,
+        originLabel: null,
+        originWhite: null,
       },
       { kind: "loaded", updatedAt: 1700000000000 },
     );
@@ -979,6 +994,11 @@ describe("NotebookSection states (N3, N7)", () => {
       lineSan: [],
       pictureId: null,
       whenToUse: null,
+      sourceId: null,
+      contentId: null,
+      rowNumberHint: null,
+      originLabel: null,
+      originWhite: null,
     });
   });
 
@@ -1201,6 +1221,11 @@ describe("NotebookSection states (N3, N7)", () => {
       lineSan: ["e4", "e5"],
       pictureId: null,
       whenToUse: null,
+      sourceId: null,
+      contentId: null,
+      rowNumberHint: null,
+      originLabel: null,
+      originWhite: null,
     });
   });
 
@@ -1363,6 +1388,11 @@ describe("NotebookSection states (N3, N7)", () => {
         lineSan: ["Bd7", "a3", "Rc8"],
         pictureId: null,
         whenToUse: null,
+        sourceId: null,
+        contentId: null,
+        rowNumberHint: null,
+        originLabel: null,
+        originWhite: null,
       },
       { kind: "loaded", updatedAt: 1700000000000 },
     );
@@ -2685,6 +2715,11 @@ describe("Procedures on the Profile section", () => {
       lineSan: [],
       pictureId: null,
       whenToUse: "Before calculating a long line",
+      sourceId: null,
+      contentId: null,
+      rowNumberHint: null,
+      originLabel: null,
+      originWhite: null,
     });
     expect(document.querySelector('[data-testid="notebook-entry-dialog"]')).toBeNull();
     expect(host.querySelector('[data-testid="notebook-entry-card-proc-new"]')).not.toBeNull();
@@ -2749,6 +2784,11 @@ describe("Procedures on the Profile section", () => {
         lineSan: [],
         pictureId: null,
         whenToUse: "After a blunder",
+        sourceId: null,
+        contentId: null,
+        rowNumberHint: null,
+        originLabel: null,
+        originWhite: null,
       },
       { kind: "loaded", updatedAt: 1700000000000 },
     );

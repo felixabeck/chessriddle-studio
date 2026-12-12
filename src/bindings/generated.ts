@@ -3751,7 +3751,11 @@ pictureId: string | null;
 /**
  * When to use a procedure; required for that kind, `None` for every other kind.
  */
-whenToUse: string | null }
+whenToUse: string | null; 
+/**
+ * Lesson game origin (required on the wire; `None` for a new entry with no origin).
+ */
+sourceId: string | null; contentId: string | null; rowNumberHint: number | null; originLabel: string | null; originWhite: string | null }
 export type CreateTrainingMaterialInput = { title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
 export type CreateTrainingReviewInput = { periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null }
 export type CreateTrainingSessionNoteInput = { date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }
@@ -4427,7 +4431,13 @@ export type LichessExplorerEndpoint = "lichess" | "masters" | "player"
 export type LichessRevocationOutcome = "revoked" | "already_invalid" | "unreachable" | "rate_limited" | "rejected"
 export type LinkedGameIdentity = { locator: LinkedGameLocator; signature: GameSignature }
 export type LinkedGameLocator = { collection: string; generation: string; ordinal: number; stamp: string }
-export type LookupDatabaseInput = { handle: DatabaseHandle; title: string; games?: number | null; 
+export type LookupDatabaseInput = { handle: DatabaseHandle; title: string; 
+/**
+ * Stable look-up identity (`database:<fileName>`, `collection:<id>`, `opponent:<linkId>`).
+ * Absent when the renderer omitted an empty, over-long, or control-character key: look-ups
+ * still work; games of this database get no origin and no answer link.
+ */
+sourceKey?: string | null; games?: number | null; 
 /**
  * The player's reference database.
  */
@@ -4510,11 +4520,15 @@ coachChanged: boolean;
 /**
  * When to use a procedure (required on that kind; `None` on every other kind).
  */
-whenToUse: string | null }
+whenToUse: string | null; 
+/**
+ * Stored game origin of a lesson (the game-note triple plus a label snapshot and White).
+ */
+sourceId: string | null; contentId: string | null; rowNumberHint: number | null; originLabel: string | null; originWhite: string | null }
 export type NotebookEntryKind = "principle" | "lesson" | "note" | "coachNote" | "procedure"
 /**
- * Who currently owns an entry: `User` (the default; always for lessons and after any user action)
- * or `Coach` (written by the Coach and not yet changed by the user) (C2).
+ * Who currently owns an entry: `User` (the default; after any user action) or `Coach` (written by
+ * the Coach — including a Coach-written lesson — and not yet changed by the user) (C2).
  */
 export type NotebookEntryWriter = "user" | "coach"
 /**
@@ -4731,8 +4745,8 @@ noteGame?: BoardNoteGameInput | null;
 storedGame?: BoardStoredGameInput | null }
 export type PersonalColor = "white" | "black"
 /**
- * A game of the player's own source that an answer links to (step 9), as
- * [`ReviewCache::resolve_game_links`] reads it. Nothing is formatted here: the renderer labels it
+ * A game an answer links to (step 9): a reviewed game of the player's own source, or a game this
+ * turn listed or read in a look-up database. Nothing is formatted here: the renderer labels it
  * from `players` and `date_key`.
  */
 export type PersonalGameLink = { sourceId: string; 
@@ -5762,7 +5776,12 @@ pictureId: string | null;
  * When to use a procedure as it should be stored: `None` on every other kind. Required on
  * the wire (`deserialize_with` keeps serde from defaulting an absent `Option` to `None`).
  */
-whenToUse: string | null }
+whenToUse: string | null; 
+/**
+ * Lesson game origin as it should be stored. Required on the wire so a full-replace update
+ * cannot silently drop an origin.
+ */
+sourceId: string | null; contentId: string | null; rowNumberHint: number | null; originLabel: string | null; originWhite: string | null }
 export type UpdateTrainingMaterialInput = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
 export type UpdateTrainingReviewInput = { id: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[] }
 export type UpdateTrainingSessionNoteInput = { id: string; date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }

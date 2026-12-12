@@ -507,6 +507,7 @@ impl ChangeLog<'_> {
                 previous_game_note: None,
                 previous_row,
                 previous_when_to_use: None,
+                previous_lesson: None,
             },
             #[cfg(test)]
             false,
@@ -2249,6 +2250,8 @@ mod tests {
                 body: "Body".into(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();

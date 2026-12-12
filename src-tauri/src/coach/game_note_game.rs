@@ -162,6 +162,11 @@ impl NoteGame {
         &self.root_fen
     }
 
+    /// The main line in UCI, Chess960 spelling, as `GameLine` replays it.
+    pub(crate) fn uci(&self) -> &[String] {
+        &self.uci
+    }
+
     /// The analysis key: SHA-256 (lowercase hex) of `root FEN \0 uci \0 uci …`.
     pub(crate) fn analysis_key(&self) -> String {
         let mut fingerprint = self.root_fen.clone();

@@ -423,6 +423,7 @@ fn coach_write_field(
             previous_game_note: None,
             previous_row: None,
             previous_when_to_use: None,
+            previous_lesson: None,
         },
         #[cfg(test)]
         false,
@@ -505,6 +506,7 @@ pub(crate) async fn notebook_set_player_profile_field(
 mod tests {
     use super::*;
     use crate::coach::notebook::tests::test_store;
+    use crate::coach::notebook::MAX_COACH_CHANGES_PER_TURN;
 
     const TURN: &str = "turn-profile-1";
 
@@ -873,6 +875,12 @@ mod tests {
         for field in ProfileField::SHORT {
             store
                 .coach_update_profile(TURN.into(), field, "x".into())
+                .await
+                .unwrap();
+        }
+        for index in ProfileField::SHORT.len()..MAX_COACH_CHANGES_PER_TURN {
+            store
+                .coach_update_profile(TURN.into(), ProfileField::Style, format!("x{index}"))
                 .await
                 .unwrap();
         }

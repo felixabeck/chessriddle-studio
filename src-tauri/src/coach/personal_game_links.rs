@@ -1,13 +1,15 @@
 //! Game links in a personal Coach answer (step 9).
 //!
 //! The model marks a game it points the player to as `[[game:<id>]]`, with the identifier it was
-//! given. After the answer is final, the marks are resolved against the player's own review cache
-//! by `read_game`'s rule; a resolved mark becomes a [`PersonalSegment::Game`] whose label the
-//! renderer builds from the cache's names and date, never from the model's text. Every other
-//! `game:` bracket is dropped from what is shown. The answer's text keeps every mark as written.
+//! given, or `[[game:<alias>:<id>]]` for a look-up game this turn read or listed. After the answer
+//! is final, review marks are resolved against the player's own review cache by `read_game`'s rule,
+//! and alias marks against the turn's in-memory record; a resolved mark becomes a
+//! [`PersonalSegment::Game`] whose label the renderer builds from the stored names and date, never
+//! from the model's text. Every other `game:` bracket is dropped from what is shown. The answer's
+//! text keeps every mark as written.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use specta::Type;
@@ -22,8 +24,39 @@ use super::{
 /// The most game links one answer shows, and the most distinct identifiers looked up (D3).
 pub(crate) const MAX_ANSWER_GAME_LINKS: usize = MAX_GAME_LINK_IDS;
 
-/// A game of the player's own source that an answer links to (step 9), as
-/// [`ReviewCache::resolve_game_links`] reads it. Nothing is formatted here: the renderer labels it
+/// Games this turn read or listed, keyed by `<alias>:<id>`.
+pub(crate) type ResolvedTurnGames = Arc<Mutex<HashMap<String, PersonalGameLink>>>;
+
+pub(crate) fn new_resolved_turn_games() -> ResolvedTurnGames {
+    Arc::new(Mutex::new(HashMap::new()))
+}
+
+pub(crate) fn record_resolved_game(
+    record: &ResolvedTurnGames,
+    key: String,
+    game: PersonalGameLink,
+) {
+    match record.lock() {
+        Ok(mut map) => {
+            map.insert(key, game);
+        }
+        Err(poisoned) => {
+            poisoned.into_inner().insert(key, game);
+        }
+    }
+}
+
+pub(crate) fn snapshot_resolved_games(
+    record: &ResolvedTurnGames,
+) -> HashMap<String, PersonalGameLink> {
+    match record.lock() {
+        Ok(map) => map.clone(),
+        Err(poisoned) => poisoned.into_inner().clone(),
+    }
+}
+
+/// A game an answer links to (step 9): a reviewed game of the player's own source, or a game this
+/// turn listed or read in a look-up database. Nothing is formatted here: the renderer labels it
 /// from `players` and `date_key`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -76,10 +109,28 @@ impl From<Segment> for PersonalSegment {
     }
 }
 
-/// The identifier a game mark names, as `read_game` takes it, or `None` when the bracket is no
-/// game mark or its identifier is not valid.
+/// The identifier a game mark names, as `read_game` takes it, or `<alias>:<id>` for a look-up game,
+/// or `None` when the bracket is no game mark or its identifier is not valid.
 fn marked_id(written: &str) -> Option<String> {
-    normalized_game_id(written.strip_prefix(GAME_MARK_PREFIX)?)
+    let rest = written.strip_prefix(GAME_MARK_PREFIX)?;
+    if let Some(id) = normalized_game_id(rest) {
+        return Some(id);
+    }
+    alias_game_key(rest)
+}
+
+fn alias_game_key(rest: &str) -> Option<String> {
+    let (alias, id) = rest.split_once(':')?;
+    let alias = alias.trim();
+    let id = id.trim();
+    if alias.is_empty()
+        || id.is_empty()
+        || alias.chars().any(char::is_control)
+        || id.parse::<i32>().ok().filter(|row| *row >= 1).is_none()
+    {
+        return None;
+    }
+    Some(format!("{alias}:{id}"))
 }
 
 /// The first [`MAX_ANSWER_GAME_LINKS`] distinct valid identifiers the prose marks, in order.
@@ -153,25 +204,38 @@ fn with_game_links(
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct LinkingCancelled;
 
-/// Resolves the game marks of a final answer's `segments` against the player's review cache, in
-/// one read (step 9). A cache that cannot be read drops every game mark of the answer and is
-/// logged once; only a cancellation, of the read or of the turn, ends the turn.
+/// Resolves the game marks of a final answer's `segments` against the turn's look-up record and
+/// the player's review cache, in one read (step 9). A cache that cannot be read drops every review
+/// mark of the answer and is logged once; alias marks still resolve from the turn record. Only a
+/// cancellation, of the read or of the turn, ends the turn.
 pub(crate) async fn link_games(
     segments: Vec<PersonalSegment>,
     cache: &Arc<ReviewCache>,
     rules_version: u32,
     turn_id: &str,
     cancellation: &CancellationToken,
+    turn_games: &HashMap<String, PersonalGameLink>,
 ) -> Result<Vec<PersonalSegment>, LinkingCancelled> {
     let ids = marked_ids(&segments);
     let mut targets = HashMap::new();
-    if !ids.is_empty() {
+    let mut review_ids = Vec::new();
+    for id in ids {
+        if let Some(game) = turn_games.get(&id) {
+            targets.insert(id, game.clone());
+        } else if normalized_game_id(&id).is_some() {
+            review_ids.push(id);
+        }
+    }
+    if !review_ids.is_empty() {
         if cancellation.is_cancelled() {
             return Err(LinkingCancelled);
         }
-        match cache.resolve_game_links(ids.clone(), rules_version).await {
+        match cache
+            .resolve_game_links(review_ids.clone(), rules_version)
+            .await
+        {
             Ok(found) => {
-                for (id, game) in ids.into_iter().zip(found) {
+                for (id, game) in review_ids.into_iter().zip(found) {
                     if let Some(game) = game {
                         targets.insert(id, game);
                     }
@@ -250,6 +314,12 @@ mod tests {
         assert_eq!(marked_id("game:0123456789abc"), None);
         assert_eq!(marked_id("0123456789ab"), None);
         assert_eq!(marked_id("Game:0123456789ab"), None);
+        assert_eq!(
+            marked_id("game:d98bbfc:57216"),
+            Some("d98bbfc:57216".into())
+        );
+        assert_eq!(marked_id("game:d98bbfc:0"), None);
+        assert_eq!(marked_id("game:d98bbfc:-1"), None);
     }
 
     #[test]
@@ -319,6 +389,64 @@ mod tests {
     #[test]
     fn invalid_ids_are_not_looked_up() {
         assert!(marked_ids(&[text("[[game:xyz]] [[game:]] [[Nf3]] [[game:0123]]")]).is_empty());
+    }
+
+    #[test]
+    fn an_alias_mark_of_a_turn_game_becomes_a_link() {
+        let targets = HashMap::from([(
+            "d98bbfc:57216".to_owned(),
+            link("database:capablanca.db3", &"a".repeat(64)),
+        )]);
+        let segments = with_game_links(
+            vec![text(
+                "See Capablanca–Treybal [[game:d98bbfc:57216]] and [[game:missing:1]].",
+            )],
+            &targets,
+        );
+        assert_eq!(
+            segments,
+            [
+                text("See Capablanca–Treybal "),
+                PersonalSegment::Game {
+                    game: link("database:capablanca.db3", &"a".repeat(64))
+                },
+                text(" and ."),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn alias_marks_resolve_when_the_review_cache_has_no_game() {
+        use crate::infra::path_authority::AppDataDir;
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test_default(AppDataDir::for_test(dir.path()));
+        let turn_games = HashMap::from([(
+            "d98bbfc:57216".to_owned(),
+            link("database:capablanca.db3", &"a".repeat(64)),
+        )]);
+        let segments = link_games(
+            vec![text(&format!(
+                "Library [[game:d98bbfc:57216]] and review [[game:{}]].",
+                id(1)
+            ))],
+            &cache,
+            1,
+            "turn-alias",
+            &CancellationToken::new(),
+            &turn_games,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            segments,
+            [
+                text("Library "),
+                PersonalSegment::Game {
+                    game: link("database:capablanca.db3", &"a".repeat(64))
+                },
+                text(" and review ."),
+            ]
+        );
     }
 
     #[test]

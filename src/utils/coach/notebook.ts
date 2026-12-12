@@ -255,6 +255,17 @@ export type LessonPositionValidation =
     | { status: "error"; error: "positionTooLong" | "positionInvalid" }
     | { status: "ok"; fen: string; position: Chess };
 
+/** chessops `parseFen` accepts at most four digits; `toSetup` then caps halfmoves 150 / fullmoves 9999. */
+function clampLessonFenClocks(fen: string): string {
+    const parts = fen.split(" ");
+    if (parts.length < 6) return fen;
+    const halfmoves = Number(parts[4]);
+    const fullmoves = Number(parts[5]);
+    if (Number.isFinite(halfmoves) && halfmoves > 150) parts[4] = "150";
+    if (Number.isFinite(fullmoves) && fullmoves > 9999) parts[5] = "9999";
+    return parts.join(" ");
+}
+
 function isAsciiPrintable(value: string): boolean {
     for (let i = 0; i < value.length; i += 1) {
         const code = value.charCodeAt(i);
@@ -285,7 +296,7 @@ export function validateLessonPosition(rawFen: string): LessonPositionValidation
         return { status: "error", error: "positionInvalid" };
     }
 
-    const normalized = normalizeFen(trimmed);
+    const normalized = clampLessonFenClocks(normalizeFen(trimmed));
     const [position, error] = positionFromFen(normalized);
     if (error || !position) {
         return { status: "error", error: "positionInvalid" };

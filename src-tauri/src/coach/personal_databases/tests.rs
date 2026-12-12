@@ -9,21 +9,22 @@ pub(crate) fn handle(id: &str) -> DatabaseHandle {
     DatabaseHandle::new(PathRef { id: id.into() })
 }
 
-fn entry(id: &str, title: &str) -> LookupDatabaseInput {
+pub(crate) fn entry(id: &str, title: &str) -> LookupDatabaseInput {
     LookupDatabaseInput {
         handle: handle(id),
         title: title.into(),
+        source_key: Some(format!("database:{id}.db3")),
         games: None,
         reference: false,
         own_games: false,
     }
 }
 
-fn listed(entries: Vec<LookupDatabaseInput>) -> LookupList {
+pub(crate) fn listed(entries: Vec<LookupDatabaseInput>) -> LookupList {
     validate_lookup(Some(PersonalLookupInput::List { databases: entries })).unwrap()
 }
 
-fn alias_of(list: &LookupList, index: usize) -> String {
+pub(crate) fn alias_of(list: &LookupList, index: usize) -> String {
     match list {
         LookupList::Listed(databases) => databases[index].alias.clone(),
         _ => panic!("not listed"),
@@ -238,11 +239,61 @@ fn the_list_names_each_database_by_a_stable_alias_and_refuses_too_many_or_twice(
 }
 
 #[test]
+fn validate_lookup_refuses_a_present_bad_source_key_and_accepts_an_absent_one() {
+    let mut empty = entry("a", "Mega");
+    empty.source_key = Some(String::new());
+    assert_eq!(
+        validate_lookup(Some(PersonalLookupInput::List {
+            databases: vec![empty]
+        })),
+        Err(CoachError::InvalidInput)
+    );
+    let mut control = entry("a", "Mega");
+    control.source_key = Some("database:\u{7}club.db3".into());
+    assert_eq!(
+        validate_lookup(Some(PersonalLookupInput::List {
+            databases: vec![control]
+        })),
+        Err(CoachError::InvalidInput)
+    );
+    let mut first = entry("a", "One");
+    first.source_key = Some("database:same.db3".into());
+    let mut second = entry("b", "Two");
+    second.source_key = Some("database:same.db3".into());
+    assert_eq!(
+        validate_lookup(Some(PersonalLookupInput::List {
+            databases: vec![first, second]
+        })),
+        Err(CoachError::InvalidInput)
+    );
+    let mut over_long = entry("a", "Mega");
+    over_long.source_key = Some("x".repeat(crate::coach::review_cache::MAX_SOURCE_ID_BYTES + 1));
+    assert_eq!(
+        validate_lookup(Some(PersonalLookupInput::List {
+            databases: vec![over_long]
+        })),
+        Err(CoachError::InvalidInput)
+    );
+    let mut absent = entry("a", "Mega");
+    absent.source_key = None;
+    let listed = validate_lookup(Some(PersonalLookupInput::List {
+        databases: vec![absent],
+    }))
+    .unwrap();
+    let LookupList::Listed(databases) = listed else {
+        panic!("not listed");
+    };
+    assert_eq!(databases[0].source_key, None);
+    assert!(lookup_game_link(&databases[0], &game(7)).is_none());
+}
+
+#[test]
 fn an_alias_taken_by_an_earlier_database_grows_instead_of_colliding() {
     let taken = vec![LookupDatabase {
         alias: alias_for(&handle("a"), &[]),
         handle: handle("other"),
         title: "t".into(),
+        source_key: Some("database:other.db3".into()),
         games: None,
         reference: false,
         own_games: false,
@@ -462,6 +513,80 @@ async fn read_db_game_reads_by_reference_and_answers_not_found() {
         let result = result.unwrap();
         assert!(result.contains("Invalid arguments") || result.contains("unknownDatabase"));
     }
+}
+
+#[tokio::test]
+async fn player_games_and_read_db_game_record_alias_marks() {
+    use crate::coach::personal_game_links::{
+        link_games, new_resolved_turn_games, snapshot_resolved_games, PersonalSegment,
+    };
+    use crate::coach::review_cache::ReviewCache;
+    use crate::infra::path_authority::AppDataDir;
+
+    let list = listed(vec![entry("a", "Mega")]);
+    let alias = alias_of(&list, 0);
+    let fake = Arc::new(Fake {
+        games: vec![game(12)],
+        game: Some(game(13)),
+        ..Fake::default()
+    });
+    let resolved = new_resolved_turn_games();
+    let access: Arc<dyn LookupDatabases> = fake.clone();
+    let tools = DatabaseTools::new(&list, Some(access), CancellationToken::new())
+        .with_resolved_games(resolved.clone());
+    let mut ignore = |_: PersonalActivity| {};
+    tools
+        .execute(
+            &call(PLAYER_GAMES, json!({ "database": alias, "player_id": 7 })),
+            &mut ignore,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let after_list = snapshot_resolved_games(&resolved);
+    assert!(
+        after_list.contains_key(&format!("{alias}:12")),
+        "{after_list:?}"
+    );
+    assert!(
+        !after_list.contains_key(&format!("{alias}:13")),
+        "{after_list:?}"
+    );
+    tools
+        .execute(
+            &call(READ_DB_GAME, json!({ "game": format!("{alias}:13") })),
+            &mut ignore,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let map = snapshot_resolved_games(&resolved);
+    assert!(map.contains_key(&format!("{alias}:12")), "{map:?}");
+    assert!(map.contains_key(&format!("{alias}:13")), "{map:?}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let cache = ReviewCache::for_test_default(AppDataDir::for_test(dir.path()));
+    let segments = link_games(
+        vec![PersonalSegment::Text {
+            text: format!("See [[game:{alias}:12]] and [[game:{alias}:99]]."),
+        }],
+        &cache,
+        1,
+        "turn-record",
+        &CancellationToken::new(),
+        &map,
+    )
+    .await
+    .unwrap();
+    assert!(segments
+        .iter()
+        .any(|segment| matches!(segment, PersonalSegment::Game { .. })));
+    assert!(segments.iter().all(|segment| match segment {
+        PersonalSegment::Text { text } => {
+            !text.contains(&format!("{alias}:12")) && !text.contains("99")
+        }
+        _ => true,
+    }));
 }
 
 #[tokio::test]

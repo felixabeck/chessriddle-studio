@@ -173,6 +173,11 @@ const FOCUSED_PRINCIPLE: NotebookEntry = {
   pictureId: null,
   whenToUse: null,
   coachChanged: false,
+  sourceId: null,
+  contentId: null,
+  rowNumberHint: null,
+  originLabel: null,
+  originWhite: null,
 };
 
 function principlesList(entries: NotebookEntry[] = [FOCUSED_PRINCIPLE]): NotebookListResult {

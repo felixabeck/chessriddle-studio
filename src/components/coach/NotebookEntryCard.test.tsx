@@ -71,6 +71,11 @@ function lesson(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
     pictureId: PICTURE_ID,
     whenToUse: null,
     coachChanged: false,
+    sourceId: null,
+    contentId: null,
+    rowNumberHint: null,
+    originLabel: null,
+    originWhite: null,
     ...overrides,
   };
 }

@@ -16,6 +16,11 @@ export function utf8ByteLength(value: string): number {
     return utf8Encoder.encode(value).length;
 }
 
+/** A review or look-up source id the native side will accept. */
+export function validSourceId(id: string): boolean {
+    return id.length > 0 && utf8ByteLength(id) <= MAX_SOURCE_ID_BYTES && !/\p{Cc}/u.test(id);
+}
+
 export const MAX_MARKED_COLLECTION_ID_BYTES =
     MAX_SOURCE_ID_BYTES - utf8ByteLength(COLLECTION_SOURCE_ID_PREFIX);
 export const MAX_MARKED_DATABASE_FILE_NAME_BYTES =

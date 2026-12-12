@@ -700,6 +700,7 @@ mod tool {
             databases: vec![LookupDatabaseInput {
                 handle: database(),
                 title: "My games".into(),
+                source_key: Some("database:my-games.db3".into()),
                 games: None,
                 reference: false,
                 own_games: true,

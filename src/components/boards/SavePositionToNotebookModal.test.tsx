@@ -224,6 +224,11 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
       pictureId: null,
       whenToUse: null,
       coachChanged: false,
+      sourceId: null,
+      contentId: null,
+      rowNumberHint: null,
+      originLabel: null,
+      originWhite: null,
     };
     mocks.notebookCreateEntry.mockResolvedValueOnce(created);
     await act(async () => {

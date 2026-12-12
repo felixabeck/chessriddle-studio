@@ -257,6 +257,11 @@ function makePrincipleEntry(overrides: Partial<NotebookEntry> = {}): NotebookEnt
     pictureId: null,
     whenToUse: null,
     coachChanged: false,
+    sourceId: null,
+    contentId: null,
+    rowNumberHint: null,
+    originLabel: null,
+    originWhite: null,
     ...overrides,
   };
 }

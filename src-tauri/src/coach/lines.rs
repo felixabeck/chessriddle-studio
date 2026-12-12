@@ -254,7 +254,7 @@ impl GameLine {
     }
 
     /// The game's move at `index` with its number, as "41.Rd1" or "41...Rd1".
-    fn numbered(&self, index: usize) -> String {
+    pub(crate) fn numbered(&self, index: usize) -> String {
         let name = name_of(self.start_half_moves + index as u64);
         let dots = if name.side == Color::White {
             "."
@@ -369,7 +369,7 @@ pub(crate) fn resolve_move_token(
     Some((san, uci))
 }
 
-fn resolve_line(
+pub(crate) fn resolve_line(
     start: &Chess,
     castling_mode: CastlingMode,
     tokens: &[String],

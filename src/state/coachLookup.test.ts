@@ -239,6 +239,28 @@ describe("the turn's list", () => {
         expect(none).toEqual({ kind: "list", databases: [] });
     });
 
+    test("omits a sourceKey past the native byte bound and still lists the database", () => {
+        const long = `${"l".repeat(510)}.db3`;
+        const input = buildLookupInput(
+            [database(long, "Long")],
+            DEFAULT_COACH_LOOKUP,
+            null,
+            new Set(),
+        );
+        expect(input.kind).toBe("list");
+        if (input.kind !== "list") return;
+        expect(input.databases).toHaveLength(1);
+        expect(input.databases[0].title).toBe("Long");
+        expect(input.databases[0].sourceKey).toBeUndefined();
+        const short = buildLookupInput(
+            [database("club.db3", "Club")],
+            DEFAULT_COACH_LOOKUP,
+            null,
+            new Set(),
+        );
+        expect(short.kind === "list" && short.databases[0].sourceKey).toBe("database:club.db3");
+    });
+
     test("the reference database follows the switch, and the listing is read only when needed", async () => {
         const reference = handle("mega.db3");
         const listing = vi.fn(async () => [database("mega.db3", "Mega")]);

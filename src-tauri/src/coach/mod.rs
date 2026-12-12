@@ -25,6 +25,7 @@ pub(crate) mod game_comment_tools;
 pub(crate) mod game_comments;
 #[cfg(test)]
 mod game_comments_tests;
+pub(crate) mod game_content_id;
 pub(crate) mod game_note_game;
 pub(crate) mod game_note_import;
 pub(crate) mod game_note_proposal;
@@ -4338,6 +4339,8 @@ mod tests {
             line_san: Vec::new(),
             picture_id: None,
             when_to_use: None,
+
+            ..Default::default()
         };
         let archived = notebook
             .create_entry(entry(notebook::NotebookEntryKind::Note, "Archived thought"))
@@ -4355,6 +4358,8 @@ mod tests {
                 body: String::new(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();

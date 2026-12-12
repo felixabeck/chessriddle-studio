@@ -14,11 +14,19 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::json;
+use shakmaty::Color;
+use tokio_util::sync::CancellationToken;
 
 use super::{
     backend::{ToolCall, ToolSpec},
     conversation::Exchange,
     error::CoachError,
+    game_note_game::{NoteGame, NoteGameError},
+    game_note_tools::{
+        read_lookup_game, resolve_stored_game_name, ReadLookupGame, ReadRefusal, ReviewSourceInput,
+        StoredGameName,
+    },
+    lines::{move_tokens, GameLine, GameMoveError, GameMoveName},
     material_file::{parts_from_text, MaterialFileKind, MaterialFileStore, MaterialStoreError},
     model_loop::ToolExecutor,
     notebook::{
@@ -31,15 +39,17 @@ use super::{
             validate_profile_text, BackgroundMode, BackgroundSave, ProfileField,
             MAX_BACKGROUND_CHARS, MAX_PROFILE_FIELD_CHARS,
         },
-        CoachChangeEntryInput, CoachCreateMaterialInput, CoachEntryOutcome, CoachEntryRefusal,
-        CoachWriteEntryInput, GameNote, NotebookEntry, NotebookEntryKind, NotebookError,
-        NotebookStore, PersonalReadItem, PersonalSearchKind, TrainingMaterialListQuery,
-        TrainingMinutesSummaryQuery, TrainingReviewPeriodKind, TrainingSessionNoteListQuery,
-        MAX_BODY_BYTES, MAX_COACH_READ_IDS, MAX_GROUP_CHARS, MAX_ID_CHARS, MAX_PAGE_LIMIT,
-        MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD,
-        MAX_REVIEW_QUESTION_CHARS, MAX_SEARCH_CHARS, MAX_TITLE_CHARS, MAX_TRAINING_AREAS,
-        MAX_TRAINING_AREA_NAME_CHARS, MAX_TRAINING_MATERIALS, MAX_WEEKLY_TARGET_MINUTES,
-        MAX_WHEN_TO_USE_CHARS,
+        replay_lesson_line, truncate_chars, validate_lesson_position_fen, CoachChangeEntryInput,
+        CoachCreateMaterialInput, CoachEntryOutcome, CoachEntryRefusal, CoachLessonFields,
+        CoachLessonOrigin, CoachWriteEntryInput, GameNote, NotebookEntry, NotebookEntryKind,
+        NotebookError, NotebookStore, PersonalReadItem, PersonalSearchKind,
+        TrainingMaterialListQuery, TrainingMinutesSummaryQuery, TrainingReviewPeriodKind,
+        TrainingSessionNoteListQuery, MAX_BODY_BYTES, MAX_COACH_CHANGES_PER_TURN,
+        MAX_COACH_READ_IDS, MAX_GROUP_CHARS, MAX_ID_CHARS, MAX_LINE_MOVES, MAX_LINE_MOVE_CHARS,
+        MAX_PAGE_LIMIT, MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD,
+        MAX_REVIEW_QUESTION_CHARS, MAX_SEARCH_CHARS, MAX_SOURCE_CHARS, MAX_TITLE_CHARS,
+        MAX_TRAINING_AREAS, MAX_TRAINING_AREA_NAME_CHARS, MAX_TRAINING_MATERIALS,
+        MAX_WEEKLY_TARGET_MINUTES, MAX_WHEN_TO_USE_CHARS,
     },
     personal::{
         PersonalActivity, PersonalPlanProposal, PersonalTasksProposal, ProposedTask,
@@ -49,7 +59,13 @@ use super::{
         defused_len, format_material_lines, format_session_note_line, format_training_review,
         truncate_for_fence, ReviewFormat, ATTACHED_FILES_UNREADABLE_LINE, STORE_UNREADABLE_LINE,
     },
+    personal_databases::{
+        lookup_game_link, lookup_game_origin_triple, LookupDatabases, LookupList, LOOKUP_DEADLINE,
+    },
+    personal_game_links::{record_resolved_game, ResolvedTurnGames},
+    personal_game_moves::marked_move,
     prompt,
+    review_cache::ReviewCache,
 };
 
 pub(crate) const SEARCH_NOTEBOOK: &str = "search_notebook";
@@ -276,16 +292,17 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: WRITE_NOTE,
             description: "Write a new entry of the Coach's own in the player's notebook \
-                          (kind: coachNote, principle, note or procedure; lessons cannot be \
-                          written). Keep each note short and about one thing. A procedure needs \
-                          when_to_use.",
+                          (kind: coachNote, principle, note, procedure or lesson). Keep each note \
+                          short and about one thing. A procedure needs when_to_use. A lesson may \
+                          take a position (a FEN or a named move of a game), a legal line from \
+                          that position, a free-text source and the board orientation.",
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "kind": {
                         "type": "string",
-                        "enum": ["coachNote", "principle", "note", "procedure"],
-                        "description": "Entry kind: coachNote, principle, note or procedure."
+                        "enum": ["coachNote", "principle", "note", "procedure", "lesson"],
+                        "description": "Entry kind: coachNote, principle, note, procedure or lesson."
                     },
                     "title": {
                         "type": "string",
@@ -302,6 +319,26 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     "when_to_use": {
                         "type": "string",
                         "description": "Required for kind procedure: one line naming when to use it (1 to 200 characters)."
+                    },
+                    "position": {
+                        "type": "object",
+                        "description": "Lesson position: exactly one of fen or from_game. A lesson without a position is allowed."
+                    },
+                    "line": {
+                        "type": "string",
+                        "description": format!(
+                            "Lesson line in SAN from the position, at most {MAX_LINE_MOVES} moves. \
+                             Refused without a position."
+                        )
+                    },
+                    "source": {
+                        "type": "string",
+                        "description": "Optional free-text source of a lesson (up to 200 characters)."
+                    },
+                    "orientation": {
+                        "type": "string",
+                        "enum": ["white", "black"],
+                        "description": "Side at the bottom of a lesson board; default the player's side when known, else the side to move."
                     }
                 },
                 "required": ["kind", "title", "body"],
@@ -313,8 +350,9 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             description: "Change the title, body and optional group of an active notebook entry: \
                           your own notes at any time, an entry the player wrote (principle, \
                           lesson, note or procedure) only when the player asked for it or agreed \
-                          in this conversation. A lesson's position and line stay as they are. A \
-                          procedure also takes when_to_use.",
+                          in this conversation. A lesson also takes position, line, source and \
+                          orientation; leave them out to keep the stored values. A procedure also \
+                          takes when_to_use.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -337,6 +375,28 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     "when_to_use": {
                         "type": "string",
                         "description": "Required when the entry is a procedure (1 to 200 characters); refused on every other kind."
+                    },
+                    "position": {
+                        "type": "object",
+                        "description": "Replace a lesson's position: exactly one of fen or from_game."
+                    },
+                    "line": {
+                        "type": "string",
+                        "description": "Replace a lesson's line in SAN from the position."
+                    },
+                    "source": {
+                        "type": "string",
+                        "description": "Replace a lesson's free-text source; empty text removes it."
+                    },
+                    "orientation": {
+                        "type": "string",
+                        "enum": ["white", "black"],
+                        "description": "Replace a lesson's board orientation."
+                    },
+                    "origin": {
+                        "type": "string",
+                        "enum": ["none"],
+                        "description": "Give origin: none to remove a stored game origin. A new from_game replaces it."
                     }
                 },
                 "required": ["id", "title", "body"],
@@ -596,6 +656,14 @@ struct WriteNoteArgs {
     group: Option<String>,
     #[serde(default)]
     when_to_use: Option<String>,
+    #[serde(default)]
+    position: Option<LessonPositionArg>,
+    #[serde(default)]
+    line: Option<String>,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    orientation: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -608,6 +676,185 @@ struct ChangeNoteArgs {
     group: Option<String>,
     #[serde(default)]
     when_to_use: Option<String>,
+    #[serde(default)]
+    position: Option<LessonPositionArg>,
+    #[serde(default)]
+    line: Option<String>,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    orientation: Option<String>,
+    #[serde(default)]
+    origin: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LessonPositionArg {
+    #[serde(default)]
+    fen: Option<String>,
+    #[serde(default)]
+    from_game: Option<FromGameArg>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FromGameArg {
+    game: String,
+    #[serde(rename = "move")]
+    named_move: String,
+}
+
+struct ResolvedLessonPosition {
+    fen: String,
+    default_orientation: crate::db::BoardOrientation,
+    origin: Option<CoachLessonOrigin>,
+}
+
+struct ResolvedLessonChange {
+    position_fen: Option<String>,
+    orientation: Option<crate::db::BoardOrientation>,
+    line_san: Option<Vec<String>>,
+    origin: Option<CoachLessonOrigin>,
+    clear_origin: bool,
+}
+
+struct LessonGameLoad<'a> {
+    database: crate::infra::path_authority::DatabaseHandle,
+    id: i32,
+    label: &'a str,
+    missing: &'a str,
+}
+
+fn parse_orientation(value: Option<&str>) -> Result<Option<crate::db::BoardOrientation>, String> {
+    match value.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some("white") => Ok(Some(crate::db::BoardOrientation::White)),
+        Some("black") => Ok(Some(crate::db::BoardOrientation::Black)),
+        Some(_) => Err("A lesson orientation is white or black.".to_owned()),
+    }
+}
+
+fn parse_line_tokens(line: Option<&str>) -> Result<Vec<String>, String> {
+    let Some(line) = line else {
+        return Ok(Vec::new());
+    };
+    let tokens = move_tokens(line);
+    if tokens.len() > MAX_LINE_MOVES {
+        return Err(format!("A lesson line has at most {MAX_LINE_MOVES} moves."));
+    }
+    for token in &tokens {
+        if token.chars().count() > MAX_LINE_MOVE_CHARS {
+            return Err(format!(
+                "A lesson move is at most {MAX_LINE_MOVE_CHARS} characters."
+            ));
+        }
+    }
+    Ok(tokens)
+}
+
+fn side_to_move_of(fen: &str) -> crate::db::BoardOrientation {
+    if fen.split_whitespace().nth(1) == Some("b") {
+        crate::db::BoardOrientation::Black
+    } else {
+        crate::db::BoardOrientation::White
+    }
+}
+
+fn named_move_label(name: GameMoveName, san: &str) -> String {
+    if name.side == Color::White {
+        format!("{}. {san}", name.move_number)
+    } else {
+        format!("{}... {san}", name.move_number)
+    }
+}
+
+fn position_from_game_line(
+    line: &GameLine,
+    named: &str,
+    origin: Option<CoachLessonOrigin>,
+) -> Result<ResolvedLessonPosition, String> {
+    let marked = marked_move(named).ok_or_else(|| {
+        "A from_game move is named '<number>. <SAN>' or '<number>... <SAN>'.".to_owned()
+    })?;
+    let name = marked.name;
+    let san = marked.token;
+    let before = match line.position_at(name) {
+        Ok(before) => before,
+        Err(err) => return Err(err.explain()),
+    };
+    let Some(played) = before.next_move.as_deref() else {
+        let last = line.numbered(line.uci().len() - 1);
+        return Err(GameMoveError::PastEnd { asked: name, last }.explain());
+    };
+    if line.checked_move(name, san).is_none() {
+        return Err(format!(
+            "The move at {} is {played}.",
+            named_move_label(name, played)
+        ));
+    }
+    let stored = validate_lesson_position_fen(&before.turn.fen())?;
+    Ok(ResolvedLessonPosition {
+        default_orientation: side_to_move_of(&stored),
+        fen: stored,
+        origin,
+    })
+}
+
+fn lesson_origin_from_lookup(
+    list: &LookupList,
+    alias: &str,
+    game: &crate::db::NormalizedGame,
+) -> Option<CoachLessonOrigin> {
+    let db = list.find(alias)?;
+    let (source_id, content_id, row_number_hint) = lookup_game_origin_triple(db, game)?;
+    Some(CoachLessonOrigin {
+        source_id,
+        content_id,
+        row_number_hint,
+        origin_label: lesson_origin_label(game),
+        origin_white: nonempty_cut(&game.white),
+    })
+}
+
+fn note_game_as_lesson_refusal(err: NoteGameError) -> String {
+    match err {
+        NoteGameError::InvalidStart => {
+            "The game has no start position that a lesson can use.".to_owned()
+        }
+        NoteGameError::Unreadable | NoteGameError::VariationBeforeFirstMove => {
+            "The game's moves cannot be read.".to_owned()
+        }
+        NoteGameError::NoMoves => "The game has no moves.".to_owned(),
+    }
+}
+
+fn lesson_origin_label(game: &crate::db::NormalizedGame) -> Option<String> {
+    let white = game.white.trim();
+    let black = game.black.trim();
+    let white = if white.is_empty() { "?" } else { white };
+    let black = if black.is_empty() { "?" } else { black };
+    let event = game.event.trim();
+    let year = game.date.as_deref().and_then(|date| {
+        let year = date.trim().get(..4)?;
+        year.bytes().all(|b| b.is_ascii_digit()).then_some(year)
+    });
+    let label = match (event.is_empty(), year) {
+        (false, Some(year)) => format!("{white} – {black}, {event} {year}"),
+        (false, None) => format!("{white} – {black}, {event}"),
+        (true, Some(year)) => format!("{white} – {black}, {year}"),
+        (true, None) => format!("{white} – {black}"),
+    };
+    nonempty_cut(&label)
+}
+
+fn nonempty_cut(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(truncate_chars(trimmed, MAX_SOURCE_CHARS))
+    }
 }
 
 #[derive(Deserialize)]
@@ -1235,11 +1482,15 @@ fn map_write_store_error(
 ) -> Result<String, CoachError> {
     match err {
         NotebookError::Cancelled => Err(CoachError::Cancelled),
-        NotebookError::Full => Ok(error_result(match op {
-            WriteOp::Create => {
-                "Refused: at most 6 notebook changes are allowed in one turn, or the notebook is full."
-            }
-            WriteOp::Modify => "Refused: at most 6 notebook changes are allowed in one turn.",
+        NotebookError::Full => Ok(error_result(&match op {
+            WriteOp::Create => format!(
+                "Refused: at most {MAX_COACH_CHANGES_PER_TURN} notebook changes are allowed in one \
+                 turn, or the notebook is full."
+            ),
+            WriteOp::Modify => format!(
+                "Refused: at most {MAX_COACH_CHANGES_PER_TURN} notebook changes are allowed in one \
+                 turn."
+            ),
         })),
         NotebookError::NotFound => Ok(error_result(
             "Refused: no notebook entry was found with that identifier.",
@@ -1425,6 +1676,14 @@ pub(crate) struct PersonalTools {
     today: chrono::NaiveDate,
     plan_proposal: Option<PersonalPlanProposal>,
     tasks_proposal: Option<PersonalTasksProposal>,
+    lookup: LookupList,
+    review_cache: Option<Arc<ReviewCache>>,
+    rules_version: u32,
+    review_sources: Vec<ReviewSourceInput>,
+    lookup_access: Option<Arc<dyn LookupDatabases>>,
+    board_line: Option<GameLine>,
+    resolved_games: Option<ResolvedTurnGames>,
+    cancellation: CancellationToken,
 }
 
 impl PersonalTools {
@@ -1442,7 +1701,39 @@ impl PersonalTools {
             today: chrono::Local::now().date_naive(),
             plan_proposal: None,
             tasks_proposal: None,
+            lookup: LookupList::default(),
+            review_cache: None,
+            rules_version: 0,
+            review_sources: Vec::new(),
+            lookup_access: None,
+            board_line: None,
+            resolved_games: None,
+            cancellation: CancellationToken::new(),
         }
+    }
+
+    /// Look-up, review cache and board line for a lesson `from_game`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn with_lesson_context(
+        mut self,
+        lookup: LookupList,
+        review_cache: Arc<ReviewCache>,
+        rules_version: u32,
+        review_sources: Vec<ReviewSourceInput>,
+        lookup_access: Option<Arc<dyn LookupDatabases>>,
+        board_line: Option<GameLine>,
+        resolved_games: ResolvedTurnGames,
+        cancellation: CancellationToken,
+    ) -> Self {
+        self.lookup = lookup;
+        self.review_cache = Some(review_cache);
+        self.rules_version = rules_version;
+        self.review_sources = review_sources;
+        self.lookup_access = lookup_access;
+        self.board_line = board_line;
+        self.resolved_games = Some(resolved_games);
+        self.cancellation = cancellation;
+        self
     }
 
     /// The turn's local date, for checking the days of a task proposal.
@@ -1475,6 +1766,289 @@ impl PersonalTools {
         self,
     ) -> (Option<PersonalPlanProposal>, Option<PersonalTasksProposal>) {
         (self.plan_proposal, self.tasks_proposal)
+    }
+
+    async fn resolve_lesson_fields(
+        &self,
+        position: Option<&LessonPositionArg>,
+        line: Option<&str>,
+        source: Option<&str>,
+        orientation: Option<&str>,
+        tool: &str,
+    ) -> Result<Result<CoachLessonFields, String>, CoachError> {
+        let resolved = match self.resolve_position(position, tool).await? {
+            Ok(resolved) => resolved,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        if resolved.is_none()
+            && (line.is_some_and(|raw| !raw.trim().is_empty()) || orientation.is_some())
+        {
+            return Ok(Err(
+                "A lesson line or orientation needs a position.".to_owned()
+            ));
+        }
+        let Some(resolved) = resolved else {
+            return Ok(Ok(CoachLessonFields {
+                source: source.map(str::to_owned),
+                ..CoachLessonFields::default()
+            }));
+        };
+        let orientation = match parse_orientation(orientation) {
+            Ok(Some(side)) => Some(side),
+            Ok(None) => Some(resolved.default_orientation),
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let line_san = match parse_line_tokens(line) {
+            Ok(tokens) => tokens,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        if !line_san.is_empty() {
+            if let Err(refusal) = replay_lesson_line(&resolved.fen, &line_san) {
+                return Ok(Err(refusal));
+            }
+        }
+        Ok(Ok(CoachLessonFields {
+            source: source.map(str::to_owned),
+            position_fen: Some(resolved.fen),
+            orientation,
+            line_san,
+            source_id: resolved.origin.as_ref().map(|o| o.source_id.clone()),
+            content_id: resolved.origin.as_ref().map(|o| o.content_id.clone()),
+            row_number_hint: resolved.origin.as_ref().map(|o| o.row_number_hint),
+            origin_label: resolved
+                .origin
+                .as_ref()
+                .and_then(|o| o.origin_label.clone()),
+            origin_white: resolved
+                .origin
+                .as_ref()
+                .and_then(|o| o.origin_white.clone()),
+        }))
+    }
+
+    async fn resolve_lesson_change(
+        &self,
+        position: Option<&LessonPositionArg>,
+        line: Option<&str>,
+        orientation: Option<&str>,
+        origin: Option<&str>,
+        tool: &str,
+    ) -> Result<Result<ResolvedLessonChange, String>, CoachError> {
+        let clear_origin = origin == Some("none");
+        let resolved = match self.resolve_position(position, tool).await? {
+            Ok(resolved) => resolved,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let orientation = match parse_orientation(orientation) {
+            Ok(side) => side.or_else(|| {
+                resolved
+                    .as_ref()
+                    .map(|resolved| resolved.default_orientation)
+            }),
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let line_san = match parse_line_tokens(line) {
+            Ok(tokens) => {
+                if line.is_some() {
+                    Some(tokens)
+                } else {
+                    None
+                }
+            }
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let resolved_origin = resolved
+            .as_ref()
+            .and_then(|resolved| resolved.origin.clone());
+        let clear_origin = resolved_origin.is_none() && clear_origin;
+        Ok(Ok(ResolvedLessonChange {
+            position_fen: resolved.map(|resolved| resolved.fen),
+            orientation,
+            line_san,
+            origin: resolved_origin,
+            clear_origin,
+        }))
+    }
+
+    async fn resolve_position(
+        &self,
+        position: Option<&LessonPositionArg>,
+        tool: &str,
+    ) -> Result<Result<Option<ResolvedLessonPosition>, String>, CoachError> {
+        let Some(position) = position else {
+            return Ok(Ok(None));
+        };
+        match (&position.fen, &position.from_game) {
+            (Some(fen), None) => match validate_lesson_position_fen(fen) {
+                Ok(stored) => Ok(Ok(Some(ResolvedLessonPosition {
+                    fen: stored.clone(),
+                    default_orientation: side_to_move_of(&stored),
+                    origin: None,
+                }))),
+                Err(reason) => Ok(Err(reason)),
+            },
+            (None, Some(from_game)) => self.resolve_from_game(from_game, tool).await,
+            (None, None) | (Some(_), Some(_)) => Ok(Err(
+                "A lesson position is exactly one of fen or from_game.".to_owned(),
+            )),
+        }
+    }
+
+    async fn load_lesson_game_line(
+        &self,
+        load: LessonGameLoad<'_>,
+        tool: &str,
+    ) -> Result<Result<(crate::db::NormalizedGame, GameLine), String>, CoachError> {
+        let read = read_lookup_game(ReadLookupGame {
+            access: self.lookup_access.clone(),
+            cancellation: &self.cancellation,
+            deadline: LOOKUP_DEADLINE,
+            tool,
+            turn_id: &self.turn_id,
+            database: load.database,
+            id: load.id,
+            label: load.label,
+        })
+        .await?;
+        let game = match read {
+            Ok(game) => game,
+            Err(ReadRefusal::Missing) => return Ok(Err(load.missing.to_owned())),
+            Err(ReadRefusal::Other(reason)) => return Ok(Err(reason)),
+        };
+        let note = match NoteGame::from_stored(&game.fen, &game.moves) {
+            Ok(note) => note,
+            Err(err) => return Ok(Err(note_game_as_lesson_refusal(err))),
+        };
+        let line = match GameLine::new(note.root_fen(), note.uci()) {
+            Ok(line) => line,
+            Err(_) => return Ok(Err("The game's moves cannot be read.".to_owned())),
+        };
+        Ok(Ok((game, line)))
+    }
+
+    async fn resolve_from_game(
+        &self,
+        from_game: &FromGameArg,
+        tool: &str,
+    ) -> Result<Result<Option<ResolvedLessonPosition>, String>, CoachError> {
+        let named = from_game.named_move.trim();
+        let game_name = from_game.game.trim();
+        if game_name.eq_ignore_ascii_case("board") {
+            let Some(line) = self.board_line.as_ref() else {
+                return Ok(Err(
+                    "This board has no game moves to start from; give a FEN, or name a game."
+                        .to_owned(),
+                ));
+            };
+            return Ok(position_from_game_line(line, named, None).map(Some));
+        }
+        let Some(cache) = self.review_cache.as_ref() else {
+            return Ok(Err(
+                "The player's databases cannot be read in this turn.".to_owned()
+            ));
+        };
+        let named_game = match resolve_stored_game_name(
+            game_name,
+            &self.lookup,
+            &self.review_sources,
+            cache,
+            self.rules_version,
+            tool,
+            &self.turn_id,
+        )
+        .await?
+        {
+            Ok(named) => named,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        match named_game {
+            StoredGameName::Library {
+                database,
+                game_id,
+                alias,
+            } => {
+                let loaded = match self
+                    .load_lesson_game_line(
+                        LessonGameLoad {
+                            database,
+                            id: game_id,
+                            label: &alias,
+                            missing: "The game is not in its database.",
+                        },
+                        tool,
+                    )
+                    .await?
+                {
+                    Ok(loaded) => loaded,
+                    Err(refusal) => return Ok(Err(refusal)),
+                };
+                let (game, line) = loaded;
+                let origin = lesson_origin_from_lookup(&self.lookup, &alias, &game);
+                if let (Some(record), Some(db)) = (&self.resolved_games, self.lookup.find(&alias)) {
+                    if let Some(link) = lookup_game_link(db, &game) {
+                        record_resolved_game(record, format!("{alias}:{game_id}"), link);
+                    }
+                }
+                Ok(position_from_game_line(&line, named, origin).map(Some))
+            }
+            StoredGameName::Reviewed {
+                target,
+                source,
+                row,
+                ..
+            } => {
+                let loaded = match self
+                    .load_lesson_game_line(
+                        LessonGameLoad {
+                            database: source.database.clone(),
+                            id: row,
+                            label: &target.source_id,
+                            missing:
+                                "The game is no longer where it was reviewed, or it changed since.",
+                        },
+                        tool,
+                    )
+                    .await?
+                {
+                    Ok(loaded) => loaded,
+                    Err(refusal) => return Ok(Err(refusal)),
+                };
+                let (game, line) = loaded;
+                let default_orientation = match target.user_side {
+                    Some(super::review_cache::ReviewUserSide::White) => {
+                        crate::db::BoardOrientation::White
+                    }
+                    Some(super::review_cache::ReviewUserSide::Black) => {
+                        crate::db::BoardOrientation::Black
+                    }
+                    None => crate::db::BoardOrientation::White,
+                };
+                let Some(row_number_hint) = u32::try_from(target.row_number_hint)
+                    .ok()
+                    .filter(|row| *row >= 1)
+                else {
+                    return Ok(Err(
+                        "The reviewed game's row cannot be stored as a lesson origin.".to_owned(),
+                    ));
+                };
+                let origin = Some(CoachLessonOrigin {
+                    source_id: target.source_id.clone(),
+                    content_id: target.content_id.clone(),
+                    row_number_hint,
+                    origin_label: lesson_origin_label(&game),
+                    origin_white: nonempty_cut(&game.white),
+                });
+                match position_from_game_line(&line, named, origin) {
+                    Ok(mut resolved) => {
+                        if target.user_side.is_some() {
+                            resolved.default_orientation = default_orientation;
+                        }
+                        Ok(Ok(Some(resolved)))
+                    }
+                    Err(refusal) => Ok(Err(refusal)),
+                }
+            }
+        }
     }
 
     async fn run_search_notebook(
@@ -1889,7 +2463,7 @@ impl PersonalTools {
             Ok(args) => args,
             Err(_) => {
                 return Ok(error_result(
-                    "Invalid arguments: expected { kind: 'coachNote' | 'principle' | 'note' | 'procedure', title: string, body: string, group?: string, when_to_use?: string }.",
+                    "Invalid arguments: expected { kind: 'coachNote' | 'principle' | 'note' | 'procedure' | 'lesson', title: string, body: string, group?: string, when_to_use?: string, position?: object, line?: string, source?: string, orientation?: 'white' | 'black' }.",
                 ))
             }
         };
@@ -1898,17 +2472,21 @@ impl PersonalTools {
             "principle" => NotebookEntryKind::Principle,
             "note" => NotebookEntryKind::Note,
             "procedure" => NotebookEntryKind::Procedure,
-            "lesson" => {
-                return Ok(error_result(
-                    "Refused: the Coach cannot write lessons; kind must be coachNote, principle, note or procedure.",
-                ))
-            }
-            _ => {
-                return Ok(error_result(
-                    "Invalid arguments: kind must be coachNote, principle, note or procedure.",
-                ))
-            }
+            "lesson" => NotebookEntryKind::Lesson,
+            _ => return Ok(error_result(
+                "Invalid arguments: kind must be coachNote, principle, note, procedure or lesson.",
+            )),
         };
+        if kind != NotebookEntryKind::Lesson
+            && (args.position.is_some()
+                || args.line.is_some()
+                || args.source.is_some()
+                || args.orientation.is_some())
+        {
+            return Ok(error_result(
+                "Invalid arguments: position, line, source and orientation are only for a lesson.",
+            ));
+        }
         if let Some(refusal) = when_to_use_refusal(kind, args.when_to_use.as_deref()) {
             return Ok(refusal);
         }
@@ -1925,6 +2503,23 @@ impl PersonalTools {
                 return Ok(refusal);
             }
         }
+        let lesson = if kind == NotebookEntryKind::Lesson {
+            match self
+                .resolve_lesson_fields(
+                    args.position.as_ref(),
+                    args.line.as_deref(),
+                    args.source.as_deref(),
+                    args.orientation.as_deref(),
+                    WRITE_NOTE,
+                )
+                .await?
+            {
+                Ok(fields) => fields,
+                Err(refusal) => return Ok(error_result(&refusal)),
+            }
+        } else {
+            CoachLessonFields::default()
+        };
         on_activity(PersonalActivity::noting(Some(&trimmed_title)));
         match self
             .notebook
@@ -1935,6 +2530,7 @@ impl PersonalTools {
                 body: args.body,
                 group: args.group,
                 when_to_use: args.when_to_use,
+                lesson,
             })
             .await
         {
@@ -1952,23 +2548,43 @@ impl PersonalTools {
             Ok(args) => args,
             Err(_) => {
                 return Ok(error_result(
-                    "Invalid arguments: expected { id: string, title: string, body: string, group?: string, when_to_use?: string }.",
+                    "Invalid arguments: expected { id: string, title: string, body: string, group?: string, when_to_use?: string, position?: object, line?: string, source?: string, orientation?: 'white' | 'black', origin?: 'none' }.",
                 ))
             }
         };
         if let Err(err_json) = validate_entry_id(&args.id) {
             return Ok(err_json);
         }
-        match self.notebook.get_entry(args.id.clone()).await {
+        let existing = match self.notebook.get_entry(args.id.clone()).await {
             Ok(Some(entry)) => {
                 if let Some(refusal) = when_to_use_refusal(entry.kind, args.when_to_use.as_deref())
                 {
                     return Ok(refusal);
                 }
+                Some(entry)
             }
-            Ok(None) => {}
+            Ok(None) => None,
             Err(err) => {
                 return map_write_store_error(err, WriteOp::Modify, &self.turn_id, CHANGE_NOTE)
+            }
+        };
+        let existing_kind = existing.as_ref().map(|entry| entry.kind);
+        if existing_kind != Some(NotebookEntryKind::Lesson)
+            && (args.position.is_some()
+                || args.line.is_some()
+                || args.source.is_some()
+                || args.orientation.is_some()
+                || args.origin.is_some())
+        {
+            return Ok(error_result(
+                "Invalid arguments: position, line, source, orientation and origin are only for a lesson.",
+            ));
+        }
+        if let Some(origin) = args.origin.as_deref() {
+            if origin != "none" {
+                return Ok(error_result(
+                    "Invalid arguments: origin is 'none' to remove a stored game origin.",
+                ));
             }
         }
         let trimmed_title =
@@ -1982,6 +2598,52 @@ impl PersonalTools {
         {
             return Ok(refusal);
         }
+        let change = if existing_kind == Some(NotebookEntryKind::Lesson)
+            && (args.position.is_some()
+                || args.line.is_some()
+                || args.source.is_some()
+                || args.orientation.is_some()
+                || args.origin.is_some())
+        {
+            match self
+                .resolve_lesson_change(
+                    args.position.as_ref(),
+                    args.line.as_deref(),
+                    args.orientation.as_deref(),
+                    args.origin.as_deref(),
+                    CHANGE_NOTE,
+                )
+                .await?
+            {
+                Ok(change) => {
+                    if let Some(existing) = existing.as_ref() {
+                        let fen = change
+                            .position_fen
+                            .as_deref()
+                            .or(existing.position_fen.as_deref());
+                        let line = change
+                            .line_san
+                            .clone()
+                            .unwrap_or_else(|| existing.line_san.clone());
+                        if let Some(fen) = fen {
+                            if let Err(refusal) = replay_lesson_line(fen, &line) {
+                                return Ok(error_result(&refusal));
+                            }
+                        }
+                    }
+                    change
+                }
+                Err(refusal) => return Ok(error_result(&refusal)),
+            }
+        } else {
+            ResolvedLessonChange {
+                position_fen: None,
+                orientation: None,
+                line_san: None,
+                origin: None,
+                clear_origin: false,
+            }
+        };
         on_activity(PersonalActivity::noting(Some(&trimmed_title)));
         match self
             .notebook
@@ -1992,6 +2654,12 @@ impl PersonalTools {
                 body: args.body,
                 group: args.group,
                 when_to_use: args.when_to_use,
+                source: args.source,
+                position_fen: change.position_fen,
+                orientation: change.orientation,
+                line_san: change.line_san,
+                clear_origin: change.clear_origin,
+                origin: change.origin,
             })
             .await
         {
@@ -2263,10 +2931,11 @@ impl PersonalTools {
                 ))
             }
             Err(NotebookError::Full) => {
-                return Ok(error_result(
-                    "Refused: at most 6 notebook changes are allowed in one turn, or the player \
-                     already has the most training materials Studio keeps (500).",
-                ))
+                return Ok(error_result(&format!(
+                    "Refused: at most {MAX_COACH_CHANGES_PER_TURN} notebook changes are allowed \
+                         in one turn, or the player already has the most training materials Studio \
+                         keeps (500)."
+                )))
             }
             Err(err) => {
                 return map_write_store_error(err, WriteOp::Create, &self.turn_id, CREATE_MATERIAL)
@@ -2963,6 +3632,378 @@ mod tests {
         assert_eq!(
             material_text(&[], None, None, None, None, None, None).unwrap(),
             None
+        );
+    }
+
+    fn test_notebook() -> (Arc<NotebookStore>, tempfile::TempDir) {
+        use std::sync::atomic::{AtomicI64, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let counter = Arc::new(AtomicI64::new(1_700_000_000_000));
+        let clock = Arc::new(move || counter.fetch_add(1_000, Ordering::SeqCst));
+        let store = NotebookStore::for_test(
+            crate::infra::path_authority::AppDataDir::for_test(dir.path()),
+            true,
+            crate::coach::notebook::MAX_ENTRIES,
+            clock,
+        );
+        (store, dir)
+    }
+
+    fn call(name: &str, arguments: serde_json::Value) -> ToolCall {
+        ToolCall {
+            id: "c".into(),
+            name: name.into(),
+            arguments: arguments.to_string(),
+            extra_content: None,
+        }
+    }
+
+    async fn tool_json(
+        tools: &mut PersonalTools,
+        name: &str,
+        arguments: serde_json::Value,
+    ) -> serde_json::Value {
+        let out = tools
+            .execute(&call(name, arguments), &mut |_| {})
+            .await
+            .unwrap();
+        serde_json::from_str(&out).unwrap()
+    }
+
+    #[tokio::test]
+    async fn write_note_and_change_note_from_game_store_origin_and_name_refusals() {
+        use crate::coach::game_content_id::game_content_id;
+        use crate::coach::personal_databases::tests::{alias_of, entry, listed, Fake};
+        use crate::coach::personal_databases::{
+            validate_lookup, LookupDatabases, PersonalLookupInput,
+        };
+        use crate::coach::personal_game_links::{
+            link_games, new_resolved_turn_games, snapshot_resolved_games, PersonalSegment,
+        };
+        use crate::coach::review_cache::ReviewCache;
+        use crate::db::Outcome;
+        use crate::infra::path_authority::AppDataDir;
+
+        const AFTER_E4: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+        const AFTER_E4_C5: &str = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+        let (store, _dir) = test_notebook();
+        let cache_dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test_default(AppDataDir::for_test(cache_dir.path()));
+        let list = listed(vec![entry("club", "Club")]);
+        let alias = alias_of(&list, 0);
+        let mut stored = crate::db::NormalizedGame {
+            orientation: None,
+            scoresheet_photos: None,
+            stamp: None,
+            linked: None,
+            id: 7,
+            fen: AFTER_E4.into(),
+            event: "Club championship".into(),
+            event_id: 1,
+            site: "Berlin".into(),
+            site_id: 1,
+            date: Some("2026.05.01".into()),
+            time: None,
+            round: None,
+            white: "Doe, Jane".into(),
+            white_id: 7,
+            white_elo: Some(2010),
+            black: "Roe, Rick".into(),
+            black_id: 8,
+            black_elo: None,
+            result: Outcome::WhiteWin,
+            time_control: None,
+            eco: Some("B90".into()),
+            ply_count: Some(2),
+            moves: "c5 Nf3".into(),
+        };
+        let fake = Arc::new(Fake {
+            game: Some(stored.clone()),
+            ..Fake::default()
+        });
+        let resolved = new_resolved_turn_games();
+        let board = GameLine::new(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            &["e2e4".into(), "c7c5".into()],
+        )
+        .unwrap();
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            Arc::new(MaterialFileStore::new()),
+            "turn-from".into(),
+        )
+        .with_lesson_context(
+            list,
+            Arc::clone(&cache),
+            1,
+            Vec::new(),
+            Some(fake.clone() as Arc<dyn LookupDatabases>),
+            Some(board),
+            resolved.clone(),
+            CancellationToken::new(),
+        );
+
+        let written = tool_json(
+            &mut tools,
+            WRITE_NOTE,
+            json!({
+                "kind": "lesson",
+                "title": "From the database",
+                "body": "Black to move.",
+                "position": { "from_game": { "game": format!("{alias}:7"), "move": "1... c5" } },
+            }),
+        )
+        .await;
+        assert_eq!(written["status"], "written", "{written}");
+        let id = written["id"].as_str().unwrap().to_owned();
+        let entry = store.get_entry(id.clone()).await.unwrap().unwrap();
+        assert_eq!(entry.position_fen.as_deref(), Some(AFTER_E4));
+        assert_eq!(entry.orientation, Some(crate::db::BoardOrientation::Black));
+        assert_eq!(entry.source_id.as_deref(), Some("database:club.db3"));
+        assert_eq!(
+            entry.content_id.as_deref(),
+            Some(game_content_id(&stored).as_str())
+        );
+        assert_eq!(entry.row_number_hint, Some(7));
+        assert!(entry.origin_label.as_deref().unwrap().contains("Doe"));
+        assert_eq!(entry.origin_white.as_deref(), Some("Doe, Jane"));
+
+        let mismatch = tool_json(
+            &mut tools,
+            WRITE_NOTE,
+            json!({
+                "kind": "lesson",
+                "title": "Mismatch",
+                "body": "x",
+                "position": { "from_game": { "game": format!("{alias}:7"), "move": "1... e5" } },
+            }),
+        )
+        .await;
+        assert!(
+            mismatch["error"].as_str().unwrap().contains("c5"),
+            "{mismatch}"
+        );
+
+        let past_end = tool_json(
+            &mut tools,
+            WRITE_NOTE,
+            json!({
+                "kind": "lesson",
+                "title": "Past",
+                "body": "x",
+                "position": { "from_game": { "game": format!("{alias}:7"), "move": "2... Nc6" } },
+            }),
+        )
+        .await;
+        assert!(
+            past_end["error"].as_str().unwrap().contains("last move"),
+            "{past_end}"
+        );
+
+        let board_written = tool_json(
+            &mut tools,
+            WRITE_NOTE,
+            json!({
+                "kind": "lesson",
+                "title": "From the board",
+                "body": "x",
+                "position": { "from_game": { "game": "board", "move": "1. e4" } },
+            }),
+        )
+        .await;
+        assert_eq!(board_written["status"], "written", "{board_written}");
+        let board_entry = store
+            .get_entry(board_written["id"].as_str().unwrap().to_owned())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(board_entry.source_id, None);
+        assert_eq!(board_entry.origin_label, None);
+
+        let changed = tool_json(
+            &mut tools,
+            CHANGE_NOTE,
+            json!({
+                "id": id,
+                "title": "From the database",
+                "body": "Changed.",
+                "position": { "from_game": { "game": format!("{alias}:7"), "move": "2. Nf3" } },
+            }),
+        )
+        .await;
+        assert_eq!(changed["status"], "changed", "{changed}");
+        let changed_entry = store.get_entry(id.clone()).await.unwrap().unwrap();
+        assert_eq!(changed_entry.position_fen.as_deref(), Some(AFTER_E4_C5));
+        assert_eq!(
+            changed_entry.orientation,
+            Some(crate::db::BoardOrientation::White)
+        );
+        assert_eq!(
+            changed_entry.source_id.as_deref(),
+            Some("database:club.db3")
+        );
+        assert_eq!(
+            changed_entry.content_id.as_deref(),
+            Some(game_content_id(&stored).as_str())
+        );
+        assert_eq!(changed_entry.row_number_hint, Some(7));
+        assert!(changed_entry
+            .origin_label
+            .as_deref()
+            .unwrap()
+            .contains("Doe"));
+        assert_eq!(changed_entry.origin_white.as_deref(), Some("Doe, Jane"));
+
+        let map = snapshot_resolved_games(&resolved);
+        assert!(map.contains_key(&format!("{alias}:7")));
+        let segments = link_games(
+            vec![PersonalSegment::Text {
+                text: format!("See [[game:{alias}:7]] and [[game:{alias}:99]]."),
+            }],
+            &cache,
+            1,
+            "turn-from",
+            &CancellationToken::new(),
+            &map,
+        )
+        .await
+        .unwrap();
+        assert!(segments
+            .iter()
+            .any(|segment| matches!(segment, PersonalSegment::Game { .. })));
+        assert!(segments.iter().all(|segment| match segment {
+            PersonalSegment::Text { text } => {
+                !text.contains(&format!("{alias}:7")) && !text.contains("99")
+            }
+            _ => true,
+        }));
+
+        let (review_cache, _review_dir) =
+            crate::coach::game_note_tools::tests::reviewed_cache().await;
+        stored.id = 7;
+        stored.fen = String::new();
+        stored.moves = crate::coach::game_note_tools::tests::MOVES.into();
+        stored.white = "Beck, Felix".into();
+        let review_fake = Arc::new(Fake {
+            game: Some(stored),
+            ..Fake::default()
+        });
+        let review_list = validate_lookup(Some(PersonalLookupInput::List {
+            databases: vec![crate::coach::personal_databases::LookupDatabaseInput {
+                handle: crate::coach::personal_databases::tests::handle("db1"),
+                title: "My games".into(),
+                source_key: Some("database:db1.db3".into()),
+                games: None,
+                reference: false,
+                own_games: true,
+            }],
+        }))
+        .unwrap();
+        let mut review_tools = PersonalTools::new(
+            Arc::clone(&store),
+            Arc::new(MaterialFileStore::new()),
+            "turn-review".into(),
+        )
+        .with_lesson_context(
+            review_list,
+            review_cache,
+            crate::coach::game_note_tools::tests::RULES,
+            vec![crate::coach::game_note_tools::ReviewSourceInput {
+                source_id: "src".into(),
+                database: crate::coach::personal_databases::tests::handle("db1"),
+            }],
+            Some(review_fake as Arc<dyn LookupDatabases>),
+            None,
+            new_resolved_turn_games(),
+            CancellationToken::new(),
+        );
+        let review_written = tool_json(
+            &mut review_tools,
+            WRITE_NOTE,
+            json!({
+                "kind": "lesson",
+                "title": "From a review",
+                "body": "x",
+                "position": {
+                    "from_game": {
+                        "game": crate::coach::game_note_tools::tests::review_id(),
+                        "move": "1. e4"
+                    }
+                },
+            }),
+        )
+        .await;
+        assert_eq!(review_written["status"], "written", "{review_written}");
+        let review_entry = store
+            .get_entry(review_written["id"].as_str().unwrap().to_owned())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(review_entry.source_id.as_deref(), Some("src"));
+        assert_eq!(review_entry.row_number_hint, Some(7));
+        assert_eq!(
+            review_entry.orientation,
+            Some(crate::db::BoardOrientation::White)
+        );
+    }
+
+    #[tokio::test]
+    async fn write_note_and_change_note_name_an_illegal_line_move() {
+        let (store, _dir) = test_notebook();
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            Arc::new(MaterialFileStore::new()),
+            "turn-line".into(),
+        );
+        let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        let illegal = tool_json(
+            &mut tools,
+            WRITE_NOTE,
+            json!({
+                "kind": "lesson",
+                "title": "Bad line",
+                "body": "x",
+                "position": { "fen": start },
+                "line": "e4 e4",
+            }),
+        )
+        .await;
+        assert_eq!(
+            illegal["error"].as_str().unwrap(),
+            "Illegal move 2 in the line: e4.",
+            "{illegal}"
+        );
+
+        let written = tool_json(
+            &mut tools,
+            WRITE_NOTE,
+            json!({
+                "kind": "lesson",
+                "title": "Legal line",
+                "body": "x",
+                "position": { "fen": start },
+                "line": "e4",
+            }),
+        )
+        .await;
+        assert_eq!(written["status"], "written", "{written}");
+        let id = written["id"].as_str().unwrap();
+        let after_e4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+        let position_change = tool_json(
+            &mut tools,
+            CHANGE_NOTE,
+            json!({
+                "id": id,
+                "title": "Legal line",
+                "body": "x",
+                "position": { "fen": after_e4 },
+            }),
+        )
+        .await;
+        assert_eq!(
+            position_change["error"].as_str().unwrap(),
+            "Illegal move 1 in the line: e4.",
+            "{position_change}"
         );
     }
 }

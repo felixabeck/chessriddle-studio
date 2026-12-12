@@ -3054,6 +3054,8 @@ pub(crate) mod tests {
                     line_san: Vec::new(),
                     picture_id: None,
                     when_to_use: None,
+
+                    ..Default::default()
                 })
                 .await
                 .unwrap();
@@ -3069,6 +3071,8 @@ pub(crate) mod tests {
                 body: String::new(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -3095,6 +3099,8 @@ pub(crate) mod tests {
                 body: String::new(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();

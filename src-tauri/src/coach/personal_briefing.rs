@@ -1489,6 +1489,11 @@ mod actual_training_tests {
             picture_id: None,
             coach_changed: false,
             when_to_use: Some("When reviewing.".into()),
+            source_id: None,
+            content_id: None,
+            row_number_hint: None,
+            origin_label: None,
+            origin_white: None,
         };
         assert_eq!(
             format_procedure_index_item(&first),

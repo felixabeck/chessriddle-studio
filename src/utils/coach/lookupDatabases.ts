@@ -10,21 +10,10 @@ import { resolveGameSourceCatalog } from "@/utils/coach/gameSources";
 import { databaseHandleKey, type DatabaseList, getDatabases } from "@/utils/db";
 
 import type { Atoms } from "@/state/aiTurnController";
+import { validSourceId } from "@/state/ownGamesIdentity";
 
 /** Most review sources one turn carries; must match `MAX_REVIEW_SOURCES` in `game_note_tools.rs`. */
 export const MAX_REVIEW_SOURCES = 64;
-/** Must match `MAX_SOURCE_ID_BYTES` in `review_cache.rs`: a longer id is never a review source. */
-const MAX_SOURCE_ID_BYTES = 512;
-const encoder = new TextEncoder();
-
-function validSourceId(id: string): boolean {
-    return (
-        id.length > 0 &&
-        encoder.encode(id).length <= MAX_SOURCE_ID_BYTES &&
-        // The native side refuses an id with a control character (Rust's `char::is_control`).
-        !/\p{Cc}/u.test(id)
-    );
-}
 
 /** What one personal turn knows of the player's databases, from one listing of the Library. */
 export type TurnDatabases = {

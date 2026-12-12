@@ -25,8 +25,10 @@ use super::{
     error::CoachError,
     lines::{move_tokens, position_fen, TurnPosition},
     personal::PersonalActivity,
+    personal_game_links::{record_resolved_game, ResolvedTurnGames},
     personal_tools::{bound_tool_result, coded_error_result, error_result},
     prompt,
+    review_cache::MAX_SOURCE_ID_BYTES,
     stats::{stats_document, MoveStats},
 };
 use crate::{
@@ -60,6 +62,10 @@ const MAX_PLAYER_NAME_CHARS: usize = 100;
 /// Games `player_games` lists when the call names no limit.
 const DEFAULT_PLAYER_GAMES: u32 = 10;
 
+fn valid_lookup_source_key(key: &str) -> bool {
+    !key.is_empty() && key.len() <= MAX_SOURCE_ID_BYTES && !key.chars().any(char::is_control)
+}
+
 /// The look-up databases as the renderer sends them (step 18, E).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", tag = "kind")]
@@ -75,6 +81,12 @@ pub(crate) enum PersonalLookupInput {
 pub(crate) struct LookupDatabaseInput {
     pub handle: DatabaseHandle,
     pub title: String,
+    /// Stable look-up identity (`database:<fileName>`, `collection:<id>`, `opponent:<linkId>`).
+    /// Absent when the renderer omitted an empty, over-long, or control-character key: look-ups
+    /// still work; games of this database get no origin and no answer link.
+    #[serde(default)]
+    #[specta(optional)]
+    pub source_key: Option<String>,
     #[serde(default)]
     #[specta(optional)]
     pub games: Option<u32>,
@@ -92,6 +104,9 @@ pub(crate) struct LookupDatabase {
     pub alias: String,
     pub handle: DatabaseHandle,
     pub title: String,
+    /// Absent when the renderer sent no key: look-ups still work; games get no origin and no
+    /// answer link.
+    pub source_key: Option<String>,
     pub games: Option<u32>,
     pub reference: bool,
     pub own_games: bool,
@@ -155,6 +170,19 @@ pub(crate) fn validate_lookup(
                 if listed.iter().any(|known| known.handle == db.handle) {
                     return Err(CoachError::InvalidInput);
                 }
+                let source_key = match db.source_key {
+                    None => None,
+                    Some(key) => {
+                        if !valid_lookup_source_key(&key)
+                            || listed
+                                .iter()
+                                .any(|known| known.source_key.as_deref() == Some(key.as_str()))
+                        {
+                            return Err(CoachError::InvalidInput);
+                        }
+                        Some(key)
+                    }
+                };
                 let title: String = db
                     .title
                     .chars()
@@ -172,6 +200,7 @@ pub(crate) fn validate_lookup(
                     } else {
                         title
                     },
+                    source_key,
                     games: db.games,
                     reference: db.reference,
                     own_games: db.own_games,
@@ -641,6 +670,51 @@ fn pgn_date(text: &str, start: bool) -> Option<String> {
     Some(format!("{year}.{month}.{day}"))
 }
 
+/// Source key, content id and row hint of a look-up game, when the database has a key and the
+/// row can be stored.
+pub(crate) fn lookup_game_origin_triple(
+    db: &LookupDatabase,
+    game: &NormalizedGame,
+) -> Option<(String, String, u32)> {
+    let source_id = db.source_key.clone()?;
+    let row_number_hint = u32::try_from(game.id).ok().filter(|row| *row >= 1)?;
+    Some((
+        source_id,
+        super::game_content_id::game_content_id(game),
+        row_number_hint,
+    ))
+}
+
+pub(crate) fn lookup_game_link(
+    db: &LookupDatabase,
+    game: &NormalizedGame,
+) -> Option<super::personal_game_links::PersonalGameLink> {
+    let (source_id, content_id, row_number_hint) = lookup_game_origin_triple(db, game)?;
+    Some(super::personal_game_links::PersonalGameLink {
+        source_id,
+        content_id,
+        row_number_hint,
+        players: lookup_game_players(&game.white, &game.black),
+        date_key: game
+            .date
+            .as_deref()
+            .and_then(super::game_note_game::review_date_key),
+    })
+}
+
+fn lookup_game_players(white: &str, black: &str) -> String {
+    format!("{} – {}", display_player(white), display_player(black))
+}
+
+fn display_player(value: &str) -> &str {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        "?"
+    } else {
+        trimmed
+    }
+}
+
 fn game_line(alias: &str, game: &NormalizedGame) -> Value {
     json!({
         "game": format!("{alias}:{}", game.id),
@@ -661,6 +735,7 @@ pub(crate) struct DatabaseTools<'a> {
     access: Option<Arc<dyn LookupDatabases>>,
     cancellation: CancellationToken,
     deadline: Duration,
+    resolved_games: Option<ResolvedTurnGames>,
 }
 
 impl<'a> DatabaseTools<'a> {
@@ -674,7 +749,13 @@ impl<'a> DatabaseTools<'a> {
             access,
             cancellation,
             deadline: LOOKUP_DEADLINE,
+            resolved_games: None,
         }
+    }
+
+    pub(crate) fn with_resolved_games(mut self, resolved: ResolvedTurnGames) -> Self {
+        self.resolved_games = Some(resolved);
+        self
     }
 
     #[cfg(test)]
@@ -889,16 +970,25 @@ impl<'a> DatabaseTools<'a> {
         )
         .await?;
         Ok(match games {
-            Ok(games) => bound_tool_result(
-                "player_games_result",
-                &serde_json::to_string_pretty(
-                    &games
-                        .iter()
-                        .map(|game| game_line(&db.alias, game))
-                        .collect::<Vec<_>>(),
+            Ok(games) => {
+                if let Some(record) = &self.resolved_games {
+                    for game in &games {
+                        if let Some(link) = lookup_game_link(db, game) {
+                            record_resolved_game(record, format!("{}:{}", db.alias, game.id), link);
+                        }
+                    }
+                }
+                bound_tool_result(
+                    "player_games_result",
+                    &serde_json::to_string_pretty(
+                        &games
+                            .iter()
+                            .map(|game| game_line(&db.alias, game))
+                            .collect::<Vec<_>>(),
+                    )
+                    .unwrap_or_default(),
                 )
-                .unwrap_or_default(),
-            ),
+            }
             Err(failure) => failure.result(),
         })
     }
@@ -936,6 +1026,11 @@ impl<'a> DatabaseTools<'a> {
         .await?;
         Ok(match game {
             Ok(DbGameLookup::Found { game }) => {
+                if let Some(record) = &self.resolved_games {
+                    if let Some(link) = lookup_game_link(db, &game) {
+                        record_resolved_game(record, format!("{}:{}", db.alias, game.id), link);
+                    }
+                }
                 let mut value = game_line(&db.alias, &game);
                 // The Coach reads its own comments as `Coach: <text>`, apart from the player's.
                 value["moves"] = json!(super::game_comment_edit::coach_readable_movetext(

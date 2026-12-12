@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { DatabaseHandle, LookupDatabaseInput, PersonalLookupInput } from "@/bindings";
 import { opponentLinkIdOfFile } from "@/state/opponentLinks";
+import { validSourceId } from "@/state/ownGamesIdentity";
 import { databaseHandleKey, type ManagedDatabaseInfo } from "@/utils/db";
 
 export const COACH_LOOKUP_STORAGE_KEY = "coach-lookup-off";
@@ -177,9 +178,11 @@ export function buildLookupInput(
         const key = databaseHandleKey(database.file);
         if (seen.has(key)) continue;
         seen.add(key);
+        const sourceKey = lookupSourceKey(lookupSourceOf(database));
         listed.push({
             handle: database.file,
             title: titleOf(database),
+            ...(validSourceId(sourceKey) ? { sourceKey } : {}),
             games: database.game_count,
             reference: key === reference,
             ownGames: ownGames.has(key),

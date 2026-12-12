@@ -28,14 +28,15 @@ const MAX_MOVE_NUMBER_DIGITS: usize = 4;
 
 /// The move a mark names: its number and side, and the move as written.
 #[derive(Debug, PartialEq, Eq)]
-struct MarkedMove<'a> {
-    name: GameMoveName,
-    token: &'a str,
+pub(crate) struct MarkedMove<'a> {
+    pub(crate) name: GameMoveName,
+    pub(crate) token: &'a str,
 }
 
-/// Reads a mark's inside after [`MOVE_MARK_PREFIX`]: digits, then `...` or `…` for Black or `.`
-/// for White, then one move. `None` when it is not one numbered move.
-fn marked_move(named: &str) -> Option<MarkedMove<'_>> {
+/// Reads a numbered move: digits, then `...` or `…` for Black or `.` for White, then one move.
+/// Used for a mark's inside after [`MOVE_MARK_PREFIX`] and for a `from_game` tool argument
+/// (`"<number>. <SAN>"` / `"<number>... <SAN>"`). `None` when it is not one numbered move.
+pub(crate) fn marked_move(named: &str) -> Option<MarkedMove<'_>> {
     let named = named.trim();
     let digits = named.len() - named.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     if digits == 0 || digits > MAX_MOVE_NUMBER_DIGITS {
@@ -161,6 +162,24 @@ mod tests {
             san: san.into(),
             fen: fen.into(),
         }
+    }
+
+    #[test]
+    fn a_tool_argument_allows_a_space_after_the_dots() {
+        let black = marked_move("1... c5").unwrap();
+        assert_eq!(
+            black.name,
+            GameMoveName {
+                move_number: 1,
+                side: Color::Black,
+            }
+        );
+        assert_eq!(black.token, "c5");
+        let white = marked_move("2. Nf3").unwrap();
+        assert_eq!(white.name.move_number, 2);
+        assert_eq!(white.name.side, Color::White);
+        assert_eq!(white.token, "Nf3");
+        assert!(marked_move("1. e 4").is_none());
     }
 
     #[test]

@@ -68,6 +68,11 @@ function makeEntry(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
         pictureId: null,
         whenToUse: null,
         coachChanged: false,
+        sourceId: null,
+        contentId: null,
+        rowNumberHint: null,
+        originLabel: null,
+        originWhite: null,
         ...overrides,
     };
 }
@@ -273,6 +278,63 @@ function buildFenAfter(fen: string, san: string): string {
     if (!replay.ok || replay.steps.length !== 1) throw new Error(`Illegal move: ${san}`);
     return replay.steps[0].fenAfter;
 }
+
+describe("shared FEN parity with the native Coach lesson path (CR-1)", () => {
+    test("stored FEN matches validateLessonPosition for the accepted cases", () => {
+        const accepted: Array<{ raw: string; stored: string }> = [
+            {
+                raw: "brkbqrnn/pppppppp/8/8/8/8/PPPPPPPP/BRKBQRNN w FBfb - 0 1",
+                stored: "brkbqrnn/pppppppp/8/8/8/8/PPPPPPPP/BRKBQRNN w KQkq - 0 1",
+            },
+            {
+                raw: "4k3/8/8/8/8/8/8/4K3 w K - 0 1",
+                stored: "4k3/8/8/8/8/8/8/4K3 w - - 0 1",
+            },
+            {
+                raw: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e6 0 1",
+                stored: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+            },
+            {
+                raw: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                stored: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            },
+            {
+                raw: "2Nq4/2K5/1b6/8/7R/3k4/7P/8 w - - 0 1",
+                stored: "2Nq4/2K5/1b6/8/7R/3k4/7P/8 w - - 0 1",
+            },
+            {
+                raw: "4k3/8/8/8/8/8/8/R3KR1R w F - 0 1",
+                stored: "4k3/8/8/8/8/8/8/R3KR1R w F - 0 1",
+            },
+            {
+                raw: "4k3/8/8/8/8/8/8/4K3 w - - 200 1",
+                stored: "4k3/8/8/8/8/8/8/4K3 w - - 150 1",
+            },
+            {
+                raw: "4k3/8/8/8/8/8/8/4K3 w - - 0 10000",
+                stored: "4k3/8/8/8/8/8/8/4K3 w - - 0 9999",
+            },
+            {
+                raw: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+                stored: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+            },
+        ];
+        for (const { raw, stored } of accepted) {
+            const result = validateLessonPosition(raw);
+            expect(result).toMatchObject({ status: "ok", fen: stored });
+        }
+        for (const refused of [
+            "8/8/8/8/8/8/8/8 w - - 0 1",
+            "8/8/8/8/8/8/8/4K3 w - - 0 1",
+            "4k3/8/8/8/8/8/4R3/4K3 w - - 0 1",
+            "4k2P/8/8/8/8/8/8/4K3 w - - 0 1",
+            "",
+        ]) {
+            const result = validateLessonPosition(refused);
+            expect(result.status === "empty" || result.status === "error").toBe(true);
+        }
+    });
+});
 
 describe("lesson position and line validation (N2, N7)", () => {
     test("rejects positions the analysis board rejects: no kings, side not to move in check, pawn on back rank", () => {

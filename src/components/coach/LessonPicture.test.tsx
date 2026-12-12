@@ -676,6 +676,11 @@ function makeLesson(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
     pictureId: STORED_ID,
     whenToUse: null,
     coachChanged: false,
+    sourceId: null,
+    contentId: null,
+    rowNumberHint: null,
+    originLabel: null,
+    originWhite: null,
     ...overrides,
   };
 }
@@ -690,6 +695,29 @@ async function setTitle(value: string) {
 }
 
 describe("the picture is kept with the lesson", () => {
+  test("editing a lesson that has an origin sends its existing five origin fields unchanged", async () => {
+    const origin = {
+      sourceId: "database:club.db3",
+      contentId: "a".repeat(64),
+      rowNumberHint: 7,
+      originLabel: "Doe – Roe, Club 2026",
+      originWhite: "Doe",
+    };
+    const entry = makeLesson({
+      title: "From a game",
+      positionFen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      orientation: "black",
+      ...origin,
+    });
+    mocks.notebookUpdateEntry.mockResolvedValue(entry);
+    await show({ entry });
+    await click(button("notebook-dialog-save"));
+    expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith(
+      expect.objectContaining(origin),
+      expect.anything(),
+    );
+  });
+
   test("without a connection: a pasted picture, the set-up line, and Save stores it before the lesson", async () => {
     mocks.coachAvailable.mockResolvedValue(true);
     mocks.coachConnectionHandles.mockResolvedValue([]);

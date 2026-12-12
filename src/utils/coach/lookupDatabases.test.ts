@@ -165,11 +165,16 @@ describe("loadTurnDatabases: the ready review sources (area 1)", () => {
         );
         const list = listing(false);
         list.databases.push(database(long, "Long"));
-        const { reviewSources } = await loadTurnDatabases(store, async () => list);
+        const { lookup, reviewSources } = await loadTurnDatabases(store, async () => list);
         expect(reviewSources[0]).toEqual({
             sourceId: "database:club.db3",
             database: handle("club.db3"),
         });
         expect(reviewSources.some((source) => source.sourceId.includes("lll"))).toBe(false);
+        expect(lookup.kind).toBe("list");
+        if (lookup.kind !== "list") return;
+        const longDb = lookup.databases.find((db) => db.title === "Long");
+        expect(longDb).toBeDefined();
+        expect(longDb?.sourceKey).toBeUndefined();
     });
 });

@@ -344,6 +344,11 @@ export function NotebookEntryDialog({
         orientation: normalizedOrientation,
         lineSan: normalizedLineSan,
         whenToUse: isProcedure ? whenToUse.trim() : null,
+        sourceId: entry?.sourceId ?? null,
+        contentId: entry?.contentId ?? null,
+        rowNumberHint: entry?.rowNumberHint ?? null,
+        originLabel: entry?.originLabel ?? null,
+        originWhite: entry?.originWhite ?? null,
       };
       const saved =
         mode === "edit" && entry

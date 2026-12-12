@@ -265,7 +265,7 @@ struct ResolvedGame {
 type Refused = String;
 
 /// Why a game could not be read for a note.
-enum ReadRefusal {
+pub(crate) enum ReadRefusal {
     /// The database has no game with that id.
     Missing,
     /// The database could not be read, in words the model can act on.
@@ -651,32 +651,17 @@ impl<'a> NoteWriteTools<'a> {
         id: i32,
         label: &str,
     ) -> Result<Result<crate::db::NormalizedGame, ReadRefusal>, CoachError> {
-        let Some(access) = self.access.clone() else {
-            return Ok(Err(ReadRefusal::Other(
-                "The player's databases cannot be read in this turn.".to_owned(),
-            )));
-        };
-        let looked_up = bounded_lookup(
-            &self.cancellation,
-            self.deadline,
-            WRITE_GAME_NOTES,
+        read_lookup_game(ReadLookupGame {
+            access: self.access.clone(),
+            cancellation: &self.cancellation,
+            deadline: self.deadline,
+            tool: WRITE_GAME_NOTES,
+            turn_id: &self.turn_id,
+            database,
+            id,
             label,
-            |token| async move { access.read_game(database, id, &token).await },
-        )
-        .await?;
-        Ok(match looked_up {
-            Ok(DbGameLookup::Found { game }) => Ok(*game),
-            Ok(DbGameLookup::Missing) => Err(ReadRefusal::Missing),
-            Err(failure) => {
-                log::warn!(
-                    "personal_coach: write_game_notes could not read a game (turn_id={}): {failure:?}",
-                    self.turn_id
-                );
-                Err(ReadRefusal::Other(
-                    "The game's database could not be read.".to_owned(),
-                ))
-            }
         })
+        .await
     }
 
     async fn undo(
@@ -774,6 +759,53 @@ pub(crate) enum StoredGameName<'s> {
         source: &'s ReviewSourceInput,
         row: i32,
     },
+}
+
+/// Arguments for [`read_lookup_game`].
+pub(crate) struct ReadLookupGame<'a> {
+    pub access: Option<Arc<dyn LookupDatabases>>,
+    pub cancellation: &'a CancellationToken,
+    pub deadline: Duration,
+    pub tool: &'a str,
+    pub turn_id: &'a str,
+    pub database: DatabaseHandle,
+    pub id: i32,
+    pub label: &'a str,
+}
+
+/// Reads one game from a look-up database. Shared with `write_note` `from_game`.
+pub(crate) async fn read_lookup_game(
+    request: ReadLookupGame<'_>,
+) -> Result<Result<crate::db::NormalizedGame, ReadRefusal>, CoachError> {
+    let Some(access) = request.access else {
+        return Ok(Err(ReadRefusal::Other(
+            "The player's databases cannot be read in this turn.".to_owned(),
+        )));
+    };
+    let database = request.database;
+    let id = request.id;
+    let looked_up = bounded_lookup(
+        request.cancellation,
+        request.deadline,
+        request.tool,
+        request.label,
+        |token| async move { access.read_game(database, id, &token).await },
+    )
+    .await?;
+    Ok(match looked_up {
+        Ok(DbGameLookup::Found { game }) => Ok(*game),
+        Ok(DbGameLookup::Missing) => Err(ReadRefusal::Missing),
+        Err(failure) => {
+            log::warn!(
+                "personal_coach: {} could not read a game (turn_id={}): {failure:?}",
+                request.tool,
+                request.turn_id
+            );
+            Err(ReadRefusal::Other(
+                "The game's database could not be read.".to_owned(),
+            ))
+        }
+    })
 }
 
 /// Resolves `<alias>:<id>` or a reviewed game's identifier (`board` is each tool's own). The
@@ -1014,6 +1046,7 @@ pub(crate) mod tests {
             databases: vec![LookupDatabaseInput {
                 handle: handle("db1"),
                 title: "My games".into(),
+                source_key: Some("database:db1.db3".into()),
                 games: None,
                 reference: false,
                 own_games: true,

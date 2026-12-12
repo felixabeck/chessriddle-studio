@@ -18,12 +18,17 @@ use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
     fmt,
+    num::NonZeroU32,
     sync::Arc,
 };
 
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use shakmaty::{
+    fen::Fen, Bitboard, CastlingMode, Chess, Color, EnPassantMode, FromSetup, Position,
+    PositionError, Rank, Setup,
+};
 use specta::Type;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -39,6 +44,7 @@ use crate::{
         game_comments::NativeCoachGames,
         game_note_proposal::{merge_conclusion, merge_takeaway_text},
         game_note_tools::ReviewSourceInput,
+        lines::{self, resolve_line, LineError},
         material_file::{
             remove_after_material_delete, summaries_or_unavailable, MaterialFileInfo,
             MaterialFileStore, MaterialStoreError,
@@ -86,7 +92,8 @@ const SCHEMA_VERSION_V10: i32 = 10;
 const SCHEMA_VERSION_V11: i32 = 11;
 const SCHEMA_VERSION_V12: i32 = 12;
 const SCHEMA_VERSION_V13: i32 = 13;
-const SCHEMA_VERSION: i32 = 14;
+const SCHEMA_VERSION_V14: i32 = 14;
+const SCHEMA_VERSION: i32 = 15;
 const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -161,6 +168,9 @@ const NOTEBOOK_V12_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 /// Schema 14 rebuilds Entries and CoachChanges under the same names, so version 13 requires the
 /// same tables.
 const NOTEBOOK_V13_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+/// Schema 15 rebuilds Entries and CoachChanges under the same names, so version 14 requires the
+/// same tables.
+const NOTEBOOK_V14_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -205,9 +215,11 @@ const MIGRATION_V13_BACKUP_NAME: &str = "notebook-before-v13.db3";
 const MIGRATION_V13_TMP_NAME: &str = "notebook-before-v13.tmp";
 const MIGRATION_V14_BACKUP_NAME: &str = "notebook-before-v14.db3";
 const MIGRATION_V14_TMP_NAME: &str = "notebook-before-v14.tmp";
+const MIGRATION_V15_BACKUP_NAME: &str = "notebook-before-v15.db3";
+const MIGRATION_V15_TMP_NAME: &str = "notebook-before-v15.tmp";
 /// Maximum store changes of entries, profile fields and materials the Coach may make in a single
 /// turn (C2); game notes have their own cap.
-pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 6;
+pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 20;
 /// Maximum game-note changes the Coach may make in a single turn (Coach write access, area 1): a
 /// batch of 20 notes per call fits the turn's rounds.
 pub(crate) const MAX_COACH_GAME_NOTE_CHANGES_PER_TURN: usize = 60;
@@ -232,6 +244,11 @@ pub(crate) const MAX_COACH_READ_IDS: usize = 6;
 pub(crate) const MAX_COACH_SEARCH_SNIPPET_CHARS: usize = 200;
 const META_DEFAULT_CATEGORIES_SEEDED: &str = "default_categories_seeded";
 const META_TRAINING_SETUP_DISMISSED: &str = "training_setup_dismissed";
+const ENTRY_SELECT_COLUMNS: &str =
+    "Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+        PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
+        CoachChangeId, WhenToUse, OriginSourceId, OriginContentId, OriginRowNumberHint, \
+        OriginLabel, OriginWhite";
 
 /// Maximum number of stored entries (N1).
 pub(crate) const MAX_ENTRIES: usize = 5_000;
@@ -249,10 +266,10 @@ pub(crate) const MAX_GROUP_CHARS: usize = 64;
 pub(crate) const MAX_SOURCE_CHARS: usize = 200;
 /// Maximum character count of a lesson's normalised FEN (N1).
 pub(crate) const MAX_POSITION_FEN_CHARS: usize = 128;
-/// Maximum number of SAN moves in a lesson's line (N1).
-pub(crate) const MAX_LINE_MOVES: usize = 40;
+/// Maximum number of SAN moves in a lesson's line (N1); the same bound as a Coach line.
+pub(crate) const MAX_LINE_MOVES: usize = lines::MAX_LINE_PLIES;
 /// Maximum character count of a single SAN move in a lesson's line (N1).
-pub(crate) const MAX_LINE_MOVE_CHARS: usize = 12;
+pub(crate) const MAX_LINE_MOVE_CHARS: usize = lines::MAX_MOVE_TOKEN_CHARS;
 /// Maximum principles simultaneously in focus (N2, D5).
 pub(crate) const MAX_FOCUS_PRINCIPLES: usize = 5;
 /// Maximum entries returned in a single list page (N2).
@@ -473,8 +490,8 @@ impl NotebookEntryKind {
     }
 }
 
-/// Who currently owns an entry: `User` (the default; always for lessons and after any user action)
-/// or `Coach` (written by the Coach and not yet changed by the user) (C2).
+/// Who currently owns an entry: `User` (the default; after any user action) or `Coach` (written by
+/// the Coach — including a Coach-written lesson — and not yet changed by the user) (C2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum NotebookEntryWriter {
@@ -531,6 +548,12 @@ pub(crate) struct NotebookEntry {
     pub(crate) coach_changed: bool,
     /// When to use a procedure (required on that kind; `None` on every other kind).
     pub(crate) when_to_use: Option<String>,
+    /// Stored game origin of a lesson (the game-note triple plus a label snapshot and White).
+    pub(crate) source_id: Option<String>,
+    pub(crate) content_id: Option<String>,
+    pub(crate) row_number_hint: Option<u32>,
+    pub(crate) origin_label: Option<String>,
+    pub(crate) origin_white: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -692,6 +715,21 @@ pub(crate) struct CoachChangeRecord {
     pub(crate) can_undo: bool,
 }
 
+/// Lesson fields [`NotebookStore::coach_write_entry`] already resolved (FEN, origin). A Coach
+/// change applies the same fields through [`CoachChangeEntryInput`], not this struct.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CoachLessonFields {
+    pub(crate) source: Option<String>,
+    pub(crate) position_fen: Option<String>,
+    pub(crate) orientation: Option<BoardOrientation>,
+    pub(crate) line_san: Vec<String>,
+    pub(crate) source_id: Option<String>,
+    pub(crate) content_id: Option<String>,
+    pub(crate) row_number_hint: Option<u32>,
+    pub(crate) origin_label: Option<String>,
+    pub(crate) origin_white: Option<String>,
+}
+
 /// Input for [`NotebookStore::coach_write_entry`] (C2, C4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CoachWriteEntryInput {
@@ -701,10 +739,25 @@ pub(crate) struct CoachWriteEntryInput {
     pub(crate) body: String,
     pub(crate) group: Option<String>,
     pub(crate) when_to_use: Option<String>,
+    pub(crate) lesson: CoachLessonFields,
+}
+
+impl Default for CoachWriteEntryInput {
+    fn default() -> Self {
+        Self {
+            turn_id: String::new(),
+            kind: NotebookEntryKind::CoachNote,
+            title: String::new(),
+            body: String::new(),
+            group: None,
+            when_to_use: None,
+            lesson: CoachLessonFields::default(),
+        }
+    }
 }
 
 /// Input for [`NotebookStore::coach_change_entry`] (C2, C4).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CoachChangeEntryInput {
     pub(crate) turn_id: String,
     pub(crate) id: String,
@@ -714,6 +767,27 @@ pub(crate) struct CoachChangeEntryInput {
     pub(crate) group: Option<String>,
     /// Required on a procedure (same bounds as create); refused on every other kind when sent.
     pub(crate) when_to_use: Option<String>,
+    /// `None` keeps the stored source; `Some("")` removes it; any other text replaces it.
+    pub(crate) source: Option<String>,
+    /// `None` keeps the stored position; `Some` replaces it (empty text clears it).
+    pub(crate) position_fen: Option<String>,
+    pub(crate) orientation: Option<BoardOrientation>,
+    /// `None` keeps the stored line; `Some` replaces it.
+    pub(crate) line_san: Option<Vec<String>>,
+    /// Remove a stored origin (`change_note` `origin: "none"`).
+    pub(crate) clear_origin: bool,
+    /// Replace the stored origin when `Some`.
+    pub(crate) origin: Option<CoachLessonOrigin>,
+}
+
+/// Origin triple plus snapshots a Coach write already resolved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CoachLessonOrigin {
+    pub(crate) source_id: String,
+    pub(crate) content_id: String,
+    pub(crate) row_number_hint: u32,
+    pub(crate) origin_label: Option<String>,
+    pub(crate) origin_white: Option<String>,
 }
 
 /// Why the store refused a Coach change or archive of an entry (step 21, D), so the Coach can
@@ -818,6 +892,40 @@ pub(crate) struct CreateNotebookEntryInput {
     pub(crate) picture_id: Option<String>,
     /// When to use a procedure; required for that kind, `None` for every other kind.
     pub(crate) when_to_use: Option<String>,
+    /// Lesson game origin (required on the wire; `None` for a new entry with no origin).
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) source_id: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) content_id: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) row_number_hint: Option<u32>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) origin_label: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) origin_white: Option<String>,
+}
+
+impl Default for CreateNotebookEntryInput {
+    fn default() -> Self {
+        Self {
+            kind: NotebookEntryKind::Note,
+            title: String::new(),
+            body: String::new(),
+            group: None,
+            source: None,
+            in_focus: false,
+            position_fen: None,
+            orientation: None,
+            line_san: Vec::new(),
+            picture_id: None,
+            when_to_use: None,
+            source_id: None,
+            content_id: None,
+            row_number_hint: None,
+            origin_label: None,
+            origin_white: None,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -878,7 +986,7 @@ pub(crate) fn import_comparison_text(text: &str) -> String {
         .to_lowercase()
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct UpdateNotebookEntryInput {
     pub(crate) id: String,
@@ -899,6 +1007,18 @@ pub(crate) struct UpdateNotebookEntryInput {
     /// the wire (`deserialize_with` keeps serde from defaulting an absent `Option` to `None`).
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) when_to_use: Option<String>,
+    /// Lesson game origin as it should be stored. Required on the wire so a full-replace update
+    /// cannot silently drop an origin.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) source_id: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) content_id: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) row_number_hint: Option<u32>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) origin_label: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) origin_white: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -1847,17 +1967,16 @@ impl NotebookStore {
 
             let mut entries = Vec::new();
             {
-                let mut stmt = conn.prepare(
-                    "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
-                            CoachChangeId, WhenToUse \
+                let sql = format!(
+                    "SELECT {ENTRY_SELECT_COLUMNS} \
                      FROM Entries \
                      WHERE Kind = ?1 \
                        AND (?2 = 1 OR Archived = 0) \
                        AND (?3 IS NULL OR INSTR(SearchText, ?3) > 0) \
                      ORDER BY InFocus DESC, (GroupName IS NOT NULL) ASC, LOWER(COALESCE(GroupName, '')) ASC, GroupName ASC, UpdatedAt DESC, Id ASC \
-                     LIMIT ?4 OFFSET ?5",
-                )?;
+                     LIMIT ?4 OFFSET ?5"
+                );
+                let mut stmt = conn.prepare(&sql)?;
                 let rows = stmt.query_map(
                     params![
                         kind_str,
@@ -1926,6 +2045,14 @@ impl NotebookStore {
         )?;
         let picture_id = validate_picture_id(input.kind, input.picture_id)?;
         let when_to_use = validate_when_to_use(input.kind, input.when_to_use)?;
+        let origin = validate_lesson_origin(
+            input.kind,
+            input.source_id,
+            input.content_id,
+            input.row_number_hint,
+            input.origin_label,
+            input.origin_white,
+        )?;
         let position_fen = lesson.position_fen;
         let orientation = lesson.orientation;
         let line_san_db = if lesson.line_san.is_empty() {
@@ -1966,8 +2093,10 @@ impl NotebookStore {
                 "INSERT INTO Entries ( \
                     Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
                     PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, PictureId, \
-                    WhenToUse \
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                    WhenToUse, OriginSourceId, OriginContentId, OriginRowNumberHint, OriginLabel, \
+                    OriginWhite \
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, \
+                    ?16, ?17, ?18, ?19, ?20)",
                 params![
                     &id,
                     kind.as_str(),
@@ -1984,6 +2113,11 @@ impl NotebookStore {
                     now,
                     picture_id.as_deref(),
                     when_to_use.as_deref(),
+                    origin.source_id.as_deref(),
+                    origin.content_id.as_deref(),
+                    origin.row_number_hint,
+                    origin.origin_label.as_deref(),
+                    origin.origin_white.as_deref(),
                 ],
             )?;
             let entry = fetch_entry_by_id(&tx, &id)?
@@ -2145,6 +2279,11 @@ impl NotebookStore {
         let raw_line_san = input.line_san;
         let raw_picture_id = input.picture_id;
         let raw_when_to_use = input.when_to_use;
+        let raw_source_id = input.source_id;
+        let raw_content_id = input.content_id;
+        let raw_row_number_hint = input.row_number_hint;
+        let raw_origin_label = input.origin_label;
+        let raw_origin_white = input.origin_white;
 
         self.run_db("update_entry", move |open, _max_entries, cancel| {
             let existing = fetch_entry_by_id(&open.connection, &id)?
@@ -2165,6 +2304,15 @@ impl NotebookStore {
                 validate_picture_id(existing.kind, raw_picture_id).map_err(StoreOpError::Domain)?;
             let when_to_use = validate_when_to_use(existing.kind, raw_when_to_use)
                 .map_err(StoreOpError::Domain)?;
+            let origin = validate_lesson_origin(
+                existing.kind,
+                raw_source_id,
+                raw_content_id,
+                raw_row_number_hint,
+                raw_origin_label,
+                raw_origin_white,
+            )
+            .map_err(StoreOpError::Domain)?;
             let search_text = build_search_text(
                 &title,
                 &body,
@@ -2191,8 +2339,9 @@ impl NotebookStore {
                  SET Writer = 'user', CoachChangeId = NULL, Title = ?1, Body = ?2, GroupName = ?3, \
                      Source = ?4, InFocus = ?5, \
                      PositionFen = ?6, Orientation = ?7, LineSan = ?8, SearchText = ?9, UpdatedAt = ?10, \
-                     PictureId = ?11, WhenToUse = ?12 \
-                 WHERE Id = ?13",
+                     PictureId = ?11, WhenToUse = ?12, OriginSourceId = ?13, OriginContentId = ?14, \
+                     OriginRowNumberHint = ?15, OriginLabel = ?16, OriginWhite = ?17 \
+                 WHERE Id = ?18",
                 params![
                     &title,
                     &body,
@@ -2206,6 +2355,11 @@ impl NotebookStore {
                     now,
                     picture_id.as_deref(),
                     when_to_use.as_deref(),
+                    origin.source_id.as_deref(),
+                    origin.content_id.as_deref(),
+                    origin.row_number_hint,
+                    origin.origin_label.as_deref(),
+                    origin.origin_white.as_deref(),
                     &id,
                 ],
             )?;
@@ -2324,14 +2478,13 @@ impl NotebookStore {
         self.run_db("export_markdown", move |open, _max_entries, cancel| {
             let mut entries = Vec::new();
             {
-                let mut stmt = open.connection.prepare(
-                    "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
-                            CoachChangeId, WhenToUse \
+                let sql = format!(
+                    "SELECT {ENTRY_SELECT_COLUMNS} \
                      FROM Entries \
                      ORDER BY Archived ASC, InFocus DESC, (GroupName IS NOT NULL) ASC, \
-                              LOWER(COALESCE(GroupName, '')) ASC, GroupName ASC, UpdatedAt DESC, Id ASC",
-                )?;
+                              LOWER(COALESCE(GroupName, '')) ASC, GroupName ASC, UpdatedAt DESC, Id ASC"
+                );
+                let mut stmt = open.connection.prepare(&sql)?;
                 let rows = stmt.query_map([], row_to_entry)?;
                 for row in rows {
                     if cancel.is_cancelled() {
@@ -4592,21 +4745,49 @@ impl NotebookStore {
     // Coach memory writes, change log, and undo (C2)
     // -----------------------------------------------------------------------
 
-    /// Writes a new Coach-authored entry (`principle`, `note`, `coachNote`, or `procedure`) and
-    /// records the change in `CoachChanges` in the same transaction (C2). Refuses lessons with
-    /// `InvalidInput` and a 7th change in the same turn with `Full`.
+    /// Writes a new Coach-authored entry (`principle`, `note`, `coachNote`, `procedure`, or
+    /// `lesson`) and records the change in `CoachChanges` in the same transaction (C2). A 21st
+    /// change in the same turn is `Full`.
     pub(crate) async fn coach_write_entry(
         self: &Arc<Self>,
         input: CoachWriteEntryInput,
     ) -> Result<NotebookEntry, NotebookError> {
         validate_id(&input.turn_id)?;
-        if input.kind == NotebookEntryKind::Lesson {
-            return Err(NotebookError::InvalidInput);
-        }
         let title = validate_title(&input.title)?;
         validate_body(&input.body)?;
         let group = validate_optional_short(&input.group, MAX_GROUP_CHARS)?;
         let when_to_use = validate_when_to_use(input.kind, input.when_to_use)?;
+        let lesson = validate_lesson_fields(
+            input.kind,
+            &input.lesson.position_fen,
+            input.lesson.orientation,
+            &input.lesson.line_san,
+        )?;
+        let source = if input.kind == NotebookEntryKind::Lesson {
+            validate_optional_short(&input.lesson.source, MAX_SOURCE_CHARS)?
+        } else if input
+            .lesson
+            .source
+            .as_deref()
+            .is_some_and(|value| !value.trim().is_empty())
+        {
+            return Err(NotebookError::InvalidInput);
+        } else {
+            None
+        };
+        let origin = validate_lesson_origin(
+            input.kind,
+            input.lesson.source_id,
+            input.lesson.content_id,
+            input.lesson.row_number_hint,
+            input.lesson.origin_label,
+            input.lesson.origin_white,
+        )?;
+        let line_san_db = if lesson.line_san.is_empty() {
+            None
+        } else {
+            Some(lesson.line_san.join(" "))
+        };
 
         let id = Uuid::new_v4().to_string();
         let change_id = Uuid::new_v4().to_string();
@@ -4616,12 +4797,14 @@ impl NotebookStore {
             &title,
             &input.body,
             group.as_deref(),
-            None,
+            source.as_deref(),
             when_to_use.as_deref(),
         );
         let turn_id = input.turn_id;
         let kind = input.kind;
         let body = input.body;
+        let position_fen = lesson.position_fen;
+        let orientation = lesson.orientation;
         #[cfg(test)]
         let fail_log_insert = self.take_coach_change_log_fault();
         #[cfg(test)]
@@ -4642,18 +4825,29 @@ impl NotebookStore {
             tx.execute(
                 "INSERT INTO Entries ( \
                     Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, WhenToUse \
-                 ) VALUES (?1, ?2, 'coach', ?3, ?4, ?5, NULL, 0, 0, NULL, NULL, NULL, ?6, ?7, ?8, ?9)",
+                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, WhenToUse, \
+                    OriginSourceId, OriginContentId, OriginRowNumberHint, OriginLabel, OriginWhite \
+                 ) VALUES (?1, ?2, 'coach', ?3, ?4, ?5, ?6, 0, 0, ?7, ?8, ?9, ?10, ?11, ?12, ?13, \
+                    ?14, ?15, ?16, ?17, ?18)",
                 params![
                     &id,
                     kind.as_str(),
                     &title,
                     &body,
                     group.as_deref(),
+                    source.as_deref(),
+                    position_fen.as_deref(),
+                    orientation.map(BoardOrientation::as_pgn),
+                    line_san_db.as_deref(),
                     &search_text,
                     now,
                     now,
                     when_to_use.as_deref(),
+                    origin.source_id.as_deref(),
+                    origin.content_id.as_deref(),
+                    origin.row_number_hint,
+                    origin.origin_label.as_deref(),
+                    origin.origin_white.as_deref(),
                 ],
             )?;
             record_coach_change(
@@ -4674,6 +4868,7 @@ impl NotebookStore {
                     previous_game_note: None,
                     previous_row: None,
                     previous_when_to_use: None,
+                    previous_lesson: None,
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4692,10 +4887,10 @@ impl NotebookStore {
         .await
     }
 
-    /// Changes title, body, and group of an active entry by either writer, recording the previous
-    /// values and mark in `CoachChanges` in the same transaction (C2; step 21, D). An entry the
-    /// player wrote stays theirs and carries this change as its mark; a lesson's position, line
-    /// and picture are untouched.
+    /// Changes title, body, group and, on a lesson, position, line, source and origin of an active
+    /// entry by either writer, recording the previous values and mark in `CoachChanges` in the same
+    /// transaction (C2; step 21, D). An entry the player wrote stays theirs and carries this change
+    /// as its mark; a lesson's picture is untouched.
     pub(crate) async fn coach_change_entry(
         self: &Arc<Self>,
         input: CoachChangeEntryInput,
@@ -4711,6 +4906,12 @@ impl NotebookStore {
             Some(_) => Some(validate_optional_short(&input.group, MAX_GROUP_CHARS)?),
         };
         let requested_when_to_use = input.when_to_use;
+        let requested_source = input.source;
+        let requested_position = input.position_fen;
+        let requested_orientation = input.orientation;
+        let requested_line = input.line_san;
+        let clear_origin = input.clear_origin;
+        let requested_origin = input.origin;
 
         let change_id = Uuid::new_v4().to_string();
         let now = self.now_ms();
@@ -4734,6 +4935,25 @@ impl NotebookStore {
             let group = new_group.unwrap_or_else(|| existing.group.clone());
             let when_to_use = validate_when_to_use(existing.kind, requested_when_to_use)
                 .map_err(StoreOpError::Domain)?;
+            let lesson_change = apply_coach_lesson_change(
+                &existing,
+                requested_source,
+                requested_position,
+                requested_orientation,
+                requested_line,
+                clear_origin,
+                requested_origin,
+            )
+            .map_err(StoreOpError::Domain)?;
+            let previous_lesson = if existing.kind == NotebookEntryKind::Lesson {
+                Some(
+                    serde_json::to_string(&LessonSnapshot::from_entry(&existing)).map_err(|_| {
+                        StoreOpError::Domain(NotebookError::Storage)
+                    })?,
+                )
+            } else {
+                None
+            };
 
             maybe_run_daily_backup(open, today, cancel);
 
@@ -4742,15 +4962,22 @@ impl NotebookStore {
                 &title,
                 &body,
                 group.as_deref(),
-                existing.source.as_deref(),
+                lesson_change.source.as_deref(),
                 when_to_use.as_deref(),
             );
+            let line_san_db = if lesson_change.line_san.is_empty() {
+                None
+            } else {
+                Some(lesson_change.line_san.join(" "))
+            };
             tx.execute(
                 "UPDATE Entries \
                  SET Title = ?1, Body = ?2, GroupName = ?3, SearchText = ?4, UpdatedAt = ?5, \
                      CoachChangeId = CASE WHEN Writer = 'user' THEN ?6 ELSE CoachChangeId END, \
-                     WhenToUse = ?7 \
-                 WHERE Id = ?8",
+                     WhenToUse = ?7, Source = ?8, PositionFen = ?9, Orientation = ?10, LineSan = ?11, \
+                     OriginSourceId = ?12, OriginContentId = ?13, OriginRowNumberHint = ?14, \
+                     OriginLabel = ?15, OriginWhite = ?16 \
+                 WHERE Id = ?17",
                 params![
                     &title,
                     &body,
@@ -4759,6 +4986,15 @@ impl NotebookStore {
                     now,
                     &change_id,
                     when_to_use.as_deref(),
+                    lesson_change.source.as_deref(),
+                    lesson_change.position_fen.as_deref(),
+                    lesson_change.orientation.map(BoardOrientation::as_pgn),
+                    line_san_db.as_deref(),
+                    lesson_change.origin.source_id.as_deref(),
+                    lesson_change.origin.content_id.as_deref(),
+                    lesson_change.origin.row_number_hint,
+                    lesson_change.origin.origin_label.as_deref(),
+                    lesson_change.origin.origin_white.as_deref(),
                     &id
                 ],
             )?;
@@ -4780,6 +5016,7 @@ impl NotebookStore {
                     previous_game_note: None,
                     previous_row: None,
                     previous_when_to_use: existing.when_to_use.as_deref(),
+                    previous_lesson: previous_lesson.as_deref(),
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4847,6 +5084,7 @@ impl NotebookStore {
                     previous_game_note: None,
                     previous_row: None,
                     previous_when_to_use: None,
+                    previous_lesson: None,
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4935,6 +5173,7 @@ impl NotebookStore {
                         previous_game_note: None,
                         previous_row: None,
                         previous_when_to_use: None,
+                        previous_lesson: None,
                     },
                     #[cfg(test)]
                     false,
@@ -5573,6 +5812,7 @@ impl NotebookStore {
                     previous_game_note: previous.as_deref(),
                     previous_row: None,
                     previous_when_to_use: None,
+                    previous_lesson: None,
                 },
                 #[cfg(test)]
                 false,
@@ -5648,15 +5888,14 @@ impl NotebookStore {
             return Err(NotebookError::InvalidInput);
         }
         self.run_db("list_kind_by_recency", move |open, _max_entries, cancel| {
-            let mut stmt = open.connection.prepare(
-                "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
-                            CoachChangeId, WhenToUse \
+            let sql = format!(
+                "SELECT {ENTRY_SELECT_COLUMNS} \
                      FROM Entries \
                      WHERE Kind = ?1 AND Archived = 0 \
                      ORDER BY UpdatedAt DESC, Id ASC \
-                     LIMIT ?2",
-            )?;
+                     LIMIT ?2"
+            );
+            let mut stmt = open.connection.prepare(&sql)?;
             let rows = stmt.query_map(params![kind.as_str(), limit], row_to_entry)?;
             let mut entries = Vec::new();
             for row in rows {
@@ -5677,15 +5916,14 @@ impl NotebookStore {
         self.run_db(
             "list_focus_principles",
             move |open, _max_entries, cancel| {
-                let mut stmt = open.connection.prepare(
-                    "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                        PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
-                        CoachChangeId, WhenToUse \
+                let sql = format!(
+                    "SELECT {ENTRY_SELECT_COLUMNS} \
                  FROM Entries \
                  WHERE Kind = 'principle' AND Archived = 0 AND InFocus = 1 \
                  ORDER BY UpdatedAt DESC, Id ASC \
-                 LIMIT ?1",
-                )?;
+                 LIMIT ?1"
+                );
+                let mut stmt = open.connection.prepare(&sql)?;
                 let rows = stmt.query_map(params![MAX_FOCUS_PRINCIPLES as u32], row_to_entry)?;
                 let mut entries = Vec::new();
                 for row in rows {
@@ -6570,6 +6808,91 @@ const V14_ADDITIONS_SQL: &str = "\
     CREATE INDEX CoachChangesByEntry \
         ON CoachChanges(EntryId, Seq DESC);";
 
+/// Schema 15: drop the lesson-writer CHECK, add lesson origin columns, PreviousLesson snapshot.
+const V15_ADDITIONS_SQL: &str = "\
+    CREATE TABLE Entries_v15 ( \
+        Id TEXT PRIMARY KEY NOT NULL, \
+        Kind TEXT NOT NULL CHECK (Kind IN ('principle', 'lesson', 'note', 'coachNote', 'procedure')), \
+        Writer TEXT NOT NULL DEFAULT 'user' CHECK (Writer IN ('user', 'coach')), \
+        Title TEXT NOT NULL, \
+        Body TEXT NOT NULL, \
+        GroupName TEXT, \
+        Source TEXT, \
+        InFocus INTEGER NOT NULL DEFAULT 0 CHECK (InFocus IN (0, 1)), \
+        Archived INTEGER NOT NULL DEFAULT 0 CHECK (Archived IN (0, 1)), \
+        PositionFen TEXT, \
+        Orientation TEXT CHECK (Orientation IS NULL OR Orientation IN ('white', 'black')), \
+        LineSan TEXT, \
+        SearchText TEXT NOT NULL, \
+        CreatedAt INTEGER NOT NULL, \
+        UpdatedAt INTEGER NOT NULL, \
+        PictureId TEXT, \
+        CoachChangeId TEXT, \
+        WhenToUse TEXT, \
+        OriginSourceId TEXT, \
+        OriginContentId TEXT, \
+        OriginRowNumberHint INTEGER, \
+        OriginLabel TEXT, \
+        OriginWhite TEXT, \
+        CHECK ((Kind = 'procedure' AND WhenToUse IS NOT NULL) \
+            OR (Kind != 'procedure' AND WhenToUse IS NULL)) \
+    ); \
+    INSERT INTO Entries_v15 ( \
+        Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+        PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, \
+        PictureId, CoachChangeId, WhenToUse, OriginSourceId, OriginContentId, \
+        OriginRowNumberHint, OriginLabel, OriginWhite \
+    ) \
+    SELECT \
+        Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+        PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, \
+        PictureId, CoachChangeId, WhenToUse, NULL, NULL, NULL, NULL, NULL \
+    FROM Entries; \
+    DROP TABLE Entries; \
+    ALTER TABLE Entries_v15 RENAME TO Entries; \
+    CREATE INDEX EntriesListOrder \
+        ON Entries(Kind, Archived, InFocus DESC, GroupName, UpdatedAt DESC, Id ASC); \
+    CREATE TABLE CoachChanges_v15 ( \
+        Seq INTEGER PRIMARY KEY AUTOINCREMENT, \
+        Id TEXT NOT NULL UNIQUE, \
+        ChangedAt INTEGER NOT NULL, \
+        TurnId TEXT NOT NULL, \
+        Action TEXT NOT NULL CHECK (Action IN ('written', 'changed', 'archived', 'deleted')), \
+        EntryId TEXT NOT NULL, \
+        EntryKind TEXT NOT NULL CHECK (EntryKind IN ( \
+            'principle', 'lesson', 'note', 'coachNote', 'profile', 'material', 'gameNote', \
+            'gameComment', 'plan', 'task', 'event', 'sessionNote', 'review', 'procedure' \
+        )), \
+        EntryTitle TEXT NOT NULL, \
+        PreviousTitle TEXT, \
+        PreviousBody TEXT, \
+        PreviousGroup TEXT, \
+        PreviousWriter TEXT CHECK (PreviousWriter IS NULL OR PreviousWriter IN ('user', 'coach')), \
+        PreviousCoachChangeId TEXT, \
+        PreviousGameNote TEXT, \
+        PreviousGame TEXT, \
+        PreviousRow TEXT, \
+        PreviousWhenToUse TEXT, \
+        PreviousLesson TEXT, \
+        Undone INTEGER NOT NULL DEFAULT 0 CHECK (Undone IN (0, 1)) \
+    ); \
+    INSERT INTO CoachChanges_v15 ( \
+        Seq, Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+        PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
+        PreviousGameNote, PreviousGame, PreviousRow, PreviousWhenToUse, PreviousLesson, Undone \
+    ) \
+    SELECT \
+        Seq, Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+        PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
+        PreviousGameNote, PreviousGame, PreviousRow, PreviousWhenToUse, NULL, Undone \
+    FROM CoachChanges; \
+    DROP TABLE CoachChanges; \
+    ALTER TABLE CoachChanges_v15 RENAME TO CoachChanges; \
+    CREATE INDEX CoachChangesByTurn \
+        ON CoachChanges(TurnId, Seq DESC); \
+    CREATE INDEX CoachChangesByEntry \
+        ON CoachChanges(EntryId, Seq DESC);";
+
 fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
@@ -6590,6 +6913,7 @@ fn notebook_schema_sql() -> String {
          {V12_ADDITIONS_SQL} \
          {V13_ADDITIONS_SQL} \
          {V14_ADDITIONS_SQL} \
+         {V15_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
@@ -6747,6 +7071,32 @@ fn notebook_v13_schema_sql() -> String {
          {V12_ADDITIONS_SQL} \
          {V13_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION_V13}; \
+         COMMIT;"
+    )
+}
+
+#[cfg(test)]
+fn notebook_v14_schema_sql() -> String {
+    format!(
+        "PRAGMA journal_mode=DELETE; \
+         PRAGMA synchronous=NORMAL; \
+         PRAGMA temp_store=FILE; \
+         BEGIN IMMEDIATE; \
+         {V1_ENTRIES_SCHEMA_SQL} \
+         {V2_ADDITIONS_SQL} \
+         {V3_ADDITIONS_SQL} \
+         {V4_ADDITIONS_SQL} \
+         {V5_ADDITIONS_SQL} \
+         {V6_ADDITIONS_SQL} \
+         {V7_ADDITIONS_SQL} \
+         {V8_ADDITIONS_SQL} \
+         {V9_ADDITIONS_SQL} \
+         {V10_ADDITIONS_SQL} \
+         {V11_ADDITIONS_SQL} \
+         {V12_ADDITIONS_SQL} \
+         {V13_ADDITIONS_SQL} \
+         {V14_ADDITIONS_SQL} \
+         PRAGMA user_version = {SCHEMA_VERSION_V14}; \
          COMMIT;"
     )
 }
@@ -6950,11 +7300,19 @@ const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V13,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V14,
         from_required_tables: NOTEBOOK_V13_REQUIRED_TABLES,
         additions_sql: V14_ADDITIONS_SQL,
         backup_name: MIGRATION_V14_BACKUP_NAME,
         tmp_name: MIGRATION_V14_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V14,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V14_REQUIRED_TABLES,
+        additions_sql: V15_ADDITIONS_SQL,
+        backup_name: MIGRATION_V15_BACKUP_NAME,
+        tmp_name: MIGRATION_V15_TMP_NAME,
     },
 ];
 
@@ -7273,7 +7631,7 @@ fn open_notebook_store(
                     | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5 | SCHEMA_VERSION_V6
                     | SCHEMA_VERSION_V7 | SCHEMA_VERSION_V8 | SCHEMA_VERSION_V9
                     | SCHEMA_VERSION_V10 | SCHEMA_VERSION_V11 | SCHEMA_VERSION_V12
-                    | SCHEMA_VERSION_V13),
+                    | SCHEMA_VERSION_V13 | SCHEMA_VERSION_V14),
                 ..
             }) => migrate_notebook_from(
                 dir,
@@ -8699,6 +9057,13 @@ fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<NotebookEntry> {
         picture_id: row.get(14)?,
         coach_changed: writer == NotebookEntryWriter::User && coach_change_id.is_some(),
         when_to_use: row.get(16)?,
+        source_id: row.get(17)?,
+        content_id: row.get(18)?,
+        row_number_hint: row
+            .get::<_, Option<i64>>(19)?
+            .and_then(|value| u32::try_from(value).ok()),
+        origin_label: row.get(20)?,
+        origin_white: row.get(21)?,
     })
 }
 
@@ -8717,6 +9082,7 @@ struct StoredCoachChangeRow {
     /// The training item a change or delete replaced (area 3, schema 12).
     previous_row: Option<String>,
     previous_when_to_use: Option<String>,
+    previous_lesson: Option<String>,
     entry_title: String,
     turn_id: String,
 }
@@ -8762,6 +9128,7 @@ struct NewCoachChange<'a> {
     /// The training item a Coach change or delete replaced, as JSON (schema 12).
     previous_row: Option<&'a str>,
     previous_when_to_use: Option<&'a str>,
+    previous_lesson: Option<&'a str>,
 }
 
 /// What the Coach is about to do with an entry (step 21, D): only an archive is refused for a
@@ -9087,7 +9454,7 @@ fn read_coach_change_row(
     conn.query_row(
         "SELECT Seq, Action, EntryId, PreviousTitle, PreviousBody, PreviousGroup, Undone, \
                 EntryKind, PreviousWriter, PreviousCoachChangeId, PreviousGameNote, EntryTitle, \
-                TurnId, PreviousRow, PreviousWhenToUse \
+                TurnId, PreviousRow, PreviousWhenToUse, PreviousLesson \
          FROM CoachChanges WHERE Id = ?1",
         params![change_id],
         |row| {
@@ -9114,6 +9481,7 @@ fn read_coach_change_row(
                 turn_id: row.get(12)?,
                 previous_row: row.get(13)?,
                 previous_when_to_use: row.get(14)?,
+                previous_lesson: row.get(15)?,
             })
         },
     )
@@ -9240,18 +9608,79 @@ fn undo_coach_entry(
                 );
                 return Err(StoreOpError::Domain(NotebookError::Storage));
             };
+            let restored_lesson = if existing.kind == NotebookEntryKind::Lesson {
+                match record.previous_lesson.as_deref() {
+                    None => None,
+                    Some(raw) => {
+                        let snapshot: LessonSnapshot = serde_json::from_str(raw).map_err(|_| {
+                            log::warn!(
+                                "notebook: coach change record {} of turn {} for entry {} has unreadable previous lesson (category=coach_change_corrupt)",
+                                change_id,
+                                record.turn_id,
+                                record.entry_id
+                            );
+                            StoreOpError::Domain(NotebookError::Storage)
+                        })?;
+                        Some(snapshot.into_validated().map_err(|_| {
+                            log::warn!(
+                                "notebook: coach change record {} of turn {} for entry {} has invalid previous lesson (category=coach_change_corrupt)",
+                                change_id,
+                                record.turn_id,
+                                record.entry_id
+                            );
+                            StoreOpError::Domain(NotebookError::Storage)
+                        })?)
+                    }
+                }
+            } else {
+                None
+            };
+            let source = restored_lesson
+                .as_ref()
+                .map(|lesson| lesson.source.clone())
+                .unwrap_or_else(|| existing.source.clone());
+            let position_fen = restored_lesson
+                .as_ref()
+                .map(|lesson| lesson.position_fen.clone())
+                .unwrap_or_else(|| existing.position_fen.clone());
+            let orientation = restored_lesson
+                .as_ref()
+                .map(|lesson| lesson.orientation)
+                .unwrap_or(existing.orientation);
+            let line_san = restored_lesson
+                .as_ref()
+                .map(|lesson| lesson.line_san.clone())
+                .unwrap_or_else(|| existing.line_san.clone());
+            let origin = restored_lesson
+                .as_ref()
+                .map(|lesson| lesson.origin.clone())
+                .unwrap_or_else(|| ValidatedLessonOrigin {
+                    source_id: existing.source_id.clone(),
+                    content_id: existing.content_id.clone(),
+                    row_number_hint: existing.row_number_hint,
+                    origin_label: existing.origin_label.clone(),
+                    origin_white: existing.origin_white.clone(),
+                });
+            let line_san_db = if line_san.is_empty() {
+                None
+            } else {
+                Some(line_san.join(" "))
+            };
             let search_text = build_search_text(
                 prev_title,
                 prev_body,
                 record.previous_group.as_deref(),
-                existing.source.as_deref(),
+                source.as_deref(),
                 record.previous_when_to_use.as_deref(),
             );
             conn.execute(
                 "UPDATE Entries \
                  SET Title = ?1, Body = ?2, GroupName = ?3, SearchText = ?4, \
-                     UpdatedAt = ?5, CoachChangeId = ?6, WhenToUse = ?7 \
-                 WHERE Id = ?8",
+                     UpdatedAt = ?5, CoachChangeId = ?6, WhenToUse = ?7, Source = ?8, \
+                     PositionFen = ?9, Orientation = ?10, LineSan = ?11, OriginSourceId = ?12, \
+                     OriginContentId = ?13, OriginRowNumberHint = ?14, OriginLabel = ?15, \
+                     OriginWhite = ?16 \
+                 WHERE Id = ?17",
                 params![
                     prev_title,
                     prev_body,
@@ -9260,6 +9689,15 @@ fn undo_coach_entry(
                     now,
                     record.previous_coach_change_id.as_deref(),
                     record.previous_when_to_use.as_deref(),
+                    source.as_deref(),
+                    position_fen.as_deref(),
+                    orientation.map(BoardOrientation::as_pgn),
+                    line_san_db.as_deref(),
+                    origin.source_id.as_deref(),
+                    origin.content_id.as_deref(),
+                    origin.row_number_hint,
+                    origin.origin_label.as_deref(),
+                    origin.origin_white.as_deref(),
                     &record.entry_id,
                 ],
             )?;
@@ -9549,8 +9987,8 @@ fn record_coach_change(
         "INSERT INTO CoachChanges ( \
             Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
             PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
-            PreviousGameNote, PreviousRow, PreviousWhenToUse, Undone \
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 0)",
+            PreviousGameNote, PreviousRow, PreviousWhenToUse, PreviousLesson, Undone \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, 0)",
         params![
             change.change_id,
             change.changed_at,
@@ -9567,6 +10005,7 @@ fn record_coach_change(
             change.previous_game_note,
             change.previous_row,
             change.previous_when_to_use,
+            change.previous_lesson,
         ],
     )?;
     prune_coach_changes_log(tx)?;
@@ -9626,15 +10065,11 @@ fn ensure_focus_capacity(tx: &Connection) -> Result<(), StoreOpError<NotebookErr
 }
 
 fn fetch_entry_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<NotebookEntry>> {
-    conn.query_row(
-        "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
-                CoachChangeId, WhenToUse \
-         FROM Entries WHERE Id = ?1",
-        params![id],
-        row_to_entry,
-    )
-    .optional()
+    let sql = format!(
+        "SELECT {ENTRY_SELECT_COLUMNS} \
+         FROM Entries WHERE Id = ?1"
+    );
+    conn.query_row(&sql, params![id], row_to_entry).optional()
 }
 
 fn validate_id(id: &str) -> Result<(), NotebookError> {
@@ -9721,6 +10156,78 @@ struct ValidatedLessonFields {
     line_san: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ValidatedLessonOrigin {
+    source_id: Option<String>,
+    content_id: Option<String>,
+    row_number_hint: Option<u32>,
+    origin_label: Option<String>,
+    origin_white: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LessonSnapshot {
+    position_fen: Option<String>,
+    orientation: Option<BoardOrientation>,
+    line_san: Vec<String>,
+    source: Option<String>,
+    source_id: Option<String>,
+    content_id: Option<String>,
+    row_number_hint: Option<u32>,
+    origin_label: Option<String>,
+    origin_white: Option<String>,
+}
+
+struct RestoredLesson {
+    position_fen: Option<String>,
+    orientation: Option<BoardOrientation>,
+    line_san: Vec<String>,
+    source: Option<String>,
+    origin: ValidatedLessonOrigin,
+}
+
+impl LessonSnapshot {
+    fn from_entry(entry: &NotebookEntry) -> Self {
+        Self {
+            position_fen: entry.position_fen.clone(),
+            orientation: entry.orientation,
+            line_san: entry.line_san.clone(),
+            source: entry.source.clone(),
+            source_id: entry.source_id.clone(),
+            content_id: entry.content_id.clone(),
+            row_number_hint: entry.row_number_hint,
+            origin_label: entry.origin_label.clone(),
+            origin_white: entry.origin_white.clone(),
+        }
+    }
+
+    fn into_validated(self) -> Result<RestoredLesson, NotebookError> {
+        let fields = validate_lesson_fields(
+            NotebookEntryKind::Lesson,
+            &self.position_fen,
+            self.orientation,
+            &self.line_san,
+        )?;
+        let origin = validate_lesson_origin(
+            NotebookEntryKind::Lesson,
+            self.source_id,
+            self.content_id,
+            self.row_number_hint,
+            self.origin_label,
+            self.origin_white,
+        )?;
+        let source = validate_optional_short(&self.source, MAX_SOURCE_CHARS)?;
+        Ok(RestoredLesson {
+            position_fen: fields.position_fen,
+            orientation: fields.orientation,
+            line_san: fields.line_san,
+            source,
+            origin,
+        })
+    }
+}
+
 fn validate_lesson_fields(
     kind: NotebookEntryKind,
     position_fen: &Option<String>,
@@ -9744,13 +10251,10 @@ fn validate_lesson_fields(
     let normalized_fen = match position_fen.as_deref() {
         None => None,
         Some(raw) => {
-            if raw.chars().any(char::is_control) {
-                return Err(NotebookError::InvalidInput);
-            }
             if raw.trim().is_empty() {
                 None
             } else {
-                Some(validate_position_fen_required(raw)?)
+                Some(validate_lesson_position_fen(raw).map_err(|_| NotebookError::InvalidInput)?)
             }
         }
     };
@@ -9771,15 +10275,276 @@ fn validate_lesson_fields(
     if line_san.len() > MAX_LINE_MOVES {
         return Err(NotebookError::InvalidInput);
     }
-    let mut validated_line = Vec::with_capacity(line_san.len());
+    let mut tokens = Vec::with_capacity(line_san.len());
     for raw_move in line_san {
-        validated_line.push(validate_san_move(raw_move)?);
+        tokens.push(validate_san_move(raw_move)?);
     }
+    let fen = normalized_fen.as_deref().unwrap_or("");
+    let validated_line =
+        replay_lesson_line(fen, &tokens).map_err(|_| NotebookError::InvalidInput)?;
 
     Ok(ValidatedLessonFields {
         position_fen: normalized_fen,
         orientation: resolved_orientation,
         line_san: validated_line,
+    })
+}
+
+/// Accepts and repairs a lesson FEN the way `validateLessonPosition` does: Chess960 setup,
+/// drop unusable castling, an impossible or uncapturable en-passant square, too much
+/// material, and an impossible check; emit with `EnPassantMode::Legal` and chessops
+/// `makeCastlingFen` remaining rights.
+pub(crate) fn validate_lesson_position_fen(raw: &str) -> Result<String, String> {
+    if raw.chars().any(char::is_control) {
+        return Err("Invalid position: control characters.".into());
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Invalid position: empty.".into());
+    }
+    if trimmed.chars().count() > MAX_POSITION_FEN_CHARS {
+        return Err("Invalid position: too long.".into());
+    }
+    if !trimmed.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+        return Err("Invalid position: not ASCII.".into());
+    }
+    let fen: Fen = trimmed
+        .parse()
+        .map_err(|error| format!("Invalid position: {error}"))?;
+    let chess = chess_from_lesson_setup(fen.into_setup())?;
+    let stored = lesson_position_fen(&chess);
+    if stored.chars().count() > MAX_POSITION_FEN_CHARS {
+        return Err("Invalid position: too long.".into());
+    }
+    Ok(stored)
+}
+
+fn chess_from_lesson_setup(setup: Setup) -> Result<Chess, String> {
+    Chess::from_setup(setup, CastlingMode::Chess960)
+        .or_else(PositionError::ignore_invalid_castling_rights)
+        .or_else(PositionError::ignore_invalid_ep_square)
+        .or_else(PositionError::ignore_too_much_material)
+        .or_else(PositionError::ignore_impossible_check)
+        .map_err(|error| format!("Invalid position: {error}"))
+}
+
+fn lesson_position_fen(position: &Chess) -> String {
+    let mut setup = position.clone().into_setup(EnPassantMode::Legal);
+    // chessops `toSetup`: halfmoves cap 150, fullmoves cap 9999.
+    if setup.halfmoves > 150 {
+        setup.halfmoves = 150;
+    }
+    if setup.fullmoves.get() > 9999 {
+        setup.fullmoves = NonZeroU32::new(9999).expect("9999 is non-zero");
+    }
+    let fen = Fen::from_setup(setup.clone()).to_string();
+    replace_castling_fen(fen, &setup)
+}
+
+/// chessops `makeCastlingFen`: K/Q only for the outermost rook on that side of the king;
+/// otherwise the rook's file letter (upper case for White).
+fn replace_castling_fen(fen: String, setup: &Setup) -> String {
+    let mut rights = String::new();
+    for color in [Color::White, Color::Black] {
+        let backrank = match color {
+            Color::White => Rank::First,
+            Color::Black => Rank::Eighth,
+        };
+        let backrank_bb = Bitboard::from_rank(backrank);
+        let king = setup
+            .board
+            .king_of(color)
+            .filter(|square| square.rank() == backrank);
+        let candidates = setup.board.rooks() & setup.board.by_color(color) & backrank_bb;
+        let first = candidates.first();
+        let last = candidates.last();
+        for rook in (setup.castling_rights & backrank_bb).into_iter().rev() {
+            if Some(rook) == first && king.is_some_and(|king| rook < king) {
+                rights.push(if color == Color::White { 'Q' } else { 'q' });
+            } else if Some(rook) == last && king.is_some_and(|king| king < rook) {
+                rights.push(if color == Color::White { 'K' } else { 'k' });
+            } else if color == Color::White {
+                rights.push(rook.file().upper_char());
+            } else {
+                rights.push(rook.file().char());
+            }
+        }
+    }
+    if rights.is_empty() {
+        rights.push('-');
+    }
+    let mut fields = fen.split(' ');
+    let placement = fields.next().unwrap_or("");
+    let turn = fields.next().unwrap_or("w");
+    let _old_castling = fields.next();
+    let rest: Vec<&str> = fields.collect();
+    format!("{placement} {turn} {rights} {}", rest.join(" "))
+}
+
+pub(crate) fn replay_lesson_line(fen: &str, moves: &[String]) -> Result<Vec<String>, String> {
+    let parsed: Fen = fen
+        .parse()
+        .map_err(|error| format!("Invalid position: {error}"))?;
+    let position = chess_from_lesson_setup(parsed.into_setup())?;
+    match resolve_line(&position, CastlingMode::Chess960, moves) {
+        Ok(resolved) => Ok(resolved.san),
+        Err(LineError::Illegal { ply, token }) => {
+            Err(format!("Illegal move {} in the line: {token}.", ply + 1))
+        }
+        Err(LineError::TooLong) => {
+            Err(format!("A lesson line has at most {MAX_LINE_MOVES} moves."))
+        }
+    }
+}
+
+fn validate_lesson_origin(
+    kind: NotebookEntryKind,
+    source_id: Option<String>,
+    content_id: Option<String>,
+    row_number_hint: Option<u32>,
+    origin_label: Option<String>,
+    origin_white: Option<String>,
+) -> Result<ValidatedLessonOrigin, NotebookError> {
+    let has_label = origin_label
+        .as_deref()
+        .is_some_and(|value| !value.trim().is_empty());
+    let has_white = origin_white
+        .as_deref()
+        .is_some_and(|value| !value.trim().is_empty());
+    if kind != NotebookEntryKind::Lesson {
+        if source_id.is_some()
+            || content_id.is_some()
+            || row_number_hint.is_some()
+            || has_label
+            || has_white
+        {
+            return Err(NotebookError::InvalidInput);
+        }
+        return Ok(ValidatedLessonOrigin {
+            source_id: None,
+            content_id: None,
+            row_number_hint: None,
+            origin_label: None,
+            origin_white: None,
+        });
+    }
+    let triple = validate_game_note_origin(source_id, content_id, row_number_hint)?;
+    if triple.source_id.is_none() && (has_label || has_white) {
+        return Err(NotebookError::InvalidInput);
+    }
+    let origin_label = validate_optional_short(&origin_label, MAX_SOURCE_CHARS)?;
+    let origin_white = validate_optional_short(&origin_white, MAX_SOURCE_CHARS)?;
+    Ok(ValidatedLessonOrigin {
+        source_id: triple.source_id,
+        content_id: triple.content_id,
+        row_number_hint: triple.row_number_hint,
+        origin_label,
+        origin_white,
+    })
+}
+
+struct AppliedLessonChange {
+    source: Option<String>,
+    position_fen: Option<String>,
+    orientation: Option<BoardOrientation>,
+    line_san: Vec<String>,
+    origin: ValidatedLessonOrigin,
+}
+
+fn apply_coach_lesson_change(
+    existing: &NotebookEntry,
+    requested_source: Option<String>,
+    requested_position: Option<String>,
+    requested_orientation: Option<BoardOrientation>,
+    requested_line: Option<Vec<String>>,
+    clear_origin: bool,
+    requested_origin: Option<CoachLessonOrigin>,
+) -> Result<AppliedLessonChange, NotebookError> {
+    let lesson_fields_sent = requested_source.is_some()
+        || requested_position.is_some()
+        || requested_orientation.is_some()
+        || requested_line.is_some()
+        || clear_origin
+        || requested_origin.is_some();
+    if existing.kind != NotebookEntryKind::Lesson {
+        if lesson_fields_sent {
+            return Err(NotebookError::InvalidInput);
+        }
+        return Ok(AppliedLessonChange {
+            source: existing.source.clone(),
+            position_fen: existing.position_fen.clone(),
+            orientation: existing.orientation,
+            line_san: existing.line_san.clone(),
+            origin: ValidatedLessonOrigin {
+                source_id: None,
+                content_id: None,
+                row_number_hint: None,
+                origin_label: None,
+                origin_white: None,
+            },
+        });
+    }
+    let source = match requested_source {
+        None => existing.source.clone(),
+        Some(raw) => validate_optional_short(&Some(raw), MAX_SOURCE_CHARS)?,
+    };
+    let position_fen = match requested_position {
+        None => existing.position_fen.clone(),
+        Some(raw) if raw.trim().is_empty() => None,
+        Some(raw) => {
+            Some(validate_lesson_position_fen(&raw).map_err(|_| NotebookError::InvalidInput)?)
+        }
+    };
+    let orientation = match (requested_orientation, &position_fen) {
+        (_, None) => None,
+        (Some(side), Some(_)) => Some(side),
+        (None, Some(_)) => existing.orientation.or(Some(BoardOrientation::White)),
+    };
+    let line_san = match requested_line {
+        None => existing.line_san.clone(),
+        Some(line) => line,
+    };
+    if position_fen.is_none() && (!line_san.is_empty() || orientation.is_some()) {
+        return Err(NotebookError::InvalidInput);
+    }
+    let fields = validate_lesson_fields(
+        NotebookEntryKind::Lesson,
+        &position_fen,
+        orientation,
+        &line_san,
+    )?;
+    let origin = if clear_origin {
+        ValidatedLessonOrigin {
+            source_id: None,
+            content_id: None,
+            row_number_hint: None,
+            origin_label: None,
+            origin_white: None,
+        }
+    } else if let Some(origin) = requested_origin {
+        validate_lesson_origin(
+            NotebookEntryKind::Lesson,
+            Some(origin.source_id),
+            Some(origin.content_id),
+            Some(origin.row_number_hint),
+            origin.origin_label,
+            origin.origin_white,
+        )?
+    } else {
+        ValidatedLessonOrigin {
+            source_id: existing.source_id.clone(),
+            content_id: existing.content_id.clone(),
+            row_number_hint: existing.row_number_hint,
+            origin_label: existing.origin_label.clone(),
+            origin_white: existing.origin_white.clone(),
+        }
+    };
+    Ok(AppliedLessonChange {
+        source,
+        position_fen: fields.position_fen,
+        orientation: fields.orientation,
+        line_san: fields.line_san,
+        origin,
     })
 }
 
@@ -12215,6 +12980,8 @@ mod tests {
             line_san: Vec::new(),
             picture_id: None,
             when_to_use: None,
+
+            ..Default::default()
         }
     }
 
@@ -12231,6 +12998,8 @@ mod tests {
             line_san: Vec::new(),
             picture_id: None,
             when_to_use: None,
+
+            ..Default::default()
         }
     }
 
@@ -12247,6 +13016,8 @@ mod tests {
             line_san: Vec::new(),
             picture_id: None,
             when_to_use: Some("When the player asks for a review.".into()),
+
+            ..Default::default()
         }
     }
 
@@ -12263,6 +13034,8 @@ mod tests {
             line_san: vec!["c5".into(), "Nf3".into()],
             picture_id: None,
             when_to_use: None,
+
+            ..Default::default()
         }
     }
 
@@ -12279,6 +13052,8 @@ mod tests {
             line_san: Vec::new(),
             picture_id: None,
             when_to_use: None,
+
+            ..Default::default()
         }
     }
 
@@ -12485,6 +13260,8 @@ mod tests {
                 line_san: Vec::new(),
                 picture_id: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -12510,6 +13287,8 @@ mod tests {
                     line_san: Vec::new(),
                     picture_id: None,
                     when_to_use: None,
+
+                    ..Default::default()
                 },
                 EditBase::Replace,
             )
@@ -12615,6 +13394,8 @@ mod tests {
                     line_san: Vec::new(),
                     picture_id: None,
                     when_to_use: None,
+
+                    ..Default::default()
                 },
                 EditBase::Replace,
             )
@@ -13053,6 +13834,8 @@ mod tests {
                 line_san: Vec::new(),
                 picture_id: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -13108,6 +13891,8 @@ mod tests {
                     line_san: vec!["d6".into(), "d4".into(), "cxd4".into()],
                     picture_id: None,
                     when_to_use: None,
+
+                    ..Default::default()
                 },
                 EditBase::Replace,
             )
@@ -13130,6 +13915,8 @@ mod tests {
                     line_san: Vec::new(),
                     picture_id: None,
                     when_to_use: None,
+
+                    ..Default::default()
                 },
                 EditBase::Replace,
             )
@@ -13239,6 +14026,35 @@ mod tests {
                 Err(NotebookError::InvalidInput)
             );
         }
+
+        // Well-formed but illegal SAN: Nf6 from the start, White to move.
+        let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        let mut illegal_line = lesson_input("Illegal SAN");
+        illegal_line.position_fen = Some(start.into());
+        illegal_line.orientation = Some(BoardOrientation::White);
+        illegal_line.line_san = vec!["Nf6".into()];
+        assert_eq!(
+            store.create_entry(illegal_line).await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .coach_write_entry(CoachWriteEntryInput {
+                    turn_id: "turn-illegal-line".into(),
+                    kind: NotebookEntryKind::Lesson,
+                    title: "Illegal SAN".into(),
+                    body: "Keep the bishop pair.".into(),
+                    lesson: CoachLessonFields {
+                        position_fen: Some(start.into()),
+                        orientation: Some(BoardOrientation::White),
+                        line_san: vec!["Nf6".into()],
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
     }
 
     fn controllable_local_clock(
@@ -15633,6 +16449,8 @@ mod tests {
                 line_san: vec![],
                 picture_id: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -15650,6 +16468,8 @@ mod tests {
                 line_san: vec![],
                 picture_id: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -15776,6 +16596,8 @@ mod tests {
                 line_san: vec![],
                 picture_id: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -15838,6 +16660,8 @@ mod tests {
                 line_san: vec![],
                 picture_id: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -15854,6 +16678,8 @@ mod tests {
                 line_san: vec![],
                 picture_id: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -18648,22 +19474,37 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = make_store(&dir, true, MAX_ENTRIES);
 
-        // Lesson is refused with InvalidInput.
+        // A Coach-written lesson is stored with Writer=coach.
+        let lesson = store
+            .coach_write_entry(CoachWriteEntryInput {
+                turn_id: "turn-1".into(),
+                kind: NotebookEntryKind::Lesson,
+                title: "Sicilian start".into(),
+                body: String::new(),
+                group: None,
+                when_to_use: None,
+                lesson: CoachLessonFields {
+                    position_fen: Some(
+                        "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1".into(),
+                    ),
+                    orientation: Some(BoardOrientation::Black),
+                    line_san: vec!["c5".into()],
+                    ..Default::default()
+                },
+            })
+            .await
+            .unwrap();
+        assert_eq!(lesson.writer, NotebookEntryWriter::Coach);
+        assert_eq!(lesson.kind, NotebookEntryKind::Lesson);
         assert_eq!(
-            store
-                .coach_write_entry(CoachWriteEntryInput {
-                    turn_id: "turn-1".into(),
-                    kind: NotebookEntryKind::Lesson,
-                    title: "Not allowed".into(),
-                    body: String::new(),
-                    group: None,
-                    when_to_use: None,
-                })
-                .await,
-            Err(NotebookError::InvalidInput)
+            lesson.position_fen.as_deref(),
+            Some("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
         );
+        assert_eq!(lesson.orientation, Some(BoardOrientation::Black));
+        assert_eq!(lesson.line_san, vec!["c5".to_string()]);
+        assert_eq!(MAX_COACH_CHANGES_PER_TURN, 20);
 
-        // Allowed kinds: Principle, Note, CoachNote.
+        // Allowed kinds: Principle, Note, CoachNote, Lesson.
         let p = store
             .coach_write_entry(CoachWriteEntryInput {
                 turn_id: "turn-1".into(),
@@ -18672,6 +19513,8 @@ mod tests {
                 body: "Checks first.".into(),
                 group: Some("Tactics".into()),
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -18686,6 +19529,8 @@ mod tests {
                 body: "Activate the king.".into(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -18699,13 +19544,15 @@ mod tests {
                 body: "Plays 15+10 rapid, wants to reach 1800.".into(),
                 group: Some("Goals".into()),
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
         assert_eq!(cn.writer, NotebookEntryWriter::Coach);
         assert_eq!(cn.kind, NotebookEntryKind::CoachNote);
 
-        // 4th change in turn-1: change CoachNote.
+        // 5th change in turn-1: change CoachNote.
         let cn_changed = store
             .coach_change_entry(CoachChangeEntryInput {
                 turn_id: "turn-1".into(),
@@ -18714,6 +19561,8 @@ mod tests {
                 body: "Plays 15+10 rapid, 5 hours a week.".into(),
                 group: Some("Profile".into()),
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap()
@@ -18722,7 +19571,7 @@ mod tests {
         assert_eq!(cn_changed.title, "Player profile updated");
         assert_eq!(cn_changed.group.as_deref(), Some("Profile"));
 
-        // 5th change in turn-1: archive Note.
+        // 6th change in turn-1: archive Note.
         let n_archived = store
             .coach_archive_entry("turn-1".into(), n.id.clone())
             .await
@@ -18748,34 +19597,42 @@ mod tests {
                     body: String::new(),
                     group: None,
                     when_to_use: None,
+
+                    ..Default::default()
                 })
                 .await,
             Ok(CoachEntryOutcome::Refused(CoachEntryRefusal::Archived))
         );
 
-        // 6th change in turn-1 succeeds.
-        store
-            .coach_write_entry(CoachWriteEntryInput {
-                turn_id: "turn-1".into(),
-                kind: NotebookEntryKind::CoachNote,
-                title: "Sixth change".into(),
-                body: String::new(),
-                group: None,
-                when_to_use: None,
-            })
-            .await
-            .unwrap();
+        // Remaining changes in turn-1 succeed up to the cap.
+        for index in 7..=MAX_COACH_CHANGES_PER_TURN {
+            store
+                .coach_write_entry(CoachWriteEntryInput {
+                    turn_id: "turn-1".into(),
+                    kind: NotebookEntryKind::CoachNote,
+                    title: format!("Change {index}"),
+                    body: String::new(),
+                    group: None,
+                    when_to_use: None,
 
-        // 7th change in turn-1 is refused with Full for write, change, and archive alike.
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+        }
+
+        // The next change in turn-1 is refused with Full for write, change, and archive alike.
         assert_eq!(
             store
                 .coach_write_entry(CoachWriteEntryInput {
                     turn_id: "turn-1".into(),
                     kind: NotebookEntryKind::CoachNote,
-                    title: "Seventh change".into(),
+                    title: "Over the cap".into(),
                     body: String::new(),
                     group: None,
                     when_to_use: None,
+
+                    ..Default::default()
                 })
                 .await,
             Err(NotebookError::Full)
@@ -18789,6 +19646,8 @@ mod tests {
                     body: String::new(),
                     group: None,
                     when_to_use: None,
+
+                    ..Default::default()
                 })
                 .await,
             Err(NotebookError::Full)
@@ -18800,7 +19659,7 @@ mod tests {
             Err(NotebookError::Full)
         );
 
-        // A new turn has its own budget of 6.
+        // A new turn has its own budget.
         store
             .coach_write_entry(CoachWriteEntryInput {
                 turn_id: "turn-2".into(),
@@ -18809,6 +19668,8 @@ mod tests {
                 body: String::new(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -18817,7 +19678,7 @@ mod tests {
             .list_coach_changes(Some("turn-1".into()))
             .await
             .unwrap();
-        assert_eq!(turn1_changes.len(), 6);
+        assert_eq!(turn1_changes.len(), MAX_COACH_CHANGES_PER_TURN);
         let turn2_changes = store
             .list_coach_changes(Some("turn-2".into()))
             .await
@@ -18838,6 +19699,8 @@ mod tests {
             line_san: Vec::new(),
             picture_id: None,
             when_to_use: None,
+
+            ..Default::default()
         }
     }
 
@@ -18854,6 +19717,8 @@ mod tests {
             line_san: entry.line_san.clone(),
             picture_id: entry.picture_id.clone(),
             when_to_use: None,
+
+            ..Default::default()
         }
     }
 
@@ -18877,6 +19742,8 @@ mod tests {
                 body: "Mine, sharper".into(),
                 group: Some("Endgames".into()),
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap()
@@ -18920,6 +19787,8 @@ mod tests {
             body: format!("{title} body"),
             group: None,
             when_to_use: None,
+
+            ..Default::default()
         };
         store
             .coach_change_entry(change("First", "t1"))
@@ -18973,6 +19842,8 @@ mod tests {
                 body: "Why the knight goes to d5.".into(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap()
@@ -19038,6 +19909,8 @@ mod tests {
                 body: "Original".into(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -19062,6 +19935,8 @@ mod tests {
                 body: String::new(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -19078,6 +19953,8 @@ mod tests {
                 body: String::new(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -19110,6 +19987,8 @@ mod tests {
                 body: String::new(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -19138,6 +20017,8 @@ mod tests {
                 body: "Initial body".into(),
                 group: Some("Initial group".into()),
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -19149,6 +20030,8 @@ mod tests {
                 body: "Changed body".into(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -19258,6 +20141,8 @@ mod tests {
                 body: String::new(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -19300,6 +20185,8 @@ mod tests {
                 body: String::new(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -19320,6 +20207,8 @@ mod tests {
                     body: String::new(),
                     group: None,
                     when_to_use: None,
+
+                    ..Default::default()
                 })
                 .await
                 .unwrap();
@@ -19367,6 +20256,8 @@ mod tests {
                 line_san: Vec::new(),
                 picture_id: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -19379,6 +20270,8 @@ mod tests {
                 body: "Often spends 8 minutes on move 12.".into(),
                 group: Some("Habits".into()),
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -19427,6 +20320,8 @@ mod tests {
                 body: String::new(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -19450,6 +20345,8 @@ mod tests {
                     body: String::new(),
                     group: None,
                     when_to_use: None,
+
+                    ..Default::default()
                 })
                 .await
                 .unwrap();
@@ -19485,6 +20382,8 @@ mod tests {
                     body: "Never persisted".into(),
                     group: None,
                     when_to_use: None,
+
+                    ..Default::default()
                 })
                 .await,
             Err(NotebookError::Storage)
@@ -19505,6 +20404,8 @@ mod tests {
                 body: "Original body".into(),
                 group: Some("G1".into()),
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -19520,6 +20421,8 @@ mod tests {
                     body: "Mutated body".into(),
                     group: None,
                     when_to_use: None,
+
+                    ..Default::default()
                 })
                 .await,
             Err(NotebookError::Storage)
@@ -20289,7 +21192,9 @@ mod tests {
         let fields = serde_json::json!({
             "id": "e1", "title": "T", "body": "", "group": null, "source": null,
             "inFocus": false, "positionFen": null, "orientation": null, "lineSan": [],
-            "whenToUse": null
+            "whenToUse": null,
+            "sourceId": null, "contentId": null, "rowNumberHint": null,
+            "originLabel": null, "originWhite": null
         });
         assert!(
             update(fields.clone()).is_err(),
@@ -20298,7 +21203,8 @@ mod tests {
         let mut with_null = fields.clone();
         with_null["pictureId"] = serde_json::Value::Null;
         assert_eq!(update(with_null.clone()).unwrap().picture_id, None);
-        assert_eq!(update(with_null).unwrap().when_to_use, None);
+        assert_eq!(update(with_null.clone()).unwrap().when_to_use, None);
+        assert_eq!(update(with_null).unwrap().source_id, None);
         let mut with_id = fields.clone();
         with_id["pictureId"] = serde_json::json!(photo_id('a'));
         assert_eq!(update(with_id).unwrap().picture_id, Some(photo_id('a')));
@@ -20309,12 +21215,25 @@ mod tests {
             update(without_when).is_err(),
             "an absent whenToUse is refused"
         );
+        let mut without_origin = fields.clone();
+        without_origin["pictureId"] = serde_json::Value::Null;
+        without_origin.as_object_mut().unwrap().remove("sourceId");
+        assert!(
+            update(without_origin).is_err(),
+            "an absent sourceId is refused"
+        );
 
         let create = serde_json::json!({
             "kind": "lesson", "title": "T", "body": "", "group": null, "source": null,
             "inFocus": false, "positionFen": null, "orientation": null, "lineSan": []
         });
         assert!(serde_json::from_value::<CreateNotebookEntryInput>(create).is_err());
+        let create_without_origin = serde_json::json!({
+            "kind": "lesson", "title": "T", "body": "", "group": null, "source": null,
+            "inFocus": false, "positionFen": null, "orientation": null, "lineSan": [],
+            "pictureId": null
+        });
+        assert!(serde_json::from_value::<CreateNotebookEntryInput>(create_without_origin).is_err());
     }
 
     #[test]
@@ -20677,6 +21596,8 @@ mod tests {
                 body: String::new(),
                 group: Some("Profile".into()),
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -20720,6 +21641,8 @@ mod tests {
             body: "New words".into(),
             group: group.map(str::to_owned),
             when_to_use: None,
+
+            ..Default::default()
         };
         let kept = store
             .coach_change_entry(change(None, "t1"))
@@ -20938,6 +21861,8 @@ mod tests {
                 body: "Coach body.".into(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap()
@@ -21474,6 +22399,8 @@ mod tests {
                 body: "Seen in many games.".into(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -21502,6 +22429,8 @@ mod tests {
                 body: "Seen often.".into(),
                 group: None,
                 when_to_use: None,
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -22067,6 +22996,8 @@ mod tests {
                 body: "Read the game before commenting.".into(),
                 group: None,
                 when_to_use: Some("Before writing game comments.".into()),
+
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -22084,6 +23015,8 @@ mod tests {
                 body: "Read the game, then comment.".into(),
                 group: None,
                 when_to_use: Some("When the player asks for comments.".into()),
+
+                ..Default::default()
             })
             .await
             .unwrap()
@@ -22328,5 +23261,401 @@ mod tests {
             Some(sample_analysis_key("d8").as_str())
         );
         assert_eq!(back.row_number_hint, Some(3));
+    }
+
+    #[test]
+    fn lesson_position_fen_matches_validate_lesson_position_parity_cases() {
+        let accepted = [
+            (
+                "brkbqrnn/pppppppp/8/8/8/8/PPPPPPPP/BRKBQRNN w FBfb - 0 1",
+                "brkbqrnn/pppppppp/8/8/8/8/PPPPPPPP/BRKBQRNN w KQkq - 0 1",
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w K - 0 1",
+                "4k3/8/8/8/8/8/8/4K3 w - - 0 1",
+            ),
+            (
+                "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e6 0 1",
+                "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+            ),
+            (
+                "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            ),
+            (
+                "2Nq4/2K5/1b6/8/7R/3k4/7P/8 w - - 0 1",
+                "2Nq4/2K5/1b6/8/7R/3k4/7P/8 w - - 0 1",
+            ),
+            (
+                "4k3/8/8/8/8/8/8/R3KR1R w F - 0 1",
+                "4k3/8/8/8/8/8/8/R3KR1R w F - 0 1",
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w - - 200 1",
+                "4k3/8/8/8/8/8/8/4K3 w - - 150 1",
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w - - 0 10000",
+                "4k3/8/8/8/8/8/8/4K3 w - - 0 9999",
+            ),
+            (
+                "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+                "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+            ),
+        ];
+        for (raw, stored) in accepted {
+            assert_eq!(validate_lesson_position_fen(raw).as_deref(), Ok(stored));
+        }
+        for refused in [
+            "8/8/8/8/8/8/8/8 w - - 0 1",
+            "8/8/8/8/8/8/8/4K3 w - - 0 1",
+            "4k3/8/8/8/8/8/4R3/4K3 w - - 0 1",
+            "4k2P/8/8/8/8/8/8/4K3 w - - 0 1",
+            "",
+        ] {
+            assert!(
+                validate_lesson_position_fen(refused).is_err(),
+                "expected refusal for {refused}"
+            );
+        }
+        assert_eq!(
+            replay_lesson_line(
+                "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                &["Nf3".into()],
+            )
+            .unwrap_err(),
+            "Illegal move 1 in the line: Nf3."
+        );
+    }
+
+    #[tokio::test]
+    async fn coach_lesson_origin_round_trips_through_change_and_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let content_id = "a".repeat(64);
+        let origin = CoachLessonOrigin {
+            source_id: "database:club.db3".into(),
+            content_id: content_id.clone(),
+            row_number_hint: 7,
+            origin_label: Some("Doe – Roe, Club 2026".into()),
+            origin_white: Some("Doe".into()),
+        };
+        let written = store
+            .coach_write_entry(CoachWriteEntryInput {
+                turn_id: "turn-origin".into(),
+                kind: NotebookEntryKind::Lesson,
+                title: "From a game".into(),
+                body: "The opening.".into(),
+                lesson: CoachLessonFields {
+                    source: Some("Club games".into()),
+                    position_fen: Some(
+                        "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1".into(),
+                    ),
+                    orientation: Some(BoardOrientation::Black),
+                    line_san: vec!["c5".into()],
+                    source_id: Some(origin.source_id.clone()),
+                    content_id: Some(origin.content_id.clone()),
+                    row_number_hint: Some(origin.row_number_hint),
+                    origin_label: origin.origin_label.clone(),
+                    origin_white: origin.origin_white.clone(),
+                },
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(written.source_id.as_deref(), Some("database:club.db3"));
+        assert_eq!(written.content_id.as_deref(), Some(content_id.as_str()));
+        assert_eq!(written.row_number_hint, Some(7));
+        assert_eq!(
+            written.origin_label.as_deref(),
+            Some("Doe – Roe, Club 2026")
+        );
+        assert_eq!(written.origin_white.as_deref(), Some("Doe"));
+
+        let changed = store
+            .coach_change_entry(CoachChangeEntryInput {
+                turn_id: "turn-origin".into(),
+                id: written.id.clone(),
+                title: "Rewritten".into(),
+                body: "New body.".into(),
+                source: Some("Other".into()),
+                position_fen: Some(String::new()),
+                orientation: None,
+                line_san: Some(Vec::new()),
+                clear_origin: true,
+                origin: None,
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .done();
+        assert_eq!(changed.position_fen, None);
+        assert_eq!(changed.orientation, None);
+        assert_eq!(changed.source_id, None);
+
+        let changes = store
+            .list_coach_changes(Some("turn-origin".into()))
+            .await
+            .unwrap();
+        let change_id = changes
+            .iter()
+            .find(|change| change.action == CoachChangeAction::Changed)
+            .unwrap()
+            .id
+            .clone();
+        store.undo_coach_change(change_id).await.unwrap();
+        let restored = store.get_entry(written.id.clone()).await.unwrap().unwrap();
+        assert_eq!(restored.title, "From a game");
+        assert_eq!(restored.body, "The opening.");
+        assert_eq!(restored.source.as_deref(), Some("Club games"));
+        assert_eq!(
+            restored.position_fen.as_deref(),
+            Some("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+        );
+        assert_eq!(restored.orientation, Some(BoardOrientation::Black));
+        assert_eq!(restored.line_san, vec!["c5".to_string()]);
+        assert_eq!(restored.source_id.as_deref(), Some("database:club.db3"));
+        assert_eq!(restored.content_id.as_deref(), Some(content_id.as_str()));
+        assert_eq!(restored.row_number_hint, Some(7));
+        assert_eq!(
+            restored.origin_label.as_deref(),
+            Some("Doe – Roe, Club 2026")
+        );
+        assert_eq!(restored.origin_white.as_deref(), Some("Doe"));
+
+        let positionless = store
+            .coach_write_entry(CoachWriteEntryInput {
+                turn_id: "turn-none".into(),
+                kind: NotebookEntryKind::Lesson,
+                title: "No board".into(),
+                body: "Text only.".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(positionless.orientation, None);
+        store
+            .coach_change_entry(CoachChangeEntryInput {
+                turn_id: "turn-none".into(),
+                id: positionless.id.clone(),
+                title: "Now a position".into(),
+                body: "Text only.".into(),
+                position_fen: Some(
+                    "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1".into(),
+                ),
+                orientation: Some(BoardOrientation::White),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .done();
+        let none_change = store
+            .list_coach_changes(Some("turn-none".into()))
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|change| change.action == CoachChangeAction::Changed)
+            .unwrap();
+        store.undo_coach_change(none_change.id).await.unwrap();
+        let back = store
+            .get_entry(positionless.id.clone())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(back.title, "No board");
+        assert_eq!(back.position_fen, None);
+        assert_eq!(back.orientation, None);
+    }
+
+    #[tokio::test]
+    async fn restoring_a_schema14_lesson_change_keeps_lesson_fields_and_fails_closed_on_bad_snapshot(
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let written = store
+            .coach_write_entry(CoachWriteEntryInput {
+                turn_id: "turn-v14".into(),
+                kind: NotebookEntryKind::Lesson,
+                title: "Old title".into(),
+                body: "Old body.".into(),
+                lesson: CoachLessonFields {
+                    position_fen: Some(
+                        "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1".into(),
+                    ),
+                    orientation: Some(BoardOrientation::Black),
+                    line_san: vec!["c5".into()],
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        store
+            .coach_change_entry(CoachChangeEntryInput {
+                turn_id: "turn-v14".into(),
+                id: written.id.clone(),
+                title: "New title".into(),
+                body: "New body.".into(),
+                position_fen: Some(String::new()),
+                line_san: Some(Vec::new()),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .done();
+        let change_id = store
+            .list_coach_changes(Some("turn-v14".into()))
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|change| change.action == CoachChangeAction::Changed)
+            .unwrap()
+            .id;
+        let db_path = dir.path().join("coach").join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute(
+                "UPDATE CoachChanges SET PreviousLesson = NULL WHERE Id = ?1",
+                params![&change_id],
+            )
+            .unwrap();
+        }
+        store.undo_coach_change(change_id.clone()).await.unwrap();
+        let kept = store.get_entry(written.id.clone()).await.unwrap().unwrap();
+        assert_eq!(kept.title, "Old title");
+        assert_eq!(kept.body, "Old body.");
+        assert_eq!(kept.position_fen, None);
+        assert_eq!(kept.orientation, None);
+        assert!(kept.line_san.is_empty());
+
+        let again = store
+            .coach_write_entry(CoachWriteEntryInput {
+                turn_id: "turn-bad".into(),
+                kind: NotebookEntryKind::Lesson,
+                title: "Snap".into(),
+                body: "Body.".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        store
+            .coach_change_entry(CoachChangeEntryInput {
+                turn_id: "turn-bad".into(),
+                id: again.id.clone(),
+                title: "Changed".into(),
+                body: "Body.".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .done();
+        let bad_id = store
+            .list_coach_changes(Some("turn-bad".into()))
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|change| change.action == CoachChangeAction::Changed)
+            .unwrap()
+            .id;
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute(
+                "UPDATE CoachChanges SET PreviousLesson = ?1 WHERE Id = ?2",
+                params!["{not-json", &bad_id],
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            store.undo_coach_change(bad_id.clone()).await,
+            Err(NotebookError::Storage)
+        );
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute(
+                "UPDATE CoachChanges SET PreviousLesson = ?1 WHERE Id = ?2",
+                params![
+                    r#"{"positionFen":"8/8/8/8/8/8/8/8 w - - 0 1","orientation":null,"lineSan":[],"source":null,"sourceId":null,"contentId":null,"rowNumberHint":null,"originLabel":null,"originWhite":null}"#,
+                    &bad_id
+                ],
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            store.undo_coach_change(bad_id).await,
+            Err(NotebookError::Storage)
+        );
+    }
+
+    #[tokio::test]
+    async fn migrates_a_v14_notebook_dropping_lesson_writer_check_and_adding_origin() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v14_schema_sql()).unwrap();
+            conn.execute(
+                "INSERT INTO Entries ( \
+                    Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, \
+                    PictureId, CoachChangeId, WhenToUse \
+                 ) VALUES ('e-v14', 'lesson', 'user', 'Old lesson', 'Body', NULL, NULL, 0, 0, \
+                    NULL, NULL, NULL, 'old lesson body', 1000, 1000, NULL, NULL, NULL)",
+                [],
+            )
+            .unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let listed = store
+            .list_entries(default_query(NotebookEntryKind::Lesson))
+            .await
+            .unwrap();
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        assert_eq!(listed.entries.len(), 1);
+        assert_eq!(listed.entries[0].source_id, None);
+        assert_eq!(listed.entries[0].origin_label, None);
+
+        let written = store
+            .coach_write_entry(CoachWriteEntryInput {
+                turn_id: "turn-lesson".into(),
+                kind: NotebookEntryKind::Lesson,
+                title: "Coach lesson".into(),
+                body: "A lesson the Coach wrote.".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(written.kind, NotebookEntryKind::Lesson);
+        assert_eq!(written.writer, NotebookEntryWriter::Coach);
+        let backup = coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V15_BACKUP_NAME);
+        assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V14);
+    }
+
+    #[tokio::test]
+    async fn a_failed_v15_migration_leaves_the_notebook_at_v14() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v14_schema_sql()).unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
+        assert_eq!(
+            store
+                .list_entries(default_query(NotebookEntryKind::Note))
+                .await,
+            Err(NotebookError::Unavailable)
+        );
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V14);
+        assert!(coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V15_BACKUP_NAME)
+            .exists());
     }
 }

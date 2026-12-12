@@ -223,6 +223,7 @@ fn list() -> LookupList {
         databases: vec![LookupDatabaseInput {
             handle: handle("mega-handle"),
             title: "Mega".into(),
+            source_key: Some("database:mega.db3".into()),
             games: None,
             reference: false,
             own_games: false,

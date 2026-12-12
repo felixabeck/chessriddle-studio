@@ -288,6 +288,20 @@ describe("reviewDocuments (O6)", () => {
         expect(idListed).not.toBe(idEditedTc);
     });
 
+    test("shared content-id fixture matches the native SHA-256 of JSON.stringify", async () => {
+        const digest = await computeGameContentId({
+            white: 'O\'Brien "quote" \u0001 café\u2028\u2029',
+            black: "backslash\\end",
+            date: "2024.12.12",
+            time: null,
+            result: "1-0",
+            time_control: null,
+            fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            moves: "1. e4 e5",
+        });
+        expect(digest).toBe("b8073d7eac01d94bb5b6176949b4e18ef9f9ceb1c8a81e670da4580d1341d7d2");
+    });
+
     test("fingerprint hash (analysis key) is equal for the same game loaded from a database and from a PGN file", async () => {
         const moves = [
             { san: "e4" },
