@@ -3,7 +3,7 @@ import { notifications } from "@mantine/notifications";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { LinkedGameLocator } from "@/bindings";
+import type { LinkedGameLocator, NormalizedGame } from "@/bindings";
 import {
   NotebookEntryDialog,
   type NotebookDialogCreateOrigin,
@@ -28,6 +28,20 @@ import { type GameHeaders, getBoardState, locateBoardState } from "@/utils/treeR
 // Longer than default so the user has time to click the action link to the Lessons tab.
 const SAVED_NOTICE_AUTO_CLOSE_MS = 6000;
 
+type PrefetchedStoredGame =
+  | { status: "found"; sourceId: string; game: NormalizedGame }
+  | { status: "miss"; reason: StoredGameMissReason }
+  | { status: "cancelled" }
+  | { status: "load-failed"; message: string };
+
+const EMPTY_ORIGIN: NotebookDialogCreateOrigin = {
+  sourceId: null,
+  contentId: null,
+  rowNumberHint: null,
+  originLabel: null,
+  originWhite: null,
+};
+
 export default function SavePositionToNotebookModal({
   opened,
   onClose,
@@ -45,7 +59,8 @@ export default function SavePositionToNotebookModal({
   const navigate = useNavigate();
   const store = useContext(TreeStateContext)!;
   const [groups, setGroups] = useState<string[]>([]);
-  const originRef = useRef<Promise<NotebookDialogCreateOrigin | null> | null>(null);
+  const storedRef = useRef<Promise<PrefetchedStoredGame> | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   // Snapshot the selected move, orientation, following line and headers read-only on open (D7).
   const initialDraft = useMemo(() => {
@@ -66,7 +81,7 @@ export default function SavePositionToNotebookModal({
 
   useEffect(() => {
     if (!opened) {
-      originRef.current = null;
+      storedRef.current = null;
       return;
     }
     let cancelled = false;
@@ -95,26 +110,35 @@ export default function SavePositionToNotebookModal({
   }, [opened]);
 
   useEffect(() => {
-    if (!opened) return;
-    const positionFen = initialDraft?.positionFen;
-    const originKind = gameOrigin?.kind ?? "none";
+    if (!opened) {
+      storedRef.current = null;
+      abortRef.current = null;
+      return;
+    }
     const controller = new AbortController();
-    originRef.current = resolveLessonOrigin({
+    abortRef.current = controller;
+    storedRef.current = prefetchStoredGame({
       gameOrigin,
       linkedSource: linkedSource ?? store.getState().linkedSource ?? null,
       headers: headers ?? store.getState().headers,
-      positionFen,
       signal: controller.signal,
-      originKind,
     });
     return () => {
       controller.abort();
     };
-  }, [opened, gameOrigin, linkedSource, headers, initialDraft?.positionFen, store]);
+  }, [opened, gameOrigin, linkedSource, headers, store]);
 
-  const getCreateOrigin = useCallback(async () => {
-    return (await originRef.current) ?? null;
-  }, []);
+  const getCreateOrigin = useCallback(
+    async (positionFen: string | null): Promise<NotebookDialogCreateOrigin> => {
+      return resolveLessonOrigin({
+        stored: storedRef.current,
+        positionFen: positionFen ?? undefined,
+        signal: abortRef.current?.signal,
+        originKind: gameOrigin?.kind ?? "none",
+      });
+    },
+    [gameOrigin],
+  );
 
   const handleSaved = useCallback(() => {
     onClose();
@@ -178,32 +202,16 @@ function storedGameMissCause(reason: StoredGameMissReason): string {
   }
 }
 
-async function resolveLessonOrigin(params: {
+async function prefetchStoredGame(params: {
   gameOrigin?: GameOrigin;
   linkedSource: LinkedGameLocator | null;
   headers: GameHeaders;
-  positionFen: string | undefined;
   signal: AbortSignal;
-  originKind: string;
-}): Promise<NotebookDialogCreateOrigin | null> {
-  const empty: NotebookDialogCreateOrigin = {
-    sourceId: null,
-    contentId: null,
-    rowNumberHint: null,
-    originLabel: null,
-    originWhite: null,
-  };
-  const warn = (cause: string) => {
-    warnSafely(`Save position: ${cause} (${params.originKind})`);
-  };
-  if (!params.positionFen) {
-    warn("no saved position");
-    return empty;
-  }
+}): Promise<PrefetchedStoredGame> {
   try {
     const list = await getDatabases({ signal: params.signal });
-    if (params.signal.aborted) return empty;
-    const stored = await storedGameOfTab({
+    if (params.signal.aborted) return { status: "cancelled" };
+    return await storedGameOfTab({
       gameOrigin: params.gameOrigin,
       tree: { headers: params.headers, linkedSource: params.linkedSource },
       deps: {
@@ -213,22 +221,60 @@ async function resolveLessonOrigin(params: {
         signal: params.signal,
       },
     });
-    if (params.signal.aborted) return empty;
-    if (stored.status !== "found") {
-      warn(storedGameMissCause(stored.reason));
-      return empty;
+  } catch (error) {
+    if (params.signal.aborted || isCancelledError(error)) return { status: "cancelled" };
+    return { status: "load-failed", message: safeFailureContext(error).message };
+  }
+}
+
+async function resolveLessonOrigin(params: {
+  stored: Promise<PrefetchedStoredGame> | null;
+  positionFen: string | undefined;
+  signal?: AbortSignal;
+  originKind: string;
+}): Promise<NotebookDialogCreateOrigin> {
+  const warn = (cause: string) => {
+    warnSafely(`Save position: ${cause} (${params.originKind})`);
+  };
+  const cancelled = () => {
+    warn("cancelled");
+    return EMPTY_ORIGIN;
+  };
+  if (!params.positionFen) {
+    warn("no saved position");
+    return EMPTY_ORIGIN;
+  }
+  if (params.signal?.aborted) return cancelled();
+  if (!params.stored) {
+    warn("no stored game origin");
+    return EMPTY_ORIGIN;
+  }
+  try {
+    const stored = await params.stored;
+    if (params.signal?.aborted || stored.status === "cancelled") return cancelled();
+    if (stored.status === "load-failed") {
+      warnSafely(`Save position: load failed (${params.originKind}) (${stored.message})`);
+      return EMPTY_ORIGIN;
     }
-    const tree = await databaseGameToTree(stored.game, undefined, { signal: params.signal });
-    if (params.signal.aborted) return empty;
+    if (stored.status === "miss") {
+      warn(storedGameMissCause(stored.reason));
+      return EMPTY_ORIGIN;
+    }
+    const tree = await databaseGameToTree(
+      stored.game,
+      undefined,
+      params.signal ? { signal: params.signal } : undefined,
+    );
+    if (params.signal?.aborted) return cancelled();
     const found = locateBoardState(tree.root, [], getBoardState(params.positionFen));
     if (!found) {
       warn("position not in stored game");
-      return empty;
+      return EMPTY_ORIGIN;
     }
     const triple = await originFromLoadedGame(stored.sourceId, stored.game);
     if (!triple) {
       warn("hash failed");
-      return empty;
+      return EMPTY_ORIGIN;
     }
     return {
       sourceId: triple.sourceId,
@@ -238,10 +284,10 @@ async function resolveLessonOrigin(params: {
       originWhite: lessonOriginWhite(stored.game),
     };
   } catch (error) {
-    if (params.signal.aborted || isCancelledError(error)) return empty;
+    if (params.signal?.aborted || isCancelledError(error)) return cancelled();
     warnSafely(
       `Save position: load failed (${params.originKind}) (${safeFailureContext(error).message})`,
     );
-    return empty;
+    return EMPTY_ORIGIN;
   }
 }

@@ -1,6 +1,13 @@
 import { createStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { DatabaseHandle, NormalizedGame, OpenedLinkedGame } from "@/bindings";
+import type {
+    CollectionDescriptor,
+    DatabaseHandle,
+    NormalizedGame,
+    OpenedLinkedGame,
+} from "@/bindings";
+import { resolveSourceDatabase } from "@/utils/coach/gameSources";
+import type { DatabaseList, ManagedDatabaseInfo } from "@/utils/db";
 import {
     activeTabAtom,
     closingTabsAtom,
@@ -679,7 +686,8 @@ describe("landing on the move that left the repertoire (sheet row 58)", () => {
 });
 
 describe("openReviewedGame landingFen and listing walk after a rebuild", () => {
-    const collectionHandle = { id: { id: "col-new" }, kind: "database" } as DatabaseHandle;
+    const rebuiltHandle = { id: { id: "col-new" }, kind: "database" } as DatabaseHandle;
+    const oldHandle = { id: { id: "col-old" }, kind: "database" } as DatabaseHandle;
 
     test("an origin stored before new handles and a rebuilt collection still opens at the lesson FEN", async () => {
         const stored = makeGame({ id: 77, white: "Capablanca" });
@@ -687,7 +695,38 @@ describe("openReviewedGame landingFen and listing walk after a rebuild", () => {
         const contentId = await computeGameContentId(stored);
         const store = createStore();
         const openGame = vi.fn().mockResolvedValue("tab-lesson");
-        const getGames = vi.fn().mockResolvedValue({ data: [stored], count: null });
+        const collection = {
+            id: "col-1",
+            name: "Capablanca",
+            status: "ready",
+            database: rebuiltHandle,
+            account: { provider: "chesscom", account: "capablanca" },
+        } as CollectionDescriptor;
+        const listing: DatabaseList = {
+            databases: [
+                {
+                    type: "success",
+                    filename: "old.db3",
+                    title: "Old copy",
+                    file: oldHandle,
+                } as ManagedDatabaseInfo,
+                {
+                    type: "success",
+                    filename: "capablanca-rebuilt.db3",
+                    title: "Capablanca",
+                    file: rebuiltHandle,
+                    collection,
+                } as ManagedDatabaseInfo,
+            ],
+            folders: [],
+            unread: [],
+            workspaceFilenames: ["old.db3", "capablanca-rebuilt.db3"],
+            root: { id: { id: "root" }, kind: "databaseRoot" } as DatabaseList["root"],
+        };
+        const getGames = vi.fn(async (database: DatabaseHandle) => {
+            if (database !== rebuiltHandle) return { data: [], count: null };
+            return { data: [stored], count: null };
+        });
 
         const result = await openReviewedGame(
             {
@@ -698,10 +737,10 @@ describe("openReviewedGame landingFen and listing walk after a rebuild", () => {
                 narrowToPlayer: "Capablanca",
             },
             {
-                resolveDatabase: async () => ({
-                    database: collectionHandle,
-                    databaseTitle: "Capablanca",
-                }),
+                resolveDatabase: (sourceId) =>
+                    resolveSourceDatabase(sourceId, {
+                        listDatabases: async () => listing,
+                    }),
                 getDbGame: vi.fn().mockResolvedValue({ kind: "found", game: other }),
                 getGames,
                 openGame,
@@ -716,7 +755,7 @@ describe("openReviewedGame landingFen and listing walk after a rebuild", () => {
         expect(result).toEqual({ status: "opened", tabId: "tab-lesson" });
         expect(openGame).toHaveBeenCalledWith(expect.objectContaining({ game: stored }));
         expect(getGames).toHaveBeenCalledWith(
-            collectionHandle,
+            rebuiltHandle,
             expect.objectContaining({ playerName: "Capablanca" }),
             expect.anything(),
         );

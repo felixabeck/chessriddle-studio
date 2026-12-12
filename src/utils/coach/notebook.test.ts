@@ -722,6 +722,19 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
         expect(fromBook!.headers.white).toBe("");
         expect(fromBook!.headers.black).toBe("");
         expect(fromBook!.headers.fen).toBe(start);
+
+        const tripleWithoutLabel = buildLessonAnalysisTree({
+            title: "Isolani",
+            positionFen: start,
+            orientation: "white",
+            lineSan: [],
+            source: "Silman",
+            sourceId: "database:ref.db3",
+            contentId: "a".repeat(64),
+            rowNumberHint: 57216,
+            originLabel: "  ",
+        });
+        expect(tripleWithoutLabel!.headers.site).toBe("Silman");
     });
 
     test("resolveTakeawayRequest handles first move, Black to move, non-standard start FEN, Review/menu text, and rejects root/side/out-of-range paths", async () => {

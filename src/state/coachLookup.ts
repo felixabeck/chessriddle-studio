@@ -169,25 +169,35 @@ export function buildLookupInput(
     ownGames: ReadonlySet<string>,
 ): PersonalLookupInput {
     const reference = referenceDb ? databaseHandleKey(referenceDb) : null;
-    const seen = new Set<string>();
-    const listed: LookupDatabaseInput[] = [];
+    const seenHandle = new Set<string>();
+    const candidates: Extract<ManagedDatabaseInfo, { type: "success" }>[] = [];
     for (const database of databases) {
-        if (listed.length >= MAX_LOOKUP_DATABASES) break;
+        if (candidates.length >= MAX_LOOKUP_DATABASES) break;
         if (database.type !== "success") continue;
         if (!isLookupOn(preference, lookupSourceOf(database))) continue;
         const key = databaseHandleKey(database.file);
-        if (seen.has(key)) continue;
-        seen.add(key);
+        if (seenHandle.has(key)) continue;
+        seenHandle.add(key);
+        candidates.push(database);
+    }
+    const sourceKeyCounts = new Map<string, number>();
+    for (const database of candidates) {
         const sourceKey = lookupSourceKey(lookupSourceOf(database));
-        listed.push({
+        sourceKeyCounts.set(sourceKey, (sourceKeyCounts.get(sourceKey) ?? 0) + 1);
+    }
+    const listed: LookupDatabaseInput[] = candidates.map((database) => {
+        const key = databaseHandleKey(database.file);
+        const sourceKey = lookupSourceKey(lookupSourceOf(database));
+        const isUniqueKey = (sourceKeyCounts.get(sourceKey) ?? 0) === 1;
+        return {
             handle: database.file,
             title: titleOf(database),
-            ...(validSourceId(sourceKey) ? { sourceKey } : {}),
+            ...(isUniqueKey && validSourceId(sourceKey) ? { sourceKey } : {}),
             games: database.game_count,
             reference: key === reference,
             ownGames: ownGames.has(key),
-        });
-    }
+        };
+    });
     return { kind: "list", databases: listed };
 }
 

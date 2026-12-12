@@ -1834,7 +1834,6 @@ impl PersonalTools {
         origin: Option<&str>,
         tool: &str,
     ) -> Result<Result<ResolvedLessonChange, String>, CoachError> {
-        let clear_origin = origin == Some("none");
         let resolved = match self.resolve_position(position, tool).await? {
             Ok(resolved) => resolved,
             Err(refusal) => return Ok(Err(refusal)),
@@ -1860,7 +1859,10 @@ impl PersonalTools {
         let resolved_origin = resolved
             .as_ref()
             .and_then(|resolved| resolved.origin.clone());
-        let clear_origin = resolved_origin.is_none() && clear_origin;
+        // A new from_game replaces the stored origin, including when it yields none (`board`,
+        // or a look-up database with no sourceKey). A new fen keeps the stored origin.
+        let from_game = position.is_some_and(|position| position.from_game.is_some());
+        let clear_origin = origin == Some("none") || (from_game && resolved_origin.is_none());
         Ok(Ok(ResolvedLessonChange {
             position_fen: resolved.map(|resolved| resolved.fen),
             orientation,
@@ -3945,6 +3947,146 @@ mod tests {
             review_entry.orientation,
             Some(crate::db::BoardOrientation::White)
         );
+    }
+
+    #[tokio::test]
+    async fn change_note_from_game_without_origin_clears_the_stored_origin() {
+        use crate::coach::personal_databases::tests::{alias_of, entry, listed, Fake};
+        use crate::coach::personal_databases::LookupDatabases;
+        use crate::coach::personal_game_links::new_resolved_turn_games;
+        use crate::infra::path_authority::AppDataDir;
+
+        const AFTER_E4: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+        const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        let (store, _dir) = test_notebook();
+        let cache_dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test_default(AppDataDir::for_test(cache_dir.path()));
+        let mut no_key = entry("plain", "Plain");
+        no_key.source_key = None;
+        let list = listed(vec![entry("club", "Club"), no_key]);
+        let club = alias_of(&list, 0);
+        let plain = alias_of(&list, 1);
+        let stored = crate::db::NormalizedGame {
+            orientation: None,
+            scoresheet_photos: None,
+            stamp: None,
+            linked: None,
+            id: 7,
+            fen: AFTER_E4.into(),
+            event: "Club championship".into(),
+            event_id: 1,
+            site: "Berlin".into(),
+            site_id: 1,
+            date: Some("2026.05.01".into()),
+            time: None,
+            round: None,
+            white: "Doe, Jane".into(),
+            white_id: 7,
+            white_elo: Some(2010),
+            black: "Roe, Rick".into(),
+            black_id: 8,
+            black_elo: None,
+            result: crate::db::Outcome::WhiteWin,
+            time_control: None,
+            eco: Some("B90".into()),
+            ply_count: Some(2),
+            moves: "c5 Nf3".into(),
+        };
+        let fake = Arc::new(Fake {
+            game: Some(stored),
+            ..Fake::default()
+        });
+        let board = GameLine::new(START, &["e2e4".into(), "c7c5".into()]).unwrap();
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            Arc::new(MaterialFileStore::new()),
+            "turn-clear-origin".into(),
+        )
+        .with_lesson_context(
+            list,
+            cache,
+            1,
+            Vec::new(),
+            Some(fake as Arc<dyn LookupDatabases>),
+            Some(board),
+            new_resolved_turn_games(),
+            CancellationToken::new(),
+        );
+
+        let board_written = tool_json(
+            &mut tools,
+            WRITE_NOTE,
+            json!({
+                "kind": "lesson",
+                "title": "Has origin",
+                "body": "Black to move.",
+                "position": { "from_game": { "game": format!("{club}:7"), "move": "1... c5" } },
+            }),
+        )
+        .await;
+        assert_eq!(board_written["status"], "written", "{board_written}");
+        let board_id = board_written["id"].as_str().unwrap().to_owned();
+        let before_board = store.get_entry(board_id.clone()).await.unwrap().unwrap();
+        assert_eq!(before_board.source_id.as_deref(), Some("database:club.db3"));
+
+        let board_changed = tool_json(
+            &mut tools,
+            CHANGE_NOTE,
+            json!({
+                "id": board_id,
+                "title": "Has origin",
+                "body": "From the board.",
+                "position": { "from_game": { "game": "board", "move": "1. e4" } },
+            }),
+        )
+        .await;
+        assert_eq!(board_changed["status"], "changed", "{board_changed}");
+        let after_board = store.get_entry(board_id).await.unwrap().unwrap();
+        assert_eq!(after_board.position_fen.as_deref(), Some(START));
+        assert_eq!(after_board.source_id, None);
+        assert_eq!(after_board.content_id, None);
+        assert_eq!(after_board.row_number_hint, None);
+        assert_eq!(after_board.origin_label, None);
+        assert_eq!(after_board.origin_white, None);
+
+        let keyless_written = tool_json(
+            &mut tools,
+            WRITE_NOTE,
+            json!({
+                "kind": "lesson",
+                "title": "Has origin too",
+                "body": "Black to move.",
+                "position": { "from_game": { "game": format!("{club}:7"), "move": "1... c5" } },
+            }),
+        )
+        .await;
+        assert_eq!(keyless_written["status"], "written", "{keyless_written}");
+        let keyless_id = keyless_written["id"].as_str().unwrap().to_owned();
+        let before_keyless = store.get_entry(keyless_id.clone()).await.unwrap().unwrap();
+        assert_eq!(
+            before_keyless.source_id.as_deref(),
+            Some("database:club.db3")
+        );
+
+        let keyless_changed = tool_json(
+            &mut tools,
+            CHANGE_NOTE,
+            json!({
+                "id": keyless_id,
+                "title": "Has origin too",
+                "body": "No source key.",
+                "position": { "from_game": { "game": format!("{plain}:7"), "move": "1... c5" } },
+            }),
+        )
+        .await;
+        assert_eq!(keyless_changed["status"], "changed", "{keyless_changed}");
+        let after_keyless = store.get_entry(keyless_id).await.unwrap().unwrap();
+        assert_eq!(after_keyless.position_fen.as_deref(), Some(AFTER_E4));
+        assert_eq!(after_keyless.source_id, None);
+        assert_eq!(after_keyless.content_id, None);
+        assert_eq!(after_keyless.row_number_hint, None);
+        assert_eq!(after_keyless.origin_label, None);
+        assert_eq!(after_keyless.origin_white, None);
     }
 
     #[tokio::test]

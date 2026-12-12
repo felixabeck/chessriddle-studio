@@ -261,6 +261,27 @@ describe("the turn's list", () => {
         expect(short.kind === "list" && short.databases[0].sourceKey).toBe("database:club.db3");
     });
 
+    test("omits sourceKey when two listed files share a name", () => {
+        const first = database("games.db3", "Club A");
+        first.file = handle("folder-a");
+        const second = database("games.db3", "Club B");
+        second.file = handle("folder-b");
+        const unique = database("mega.db3", "Mega");
+        const input = buildLookupInput(
+            [first, second, unique],
+            DEFAULT_COACH_LOOKUP,
+            null,
+            new Set(),
+        );
+        expect(input.kind).toBe("list");
+        if (input.kind !== "list") return;
+        expect(input.databases).toHaveLength(3);
+        expect(input.databases[0].sourceKey).toBeUndefined();
+        expect(input.databases[1].sourceKey).toBeUndefined();
+        expect(input.databases[2].sourceKey).toBe("database:mega.db3");
+        expect(input.databases.map((db) => db.title)).toEqual(["Club A", "Club B", "Mega"]);
+    });
+
     test("the reference database follows the switch, and the listing is read only when needed", async () => {
         const reference = handle("mega.db3");
         const listing = vi.fn(async () => [database("mega.db3", "Mega")]);

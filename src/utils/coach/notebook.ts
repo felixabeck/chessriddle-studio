@@ -277,9 +277,10 @@ function isAsciiPrintable(value: string): boolean {
 }
 
 /**
- * Validates a lesson position with the same setup validation the analysis board uses
- * (`positionFromFen`) and returns it in normalised form (`normalizeFen`, which drops impossible
- * en-passant squares).
+ * Validates a lesson position the same way native `validate_lesson_position_fen` does: analysis-board
+ * setup (`positionFromFen`), clock clamp (halfmove 150, fullmove 9999), then
+ * `makeFen(position.toSetup())` so stored FENs stay byte-equal to native (`normalizeFen` drops
+ * impossible en passant).
  */
 export function validateLessonPosition(rawFen: string): LessonPositionValidation {
     if (hasControlChars(rawFen)) {
@@ -484,19 +485,21 @@ export function formatLessonLine(
 
 /**
  * Appends a legal `move` after the line's last legal token and formats the result from
- * `positionFen`. Returns `null` when the move is illegal from that prefix or the cap is full.
+ * `positionFen`. `startPosition` is the lesson start (the validated position), not the position
+ * after the typed prefix. Returns `null` when the move is illegal from that prefix or the cap is
+ * full.
  */
 export function appendLessonLineMove(
     positionFen: string,
-    position: Chess,
+    startPosition: Chess,
     lineText: string,
     move: Move,
 ): string | null {
-    const progress = legalLessonLinePrefix(position, lineText);
+    const progress = legalLessonLinePrefix(startPosition, lineText);
     if (progress.moves.length >= NOTEBOOK_MAX_LINE_MOVES) {
         return null;
     }
-    const cursor = position.clone();
+    const cursor = startPosition.clone();
     for (const step of progress.steps) {
         cursor.play(step.move);
     }
@@ -512,9 +515,14 @@ export function appendLessonLineMove(
 
 /**
  * Drops the last legal move of a typed line and formats the remainder from `positionFen`.
+ * `startPosition` is the lesson start (the validated position).
  */
-export function takeBackLessonLine(positionFen: string, position: Chess, lineText: string): string {
-    const progress = legalLessonLinePrefix(position, lineText);
+export function takeBackLessonLine(
+    positionFen: string,
+    startPosition: Chess,
+    lineText: string,
+): string {
+    const progress = legalLessonLinePrefix(startPosition, lineText);
     if (progress.moves.length === 0) {
         return "";
     }
@@ -675,6 +683,10 @@ function appendReplayedSteps(root: TreeNode, steps: readonly ReplayedLessonStep[
  * Builds an analysis `TreeState` for opening a lesson on a new board tab (N3). Returns `null` if
  * the stored position no longer passes setup validation. If the stored line no longer replays,
  * the position still opens without the line.
+ *
+ * Headers (d-20261213-02): Event is the lesson title; Site is the origin label when the origin
+ * triple is well-formed and the label is non-empty (the same rule as the notebook card), otherwise
+ * the free-text source; White and Black stay empty.
  */
 export function buildLessonAnalysisTree(
     entry: Pick<NotebookEntry, "positionFen" | "orientation" | "lineSan"> &
@@ -692,8 +704,9 @@ export function buildLessonAnalysisTree(
     const tree = defaultTree(validated.fen);
     tree.headers.orientation = entry.orientation === "black" ? "black" : "white";
     tree.headers.event = entry.title ?? "";
-    if (wellFormedNoteOrigin(entry)) {
-        tree.headers.site = entry.originLabel ?? "";
+    const originLabel = entry.originLabel?.trim() || "";
+    if (wellFormedNoteOrigin(entry) && originLabel) {
+        tree.headers.site = originLabel;
     } else if (entry.source) {
         tree.headers.site = entry.source;
     }

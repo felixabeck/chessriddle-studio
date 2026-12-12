@@ -177,7 +177,7 @@ export function NotebookEntryDialog({
   lockKind?: boolean;
   entry: NotebookEntry | null;
   initialDraft?: NotebookDialogInitialDraft;
-  getCreateOrigin?: () => Promise<NotebookDialogCreateOrigin | null>;
+  getCreateOrigin?: (positionFen: string | null) => Promise<NotebookDialogCreateOrigin>;
   groups: string[];
   onClose: () => void;
   onSaved: (saved: NotebookEntry) => void;
@@ -352,7 +352,8 @@ export function NotebookEntryDialog({
       }
     }
     try {
-      const createdOrigin = mode === "create" && getCreateOrigin ? await getCreateOrigin() : null;
+      const createdOrigin =
+        mode === "create" && getCreateOrigin ? await getCreateOrigin(normalizedPositionFen) : null;
       const payload = {
         title: title.trim(),
         body,

@@ -407,7 +407,9 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
     await act(async () => {
       (document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
     });
-    await act(async () => {});
+    await vi.waitFor(() => {
+      expect(mocks.notebookCreateEntry).toHaveBeenCalled();
+    });
 
     expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -526,7 +528,9 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
     await act(async () => {
       (document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
     });
-    await act(async () => {});
+    await vi.waitFor(() => {
+      expect(mocks.notebookCreateEntry).toHaveBeenCalled();
+    });
   }
 
   test("no stored origin, listing miss, and load failure create with an empty origin", async () => {
@@ -587,5 +591,236 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
         originWhite: null,
       }),
     );
+  });
+
+  const emptyOrigin = {
+    sourceId: null,
+    contentId: null,
+    rowNumberHint: null,
+    originLabel: null,
+    originWhite: null,
+  };
+
+  function sideRadio(color: "white" | "black") {
+    return document.querySelector(
+      `[data-testid="notebook-dialog-side-to-move"] input[value="${color}"]`,
+    ) as HTMLInputElement;
+  }
+
+  async function clearLineAndSave() {
+    const lineInput = document.querySelector(
+      '[data-testid="notebook-dialog-line"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      setNativeValue(lineInput, "");
+    });
+    const titleInput = document.querySelector(
+      '[data-testid="notebook-dialog-title"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      setNativeValue(titleInput, "Sicilian");
+    });
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
+    });
+    await vi.waitFor(() => {
+      expect(mocks.notebookCreateEntry).toHaveBeenCalled();
+    });
+  }
+
+  test("changing Side to move after opening saves without origin", async () => {
+    mocks.getDbGame.mockResolvedValue({ kind: "found", game: storedGame() });
+    mocks.notebookCreateEntry.mockResolvedValue({
+      id: "l-side",
+      kind: "lesson",
+      writer: "user",
+      title: "Sicilian",
+      body: "",
+      group: null,
+      source: null,
+      inFocus: false,
+      archived: false,
+      positionFen: null,
+      orientation: "black",
+      lineSan: [],
+      createdAt: 1,
+      updatedAt: 1,
+      pictureId: null,
+      whenToUse: null,
+      coachChanged: false,
+      ...emptyOrigin,
+    });
+    const treeStore = makeTreeStore([0]);
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={treeStore}>
+          <MantineProvider env="test">
+            <SavePositionToNotebookModal opened onClose={vi.fn()} gameOrigin={GAME_ORIGIN} />
+          </MantineProvider>
+        </TreeStateContext.Provider>,
+      );
+    });
+    await act(async () => {});
+    expect(sideRadio("black").checked).toBe(true);
+    await act(async () => {
+      sideRadio("white").click();
+    });
+    await act(async () => {});
+    await clearLineAndSave();
+    expect(
+      mocks.warnSafely.mock.calls.some((call) =>
+        String(call[0]).includes("position not in stored game"),
+      ),
+    ).toBe(true);
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(expect.objectContaining(emptyOrigin));
+  });
+
+  test("an earlier main-line position is saved with origin", async () => {
+    const game = storedGame();
+    mocks.getDbGame.mockResolvedValue({ kind: "found", game });
+    mocks.notebookCreateEntry.mockImplementation(async (input: Partial<NotebookEntry>) => ({
+      id: "l-earlier",
+      kind: "lesson",
+      writer: "user",
+      title: input.title ?? "",
+      body: "",
+      group: null,
+      source: input.source ?? null,
+      inFocus: false,
+      archived: false,
+      positionFen: input.positionFen ?? null,
+      orientation: input.orientation ?? "white",
+      lineSan: input.lineSan ?? [],
+      createdAt: 1,
+      updatedAt: 1,
+      pictureId: null,
+      whenToUse: null,
+      coachChanged: false,
+      sourceId: input.sourceId ?? null,
+      contentId: input.contentId ?? null,
+      rowNumberHint: input.rowNumberHint ?? null,
+      originLabel: input.originLabel ?? null,
+      originWhite: input.originWhite ?? null,
+    }));
+    const treeStore = makeTreeStore([0, 0]);
+    const startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={treeStore}>
+          <MantineProvider env="test">
+            <SavePositionToNotebookModal opened onClose={vi.fn()} gameOrigin={GAME_ORIGIN} />
+          </MantineProvider>
+        </TreeStateContext.Provider>,
+      );
+    });
+    await act(async () => {});
+    const lineInput = document.querySelector(
+      '[data-testid="notebook-dialog-line"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      setNativeValue(lineInput, "");
+    });
+    await act(async () => {});
+    const positionInput = document.querySelector(
+      '[data-testid="notebook-dialog-position"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      setNativeValue(positionInput, startFen);
+    });
+    await act(async () => {});
+    const titleInput = document.querySelector(
+      '[data-testid="notebook-dialog-title"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      setNativeValue(titleInput, "Sicilian");
+    });
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
+    });
+    await vi.waitFor(() => {
+      expect(mocks.notebookCreateEntry).toHaveBeenCalled();
+    });
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceId: "database:mine.db3",
+        originLabel: "Capablanca – Treybal, Karlsbad 1929",
+        originWhite: "Capablanca",
+        rowNumberHint: 12,
+        positionFen: startFen,
+      }),
+    );
+  });
+
+  test("a cancelled origin resolve logs and creates with an empty origin", async () => {
+    mocks.getDbGame.mockImplementation(
+      (_database, _gameId, _linked, options?: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          const fail = () => reject(new DOMException("aborted", "AbortError"));
+          if (options?.signal?.aborted) fail();
+          else options?.signal?.addEventListener("abort", fail);
+        }),
+    );
+    mocks.notebookCreateEntry.mockResolvedValue({
+      id: "l-cancelled",
+      kind: "lesson",
+      writer: "user",
+      title: "Sicilian",
+      body: "",
+      group: null,
+      source: null,
+      inFocus: false,
+      archived: false,
+      positionFen: null,
+      orientation: "black",
+      lineSan: [],
+      createdAt: 1,
+      updatedAt: 1,
+      pictureId: null,
+      whenToUse: null,
+      coachChanged: false,
+      ...emptyOrigin,
+    });
+    const treeStore = makeTreeStore([0, 0]);
+    const onClose = vi.fn();
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={treeStore}>
+          <MantineProvider env="test">
+            <SavePositionToNotebookModal opened onClose={onClose} gameOrigin={GAME_ORIGIN} />
+          </MantineProvider>
+        </TreeStateContext.Provider>,
+      );
+    });
+    await act(async () => {});
+    const titleInput = document.querySelector(
+      '[data-testid="notebook-dialog-title"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      setNativeValue(titleInput, "Sicilian");
+    });
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={treeStore}>
+          <MantineProvider env="test">
+            <SavePositionToNotebookModal
+              opened={false}
+              onClose={onClose}
+              gameOrigin={GAME_ORIGIN}
+            />
+          </MantineProvider>
+        </TreeStateContext.Provider>,
+      );
+    });
+    await vi.waitFor(() => {
+      expect(mocks.notebookCreateEntry).toHaveBeenCalled();
+    });
+    expect(mocks.warnSafely.mock.calls.some((call) => String(call[0]).includes("cancelled"))).toBe(
+      true,
+    );
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(expect.objectContaining(emptyOrigin));
   });
 });
