@@ -17828,7 +17828,7 @@ Former private decision identifier: d-20261029-14
 * **Chosen:** One PGN game (T1 of the plan). Transpositions stay separate branches with the existing transposition marker (`d-20261126-19`); counts and training place a transposed card at its first occurrence in tree order.
 * **Rejected:** A position-keyed graph: it has no canonical PGN, no move numbers and no per-edge comments, and every reader of repertoire files (index, Coach context, opponent preparation, Library sync, the whole tree code) works on `TreeNode`.
 * **Reason:** Every existing reader keeps working on the one game, and the file stays a portable PGN. Reversal path: a position-keyed graft in the merger.
-* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-repertoire-single-tree (agy-reviewed, four rounds), recorded by the build session for phases 1 to 4 · **Superseded-by:** -
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-repertoire-single-tree (agy-reviewed, four rounds), recorded by the build session for phases 1 to 4 · **Superseded-by:** d-20261212-05
 
 ### d-20261201-13 — Where do position names and the keep-both mark live?
 
@@ -17865,7 +17865,7 @@ Former private decision identifier: d-20261029-14
 * **Rejected:** Accepting a kept reply found at any occurrence of the position.
 * **Reason:** A reply kept in another branch has no move to play at the card's node, so the session could not continue from it. Reversal path: graft the kept reply onto the card's node before accepting it.
 * **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-repertoire-single-tree, recorded by the build session for phases 1 to 4 · **Superseded-by:** d-20261202-79
-<!-- ledger-meta {"command":"record-decision","effect_lines":53,"effect_sha256":"64b5910c6f400eeb51cfc06c421680216c918f5d95c9082d48b67dff90d942a7","input_sha256":"6bde00d8ff55686e9a7399f4590a8c3b7a78fa0beca2276e0094ca57c60933ee","kind":"mutation-receipt","operation":"d59f172acd32770b1c61f7e6debe95400abd554ca2768ab0c8c22978b856c253","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-11","d-20261201-12","d-20261201-13","d-20261201-14","d-20261201-15","d-20261201-16"],"target":"decisions-ledger","v":1} -->
+<!-- ledger-meta {"command":"record-decision","effect_lines":53,"effect_sha256":"a92ab4fff939d7bea3a42f280eaec9212451e6f2bd0aa54efbd9f3bd957058e1","input_sha256":"6bde00d8ff55686e9a7399f4590a8c3b7a78fa0beca2276e0094ca57c60933ee","kind":"mutation-receipt","operation":"d59f172acd32770b1c61f7e6debe95400abd554ca2768ab0c8c22978b856c253","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-11","d-20261201-12","d-20261201-13","d-20261201-14","d-20261201-15","d-20261201-16"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261201-18 — Does the single-tree repertoire's phases 1 to 4 growth on top of version history justify raising the largest-lazy ceiling to 660,000 B and the total to 3,350,000 B?
 
