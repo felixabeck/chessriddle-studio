@@ -4437,7 +4437,7 @@ reference?: boolean;
  */
 ownGames?: boolean }
 /**
- * The summary of a material's attached file: everything the renderer learns of it.
+ * The summary of a material's attached file as the card shows it (name, kind, part count, cut).
  */
 export type MaterialFileInfo = { materialId: string; 
 /**
