@@ -859,27 +859,39 @@ export async function assertButtonGlyphsUnclipped(
                 !label.closest(".mantine-Button-root[data-loading]"),
         );
         if (labels.length === 0 && !allowNone) found.push("no rendered Button label to check");
-        for (const label of labels) {
+        const clipOffenders = (clipper: Element, lines: DOMRect[], role: string, text: string) => {
+            const style = getComputedStyle(clipper);
+            if (style.overflowY === "visible") return;
+            const box = clipper.getBoundingClientRect();
+            const top = box.top + parseFloat(style.borderTopWidth);
+            const bottom = box.bottom - parseFloat(style.borderBottomWidth);
+            for (const line of lines) {
+                if (line.top < top - 0.01 || line.bottom > bottom + 0.01) {
+                    found.push(
+                        `"${text}": glyphs ${line.top}-${line.bottom}, ` +
+                            `${role} clips at ${top}-${bottom}`,
+                    );
+                }
+            }
+        };
+        const lineRects = (node: Node) => {
             const range = document.createRange();
-            range.selectNodeContents(label);
-            const lines = [...range.getClientRects()].filter((line) => line.height > 0);
+            range.selectNodeContents(node);
+            return [...range.getClientRects()].filter((line) => line.height > 0);
+        };
+        for (const label of labels) {
+            const text = label.textContent ?? "";
+            const lines = lineRects(label);
             const root = label.closest(".mantine-Button-root");
             for (let node: Element | null = label; node; node = node.parentElement) {
-                const style = getComputedStyle(node);
-                if (style.overflowY !== "visible") {
-                    const box = node.getBoundingClientRect();
-                    const top = box.top + parseFloat(style.borderTopWidth);
-                    const bottom = box.bottom - parseFloat(style.borderBottomWidth);
-                    for (const line of lines) {
-                        if (line.top < top - 0.01 || line.bottom > bottom + 0.01) {
-                            found.push(
-                                `"${label.textContent}": glyphs ${line.top}-${line.bottom}, ` +
-                                    `${node === label ? "label" : "button"} clips at ${top}-${bottom}`,
-                            );
-                        }
-                    }
-                }
+                clipOffenders(node, lines, node === label ? "label" : "button", text);
                 if (node === root) break;
+            }
+            // Nested overflow:hidden (the Coach model-name span) shaves Inter cap
+            // height without ink-room; walking only the label and its ancestors
+            // misses that clip.
+            for (const inner of label.querySelectorAll("*")) {
+                clipOffenders(inner, lineRects(inner), "inner", text);
             }
         }
         return found;

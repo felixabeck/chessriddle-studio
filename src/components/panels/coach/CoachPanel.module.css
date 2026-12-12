@@ -46,11 +46,14 @@
   --composer-toolbar-reserve: 7.5rem;
 }
 
+/* Ellipsis clip on the Mantine label, which already has Inter ink-room
+   (src/styles/Button.module.css). A nested overflow:hidden span shaved
+   the cap height of High's G. display:block so text-overflow applies:
+   Mantine's label is display:flex, and ellipsis does not run on a flex
+   container. */
 .modelLabel {
   min-width: 0;
-}
-
-.modelName {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -544,7 +544,7 @@ export function AiModelButton({
           aria-label={t("Coach.ModelSettings", { model: full })}
           rightSection={<ChevronDown size="0.875rem" aria-hidden />}
         >
-          <span className={classes.modelName}>{shown}</span>
+          {shown}
         </Button>
       </AppPopover.Target>
       <AppPopover.Dropdown className={classes.modelPopover}>

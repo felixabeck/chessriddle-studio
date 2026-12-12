@@ -6,6 +6,7 @@ import type {
     TurnUpdate,
 } from "../src/bindings/generated";
 import {
+    assertButtonGlyphsUnclipped,
     expect,
     playBoardMove,
     seedAnalysisEngines,
@@ -407,4 +408,33 @@ test("a Gemini connection starts at its recommended model and keeps the other mo
     await expect(page).toHaveScreenshot("coach-model-all.png", {
         clip: await popoverWithList(page),
     });
+
+    // High's G is the cap-height the nested overflow span used to shave; pick it after
+    // the popover snapshots so those stay on the recommended Medium default. The Model
+    // listbox from "Show all" still covers Effort until it is closed.
+    await page.getByRole("textbox", { name: "Model" }).press("Escape");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await page.getByRole("textbox", { name: "Effort" }).click();
+    await page.getByRole("option", { name: "High" }).click();
+    await page.keyboard.press("Escape");
+    await expect(modelButton).toHaveText("models/gemini-4-hydrogen · High");
+    await assertButtonGlyphsUnclipped(modelButton);
+
+    const overflowPx = await modelButton.evaluate((button) => {
+        let node: HTMLElement | null = button;
+        while (node) {
+            if (getComputedStyle(node).containerType === "inline-size") {
+                node.style.width = "12rem";
+                break;
+            }
+            node = node.parentElement;
+        }
+        const label = button.querySelector(".mantine-Button-label");
+        if (!(label instanceof HTMLElement)) throw new Error("model button has no label");
+        return label.scrollWidth - label.clientWidth;
+    });
+    expect(overflowPx).toBeGreaterThan(1);
+    await assertButtonGlyphsUnclipped(modelButton);
+    await waitForTransitionsSettled(page);
+    await expect(modelButton).toHaveScreenshot("coach-model-button-narrow.png");
 });
