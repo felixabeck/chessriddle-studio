@@ -27,6 +27,17 @@
   margin-block: calc(-1 * var(--cf-label-ink-room));
 }
 
+/* Ellipsis on the Mantine label, which already has Inter ink-room above. A nested
+   overflow:hidden span shaved cap height. display:block so text-overflow applies:
+   Mantine's label is display:flex, and ellipsis does not run on a flex container. */
+.ellipsisLabel {
+  min-width: 0;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .root[data-size="xs"],
 .root[data-size="sm"],
 .root[data-size="compact-lg"],

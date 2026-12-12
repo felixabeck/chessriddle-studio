@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import {
+    assertButtonGlyphsUnclipped,
     databaseCommands,
     expect,
     gameContentId,
@@ -9,6 +10,7 @@ import {
     preserveStorageForReload,
     scrollbarFreeScreenshot,
     test,
+    waitForFontsSettled,
     waitForTransitionsSettled,
     releaseHeld,
 } from "./fixtures";
@@ -6242,6 +6244,51 @@ function historyCommands() {
         coach_read_game_note: { hold: true, results: HISTORY_PROPOSALS },
     };
 }
+
+test("Coach Notebook Game notes toolbar buttons keep Inter cap height when the label ellipsizes", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    test.skip(
+        !["coach-page", "coach-page-320"].includes(testInfo.project.name),
+        "Glyph clip is proven at desktop and 320 px",
+    );
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+        localStorage.setItem("personal-coach-notice-accepted-v15", JSON.stringify(["conn-1"]));
+    });
+    await mockScenario({ commands: historyCommands() });
+    await page.goto("/coach?section=notebook&kind=gameNote");
+    await waitForFontsSettled(page);
+    const gameImport = page.getByTestId("notebook-game-import-button");
+    const sheetImport = page.getByTestId("notebook-sheet-import-button");
+    await expect(gameImport).toBeVisible();
+    await expect(sheetImport).toBeVisible();
+    await assertButtonGlyphsUnclipped(gameImport);
+    await assertButtonGlyphsUnclipped(sheetImport);
+    const squeezeLabel = async (button: typeof gameImport) => {
+        const overflowPx = await button.evaluate((element) => {
+            const label = element.querySelector(".mantine-Button-label");
+            if (!(label instanceof HTMLElement)) throw new Error("import button has no label");
+            element.style.maxWidth = "8rem";
+            const style = getComputedStyle(label);
+            return {
+                overflowPx: label.scrollWidth - label.clientWidth,
+                display: style.display,
+                textOverflow: style.textOverflow,
+            };
+        });
+        expect(overflowPx.display).toBe("block");
+        expect(overflowPx.textOverflow).toBe("ellipsis");
+        expect(overflowPx.overflowPx).toBeGreaterThan(1);
+        await assertButtonGlyphsUnclipped(button);
+    };
+    await squeezeLabel(gameImport);
+    await squeezeLabel(sheetImport);
+});
 
 test("Coach Game notes from annotated games: the counts before the button that names the provider, a scripted reading and the review", async ({
     page,

@@ -244,13 +244,6 @@
   max-width: 100%;
 }
 
-.notebookToolbarButtonLabel {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .notebookCardHeader {
   display: flex;
   align-items: flex-start;

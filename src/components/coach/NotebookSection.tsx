@@ -53,6 +53,7 @@ import { coachEnabledAtom } from "@/state/coachAvailability";
 import { gameNoteImportOpenAtom } from "@/state/gameNoteImport";
 import { trackingSheetImportOpenAtom } from "@/state/trackingSheetImport";
 import { noteImportOpenAtom } from "@/state/noteImport";
+import buttonClasses from "@/styles/Button.module.css";
 import {
   buildGameNoteSnapshotFromNote,
   buildLessonAnalysisTree,
@@ -1026,24 +1027,22 @@ export function NotebookSection({
                     <Button
                       variant="default"
                       className={classes.notebookToolbarButton}
+                      classNames={{ label: buttonClasses.ellipsisLabel }}
                       leftSection={<FileInput size="1rem" strokeWidth={2} aria-hidden />}
                       onClick={() => setGameNoteImportOpen(true)}
                       data-testid="notebook-game-import-button"
                     >
-                      <span className={classes.notebookToolbarButtonLabel}>
-                        {t("Coach.GameImport.Entry")}
-                      </span>
+                      {t("Coach.GameImport.Entry")}
                     </Button>
                     <Button
                       variant="default"
                       className={classes.notebookToolbarButton}
+                      classNames={{ label: buttonClasses.ellipsisLabel }}
                       leftSection={<Table2 size="1rem" strokeWidth={2} aria-hidden />}
                       onClick={() => setSheetImportOpen(true)}
                       data-testid="notebook-sheet-import-button"
                     >
-                      <span className={classes.notebookToolbarButtonLabel}>
-                        {t("Coach.SheetImport.Entry")}
-                      </span>
+                      {t("Coach.SheetImport.Entry")}
                     </Button>
                   </>
                 )}

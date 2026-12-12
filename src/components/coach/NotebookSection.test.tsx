@@ -2429,6 +2429,7 @@ describe("Notes from my annotated games on the Game notes tab (Coach 5b, H1)", (
       '[data-testid="notebook-game-import-button"]',
     ) as HTMLButtonElement;
     expect(button?.textContent).toBe("Coach.GameImport.Entry");
+    expect(button.querySelector(".mantine-Button-label")?.querySelector("span")).toBeNull();
     await act(async () => button.click());
     expect(store.get(gameNoteImportOpenAtom)).toBe(true);
   });
@@ -2446,6 +2447,7 @@ describe("Notes from my annotated games on the Game notes tab (Coach 5b, H1)", (
       '[data-testid="notebook-sheet-import-button"]',
     ) as HTMLButtonElement;
     expect(button?.textContent).toBe("Coach.SheetImport.Entry");
+    expect(button.querySelector(".mantine-Button-label")?.querySelector("span")).toBeNull();
     await act(async () => button.click());
     expect(store.get(trackingSheetImportOpenAtom)).toBe(true);
   });

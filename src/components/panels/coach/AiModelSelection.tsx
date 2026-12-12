@@ -21,6 +21,7 @@ import {
   type CoachSelection,
   type EffectiveCoachSelection,
 } from "@/state/coach";
+import buttonClasses from "@/styles/Button.module.css";
 import classes from "./CoachPanel.module.css";
 import { coachModelCatalog, type ModelCatalog, type ModelNote } from "./modelCatalog";
 
@@ -536,7 +537,7 @@ export function AiModelButton({
       <AppPopover.Target>
         <Button
           className={classes.modelButton}
-          classNames={{ label: classes.modelLabel }}
+          classNames={{ label: buttonClasses.ellipsisLabel }}
           variant="subtle"
           color="gray"
           size="compact-sm"
