@@ -33648,7 +33648,7 @@ Duplicate of f-20261211-09, already fixed in af3a5af68 (on origin/master): same 
 
 ### Scheduled Mutation run 48846289044: workspace-storage and tree-path dry-run fail on the TZ-stubbed repertoire due-day test
 
-* **ID:** f-20261212-02 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261212-02 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Grok 2026-12-12, `pnpm ci:remote:check` before the Coach model-label push
 * **CI run:** 48846289044
@@ -33659,3 +33659,6 @@ Duplicate of f-20261211-09, already fixed in af3a5af68 (on origin/master): same 
 * **Defect:** the f-20261211-04 test pins America/New_York by mutating `process.env.TZ` at runtime. Node worker threads keep the process-start timezone, so Stryker's initial test run cannot see New York's local day.
 * **Related:** f-20261211-04 (the product fix this test was meant to lock); f-20261210-14 (previous Mutation red on the same jobs, different survivors).
 * **Proof:** with the TZ stub removed, a worker-thread (or `TZ=UTC`) run of this test still expects `due 2026-12-14` because the local calendar getters on the due instant are stubbed the same way as `pgnDate.test.ts`; Stryker dry-run of either package no longer reports this test as a failed initial run.
+* **Handled 2026-12-12 (Coach model-label push):** removed `vi.stubEnv("TZ", "America/New_York")` and stubbed `Date.prototype` `getFullYear`/`getMonth`/`getDate` on the due instant `2026-12-15T02:00:00Z` so `localTodayCalendarDate` still formats `2026-12-14` in Stryker worker threads and under `TZ=UTC`. Commit bdbef1986. Same pattern as `pgnDate.test.ts`.
+* **Proof:** `TZ=UTC pnpm exec vitest run src/utils/coach/personalToolHandlers.test.ts` 18/18 passed; related Vitest 18/18; pre-review green. agy review-correctness, review-root-cause, review-tests APPROVED.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"61a792e7afcdf8f99421380d8a4900beb91cd609e5dcb534a13348da58d400e5","header_sha256":"2dfb2d0061c1b190f290050b1f7aaffad0f94a311c0efcd02a60d664a8e6f437","header_status":"handled","input_sha256":"66d6dd2980f270467d2c4eecf75457cf9d902c136b8e38c6499baedd889b884b","kind":"mutation-receipt","operation":"009f8ab8cdfa2baaaa81bc8d2fa5cbfb29992f77d18af494e0b642602d2e3c64","options":{"section":null},"request_id_sha256":null,"results":["f-20261212-02"],"target":"f-20261212-02","v":1} -->
