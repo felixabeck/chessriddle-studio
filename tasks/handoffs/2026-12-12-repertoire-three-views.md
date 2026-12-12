@@ -658,8 +658,10 @@ after packages B and C, not a gate.
 - R5. Known limit kept: a position reached by two move orders is asked where it comes first in the
   tree (d-20261201-15), and only the replies stored there count (d-20261202-79); a folder holding
   only the second move order is still asked at the first.
-- A1. Meaning of "die am häufigsten gespielte" (row 36): asked of the friend; the default above is
-  built if no answer changes it.
+- A1. Meaning of "die am häufigsten gespielte" (row 36): confirmed by the friend on 2026-12-12
+  ("Ja. Und immer den entsprechenden Kommentar aus dieser Variante anzeigt."); O4 is built as
+  written. His answers on the games view, the folders and row 73 also match the plan and are
+  recorded on f-20261212-11, f-20261212-07 and f-20261212-06.
 - Q1 to Q7, answered by Felix on 2026-12-12 with "Yes to all of this" (what users see): Read as the default for every tree tab; no drawing,
   annotating or promoting in Read; line notation in Read without a switch; opening any repertoire
   file goes to its tree tab; one deck per file with the Logs restarting; "Add lines" only as a new
