@@ -10,7 +10,11 @@ import { commentedGameText } from "@/utils/coachContext";
 import { databaseGameHeaders } from "@/utils/databaseGameTree";
 import type { TreeNode, TreeState } from "@/utils/treeReducer";
 import { isCancelledError, walkSourceListing } from "./backgroundReviewer";
-import { buildGameNoteSnapshotFromTree, type GameNoteBoardSnapshot } from "./notebook";
+import {
+    buildGameNoteSnapshotFromTree,
+    type GameNoteBoardSnapshot,
+    originFromLoadedGame,
+} from "./notebook";
 import { computeAnalysisKeyFromRoot } from "./reviewDocuments";
 
 /** A game qualifies with at least this many characters of the player's comments (D4). */
@@ -166,6 +170,7 @@ async function examine(
     userSide: "white" | "black",
     deps: HistoryScanDeps,
     signal: AbortSignal | undefined,
+    sourceId: string | undefined,
 ): Promise<Examined> {
     let loaded: DbGameLookup;
     let tree: TreeState;
@@ -196,6 +201,7 @@ async function examine(
     }
     const snapshot = await buildGameNoteSnapshotFromTree({ root: tree.root, headers });
     if (!snapshot) return { kind: "unreadable", error: { kind: "notStorable" } };
+    const origin = await originFromLoadedGame(sourceId, loaded.game);
     return {
         kind: "candidate",
         game: {
@@ -203,7 +209,7 @@ async function examine(
             analysisKey: await computeAnalysisKeyFromRoot(tree.root),
             text: written.text,
             userSide,
-            snapshot,
+            snapshot: origin ? { ...snapshot, ...origin } : snapshot,
         },
     };
 }
@@ -223,7 +229,12 @@ export async function scanGameHistory(
     {
         signal,
         onProgress,
-    }: { signal?: AbortSignal; onProgress?: (counts: HistoryCounts, found: number) => void } = {},
+        sourceId,
+    }: {
+        signal?: AbortSignal;
+        onProgress?: (counts: HistoryCounts, found: number) => void;
+        sourceId?: string;
+    } = {},
 ): Promise<HistoryScanOutcome> {
     const counts: HistoryCounts = { ...EMPTY_HISTORY_COUNTS };
     const games: HistoryGame[] = [];
@@ -277,7 +288,7 @@ export async function scanGameHistory(
                 report();
                 return "continue";
             }
-            const examined = await examine(database, row, side, deps, signal);
+            const examined = await examine(database, row, side, deps, signal, sourceId);
             if (examined.kind === "cancelled") {
                 ending = { status: "cancelled" };
                 return "stop";

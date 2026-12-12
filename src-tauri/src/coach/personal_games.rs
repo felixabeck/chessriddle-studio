@@ -1374,6 +1374,9 @@ mod tests {
                 conclusion: "MY-NOTE: calculate more".into(),
                 takeaways: Vec::new(),
                 principle_marks: Vec::new(),
+                source_id: None,
+                content_id: None,
+                row_number_hint: None,
             },
             EditBase::Replace,
         )
@@ -1444,6 +1447,9 @@ mod tests {
                 conclusion: "n".repeat(4 * 1024),
                 takeaways: Vec::new(),
                 principle_marks: Vec::new(),
+                source_id: None,
+                content_id: None,
+                row_number_hint: None,
             },
             EditBase::Replace,
         )
@@ -1594,6 +1600,9 @@ mod tests {
                 conclusion: "Noted.".into(),
                 takeaways: Vec::new(),
                 principle_marks: Vec::new(),
+                source_id: None,
+                content_id: None,
+                row_number_hint: None,
             },
             EditBase::Replace,
         )

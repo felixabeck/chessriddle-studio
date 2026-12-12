@@ -2132,6 +2132,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::review_cache::review_cache_put_game_summary,
             coach::review_cache::review_cache_report_invalid,
             coach::review_cache::review_cache_query_reviewed_window,
+            coach::review_cache::review_cache_lookup_by_analysis_key,
             coach::notebook::notebook_list_entries,
             coach::notebook::notebook_create_entry,
             coach::notebook::notebook_import_check,
@@ -7186,6 +7187,10 @@ mod blocking_offload_scans {
             (
                 "review_cache_query_reviewed_window",
                 "queries reviewed game summaries in app-owned Coach root (reviews.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "review_cache_lookup_by_analysis_key",
+                "looks up visible reviewed sheets by analysis key in app-owned Coach root (reviews.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_list_entries",

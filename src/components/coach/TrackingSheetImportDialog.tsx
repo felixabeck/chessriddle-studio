@@ -68,7 +68,7 @@ import { formatNotebookFailureDetail } from "./NotebookEntryDialog";
 const queueSheetCall = createCoachCallQueue();
 
 /** Where a run's entries are matched: the chosen source and the player's names. */
-type MatchTarget = { database: DatabaseRef; ownNames: ReadonlySet<string> };
+type MatchTarget = { database: DatabaseRef; ownNames: ReadonlySet<string>; sourceId: string };
 
 const notesDeps = {
   gameNotesExist: (keys: string[]) => tauri.notebookGameNotesExist(keys),
@@ -188,7 +188,7 @@ function TrackingSheetImportModal({ onClose }: { onClose: () => void }) {
       entries.map((index) => current.entries[index].entry),
       target.ownNames,
       { ...gameDeps, ...notesDeps },
-      { signal: controller.signal },
+      { signal: controller.signal, sourceId: target.sourceId },
     )
       .then((outcome) => {
         if (controller.signal.aborted || outcome.status === "cancelled") return;
@@ -227,7 +227,9 @@ function TrackingSheetImportModal({ onClose }: { onClose: () => void }) {
     setRun((value) => value && sheetCandidateChosen(value, entry));
     let loaded: Parameters<typeof sheetCandidateLoaded>[2] = null;
     try {
-      const load = await loadSheetGame(target.database, candidate, gameDeps);
+      const load = await loadSheetGame(target.database, candidate, gameDeps, {
+        sourceId: target.sourceId,
+      });
       if (load.kind === "loaded") {
         // A failing note query is the notebook's failure, never "no note" or "cannot be opened".
         try {
@@ -417,7 +419,11 @@ function SheetSourceStep({
       onStart={(document, parts, target) => {
         if (!source || !chosenSource) return;
         sourcesState.remember(chosenSource);
-        onStart(document, parts, target, { database: source.database, ownNames });
+        onStart(document, parts, target, {
+          database: source.database,
+          ownNames,
+          sourceId: source.sourceId,
+        });
       }}
     >
       <GameImportSourceSelect

@@ -3341,6 +3341,9 @@ pub(crate) mod tests {
                         principle_title: "Activate pieces".into(),
                         kept: true,
                     }],
+                    source_id: None,
+                    content_id: None,
+                    row_number_hint: None,
                 },
                 crate::coach::notebook::EditBase::Replace,
             )
@@ -5883,6 +5886,9 @@ pub(crate) mod tests {
                         text: "Look at checks first.".into(),
                     }],
                     principle_marks: Vec::new(),
+                    source_id: None,
+                    content_id: None,
+                    row_number_hint: None,
                 },
                 crate::coach::notebook::EditBase::Replace,
             )
@@ -5938,6 +5944,9 @@ pub(crate) mod tests {
                     conclusion: "c".repeat(3500),
                     takeaways: Vec::new(),
                     principle_marks: Vec::new(),
+                    source_id: None,
+                    content_id: None,
+                    row_number_hint: None,
                 },
                 crate::coach::notebook::EditBase::Replace,
             )

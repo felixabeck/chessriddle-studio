@@ -165,6 +165,19 @@ describe("the sentences of Lichess's computer analysis (step 8, R2.1)", () => {
         expect(text).not.toContain("→");
     });
 
+    test("a scan with sourceId attaches origin on the snapshot", async () => {
+        const mine = words(MIN_COMMENT_CHARS);
+        const outcome = done(
+            await scanGameHistory(DATABASE, ME, deps([{ id: 4, moves: `e4 {${mine}} e5` }]), {
+                sourceId: "database:mine.db3",
+            }),
+        );
+        expect(outcome.games).toHaveLength(1);
+        expect(outcome.games[0].snapshot.sourceId).toBe("database:mine.db3");
+        expect(outcome.games[0].snapshot.contentId).toMatch(/^[0-9a-f]{64}$/);
+        expect(outcome.games[0].snapshot.rowNumberHint).toBe(4);
+    });
+
     test("the Coach's comments and line marks are left out of the player's words", async () => {
         const mine = words(MIN_COMMENT_CHARS);
         const moves = `e4 {[%crcoach Takes the centre.] ${mine}} e5 (c5 {[%crcoachline] [%crcoach Sharper.]}) Nf3`;

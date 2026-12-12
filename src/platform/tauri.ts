@@ -93,6 +93,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["reviewCachePutGameSummary", ReviewCacheCommandError],
     ["reviewCacheReportInvalid", ReviewCacheCommandError],
     ["reviewCacheQueryReviewedWindow", ReviewCacheCommandError],
+    ["reviewCacheLookupByAnalysisKey", ReviewCacheCommandError],
     ["notebookListEntries", NotebookCommandError],
     ["notebookCreateEntry", NotebookCommandError],
     ["notebookImportCheck", NotebookCommandError],

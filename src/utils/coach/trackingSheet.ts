@@ -17,7 +17,11 @@ import {
 } from "./backgroundReviewer";
 import { MAX_EXISTS_QUERY_KEYS, MAX_LOOKED_AT_GAMES } from "./gameHistory";
 import { sheetUserResult } from "./gameSheet";
-import { buildGameNoteSnapshotFromTree, type GameNoteBoardSnapshot } from "./notebook";
+import {
+    buildGameNoteSnapshotFromTree,
+    type GameNoteBoardSnapshot,
+    originFromLoadedGame,
+} from "./notebook";
 import { computeReviewDateKey } from "./reviewDocuments";
 
 /**
@@ -192,7 +196,7 @@ export async function loadSheetGame(
     database: DatabaseHandle,
     candidate: SheetCandidate,
     deps: SheetGameLoadDeps,
-    { signal }: { signal?: AbortSignal } = {},
+    { signal, sourceId }: { signal?: AbortSignal; sourceId?: string } = {},
 ): Promise<SheetGameLoad> {
     let tree: TreeState;
     let loaded: DbGameLookup;
@@ -209,9 +213,10 @@ export async function loadSheetGame(
     const headers = { ...databaseGameHeaders(loaded.game), orientation: candidate.side };
     const snapshot = await buildGameNoteSnapshotFromTree({ root: tree.root, headers });
     if (!snapshot) return { kind: "unopenable", error: "notStorable" };
+    const origin = await originFromLoadedGame(sourceId, loaded.game);
     return {
         kind: "loaded",
-        game: { snapshot },
+        game: { snapshot: origin ? { ...snapshot, ...origin } : snapshot },
     };
 }
 
@@ -260,7 +265,7 @@ export async function matchAndLoad(
     entries: readonly TrackingSheetEntry[],
     ownNames: ReadonlySet<string>,
     deps: WalkSourceListingDeps & SheetGameLoadDeps & SheetNoteDeps,
-    { signal }: { signal?: AbortSignal } = {},
+    { signal, sourceId }: { signal?: AbortSignal; sourceId?: string } = {},
 ): Promise<SheetItemsOutcome> {
     const listed = await matchSheetEntries(database, entries, ownNames, deps, { signal });
     if (listed.status === "cancelled") return listed;
@@ -276,7 +281,7 @@ export async function matchAndLoad(
             loaded.push(match);
             continue;
         }
-        const load = await loadSheetGame(database, match.candidate, deps, { signal });
+        const load = await loadSheetGame(database, match.candidate, deps, { signal, sourceId });
         if (load.kind === "cancelled") return { status: "cancelled" };
         loaded.push(
             load.kind === "loaded" ? { kind: "game", game: load.game } : { kind: "unopenable" },

@@ -54,10 +54,8 @@ import { gameNoteImportOpenAtom } from "@/state/gameNoteImport";
 import { trackingSheetImportOpenAtom } from "@/state/trackingSheetImport";
 import { noteImportOpenAtom } from "@/state/noteImport";
 import {
-  buildGameNoteAnalysisTree,
   buildGameNoteSnapshotFromNote,
   buildLessonAnalysisTree,
-  buildTakeawayAnalysisTree,
   GAME_NOTE_PAGE_SIZE,
   groupNotebookEntries,
   NOTEBOOK_MAX_SEARCH_CHARS,
@@ -92,6 +90,7 @@ import {
 } from "./NotebookKindDescription";
 import { formatNotebookErrorMessage, NotebookEntryDialog } from "./NotebookEntryDialog";
 import { NotebookStoreFatalCard } from "./NotebookStoreFatalCard";
+import { useOpenReviewedGame } from "./useOpenReviewedGame";
 
 type LoadedPage = {
   queryKey: string;
@@ -171,6 +170,7 @@ export function NotebookSection({
   const notebookRevision = useAtomValue(coachNotebookRevisionAtom);
   const setTabs = useSetAtom(tabsAtom);
   const jotaiStore = useJotaiStore();
+  const { openNote, openingKey } = useOpenReviewedGame();
   const kindDescriptionIdPrefix = useId();
   const [search, setSearch] = useState("");
   // The kind of mistake the game-note list is narrowed to, chosen in the tally's summary.
@@ -612,26 +612,11 @@ export function NotebookSection({
     [openAnalysisTree, t],
   );
 
-  const handleOpenGameNote = useCallback(
-    (note: GameNote) =>
-      openAnalysisTree(
-        note.analysisKey,
-        `${note.white || "?"} – ${note.black || "?"}`,
-        buildGameNoteAnalysisTree(note),
-        t("Coach.Notebook.GameNote.OpenFailed"),
-      ),
-    [openAnalysisTree, t],
-  );
+  const handleOpenGameNote = useCallback((note: GameNote) => openNote(note), [openNote]);
 
   const handleOpenTakeaway = useCallback(
-    (note: GameNote, takeaway: GameNoteTakeaway) =>
-      openAnalysisTree(
-        note.analysisKey,
-        `${note.white || "?"} – ${note.black || "?"}`,
-        buildTakeawayAnalysisTree(note, takeaway),
-        t("Coach.Notebook.GameNote.OpenFailed"),
-      ),
-    [openAnalysisTree, t],
+    (note: GameNote, takeaway: GameNoteTakeaway) => openNote(note, takeaway),
+    [openNote],
   );
 
   const entries = useMemo(
@@ -1390,7 +1375,7 @@ export function NotebookSection({
                     categoriesById={categoriesById}
                     expanded={expandedNotes.has(note.analysisKey)}
                     onToggleExpanded={toggleNoteExpanded}
-                    pending={pendingEntryId === note.analysisKey}
+                    pending={openingKey === note.analysisKey}
                     onOpenGame={(item) => void handleOpenGameNote(item)}
                     onOpenTakeaway={(item, takeaway) => void handleOpenTakeaway(item, takeaway)}
                     onEdit={(item) => setEditingGameNote(item)}

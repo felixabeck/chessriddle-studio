@@ -499,6 +499,7 @@ function SourceStep({
       },
       {
         signal: controller.signal,
+        sourceId: source.sourceId,
         onProgress: (counts, found) => {
           if (!controller.signal.aborted) setScan({ status: "scanning", counts, found });
         },

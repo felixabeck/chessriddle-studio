@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => ({
   notebookReorderMistakeCategories: vi.fn(),
   notebookDeleteMistakeCategory: vi.fn(),
   createTab: vi.fn(),
+  reviewCacheLookupByAnalysisKey: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -110,6 +111,7 @@ vi.mock("@/platform/tauri", () => ({
     notebookRenameMistakeCategory: mocks.notebookRenameMistakeCategory,
     notebookReorderMistakeCategories: mocks.notebookReorderMistakeCategories,
     notebookDeleteMistakeCategory: mocks.notebookDeleteMistakeCategory,
+    reviewCacheLookupByAnalysisKey: mocks.reviewCacheLookupByAnalysisKey,
   },
 }));
 
@@ -189,6 +191,9 @@ function makeGameNote(overrides: Partial<GameNote> = {}): GameNote {
     ],
     createdAt: 1700000000000,
     updatedAt: 1700000001000,
+    sourceId: null,
+    contentId: null,
+    rowNumberHint: null,
     ...overrides,
   };
 }
@@ -319,6 +324,7 @@ beforeEach(() => {
   mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
   mocks.notebookListMistakeCategories.mockResolvedValue(SAMPLE_CATEGORIES);
   mocks.createTab.mockResolvedValue("tab-1");
+  mocks.reviewCacheLookupByAnalysisKey.mockResolvedValue({ rows: [], cut: false });
 });
 
 afterEach(async () => {
@@ -586,7 +592,8 @@ describe("Game notes tab (G5, G7)", () => {
     });
     expect(mocks.createTab).toHaveBeenCalledTimes(1);
     expect(mocks.createTab.mock.calls[0][0].initialTree.position).toEqual([]);
-    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(mocks.navigate).toHaveBeenCalledTimes(1);
+    expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
 
     // Open takeaway position (at movesBefore = 1 -> path [0])
     await act(async () => {
@@ -596,7 +603,7 @@ describe("Game notes tab (G5, G7)", () => {
     });
     expect(mocks.createTab).toHaveBeenCalledTimes(2);
     expect(mocks.createTab.mock.calls[1][0].initialTree.position).toEqual([0]);
-    expect(onNavigate).toHaveBeenCalledTimes(2);
+    expect(mocks.navigate).toHaveBeenCalledTimes(2);
   });
 
   test("edits a game note without a board and handles delete confirmation and failed delete", async () => {

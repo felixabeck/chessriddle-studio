@@ -90,6 +90,19 @@ function cut(text: string | null | undefined, maxBytes: number): string {
     return truncateUtf8CodePoints((text ?? "").trim(), maxBytes).trim();
 }
 
+/**
+ * The review cache's `Players` field: each name cut to 96 UTF-8 bytes (or `?` when empty), joined
+ * with ` – `, then truncated to 200 bytes. Open-note disambiguation compares this string.
+ */
+export function formatSheetPlayers(
+    white: string | null | undefined,
+    black: string | null | undefined,
+): string {
+    const whiteName = cut(white, MAX_HEAD_NAME_BYTES) || "?";
+    const blackName = cut(black, MAX_HEAD_NAME_BYTES) || "?";
+    return truncateUtf8CodePoints(`${whiteName} – ${blackName}`, MAX_SHEET_PLAYERS_BYTES);
+}
+
 function cutChars(text: string, maxChars: number): string {
     return Array.from(text).slice(0, maxChars).join("").trim();
 }
@@ -241,7 +254,7 @@ export function buildGameSheet(source: GameSheetSource): GameSheetInput {
     );
     return {
         analysisKey: source.analysisKey,
-        players: truncateUtf8CodePoints(`${white} – ${black}`, MAX_SHEET_PLAYERS_BYTES),
+        players: formatSheetPlayers(game.white, game.black),
         opponent,
         userResult: sheetUserResult(summary.result, userSide),
         opening: openingName,

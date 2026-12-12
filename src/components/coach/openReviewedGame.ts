@@ -65,7 +65,7 @@ export type OpenReviewedGameResult =
     | { status: "declined" }
     | { status: "changed" }
     | { status: "cancelled" }
-    | { status: "failed"; error: unknown };
+    | { status: "failed"; error: unknown; tabOpened?: boolean };
 
 /** Whether `error` ends an open because it was cancelled, not because it failed. */
 export function isCancelled(error: unknown, signal?: AbortSignal): boolean {
@@ -304,22 +304,27 @@ export async function activateOrOpenTab(params: {
 }): Promise<OpenReviewedGameResult> {
     const { store, landing } = params;
     const openTab = params.origin ? openTabOf(store, params.origin) : null;
+    let tabOpened: string | null = null;
     try {
         if (openTab) {
             if (!store.set(activeTabAtom, openTab)) return { status: "declined" };
+            tabOpened = openTab;
             if (landing) store.set(focusLandingFamily(openTab), landing);
             await params.navigateToBoard();
             return { status: "opened", tabId: openTab };
         }
         const tabId = await params.open();
         if (tabId === null) return { status: "declined" };
+        tabOpened = tabId;
         if (landing) store.set(focusLandingFamily(tabId), landing);
         params.onOpened?.(tabId);
         await params.navigateToBoard();
         return { status: "opened", tabId };
     } catch (error) {
         if (isCancelled(error, params.signal)) return { status: "cancelled" };
-        return { status: "failed", error };
+        return tabOpened
+            ? { status: "failed", error, tabOpened: true }
+            : { status: "failed", error };
     }
 }
 

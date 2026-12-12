@@ -255,6 +255,10 @@ struct ResolvedGame {
     game: NoteGame,
     /// The reviewed game's identifier, for the answer's game mark.
     link: Option<String>,
+    /// Origin of a reviewed game; omitted for `<alias>:<id>` and `board`.
+    source_id: Option<String>,
+    content_id: Option<String>,
+    row_number_hint: Option<u32>,
 }
 
 /// A note the tool did not write, and why, in words the model can act on.
@@ -473,6 +477,9 @@ impl<'a> NoteWriteTools<'a> {
                 .collect(),
             mode,
             player_agreed: note.player_agreed,
+            source_id: resolved.source_id,
+            content_id: resolved.content_id,
+            row_number_hint: resolved.row_number_hint,
         };
         let link = resolved.link.map(|id| format!("[[game:{id}]]"));
         let item = |outcome: &str, note: &GameNote, change_id: Option<&str>| {
@@ -547,6 +554,9 @@ impl<'a> NoteWriteTools<'a> {
                 header,
                 game,
                 link: None,
+                source_id: None,
+                content_id: None,
+                row_number_hint: None,
             })
             .map_err(note_game_refusal_text));
         }
@@ -581,6 +591,9 @@ impl<'a> NoteWriteTools<'a> {
                             header,
                             game,
                             link: None,
+                            source_id: None,
+                            content_id: None,
+                            row_number_hint: None,
                         })
                         .map_err(note_game_refusal_text),
                     Err(refusal) => Err(refusal.into_text()),
@@ -616,6 +629,9 @@ impl<'a> NoteWriteTools<'a> {
                             header,
                             game,
                             link: Some(id),
+                            source_id: Some(target.source_id.clone()),
+                            content_id: Some(target.content_id.clone()),
+                            row_number_hint: u32::try_from(target.row_number_hint).ok(),
                         }),
                         // The row now holds another game, or the game changed since its review.
                         Err(NoteGameRefusal::KeyMismatch) => Err(NOT_WHERE_REVIEWED.to_owned()),
@@ -1105,6 +1121,9 @@ pub(crate) mod tests {
             note.takeaways[1].moves_before, None,
             "a move the game lacks: whole game"
         );
+        assert_eq!(note.source_id.as_deref(), Some("src"));
+        assert_eq!(note.content_id.as_deref(), Some(CONTENT));
+        assert_eq!(note.row_number_hint, Some(7));
         assert_eq!(s.fake.asked.lock().unwrap().as_slice(), ["read db1 7"]);
     }
 
@@ -1312,6 +1331,9 @@ pub(crate) mod tests {
                     conclusion: conclusion.into(),
                     principle_marks: Vec::new(),
                     takeaways: Vec::new(),
+                    source_id: note.source_id,
+                    content_id: note.content_id,
+                    row_number_hint: note.row_number_hint,
                 },
                 EditBase::Replace,
             )

@@ -1,0 +1,298 @@
+import type {
+    DatabaseHandle,
+    GameNote,
+    GameNoteTakeaway,
+    GameSignature,
+    LinkedGameIdentity,
+    LinkedGameLocator,
+    NormalizedGame,
+    PersonalGameLink,
+} from "@/bindings";
+import { safeFailureContext, warnSafely } from "@/platform/errors";
+import { formatSheetPlayers } from "@/utils/coach/gameSheet";
+import type { CatalogGameSource } from "@/utils/coach/gameSources";
+import {
+    buildGameNoteAnalysisTree,
+    buildTakeawayAnalysisTree,
+    originFromLoadedGame,
+    wellFormedNoteOrigin,
+} from "@/utils/coach/notebook";
+import { computeAnalysisKeyFromRoot } from "@/utils/coach/reviewDocuments";
+import { databaseGameToTree } from "@/utils/databaseGameTree";
+import { databaseHandleKey } from "@/utils/db";
+import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
+import { markedGameSourceKey } from "@/state/ownGamesIdentity";
+import { tauri } from "@/platform/tauri";
+import { createTab, type GameOrigin } from "@/utils/tabs";
+import type { GameHeaders, TreeState } from "@/utils/treeReducer";
+import {
+    isCancelled,
+    openReviewedGame,
+    type OpenReviewedGameDeps,
+    type OpenReviewedGameResult,
+    type ReviewedGameTarget,
+} from "./openReviewedGame";
+
+export type OpenGameNoteDeps = Pick<
+    OpenReviewedGameDeps,
+    | "resolveDatabase"
+    | "setTabs"
+    | "store"
+    | "navigateToBoard"
+    | "requestReviewerPass"
+    | "signal"
+    | "addRecentFile"
+    | "getDbGame"
+    | "getGames"
+    | "openGame"
+> & {
+    lookupByAnalysisKey?: (
+        analysisKey: string,
+        rulesVersion: number,
+    ) => Promise<{ rows: PersonalGameLink[]; cut: boolean }>;
+    openReviewed?: typeof openReviewedGame;
+    createAnalysisTab?: typeof createTab;
+    notifyOpenFailed: (error: unknown) => void;
+};
+
+function sameReviewedTarget(a: ReviewedGameTarget, b: ReviewedGameTarget): boolean {
+    return (
+        a.sourceId === b.sourceId &&
+        a.contentId === b.contentId &&
+        a.rowNumberHint === b.rowNumberHint
+    );
+}
+
+function takeawayPly(takeaway: GameNoteTakeaway | undefined): number | undefined {
+    if (takeaway == null || takeaway.movesBefore == null) return undefined;
+    if (!Number.isInteger(takeaway.movesBefore) || takeaway.movesBefore < 0) return undefined;
+    return takeaway.movesBefore + 1;
+}
+
+function withPly(target: ReviewedGameTarget, ply: number | undefined): ReviewedGameTarget {
+    return ply === undefined ? target : { ...target, ply };
+}
+
+function warnOpenFailure(label: string, error: unknown, extra = ""): void {
+    warnSafely(`${label} (${safeFailureContext(error).message})${extra}`);
+}
+
+function disambiguateCacheRows(note: GameNote, rows: PersonalGameLink[]): PersonalGameLink | null {
+    const white = note.white.trim();
+    const black = note.black.trim();
+    if (white === "" || black === "") return null;
+    const expected = formatSheetPlayers(note.white, note.black).toLowerCase();
+    const matched = rows.filter((row) => {
+        if (row.players.toLowerCase() !== expected) return false;
+        if (note.dateKey) return row.dateKey === note.dateKey;
+        return row.dateKey === null;
+    });
+    return matched.length === 1 ? matched[0] : null;
+}
+
+async function lookupCacheOrigin(
+    note: GameNote,
+    deps: OpenGameNoteDeps,
+): Promise<ReviewedGameTarget | null | "cancelled"> {
+    if (deps.signal?.aborted) return "cancelled";
+    const lookup =
+        deps.lookupByAnalysisKey ??
+        ((analysisKey, rulesVersion) =>
+            tauri.reviewCacheLookupByAnalysisKey(analysisKey, rulesVersion));
+    let result: { rows: PersonalGameLink[]; cut: boolean };
+    try {
+        result = await lookup(note.analysisKey, REVIEW_RULES_VERSION);
+    } catch (error) {
+        if (isCancelled(error, deps.signal)) return "cancelled";
+        warnOpenFailure(
+            "openGameNote: review cache lookup failed",
+            error,
+            ` analysisKey=${note.analysisKey}`,
+        );
+        return null;
+    }
+    if (deps.signal?.aborted) return "cancelled";
+    if (result.cut || result.rows.length === 0) return null;
+    const row =
+        result.rows.length === 1 ? result.rows[0] : disambiguateCacheRows(note, result.rows);
+    if (!row) return null;
+    return {
+        sourceId: row.sourceId,
+        contentId: row.contentId,
+        rowNumberHint: row.rowNumberHint,
+    };
+}
+
+async function copyNoteToAnalysisTab(
+    note: GameNote,
+    takeaway: GameNoteTakeaway | undefined,
+    deps: OpenGameNoteDeps,
+): Promise<void> {
+    const tree = takeaway
+        ? buildTakeawayAnalysisTree(note, takeaway)
+        : buildGameNoteAnalysisTree(note);
+    if (!tree) return;
+    const openTab = deps.createAnalysisTab ?? createTab;
+    try {
+        const tabId = await openTab({
+            tab: {
+                name: `${note.white || "?"} – ${note.black || "?"}`,
+                type: "analysis",
+            },
+            setTabs: deps.setTabs,
+            initialTree: tree,
+            store: deps.store,
+        });
+        if (tabId !== null) {
+            await deps.navigateToBoard();
+        }
+    } catch (error) {
+        if (isCancelled(error, deps.signal)) return;
+        deps.notifyOpenFailed(error);
+    }
+}
+
+/** `true` when the caller should stop: the source settled, or a tab is already open. */
+function sourceOpenFinished(
+    result: OpenReviewedGameResult,
+    note: GameNote,
+    deps: OpenGameNoteDeps,
+): boolean {
+    if (
+        result.status === "opened" ||
+        result.status === "declined" ||
+        result.status === "cancelled"
+    ) {
+        return true;
+    }
+    if (result.status === "failed" && result.tabOpened) {
+        deps.notifyOpenFailed(result.error);
+        return true;
+    }
+    if (result.status === "failed") {
+        warnOpenFailure(
+            "openGameNote: source open failed",
+            result.error,
+            ` analysisKey=${note.analysisKey}`,
+        );
+    }
+    return false;
+}
+
+/**
+ * Opens a game note on the board: the stored Library or database game when it still resolves,
+ * otherwise a reconstructed main-line copy.
+ */
+export async function openGameNoteOnBoard(
+    note: GameNote,
+    takeaway: GameNoteTakeaway | undefined,
+    deps: OpenGameNoteDeps,
+): Promise<void> {
+    const ply = takeawayPly(takeaway);
+    const open = deps.openReviewed ?? openReviewedGame;
+    const stored = wellFormedNoteOrigin(note);
+    const trySource = (target: ReviewedGameTarget): Promise<OpenReviewedGameResult> =>
+        open(withPly(target, ply), deps);
+
+    if (stored) {
+        const result = await trySource(stored);
+        if (sourceOpenFinished(result, note, deps)) return;
+        if (result.status !== "changed") {
+            await copyNoteToAnalysisTab(note, takeaway, deps);
+            return;
+        }
+    }
+
+    const cache = await lookupCacheOrigin(note, deps);
+    if (cache === "cancelled") return;
+    if (cache && !(stored && sameReviewedTarget(cache, stored))) {
+        const cacheResult = await trySource(cache);
+        if (sourceOpenFinished(cacheResult, note, deps)) return;
+    }
+    await copyNoteToAnalysisTab(note, takeaway, deps);
+}
+
+export type ResolveNoteOriginDeps = {
+    catalog: readonly CatalogGameSource[];
+    getDbGame: (
+        database: DatabaseHandle,
+        gameId: number,
+        linked: LinkedGameIdentity | null,
+        options?: { signal?: AbortSignal },
+    ) => Promise<{ kind: "found"; game: NormalizedGame } | { kind: "missing" }>;
+    signal?: AbortSignal;
+};
+
+/**
+ * Resolves a well-formed origin from the open board tab, or `null` when the tab is not a unique
+ * Library or database game whose stored main line matches the snapshot's analysis key.
+ */
+export async function resolveNoteOriginFromTab(params: {
+    snapshot: { analysisKey: string };
+    gameOrigin: GameOrigin | undefined;
+    tree: Pick<TreeState, "headers"> & { linkedSource?: LinkedGameLocator | null };
+    deps: ResolveNoteOriginDeps;
+}): Promise<{ sourceId: string; contentId: string; rowNumberHint: number } | null> {
+    const { snapshot, gameOrigin, tree, deps } = params;
+    if (!gameOrigin || (gameOrigin.kind !== "database" && gameOrigin.kind !== "file")) {
+        return null;
+    }
+    try {
+        const loadOptions = deps.signal ? { signal: deps.signal } : undefined;
+        let sourceId: string;
+        let loaded: { kind: "found"; game: NormalizedGame } | { kind: "missing" };
+        if (gameOrigin.kind === "database") {
+            const matches = deps.catalog.filter(
+                (source) =>
+                    source.status === "ready" &&
+                    source.database !== null &&
+                    databaseHandleKey(source.database) === databaseHandleKey(gameOrigin.database),
+            );
+            if (matches.length !== 1 || !matches[0].database) return null;
+            sourceId = matches[0].sourceId;
+            loaded = await deps.getDbGame(
+                gameOrigin.database,
+                gameOrigin.gameId,
+                null,
+                loadOptions,
+            );
+        } else {
+            if (!tree.linkedSource) return null;
+            sourceId = markedGameSourceKey({
+                kind: "collection",
+                id: tree.linkedSource.collection,
+            });
+            const match = deps.catalog.find(
+                (source) =>
+                    source.sourceId === sourceId && source.status === "ready" && source.database,
+            );
+            if (!match?.database) return null;
+            loaded = await deps.getDbGame(
+                match.database,
+                gameOrigin.gameNumber + 1,
+                { locator: tree.linkedSource, signature: gameSignatureFromHeaders(tree.headers) },
+                loadOptions,
+            );
+        }
+        if (loaded.kind !== "found") return null;
+        const built = await databaseGameToTree(loaded.game, undefined, loadOptions);
+        const analysisKey = await computeAnalysisKeyFromRoot(built.root);
+        if (analysisKey !== snapshot.analysisKey) return null;
+        return originFromLoadedGame(sourceId, loaded.game);
+    } catch (error) {
+        if (isCancelled(error, deps.signal)) return null;
+        warnOpenFailure("resolveNoteOriginFromTab", error);
+        return null;
+    }
+}
+
+function gameSignatureFromHeaders(headers: GameHeaders): GameSignature {
+    return {
+        white: headers.white,
+        black: headers.black,
+        event: headers.event,
+        site: headers.site,
+        date: headers.date ?? null,
+        round: headers.round ?? null,
+    };
+}

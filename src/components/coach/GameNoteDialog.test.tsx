@@ -14,7 +14,8 @@ import {
   type GameNoteBoardSnapshot,
 } from "@/utils/coach/notebook";
 import { getDefaultStore } from "jotai";
-import { moveNotationTypeAtom } from "@/state/atoms";
+import { activeTabAtom, moveNotationTypeAtom, tabsAtom } from "@/state/atoms";
+import type { Tab } from "@/utils/tabs";
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -28,6 +29,9 @@ const mocks = vi.hoisted(() => ({
   notebookGetGameNote: vi.fn(),
   notebookSaveGameNote: vi.fn(),
   notebookDeleteGameNote: vi.fn(),
+  resolveNoteOriginFromTab: vi.fn(),
+  loadGameSources: vi.fn(),
+  resolveGameSourceCatalog: vi.fn(),
 }));
 
 vi.mock("@/platform/errors", async (importOriginal) => ({
@@ -65,6 +69,16 @@ vi.mock("@/platform/tauri", () => ({
     notebookSaveGameNote: mocks.notebookSaveGameNote,
     notebookDeleteGameNote: mocks.notebookDeleteGameNote,
   },
+}));
+
+vi.mock("@/components/coach/openGameNote", () => ({
+  resolveNoteOriginFromTab: mocks.resolveNoteOriginFromTab,
+}));
+
+vi.mock("@/utils/coach/gameSources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/coach/gameSources")>()),
+  loadGameSources: mocks.loadGameSources,
+  resolveGameSourceCatalog: mocks.resolveGameSourceCatalog,
 }));
 
 const { GameNoteDialog } = await import("./GameNoteDialog");
@@ -201,6 +215,9 @@ function makeExistingNote(overrides: Partial<GameNote> = {}): GameNote {
     ],
     createdAt: 1000,
     updatedAt: 2000,
+    sourceId: null,
+    contentId: null,
+    rowNumberHint: null,
     ...overrides,
   };
 }
@@ -219,6 +236,14 @@ beforeEach(() => {
   mocks.notebookGetGameNote.mockResolvedValue(null);
   mocks.notebookListMistakeCategories.mockResolvedValue(SAMPLE_CATEGORIES);
   mocks.notebookListEntries.mockResolvedValue(principlesList());
+  mocks.loadGameSources.mockResolvedValue({
+    collectionsSupported: false,
+    collections: [],
+    databases: [],
+    unread: [],
+  });
+  mocks.resolveGameSourceCatalog.mockReturnValue([]);
+  mocks.resolveNoteOriginFromTab.mockResolvedValue(null);
 });
 
 afterEach(async () => {
@@ -227,6 +252,9 @@ afterEach(async () => {
   });
   container.remove();
   document.body.innerHTML = "";
+  const jotai = getDefaultStore();
+  jotai.set(tabsAtom, []);
+  jotai.set(activeTabAtom, null);
 });
 
 describe("GameNoteDialog", () => {
@@ -564,6 +592,102 @@ describe("GameNoteDialog", () => {
 
     expect(treeStore.getState().dirty).toBe(false);
     expect(JSON.stringify(treeStore.getState().root)).toBe(rootBefore);
+  });
+
+  test("GameNoteModal save attaches origin from the open database tab", async () => {
+    const origin = {
+      sourceId: "database:mine.db3",
+      contentId: "c".repeat(64),
+      rowNumberHint: 12,
+    };
+    mocks.resolveNoteOriginFromTab.mockResolvedValue(origin);
+    const jotai = getDefaultStore();
+    jotai.set(tabsAtom, [
+      {
+        value: "tab-1",
+        name: "Game",
+        type: "analysis",
+        gameOrigin: {
+          kind: "database",
+          database: { id: { id: "db-1" }, kind: "database" },
+          gameId: 12,
+        },
+      } as Tab,
+    ]);
+    jotai.set(activeTabAtom, "tab-1");
+    mocks.notebookSaveGameNote.mockResolvedValueOnce(makeExistingNote(origin));
+
+    const initialTree = buildLessonAnalysisTree({
+      positionFen: START_FEN,
+      orientation: "white",
+      lineSan: ["e4", "e5"],
+    })!;
+    const treeStore = createTreeStore(undefined, initialTree);
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <TreeStateContext.Provider value={treeStore}>
+            <GameNoteModal opened request={{ id: "req-origin" }} onClose={vi.fn()} />
+          </TreeStateContext.Provider>
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    const conclusionEl = document.querySelector<HTMLTextAreaElement>(
+      '[data-testid="game-note-conclusion"]',
+    )!;
+    await act(async () => {
+      setInputValue(conclusionEl, "From the source game");
+    });
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="game-note-save"]')!.click();
+    });
+    await flushMicrotasks();
+
+    expect(mocks.resolveNoteOriginFromTab).toHaveBeenCalled();
+    expect(mocks.notebookSaveGameNote.mock.calls[0][0]).toMatchObject(origin);
+  });
+
+  test("GameNoteModal still opens when origin resolve fails", async () => {
+    mocks.loadGameSources.mockRejectedValueOnce(new Error("catalog down"));
+    const jotai = getDefaultStore();
+    jotai.set(tabsAtom, [
+      {
+        value: "tab-1",
+        name: "Game",
+        type: "analysis",
+        gameOrigin: {
+          kind: "database",
+          database: { id: { id: "db-1" }, kind: "database" },
+          gameId: 12,
+        },
+      } as Tab,
+    ]);
+    jotai.set(activeTabAtom, "tab-1");
+
+    const initialTree = buildLessonAnalysisTree({
+      positionFen: START_FEN,
+      orientation: "white",
+      lineSan: ["e4", "e5"],
+    })!;
+    const treeStore = createTreeStore(undefined, initialTree);
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <TreeStateContext.Provider value={treeStore}>
+            <GameNoteModal opened request={{ id: "req-origin-err" }} onClose={vi.fn()} />
+          </TreeStateContext.Provider>
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    expect(document.querySelector('[data-testid="game-note-conclusion"]')).not.toBeNull();
+    expect(mocks.warnSafely).toHaveBeenCalled();
+    expect(mocks.resolveNoteOriginFromTab).not.toHaveBeenCalled();
   });
 
   test("GameNoteModal shows loading while snapshot computes, and error without save when snapshot is null or rejected (F1)", async () => {

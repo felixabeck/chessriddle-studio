@@ -1566,6 +1566,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         review_cache_put_game_summary: { result: { reviewed: 0, failed: 0 } },
         review_cache_report_invalid: { result: null },
         review_cache_query_reviewed_window: { result: { rows: [], cut: false } },
+        review_cache_lookup_by_analysis_key: { result: { rows: [], cut: false } },
         notebook_list_entries: {
             result: {
                 entries: [],

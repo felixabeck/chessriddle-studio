@@ -43,7 +43,7 @@ use crate::{
             remove_after_material_delete, summaries_or_unavailable, MaterialFileInfo,
             MaterialFileStore, MaterialStoreError,
         },
-        review_cache::{is_valid_date_key, is_valid_sha256_hex},
+        review_cache::{is_valid_date_key, is_valid_sha256_hex, MAX_SOURCE_ID_BYTES},
         scoresheet_photo_store::is_valid_photo_id,
         sqlite_store::{
             create_fresh_database, entry_exists, open_bound_connection, open_coach_dir,
@@ -84,7 +84,8 @@ const SCHEMA_VERSION_V8: i32 = 8;
 const SCHEMA_VERSION_V9: i32 = 9;
 const SCHEMA_VERSION_V10: i32 = 10;
 const SCHEMA_VERSION_V11: i32 = 11;
-const SCHEMA_VERSION: i32 = 12;
+const SCHEMA_VERSION_V12: i32 = 12;
+const SCHEMA_VERSION: i32 = 13;
 const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -154,6 +155,8 @@ const NOTEBOOK_V10_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 /// Schema 12 adds columns and rebuilds a table under the same name, so version 11 requires the
 /// same tables.
 const NOTEBOOK_V11_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+/// Schema 13 adds nullable origin columns on GameNotes, so version 12 requires the same tables.
+const NOTEBOOK_V12_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -194,6 +197,8 @@ const MIGRATION_V11_BACKUP_NAME: &str = "notebook-before-v11.db3";
 const MIGRATION_V11_TMP_NAME: &str = "notebook-before-v11.tmp";
 const MIGRATION_V12_BACKUP_NAME: &str = "notebook-before-v12.db3";
 const MIGRATION_V12_TMP_NAME: &str = "notebook-before-v12.tmp";
+const MIGRATION_V13_BACKUP_NAME: &str = "notebook-before-v13.db3";
+const MIGRATION_V13_TMP_NAME: &str = "notebook-before-v13.tmp";
 /// Maximum store changes of entries, profile fields and materials the Coach may make in a single
 /// turn (C2); game notes have their own cap.
 pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 6;
@@ -930,6 +935,14 @@ pub(crate) struct GameNote {
     pub(crate) writer: NotebookEntryWriter,
     /// The player's note carries a Coach change the player has not saved over (schema 10).
     pub(crate) coach_changed: bool,
+    /// Optional origin of the stored Library or database game (schema 13). All three are set
+    /// together, or all are absent. Older `PreviousGameNote` snapshots omit them.
+    #[serde(default)]
+    pub(crate) source_id: Option<String>,
+    #[serde(default)]
+    pub(crate) content_id: Option<String>,
+    #[serde(default)]
+    pub(crate) row_number_hint: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -949,6 +962,14 @@ pub(crate) struct SaveGameNoteInput {
     pub(crate) conclusion: String,
     pub(crate) principle_marks: Vec<GameNotePrincipleMark>,
     pub(crate) takeaways: Vec<SaveGameNoteTakeawayInput>,
+    /// Optional origin of the stored Library or database game. All three or none; a partial
+    /// triple is `InvalidInput`. Omitted on IPC by serde default.
+    #[serde(default)]
+    pub(crate) source_id: Option<String>,
+    #[serde(default)]
+    pub(crate) content_id: Option<String>,
+    #[serde(default)]
+    pub(crate) row_number_hint: Option<u32>,
 }
 
 /// What an import's save stored (Coach 5b, H3): the notes saved, and the notes left out because
@@ -3087,22 +3108,39 @@ impl NotebookStore {
         input: SaveGameNoteInput,
         base: EditBase,
     ) -> Result<GameNote, NotebookError> {
-        let validated = validate_game_note_input(input)?;
+        let mut validated = validate_game_note_input(input)?;
         let max_game_notes = self.max_game_notes;
         let now = self.now_ms();
         let today = self.local_now().date();
 
         self.run_db("save_game_note", move |open, _max_entries, cancel| {
-            let existing: Option<(i64, i64)> = open
+            let existing: Option<ExistingGameNoteRow> = open
                 .connection
                 .query_row(
-                    "SELECT CreatedAt, UpdatedAt FROM GameNotes WHERE AnalysisKey = ?1",
+                    "SELECT CreatedAt, UpdatedAt, OriginSourceId, OriginContentId, OriginRowNumberHint \
+                     FROM GameNotes WHERE AnalysisKey = ?1",
                     params![&validated.analysis_key],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+                    |row| {
+                        Ok(ExistingGameNoteRow {
+                            created_at: row.get(0)?,
+                            updated_at: row.get(1)?,
+                            source_id: row.get(2)?,
+                            content_id: row.get(3)?,
+                            row_number_hint: row.get(4)?,
+                        })
+                    },
                 )
                 .optional()?;
-            ensure_edit_base(base, existing.map(|(_, updated_at)| updated_at as f64))?;
-            let existing_created_at = existing.map(|(created_at, _)| created_at);
+            ensure_edit_base(base, existing.as_ref().map(|row| row.updated_at as f64))?;
+            let existing_created_at = existing.as_ref().map(|row| row.created_at);
+            if origin_omitted(&validated) {
+                if let Some(row) = existing {
+                    validated.source_id = row.source_id;
+                    validated.content_id = row.content_id;
+                    validated.row_number_hint =
+                        row.row_number_hint.and_then(|n| u32::try_from(n).ok());
+                }
+            }
 
             if existing_created_at.is_none() {
                 let count: i64 =
@@ -5359,6 +5397,9 @@ impl NotebookStore {
                 conclusion: input.conclusion,
                 principle_marks,
                 takeaways,
+                source_id: input.source_id,
+                content_id: input.content_id,
+                row_number_hint: input.row_number_hint,
             }) {
                 Ok(note) => note,
                 Err(NotebookError::InvalidInput) => return refused(Refusal::Invalid),
@@ -5392,6 +5433,9 @@ impl NotebookStore {
                         GameNoteWriteMode::Replace => {
                             if stored.writer == NotebookEntryWriter::User && !input.player_agreed {
                                 return refused(Refusal::PlayersNote);
+                            }
+                            if origin_omitted(&incoming) {
+                                copy_origin_from_stored(&mut incoming, &stored);
                             }
                             if game_note_content_equals(&stored, &incoming) {
                                 return Ok(CoachGameNoteOutcome::Unchanged { note: stored });
@@ -6339,6 +6383,12 @@ const V12_ADDITIONS_SQL: &str = "\
         CHECK (Writer IN ('user', 'coach')); \
     UPDATE TrainingMaterials SET Writer = 'coach' WHERE CoachChangeId IS NOT NULL;";
 
+/// Optional origin of the stored Library or database game on each game note (schema 13).
+const V13_ADDITIONS_SQL: &str = "\
+    ALTER TABLE GameNotes ADD COLUMN OriginSourceId TEXT; \
+    ALTER TABLE GameNotes ADD COLUMN OriginContentId TEXT; \
+    ALTER TABLE GameNotes ADD COLUMN OriginRowNumberHint INTEGER;";
+
 fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
@@ -6357,6 +6407,7 @@ fn notebook_schema_sql() -> String {
          {V10_ADDITIONS_SQL} \
          {V11_ADDITIONS_SQL} \
          {V12_ADDITIONS_SQL} \
+         {V13_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
@@ -6465,6 +6516,30 @@ fn notebook_v11_schema_sql() -> String {
          {V10_ADDITIONS_SQL} \
          {V11_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION_V11}; \
+         COMMIT;"
+    )
+}
+
+#[cfg(test)]
+fn notebook_v12_schema_sql() -> String {
+    format!(
+        "PRAGMA journal_mode=DELETE; \
+         PRAGMA synchronous=NORMAL; \
+         PRAGMA temp_store=FILE; \
+         BEGIN IMMEDIATE; \
+         {V1_ENTRIES_SCHEMA_SQL} \
+         {V2_ADDITIONS_SQL} \
+         {V3_ADDITIONS_SQL} \
+         {V4_ADDITIONS_SQL} \
+         {V5_ADDITIONS_SQL} \
+         {V6_ADDITIONS_SQL} \
+         {V7_ADDITIONS_SQL} \
+         {V8_ADDITIONS_SQL} \
+         {V9_ADDITIONS_SQL} \
+         {V10_ADDITIONS_SQL} \
+         {V11_ADDITIONS_SQL} \
+         {V12_ADDITIONS_SQL} \
+         PRAGMA user_version = {SCHEMA_VERSION_V12}; \
          COMMIT;"
     )
 }
@@ -6652,11 +6727,19 @@ const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V11,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V12,
         from_required_tables: NOTEBOOK_V11_REQUIRED_TABLES,
         additions_sql: V12_ADDITIONS_SQL,
         backup_name: MIGRATION_V12_BACKUP_NAME,
         tmp_name: MIGRATION_V12_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V12,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V12_REQUIRED_TABLES,
+        additions_sql: V13_ADDITIONS_SQL,
+        backup_name: MIGRATION_V13_BACKUP_NAME,
+        tmp_name: MIGRATION_V13_TMP_NAME,
     },
 ];
 
@@ -6974,7 +7057,7 @@ fn open_notebook_store(
                     found @ (SCHEMA_VERSION_V1 | SCHEMA_VERSION_V2 | SCHEMA_VERSION_V3
                     | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5 | SCHEMA_VERSION_V6
                     | SCHEMA_VERSION_V7 | SCHEMA_VERSION_V8 | SCHEMA_VERSION_V9
-                    | SCHEMA_VERSION_V10 | SCHEMA_VERSION_V11),
+                    | SCHEMA_VERSION_V10 | SCHEMA_VERSION_V11 | SCHEMA_VERSION_V12),
                 ..
             }) => migrate_notebook_from(
                 dir,
@@ -8542,6 +8625,10 @@ pub(crate) struct CoachGameNoteWrite {
     pub(crate) principle_marks: Vec<CoachGameNoteMark>,
     pub(crate) mode: GameNoteWriteMode,
     pub(crate) player_agreed: bool,
+    /// Origin of a reviewed game; omitted for `<alias>:<id>` and `board`.
+    pub(crate) source_id: Option<String>,
+    pub(crate) content_id: Option<String>,
+    pub(crate) row_number_hint: Option<u32>,
 }
 
 /// Why the store refused a Coach write of a game note; nothing is stored.
@@ -8741,6 +8828,9 @@ fn game_note_change_title(white: &str, black: &str, date: &str) -> String {
 fn game_note_content_equals(stored: &GameNote, note: &ValidatedGameNote) -> bool {
     stored.conclusion == note.conclusion
         && stored.principle_marks == note.principle_marks
+        && stored.source_id == note.source_id
+        && stored.content_id == note.content_id
+        && stored.row_number_hint == note.row_number_hint
         && stored.takeaways.len() == note.takeaways.len()
         && stored.takeaways.iter().zip(&note.takeaways).all(|(a, b)| {
             a.moves_before == b.moves_before
@@ -9029,6 +9119,9 @@ fn undo_coach_game_note(
                 conclusion: note.conclusion,
                 principle_marks: note.principle_marks,
                 takeaways,
+                source_id: note.source_id,
+                content_id: note.content_id,
+                row_number_hint: note.row_number_hint,
             };
             write_game_note(
                 conn,
@@ -9574,6 +9667,62 @@ struct ValidatedGameNote {
     conclusion: String,
     principle_marks: Vec<GameNotePrincipleMark>,
     takeaways: Vec<ValidatedTakeaway>,
+    source_id: Option<String>,
+    content_id: Option<String>,
+    row_number_hint: Option<u32>,
+}
+
+fn origin_omitted(note: &ValidatedGameNote) -> bool {
+    note.source_id.is_none() && note.content_id.is_none() && note.row_number_hint.is_none()
+}
+
+struct ExistingGameNoteRow {
+    created_at: i64,
+    updated_at: i64,
+    source_id: Option<String>,
+    content_id: Option<String>,
+    row_number_hint: Option<i64>,
+}
+
+struct ValidatedNoteOrigin {
+    source_id: Option<String>,
+    content_id: Option<String>,
+    row_number_hint: Option<u32>,
+}
+
+fn copy_origin_from_stored(note: &mut ValidatedGameNote, stored: &GameNote) {
+    note.source_id = stored.source_id.clone();
+    note.content_id = stored.content_id.clone();
+    note.row_number_hint = stored.row_number_hint;
+}
+
+fn validate_game_note_origin(
+    source_id: Option<String>,
+    content_id: Option<String>,
+    row_number_hint: Option<u32>,
+) -> Result<ValidatedNoteOrigin, NotebookError> {
+    match (source_id, content_id, row_number_hint) {
+        (None, None, None) => Ok(ValidatedNoteOrigin {
+            source_id: None,
+            content_id: None,
+            row_number_hint: None,
+        }),
+        (Some(source_id), Some(content_id), Some(row)) => {
+            if source_id.is_empty()
+                || source_id.len() > MAX_SOURCE_ID_BYTES
+                || !is_valid_sha256_hex(&content_id)
+                || row == 0
+            {
+                return Err(NotebookError::InvalidInput);
+            }
+            Ok(ValidatedNoteOrigin {
+                source_id: Some(source_id),
+                content_id: Some(content_id),
+                row_number_hint: Some(row),
+            })
+        }
+        _ => Err(NotebookError::InvalidInput),
+    }
 }
 
 /// Who a game-note write stores as the note's writer and Coach mark (schema 10).
@@ -9614,8 +9763,8 @@ fn write_game_note(
         "INSERT INTO GameNotes ( \
             AnalysisKey, White, Black, Date, DateKey, Result, Event, MainlinePlies, \
             StartFen, Orientation, MainlineSan, Conclusion, SearchText, CreatedAt, UpdatedAt, \
-            Writer, CoachChangeId \
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
+            Writer, CoachChangeId, OriginSourceId, OriginContentId, OriginRowNumberHint \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20) \
          ON CONFLICT(AnalysisKey) DO UPDATE SET \
             White = excluded.White, \
             Black = excluded.Black, \
@@ -9631,7 +9780,10 @@ fn write_game_note(
             SearchText = excluded.SearchText, \
             UpdatedAt = excluded.UpdatedAt, \
             Writer = excluded.Writer, \
-            CoachChangeId = excluded.CoachChangeId",
+            CoachChangeId = excluded.CoachChangeId, \
+            OriginSourceId = excluded.OriginSourceId, \
+            OriginContentId = excluded.OriginContentId, \
+            OriginRowNumberHint = excluded.OriginRowNumberHint",
         params![
             &note.analysis_key,
             &note.white,
@@ -9650,6 +9802,9 @@ fn write_game_note(
             now,
             owner.writer.as_str(),
             owner.coach_change_id,
+            note.source_id.as_deref(),
+            note.content_id.as_deref(),
+            note.row_number_hint.map(i64::from),
         ],
     )?;
 
@@ -9728,6 +9883,25 @@ fn merge_into_note(
 ) -> Option<(ValidatedGameNote, i64)> {
     let conclusion = merge_conclusion(&stored.conclusion, &incoming.conclusion);
     let mut changed = conclusion != stored.conclusion;
+    let (source_id, content_id, row_number_hint) = if origin_omitted(&incoming) {
+        (
+            stored.source_id.clone(),
+            stored.content_id.clone(),
+            stored.row_number_hint,
+        )
+    } else {
+        if incoming.source_id != stored.source_id
+            || incoming.content_id != stored.content_id
+            || incoming.row_number_hint != stored.row_number_hint
+        {
+            changed = true;
+        }
+        (
+            incoming.source_id.clone(),
+            incoming.content_id.clone(),
+            incoming.row_number_hint,
+        )
+    };
     let mut takeaways: Vec<ValidatedTakeaway> = stored
         .takeaways
         .into_iter()
@@ -9789,6 +9963,9 @@ fn merge_into_note(
             conclusion,
             principle_marks,
             takeaways,
+            source_id,
+            content_id,
+            row_number_hint,
         },
         created_at,
     ))
@@ -9915,6 +10092,9 @@ fn validate_game_note_input(input: SaveGameNoteInput) -> Result<ValidatedGameNot
         return Err(NotebookError::InvalidInput);
     }
 
+    let origin =
+        validate_game_note_origin(input.source_id, input.content_id, input.row_number_hint)?;
+
     Ok(ValidatedGameNote {
         analysis_key: input.analysis_key,
         white,
@@ -9930,6 +10110,9 @@ fn validate_game_note_input(input: SaveGameNoteInput) -> Result<ValidatedGameNot
         conclusion: input.conclusion,
         principle_marks,
         takeaways,
+        source_id: origin.source_id,
+        content_id: origin.content_id,
+        row_number_hint: origin.row_number_hint,
     })
 }
 
@@ -10042,7 +10225,7 @@ fn fetch_game_note_by_key(
         .query_row(
             "SELECT AnalysisKey, White, Black, Date, DateKey, Result, Event, MainlinePlies, \
                     StartFen, Orientation, MainlineSan, Conclusion, CreatedAt, UpdatedAt, \
-                    Writer, CoachChangeId \
+                    Writer, CoachChangeId, OriginSourceId, OriginContentId, OriginRowNumberHint \
              FROM GameNotes WHERE AnalysisKey = ?1",
             params![analysis_key],
             |row| {
@@ -10068,6 +10251,7 @@ fn fetch_game_note_by_key(
                 let writer_raw: String = row.get(14)?;
                 let writer = NotebookEntryWriter::from_db(&writer_raw)?;
                 let coach_change_id: Option<String> = row.get(15)?;
+                let origin_row: Option<i64> = row.get(18)?;
                 Ok(GameNote {
                     analysis_key: row.get(0)?,
                     white: row.get(1)?,
@@ -10087,6 +10271,9 @@ fn fetch_game_note_by_key(
                     updated_at: updated_at as f64,
                     writer,
                     coach_changed: writer == NotebookEntryWriter::User && coach_change_id.is_some(),
+                    source_id: row.get(16)?,
+                    content_id: row.get(17)?,
+                    row_number_hint: origin_row.and_then(|n| u32::try_from(n).ok()),
                 })
             },
         )
@@ -13663,6 +13850,9 @@ mod tests {
                 category_id: None,
                 text: "First move takeaway".into(),
             }],
+            source_id: None,
+            content_id: None,
+            row_number_hint: None,
         }
     }
 
@@ -17223,6 +17413,9 @@ mod tests {
                     category_id: if with_cat { Some(cat.id.clone()) } else { None },
                     text: "Takeaway".into(),
                 }],
+                source_id: None,
+                content_id: None,
+                row_number_hint: None,
             };
 
         // Full date inside cross-month range 20261026..20261101.
@@ -20268,6 +20461,9 @@ mod tests {
             principle_marks: Vec::new(),
             mode: GameNoteWriteMode::Add,
             player_agreed: false,
+            source_id: None,
+            content_id: None,
+            row_number_hint: None,
         }
     }
 
@@ -21278,5 +21474,256 @@ mod tests {
             .join(BACKUPS_DIR_NAME)
             .join(MIGRATION_V12_BACKUP_NAME);
         assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V11);
+    }
+
+    fn sample_origin() -> (String, String, u32) {
+        ("database:mine.db3".into(), sample_analysis_key("c1"), 4)
+    }
+
+    #[tokio::test]
+    async fn migrates_a_v12_notebook_adding_null_origin_columns() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        let key = sample_analysis_key("a1");
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v12_schema_sql()).unwrap();
+            conn.execute(
+                "INSERT INTO GameNotes ( \
+                    AnalysisKey, White, Black, Date, DateKey, Result, Event, MainlinePlies, \
+                    StartFen, Orientation, MainlineSan, Conclusion, SearchText, CreatedAt, \
+                    UpdatedAt, Writer, CoachChangeId \
+                 ) VALUES (?1, 'White', 'Black', '2026.12.01', '20261201', '1-0', 'Club', 2, \
+                    'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'white', \
+                    'e4 e5', 'Keep calculating.', 'White\nBlack\nKeep calculating.', 1, 1, \
+                    'user', NULL)",
+                params![&key],
+            )
+            .unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let note = store.get_game_note(key).await.unwrap().unwrap();
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        assert_eq!(note.source_id, None);
+        assert_eq!(note.content_id, None);
+        assert_eq!(note.row_number_hint, None);
+        let backup = coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V13_BACKUP_NAME);
+        assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V12);
+    }
+
+    #[tokio::test]
+    async fn a_failed_v13_migration_leaves_the_notebook_at_v12() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v12_schema_sql()).unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
+        assert_eq!(
+            store
+                .list_game_notes(GameNoteListQuery {
+                    include_archived: false,
+                    search: None,
+                    category_id: None,
+                    limit: 10,
+                    offset: 0,
+                })
+                .await,
+            Err(NotebookError::Unavailable)
+        );
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V12);
+        assert!(coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V13_BACKUP_NAME)
+            .exists());
+    }
+
+    #[tokio::test]
+    async fn write_game_note_round_trips_origin_including_null() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let (source_id, content_id, row) = sample_origin();
+        let mut input = sample_game_note_input(sample_analysis_key("a1"));
+        input.source_id = Some(source_id.clone());
+        input.content_id = Some(content_id.clone());
+        input.row_number_hint = Some(row);
+        let saved = store
+            .save_game_note(input, EditBase::Replace)
+            .await
+            .unwrap();
+        assert_eq!(saved.source_id.as_deref(), Some(source_id.as_str()));
+        assert_eq!(saved.content_id.as_deref(), Some(content_id.as_str()));
+        assert_eq!(saved.row_number_hint, Some(row));
+
+        let mut without = sample_game_note_input(sample_analysis_key("a2"));
+        without.conclusion = "No origin.".into();
+        let saved = store
+            .save_game_note(without, EditBase::Replace)
+            .await
+            .unwrap();
+        assert_eq!(saved.source_id, None);
+        assert_eq!(saved.content_id, None);
+        assert_eq!(saved.row_number_hint, None);
+    }
+
+    #[tokio::test]
+    async fn player_save_omitting_origin_preserves_stored_origin() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let (source_id, content_id, row) = sample_origin();
+        let mut input = sample_game_note_input(sample_analysis_key("a1"));
+        input.source_id = Some(source_id.clone());
+        input.content_id = Some(content_id.clone());
+        input.row_number_hint = Some(row);
+        store
+            .save_game_note(input, EditBase::Replace)
+            .await
+            .unwrap();
+        let mut later = sample_game_note_input(sample_analysis_key("a1"));
+        later.conclusion = "Updated conclusion.".into();
+        let saved = store
+            .save_game_note(later, EditBase::Replace)
+            .await
+            .unwrap();
+        assert_eq!(saved.conclusion, "Updated conclusion.");
+        assert_eq!(saved.source_id.as_deref(), Some(source_id.as_str()));
+        assert_eq!(saved.content_id.as_deref(), Some(content_id.as_str()));
+        assert_eq!(saved.row_number_hint, Some(row));
+    }
+
+    #[tokio::test]
+    async fn native_rejects_partial_or_malformed_origin() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let (source_id, content_id, row) = sample_origin();
+        let mut partial = sample_game_note_input(sample_analysis_key("a1"));
+        partial.source_id = Some(source_id.clone());
+        assert_eq!(
+            store
+                .save_game_note(partial, EditBase::Replace)
+                .await
+                .unwrap_err(),
+            NotebookError::InvalidInput
+        );
+        let mut bad_content = sample_game_note_input(sample_analysis_key("a1"));
+        bad_content.source_id = Some(source_id.clone());
+        bad_content.content_id = Some("not-hex".into());
+        bad_content.row_number_hint = Some(row);
+        assert_eq!(
+            store
+                .save_game_note(bad_content, EditBase::Replace)
+                .await
+                .unwrap_err(),
+            NotebookError::InvalidInput
+        );
+        let mut zero_row = sample_game_note_input(sample_analysis_key("a1"));
+        zero_row.source_id = Some(source_id);
+        zero_row.content_id = Some(content_id);
+        zero_row.row_number_hint = Some(0);
+        assert_eq!(
+            store
+                .save_game_note(zero_row, EditBase::Replace)
+                .await
+                .unwrap_err(),
+            NotebookError::InvalidInput
+        );
+    }
+
+    #[tokio::test]
+    async fn merge_and_coach_writes_preserve_or_replace_origin() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let (source_id, content_id, row) = sample_origin();
+        let mut stored = sample_game_note_input(sample_analysis_key("a1"));
+        stored.source_id = Some(source_id.clone());
+        stored.content_id = Some(content_id.clone());
+        stored.row_number_hint = Some(row);
+        stored.principle_marks.clear();
+        store
+            .save_game_note(stored, EditBase::Replace)
+            .await
+            .unwrap();
+
+        let mut incoming = sample_game_note_input(sample_analysis_key("a1"));
+        incoming.principle_marks.clear();
+        incoming.conclusion = "Imported extra.".into();
+        incoming.takeaways.clear();
+        let result = store.import_game_notes(vec![incoming]).await.unwrap();
+        assert_eq!(result.merged, 1);
+        let note = stored_note(&store, "a1").await.unwrap();
+        assert_eq!(note.source_id.as_deref(), Some(source_id.as_str()));
+
+        let mut incoming_origin = sample_game_note_input(sample_analysis_key("a1"));
+        incoming_origin.principle_marks.clear();
+        incoming_origin.conclusion = note.conclusion.clone();
+        incoming_origin.takeaways.clear();
+        incoming_origin.source_id = Some("database:imported.db3".into());
+        incoming_origin.content_id = Some(sample_analysis_key("d9"));
+        incoming_origin.row_number_hint = Some(4);
+        let origin_merge = store
+            .import_game_notes(vec![incoming_origin])
+            .await
+            .unwrap();
+        assert_eq!(origin_merge.merged, 1);
+        let note = stored_note(&store, "a1").await.unwrap();
+        assert_eq!(note.source_id.as_deref(), Some("database:imported.db3"));
+        assert_eq!(note.row_number_hint, Some(4));
+
+        let mut add = coach_note_write("t1", "a1", "Coach adds this.");
+        add.takeaways = vec![coach_takeaway(None, "Another takeaway.")];
+        store.coach_write_game_note(add).await.unwrap();
+        let note = stored_note(&store, "a1").await.unwrap();
+        assert_eq!(note.source_id.as_deref(), Some("database:imported.db3"));
+
+        let mut replace = coach_note_write("t1", "a1", "Replaced.");
+        replace.mode = GameNoteWriteMode::Replace;
+        replace.player_agreed = true;
+        store.coach_write_game_note(replace).await.unwrap();
+        let note = stored_note(&store, "a1").await.unwrap();
+        assert_eq!(note.conclusion, "Replaced.");
+        assert_eq!(note.source_id.as_deref(), Some("database:imported.db3"));
+
+        let current = stored_note(&store, "a1").await.unwrap();
+        let mut origin_only = coach_note_write("t-origin", "a1", &current.conclusion);
+        origin_only.mode = GameNoteWriteMode::Replace;
+        origin_only.player_agreed = true;
+        origin_only.source_id = Some("database:origin-only.db3".into());
+        origin_only.content_id = Some(sample_analysis_key("d8"));
+        origin_only.row_number_hint = Some(3);
+        let (origin_only_note, _) =
+            created_change(store.coach_write_game_note(origin_only).await.unwrap());
+        assert_eq!(
+            origin_only_note.source_id.as_deref(),
+            Some("database:origin-only.db3")
+        );
+        assert_eq!(origin_only_note.conclusion, current.conclusion);
+
+        let mut with_origin = coach_note_write("t2", "a1", "New origin.");
+        with_origin.mode = GameNoteWriteMode::Replace;
+        with_origin.player_agreed = true;
+        with_origin.source_id = Some("database:other.db3".into());
+        with_origin.content_id = Some(sample_analysis_key("d2"));
+        with_origin.row_number_hint = Some(9);
+        let (note, change_id) =
+            created_change(store.coach_write_game_note(with_origin).await.unwrap());
+        assert_eq!(note.source_id.as_deref(), Some("database:other.db3"));
+        assert_eq!(note.row_number_hint, Some(9));
+
+        store.undo_coach_change(change_id).await.unwrap();
+        let back = stored_note(&store, "a1").await.unwrap();
+        assert_eq!(back.source_id.as_deref(), Some("database:origin-only.db3"));
+        assert_eq!(
+            back.content_id.as_deref(),
+            Some(sample_analysis_key("d8").as_str())
+        );
+        assert_eq!(back.row_number_hint, Some(3));
     }
 }

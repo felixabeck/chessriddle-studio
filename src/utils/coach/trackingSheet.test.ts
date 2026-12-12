@@ -217,6 +217,18 @@ describe("loading a matched game (O2)", () => {
         expect(loaded.game.snapshot.analysisKey).toMatch(/^[0-9a-f]{64}$/);
     });
 
+    test("loadSheetGame attaches origin when sourceId is given", async () => {
+        const game = row({ id: 7, moves: "e4 c6 d4 d5 Nc3 dxe4" });
+        const loaded = await loadSheetGame(DATABASE, { row: game, side: "black" }, loads(game), {
+            sourceId: "database:mine.db3",
+        });
+        expect(loaded.kind).toBe("loaded");
+        if (loaded.kind !== "loaded") return;
+        expect(loaded.game.snapshot.sourceId).toBe("database:mine.db3");
+        expect(loaded.game.snapshot.contentId).toMatch(/^[0-9a-f]{64}$/);
+        expect(loaded.game.snapshot.rowNumberHint).toBe(7);
+    });
+
     test("a missing or unreadable row cannot be opened; a cancelled load is cancelled", async () => {
         const game = row({ id: 7 });
         expect(
@@ -261,6 +273,19 @@ describe("orientation and stored notes (CR1 repairs)", () => {
             kind: "matched",
             existing: { conclusion: "Stored" },
         });
+    });
+
+    test("matchAndLoad forwards sourceId onto the loaded snapshot", async () => {
+        const outcome = await matchAndLoad(DATABASE, [entry()], ME, deps({}), {
+            sourceId: "database:mine.db3",
+        });
+        expect(outcome.status).toBe("done");
+        if (outcome.status !== "done") return;
+        const match = outcome.matches[0];
+        expect(match.kind).toBe("matched");
+        if (match.kind !== "matched") return;
+        expect(match.game.snapshot.sourceId).toBe("database:mine.db3");
+        expect(match.game.snapshot.rowNumberHint).toBe(1);
     });
 
     test("a failing note query or note read fails the matching, never no note", async () => {

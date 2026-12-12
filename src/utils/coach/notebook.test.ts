@@ -42,6 +42,7 @@ import {
     sanitizeGameNoteResult,
     validateGameNoteDraft,
     validateLessonLine,
+    wellFormedNoteOrigin,
     validateLessonPosition,
     validateMistakeCategoryName,
     validateNotebookSearch,
@@ -1019,6 +1020,44 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
         ]);
     });
 
+    test("validateGameNoteDraft copies a well-formed snapshot origin and drops a partial one", async () => {
+        const tree = buildLessonAnalysisTree({
+            positionFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            orientation: "white",
+            lineSan: ["e4", "e5"],
+        })!;
+        const snapshot = (await buildGameNoteSnapshotFromTree(tree))!;
+        const origin = {
+            sourceId: "database:mine.db3",
+            contentId: "a".repeat(64),
+            rowNumberHint: 4,
+        };
+        const withOrigin = validateGameNoteDraft({
+            snapshot: { ...snapshot, ...origin },
+            conclusion: "Noted",
+            principleMarks: [],
+            takeaways: [],
+        });
+        expect(withOrigin.payload).toMatchObject(origin);
+        const partial = validateGameNoteDraft({
+            snapshot: {
+                ...snapshot,
+                sourceId: "database:mine.db3",
+                contentId: null,
+                rowNumberHint: 4,
+            },
+            conclusion: "Noted",
+            principleMarks: [],
+            takeaways: [],
+        });
+        expect(partial.payload).toMatchObject({
+            sourceId: null,
+            contentId: null,
+            rowNumberHint: null,
+        });
+        expect(wellFormedNoteOrigin({ sourceId: "database:mine.db3" })).toBeNull();
+    });
+
     test("validateMistakeCategoryName enforces bounds and case-insensitive uniqueness", () => {
         const existing = [{ id: "c1", name: "Calculation error" }];
         expect(validateMistakeCategoryName("  ", existing)).toBe("nameRequired");
@@ -1212,12 +1251,18 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
             takeaways: [],
             createdAt: 1,
             updatedAt: 2,
+            sourceId: "database:mine.db3",
+            contentId: "a".repeat(64),
+            rowNumberHint: 9,
         });
         expect(snapshot.mainlineMoves).toHaveLength(2);
         expect(snapshot.mainlineMoves[0].movesBefore).toBe(0);
         expect(snapshot.mainlineMoves[0].moveLabel).toBe("1. e4");
         expect(snapshot.mainlineMoves[1].movesBefore).toBe(1);
         expect(snapshot.mainlineMoves[1].moveLabel).toBe("1... e5");
+        expect(snapshot.sourceId).toBe("database:mine.db3");
+        expect(snapshot.contentId).toBe("a".repeat(64));
+        expect(snapshot.rowNumberHint).toBe(9);
     });
 });
 

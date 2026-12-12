@@ -461,6 +461,17 @@ pub(crate) struct ReviewedWindowResult {
     pub(crate) cut: bool,
 }
 
+/// Visible sheets that share an analysis key, for opening a game note's source.
+const ANALYSIS_KEY_LOOKUP_LIMIT: usize = 9;
+const ANALYSIS_KEY_LOOKUP_KEEP: usize = 8;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AnalysisKeyLookupResult {
+    pub(crate) rows: Vec<PersonalGameLink>,
+    pub(crate) cut: bool,
+}
+
 /// The length of the identifier by which the Coach names a game (step 4b L4).
 pub(crate) const GAME_ID_LENGTH: usize = 12;
 /// The most games one `find_games` call answers.
@@ -565,6 +576,7 @@ pub(crate) const MAX_GAME_LINK_IDS: usize = 60;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GameNoteTarget {
     pub(crate) source_id: String,
+    pub(crate) content_id: String,
     pub(crate) row_number_hint: i64,
     pub(crate) analysis_key: String,
     pub(crate) user_side: Option<ReviewUserSide>,
@@ -1480,16 +1492,17 @@ impl ReviewCache {
         }
         self.run_db("note_target", move |open, _bounds, _cancel| {
             let mut stmt = open.connection.prepare(&game_by_id_sql(
-                "g.SourceId, g.RowNumberHint, s.AnalysisKey, g.UserSide",
+                "g.SourceId, g.ContentId, g.RowNumberHint, s.AnalysisKey, g.UserSide",
             ))?;
             let mut rows = stmt.query(params![rules_version, &id, game_id_upper_bound(&id)])?;
             match rows.next()? {
                 Some(row) => Ok(Some(GameNoteTarget {
                     source_id: row.get(0)?,
-                    row_number_hint: row.get(1)?,
-                    analysis_key: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                    content_id: row.get(1)?,
+                    row_number_hint: row.get(2)?,
+                    analysis_key: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
                     user_side: row
-                        .get::<_, Option<String>>(3)?
+                        .get::<_, Option<String>>(4)?
                         .as_deref()
                         .and_then(ReviewUserSide::from_stored),
                 })),
@@ -1533,6 +1546,47 @@ impl ReviewCache {
                 });
             }
             Ok(targets)
+        })
+        .await
+    }
+
+    /// Visible reviewed sheets of `analysis_key`, at most eight rows. `cut` is true when a ninth
+    /// exists (ambiguous; the caller treats that as no cache origin).
+    pub(crate) async fn lookup_by_analysis_key(
+        self: &Arc<Self>,
+        analysis_key: String,
+        rules_version: u32,
+    ) -> Result<AnalysisKeyLookupResult, ReviewCacheError> {
+        validate_rules_version(rules_version)?;
+        if !is_valid_sha256_hex(&analysis_key) {
+            return Err(ReviewCacheError::InvalidInput);
+        }
+        self.run_db("lookup_by_analysis_key", move |open, _bounds, cancel| {
+            let mut stmt = open.connection.prepare(&format!(
+                "SELECT g.SourceId, g.ContentId, g.RowNumberHint, s.Players, g.DateKey \
+                 {VISIBLE_SHEETS_SQL} AND s.AnalysisKey = ?2 LIMIT {ANALYSIS_KEY_LOOKUP_LIMIT}"
+            ))?;
+            let mapped = stmt.query_map(params![rules_version, &analysis_key], |row| {
+                Ok(PersonalGameLink {
+                    source_id: row.get(0)?,
+                    content_id: row.get(1)?,
+                    row_number_hint: row.get(2)?,
+                    players: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                    date_key: row.get(4)?,
+                })
+            })?;
+            let mut rows = Vec::new();
+            for row in mapped {
+                if cancel.is_cancelled() {
+                    return Err(DbOpError::Cancelled);
+                }
+                rows.push(row?);
+            }
+            let cut = rows.len() >= ANALYSIS_KEY_LOOKUP_LIMIT;
+            if cut {
+                rows.truncate(ANALYSIS_KEY_LOOKUP_KEEP);
+            }
+            Ok(AnalysisKeyLookupResult { rows, cut })
         })
         .await
     }
@@ -2305,6 +2359,19 @@ pub(crate) async fn review_cache_query_reviewed_window(
     state: tauri::State<'_, AppState>,
 ) -> Result<ReviewedWindowResult, ReviewCacheError> {
     state.review_cache.query_reviewed_window(query).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_cache_lookup_by_analysis_key(
+    analysis_key: String,
+    rules_version: u32,
+    state: tauri::State<'_, AppState>,
+) -> Result<AnalysisKeyLookupResult, ReviewCacheError> {
+    state
+        .review_cache
+        .lookup_by_analysis_key(analysis_key, rules_version)
+        .await
 }
 
 #[cfg(test)]
@@ -5157,5 +5224,200 @@ mod tests {
                 .unwrap_err(),
             ReviewCacheError::InvalidInput
         );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn summary_with_analysis_key(
+        source_id: &str,
+        content_id: String,
+        analysis_key: String,
+        players: &str,
+        date_key: Option<&str>,
+        row_number_hint: u32,
+        rules_version: u32,
+        state: GameSummaryState,
+    ) -> PutGameSummaryInput {
+        let mut input = sample_summary(
+            source_id,
+            content_id,
+            state,
+            rules_version,
+            date_key,
+            None,
+            Some(ReviewTimeClass::Blitz),
+            Some(ReviewUserSide::White),
+            row_number_hint,
+            u32::from(state == GameSummaryState::Failed),
+        );
+        if let Some(GameSheetWrite::Sheet { sheet, .. }) = &mut input.sheet {
+            sheet.analysis_key = analysis_key;
+            sheet.players = players.into();
+        }
+        input
+    }
+
+    #[tokio::test]
+    async fn lookup_by_analysis_key_returns_visible_rows_and_cut() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        let key = hex_key('a');
+        let other = hex_key('b');
+        cache
+            .put_game_summary(summary_with_analysis_key(
+                "database:mine.db3",
+                hex_key_num(1),
+                key.clone(),
+                "Me – Opp",
+                Some("20261201"),
+                1,
+                TEST_SHEET_VERSION,
+                GameSummaryState::Reviewed,
+            ))
+            .await
+            .unwrap();
+        cache
+            .put_game_summary(summary_with_analysis_key(
+                "database:other.db3",
+                hex_key_num(2),
+                key.clone(),
+                "Me – Twin",
+                Some("20261202"),
+                2,
+                TEST_SHEET_VERSION,
+                GameSummaryState::Reviewed,
+            ))
+            .await
+            .unwrap();
+        cache
+            .put_game_summary(summary_with_analysis_key(
+                "database:mine.db3",
+                hex_key_num(3),
+                other,
+                "Other – Game",
+                Some("20261203"),
+                3,
+                TEST_SHEET_VERSION,
+                GameSummaryState::Reviewed,
+            ))
+            .await
+            .unwrap();
+        // Invisible: a failed summary has no sheet, and a reviewed sheet of another rules version.
+        cache
+            .put_game_summary(summary_with_analysis_key(
+                "database:mine.db3",
+                hex_key_num(4),
+                key.clone(),
+                "Hidden – Fail",
+                Some("20261204"),
+                4,
+                TEST_SHEET_VERSION,
+                GameSummaryState::Failed,
+            ))
+            .await
+            .unwrap();
+        cache
+            .put_game_summary(summary_with_analysis_key(
+                "database:mine.db3",
+                hex_key_num(5),
+                key.clone(),
+                "Hidden – OldRules",
+                Some("20261205"),
+                5,
+                TEST_SHEET_VERSION + 1,
+                GameSummaryState::Reviewed,
+            ))
+            .await
+            .unwrap();
+
+        let none = cache
+            .lookup_by_analysis_key(hex_key('c'), TEST_SHEET_VERSION)
+            .await
+            .unwrap();
+        assert_eq!(none.rows, Vec::<PersonalGameLink>::new());
+        assert!(!none.cut);
+
+        let two = cache
+            .lookup_by_analysis_key(key.clone(), TEST_SHEET_VERSION)
+            .await
+            .unwrap();
+        assert!(!two.cut);
+        assert_eq!(two.rows.len(), 2);
+        assert!(two.rows.iter().all(|row| row.content_id != hex_key_num(3)));
+        assert!(two.rows.iter().all(|row| row.content_id != hex_key_num(4)));
+        assert!(two.rows.iter().all(|row| row.content_id != hex_key_num(5)));
+
+        for i in 3..=9 {
+            cache
+                .put_game_summary(summary_with_analysis_key(
+                    &format!("database:extra{i}.db3"),
+                    hex_key_num(10 + i),
+                    key.clone(),
+                    "Me – Extra",
+                    Some("20261210"),
+                    i as u32,
+                    TEST_SHEET_VERSION,
+                    GameSummaryState::Reviewed,
+                ))
+                .await
+                .unwrap();
+        }
+        let cut = cache
+            .lookup_by_analysis_key(key, TEST_SHEET_VERSION)
+            .await
+            .unwrap();
+        assert!(cut.cut);
+        assert_eq!(cut.rows.len(), 8);
+
+        assert_eq!(
+            cache
+                .lookup_by_analysis_key("not-hex".into(), TEST_SHEET_VERSION)
+                .await
+                .unwrap_err(),
+            ReviewCacheError::InvalidInput
+        );
+        assert_eq!(
+            cache
+                .lookup_by_analysis_key(hex_key('a'), 0)
+                .await
+                .unwrap_err(),
+            ReviewCacheError::InvalidInput
+        );
+    }
+
+    #[tokio::test]
+    async fn note_target_returns_content_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        let content = hex_key('d');
+        cache
+            .put_game_summary(summary_with_analysis_key(
+                "database:mine.db3",
+                content.clone(),
+                hex_key('a'),
+                "Me – Opp",
+                Some("20261201"),
+                7,
+                TEST_SHEET_VERSION,
+                GameSummaryState::Reviewed,
+            ))
+            .await
+            .unwrap();
+        let target = cache
+            .note_target(content[..12].to_string(), TEST_SHEET_VERSION)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(target.source_id, "database:mine.db3");
+        assert_eq!(target.content_id, content);
+        assert_eq!(target.row_number_hint, 7);
+        assert_eq!(target.analysis_key, hex_key('a'));
     }
 }

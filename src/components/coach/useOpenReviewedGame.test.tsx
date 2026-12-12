@@ -2,12 +2,13 @@ import { createStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { DatabaseHandle } from "@/bindings";
+import type { DatabaseHandle, GameNote } from "@/bindings";
 import { ownGamesIdentityAtom } from "@/state/atoms";
 import type { OpenReviewedGameDeps, OpenReviewedGameResult } from "./openReviewedGame";
 
 const mocks = vi.hoisted(() => ({
   openReviewedGame: vi.fn(),
+  openGameNoteOnBoard: vi.fn(),
   openDepartureInRepertoire: vi.fn(),
   loadGameSources: vi.fn(),
   resolveGameSourceCatalog: vi.fn(),
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("./openReviewedGame", () => ({ openReviewedGame: mocks.openReviewedGame }));
+vi.mock("./openGameNote", () => ({ openGameNoteOnBoard: mocks.openGameNoteOnBoard }));
 vi.mock("./openDepartureInRepertoire", () => ({
   openDepartureInRepertoire: mocks.openDepartureInRepertoire,
 }));
@@ -267,6 +269,29 @@ describe("useOpenReviewedGame (step 9)", () => {
     pending.resolve({ status: "failed", error: new Error("late") });
     await act(async () => pending.promise);
     expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
+  });
+
+  test("openNote uses the note analysis key and GameNote OpenFailed toast", async () => {
+    await mount();
+    const note = { analysisKey: "a".repeat(64) } as GameNote;
+    const takeaway = { id: "tk-1", movesBefore: 0 } as GameNote["takeaways"][number];
+    mocks.openGameNoteOnBoard.mockResolvedValue(undefined);
+    await act(async () => hook!.openNote(note, takeaway));
+    expect(mocks.openGameNoteOnBoard).toHaveBeenCalledWith(
+      note,
+      takeaway,
+      expect.objectContaining({ addRecentFile: expect.any(Function) }),
+    );
+    expect(mocks.openReviewedGame).not.toHaveBeenCalled();
+    const openDeps = mocks.openGameNoteOnBoard.mock.calls[0][2] as {
+      notifyOpenFailed: (error: unknown) => void;
+    };
+    const error = new Error("nav");
+    openDeps.notifyOpenFailed(error);
+    expect(mocks.notifyUnlessCancelled).toHaveBeenCalledWith(
+      "Coach.Notebook.GameNote.OpenFailed",
+      error,
+    );
   });
 });
 

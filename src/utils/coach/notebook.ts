@@ -14,12 +14,17 @@ import type {
     SaveGameNoteInput,
     SaveGameNoteTakeawayInput,
 } from "@/bindings";
+import { MAX_SOURCE_ID_BYTES } from "@/state/ownGamesIdentity";
 import type { GameNotePendingTakeaway, GameNoteTakeawayRequest } from "@/state/atoms/boardPanels";
 import { GAME_NOTE_MAX_TAKEAWAY_MOVES_BEFORE } from "@/state/atoms/gameNoteTakeaway";
 import { getMainLine } from "@/utils/chess";
 import { charCount } from "@/utils/coach/charCount";
 import { positionFromFen } from "@/utils/chessops";
-import { computeAnalysisKeyFromRoot, computeReviewDateKey } from "@/utils/coach/reviewDocuments";
+import {
+    computeAnalysisKeyFromRoot,
+    computeGameContentId,
+    computeReviewDateKey,
+} from "@/utils/coach/reviewDocuments";
 import { formatNumberedMove, numberMoves } from "@/utils/format";
 import {
     createNode,
@@ -665,7 +670,42 @@ export type GameNoteBoardSnapshot = {
     orientation: BoardOrientation;
     mainlineSan: string[];
     mainlineMoves: GameNoteMainlineMoveOption[];
+    sourceId?: string | null;
+    contentId?: string | null;
+    rowNumberHint?: number | null;
 };
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/** A stored origin is all three fields well-formed, or none. A partial triple is dropped. */
+export function wellFormedNoteOrigin(origin: {
+    sourceId?: string | null;
+    contentId?: string | null;
+    rowNumberHint?: number | null;
+}): { sourceId: string; contentId: string; rowNumberHint: number } | null {
+    const sourceId = origin.sourceId ?? null;
+    const contentId = origin.contentId ?? null;
+    const rowNumberHint = origin.rowNumberHint ?? null;
+    if (sourceId === null || contentId === null || rowNumberHint === null) return null;
+    const sourceBytes = utf8ByteLength(sourceId);
+    if (sourceId.length === 0 || sourceBytes > MAX_SOURCE_ID_BYTES) return null;
+    if (!SHA256_HEX.test(contentId)) return null;
+    if (!Number.isInteger(rowNumberHint) || rowNumberHint < 1) return null;
+    return { sourceId, contentId, rowNumberHint };
+}
+
+/** Origin from a loaded Library or database game, or `null` when `sourceId` is missing or malformed. */
+export async function originFromLoadedGame(
+    sourceId: string | null | undefined,
+    game: Parameters<typeof computeGameContentId>[0] & { id: number },
+): Promise<{ sourceId: string; contentId: string; rowNumberHint: number } | null> {
+    if (!sourceId) return null;
+    return wellFormedNoteOrigin({
+        sourceId,
+        contentId: await computeGameContentId(game),
+        rowNumberHint: game.id,
+    });
+}
 
 function moveOptionFromNode(
     nodeBeforeMove: TreeNode,
@@ -964,6 +1004,8 @@ export function validateGameNoteDraft(args: {
         kept: mark.kept,
     }));
 
+    const origin = wellFormedNoteOrigin(snapshot);
+
     return {
         isEmpty: false,
         takeawayErrors,
@@ -982,6 +1024,9 @@ export function validateGameNoteDraft(args: {
             conclusion,
             principleMarks: cutMarks,
             takeaways: validatedTakeaways,
+            sourceId: origin?.sourceId ?? null,
+            contentId: origin?.contentId ?? null,
+            rowNumberHint: origin?.rowNumberHint ?? null,
         },
     };
 }
@@ -1114,5 +1159,8 @@ export function buildGameNoteSnapshotFromNote(note: GameNote): GameNoteBoardSnap
         orientation: note.orientation,
         mainlineSan: note.mainlineSan,
         mainlineMoves,
+        sourceId: note.sourceId ?? null,
+        contentId: note.contentId ?? null,
+        rowNumberHint: note.rowNumberHint ?? null,
     };
 }

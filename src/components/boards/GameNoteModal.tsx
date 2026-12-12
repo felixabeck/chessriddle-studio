@@ -1,5 +1,7 @@
+import { useStore as useJotaiStore } from "jotai";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { resolveNoteOriginFromTab } from "@/components/coach/openGameNote";
 import {
   GameNoteDialog,
   type GameNoteSnapshotError,
@@ -7,7 +9,11 @@ import {
 } from "@/components/coach/GameNoteDialog";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { safeFailureContext, warnSafely } from "@/platform/errors";
+import { tauri } from "@/platform/tauri";
+import { currentTabAtom, ownGamesIdentityAtom, sessionsAtom } from "@/state/atoms";
 import type { GameNoteOpenRequest, GameNotePendingTakeaway } from "@/state/atoms/boardPanels";
+import { isCancelledError } from "@/utils/coach/backgroundReviewer";
+import { loadGameSources, resolveGameSourceCatalog } from "@/utils/coach/gameSources";
 import {
   buildGameNoteSnapshotFromTree,
   type GameNoteBoardSnapshot,
@@ -35,6 +41,7 @@ export default function GameNoteModal({
 }) {
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
+  const jotaiStore = useJotaiStore();
   const [snapshotState, setSnapshotState] = useState<SnapshotState>({ status: "loading" });
   const tokenRef = useRef(0);
   const tRef = useRef(t);
@@ -48,11 +55,12 @@ export default function GameNoteModal({
     const state = store.getState();
     const takeawayReq = takeawayReqRef.current;
 
-    void buildGameNoteSnapshotFromTree({
-      root: state.root,
-      headers: state.headers,
-    })
-      .then((built) => {
+    void (async () => {
+      try {
+        const built = await buildGameNoteSnapshotFromTree({
+          root: state.root,
+          headers: state.headers,
+        });
         if (tokenRef.current !== token) return;
         if (built === null) {
           setSnapshotState({ status: "error", reason: "unsupportedBoard" });
@@ -68,21 +76,58 @@ export default function GameNoteModal({
             initialTakeawayNotice = "moveUnavailable";
           }
         }
+        const snapshot = await attachOriginFromOpenTab(built, state, token);
+        if (tokenRef.current !== token) return;
         setSnapshotState({
           status: "ready",
-          snapshot: built,
+          snapshot,
           initialTakeaway,
           initialTakeawayNotice,
         });
-      })
-      .catch((error) => {
+      } catch (error) {
         if (tokenRef.current !== token) return;
         warnSafely(
           `GameNoteModal: failed to build game note snapshot (${safeFailureContext(error).message})`,
         );
         setSnapshotState({ status: "error", reason: "snapshotFailed" });
-      });
-  }, [store]);
+      }
+    })();
+
+    async function attachOriginFromOpenTab(
+      built: GameNoteBoardSnapshot,
+      treeState: ReturnType<typeof store.getState>,
+      loadToken: number,
+    ): Promise<GameNoteBoardSnapshot> {
+      const gameOrigin = jotaiStore.get(currentTabAtom)?.gameOrigin;
+      if (!gameOrigin || (gameOrigin.kind !== "database" && gameOrigin.kind !== "file")) {
+        return built;
+      }
+      try {
+        const catalog = resolveGameSourceCatalog({
+          ...(await loadGameSources()),
+          sessions: jotaiStore.get(sessionsAtom),
+          identity: jotaiStore.get(ownGamesIdentityAtom),
+        });
+        if (tokenRef.current !== loadToken) return built;
+        const origin = await resolveNoteOriginFromTab({
+          snapshot: built,
+          gameOrigin,
+          tree: treeState,
+          deps: {
+            catalog,
+            getDbGame: (database, gameId, linked, options) =>
+              tauri.getDbGame(database, gameId, linked, options),
+          },
+        });
+        if (tokenRef.current !== loadToken) return built;
+        return origin ? { ...built, ...origin } : built;
+      } catch (error) {
+        if (tokenRef.current !== loadToken || isCancelledError(error)) return built;
+        warnSafely(`GameNoteModal: origin resolve failed (${safeFailureContext(error).message})`);
+        return built;
+      }
+    }
+  }, [jotaiStore, store]);
 
   // Snapshot the open game read-only on open (G4: never modifies the tree or tab dirty state).
   useEffect(() => {

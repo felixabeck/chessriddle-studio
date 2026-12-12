@@ -2477,6 +2477,14 @@ async reviewCacheQueryReviewedWindow(query: ReviewedWindowQuery) : Promise<Resul
     else return { status: "error", error: e  as any };
 }
 },
+async reviewCacheLookupByAnalysisKey(analysisKey: string, rulesVersion: number) : Promise<Result<AnalysisKeyLookupResult, ReviewCacheError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("review_cache_lookup_by_analysis_key", { analysisKey, rulesVersion }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async notebookListEntries(query: NotebookListQuery) : Promise<Result<NotebookListResult, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_list_entries", { query }) };
@@ -3095,6 +3103,7 @@ position: number | null;
  * The snapshot's result count, never a live recount.
  */
 count: number | null; direction: AdjacentDirection }
+export type AnalysisKeyLookupResult = { rows: PersonalGameLink[]; cut: boolean }
 export type AnalysisOptions = { fen: string; moves: string[]; annotateNovelties: boolean; referenceDb: DatabaseHandle | null }
 /**
  * An API connection as entered in Settings. No `Debug`: it may carry a key.
@@ -3975,7 +3984,12 @@ writer: NotebookEntryWriter;
 /**
  * The player's note carries a Coach change the player has not saved over (schema 10).
  */
-coachChanged: boolean }
+coachChanged: boolean; 
+/**
+ * Optional origin of the stored Library or database game (schema 13). All three are set
+ * together, or all are absent. Older `PreviousGameNote` snapshots omit them.
+ */
+sourceId?: string | null; contentId?: string | null; rowNumberHint?: number | null }
 export type GameNoteFactsCategoryCount = { categoryId: string | null; categoryName: string | null; count: number }
 export type GameNoteFactsQuery = { startDateKey: string; endDateKey: string }
 export type GameNoteFactsSummary = { noteCount: number; takeawaysByCategory: GameNoteFactsCategoryCount[]; principlesKept: number; principlesBroken: number }
@@ -5246,7 +5260,12 @@ timeClasses: ReviewTimeClass[]; userSide: ReviewUserSide | null }
 export type ReviewedWindowResult = { rows: ReviewedSummaryRow[]; cut: boolean }
 export type RootFailure = "changed" | "missing" | "unusable" | "permission" | "too-large" | "interrupted-move"
 export type SampleOrder = "elo" | "date"
-export type SaveGameNoteInput = { analysisKey: string; white: string; black: string; date: string; dateKey: string | null; result: string; event: string; mainlinePlies: number; startFen: string; orientation: BoardOrientation; mainlineSan: string[]; conclusion: string; principleMarks: GameNotePrincipleMark[]; takeaways: SaveGameNoteTakeawayInput[] }
+export type SaveGameNoteInput = { analysisKey: string; white: string; black: string; date: string; dateKey: string | null; result: string; event: string; mainlinePlies: number; startFen: string; orientation: BoardOrientation; mainlineSan: string[]; conclusion: string; principleMarks: GameNotePrincipleMark[]; takeaways: SaveGameNoteTakeawayInput[]; 
+/**
+ * Optional origin of the stored Library or database game. All three or none; a partial
+ * triple is `InvalidInput`. Omitted on IPC by serde default.
+ */
+sourceId?: string | null; contentId?: string | null; rowNumberHint?: number | null }
 export type SaveGameNoteTakeawayInput = { movesBefore: number | null; positionFen: string | null; moveSan: string | null; moveLabel: string | null; categoryId: string | null; text: string }
 export type SaveTrainingAreaInput = { id: string | null; name: string; weeklyTargetMinutes: number | null }
 export type SaveTrainingPlanInput = { goal: string; note: string; firstWeekday: number; areas: SaveTrainingAreaInput[]; weeklyQuestions: string[]; monthlyQuestions: string[] }

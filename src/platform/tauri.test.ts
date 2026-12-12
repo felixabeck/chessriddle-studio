@@ -65,6 +65,7 @@ const mocks = vi.hoisted(() => ({
     reviewCachePutGameSummary: vi.fn(),
     reviewCacheReportInvalid: vi.fn(),
     reviewCacheQueryReviewedWindow: vi.fn(),
+    reviewCacheLookupByAnalysisKey: vi.fn(),
     notebookListEntries: vi.fn(),
     notebookCreateEntry: vi.fn(),
     notebookImportCheck: vi.fn(),
@@ -488,6 +489,7 @@ test.each([
     "reviewCachePutGameSummary",
     "reviewCacheReportInvalid",
     "reviewCacheQueryReviewedWindow",
+    "reviewCacheLookupByAnalysisKey",
 ] as const)("%s surfaces only the review cache's closed error vocabulary", async (command) => {
     const key = "a".repeat(64);
     const invoke = () => {
@@ -526,6 +528,8 @@ test.each([
                     timeClasses: [],
                     userSide: null,
                 });
+            case "reviewCacheLookupByAnalysisKey":
+                return tauri.reviewCacheLookupByAnalysisKey(key, 1);
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -1182,6 +1186,7 @@ vi.mock("@/bindings/generated", () => ({
         reviewCachePutGameSummary: mocks.reviewCachePutGameSummary,
         reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
         reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
+        reviewCacheLookupByAnalysisKey: mocks.reviewCacheLookupByAnalysisKey,
         notebookListEntries: mocks.notebookListEntries,
         notebookCreateEntry: mocks.notebookCreateEntry,
         notebookImportCheck: mocks.notebookImportCheck,

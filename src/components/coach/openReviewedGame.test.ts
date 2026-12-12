@@ -11,7 +11,11 @@ import {
 import { computeGameContentId } from "@/utils/coach/reviewDocuments";
 import type { Tab } from "@/utils/tabs";
 import { getBoardState } from "@/utils/treeReducer";
-import { openReviewedGame, positionBeforeMove } from "./openReviewedGame";
+import {
+    openReviewedGame,
+    positionBeforeMove,
+    type OpenReviewedGameDeps,
+} from "./openReviewedGame";
 
 const native = vi.hoisted(() => ({ resolveLinkedGame: vi.fn(), lexPgn: vi.fn() }));
 vi.mock("@/platform/tauri", () => ({ tauri: native }));
@@ -296,6 +300,28 @@ describe("openReviewedGame", () => {
         expect(failedSource).toEqual({ status: "failed", error: loadErr });
         expect(requestReviewerPass).not.toHaveBeenCalled();
     });
+
+    test("a failure after openGame returns a tab id reports tabOpened", async () => {
+        const game = makeGame({ id: 42 });
+        const contentId = await computeGameContentId(game);
+        const store = createStore();
+        const error = new Error("navigate failed");
+        const result = await openReviewedGame(
+            { sourceId: "database:my.db3", contentId, rowNumberHint: 42 },
+            {
+                resolveDatabase: async () => ({ database: fakeDatabase }),
+                getDbGame: vi.fn().mockResolvedValue({ kind: "found", game }),
+                getGames: vi.fn(),
+                openGame: vi.fn().mockResolvedValue("tab-99"),
+                setTabs: vi.fn(),
+                addRecentFile: vi.fn(),
+                store,
+                navigateToBoard: vi.fn().mockRejectedValue(error),
+                requestReviewerPass: vi.fn(),
+            },
+        );
+        expect(result).toEqual({ status: "failed", error, tabOpened: true });
+    });
 });
 
 describe("openReviewedGame with the game already open (plan 13, T3)", () => {
@@ -315,7 +341,10 @@ describe("openReviewedGame with the game already open (plan 13, T3)", () => {
     async function openWith(
         store: ReturnType<typeof createStore>,
         game: NormalizedGame,
-        extra: { signal?: AbortSignal } = {},
+        extra: {
+            signal?: AbortSignal;
+            navigateToBoard?: OpenReviewedGameDeps["navigateToBoard"];
+        } = {},
     ) {
         const openGame = vi.fn().mockResolvedValue("tab-new");
         const navigateToBoard = vi.fn();
@@ -363,6 +392,17 @@ describe("openReviewedGame with the game already open (plan 13, T3)", () => {
         expect(store.get(tabFamily("tab-game"))).toBe("analysis");
         expect(store.get(tabsAtom)).toHaveLength(2);
         expect(navigateToBoard).toHaveBeenCalledOnce();
+    });
+
+    test("a failure after activating an already-open tab reports tabOpened", async () => {
+        const game = makeGame({ id: 42 });
+        const store = storeWith([databaseTab("tab-game", myDatabase, 42)], "tab-other");
+        const error = new Error("navigate failed");
+        const { result, openGame } = await openWith(store, game, {
+            navigateToBoard: vi.fn().mockRejectedValue(error),
+        });
+        expect(openGame).not.toHaveBeenCalled();
+        expect(result).toEqual({ status: "failed", error, tabOpened: true });
     });
 
     test("a game of a linked collection open as its file chapter is found through the linked lookup", async () => {
