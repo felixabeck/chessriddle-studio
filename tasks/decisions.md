@@ -20360,3 +20360,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is required Profile UI and catalogue text; the base had 3,902 B of total margin left and the candidate exceeds 3,890,000 B by 172 B. 3,900,000 B is the next multiple of 10,000 B leaving at least 5,000 B of margin. Reversal path: lower the total again when a later change removes text or code.
 * **Decided by:** Grok, drain next-finding f-20261212-05, 2026-12-12 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"183f4f99c18e272d0cc4c527f38c7339d509205b6b4cf24aa30a0654c6b0231c","input_sha256":"051bf30dac786b44637e7dc4b942d8a361bbc8b506b2ce995ac72dde0604fef0","kind":"mutation-receipt","operation":"2730c1c1c71cbd0b7402acc5783ce1398067ef5a6f1797441a9a70d940b06759","options":{"section":null},"request_id_sha256":null,"results":["d-20261212-04"],"target":"decisions-ledger","v":1} -->
+
+### d-20261212-07 — What is the personal Coach briefing total ceiling after the procedures index?
+
+* **Question:** Package A of the Coach's full access (f-20261212-05) adds a 2 KiB procedures index (title and when-to-use, newest change first) to the stable briefing. What is the personal Coach briefing total ceiling after that index?
+* **Governs:** src-tauri/src/coach/personal_briefing.rs
+* **Chosen:** 56 KiB (`MAX_BRIEFING_TOTAL_BYTES` = 31 KiB + Coach's notes 16 KiB + calendar dates 2 KiB + calendar tasks 3 KiB + notebook map 2 KiB + procedures index 2 KiB). With the games packet in place of the digest the ceiling is 62 KiB (`MAX_BRIEFING_WITH_PACKET_BYTES`).
+* **Rejected:** Sending procedure bodies in the briefing; raising the index beyond 2 KiB.
+* **Reason:** The index is the always-present look-up table for `d-20261212-02`; bodies stay behind `read_notebook`. Reversal path: drop `MAX_PROCEDURES_INDEX_BYTES` from the total and remove the briefing block.
+* **Decided by:** Grok, drain next-finding f-20261212-05, 2026-12-12 (full auto) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"6250f6b2355746657a8fba04b18fbaea8e41e27810a74ec479510c40d3583720","input_sha256":"42d22ee20e21045ac5c32a63f1f8538d55f2679c47448755b0857362403d57a6","kind":"mutation-receipt","operation":"1364fdadeb42e00dc025e536fd3f2d5d2f9b73da4e30c7f31f3732ad74caf86b","options":{"section":null},"request_id_sha256":null,"results":["d-20261212-07"],"target":"decisions-ledger","v":1} -->
