@@ -33641,3 +33641,21 @@ Duplicate of f-20261211-09, already fixed in af3a5af68 (on origin/master): same 
 * **Proof required:** `assertButtonGlyphsUnclipped` on the notebook toolbar buttons after the helper also inspects overflowing descendants inside `.mantine-Button-label`, or an equivalent range-rect check on the inner span.
 * **Spotted outside diff:** review-root-cause r1 of the Coach model-selector cap-height clip, 2026-12-12. Detection ran on agy (`google.low`).
 * **Found by:** review-root-cause r1, confidence 92. Same nested-overflow mechanism as `.modelName` on `AiModelButton`; this run only changes the model selector.
+
+---
+
+## 2026-12-12 — filed through the inbox spool
+
+### Scheduled Mutation run 48846289044: workspace-storage and tree-path dry-run fail on the TZ-stubbed repertoire due-day test
+
+* **ID:** f-20261212-02 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Grok 2026-12-12, `pnpm ci:remote:check` before the Coach model-label push
+* **CI run:** 48846289044
+* **Repair owner:** 01a268d0-1fcb-73f2-a6a8-3b69316fa9c7 on tuxedo-atlas, 2026-12-12T06:24:59Z
+* **First red:** scheduled Mutation run 48846289044 on `45f2fc7c7` (2026-12-11); the jobs also failed on 48599411661 (`37ed83fc5`, 2026-12-10) for a different survivor pair that f-20261210-14 already handled. The last success for these jobs was 48331204813 on `db4ba3814` (2026-12-09). This run's dry-run error is new.
+* **Where:** `src/utils/coach/personalToolHandlers.test.ts:342` (`vi.stubEnv("TZ", "America/New_York")`), production `src/utils/coach/personalToolHandlers.ts:172` `cardText` → `localTodayCalendarDate(due)` (`src/utils/coach/week.ts:67`). Same worker-thread limit as `src/utils/pgnDate.test.ts:53`.
+* **Failure scenario:** `frontend-mutation (workspace-storage)` and `(tree-path)` on run 48846289044: Stryker dry-run fails with `answerPersonalTool repertoire_lookup names a future card's due day in the player's local day, not UTC` expected `'…'` to contain `'practice card (due 2026-12-14, …)'`. GitHub runners are UTC; `vi.stubEnv("TZ")` is ignored in Stryker's worker threads, so `localTodayCalendarDate` prints the UTC day `2026-12-15`. The Test workflow stays green because Vitest forks honour the stub. `pnpm ci:remote:check` refuses every code push while the jobs stay red.
+* **Defect:** the f-20261211-04 test pins America/New_York by mutating `process.env.TZ` at runtime. Node worker threads keep the process-start timezone, so Stryker's initial test run cannot see New York's local day.
+* **Related:** f-20261211-04 (the product fix this test was meant to lock); f-20261210-14 (previous Mutation red on the same jobs, different survivors).
+* **Proof:** with the TZ stub removed, a worker-thread (or `TZ=UTC`) run of this test still expects `due 2026-12-14` because the local calendar getters on the due instant are stubbed the same way as `pgnDate.test.ts`; Stryker dry-run of either package no longer reports this test as a failed initial run.
