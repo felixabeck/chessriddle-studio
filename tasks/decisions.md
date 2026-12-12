@@ -16113,8 +16113,8 @@ Former private decision identifier: d-20261029-14
 * **Chosen:** The note stores both names, date, result and event as they stood when it was last saved (cut to 200 characters each), the date key, the number of mainline plies, the start position, the board orientation and the main line as SAN (up to 600 moves; longer games are stored without their line). "Open game" opens a new analysis tab with a copy of those moves.
 * **Rejected:** Looking the game up in another store when the note is shown or opened.
 * **Reason:** The note stays readable and its takeaways stay openable when the game is moved or deleted. Cost: "Open game" opens a copy of the moves, not the user's annotated game. Reversal path: add an optional reference to the game's source and prefer it when it still resolves.
-* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b, build run coach-2b-game-notes. · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"8f38b0b91095f24d14e2233e3b2c1a4c7f04505d78723557b421e8f8623541b2","input_sha256":"511aec84a6cd5c2a09cfd6878ebc2dfd09879daeafd97c0e9fdb3a3243e1839f","kind":"mutation-receipt","operation":"b32333cd33c6da45889e5880efdc6c68f53be43d068e3b1942b9aba9bbb25377","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-03"],"target":"decisions-ledger","v":1} -->
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b, build run coach-2b-game-notes. · **Superseded-by:** d-20261212-01
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"ae5ee8d5d6b929373832eaf65660fa0c87625440f46d145ead4fc5b379d11541","input_sha256":"511aec84a6cd5c2a09cfd6878ebc2dfd09879daeafd97c0e9fdb3a3243e1839f","kind":"mutation-receipt","operation":"b32333cd33c6da45889e5880efdc6c68f53be43d068e3b1942b9aba9bbb25377","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-03"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261129-04 — Which kinds of mistake does a new Coach notebook start with?
 
