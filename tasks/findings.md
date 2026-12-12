@@ -33632,7 +33632,7 @@ Duplicate of f-20261211-09, already fixed in af3a5af68 (on origin/master): same 
 
 ### Coach notebook toolbar buttons clip Inter cap height the same way the model selector did
 
-* **ID:** f-20261212-01 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261212-01 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Where:** src/components/coach/NotebookSection.tsx:1048, src/components/coach/NotebookSection.tsx:1059, src/components/coach/CoachPage.module.css:247-252
 * **Defect:** Notebook toolbar Buttons wrap their label in `<span className={classes.notebookToolbarButtonLabel}>` with `overflow: hidden` and no Inter ink-room padding. Mantine's button label already has `--cf-label-ink-room` in `src/styles/Button.module.css`; the nested span is a second clip box at `line-height: 1` and shaves Inter's cap height (the same mechanism as the Coach model selector's `.modelName`).
@@ -33641,6 +33641,8 @@ Duplicate of f-20261211-09, already fixed in af3a5af68 (on origin/master): same 
 * **Proof required:** `assertButtonGlyphsUnclipped` on the notebook toolbar buttons after the helper also inspects overflowing descendants inside `.mantine-Button-label`, or an equivalent range-rect check on the inner span.
 * **Spotted outside diff:** review-root-cause r1 of the Coach model-selector cap-height clip, 2026-12-12. Detection ran on agy (`google.low`).
 * **Found by:** review-root-cause r1, confidence 92. Same nested-overflow mechanism as `.modelName` on `AiModelButton`; this run only changes the model selector.
+* **Handled 2026-12-12 (drain a5042521, inline, Grok orchestrator, agy lenses):** Dropped the nested overflow span on both notebook import Buttons and ellipsized on the Mantine label via shared `Button.ellipsisLabel` (`display:block`) so Inter ink-room on `:where(.label)` is the clip box. Same class now used by `AiModelButton`; per-page `.notebookToolbarButtonLabel` and `.modelLabel` deleted. Rejected padding the inner span: that would leave a second clip box. Commit `e365e100a`. Proof: unit test that `.mantine-Button-label` has no nested span; `pnpm test:e2e:container --project=coach-page --project=coach-page-320 --grep "Coach Notebook Game notes toolbar buttons keep Inter cap height"` 2 passed (fonts settled, both buttons squeezed to 8rem, display/ellipsis/overflowPx asserted, `assertButtonGlyphsUnclipped`); `pnpm test:e2e:container --project=coach --grep "a Gemini connection starts at its recommended model"` passed including `coach-model-button-narrow.png`. r1 tests+minimalism REVISE; r2 correctness/root-cause/tests/code-quality/minimalism APPROVED.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"dfacac63d35a367d62b78ad259e32f29419c11ebe53ab6ceba643b13fcfaf8fd","header_sha256":"8e9e381aa3243eb5b78f511e2a522e27acafffecbe29033477c3865112604b3b","header_status":"handled","input_sha256":"295e0fc21fd445802b1a8d6d248d7d9bf51ec357e639fb3eb1139d73ced78e6e","kind":"mutation-receipt","operation":"fd597c38b780df074ea5e3411b139e0a7ca0cd5e6cc27f46aac3da1abcfb6c81","options":{"section":null},"request_id_sha256":null,"results":["f-20261212-01"],"target":"f-20261212-01","v":1} -->
 
 ---
 
