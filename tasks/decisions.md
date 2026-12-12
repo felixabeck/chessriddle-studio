@@ -20299,3 +20299,15 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Removes the read-modify-write data loss at the store, for every editor at once, with one guard and one renderer helper. The profile fields and task comment (inline editors) are filed separately. Reversal path: send `replace` from every editor (the old behaviour) or drop the `base` argument.
 * **Decided by:** Claude Code (Opus 5.5), drain next-finding f-20261211-05, 2026-12-11 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"902ba90590d0ecfc8a09f5ba3657b231cff91db2c6100bff7ab81e5b27eccf57","input_sha256":"dfa723e2c798ffd3943345a3bef40e55285cf97e23846fce76e0cd1ccb9810fd","kind":"mutation-receipt","operation":"f9679397beacbce68b2bb98ed942ec53618d184094e4734891f4c2b8a7eed4db","options":{"section":null},"request_id_sha256":null,"results":["d-20261211-02"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-12 — recorded through the decisions lock
+
+### d-20261212-01 — Open game from a note prefers the annotated source
+
+* **Question:** When the player opens a game note on the board, should Studio open the Library or database game that still holds the PGN comments, or keep reconstructing a comment-free copy from stored SAN?
+* **Governs:** -
+* **Chosen:** Open game and Open in analysis prefer the unique source game through `openReviewedGame` (stored origin, then a unique or header-disambiguated review-cache hit by analysis key). A reconstructed main-line copy is the fallback when the source is gone, ambiguous, declined, or cancelled. The note still stores its own headers and SAN so it stays readable without the file. Origin columns on `GameNotes` (schema 13) are optional.
+* **Rejected:** Keep copy-only open (`d-20261129-03`); walk Library listings on every click; guess among twins that share moves.
+* **Reason:** Felix, 2026-12-12: opening from game notes should show the annotated source as Library open already does. Reversal path on `d-20261129-03` was adding an optional source reference and preferring it when it still resolves.
+* **Decided by:** Grok autonomously under full auto, plan of the game-note open-source change, build run game-note-open-source-20261212-065707-d35ad8be. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"dda38bcf9471ab4dffcb111ec95f215dc076ace0b6596a470f3d67ab8217a888","input_sha256":"761f441a17dcdae7ff7fea174709d57e93c8816822f0225d4b09222f6b00ee99","kind":"mutation-receipt","operation":"92284f756e9df258d791a5c81d52d03c0c846ed0665abeb348f930f58c252564","options":{"section":null},"request_id_sha256":null,"results":["d-20261212-01"],"target":"decisions-ledger","v":1} -->
