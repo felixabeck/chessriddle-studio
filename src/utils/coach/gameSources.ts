@@ -8,8 +8,9 @@ import {
     markedGameSourceKey,
     type OwnGamesIdentity,
 } from "@/state/ownGamesIdentity";
+import { lookupSourceKey, lookupSourceOf } from "@/state/coachLookup";
 import { isOpponentDatabaseFile } from "@/state/opponentLinks";
-import { getDatabases, type ManagedDatabaseInfo } from "@/utils/db";
+import { getDatabases, type DatabaseList, type ManagedDatabaseInfo } from "@/utils/db";
 import type { AccountSite, Session } from "@/utils/session";
 import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup";
 
@@ -80,8 +81,9 @@ export interface CatalogGameSource {
 }
 
 /**
- * The database of a catalog source that is ready, or `null` when the source is not listed or not
- * ready. Shared by the Coach page and the personal Coach's game links when they open a game.
+ * The database of a Coach-page catalog source that is ready, or `null` when the source is not
+ * listed or not ready. Game opens from a listing (including opponent and reference databases)
+ * use `resolveSourceDatabase`.
  */
 export function readyGameSourceDatabase(
     catalog: readonly CatalogGameSource[],
@@ -91,6 +93,43 @@ export function readyGameSourceDatabase(
     return found && found.status === "ready" && found.database
         ? { database: found.database, databaseTitle: found.databaseTitle }
         : null;
+}
+
+function listingDatabaseTitle(database: ManagedDatabaseInfo): string {
+    const title =
+        database.collection?.name ?? (database.type === "success" ? database.title : "") ?? "";
+    return title.trim() || database.filename;
+}
+
+/** A listed database the Coach may open or attach: readable, and a collection only when ready. */
+export function isReadyListingDatabase(database: ManagedDatabaseInfo): boolean {
+    if (database.type !== "success") return false;
+    if (database.collection && database.collection.status !== "ready") return false;
+    return true;
+}
+
+/**
+ * The current listing's unique readable database for a look-up source key, including opponent
+ * databases. A collection that is not ready is skipped. Two matches, or none, is `null`.
+ */
+export async function resolveSourceDatabase(
+    sourceId: string,
+    options?: {
+        signal?: AbortSignal;
+        listDatabases?: (options?: { signal?: AbortSignal }) => Promise<DatabaseList>;
+    },
+): Promise<{ database: DatabaseHandle; databaseTitle?: string } | null> {
+    const list = await (options?.listDatabases ?? getDatabases)(
+        options?.signal ? { signal: options.signal } : {},
+    );
+    const matches = list.databases.filter(
+        (database) =>
+            isReadyListingDatabase(database) &&
+            lookupSourceKey(lookupSourceOf(database)) === sourceId,
+    );
+    if (matches.length !== 1) return null;
+    const database = matches[0];
+    return { database: database.file, databaseTitle: listingDatabaseTitle(database) };
 }
 
 export interface ResolvedReviewSource {

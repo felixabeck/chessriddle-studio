@@ -5,18 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { GameNote, GameNoteTakeaway } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import {
-    addRecentFileAtom,
-    backgroundReviewTriggerAtom,
-    ownGamesIdentityAtom,
-    sessionsAtom,
-    tabsAtom,
-} from "@/state/atoms";
-import {
-    loadGameSources,
-    readyGameSourceDatabase,
-    resolveGameSourceCatalog,
-} from "@/utils/coach/gameSources";
+import { addRecentFileAtom, backgroundReviewTriggerAtom, tabsAtom } from "@/state/atoms";
+import { resolveSourceDatabase } from "@/utils/coach/gameSources";
 import {
     type OpenDepartureInRepertoireResult,
     openDepartureInRepertoire,
@@ -24,6 +14,7 @@ import {
 import { openGameNoteOnBoard } from "./openGameNote";
 import {
     type OpenReviewedGameDeps,
+    type OpenReviewedGameResult,
     openReviewedGame,
     type ReviewedGameTarget,
 } from "./openReviewedGame";
@@ -42,14 +33,16 @@ export function reviewedGameKey(target: ReviewedGameTarget): string {
 
 /**
  * Opens a reviewed game as Coach → My games does (`openReviewedGame`): in an analysis tab with its
- * Review panel in front, from the player's own source, or in the tab that already holds it (plan
- * 13, T3). Shared by the Coach page and the personal Coach's game links (step 9).
+ * Review panel in front, from the current listing (the player's sources, opponent databases, and
+ * reference databases), or in the tab that already holds it (plan 13, T3). Shared by the Coach
+ * page and the personal Coach's game links (step 9).
  *
- * Without `resolveDatabase` the sources are loaded at each click and resolved against the current
- * sessions and identity, so a panel that stayed open while databases changed never uses an old
- * list and a failed load is not kept. A newer open and unmounting abort a running one. The
- * outcomes are told as on the page: `changed` as a warning, `failed` unless cancelled, `declined`
- * and `cancelled` not at all.
+ * Without `resolveDatabase` the current listing is resolved by look-up source key
+ * (`resolveSourceDatabase`) at each click, so a panel that stayed open while databases changed
+ * never uses an old list and a failed load is not kept. A newer open and unmounting abort a
+ * running one. `open` is `openResult` plus a GameChanged toast when the source game changed.
+ * `openResult` tells `failed` as OpenFailed and leaves `changed` and `positionMissing` to the
+ * caller. `declined`, `cancelled` and `positionMissing` are not toasted here.
  */
 export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
     open: (target: ReviewedGameTarget) => Promise<void>;
@@ -66,6 +59,11 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
      * reconstructed main line. Pending UI keys on the note's analysis key.
      */
     openNote: (note: GameNote, takeaway?: GameNoteTakeaway) => Promise<void>;
+    /**
+     * Opens a reviewed game and returns the opener's result. `failed` is told as OpenFailed;
+     * `changed` and `positionMissing` are left to the caller.
+     */
+    openResult: (target: ReviewedGameTarget) => Promise<OpenReviewedGameResult | null>;
     /** `reviewedGameKey` of the game being opened, or a note's analysis key, or `null`. */
     openingKey: string | null;
 } {
@@ -100,15 +98,10 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
             setOpeningKey(pendingKey);
             const resolveDatabase: ResolveDatabase =
                 resolveRef.current ??
-                (async (sourceId) =>
-                    readyGameSourceDatabase(
-                        resolveGameSourceCatalog({
-                            ...(await loadGameSources()),
-                            sessions: store.get(sessionsAtom),
-                            identity: store.get(ownGamesIdentityAtom),
-                        }),
-                        sourceId,
-                    ));
+                ((sourceId) =>
+                    resolveSourceDatabase(sourceId, {
+                        ...(controller.signal ? { signal: controller.signal } : {}),
+                    }));
             try {
                 await task({
                     resolveDatabase,
@@ -132,7 +125,7 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
     );
 
     /**
-     * Runs a reviewed-game or repertoire open and tells its outcome as on the Coach page.
+     * Runs a repertoire open and tells its outcome as on the Coach page.
      */
     const run = useCallback(
         async (
@@ -159,10 +152,32 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
         [t, withOpenDeps],
     );
 
+    const openResult = useCallback(
+        async (target: ReviewedGameTarget): Promise<OpenReviewedGameResult | null> => {
+            let outcome: OpenReviewedGameResult | null = null;
+            await withOpenDeps(reviewedGameKey(target), async (deps) => {
+                outcome = await openReviewedGame(target, { ...deps, addRecentFile });
+                if (deps.signal?.aborted) {
+                    outcome = { status: "cancelled" };
+                    return;
+                }
+                if (outcome.status === "failed") {
+                    notifyUnlessCancelled(t("Coach.Games.OpenFailed"), outcome.error);
+                }
+            });
+            return outcome;
+        },
+        [addRecentFile, t, withOpenDeps],
+    );
+
     const open = useCallback(
-        (target: ReviewedGameTarget) =>
-            run(target, (deps) => openReviewedGame(target, { ...deps, addRecentFile })),
-        [addRecentFile, run],
+        async (target: ReviewedGameTarget) => {
+            const outcome = await openResult(target);
+            if (outcome?.status === "changed") {
+                notifications.show({ color: "warning", message: t("Coach.Games.GameChanged") });
+            }
+        },
+        [openResult, t],
     );
 
     const openInRepertoire = useCallback(
@@ -184,5 +199,5 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
         [addRecentFile, t, withOpenDeps],
     );
 
-    return { open, openInRepertoire, openNote, openingKey };
+    return { open, openResult, openInRepertoire, openNote, openingKey };
 }

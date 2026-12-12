@@ -1,7 +1,12 @@
-import { GAME_ID_LENGTH } from "@/utils/coach/gamesDigest";
-
 /** A complete game mark as the personal Coach writes it: `[[game:<id>]]` (step 9). */
 const COMPLETE_GAME_MARK = /\[\[game:.*?\]\]/gs;
+
+/** `d` plus a SHA-256 hex digest (`alias_for` in personal_databases.rs). */
+const MAX_LOOKUP_ALIAS_CHARS = 1 + 64;
+/** Decimal digits of a SQLite INTEGER row id. */
+const MAX_ROW_ID_DIGITS = 19;
+/** Longest `<alias>:<id>` a started `[[game:` mark can still become. */
+export const MAX_ALIAS_AND_ROW_CHARS = MAX_LOOKUP_ALIAS_CHARS + 1 + MAX_ROW_ID_DIGITS;
 
 /** A complete move mark at the board: `[[move:19...hxg5]]`; what it names is shown. */
 const COMPLETE_MOVE_MARK = /\[\[move:(.*?)\]\]/gs;
@@ -19,7 +24,7 @@ const MAX_MOVE_MARK_CHARS = 24;
  * first `]`.
  */
 const STARTED_MARK = new RegExp(
-    `\\[\\[(?:g(?:a(?:m(?:e(?::[^\\]]{0,${GAME_ID_LENGTH}}\\]?)?)?)?)?` +
+    `\\[\\[(?:g(?:a(?:m(?:e(?::[^\\]]{0,${MAX_ALIAS_AND_ROW_CHARS}}\\]?)?)?)?)?` +
         `|m(?:o(?:v(?:e(?::[^\\]]{0,${MAX_MOVE_MARK_CHARS}}\\]?)?)?)?)?)?$`,
 );
 

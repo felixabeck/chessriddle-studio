@@ -13,6 +13,8 @@ import {
     buildLessonAnalysisTree,
     buildLessonDefaultsFromTree,
     buildLessonSourceFromHeaders,
+    lessonOriginLabel,
+    lessonOriginWhite,
     buildTakeawayAnalysisTree,
     cutGameMetaField,
     formatLessonLine,
@@ -611,6 +613,59 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
                 lineSan: [],
             }),
         ).toBeNull();
+    });
+
+    test("lessonOriginLabel mirrors the native snapshot, and Open on board uses title and origin site", () => {
+        expect(
+            lessonOriginLabel({
+                white: "Capablanca",
+                black: "Treybal",
+                event: "Karlsbad",
+                date: "1929.08.08",
+            }),
+        ).toBe("Capablanca – Treybal, Karlsbad 1929");
+        expect(
+            lessonOriginLabel({
+                white: "  ",
+                black: "Treybal",
+                event: "",
+                date: null,
+            }),
+        ).toBe("? – Treybal");
+        expect(lessonOriginWhite({ white: " Capablanca " })).toBe("Capablanca");
+        expect(lessonOriginWhite({ white: "  " })).toBeNull();
+
+        const start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        const withOrigin = buildLessonAnalysisTree({
+            title: "Isolani",
+            positionFen: start,
+            orientation: "white",
+            lineSan: [],
+            source: "Silman",
+            sourceId: "database:ref.db3",
+            contentId: "a".repeat(64),
+            rowNumberHint: 57216,
+            originLabel: "Capablanca – Treybal, K., Karlsbad 1929",
+        });
+        expect(withOrigin).not.toBeNull();
+        expect(withOrigin!.headers.event).toBe("Isolani");
+        expect(withOrigin!.headers.site).toBe("Capablanca – Treybal, K., Karlsbad 1929");
+        expect(withOrigin!.headers.white).toBe("");
+        expect(withOrigin!.headers.black).toBe("");
+        expect(withOrigin!.headers.fen).toBe(start);
+
+        const fromBook = buildLessonAnalysisTree({
+            title: "From a book",
+            positionFen: start,
+            orientation: "white",
+            lineSan: [],
+            source: "Silman",
+        });
+        expect(fromBook!.headers.event).toBe("From a book");
+        expect(fromBook!.headers.site).toBe("Silman");
+        expect(fromBook!.headers.white).toBe("");
+        expect(fromBook!.headers.black).toBe("");
+        expect(fromBook!.headers.fen).toBe(start);
     });
 
     test("resolveTakeawayRequest handles first move, Black to move, non-standard start FEN, Review/menu text, and rejects root/side/out-of-range paths", async () => {

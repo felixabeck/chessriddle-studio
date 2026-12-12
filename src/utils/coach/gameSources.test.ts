@@ -1,8 +1,12 @@
 import { describe, expect, test } from "vitest";
 import type { CollectionDescriptor, DatabaseHandle } from "@/bindings";
 import { EMPTY_OWN_GAMES_IDENTITY, excludeGameSource } from "@/state/ownGamesIdentity";
-import type { ManagedDatabaseInfo } from "@/utils/db";
-import { resolveActiveSources, resolveGameSourceCatalog } from "./gameSources";
+import type { DatabaseList, ManagedDatabaseInfo } from "@/utils/db";
+import {
+    resolveActiveSources,
+    resolveGameSourceCatalog,
+    resolveSourceDatabase,
+} from "./gameSources";
 
 const handle = (id: string) => ({ id }) as unknown as DatabaseHandle;
 
@@ -160,5 +164,62 @@ describe("resolveGameSourceCatalog", () => {
         });
         expect(summary.resolved).toEqual([]);
         expect(summary.allKnownSourceIds).toContain("database:felix_lichess.db3");
+    });
+});
+
+function emptyList(databases: ManagedDatabaseInfo[]): DatabaseList {
+    return {
+        databases,
+        folders: [],
+        unread: [],
+        workspaceFilenames: databases.map((database) => database.filename),
+        root: { id: { id: "root" }, kind: "databaseRoot" } as DatabaseList["root"],
+    };
+}
+
+describe("resolveSourceDatabase", () => {
+    test("matches a unique readable database, including an opponent file, and skips a collection that is not ready", async () => {
+        const mine = database("mine.db3", "My games");
+        const opponent = database(
+            "opponent-11111111-2222-3333-4444-555555555555-0a1b2c3d.db3",
+            "Opponent (online)",
+        );
+        const ready = accountCollection("col-ready", "Ready");
+        const readyDb = database("ready.db3", "Ready", ready);
+        const stale = accountCollection("col-stale", "Stale");
+        stale.status = "stale";
+        const staleDb = database("stale.db3", "Stale", stale);
+        const list = emptyList([mine, opponent, readyDb, staleDb]);
+
+        expect(
+            await resolveSourceDatabase("database:mine.db3", {
+                listDatabases: async () => list,
+            }),
+        ).toEqual({ database: mine.file, databaseTitle: "My games" });
+        expect(
+            await resolveSourceDatabase("opponent:11111111-2222-3333-4444-555555555555", {
+                listDatabases: async () => list,
+            }),
+        ).toEqual({ database: opponent.file, databaseTitle: "Opponent (online)" });
+        expect(
+            await resolveSourceDatabase("collection:col-ready", {
+                listDatabases: async () => list,
+            }),
+        ).toEqual({ database: ready.database, databaseTitle: "Ready" });
+        expect(
+            await resolveSourceDatabase("collection:col-stale", {
+                listDatabases: async () => list,
+            }),
+        ).toBeNull();
+    });
+
+    test("two readable databases with the same source key resolve to nothing", async () => {
+        const first = { ...database("games.db3", "A"), file: handle("a") };
+        const second = { ...database("games.db3", "B"), file: handle("b") };
+        expect(
+            await resolveSourceDatabase("database:games.db3", {
+                listDatabases: async () => emptyList([first, second]),
+            }),
+        ).toBeNull();
     });
 });

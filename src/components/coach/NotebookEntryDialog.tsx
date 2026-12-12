@@ -48,6 +48,14 @@ import { useStoredPicture } from "./useStoredPicture";
 
 const CHOOSABLE_KINDS = ["principle", "lesson", "note"] as const;
 
+export type NotebookDialogCreateOrigin = {
+  sourceId: string | null;
+  contentId: string | null;
+  rowNumberHint: number | null;
+  originLabel: string | null;
+  originWhite: string | null;
+};
+
 export type NotebookDialogInitialDraft = {
   positionFen: string;
   orientation: BoardOrientation;
@@ -158,6 +166,7 @@ export function NotebookEntryDialog({
   lockKind = false,
   entry,
   initialDraft,
+  getCreateOrigin,
   groups,
   onClose,
   onSaved,
@@ -168,6 +177,7 @@ export function NotebookEntryDialog({
   lockKind?: boolean;
   entry: NotebookEntry | null;
   initialDraft?: NotebookDialogInitialDraft;
+  getCreateOrigin?: () => Promise<NotebookDialogCreateOrigin | null>;
   groups: string[];
   onClose: () => void;
   onSaved: (saved: NotebookEntry) => void;
@@ -334,6 +344,7 @@ export function NotebookEntryDialog({
       }
     }
     try {
+      const createdOrigin = mode === "create" && getCreateOrigin ? await getCreateOrigin() : null;
       const payload = {
         title: title.trim(),
         body,
@@ -344,11 +355,11 @@ export function NotebookEntryDialog({
         orientation: normalizedOrientation,
         lineSan: normalizedLineSan,
         whenToUse: isProcedure ? whenToUse.trim() : null,
-        sourceId: entry?.sourceId ?? null,
-        contentId: entry?.contentId ?? null,
-        rowNumberHint: entry?.rowNumberHint ?? null,
-        originLabel: entry?.originLabel ?? null,
-        originWhite: entry?.originWhite ?? null,
+        sourceId: createdOrigin?.sourceId ?? entry?.sourceId ?? null,
+        contentId: createdOrigin?.contentId ?? entry?.contentId ?? null,
+        rowNumberHint: createdOrigin?.rowNumberHint ?? entry?.rowNumberHint ?? null,
+        originLabel: createdOrigin?.originLabel ?? entry?.originLabel ?? null,
+        originWhite: createdOrigin?.originWhite ?? entry?.originWhite ?? null,
       };
       const saved =
         mode === "edit" && entry

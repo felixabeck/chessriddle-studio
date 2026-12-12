@@ -487,6 +487,45 @@ export function buildLessonSourceFromHeaders(
     return cutToChars(joined, NOTEBOOK_MAX_SOURCE_CHARS);
 }
 
+const ORIGIN_PLAYER_SEP = " – ";
+
+function cutNonempty(value: string): string | null {
+    const trimmed = value.trim();
+    if (trimmed.length === 0) return null;
+    const cut = cutToChars(trimmed, NOTEBOOK_MAX_SOURCE_CHARS);
+    return cut.length === 0 ? null : cut;
+}
+
+/**
+ * Lesson origin label from a stored game ("White – Black, Event Year"), mirroring
+ * `lesson_origin_label` in `src-tauri/src/coach/personal_tools.rs`.
+ */
+export function lessonOriginLabel(game: {
+    white: string;
+    black: string;
+    event: string;
+    date?: string | null;
+}): string | null {
+    const white = game.white.trim() || "?";
+    const black = game.black.trim() || "?";
+    const event = game.event.trim();
+    const year = extractYearFromDate(game.date);
+    const label =
+        event && year
+            ? `${white}${ORIGIN_PLAYER_SEP}${black}, ${event} ${year}`
+            : event
+              ? `${white}${ORIGIN_PLAYER_SEP}${black}, ${event}`
+              : year
+                ? `${white}${ORIGIN_PLAYER_SEP}${black}, ${year}`
+                : `${white}${ORIGIN_PLAYER_SEP}${black}`;
+    return cutNonempty(label);
+}
+
+/** White player's name for a listing walk, or `null` when empty after trim. */
+export function lessonOriginWhite(game: { white: string }): string | null {
+    return cutNonempty(game.white);
+}
+
 export type LessonBoardDefaults = {
     positionFen: string;
     orientation: BoardOrientation;
@@ -547,7 +586,13 @@ function appendReplayedSteps(root: TreeNode, steps: readonly ReplayedLessonStep[
  * the position still opens without the line.
  */
 export function buildLessonAnalysisTree(
-    entry: Pick<NotebookEntry, "positionFen" | "orientation" | "lineSan">,
+    entry: Pick<NotebookEntry, "positionFen" | "orientation" | "lineSan"> &
+        Partial<
+            Pick<
+                NotebookEntry,
+                "title" | "source" | "originLabel" | "sourceId" | "contentId" | "rowNumberHint"
+            >
+        >,
 ): TreeState | null {
     if (!entry.positionFen) return null;
     const validated = validateLessonPosition(entry.positionFen);
@@ -555,6 +600,12 @@ export function buildLessonAnalysisTree(
 
     const tree = defaultTree(validated.fen);
     tree.headers.orientation = entry.orientation === "black" ? "black" : "white";
+    tree.headers.event = entry.title ?? "";
+    if (wellFormedNoteOrigin(entry)) {
+        tree.headers.site = entry.originLabel ?? "";
+    } else if (entry.source) {
+        tree.headers.site = entry.source;
+    }
 
     if (entry.lineSan.length > 0) {
         const replay = replayLessonLine(validated.position, entry.lineSan);

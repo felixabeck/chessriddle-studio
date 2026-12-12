@@ -11,13 +11,15 @@ import {
 } from "@/state/atoms";
 import type { RecentEntryInput } from "@/state/recentFiles";
 import { selectStripTab } from "@/state/stripTab";
+import type { Tab } from "@/state/workspaceTypes";
 import { isCancelledError, walkSourceListing } from "@/utils/coach/backgroundReviewer";
 import type { ReviewedGameRef } from "@/utils/coach/insights";
 import { computeGameContentId } from "@/utils/coach/reviewDocuments";
 import { openDatabaseGame } from "@/utils/databaseGame";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { type createTab, type GameOrigin, sameOrigin, storedGameOrigin } from "@/utils/tabs";
-import { getBoardState } from "@/utils/treeReducer";
+import { currentTabTreeState } from "@/utils/tabTree";
+import { getBoardState, locateBoardState, type TreeNode } from "@/utils/treeReducer";
 
 export interface ReviewedGameTarget extends ReviewedGameRef {
     /**
@@ -25,6 +27,18 @@ export interface ReviewedGameTarget extends ReviewedGameRef {
      * the notation focused there. Used for the move that left the repertoire.
      */
     ply?: number;
+    /**
+     * Land on this position in the stored game's whole tree (main line first, then variations).
+     * A miss is `positionMissing` before any tab opens or is activated. An already-open tab is
+     * checked the same way: its current tree (cached, or the persisted tree BoardsPage hydrates
+     * from) must still contain the position, or the tab is not activated.
+     */
+    landingFen?: string;
+    /**
+     * When set and within player-name query bounds, the fallback listing walk is narrowed to this
+     * name. Game notes and review links omit it.
+     */
+    narrowToPlayer?: string;
 }
 
 export interface OpenReviewedGameDeps {
@@ -64,8 +78,23 @@ export type OpenReviewedGameResult =
     | { status: "opened"; tabId: string }
     | { status: "declined" }
     | { status: "changed" }
+    | { status: "positionMissing" }
     | { status: "cancelled" }
     | { status: "failed"; error: unknown; tabOpened?: boolean };
+
+/** Mirrors `player_name_patterns` in `src-tauri/src/db/queries.rs`. */
+export const MAX_PLAYER_NAME_TOKENS = 16;
+export const MAX_PLAYER_NAME_TOKEN_CHARS = 128;
+
+/**
+ * Whether `name` can be sent as `GameListQuery.playerName`: at most 16 tokens of 128 characters,
+ * split on whitespace and commas. An empty name uses the default walk.
+ */
+export function playerNameWithinQueryBounds(name: string): boolean {
+    const tokens = name.split(/[\s,]+/).filter((token) => token.length > 0);
+    if (tokens.length === 0 || tokens.length > MAX_PLAYER_NAME_TOKENS) return false;
+    return tokens.every((token) => Array.from(token).length <= MAX_PLAYER_NAME_TOKEN_CHARS);
+}
 
 /** Whether `error` ends an open because it was cancelled, not because it failed. */
 export function isCancelled(error: unknown, signal?: AbortSignal): boolean {
@@ -97,12 +126,14 @@ export type FindReviewedGameResult =
  * Finds a reviewed game in its source as it is stored now:
  * 1. Loads by `rowNumberHint` and verifies `computeGameContentId(game) === target.contentId`.
  * 2. If missing or different, walks the source's listing via `walkSourceListing` (the same helper
- *    the background reviewer uses) until the content id matches.
+ *    the background reviewer uses) until the content id matches. `narrowToPlayer`, when set and
+ *    within query bounds, is passed as `playerName` so the walk and a failed-page retry keep that
+ *    filter.
  * 3. If the source or the game is gone, requests a reviewer pass and returns `changed`.
  * 4. On any other load or listing failure, returns `{ status: "failed", error }`.
  */
 export async function findReviewedGame(
-    target: ReviewedGameRef,
+    target: ReviewedGameRef & Pick<ReviewedGameTarget, "narrowToPlayer">,
     deps: FindReviewedGameDeps,
 ): Promise<FindReviewedGameResult> {
     const getDbGame =
@@ -150,6 +181,11 @@ export async function findReviewedGame(
     }
 
     if (!matchedGame) {
+        const playerName =
+            target.narrowToPlayer !== undefined &&
+            playerNameWithinQueryBounds(target.narrowToPlayer)
+                ? target.narrowToPlayer
+                : undefined;
         const outcome = await walkSourceListing(
             database,
             { getGames },
@@ -164,6 +200,7 @@ export async function findReviewedGame(
             {
                 pageSize: deps.listingPageSize,
                 signal: deps.signal,
+                ...(playerName !== undefined ? { playerName } : {}),
             },
         );
         if (outcome.status === "cancelled") {
@@ -222,13 +259,19 @@ export async function positionBeforeMove(
 /**
  * Opens a reviewed game from the Coach page (O9):
  * 1. Finds the game as it is stored now (`findReviewedGame`).
- * 2. When an open tab already holds the game (the origin a fresh open would give it, a linked
+ * 2. `landingFen` must be locatable in the stored game's whole tree (main line first) or the
+ *    result is `positionMissing` before any tab opens or is activated. An already-open tab is
+ *    checked against its current tree: the cached store when mounted, otherwise a read-only peek
+ *    of the persisted tree BoardsPage hydrates from. A readable tree without the position is
+ *    `positionMissing` and the tab is not activated; a missing or unreadable persisted tree
+ *    cannot be checked and the usual landing toast handles it.
+ * 3. When an open tab already holds the game (the origin a fresh open would give it, a linked
  *    collection's file chapter included), makes that tab active and leaves its panels, position
- *    and unsaved changes as they are (plan 13, T3), apart from the landing of step 3. Otherwise opens the game in an analysis tab
- *    with the Review panel (`"report"`) in front.
- * 3. With `target.ply`, either tab then lands on the position before that move.
- * 4. If not found, opens nothing, requests a reviewer pass, and deletes nothing.
- * 5. On any other load, listing, or open failure, returns `{ status: "failed", error }`.
+ *    and unsaved changes as they are (plan 13, T3), apart from the landing of step 2. Otherwise
+ *    opens the game in an analysis tab with the Review panel (`"report"`) in front.
+ * 4. With `target.ply`, either tab then lands on the position before that move.
+ * 5. If not found, opens nothing, requests a reviewer pass, and deletes nothing.
+ * 6. On any other load, listing, or open failure, returns `{ status: "failed", error }`.
  */
 export async function openReviewedGame(
     target: ReviewedGameTarget,
@@ -240,10 +283,27 @@ export async function openReviewedGame(
     if (found.status !== "found") return found;
     const { game: matchedGame, database, databaseTitle } = found;
 
-    // Where the board lands. A move the stored game no longer has opens the game at its usual
-    // position; a game whose moves cannot be read is a failed open, not a silent one.
+    // Where the board lands. `landingFen` must be in the stored tree or the open is
+    // `positionMissing` before any tab opens. A ply the stored game no longer has opens the game
+    // at its usual position; a game whose moves cannot be read is a failed open, not a silent one.
     let landing: FocusLanding | null = null;
-    if (target.ply !== undefined) {
+    if (target.landingFen !== undefined) {
+        try {
+            const tree = await databaseGameToTree(
+                matchedGame,
+                undefined,
+                deps.signal ? { signal: deps.signal } : undefined,
+            );
+            if (deps.signal?.aborted) return { status: "cancelled" };
+            const boardState = getBoardState(target.landingFen);
+            const located = locateBoardState(tree.root, [], boardState);
+            if (!located) return { status: "positionMissing" };
+            landing = { path: located.position, boardState };
+        } catch (error) {
+            if (isCancelled(error, deps.signal)) return { status: "cancelled" };
+            return { status: "failed", error };
+        }
+    } else if (target.ply !== undefined) {
         try {
             const before = await positionBeforeMove(matchedGame, target.ply, deps.signal);
             if (before) landing = { path: before.path, boardState: before.boardState };
@@ -266,6 +326,18 @@ export async function openReviewedGame(
         if (isCancelled(error, deps.signal)) return { status: "cancelled" };
     }
     if (deps.signal?.aborted) return { status: "cancelled" };
+
+    if (target.landingFen !== undefined && landing) {
+        const openTab = origin ? openTabOf(deps.store, origin) : null;
+        if (openTab) {
+            const root = currentTreeRootOf(openTab);
+            if (root) {
+                const located = locateBoardState(root, landing.path, landing.boardState);
+                if (!located) return { status: "positionMissing" };
+                landing = { path: located.position, boardState: landing.boardState };
+            }
+        }
+    }
 
     return activateOrOpenTab({
         store: deps.store,
@@ -307,11 +379,11 @@ export async function activateOrOpenTab(params: {
     let tabOpened: string | null = null;
     try {
         if (openTab) {
-            if (!store.set(activeTabAtom, openTab)) return { status: "declined" };
-            tabOpened = openTab;
-            if (landing) store.set(focusLandingFamily(openTab), landing);
+            if (!store.set(activeTabAtom, openTab.value)) return { status: "declined" };
+            tabOpened = openTab.value;
+            if (landing) store.set(focusLandingFamily(openTab.value), landing);
             await params.navigateToBoard();
-            return { status: "opened", tabId: openTab };
+            return { status: "opened", tabId: openTab.value };
         }
         const tabId = await params.open();
         if (tabId === null) return { status: "declined" };
@@ -329,13 +401,23 @@ export async function activateOrOpenTab(params: {
 }
 
 /** The open tab, not one that is closing, whose game has `origin`. */
-function openTabOf(store: OpenReviewedGameDeps["store"], origin: GameOrigin): string | null {
+function openTabOf(store: OpenReviewedGameDeps["store"], origin: GameOrigin): Tab | null {
     const closing = store.get(closingTabsAtom);
-    const tab = store
-        .get(tabsAtom)
-        .find(
-            (candidate) =>
-                !closing.has(candidate.value) && sameOrigin(candidate.gameOrigin, origin),
-        );
-    return tab?.value ?? null;
+    return (
+        store
+            .get(tabsAtom)
+            .find(
+                (candidate) =>
+                    !closing.has(candidate.value) && sameOrigin(candidate.gameOrigin, origin),
+            ) ?? null
+    );
+}
+
+/**
+ * The tab's current tree root: the mounted store, or a read-only peek of the persisted tree
+ * BoardsPage hydrates from. `null` when there is no cached store and the persisted tree is
+ * missing or unreadable (the landing cannot be checked here).
+ */
+function currentTreeRootOf(tab: Tab): TreeNode | null {
+    return currentTabTreeState(tab)?.root ?? null;
 }

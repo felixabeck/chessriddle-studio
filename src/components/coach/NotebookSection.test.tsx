@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   notebookListCoachChanges: vi.fn(),
   notebookUndoCoachChange: vi.fn(),
   createTab: vi.fn(),
+  openResult: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -66,6 +67,17 @@ vi.mock("@/components/common/MiniBoard", () => ({
 vi.mock("@/utils/tabs", () => ({
   createTab: mocks.createTab,
 }));
+
+vi.mock("./useOpenReviewedGame", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./useOpenReviewedGame")>();
+  return {
+    ...actual,
+    useOpenReviewedGame: () => {
+      const hook = actual.useOpenReviewedGame();
+      return { ...hook, openResult: mocks.openResult };
+    },
+  };
+});
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -250,6 +262,7 @@ beforeEach(() => {
     uncategorizedTotal: 0,
     rows: [],
   });
+  mocks.openResult.mockResolvedValue({ status: "opened", tabId: "t" });
 });
 
 afterEach(async () => {
@@ -2876,5 +2889,78 @@ describe("Procedures on the Profile section", () => {
     expect(host.querySelector('[data-testid="notebook-empty-procedures"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="notebook-empty"]')).toBeNull();
     expect(host.querySelector('[data-testid="notebook-empty-kind"]')).toBeNull();
+  });
+});
+
+describe("NotebookSection origin click", () => {
+  const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+  function originLesson(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
+    return makeEntry({
+      id: "l-origin",
+      kind: "lesson",
+      title: "Isolani",
+      positionFen: START_FEN,
+      originLabel: "Capablanca – Treybal, Karlsbad 1929",
+      originWhite: "Capablanca",
+      sourceId: "database:ref.db3",
+      contentId: "a".repeat(64),
+      rowNumberHint: 7,
+      ...overrides,
+    });
+  }
+
+  async function showLesson(entry: NotebookEntry) {
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [entry],
+        total: 1,
+        counts: {
+          principles: 0,
+          lessons: 1,
+          notes: 0,
+          coachNotes: 0,
+          gameNotes: 0,
+          procedures: 0,
+        },
+      }),
+    );
+    await renderNotebook();
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-tab-lesson"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+  }
+
+  test("the origin click passes landingFen and originWhite as narrowToPlayer", async () => {
+    await showLesson(originLesson());
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="notebook-origin-link-l-origin"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(mocks.openResult).toHaveBeenCalledWith({
+      sourceId: "database:ref.db3",
+      contentId: "a".repeat(64),
+      rowNumberHint: 7,
+      landingFen: START_FEN,
+      narrowToPlayer: "Capablanca",
+    });
+  });
+
+  test("an originWhite outside query bounds is omitted from the open", async () => {
+    await showLesson(originLesson({ originWhite: "x".repeat(129) }));
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="notebook-origin-link-l-origin"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(mocks.openResult).toHaveBeenCalledWith({
+      sourceId: "database:ref.db3",
+      contentId: "a".repeat(64),
+      rowNumberHint: 7,
+      landingFen: START_FEN,
+    });
+    expect(mocks.openResult.mock.calls[0][0]).not.toHaveProperty("narrowToPlayer");
   });
 });

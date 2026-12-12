@@ -10,9 +10,13 @@ import {
 } from "@/state/atoms";
 import { computeGameContentId } from "@/utils/coach/reviewDocuments";
 import type { Tab } from "@/utils/tabs";
-import { getBoardState } from "@/utils/treeReducer";
+import { tabStorage } from "@/state/store/tabStorage";
+import { closeTreeStore, createTreeStore, getCachedTreeStore } from "@/state/store/tree";
+import { databaseGameToTree } from "@/utils/databaseGameTree";
+import { defaultTree, getBoardState } from "@/utils/treeReducer";
 import {
     openReviewedGame,
+    playerNameWithinQueryBounds,
     positionBeforeMove,
     type OpenReviewedGameDeps,
 } from "./openReviewedGame";
@@ -671,5 +675,380 @@ describe("landing on the move that left the repertoire (sheet row 58)", () => {
         );
         expect(store.get(focusLandingFamily("tab-new"))).toBeNull();
         expect(native.lexPgn).not.toHaveBeenCalled();
+    });
+});
+
+describe("openReviewedGame landingFen and listing walk after a rebuild", () => {
+    const collectionHandle = { id: { id: "col-new" }, kind: "database" } as DatabaseHandle;
+
+    test("an origin stored before new handles and a rebuilt collection still opens at the lesson FEN", async () => {
+        const stored = makeGame({ id: 77, white: "Capablanca" });
+        const other = makeGame({ id: 10, white: "Other", black: "Player" });
+        const contentId = await computeGameContentId(stored);
+        const store = createStore();
+        const openGame = vi.fn().mockResolvedValue("tab-lesson");
+        const getGames = vi.fn().mockResolvedValue({ data: [stored], count: null });
+
+        const result = await openReviewedGame(
+            {
+                sourceId: "collection:col-1",
+                contentId,
+                rowNumberHint: 10,
+                landingFen: AFTER_E4_E5,
+                narrowToPlayer: "Capablanca",
+            },
+            {
+                resolveDatabase: async () => ({
+                    database: collectionHandle,
+                    databaseTitle: "Capablanca",
+                }),
+                getDbGame: vi.fn().mockResolvedValue({ kind: "found", game: other }),
+                getGames,
+                openGame,
+                setTabs: vi.fn(),
+                addRecentFile: vi.fn(),
+                store,
+                navigateToBoard: vi.fn(),
+                requestReviewerPass: vi.fn(),
+            },
+        );
+
+        expect(result).toEqual({ status: "opened", tabId: "tab-lesson" });
+        expect(openGame).toHaveBeenCalledWith(expect.objectContaining({ game: stored }));
+        expect(getGames).toHaveBeenCalledWith(
+            collectionHandle,
+            expect.objectContaining({ playerName: "Capablanca" }),
+            expect.anything(),
+        );
+        expect(store.get(focusLandingFamily("tab-lesson"))).toEqual({
+            path: [0, 0],
+            boardState: getBoardState(AFTER_E4_E5),
+        });
+    });
+
+    test("a position absent from the game is positionMissing and opens nothing", async () => {
+        const game = makeGame({ id: 42 });
+        const contentId = await computeGameContentId(game);
+        const store = createStore();
+        const openGame = vi.fn();
+        const navigateToBoard = vi.fn();
+        const setTabs = vi.fn();
+
+        const result = await openReviewedGame(
+            {
+                sourceId: "database:my.db3",
+                contentId,
+                rowNumberHint: 42,
+                landingFen: "8/8/8/8/8/8/8/4K2k w - - 0 1",
+            },
+            {
+                resolveDatabase: async () => ({ database: fakeDatabase }),
+                getDbGame: vi.fn().mockResolvedValue({ kind: "found", game }),
+                getGames: vi.fn(),
+                openGame,
+                setTabs,
+                addRecentFile: vi.fn(),
+                store,
+                navigateToBoard,
+                requestReviewerPass: vi.fn(),
+            },
+        );
+
+        expect(result).toEqual({ status: "positionMissing" });
+        expect(openGame).not.toHaveBeenCalled();
+        expect(navigateToBoard).not.toHaveBeenCalled();
+        expect(setTabs).not.toHaveBeenCalled();
+    });
+
+    test("an already-open tab whose current tree lost the position is not activated", async () => {
+        const game = makeGame({ id: 42 });
+        const contentId = await computeGameContentId(game);
+        const myDatabase: DatabaseHandle = { id: { id: "db-1" }, kind: "database" };
+        const otherDatabase: DatabaseHandle = { id: { id: "db-2" }, kind: "database" };
+        const databaseTab = (value: string, database: DatabaseHandle, gameId: number): Tab =>
+            ({
+                value,
+                name: value,
+                type: "analysis",
+                gameOrigin: { kind: "database", database, gameId },
+            }) as Tab;
+        const store = createStore();
+        store.set(tabsAtom, [
+            databaseTab("tab-edited", myDatabase, 42),
+            databaseTab("tab-other", otherDatabase, 1),
+        ]);
+        store.set(activeTabAtom, "tab-other");
+        createTreeStore("tab-edited", defaultTree());
+        const openGame = vi.fn().mockResolvedValue("tab-new");
+        const navigateToBoard = vi.fn();
+
+        try {
+            const result = await openReviewedGame(
+                {
+                    sourceId: "database:my.db3",
+                    contentId,
+                    rowNumberHint: 42,
+                    landingFen: AFTER_E4_E5,
+                },
+                {
+                    resolveDatabase: async () => ({ database: myDatabase }),
+                    getDbGame: vi.fn().mockResolvedValue({ kind: "found", game }),
+                    getGames: vi.fn(),
+                    openGame,
+                    setTabs: vi.fn(),
+                    addRecentFile: vi.fn(),
+                    store,
+                    navigateToBoard,
+                    requestReviewerPass: vi.fn(),
+                },
+            );
+            expect(result).toEqual({ status: "positionMissing" });
+            expect(openGame).not.toHaveBeenCalled();
+            expect(navigateToBoard).not.toHaveBeenCalled();
+            expect(store.get(activeTabAtom)).toBe("tab-other");
+        } finally {
+            closeTreeStore("tab-edited");
+        }
+    });
+
+    test("a restored tab whose persisted tree lost the position is not activated", async () => {
+        const game = makeGame({ id: 42 });
+        const contentId = await computeGameContentId(game);
+        const myDatabase: DatabaseHandle = { id: { id: "db-1" }, kind: "database" };
+        const otherDatabase: DatabaseHandle = { id: { id: "db-2" }, kind: "database" };
+        const databaseTab = (value: string, database: DatabaseHandle, gameId: number): Tab =>
+            ({
+                value,
+                name: value,
+                type: "analysis",
+                gameOrigin: { kind: "database", database, gameId },
+            }) as Tab;
+        const store = createStore();
+        store.set(tabsAtom, [
+            databaseTab("tab-restored", myDatabase, 42),
+            databaseTab("tab-other", otherDatabase, 1),
+        ]);
+        store.set(activeTabAtom, "tab-other");
+        tabStorage.seed("tab-restored", defaultTree());
+        expect(getCachedTreeStore("tab-restored")).toBeUndefined();
+        const openGame = vi.fn().mockResolvedValue("tab-new");
+        const navigateToBoard = vi.fn();
+
+        try {
+            const result = await openReviewedGame(
+                {
+                    sourceId: "database:my.db3",
+                    contentId,
+                    rowNumberHint: 42,
+                    landingFen: AFTER_E4_E5,
+                },
+                {
+                    resolveDatabase: async () => ({ database: myDatabase }),
+                    getDbGame: vi.fn().mockResolvedValue({ kind: "found", game }),
+                    getGames: vi.fn(),
+                    openGame,
+                    setTabs: vi.fn(),
+                    addRecentFile: vi.fn(),
+                    store,
+                    navigateToBoard,
+                    requestReviewerPass: vi.fn(),
+                },
+            );
+            expect(result).toEqual({ status: "positionMissing" });
+            expect(openGame).not.toHaveBeenCalled();
+            expect(navigateToBoard).not.toHaveBeenCalled();
+            expect(store.get(activeTabAtom)).toBe("tab-other");
+        } finally {
+            tabStorage.remove("tab-restored");
+        }
+    });
+
+    test("an already-open tab whose persisted tree is unreadable or missing is opened without a landingFen check", async () => {
+        const game = makeGame({ id: 42 });
+        const contentId = await computeGameContentId(game);
+        const myDatabase: DatabaseHandle = { id: { id: "db-1" }, kind: "database" };
+        const otherDatabase: DatabaseHandle = { id: { id: "db-2" }, kind: "database" };
+        const databaseTab = (value: string, database: DatabaseHandle, gameId: number): Tab =>
+            ({
+                value,
+                name: value,
+                type: "analysis",
+                gameOrigin: { kind: "database", database, gameId },
+            }) as Tab;
+
+        for (const persist of ["unreadable", "missing"] as const) {
+            const store = createStore();
+            store.set(tabsAtom, [
+                databaseTab("tab-restored", myDatabase, 42),
+                databaseTab("tab-other", otherDatabase, 1),
+            ]);
+            store.set(activeTabAtom, "tab-other");
+            if (persist === "unreadable") {
+                sessionStorage.setItem("tab-restored", "not-a-tree");
+            }
+            expect(getCachedTreeStore("tab-restored")).toBeUndefined();
+            expect(tabStorage.inspectTree("tab-restored", false).kind).not.toBe("available");
+            const openGame = vi.fn().mockResolvedValue("tab-new");
+            const navigateToBoard = vi.fn();
+
+            try {
+                const result = await openReviewedGame(
+                    {
+                        sourceId: "database:my.db3",
+                        contentId,
+                        rowNumberHint: 42,
+                        landingFen: AFTER_E4_E5,
+                    },
+                    {
+                        resolveDatabase: async () => ({ database: myDatabase }),
+                        getDbGame: vi.fn().mockResolvedValue({ kind: "found", game }),
+                        getGames: vi.fn(),
+                        openGame,
+                        setTabs: vi.fn(),
+                        addRecentFile: vi.fn(),
+                        store,
+                        navigateToBoard,
+                        requestReviewerPass: vi.fn(),
+                    },
+                );
+                expect(result).toEqual({ status: "opened", tabId: "tab-restored" });
+                expect(openGame).not.toHaveBeenCalled();
+                expect(navigateToBoard).toHaveBeenCalledOnce();
+                expect(store.get(activeTabAtom)).toBe("tab-restored");
+            } finally {
+                tabStorage.remove("tab-restored");
+            }
+        }
+    });
+
+    test("landingFen found only in a variation of the stored game opens and lands there", async () => {
+        native.lexPgn.mockResolvedValue([
+            { type: "San", value: "e4" },
+            { type: "San", value: "e5" },
+            { type: "ParenOpen" },
+            { type: "San", value: "c5" },
+            { type: "ParenClose" },
+            { type: "San", value: "Nf3" },
+            { type: "San", value: "Nc6" },
+            { type: "Outcome", value: "1-0" },
+        ]);
+        const afterE4C5 = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2";
+        const game = makeGame({ id: 42 });
+        const contentId = await computeGameContentId(game);
+        const store = createStore();
+        const openGame = vi.fn().mockResolvedValue("tab-variation");
+
+        const result = await openReviewedGame(
+            {
+                sourceId: "database:my.db3",
+                contentId,
+                rowNumberHint: 42,
+                landingFen: afterE4C5,
+            },
+            {
+                resolveDatabase: async () => ({ database: fakeDatabase }),
+                getDbGame: vi.fn().mockResolvedValue({ kind: "found", game }),
+                getGames: vi.fn(),
+                openGame,
+                setTabs: vi.fn(),
+                addRecentFile: vi.fn(),
+                store,
+                navigateToBoard: vi.fn(),
+                requestReviewerPass: vi.fn(),
+            },
+        );
+
+        expect(result).toEqual({ status: "opened", tabId: "tab-variation" });
+        expect(openGame).toHaveBeenCalledOnce();
+        expect(store.get(focusLandingFamily("tab-variation"))).toEqual({
+            path: [0, 1],
+            boardState: getBoardState(afterE4C5),
+        });
+    });
+
+    test("an already-open tab that still contains the position is opened and landed, with no new tab", async () => {
+        const game = makeGame({ id: 42 });
+        const contentId = await computeGameContentId(game);
+        const myDatabase: DatabaseHandle = { id: { id: "db-1" }, kind: "database" };
+        const otherDatabase: DatabaseHandle = { id: { id: "db-2" }, kind: "database" };
+        const databaseTab = (value: string, database: DatabaseHandle, gameId: number): Tab =>
+            ({
+                value,
+                name: value,
+                type: "analysis",
+                gameOrigin: { kind: "database", database, gameId },
+            }) as Tab;
+        const store = createStore();
+        store.set(tabsAtom, [
+            databaseTab("tab-game", myDatabase, 42),
+            databaseTab("tab-other", otherDatabase, 1),
+        ]);
+        store.set(activeTabAtom, "tab-other");
+        const tree = await databaseGameToTree(game);
+        createTreeStore("tab-game", tree);
+        const openGame = vi.fn().mockResolvedValue("tab-new");
+        const navigateToBoard = vi.fn();
+
+        try {
+            const result = await openReviewedGame(
+                {
+                    sourceId: "database:my.db3",
+                    contentId,
+                    rowNumberHint: 42,
+                    landingFen: AFTER_E4_E5,
+                },
+                {
+                    resolveDatabase: async () => ({ database: myDatabase }),
+                    getDbGame: vi.fn().mockResolvedValue({ kind: "found", game }),
+                    getGames: vi.fn(),
+                    openGame,
+                    setTabs: vi.fn(),
+                    addRecentFile: vi.fn(),
+                    store,
+                    navigateToBoard,
+                    requestReviewerPass: vi.fn(),
+                },
+            );
+            expect(result).toEqual({ status: "opened", tabId: "tab-game" });
+            expect(openGame).not.toHaveBeenCalled();
+            expect(navigateToBoard).toHaveBeenCalledOnce();
+            expect(store.get(activeTabAtom)).toBe("tab-game");
+            expect(store.get(focusLandingFamily("tab-game"))).toEqual({
+                path: [0, 0],
+                boardState: getBoardState(AFTER_E4_E5),
+            });
+        } finally {
+            closeTreeStore("tab-game");
+        }
+    });
+
+    test("a player name outside query bounds walks without a playerName filter", async () => {
+        expect(playerNameWithinQueryBounds("Capablanca")).toBe(true);
+        expect(playerNameWithinQueryBounds("a ".repeat(17).trim())).toBe(false);
+        expect(playerNameWithinQueryBounds("x".repeat(129))).toBe(false);
+
+        const stored = makeGame({ id: 3, white: "Long" });
+        const contentId = await computeGameContentId(stored);
+        const getGames = vi.fn().mockResolvedValue({ data: [stored], count: null });
+        await openReviewedGame(
+            {
+                sourceId: "database:my.db3",
+                contentId,
+                rowNumberHint: 0,
+                narrowToPlayer: "x".repeat(129),
+            },
+            {
+                resolveDatabase: async () => ({ database: fakeDatabase }),
+                getDbGame: vi.fn(),
+                getGames,
+                openGame: vi.fn().mockResolvedValue("tab-new"),
+                setTabs: vi.fn(),
+                addRecentFile: vi.fn(),
+                store: createStore(),
+                navigateToBoard: vi.fn(),
+                requestReviewerPass: vi.fn(),
+            },
+        );
+        expect(getGames.mock.calls[0][1]).not.toHaveProperty("playerName");
     });
 });

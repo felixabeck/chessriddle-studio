@@ -355,6 +355,8 @@ export interface WalkSourceListingOptions {
     maxGames?: number;
     signal?: AbortSignal;
     isCancelled?: () => boolean;
+    /** Optional player-name listing filter; omitted by the background reviewer. */
+    playerName?: string;
 }
 
 export type WalkSourceListingOutcome =
@@ -402,6 +404,7 @@ export async function walkSourceListing(
                 pageSize,
                 skipCount: true,
             },
+            ...(options.playerName !== undefined ? { playerName: options.playerName } : {}),
         };
 
         try {
@@ -451,6 +454,7 @@ export async function walkSourceListing(
                         pageSize: 1,
                         skipCount: true,
                     },
+                    ...(options.playerName !== undefined ? { playerName: options.playerName } : {}),
                 };
                 try {
                     const rowResp = await deps.getGames(database, rowQuery, { signal });

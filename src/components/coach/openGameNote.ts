@@ -9,8 +9,9 @@ import type {
     PersonalGameLink,
 } from "@/bindings";
 import { safeFailureContext, warnSafely } from "@/platform/errors";
+import { lookupSourceKey, lookupSourceOf } from "@/state/coachLookup";
+import { isReadyListingDatabase } from "@/utils/coach/gameSources";
 import { formatSheetPlayers } from "@/utils/coach/gameSheet";
-import type { CatalogGameSource } from "@/utils/coach/gameSources";
 import {
     buildGameNoteAnalysisTree,
     buildTakeawayAnalysisTree,
@@ -19,9 +20,8 @@ import {
 } from "@/utils/coach/notebook";
 import { computeAnalysisKeyFromRoot } from "@/utils/coach/reviewDocuments";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
-import { databaseHandleKey } from "@/utils/db";
+import { type ManagedDatabaseInfo, sameDatabaseHandle } from "@/utils/db";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
-import { markedGameSourceKey } from "@/state/ownGamesIdentity";
 import { tauri } from "@/platform/tauri";
 import { createTab, type GameOrigin } from "@/utils/tabs";
 import type { GameHeaders, TreeState } from "@/utils/treeReducer";
@@ -213,7 +213,7 @@ export async function openGameNoteOnBoard(
 }
 
 export type ResolveNoteOriginDeps = {
-    catalog: readonly CatalogGameSource[];
+    databases: readonly ManagedDatabaseInfo[];
     getDbGame: (
         database: DatabaseHandle,
         gameId: number,
@@ -222,6 +222,88 @@ export type ResolveNoteOriginDeps = {
     ) => Promise<{ kind: "found"; game: NormalizedGame } | { kind: "missing" }>;
     signal?: AbortSignal;
 };
+
+export type StoredGameMissReason =
+    | "no-stored-origin"
+    | "no-linked-source"
+    | "no-unique-listing-match"
+    | "row-missing"
+    | "collection-not-ready";
+
+export type StoredGameOfTabResult =
+    | { status: "found"; sourceId: string; game: NormalizedGame }
+    | { status: "miss"; reason: StoredGameMissReason };
+
+type UniqueReadyListedResult =
+    | { status: "found"; database: ManagedDatabaseInfo }
+    | { status: "miss"; reason: "no-unique-listing-match" | "collection-not-ready" };
+
+function uniqueReadyListed(
+    databases: readonly ManagedDatabaseInfo[],
+    same: (database: ManagedDatabaseInfo) => boolean,
+): UniqueReadyListedResult {
+    const sameRows = databases.filter(same);
+    if (
+        sameRows.length === 1 &&
+        sameRows[0].collection &&
+        sameRows[0].collection.status !== "ready"
+    ) {
+        return { status: "miss", reason: "collection-not-ready" };
+    }
+    const ready = sameRows.filter(isReadyListingDatabase);
+    if (ready.length !== 1) return { status: "miss", reason: "no-unique-listing-match" };
+    return { status: "found", database: ready[0] };
+}
+
+/**
+ * The stored Library or database game of an open tab. A database tab is looked up by handle in
+ * the current listing; a file chapter, by the linked collection id. A miss names why: no stored
+ * origin kind, no linked source, no unique listing match, a missing row, or a collection that is
+ * not ready.
+ */
+export async function storedGameOfTab(params: {
+    gameOrigin: GameOrigin | undefined;
+    tree: Pick<TreeState, "headers"> & { linkedSource?: LinkedGameLocator | null };
+    deps: ResolveNoteOriginDeps;
+}): Promise<StoredGameOfTabResult> {
+    const { gameOrigin, tree, deps } = params;
+    if (!gameOrigin || (gameOrigin.kind !== "database" && gameOrigin.kind !== "file")) {
+        return { status: "miss", reason: "no-stored-origin" };
+    }
+    const loadOptions = deps.signal ? { signal: deps.signal } : undefined;
+    if (gameOrigin.kind === "database") {
+        const listed = uniqueReadyListed(deps.databases, (database) =>
+            sameDatabaseHandle(database.file, gameOrigin.database),
+        );
+        if (listed.status === "miss") return { status: "miss", reason: listed.reason };
+        const sourceId = lookupSourceKey(lookupSourceOf(listed.database));
+        const loaded = await deps.getDbGame(
+            gameOrigin.database,
+            gameOrigin.gameId,
+            null,
+            loadOptions,
+        );
+        return loaded.kind === "found"
+            ? { status: "found", sourceId, game: loaded.game }
+            : { status: "miss", reason: "row-missing" };
+    }
+    if (!tree.linkedSource) return { status: "miss", reason: "no-linked-source" };
+    const listed = uniqueReadyListed(
+        deps.databases,
+        (database) => database.collection?.id === tree.linkedSource?.collection,
+    );
+    if (listed.status === "miss") return { status: "miss", reason: listed.reason };
+    const sourceId = lookupSourceKey(lookupSourceOf(listed.database));
+    const loaded = await deps.getDbGame(
+        listed.database.file,
+        gameOrigin.gameNumber + 1,
+        { locator: tree.linkedSource, signature: gameSignatureFromHeaders(tree.headers) },
+        loadOptions,
+    );
+    return loaded.kind === "found"
+        ? { status: "found", sourceId, game: loaded.game }
+        : { status: "miss", reason: "row-missing" };
+}
 
 /**
  * Resolves a well-formed origin from the open board tab, or `null` when the tab is not a unique
@@ -233,52 +315,15 @@ export async function resolveNoteOriginFromTab(params: {
     tree: Pick<TreeState, "headers"> & { linkedSource?: LinkedGameLocator | null };
     deps: ResolveNoteOriginDeps;
 }): Promise<{ sourceId: string; contentId: string; rowNumberHint: number } | null> {
-    const { snapshot, gameOrigin, tree, deps } = params;
-    if (!gameOrigin || (gameOrigin.kind !== "database" && gameOrigin.kind !== "file")) {
-        return null;
-    }
+    const { snapshot, deps } = params;
     try {
+        const stored = await storedGameOfTab(params);
+        if (stored.status !== "found") return null;
         const loadOptions = deps.signal ? { signal: deps.signal } : undefined;
-        let sourceId: string;
-        let loaded: { kind: "found"; game: NormalizedGame } | { kind: "missing" };
-        if (gameOrigin.kind === "database") {
-            const matches = deps.catalog.filter(
-                (source) =>
-                    source.status === "ready" &&
-                    source.database !== null &&
-                    databaseHandleKey(source.database) === databaseHandleKey(gameOrigin.database),
-            );
-            if (matches.length !== 1 || !matches[0].database) return null;
-            sourceId = matches[0].sourceId;
-            loaded = await deps.getDbGame(
-                gameOrigin.database,
-                gameOrigin.gameId,
-                null,
-                loadOptions,
-            );
-        } else {
-            if (!tree.linkedSource) return null;
-            sourceId = markedGameSourceKey({
-                kind: "collection",
-                id: tree.linkedSource.collection,
-            });
-            const match = deps.catalog.find(
-                (source) =>
-                    source.sourceId === sourceId && source.status === "ready" && source.database,
-            );
-            if (!match?.database) return null;
-            loaded = await deps.getDbGame(
-                match.database,
-                gameOrigin.gameNumber + 1,
-                { locator: tree.linkedSource, signature: gameSignatureFromHeaders(tree.headers) },
-                loadOptions,
-            );
-        }
-        if (loaded.kind !== "found") return null;
-        const built = await databaseGameToTree(loaded.game, undefined, loadOptions);
+        const built = await databaseGameToTree(stored.game, undefined, loadOptions);
         const analysisKey = await computeAnalysisKeyFromRoot(built.root);
         if (analysisKey !== snapshot.analysisKey) return null;
-        return originFromLoadedGame(sourceId, loaded.game);
+        return originFromLoadedGame(stored.sourceId, stored.game);
     } catch (error) {
         if (isCancelled(error, deps.signal)) return null;
         warnOpenFailure("resolveNoteOriginFromTab", error);

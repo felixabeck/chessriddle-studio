@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Group, Stack, Text, Title } from "@mantine/core";
+import { Anchor, Badge, Button, Card, Group, Stack, Text, Title } from "@mantine/core";
 import { Archive, ArchiveRestore, Pencil, ScanSearch, Target, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,7 +7,13 @@ import type { NotebookEntry } from "@/bindings";
 import { PlainMarkupBody } from "@/components/assistant/guide/GuideTopicBody";
 import { IconAction } from "@/components/common/IconAction";
 import { MiniBoard } from "@/components/common/MiniBoard";
-import { formatLessonLine, replayLessonLine, validateLessonPosition } from "@/utils/coach/notebook";
+import {
+  formatLessonLine,
+  replayLessonLine,
+  validateLessonPosition,
+  wellFormedNoteOrigin,
+} from "@/utils/coach/notebook";
+import type { OpenReviewedGameResult } from "./openReviewedGame";
 import { CoachAuthorBadges } from "./CoachAuthorBadges";
 import { ProportionBar } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
@@ -23,6 +29,7 @@ export function NotebookEntryCard({
   onToggleArchived,
   onRequestDelete,
   onOpenLesson,
+  onOpenOrigin,
 }: {
   entry: NotebookEntry;
   pending: boolean;
@@ -32,9 +39,13 @@ export function NotebookEntryCard({
   onToggleArchived: (entry: NotebookEntry) => void;
   onRequestDelete: (entry: NotebookEntry) => void;
   onOpenLesson?: (entry: NotebookEntry) => void;
+  onOpenOrigin?: (entry: NotebookEntry) => Promise<OpenReviewedGameResult | null>;
 }) {
   const { t } = useTranslation();
   const formatSan = useFormatSan();
+  const [originNote, setOriginNote] = useState<"notFound" | "positionMissing" | null>(null);
+  const origin = wellFormedNoteOrigin(entry);
+  const originLabel = entry.originLabel?.trim() || null;
 
   const positionCheck = useMemo(
     () =>
@@ -114,6 +125,65 @@ export function NotebookEntryCard({
                 </Badge>
               )}
             </Group>
+            {origin && originLabel && (
+              <div className={classes.notebookOrigin}>
+                {originNote === null && onOpenOrigin ? (
+                  <Anchor
+                    component="button"
+                    type="button"
+                    size="xs"
+                    className={classes.notebookOriginLink}
+                    disabled={pending}
+                    onClick={() => {
+                      void (async () => {
+                        const result = await onOpenOrigin(entry);
+                        if (
+                          !result ||
+                          result.status === "cancelled" ||
+                          result.status === "declined"
+                        ) {
+                          return;
+                        }
+                        if (result.status === "changed") {
+                          setOriginNote("notFound");
+                          return;
+                        }
+                        if (result.status === "positionMissing") {
+                          setOriginNote("positionMissing");
+                        }
+                      })();
+                    }}
+                    data-testid={`notebook-origin-link-${entry.id}`}
+                    aria-label={t("Coach.Notebook.Card.OpenOrigin", { label: originLabel })}
+                  >
+                    {originLabel}
+                  </Anchor>
+                ) : (
+                  <Text
+                    size="xs"
+                    c="dimmed"
+                    className={classes.notebookCardSource}
+                    data-testid={`notebook-origin-label-${entry.id}`}
+                  >
+                    {originLabel}
+                  </Text>
+                )}
+                {originNote !== null && (
+                  <Text
+                    size="xs"
+                    c="dimmed"
+                    className={classes.notebookOriginNote}
+                    data-testid={`notebook-origin-note-${entry.id}`}
+                  >
+                    {t(
+                      originNote === "notFound"
+                        ? "Coach.Notebook.Card.GameNotFound"
+                        : "Coach.Notebook.Card.PositionNotInGame",
+                    )}
+                  </Text>
+                )}
+              </div>
+            )}
             {entry.source && (
               <Text size="xs" c="dimmed" className={classes.notebookCardSource}>
                 {t("Coach.Notebook.Card.Source", { source: entry.source })}

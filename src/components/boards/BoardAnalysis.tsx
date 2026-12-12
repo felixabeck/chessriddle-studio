@@ -778,7 +778,13 @@ function BoardAnalysis() {
       )}
       {notebookLessonOpen && (
         <Suspense fallback={null}>
-          <SavePositionToNotebookModal opened onClose={() => setNotebookLessonOpen(false)} />
+          <SavePositionToNotebookModal
+            opened
+            onClose={() => setNotebookLessonOpen(false)}
+            gameOrigin={currentTab?.gameOrigin}
+            linkedSource={store.getState().linkedSource}
+            headers={store.getState().headers}
+          />
         </Suspense>
       )}
       {gameNoteRequest && (

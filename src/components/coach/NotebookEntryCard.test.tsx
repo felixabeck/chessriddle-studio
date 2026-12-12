@@ -80,7 +80,20 @@ function lesson(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
   };
 }
 
-async function show(entry: NotebookEntry) {
+async function show(
+  entry: NotebookEntry,
+  onOpenOrigin?: (
+    entry: NotebookEntry,
+  ) => Promise<
+    | { status: "opened"; tabId: string }
+    | { status: "declined" }
+    | { status: "changed" }
+    | { status: "positionMissing" }
+    | { status: "cancelled" }
+    | { status: "failed"; error: unknown }
+    | null
+  >,
+) {
   await act(async () =>
     root.render(
       <MantineProvider env="test">
@@ -91,11 +104,26 @@ async function show(entry: NotebookEntry) {
           onToggleFocus={() => {}}
           onToggleArchived={() => {}}
           onRequestDelete={() => {}}
+          onOpenOrigin={onOpenOrigin}
         />
       </MantineProvider>,
     ),
   );
   await act(async () => {});
+}
+
+function originLesson(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
+  return lesson({
+    pictureId: null,
+    positionFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    source: "Silman",
+    sourceId: "database:ref.db3",
+    contentId: "a".repeat(64),
+    rowNumberHint: 57216,
+    originLabel: "Capablanca – Treybal, Karlsbad 1929",
+    originWhite: "Capablanca",
+    ...overrides,
+  });
 }
 
 const query = (testId: string) => document.querySelector(`[data-testid="${testId}"]`);
@@ -167,6 +195,64 @@ describe("a lesson card's picture", () => {
     act(() => root.unmount());
     expect(signal?.aborted).toBe(true);
     root = createRoot(host);
+  });
+});
+
+describe("a lesson card's origin link", () => {
+  test("the origin label is a link and the free-text source stays", async () => {
+    await show(originLesson(), async () => ({ status: "opened", tabId: "t" }));
+    expect(query("notebook-origin-link-l-1")?.textContent).toBe(
+      "Capablanca – Treybal, Karlsbad 1929",
+    );
+    expect(host.textContent).toContain("Coach.Notebook.Card.Source");
+  });
+
+  test("a missing game keeps the label as text with a sticky note", async () => {
+    await show(originLesson(), async () => ({ status: "changed" }));
+    await act(async () => {
+      (query("notebook-origin-link-l-1") as HTMLButtonElement).click();
+    });
+    expect(query("notebook-origin-link-l-1")).toBeNull();
+    expect(query("notebook-origin-label-l-1")?.textContent).toBe(
+      "Capablanca – Treybal, Karlsbad 1929",
+    );
+    expect(query("notebook-origin-note-l-1")?.textContent).toBe("Coach.Notebook.Card.GameNotFound");
+  });
+
+  test("a missing position keeps the label as text with a sticky note", async () => {
+    await show(originLesson(), async () => ({ status: "positionMissing" }));
+    await act(async () => {
+      (query("notebook-origin-link-l-1") as HTMLButtonElement).click();
+    });
+    expect(query("notebook-origin-link-l-1")).toBeNull();
+    expect(query("notebook-origin-note-l-1")?.textContent).toBe(
+      "Coach.Notebook.Card.PositionNotInGame",
+    );
+  });
+
+  test("failed leaves the link, writes no sticky note, and stays the toast path", async () => {
+    await show(originLesson(), async () => ({ status: "failed", error: new Error("open failed") }));
+    await act(async () => {
+      (query("notebook-origin-link-l-1") as HTMLButtonElement).click();
+    });
+    expect(query("notebook-origin-link-l-1")).not.toBeNull();
+    expect(query("notebook-origin-note-l-1")).toBeNull();
+  });
+
+  test("cancelled and declined leave the link and write no note", async () => {
+    const onOpenOrigin = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "cancelled" })
+      .mockResolvedValueOnce({ status: "declined" });
+    await show(originLesson(), onOpenOrigin);
+    await act(async () => {
+      (query("notebook-origin-link-l-1") as HTMLButtonElement).click();
+    });
+    await act(async () => {
+      (query("notebook-origin-link-l-1") as HTMLButtonElement).click();
+    });
+    expect(query("notebook-origin-link-l-1")).not.toBeNull();
+    expect(query("notebook-origin-note-l-1")).toBeNull();
   });
 });
 

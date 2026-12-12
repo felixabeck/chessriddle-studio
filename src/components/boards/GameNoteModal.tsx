@@ -10,10 +10,10 @@ import {
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { safeFailureContext, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
-import { currentTabAtom, ownGamesIdentityAtom, sessionsAtom } from "@/state/atoms";
+import { currentTabAtom } from "@/state/atoms";
 import type { GameNoteOpenRequest, GameNotePendingTakeaway } from "@/state/atoms/boardPanels";
 import { isCancelledError } from "@/utils/coach/backgroundReviewer";
-import { loadGameSources, resolveGameSourceCatalog } from "@/utils/coach/gameSources";
+import { getDatabases } from "@/utils/db";
 import {
   buildGameNoteSnapshotFromTree,
   type GameNoteBoardSnapshot,
@@ -103,18 +103,14 @@ export default function GameNoteModal({
         return built;
       }
       try {
-        const catalog = resolveGameSourceCatalog({
-          ...(await loadGameSources()),
-          sessions: jotaiStore.get(sessionsAtom),
-          identity: jotaiStore.get(ownGamesIdentityAtom),
-        });
+        const list = await getDatabases();
         if (tokenRef.current !== loadToken) return built;
         const origin = await resolveNoteOriginFromTab({
           snapshot: built,
           gameOrigin,
           tree: treeState,
           deps: {
-            catalog,
+            databases: list.databases,
             getDbGame: (database, gameId, linked, options) =>
               tauri.getDbGame(database, gameId, linked, options),
           },

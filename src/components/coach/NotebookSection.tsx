@@ -66,6 +66,7 @@ import {
   readNotebookRows,
   type NotebookSearchError,
   validateNotebookSearch,
+  wellFormedNoteOrigin,
 } from "@/utils/coach/notebook";
 import { createTab } from "@/utils/tabs";
 import type { TreeState } from "@/utils/treeReducer";
@@ -92,6 +93,7 @@ import {
 } from "./NotebookKindDescription";
 import { formatNotebookErrorMessage, NotebookEntryDialog } from "./NotebookEntryDialog";
 import { NotebookStoreFatalCard } from "./NotebookStoreFatalCard";
+import { playerNameWithinQueryBounds } from "./openReviewedGame";
 import { useOpenReviewedGame } from "./useOpenReviewedGame";
 
 type LoadedPage = {
@@ -177,7 +179,7 @@ export function NotebookSection({
   const setNotebookRevision = useSetAtom(coachNotebookRevisionAtom);
   const setTabs = useSetAtom(tabsAtom);
   const jotaiStore = useJotaiStore();
-  const { openNote, openingKey } = useOpenReviewedGame();
+  const { openNote, openResult, openingKey } = useOpenReviewedGame();
   const kindDescriptionIdPrefix = useId();
   const [search, setSearch] = useState("");
   // The kind of mistake the game-note list is narrowed to, chosen in the tally's summary.
@@ -631,6 +633,20 @@ export function NotebookSection({
     [openAnalysisTree, t],
   );
 
+  const handleOpenOrigin = useCallback(
+    (entry: NotebookEntry) => {
+      const origin = wellFormedNoteOrigin(entry);
+      if (!origin) return Promise.resolve(null);
+      const white = entry.originWhite?.trim() ?? "";
+      return openResult({
+        ...origin,
+        ...(entry.positionFen ? { landingFen: entry.positionFen } : {}),
+        ...(white && playerNameWithinQueryBounds(white) ? { narrowToPlayer: white } : {}),
+      });
+    },
+    [openResult],
+  );
+
   const handleOpenGameNote = useCallback((note: GameNote) => openNote(note), [openNote]);
 
   const handleOpenTakeaway = useCallback(
@@ -953,6 +969,7 @@ export function NotebookSection({
       }
       onRequestDelete={(item) => setDeleteTarget({ kind: "entry", entry: item })}
       onOpenLesson={(item) => void handleOpenLesson(item)}
+      onOpenOrigin={handleOpenOrigin}
     />
   );
 

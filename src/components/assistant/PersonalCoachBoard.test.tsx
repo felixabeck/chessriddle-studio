@@ -43,7 +43,7 @@ const mocks = vi.hoisted(() => ({
   reviewCacheQueryReviewedWindow: vi.fn(),
   navigate: vi.fn(),
   getDbGame: vi.fn(),
-  loadGameSources: vi.fn(),
+  getDatabases: vi.fn(),
   openDatabaseGame: vi.fn(),
 }));
 
@@ -67,9 +67,9 @@ vi.mock("@/platform/tauri", () => ({
 
 // Step 9: a game link opens the game through the real `openReviewedGame`; only the source
 // listing and the new tab's creation are replaced.
-vi.mock("@/utils/coach/gameSources", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/utils/coach/gameSources")>()),
-  loadGameSources: mocks.loadGameSources,
+vi.mock("@/utils/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/db")>()),
+  getDatabases: mocks.getDatabases,
 }));
 vi.mock("@/utils/databaseGame", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/databaseGame")>()),
@@ -569,14 +569,18 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
     }
 
     function sourcesWithOwnDatabase() {
-      mocks.loadGameSources.mockResolvedValue({
+      const listing = {
         collectionsSupported: false,
         collections: [],
         databases: [
           { type: "success", filename: "my-games.db3", file: database, title: "My games" },
         ],
+        folders: [],
         unread: [],
-      });
+        workspaceFilenames: ["my-games.db3"],
+        root: { id: { id: "root" }, kind: "databaseRoot" },
+      };
+      mocks.getDatabases.mockResolvedValue(listing);
       mocks.getDbGame.mockResolvedValue({ kind: "found", game: ownGame });
     }
 

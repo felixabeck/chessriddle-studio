@@ -45,6 +45,7 @@ import {
     buildBackgroundEngineOptions,
     createJotaiBackgroundReviewerStore,
     createProductionBackgroundReviewerNative,
+    walkSourceListing,
 } from "./backgroundReviewer";
 import { GAME_SHEET_VERSION } from "./gameSheet";
 import { shortGameId } from "./gamesDigest";
@@ -2344,5 +2345,42 @@ describe("BackgroundReviewer game sheets (step 4b L3)", () => {
         await driver.waitForIdle();
         expect(reviewedPuts(h).filter((p) => p.sheet?.kind === "failed")).toHaveLength(2);
         await driver.dispose();
+    });
+});
+
+describe("walkSourceListing", () => {
+    test("a failed page with playerName retries each row with the same playerName", async () => {
+        const database = { id: { id: "db-walk" }, kind: "database" } as DatabaseHandle;
+        const game = makeGame(1);
+        const queries: GameListQuery[] = [];
+        const getGames = vi.fn(async (_db: DatabaseHandle, query: GameListQuery) => {
+            queries.push(query);
+            if (query.options?.pageSize !== 1) {
+                throw { tag: "backend-error", category: "io", message: "page failed" };
+            }
+            return { data: [game], count: null };
+        });
+
+        const outcome = await walkSourceListing(
+            database,
+            { getGames },
+            async (): Promise<"stop"> => "stop",
+            { playerName: "Capablanca", pageSize: 3 },
+        );
+
+        expect(outcome).toMatchObject({ status: "ok" });
+        expect(queries[0]).toEqual(
+            expect.objectContaining({
+                playerName: "Capablanca",
+                options: expect.objectContaining({ page: 1, pageSize: 3 }),
+            }),
+        );
+        expect(queries[1]).toEqual(
+            expect.objectContaining({
+                playerName: "Capablanca",
+                options: expect.objectContaining({ page: 1, pageSize: 1 }),
+            }),
+        );
+        expect(queries).toHaveLength(2);
     });
 });

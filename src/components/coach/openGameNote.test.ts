@@ -9,8 +9,8 @@ import type {
     PersonalGameLink,
 } from "@/bindings";
 import { formatSheetPlayers } from "@/utils/coach/gameSheet";
-import type { CatalogGameSource } from "@/utils/coach/gameSources";
 import { originFromLoadedGame } from "@/utils/coach/notebook";
+import type { ManagedDatabaseInfo } from "@/utils/db";
 import { computeAnalysisKeyFromRoot } from "@/utils/coach/reviewDocuments";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { lex } from "@/state/tests/lexPgn";
@@ -18,6 +18,7 @@ import type { GameOrigin } from "@/utils/tabs";
 import {
     openGameNoteOnBoard,
     resolveNoteOriginFromTab,
+    storedGameOfTab,
     type OpenGameNoteDeps,
 } from "./openGameNote";
 import type { OpenReviewedGameResult, ReviewedGameTarget } from "./openReviewedGame";
@@ -475,16 +476,18 @@ function makeGame(id = 12): NormalizedGame {
     };
 }
 
-function catalogSource(sourceId: string, database: DatabaseHandle): CatalogGameSource {
+function listed(
+    filename: string,
+    file: DatabaseHandle,
+    extra: Partial<ManagedDatabaseInfo> = {},
+): ManagedDatabaseInfo {
     return {
-        sourceId,
-        title: "Mine",
-        markedSource: { kind: "database", fileName: "mine.db3" },
-        automatic: false,
-        active: true,
-        status: "ready",
-        database,
-    };
+        type: "success",
+        filename,
+        title: filename,
+        file,
+        ...extra,
+    } as ManagedDatabaseInfo;
 }
 
 describe("resolveNoteOriginFromTab", () => {
@@ -497,7 +500,7 @@ describe("resolveNoteOriginFromTab", () => {
             gameOrigin: { kind: "database", database: DATABASE, gameId: 12 },
             tree,
             deps: {
-                catalog: [catalogSource("database:mine.db3", DATABASE)],
+                databases: [listed("mine.db3", DATABASE)],
                 getDbGame: async () => ({ kind: "found", game }),
             },
         });
@@ -524,7 +527,15 @@ describe("resolveNoteOriginFromTab", () => {
             } as GameOrigin,
             tree: { ...tree, linkedSource: locator },
             deps: {
-                catalog: [catalogSource("collection:col-1", DATABASE)],
+                databases: [
+                    listed("col-1.db3", DATABASE, {
+                        collection: {
+                            id: "col-1",
+                            name: "Games",
+                            status: "ready",
+                        } as ManagedDatabaseInfo["collection"],
+                    }),
+                ],
                 getDbGame: async (_db, gameId, linked) => {
                     expect(gameId).toBe(4);
                     expect(linked).toMatchObject({ locator });
@@ -543,14 +554,14 @@ describe("resolveNoteOriginFromTab", () => {
             gameOrigin: { kind: "database", database: DATABASE, gameId: 12 },
             tree,
             deps: {
-                catalog: [catalogSource("database:mine.db3", DATABASE)],
+                databases: [listed("mine.db3", DATABASE)],
                 getDbGame: async () => ({ kind: "found", game }),
             },
         });
         expect(origin).toBeNull();
     });
 
-    test("skips origin when two catalog sources share the database handle", async () => {
+    test("skips origin when two listing databases share the database handle", async () => {
         const game = makeGame(12);
         const tree = await databaseGameToTree(game);
         const origin = await resolveNoteOriginFromTab({
@@ -558,10 +569,7 @@ describe("resolveNoteOriginFromTab", () => {
             gameOrigin: { kind: "database", database: DATABASE, gameId: 12 },
             tree,
             deps: {
-                catalog: [
-                    catalogSource("database:mine.db3", DATABASE),
-                    catalogSource("database:also.db3", DATABASE),
-                ],
+                databases: [listed("mine.db3", DATABASE), listed("also.db3", DATABASE)],
                 getDbGame: async () => ({ kind: "found", game }),
             },
         });
@@ -580,7 +588,15 @@ describe("resolveNoteOriginFromTab", () => {
             } as GameOrigin,
             tree,
             deps: {
-                catalog: [catalogSource("collection:col-1", DATABASE)],
+                databases: [
+                    listed("col-1.db3", DATABASE, {
+                        collection: {
+                            id: "col-1",
+                            name: "Games",
+                            status: "ready",
+                        } as ManagedDatabaseInfo["collection"],
+                    }),
+                ],
                 getDbGame: async () => ({ kind: "found", game }),
             },
         });
@@ -597,7 +613,7 @@ describe("resolveNoteOriginFromTab", () => {
             gameOrigin: { kind: "database", database: DATABASE, gameId: 12 },
             tree,
             deps: {
-                catalog: [catalogSource("database:mine.db3", DATABASE)],
+                databases: [listed("mine.db3", DATABASE)],
                 getDbGame: async () => {
                     throw new DOMException("aborted", "AbortError");
                 },
@@ -605,5 +621,60 @@ describe("resolveNoteOriginFromTab", () => {
             },
         });
         expect(origin).toBeNull();
+    });
+});
+
+describe("storedGameOfTab", () => {
+    test("returns the unique listing match for a database tab", async () => {
+        const game = makeGame(12);
+        const stored = await storedGameOfTab({
+            gameOrigin: { kind: "database", database: DATABASE, gameId: 12 },
+            tree: { headers: { white: "Felix", black: "Elena" } as never },
+            deps: {
+                databases: [listed("mine.db3", DATABASE)],
+                getDbGame: async () => ({ kind: "found", game }),
+            },
+        });
+        expect(stored).toEqual({ status: "found", sourceId: "database:mine.db3", game });
+    });
+
+    test("skips a collection that is not ready", async () => {
+        const game = makeGame(4);
+        const stored = await storedGameOfTab({
+            gameOrigin: {
+                kind: "file",
+                gameNumber: 3,
+                file: { type: "file", name: "Games.pgn" },
+            } as GameOrigin,
+            tree: {
+                headers: {
+                    white: "Felix",
+                    black: "Elena",
+                    event: "Club",
+                    site: "Hall",
+                    date: "2026.12.01",
+                    round: "1",
+                } as never,
+                linkedSource: {
+                    collection: "col-1",
+                    generation: "g1",
+                    ordinal: 3,
+                    stamp: "s1",
+                },
+            },
+            deps: {
+                databases: [
+                    listed("col-1.db3", DATABASE, {
+                        collection: {
+                            id: "col-1",
+                            name: "Games",
+                            status: "stale",
+                        } as ManagedDatabaseInfo["collection"],
+                    }),
+                ],
+                getDbGame: async () => ({ kind: "found", game }),
+            },
+        });
+        expect(stored).toEqual({ status: "miss", reason: "collection-not-ready" });
     });
 });

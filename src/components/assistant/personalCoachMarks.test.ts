@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { withoutCoachMarks } from "./personalCoachMarks";
+import { MAX_ALIAS_AND_ROW_CHARS, withoutCoachMarks } from "./personalCoachMarks";
 
 describe("withoutCoachMarks (game marks: step 9; move marks)", () => {
     test("removes complete game marks and keeps every other bracket", () => {
@@ -24,10 +24,25 @@ describe("withoutCoachMarks (game marks: step 9; move marks)", () => {
         }
     });
 
+    test("hides a started alias-and-row game mark at the very end", () => {
+        const alias = `d${"a".repeat(64)}`;
+        for (const started of [
+            "[[game:d",
+            `[[game:${alias}`,
+            `[[game:${alias}:`,
+            `[[game:${alias}:57216`,
+            `[[game:${alias}:57216]`,
+        ]) {
+            expect(withoutCoachMarks(`Open ${started}`)).toBe("Open ");
+        }
+        expect(withoutCoachMarks(`See [[game:${alias}:57216]] now`)).toBe("See  now");
+    });
+
     test("keeps what can no longer become a game mark", () => {
         expect(withoutCoachMarks("Play [[Nf")).toBe("Play [[Nf");
         expect(withoutCoachMarks("A [[gap]] here")).toBe("A [[gap]] here");
-        expect(withoutCoachMarks("[[game:0123456789abc")).toBe("[[game:0123456789abc");
+        const tooLong = `[[game:${"x".repeat(MAX_ALIAS_AND_ROW_CHARS + 1)}`;
+        expect(withoutCoachMarks(tooLong)).toBe(tooLong);
         expect(withoutCoachMarks("Open [ bracket")).toBe("Open [ bracket");
     });
 

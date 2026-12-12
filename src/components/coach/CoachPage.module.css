@@ -277,6 +277,21 @@
   overflow-wrap: anywhere;
 }
 
+.notebookOrigin {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.notebookOriginLink {
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.notebookOriginNote {
+  overflow-wrap: anywhere;
+}
+
 .notebookGroupHeading {
   overflow-wrap: anywhere;
 }

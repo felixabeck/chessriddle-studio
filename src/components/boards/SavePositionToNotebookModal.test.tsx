@@ -4,7 +4,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createStore } from "zustand";
-import type { NotebookEntry } from "@/bindings";
+import type { DatabaseHandle, NotebookEntry, NormalizedGame } from "@/bindings";
+import type { GameOrigin } from "@/utils/tabs";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { NotebookCommandError } from "@/platform/coach";
 import type { TreeStoreState } from "@/state/store/tree";
@@ -18,6 +19,11 @@ const mocks = vi.hoisted(() => ({
   notificationsHide: vi.fn(),
   notebookListEntries: vi.fn(),
   notebookCreateEntry: vi.fn(),
+  getDatabases: vi.fn(),
+  getDbGame: vi.fn(),
+  lexPgn: vi.fn(),
+  warnSafely: vi.fn(),
+  originFromLoadedGame: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
@@ -51,8 +57,29 @@ vi.mock("@/platform/tauri", () => ({
   tauri: {
     notebookListEntries: mocks.notebookListEntries,
     notebookCreateEntry: mocks.notebookCreateEntry,
+    getDbGame: mocks.getDbGame,
+    lexPgn: mocks.lexPgn,
   },
 }));
+
+vi.mock("@/utils/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/db")>()),
+  getDatabases: mocks.getDatabases,
+}));
+
+vi.mock("@/platform/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/platform/errors")>()),
+  warnSafely: mocks.warnSafely,
+}));
+
+vi.mock("@/utils/coach/notebook", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/utils/coach/notebook")>();
+  mocks.originFromLoadedGame.mockImplementation(actual.originFromLoadedGame);
+  return {
+    ...actual,
+    originFromLoadedGame: mocks.originFromLoadedGame,
+  };
+});
 
 vi.mock("@/components/common/MiniBoard", () => ({
   MiniBoard: ({ fen, orientation }: { fen: string; orientation: string }) => (
@@ -100,7 +127,7 @@ function appendMoves(parent: TreeNode, sans: string[]) {
   }
 }
 
-function makeTreeStore() {
+function makeTreeStore(position: number[] = [0, 1]) {
   const tree = defaultTree();
   tree.headers.white = "Felix";
   tree.headers.black = "Elena";
@@ -110,10 +137,67 @@ function makeTreeStore() {
   appendMoves(tree.root, ["e4", "e5", "Nf3", "Nc6"]);
   // Side line after 1. e4: 1... c5 2. Nf3 d6
   appendMoves(tree.root.children[0], ["c5", "Nf3", "d6"]);
-  tree.position = [0, 1]; // cursor on 1... c5 inside the side line
+  tree.position = position;
   tree.dirty = false;
 
   return createStore<TreeStoreState>(() => tree as unknown as TreeStoreState);
+}
+
+const GAME_TOKENS = [
+  { type: "San", value: "e4" },
+  { type: "San", value: "e5" },
+  { type: "San", value: "Nf3" },
+  { type: "San", value: "Nc6" },
+  { type: "Outcome", value: "1-0" },
+];
+
+const DATABASE = { id: { id: "db-1" }, kind: "database" } as DatabaseHandle;
+const GAME_ORIGIN: GameOrigin = {
+  kind: "database",
+  database: DATABASE,
+  gameId: 12,
+};
+
+function storedGame(overrides: Partial<NormalizedGame> = {}): NormalizedGame {
+  return {
+    id: 12,
+    fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    event: "Karlsbad",
+    event_id: 1,
+    site: "Karlsbad",
+    site_id: 1,
+    date: "1929.08.08",
+    time: "",
+    round: "1",
+    white: "Capablanca",
+    white_id: 1,
+    white_elo: null,
+    black: "Treybal",
+    black_id: 2,
+    black_elo: null,
+    result: "1-0",
+    time_control: "",
+    eco: "",
+    ply_count: 4,
+    moves: "1. e4 e5 2. Nf3 Nc6 1-0",
+    ...overrides,
+  };
+}
+
+function listingFor(handle: DatabaseHandle) {
+  return {
+    databases: [
+      {
+        type: "success" as const,
+        filename: "mine.db3",
+        title: "Mine",
+        file: handle,
+      },
+    ],
+    unread: [],
+    workspaceFilenames: ["mine.db3"],
+    root: { id: "root" },
+  };
 }
 
 function setNativeValue(element: HTMLInputElement, value: string) {
@@ -127,6 +211,9 @@ let root: Root;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.lexPgn.mockResolvedValue(GAME_TOKENS);
+  mocks.getDatabases.mockResolvedValue(listingFor(DATABASE));
+  mocks.notebookListEntries.mockResolvedValue({ groups: [], entries: [], total: 0 });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -269,5 +356,236 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
       rootFen: treeStore.getState().root.fen,
     });
     expect(afterSnapshot).toBe(beforeSnapshot);
+  });
+
+  test("attaches origin when the saved position is in the stored game", async () => {
+    const game = storedGame();
+    mocks.getDbGame.mockResolvedValue({ kind: "found", game });
+    const treeStore = makeTreeStore([0, 0]);
+    mocks.notebookCreateEntry.mockImplementation(async (input: Partial<NotebookEntry>) => ({
+      id: "l-origin",
+      kind: "lesson",
+      writer: "user",
+      title: input.title ?? "",
+      body: "",
+      group: null,
+      source: input.source ?? null,
+      inFocus: false,
+      archived: false,
+      positionFen: input.positionFen ?? null,
+      orientation: input.orientation ?? "white",
+      lineSan: input.lineSan ?? [],
+      createdAt: 1,
+      updatedAt: 1,
+      pictureId: null,
+      whenToUse: null,
+      coachChanged: false,
+      sourceId: input.sourceId ?? null,
+      contentId: input.contentId ?? null,
+      rowNumberHint: input.rowNumberHint ?? null,
+      originLabel: input.originLabel ?? null,
+      originWhite: input.originWhite ?? null,
+    }));
+
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={treeStore}>
+          <MantineProvider env="test">
+            <SavePositionToNotebookModal opened onClose={vi.fn()} gameOrigin={GAME_ORIGIN} />
+          </MantineProvider>
+        </TreeStateContext.Provider>,
+      );
+    });
+    await act(async () => {});
+
+    const titleInput = document.querySelector(
+      '[data-testid="notebook-dialog-title"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      setNativeValue(titleInput, "After e5");
+    });
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceId: "database:mine.db3",
+        originLabel: "Capablanca – Treybal, Karlsbad 1929",
+        originWhite: "Capablanca",
+        rowNumberHint: 12,
+      }),
+    );
+    expect(mocks.notebookCreateEntry.mock.calls[0][0].contentId).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("saves without origin when the position is not in the stored game", async () => {
+    mocks.getDbGame.mockResolvedValue({ kind: "found", game: storedGame() });
+    const treeStore = makeTreeStore();
+    mocks.notebookCreateEntry.mockResolvedValue({
+      id: "l-no-origin",
+      kind: "lesson",
+      writer: "user",
+      title: "Sicilian",
+      body: "",
+      group: null,
+      source: null,
+      inFocus: false,
+      archived: false,
+      positionFen: null,
+      orientation: "black",
+      lineSan: [],
+      createdAt: 1,
+      updatedAt: 1,
+      pictureId: null,
+      whenToUse: null,
+      coachChanged: false,
+      sourceId: null,
+      contentId: null,
+      rowNumberHint: null,
+      originLabel: null,
+      originWhite: null,
+    });
+
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={treeStore}>
+          <MantineProvider env="test">
+            <SavePositionToNotebookModal opened onClose={vi.fn()} gameOrigin={GAME_ORIGIN} />
+          </MantineProvider>
+        </TreeStateContext.Provider>,
+      );
+    });
+    await act(async () => {});
+
+    const titleInput = document.querySelector(
+      '[data-testid="notebook-dialog-title"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      setNativeValue(titleInput, "Sicilian");
+    });
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+
+    expect(mocks.warnSafely).toHaveBeenCalled();
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceId: null,
+        contentId: null,
+        rowNumberHint: null,
+        originLabel: null,
+        originWhite: null,
+      }),
+    );
+  });
+
+  async function saveWith(treeStore: ReturnType<typeof makeTreeStore>, gameOrigin?: GameOrigin) {
+    mocks.notebookCreateEntry.mockResolvedValue({
+      id: "l-empty-origin",
+      kind: "lesson",
+      writer: "user",
+      title: "Sicilian",
+      body: "",
+      group: null,
+      source: null,
+      inFocus: false,
+      archived: false,
+      positionFen: null,
+      orientation: "black",
+      lineSan: [],
+      createdAt: 1,
+      updatedAt: 1,
+      pictureId: null,
+      whenToUse: null,
+      coachChanged: false,
+      sourceId: null,
+      contentId: null,
+      rowNumberHint: null,
+      originLabel: null,
+      originWhite: null,
+    });
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={treeStore}>
+          <MantineProvider env="test">
+            <SavePositionToNotebookModal opened onClose={vi.fn()} gameOrigin={gameOrigin} />
+          </MantineProvider>
+        </TreeStateContext.Provider>,
+      );
+    });
+    await act(async () => {});
+    const titleInput = document.querySelector(
+      '[data-testid="notebook-dialog-title"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      setNativeValue(titleInput, "Sicilian");
+    });
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+  }
+
+  test("no stored origin, listing miss, and load failure create with an empty origin", async () => {
+    const emptyOrigin = {
+      sourceId: null,
+      contentId: null,
+      rowNumberHint: null,
+      originLabel: null,
+      originWhite: null,
+    };
+
+    await saveWith(makeTreeStore());
+    expect(
+      mocks.warnSafely.mock.calls.some((call) => String(call[0]).includes("no stored game origin")),
+    ).toBe(true);
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(expect.objectContaining(emptyOrigin));
+
+    mocks.warnSafely.mockClear();
+    mocks.notebookCreateEntry.mockClear();
+    mocks.getDatabases.mockResolvedValueOnce({
+      databases: [],
+      unread: [],
+      workspaceFilenames: [],
+      root: { id: "root" },
+    });
+    await saveWith(makeTreeStore(), GAME_ORIGIN);
+    expect(
+      mocks.warnSafely.mock.calls.some((call) =>
+        String(call[0]).includes("listing has no unique match"),
+      ),
+    ).toBe(true);
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(expect.objectContaining(emptyOrigin));
+
+    mocks.warnSafely.mockClear();
+    mocks.notebookCreateEntry.mockClear();
+    mocks.getDatabases.mockResolvedValueOnce(listingFor(DATABASE));
+    mocks.getDbGame.mockRejectedValueOnce(new Error("load down"));
+    await saveWith(makeTreeStore(), GAME_ORIGIN);
+    expect(
+      mocks.warnSafely.mock.calls.some((call) => String(call[0]).includes("load failed")),
+    ).toBe(true);
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(expect.objectContaining(emptyOrigin));
+  });
+
+  test("a hash failure creates with an empty origin", async () => {
+    mocks.getDbGame.mockResolvedValue({ kind: "found", game: storedGame() });
+    mocks.originFromLoadedGame.mockResolvedValueOnce(null);
+    await saveWith(makeTreeStore([0, 0]), GAME_ORIGIN);
+    expect(
+      mocks.warnSafely.mock.calls.some((call) => String(call[0]).includes("hash failed")),
+    ).toBe(true);
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceId: null,
+        contentId: null,
+        rowNumberHint: null,
+        originLabel: null,
+        originWhite: null,
+      }),
+    );
   });
 });

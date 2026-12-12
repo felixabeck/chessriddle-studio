@@ -3,15 +3,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DatabaseHandle, GameNote } from "@/bindings";
-import { ownGamesIdentityAtom } from "@/state/atoms";
 import type { OpenReviewedGameDeps, OpenReviewedGameResult } from "./openReviewedGame";
 
 const mocks = vi.hoisted(() => ({
   openReviewedGame: vi.fn(),
   openGameNoteOnBoard: vi.fn(),
   openDepartureInRepertoire: vi.fn(),
-  loadGameSources: vi.fn(),
-  resolveGameSourceCatalog: vi.fn(),
+  resolveSourceDatabase: vi.fn(),
   navigate: vi.fn(),
   notify: vi.fn(),
   notifyUnlessCancelled: vi.fn(),
@@ -24,8 +22,7 @@ vi.mock("./openDepartureInRepertoire", () => ({
 }));
 vi.mock("@/utils/coach/gameSources", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/coach/gameSources")>()),
-  loadGameSources: mocks.loadGameSources,
-  resolveGameSourceCatalog: mocks.resolveGameSourceCatalog,
+  resolveSourceDatabase: mocks.resolveSourceDatabase,
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notify } }));
@@ -96,35 +93,26 @@ afterEach(async () => {
 });
 
 describe("useOpenReviewedGame (step 9)", () => {
-  test("opens the target and loads the sources at the click with the current identity", async () => {
-    const store = await mount();
-    // Changed after the mount: the click reads it then.
-    const identity = { names: ["Felix"], sources: [], excluded: [] };
-    store.set(ownGamesIdentityAtom, identity);
-    mocks.loadGameSources.mockResolvedValue({
-      collectionsSupported: false,
-      collections: [],
-      databases: [],
-      unread: [],
+  test("opens the target and resolves the listing at the click", async () => {
+    await mount();
+    mocks.resolveSourceDatabase.mockResolvedValue({
+      database,
+      databaseTitle: "My games",
     });
-    mocks.resolveGameSourceCatalog.mockReturnValue([
-      { sourceId: target.sourceId, status: "ready", database, databaseTitle: "My games" },
-    ]);
     mocks.openReviewedGame.mockImplementation(
       async (_target, deps: OpenReviewedGameDeps): Promise<OpenReviewedGameResult> => {
         await deps.resolveDatabase(target.sourceId);
         return { status: "opened", tabId: "tab-2" };
       },
     );
-    // Nothing is loaded before the click.
-    expect(mocks.loadGameSources).not.toHaveBeenCalled();
+    expect(mocks.resolveSourceDatabase).not.toHaveBeenCalled();
 
     await act(async () => hook!.open(target));
 
     expect(mocks.openReviewedGame).toHaveBeenCalledWith(target, expect.any(Object));
-    expect(mocks.loadGameSources).toHaveBeenCalledOnce();
-    expect(mocks.resolveGameSourceCatalog).toHaveBeenCalledWith(
-      expect.objectContaining({ identity: expect.objectContaining({ names: ["Felix"] }) }),
+    expect(mocks.resolveSourceDatabase).toHaveBeenCalledWith(
+      target.sourceId,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     await expect(depsOf().resolveDatabase(target.sourceId)).resolves.toEqual({
       database,
@@ -139,13 +127,7 @@ describe("useOpenReviewedGame (step 9)", () => {
   test("a failed load is not kept: the next click loads again", async () => {
     await mount();
     const failure = new Error("listing failed");
-    mocks.loadGameSources.mockRejectedValueOnce(failure).mockResolvedValueOnce({
-      collectionsSupported: false,
-      collections: [],
-      databases: [],
-      unread: [],
-    });
-    mocks.resolveGameSourceCatalog.mockReturnValue([]);
+    mocks.resolveSourceDatabase.mockRejectedValueOnce(failure).mockResolvedValueOnce(null);
     mocks.openReviewedGame.mockImplementation(
       async (_target, deps: OpenReviewedGameDeps): Promise<OpenReviewedGameResult> => {
         try {
@@ -162,7 +144,7 @@ describe("useOpenReviewedGame (step 9)", () => {
     expect(mocks.notifyUnlessCancelled).toHaveBeenCalledWith("Coach.Games.OpenFailed", failure);
 
     await act(async () => hook!.open(target));
-    expect(mocks.loadGameSources).toHaveBeenCalledTimes(2);
+    expect(mocks.resolveSourceDatabase).toHaveBeenCalledTimes(2);
     expect(mocks.notify).toHaveBeenCalledWith({
       color: "warning",
       message: "Coach.Games.GameChanged",
@@ -184,20 +166,12 @@ describe("useOpenReviewedGame (step 9)", () => {
     await act(async () => hook!.open(target));
     expect(resolve).toHaveBeenCalledWith(target.sourceId);
     expect(stale).not.toHaveBeenCalled();
-    expect(mocks.loadGameSources).not.toHaveBeenCalled();
+    expect(mocks.resolveSourceDatabase).not.toHaveBeenCalled();
   });
 
   test("a listed source that is not ready resolves to nothing", async () => {
     await mount();
-    mocks.loadGameSources.mockResolvedValue({
-      collectionsSupported: false,
-      collections: [],
-      databases: [],
-      unread: [],
-    });
-    mocks.resolveGameSourceCatalog.mockReturnValue([
-      { sourceId: target.sourceId, status: "notReady", database },
-    ]);
+    mocks.resolveSourceDatabase.mockResolvedValue(null);
     mocks.openReviewedGame.mockResolvedValue({ status: "opened", tabId: "t" });
     await act(async () => hook!.open(target));
     await expect(depsOf().resolveDatabase(target.sourceId)).resolves.toBeNull();
@@ -211,6 +185,34 @@ describe("useOpenReviewedGame (step 9)", () => {
     }
     expect(mocks.notify).not.toHaveBeenCalled();
     expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
+  });
+
+  test("openResult toasts only a failed open", async () => {
+    await mount();
+    mocks.openReviewedGame.mockResolvedValueOnce({ status: "changed" });
+    let changed: OpenReviewedGameResult | null = null;
+    await act(async () => {
+      changed = await hook!.openResult(target);
+    });
+    expect(changed).toEqual({ status: "changed" });
+    expect(mocks.notify).not.toHaveBeenCalled();
+
+    mocks.openReviewedGame.mockResolvedValueOnce({ status: "positionMissing" });
+    let missing: OpenReviewedGameResult | null = null;
+    await act(async () => {
+      missing = await hook!.openResult(target);
+    });
+    expect(missing).toEqual({ status: "positionMissing" });
+    expect(mocks.notify).not.toHaveBeenCalled();
+
+    const error = new Error("open failed");
+    mocks.openReviewedGame.mockResolvedValueOnce({ status: "failed", error });
+    let failed: OpenReviewedGameResult | null = null;
+    await act(async () => {
+      failed = await hook!.openResult(target);
+    });
+    expect(failed).toEqual({ status: "failed", error });
+    expect(mocks.notifyUnlessCancelled).toHaveBeenCalledWith("Coach.Games.OpenFailed", error);
   });
 
   test("an aborted open that settles while a newer one runs leaves the newer one's key", async () => {

@@ -104,6 +104,7 @@ const mocks = vi.hoisted(() => ({
         onSaveLayoutAs?: () => void;
         onManageLayouts?: () => void;
         onShowTabs?: () => void;
+        onSavePositionToNotebook?: () => void;
       }
     | undefined,
   addGameActivation: undefined as (() => void) | undefined,
@@ -115,6 +116,14 @@ const mocks = vi.hoisted(() => ({
   compactTabs: false,
   gameNameModal: undefined as
     | React.ComponentProps<typeof import("./GameNameModal").default>
+    | undefined,
+  savePositionModal: undefined as
+    | {
+        opened: boolean;
+        gameOrigin?: unknown;
+        linkedSource?: unknown;
+        headers?: unknown;
+      }
     | undefined,
   editingMode: false,
 }));
@@ -480,6 +489,17 @@ vi.mock("./GameNameModal", () => ({
     return <div role="dialog" data-game-name-modal={props.title} />;
   },
 }));
+vi.mock("./SavePositionToNotebookModal", () => ({
+  default: (props: {
+    opened: boolean;
+    gameOrigin?: unknown;
+    linkedSource?: unknown;
+    headers?: unknown;
+  }) => {
+    mocks.savePositionModal = props;
+    return props.opened ? <div data-testid="save-position-to-notebook-modal" /> : null;
+  },
+}));
 vi.mock("./EditingCard", () => ({ default: () => null }));
 vi.mock("@/components/tabs/TabCommands", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/tabs/TabCommands")>()),
@@ -581,6 +601,7 @@ describe("BoardAnalysis", () => {
     board.mockClear();
     hotkeys.mockClear();
     mocks.gameNameModal = undefined;
+    mocks.savePositionModal = undefined;
     mocks.editingMode = false;
     mocks.notationChapterSwitch = undefined;
     mocks.releaseFilePositionIndex.mockReset();
@@ -674,6 +695,39 @@ describe("BoardAnalysis", () => {
     closeTreeStore(tabId);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  test("passes gameOrigin, linkedSource, and headers to the save-position modal", async () => {
+    const linkedSource = {
+      collection: "col-1",
+      generation: "g1",
+      ordinal: 3,
+      stamp: "s1",
+    };
+    const headers = { ...treeStore.getState().headers, white: "Capablanca" };
+    const realGetState = treeStore.getState.bind(treeStore);
+    vi.spyOn(treeStore, "getState").mockImplementation(() => ({
+      ...realGetState(),
+      linkedSource,
+      headers,
+    }));
+    await act(async () => {
+      mocks.boardControls?.onSavePositionToNotebook?.();
+    });
+    try {
+      await vi.waitFor(() => {
+        expect(mocks.savePositionModal).toEqual(
+          expect.objectContaining({
+            opened: true,
+            gameOrigin: tab.gameOrigin,
+            linkedSource,
+            headers: expect.objectContaining({ white: "Capablanca" }),
+          }),
+        );
+      });
+    } finally {
+      vi.mocked(treeStore.getState).mockRestore();
+    }
   });
 
   test.each(["repertoire", "game"] as const)(

@@ -9,6 +9,7 @@ import { getTabTreeKey, type Tab } from "@/state/workspaceTypes";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { databaseHandleKey } from "@/utils/db";
 import { isTabOfFileGame } from "@/utils/tabs";
+import { currentTabTreeState } from "@/utils/tabTree";
 import { pathAcrossTrees, type TreeState } from "@/utils/treeReducer";
 
 /** The most busy games a turn may name (`MAX_BUSY_GAMES` in `coach/game_comments.rs`). */
@@ -16,12 +17,7 @@ export const MAX_BUSY_GAMES = 64;
 
 /** A tree's stamp as its tab holds it now: the loaded store's, or the stored tree's. */
 function tabSourceStamp(tab: Tab): string | null {
-    const cached = getCachedTreeStore(tab.value);
-    if (cached) return cached.getState().sourceStamp ?? null;
-    const stored = tabStorage.inspectTree(getTabTreeKey(tab), getTabTreeKey(tab) !== tab.value);
-    if (stored.kind !== "available") return null;
-    const stamp = (stored.value.state as { sourceStamp?: unknown }).sourceStamp;
-    return typeof stamp === "string" ? stamp : null;
+    return currentTabTreeState(tab)?.sourceStamp ?? null;
 }
 
 /**

@@ -30,8 +30,7 @@ const mocks = vi.hoisted(() => ({
   notebookSaveGameNote: vi.fn(),
   notebookDeleteGameNote: vi.fn(),
   resolveNoteOriginFromTab: vi.fn(),
-  loadGameSources: vi.fn(),
-  resolveGameSourceCatalog: vi.fn(),
+  getDatabases: vi.fn(),
 }));
 
 vi.mock("@/platform/errors", async (importOriginal) => ({
@@ -75,10 +74,9 @@ vi.mock("@/components/coach/openGameNote", () => ({
   resolveNoteOriginFromTab: mocks.resolveNoteOriginFromTab,
 }));
 
-vi.mock("@/utils/coach/gameSources", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/utils/coach/gameSources")>()),
-  loadGameSources: mocks.loadGameSources,
-  resolveGameSourceCatalog: mocks.resolveGameSourceCatalog,
+vi.mock("@/utils/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/db")>()),
+  getDatabases: mocks.getDatabases,
 }));
 
 const { GameNoteDialog } = await import("./GameNoteDialog");
@@ -249,13 +247,12 @@ beforeEach(() => {
   mocks.notebookGetGameNote.mockResolvedValue(null);
   mocks.notebookListMistakeCategories.mockResolvedValue(SAMPLE_CATEGORIES);
   mocks.notebookListEntries.mockResolvedValue(principlesList());
-  mocks.loadGameSources.mockResolvedValue({
-    collectionsSupported: false,
-    collections: [],
+  mocks.getDatabases.mockResolvedValue({
     databases: [],
     unread: [],
+    workspaceFilenames: [],
+    root: { id: "root" },
   });
-  mocks.resolveGameSourceCatalog.mockReturnValue([]);
   mocks.resolveNoteOriginFromTab.mockResolvedValue(null);
 });
 
@@ -614,6 +611,20 @@ describe("GameNoteDialog", () => {
       rowNumberHint: 12,
     };
     mocks.resolveNoteOriginFromTab.mockResolvedValue(origin);
+    const listingDatabases = [
+      {
+        type: "success" as const,
+        filename: "mine.db3",
+        title: "Mine",
+        file: { id: { id: "db-1" }, kind: "database" as const },
+      },
+    ];
+    mocks.getDatabases.mockResolvedValue({
+      databases: listingDatabases,
+      unread: [],
+      workspaceFilenames: ["mine.db3"],
+      root: { id: "root" },
+    });
     const jotai = getDefaultStore();
     jotai.set(tabsAtom, [
       {
@@ -660,11 +671,12 @@ describe("GameNoteDialog", () => {
     await flushMicrotasks();
 
     expect(mocks.resolveNoteOriginFromTab).toHaveBeenCalled();
+    expect(mocks.resolveNoteOriginFromTab.mock.calls[0][0].deps.databases).toBe(listingDatabases);
     expect(mocks.notebookSaveGameNote.mock.calls[0][0]).toMatchObject(origin);
   });
 
   test("GameNoteModal still opens when origin resolve fails", async () => {
-    mocks.loadGameSources.mockRejectedValueOnce(new Error("catalog down"));
+    mocks.getDatabases.mockRejectedValueOnce(new Error("listing down"));
     const jotai = getDefaultStore();
     jotai.set(tabsAtom, [
       {

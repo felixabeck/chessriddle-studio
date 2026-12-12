@@ -235,6 +235,7 @@
           "src/components/tabs/**",
           "src/routes/**",
           "src/utils/tabFiles.ts",
+          "src/utils/tabTree.ts",
           "src/utils/tabs.ts"
         ]
       },
