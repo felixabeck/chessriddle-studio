@@ -81,11 +81,11 @@
   padding-left: calc(var(--notation-depth) * var(--notation-indent, 12px) + 5px);
 }
 
-/* Inside a side line: variation SAN/comment size = scale x main-line size, on the inset surface. */
+/* Inside a side line: variation SAN/comment size = scale x main-line size, on the inset surface.
+   Moves keep the main line's text colour at weight 500 so they stand apart from the dimmed comments. */
 .sideLine {
   --notation-scale: 0.9;
-  --notation-move-font-weight: 400;
-  --notation-unannotated-move-color: var(--mantine-color-dimmed);
+  --notation-move-font-weight: 500;
   background-color: var(--cf-surface-inset);
 }
 

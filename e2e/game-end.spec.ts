@@ -86,8 +86,8 @@ for (const colorScheme of ["light", "dark"] as const) {
             const analysisBox = (await analysis.boundingBox())!;
             expect(endBox.y + endBox.height).toBeLessThanOrEqual(boundaryBox.y + 1);
             expect(boundaryBox.y + boundaryBox.height).toBeLessThanOrEqual(analysisBox.y + 1);
-            // Analysis moves stay on the main line (on the card), outside any .sideLine whose
-            // own dimmed colour would mask the analysis cue.
+            // Analysis moves stay on the main line (on the card), outside any .sideLine, so
+            // the dimmed analysis cue is never read as a variation.
             for (const move of [annotated, analysis]) {
                 const inSideLine = await move.evaluate((element) => {
                     for (let node: Element | null = element; node; node = node.parentElement) {

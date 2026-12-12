@@ -80,6 +80,7 @@ type HierarchyMetrics = {
     blockGuide: string;
     borderStrong: string;
     variationSanColor: string;
+    variationCommentColor: string;
     dimmed: string;
     mainSanColor: string;
     nagVariationColor: string;
@@ -317,6 +318,7 @@ async function measureHierarchy(notation: Locator): Promise<HierarchyMetrics> {
             })(),
             borderStrong: resolveVar("--cf-border-strong", "backgroundColor"),
             variationSanColor,
+            variationCommentColor: getComputedStyle(variationComment).color,
             dimmed: resolveVar("--mantine-color-dimmed", "color"),
             mainSanColor: getComputedStyle(mainSan).color,
             nagVariationColor: getComputedStyle(nagVariation).color,
@@ -338,6 +340,8 @@ function assertHierarchyStyles(metrics: HierarchyMetrics, view: "inline" | "tabl
     expect(metrics.variationSanWeight, `${view} variation SAN font-weight`).toBeLessThan(
         metrics.mainSanWeight,
     );
+    // Sheet row 72: 500, one step above the comments' 400, so side-line moves stay readable.
+    expect(metrics.variationSanWeight, `${view} variation SAN font-weight value`).toBe(500);
     expect(metrics.variationCommentSize, `${view} variation comment font-size`).toBeLessThan(
         metrics.mainCommentSize,
     );
@@ -346,9 +350,14 @@ function assertHierarchyStyles(metrics: HierarchyMetrics, view: "inline" | "tabl
         metrics.cardBackground,
     );
     expect(metrics.blockGuide, `${view} variation block guide line`).toBe(metrics.borderStrong);
-    expect(metrics.variationSanColor, `${view} unannotated variation SAN`).toBe(metrics.dimmed);
-    expect(metrics.variationSanColor, `${view} variation SAN differs from main-line SAN`).not.toBe(
+    // Sheet row 72: side-line moves keep the main line's text colour, so they stand apart from
+    // the dimmed side-line comments around them.
+    expect(metrics.variationSanColor, `${view} unannotated variation SAN`).toBe(
         metrics.mainSanColor,
+    );
+    expect(metrics.variationCommentColor, `${view} variation comment`).toBe(metrics.dimmed);
+    expect(metrics.variationSanColor, `${view} variation SAN differs from its comments`).not.toBe(
+        metrics.variationCommentColor,
     );
     expect(
         contrastRatio(metrics.variationSanColor, [metrics.blockBackground]),

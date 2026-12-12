@@ -1,5 +1,5 @@
 /* Variable defaults keep played main-line and engine-line text unchanged; .sideLine (GameNotation.module.css) sets
-   them, and the analysis-move rule below sets --notation-unannotated-move-color. */
+   the move scale and weight, and the analysis-move rule below sets --notation-unannotated-move-color. */
 .cell {
   /* Gold fill of the current move, shared by the notation's current move and an unannotated
      previewed engine-line move. Dark and Dim keep this 10% fill and find the cell with an
@@ -30,7 +30,7 @@
 }
 
 /* Moves after the game end read apart from the played game through italics, and an unannotated
-   one through the dimmed secondary colour variations use; no opacity, which would pull annotated
+   one through the dimmed secondary colour --mantine-color-dimmed; no opacity, which would pull annotated
    text below 4.5:1 (DESIGN.md "Notation moves"). */
 .cell[data-notation-analysis="true"] {
   --notation-unannotated-move-color: var(--mantine-color-dimmed);
