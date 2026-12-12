@@ -33680,7 +33680,7 @@ Duplicate of f-20261211-09, already fixed in af3a5af68 (on origin/master): same 
 
 ### The Coach never sees how a practice session went: no session record, no feedback hand-over (Coach full access, package C)
 
-* **ID:** f-20261212-03 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** build · **Blocked:** coach-package-b-landed
+* **ID:** f-20261212-03 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** build · **Blocked:** none
 * **Impact class:** ux
 * **Where:** `src/components/panels/practice/usePracticeSession.ts` (response time computed near :453 and used only for the automatic grade; the wrong move, retries and "show move" reveals are dropped), `src-tauri/src/practice.rs` (one FSRS review log and the FEN per graded answer), `src-tauri/src/chessriddle_training.rs` (each result goes to the server, nothing is kept locally), `src-tauri/src/coach/personal_bridge.rs` and `src/utils/coach/personalToolHandlers.ts` (`practice_results`: repertoire practice only, as totals), `src/state/dockMode.ts` and `src/components/assistant/personalCoachStart.tsx` (every Coach turn starts from a click; no start after practice).
 * **Defect:** Felix's list, 2026-12-12: "When a practice session ends, the Coach gets the full results: positions, your answers, retries, hints and response time. It gives feedback right away". Today the Coach reads only repertoire practice, as totals per file, and only when it calls a tool. Wrong moves, retries, hints and response time are stored nowhere; ChessRiddle Training results are invisible to it; nothing hands a finished session to the Coach.
@@ -33697,6 +33697,8 @@ Duplicate of f-20261211-09, already fixed in af3a5af68 (on origin/master): same 
 * **Order:** third of three chained entries (A documents and memory, B lessons and game references, C this one). They change the same places (the notebook's schema version, the Coach's tool list and instructions, the first-use notice, the Coach page's committed snapshots) and are built one after the other. This entry is released by the session that closes package B.
 * **Review record:** the direction plan was reviewed in four rounds by agy lenses (review-plan, review-minimalism, review-root-cause), all approved on 2026-12-12. Adopted for this package: the feedback start cannot use the page start request on a board tab; puzzle surfaces have no session end; ChessRiddle puzzles cannot be replayed locally (no stored solution, server judge, no fetch by id); automatic session logging was dropped because ticked tasks with minutes already count in `TrainingLoggedMinutes`.
 * **Found by:** Felix's report and planning session 8ac32127 (Claude Code, Fable 5.2), 2026-12-12.
+* **Unblocked 2026-12-13:** Coach full-access package B (`f-20261212-04`) landed. `Blocked` was `coach-package-b-landed`.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"d72ff2fe55e42085eb6a7a0b0b2327742832ee1b8c50ecdd68848a31c30c08fa","header_sha256":"c0fb43cb24b250cb3c9f24588348a6e387d94b8ba9ab74fbaee379ac19686f8b","header_status":"open","input_sha256":"aead381514fcf38674f8118a7975bc18f33e9dcbd7c709b94f6a271e03f33e48","kind":"mutation-receipt","operation":"e98a28246ed3c0156d764327f1c051a33765711b945364da42d9503ac7e5a4d0","options":{"headers":{"Blocked":"none"},"section":null},"request_id_sha256":null,"results":["f-20261212-03"],"target":"f-20261212-03","v":1} -->
 
 ---
 
