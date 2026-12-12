@@ -880,7 +880,26 @@ test("owned index verification corrects a changed offset and cancellation stops 
   }
 });
 
-const USER_INPUT_EVENTS = ["wheel", "pointerdown", "touchstart", "keydown"];
+const USER_INPUT_EVENTS = ["wheel", "pointerdown", "touchstart"];
+
+test("a key in the list does not end the owned index verification (row 68)", () => {
+  const queue = queueAnimationFrames();
+  const mounted = mountRealVirtualizer();
+  const { virtualizer, offsets, cleanup } = mounted;
+  try {
+    scrollNotationToIndex(virtualizer, 2, "center");
+    expect(offsets).toEqual([30]);
+    // A key that moves nothing (an arrow at the end of a line, a lone Shift) while a control in
+    // the list has focus: the verification still brings the list back to its target.
+    mounted.content.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+    virtualizer.scrollOffset = 1000;
+    queue.flush();
+    expect(offsets).toEqual([30, 30]);
+  } finally {
+    cleanup();
+    queue.restore();
+  }
+});
 
 test.each(
   USER_INPUT_EVENTS.flatMap((type) => [
@@ -1138,6 +1157,7 @@ async function renderFollowGame({
   reducedMotion = true,
   viewportTop = 0,
   tableView = false,
+  resizeObserver = false,
 }: {
   height?: number;
   moves?: number;
@@ -1145,6 +1165,8 @@ async function renderFollowGame({
   reducedMotion?: boolean;
   viewportTop?: number;
   tableView?: boolean;
+  /** Installs a ResizeObserver whose records a test delivers through `resize`. */
+  resizeObserver?: boolean;
 }) {
   notationSettings.tableView = tableView;
   const queue = queueAnimationFrames();
@@ -1156,9 +1178,31 @@ async function renderFollowGame({
   // Added to every cell's position, as when rows above it are measured taller than estimated.
   let shift = 0;
   let viewport: HTMLElement | null = null;
+  const observers: { callback: () => void; observed: Element[]; disconnected: boolean }[] = [];
+  const originalResizeObserver = window.ResizeObserver;
+  if (resizeObserver) {
+    Object.defineProperty(window, "ResizeObserver", {
+      configurable: true,
+      writable: true,
+      value: class {
+        record: (typeof observers)[number];
+        constructor(callback: () => void) {
+          this.record = { callback, observed: [], disconnected: false };
+          observers.push(this.record);
+        }
+        observe(element: Element) {
+          this.record.observed.push(element);
+        }
+        unobserve() {}
+        disconnect() {
+          this.record.disconnected = true;
+        }
+      },
+    });
+  }
   const clientHeight = vi
     .spyOn(HTMLElement.prototype, "clientHeight", "get")
-    .mockReturnValue(height);
+    .mockImplementation(() => height);
   const scrollHeight = vi
     .spyOn(HTMLElement.prototype, "scrollHeight", "get")
     .mockReturnValue(moves * FOLLOW_PLY_PX);
@@ -1258,8 +1302,28 @@ async function renderFollowGame({
     setShift: (value: number) => {
       shift = value;
     },
+    setHeight: (value: number) => {
+      height = value;
+    },
+    // The observers of the notation's viewport, live or disconnected.
+    viewportObservers: () => observers.filter((record) => record.observed.includes(viewport!)),
+    // Delivers a ResizeObserver record to every live observer of the viewport.
+    resize: async () => {
+      await act(async () => {
+        for (const record of observers) {
+          if (!record.disconnected && record.observed.includes(viewport!)) record.callback();
+        }
+      });
+    },
     restore: async () => {
       await act(async () => root.render(null));
+      if (resizeObserver) {
+        Object.defineProperty(window, "ResizeObserver", {
+          configurable: true,
+          writable: true,
+          value: originalResizeObserver,
+        });
+      }
       queue.restore();
       now.mockRestore();
       clientHeight.mockRestore();
@@ -1562,6 +1626,110 @@ describe("notation follow-scroll", () => {
       expect(virtualizerMock.offsetCalls).toEqual([]);
       await game.goTo(19);
       expect(virtualizerMock.offsetCalls).toEqual([444]);
+    } finally {
+      await game.restore();
+    }
+  });
+
+  test("a key that moves nothing during a page turn lets the turn finish (row 68)", async () => {
+    const game = await settled({ start: 17, reducedMotion: false }, 0);
+    try {
+      await game.goTo(18);
+      game.queue.flushOne();
+      game.advanceClock(75);
+      game.queue.flushOne();
+      expect(virtualizerMock.offsetCalls).toEqual([0, 362.25]);
+      game.reset();
+      // A control in the list has focus, so the key starts there; it moves nothing.
+      game.viewport.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+      game.advanceClock(200);
+      game.queue.flush();
+      expect(virtualizerMock.offsetCalls).toEqual([414]);
+    } finally {
+      await game.restore();
+    }
+  });
+
+  test("a viewport that shrinks during a backward page turn ends with the move in view (row 68)", async () => {
+    const game = await settled({ start: 21, reducedMotion: false }, 500);
+    try {
+      await game.goTo(20);
+      game.queue.flushOne();
+      // The header above the list grows: the viewport is 300 px tall from here on.
+      game.setHeight(300);
+      game.advanceClock(200);
+      game.queue.flush();
+      // Cell 20 spans 570-594; its bottom lands one 75 px margin (a quarter of 300) above the
+      // bottom edge, not where the 600 px viewport would have put it (90).
+      expect(virtualizerMock.offsetCalls.at(-1)).toBe(369);
+    } finally {
+      await game.restore();
+    }
+  });
+
+  test("a viewport that shrinks keeps a current move in view, and one scrolled away stays away (row 68)", async () => {
+    const game = await settled({ start: 17, resizeObserver: true }, 0);
+    try {
+      expect(game.viewportObservers()).toHaveLength(1);
+      // The observer's first record, at an unchanged height, scrolls nothing.
+      await game.resize();
+      expect(virtualizerMock.offsetCalls).toEqual([]);
+      // The header above the list grows by 110 px: cell 17 (480-504) now ends below the bottom
+      // edge, and the list scrolls the least that shows it whole.
+      game.setHeight(490);
+      await game.resize();
+      expect(virtualizerMock.offsetCalls).toEqual([14]);
+
+      // The player scrolls the current move out of view; a further shrink leaves the list there.
+      game.scrollTo(700);
+      game.reset();
+      game.setHeight(400);
+      await game.resize();
+      expect(virtualizerMock.offsetCalls).toEqual([]);
+      expect(virtualizerMock.indexRequests).toEqual([]);
+    } finally {
+      await game.restore();
+    }
+  });
+
+  test("a viewport shown again from a height of zero centres the current move (row 68)", async () => {
+    const game = await renderFollowGame({ start: 17, height: 0, resizeObserver: true });
+    try {
+      const opening = virtualizerMock.indexRequests.at(-1)!;
+      expect(opening.align).toBe("center");
+      game.reset();
+      const framesBefore = new Set(game.queue.frames.keys());
+      game.setHeight(600);
+      await game.resize();
+      expect(virtualizerMock.indexRequests).toEqual([{ index: opening.index, align: "center" }]);
+      const centring = [...game.queue.frames.keys()].filter((id) => !framesBefore.has(id));
+      expect(centring.length).toBeGreaterThan(0);
+      // The next record ends that centring's verification before deciding anew.
+      game.setHeight(590);
+      await game.resize();
+      for (const id of centring) expect(game.queue.frames.has(id)).toBe(false);
+    } finally {
+      await game.restore();
+    }
+  });
+
+  test("the viewport's observer is disconnected when the moves are hidden and on unmount", async () => {
+    const game = await settled({ start: 17, height: 0, resizeObserver: true }, 0);
+    try {
+      const [first] = game.viewportObservers();
+      await game.setHidden(true);
+      expect(first.disconnected).toBe(true);
+      await game.setHidden(false);
+      const live = game.viewportObservers().filter((record) => !record.disconnected);
+      expect(live).toHaveLength(1);
+      // A centring started by a record is cancelled with the observer on unmount.
+      game.setHeight(600);
+      await game.resize();
+      const pending = [...game.queue.frames.keys()];
+      expect(pending.length).toBeGreaterThan(0);
+      await act(async () => root.render(null));
+      expect(live[0].disconnected).toBe(true);
+      for (const id of pending) expect(game.queue.frames.has(id)).toBe(false);
     } finally {
       await game.restore();
     }

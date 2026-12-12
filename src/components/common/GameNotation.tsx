@@ -133,8 +133,10 @@ const NOTATION_INDEX_SCROLL_MAX_ATTEMPTS = 10;
 const NOTATION_INDEX_SCROLL_STABLE_CHECKS = 3;
 // Sub-pixel differences come from fractional layout and need no further scroll.
 const NOTATION_INDEX_SCROLL_TOLERANCE_PX = 1;
-// Input in the list that ends any of its scroll loops (see endOnUserInput): the user is acting there.
-const NOTATION_USER_INPUT_EVENTS = ["wheel", "pointerdown", "touchstart", "keydown"] as const;
+// Input in the list that ends any of its scroll loops (see endOnUserInput): the user is taking the
+// list over. Keys are not among them: a key that moves the cursor runs the scroll effect again,
+// and one that moves nothing must not leave a page turn or a centring part-way (sheet row 68).
+const NOTATION_USER_INPUT_EVENTS = ["wheel", "pointerdown", "touchstart"] as const;
 // The virtualizer's row estimate; the follow margin is expressed in these rows.
 const NOTATION_ROW_ESTIMATE_PX = 32;
 // Stepping through moves keeps the list still until the current move is about three rows from an
@@ -158,6 +160,15 @@ function movePathKey(path: readonly number[]): string {
 
 function prefersReducedMotion(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia(REDUCED_MOTION_QUERY).matches;
+}
+
+/** Whether bounds in scroll-content coordinates lie wholly inside a viewport at `top` and `height`. */
+function wholeInView(
+  bounds: { top: number; bottom: number },
+  top: number,
+  height: number,
+): boolean {
+  return bounds.top >= top && bounds.bottom <= top + height;
 }
 
 /** The current cell's bounds in scroll-content coordinates, or null when it is not rendered. */
@@ -208,21 +219,23 @@ function followNotationMove({
 
   const top = viewport.scrollTop;
   const cell = currentCellBounds(viewport)!;
-  const fullyVisible = cell.top >= top && cell.bottom <= top + height;
+  const fullyVisible = wholeInView(cell, top, height);
   const noCleanup = () => {};
 
   if (clicked && fullyVisible) return noCleanup;
   if (step === "jump") return fullyVisible ? noCleanup : undefined;
 
   // A cell taller than the band shrinks the margin so the whole cell still fits.
-  const margin = Math.max(
-    0,
-    Math.min(
-      NOTATION_FOLLOW_MARGIN_PX,
-      Math.floor(height / NOTATION_FOLLOW_MARGIN_PANEL_DIVISOR),
-      Math.floor((height - (cell.bottom - cell.top)) / 2),
-    ),
-  );
+  const marginFor = (viewportHeight: number, bounds: { top: number; bottom: number }) =>
+    Math.max(
+      0,
+      Math.min(
+        NOTATION_FOLLOW_MARGIN_PX,
+        Math.floor(viewportHeight / NOTATION_FOLLOW_MARGIN_PANEL_DIVISOR),
+        Math.floor((viewportHeight - (bounds.bottom - bounds.top)) / 2),
+      ),
+    );
+  const margin = marginFor(height, cell);
   const turnsForward =
     step === "forward" && (cell.bottom > top + height - margin || cell.top < top);
   const turnsBackward =
@@ -231,12 +244,15 @@ function followNotationMove({
 
   // Rounding toward the cell keeps it inside the new band despite fractional text bounds. The
   // target is re-read from the cell on every frame: rows mounted by the turn are measured on the
-  // way and move the cell, which a precomputed offset would overwrite.
+  // way and move the cell, which a precomputed offset would overwrite. The height and its margin
+  // are read again too: the header above the list can change the height during the turn.
   const targetFor = (bounds: { top: number; bottom: number }) => {
+    const liveHeight = viewport.clientHeight;
+    const liveMargin = marginFor(liveHeight, bounds);
     const target = turnsForward
-      ? Math.floor(bounds.top - margin)
-      : Math.ceil(bounds.bottom - height + margin);
-    return Math.max(0, Math.min(target, viewport.scrollHeight - height));
+      ? Math.floor(bounds.top - liveMargin)
+      : Math.ceil(bounds.bottom - liveHeight + liveMargin);
+    return Math.max(0, Math.min(target, viewport.scrollHeight - liveHeight));
   };
   let target = targetFor(cell);
   const distance = target - top;
@@ -329,9 +345,45 @@ function viewportTop(viewport: HTMLDivElement): number {
 }
 
 /**
+ * Scrolls the list by the least amount that shows the whole cell, rounding the browser's fractional
+ * text bounds toward visibility.
+ */
+function revealCell(
+  virtualizer: Virtualizer<HTMLDivElement, Element>,
+  viewport: HTMLDivElement,
+  cell: Element,
+): void {
+  const bounds = cell.getBoundingClientRect();
+  const top = viewportTop(viewport);
+  const bottom = top + viewport.clientHeight;
+  const delta =
+    bounds.top < top ? bounds.top - top : bounds.bottom > bottom ? bounds.bottom - bottom : 0;
+  if (!delta) return;
+  const offset = viewport.scrollTop + delta;
+  virtualizer.scrollToOffset(delta > 0 ? Math.ceil(offset) : Math.floor(offset));
+}
+
+/**
+ * The row that shows `current`, or the row of its nearest ancestor the model lists (a folded
+ * heading or a collapsed side line hides the move itself).
+ */
+function notationRowFor(
+  model: NotationRows,
+  current: TreeNode,
+): { node: TreeNode; rowIndex: number } | null {
+  let node: TreeNode | null = current;
+  while (node) {
+    const rowIndex = model.rowForNode.get(node);
+    if (rowIndex !== undefined) return { node, rowIndex };
+    node = model.index.links.get(node)?.parent ?? null;
+  }
+  return null;
+}
+
+/**
  * The list's scroll loops (a page turn and its settling, a toggled row's hold, a centring and its
- * verification, a tall row's reveal) move it for a few frames; the user's own scroll, click or key
- * in the list ends such a loop, so it never pulls the list back from under the pointer. The listeners
+ * verification, a tall row's reveal) move it for a few frames; the user's own scroll, click or
+ * touch in the list ends such a loop, so it never pulls the list back from under the pointer. The listeners
  * sit on the scroll area that holds the viewport, so its scrollbars count too, and in the capture
  * phase, so a descendant that stops propagation still counts. Returns the function that ends it
  * and removes the listeners.
@@ -873,15 +925,11 @@ function GameNotation({
         return holdToggledRow(rowVirtualizer, viewport.current, rowIndex, anchor.top);
     }
 
-    let node: TreeNode | null = currentNode;
-    let rowIndex: number | undefined;
-    while (node) {
-      rowIndex = model.rowForNode.get(node);
-      if (rowIndex !== undefined) break;
-      const link = model.index.links.get(node);
-      node = link?.parent ?? null;
-    }
-    if (rowIndex !== undefined) {
+    const listed = notationRowFor(model, currentNode);
+    if (listed) {
+      // `node` is the current move, or its nearest listed ancestor when a folded heading or a
+      // collapsed side line hides the move itself (then `node !== currentNode` below).
+      const { node, rowIndex } = listed;
       const scrollViewport = viewport.current;
       // Only a cursor move inside the list that was already measured follows; opening, restoring
       // and every view or filter change (a new model) centre below with settle verification.
@@ -952,21 +1000,7 @@ function GameNotation({
           return;
         }
         const cell = row.querySelector<HTMLElement>('[data-notation-current="true"]');
-        if (!cell) return;
-        const cellBounds = cell.getBoundingClientRect();
-        const top = viewportTop(scrollViewport);
-        const viewportBottom = top + scrollViewport.clientHeight;
-        const delta =
-          cellBounds.top < top
-            ? cellBounds.top - top
-            : cellBounds.bottom > viewportBottom
-              ? cellBounds.bottom - viewportBottom
-              : 0;
-        if (delta) {
-          // Fractional text bounds need the browser's scroll offset rounded toward visibility.
-          const offset = scrollViewport.scrollTop + delta;
-          rowVirtualizer.scrollToOffset(delta > 0 ? Math.ceil(offset) : Math.floor(offset));
-        }
+        if (cell) revealCell(rowVirtualizer, scrollViewport, cell);
       };
       // Give the mounted row and ResizeObserver a frame to settle before reading geometry.
       frame = requestAnimationFrame(() => {
@@ -1009,6 +1043,49 @@ function GameNotation({
     invisible,
     collapseAllRequest,
   ]);
+
+  // The viewport's height changes after the scroll effect ran when the header above the list changes
+  // (an opening name that loads, a name that wraps) or the panel is shown again. A current move that
+  // was fully in view stays in view; one the player scrolled away from stays where they left it
+  // (row 71). A viewport shown from a height of zero mounted at most a few rows around its offset,
+  // usually not the current move's, so that move is centred by index, as the scroll effect does
+  // for a zero height (sheet row 68).
+  useEffect(() => {
+    const element = viewport.current;
+    if (!element || invisible || viewDeferred || typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+    // Seeded now, so the observer's first record, at this height, changes nothing.
+    let height = element.clientHeight;
+    let cancelCentring: (() => void) | undefined;
+    const observer = new ResizeObserver(() => {
+      const previous = height;
+      height = element.clientHeight;
+      if (height === previous || height === 0) return;
+      cancelCentring?.();
+      cancelCentring = undefined;
+      if (previous === 0) {
+        const model = previousModel.current;
+        const node = previousNode.current;
+        const listed = model && node ? notationRowFor(model, node) : null;
+        if (listed) {
+          cancelCentring = scrollNotationToIndex(rowVirtualizer, listed.rowIndex, "center");
+        }
+        return;
+      }
+      const bounds = currentCellBounds(element);
+      if (!bounds) return;
+      const top = element.scrollTop;
+      if (!wholeInView(bounds, top, previous) || wholeInView(bounds, top, height)) return;
+      const cell = element.querySelector('[data-notation-current="true"]');
+      if (cell) revealCell(rowVirtualizer, element, cell);
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      cancelCentring?.();
+    };
+  }, [invisible, viewDeferred, rowVirtualizer]);
 
   // A model rebuilt without a run of the scroll effect above replaces the node objects, so the
   // next cursor move compares against the current model and node, not stale ones. Hidden moves
