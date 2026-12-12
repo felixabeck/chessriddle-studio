@@ -1,6 +1,7 @@
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Move } from "chessops";
-import { INITIAL_FEN, makeCastlingFen, parseFen } from "chessops/fen";
+import { INITIAL_FEN, makeCastlingFen, makeFen, parseFen } from "chessops/fen";
+import { parseSan } from "chessops/san";
 import type { NoveltyOutcome, Outcome, ScoresheetLayoutBlock, Score } from "@/bindings";
 import type { CoachSession } from "@/state/coachSession";
 import type { BoundedGoMode } from "@/utils/engines";
@@ -772,6 +773,32 @@ export function getBoardState(fen: string): string {
     }
     boardStateCache.set(fen, boardState);
     return boardState;
+}
+
+// The board state a move leads to, computed once per position and move: the repertoire coverage
+// asks it for every recorded move the tree does not hold, on each edit. Bounded like the cache above.
+const boardStateAfterMoveCache = new Map<string, string | null>();
+
+/**
+ * The board state (`getBoardState`) after `san` is played from `fen` (a FEN or a board state), or
+ * null when the move is not legal there.
+ */
+export function boardStateAfterMove(fen: string, san: string): string | null {
+    const key = `${fen}|${san}`;
+    const cached = boardStateAfterMoveCache.get(key);
+    if (cached !== undefined) return cached;
+    const [position] = positionFromFen(fen);
+    const move = position ? parseSan(position, san) : undefined;
+    let result: string | null = null;
+    if (position && move) {
+        position.play(move);
+        result = getBoardState(makeFen(position.toSetup()));
+    }
+    if (boardStateAfterMoveCache.size >= BOARD_STATE_CACHE_LIMIT) {
+        boardStateAfterMoveCache.delete(boardStateAfterMoveCache.keys().next().value!);
+    }
+    boardStateAfterMoveCache.set(key, result);
+    return result;
 }
 
 function computeBoardState(fen: string): string {

@@ -61,7 +61,7 @@ import {
   placePracticeCards,
   type PartCount,
 } from "@/utils/repertoireCounts";
-import { tableMovesAt } from "@/utils/repertoireLines";
+import { tableMovesAt, transposingMovesAt } from "@/utils/repertoireLines";
 import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import { useNotationFocus } from "@/components/boards/useNotationFocus";
 import { useSingleTreeTab } from "@/components/boards/useSingleTreeTab";
@@ -258,7 +258,18 @@ function RepertoireView() {
         black: dbMove && games > 0 ? dbMove.black / games : 0,
       };
     };
-    const held: TableRow[] = repertoireMoves.map((move) => ({
+    // At the opponent's turn a recorded move into a position the tree holds after another move order
+    // is held there, as the coverage counts it (f-20261212-13).
+    const transposing = isTreeViewDeferred(store)
+      ? []
+      : transposingMovesAt(
+          root,
+          position,
+          startPath,
+          orientation,
+          movesFromDb.map((dbMove) => dbMove.move),
+        );
+    const held: TableRow[] = [...repertoireMoves, ...transposing].map((move) => ({
       san: move.san,
       ...statisticsOf(move.san),
       inRepertoire: true,
@@ -285,7 +296,7 @@ function RepertoireView() {
       }))
       .sort((a, b) => b.games - a.games);
     return { heldRows: held, otherRows: other };
-  }, [positionEntry, repertoireMoves, coverageMap, startPath, position]);
+  }, [positionEntry, repertoireMoves, coverageMap, startPath, position, orientation, root, store]);
 
   const handleMoveClick = useCallback(
     (move: TableRow) => {
@@ -293,13 +304,17 @@ function RepertoireView() {
       const cursor = store.getState().position;
       const sameCursor = cursor.length === position.length && isPrefix(cursor, position);
       if (!isSettledCurrent() || !sameCursor) return;
-      if (move.inRepertoire && move.path.length > 0) {
+      if (!move.inRepertoire) {
+        makeMove({ payload: move.san });
+      } else if (move.node?.san === move.san) {
         goToMoveWithSound(move.path);
       } else {
-        makeMove({ payload: move.san });
+        // A move into a position held after another move order (the root too, path []): its node
+        // is that order's move, so the jump stays silent rather than sound another move.
+        goToMove(move.path);
       }
     },
-    [goToMoveWithSound, makeMove, isSettledCurrent, store, position],
+    [goToMove, goToMoveWithSound, makeMove, isSettledCurrent, store, position],
   );
 
   const nextGap = useMemo(

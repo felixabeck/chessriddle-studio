@@ -44,6 +44,7 @@ import {
     fetchBatchStatistics,
     fetchTreesStatistics,
     findBiggestGap,
+    findNextGap,
     getTreeStats,
     roundReachWeight,
 } from "./repertoire";
@@ -1368,4 +1369,77 @@ test("applyReachWeights writes only changed in-scope cards", () => {
     expect(first).toEqual([{ ...inScope, weight: 0.8 }, outOfScope]);
     expect(reachWeightsChange(first!, weights)).toBe(false);
     expect(applyReachWeights(first!, weights)).toBeNull();
+});
+
+describe("an opponent move into a position held after another move order", () => {
+    // White holds 1. Nf3 d5 2. g3 e6 3. Bg2 and 1. Nf3 e6 2. g3; at 1. Nf3 e6 2. g3 the recorded
+    // 2... d5 reaches the position after 2... e6 of the first order (f-20261212-13).
+    const fixture = () => {
+        const root = openingLine(["Nf3", "d5", "g3", "e6", "Bg2"]);
+        addLine(nodeAt(root, ["Nf3"]), ["e6", "g3"]);
+        const statistics = statsFor(root, [
+            [[], [{ move: "Nf3", games: 100 }]],
+            [
+                ["Nf3"],
+                [
+                    { move: "d5", games: 60 },
+                    { move: "e6", games: 40 },
+                ],
+            ],
+            [["Nf3", "d5"], [{ move: "g3", games: 60 }]],
+            [["Nf3", "d5", "g3"], [{ move: "e6", games: 60 }]],
+            [["Nf3", "e6"], [{ move: "g3", games: 40 }]],
+            [["Nf3", "e6", "g3"], [{ move: "d5", games: 40 }]],
+            [["Nf3", "d5", "g3", "e6"], [{ move: "Bg2", games: 100 }]],
+        ]);
+        return { root, statistics };
+    };
+
+    test("counts as held: coverage continues there and no games go missing", () => {
+        const { root, statistics } = fixture();
+        const result = coverageFromStatistics(
+            root,
+            "white",
+            statistics,
+            10,
+            [],
+            treeStateMoves(root),
+        );
+        expect(result.coverageMap.get("0,1,0")).toBe(1);
+        expect(result.missingGamesMap.get("0,1,0")).toBe(0);
+        expect(result.coverageMap.get("0")).toBe(1);
+        expect(findNextGap(root, [], "white", result.coverageMap, result.gamesMap, 10)).toBeNull();
+        expect(
+            findBiggestGap(
+                root,
+                "white",
+                result.coverageMap,
+                result.gamesMap,
+                result.missingGamesMap,
+                10,
+            ),
+        ).toBeNull();
+    });
+
+    test("carries the coverage of that position, not a full one", () => {
+        const { root, statistics } = fixture();
+        // 3. Bg2 removed: the position after 2... e6 is a leaf at White's turn, uncovered.
+        nodeAt(root, ["Nf3", "d5", "g3", "e6"]).children = [];
+        const result = coverageFromStatistics(
+            root,
+            "white",
+            statistics,
+            10,
+            [],
+            treeStateMoves(root),
+        );
+        expect(result.coverageMap.get("0,1,0")).toBe(0);
+        // The games are missing at the other order's leaf, not counted again at 2. g3.
+        expect(result.missingGamesMap.get("0,1,0")).toBe(0);
+        expect(result.coverageMap.get("0")).toBe(0);
+        // The gap is the other order's leaf.
+        expect(findNextGap(root, [], "white", result.coverageMap, result.gamesMap, 10)).toEqual([
+            0, 0, 0, 0,
+        ]);
+    });
 });

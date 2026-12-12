@@ -2555,3 +2555,58 @@ test("an empty tree offers neither list", async () => {
   expect(host.querySelector("[data-open-lines]")).toBeNull();
   expect(host.querySelector("[data-open-several-replies]")).toBeNull();
 });
+
+test("an opponent move into a position held after another move order is a held, covered transposition, and a click goes there without adding a move", async () => {
+  // White holds 1. Nf3 d5 2. g3 e6 3. Bg2 and 1. Nf3 e6 2. g3; 2... d5 here reaches the position
+  // after 2... e6 of the first order (f-20261212-13).
+  const builder = treeOf([
+    ["Nf3", "d5", "g3", "e6", "Bg2"],
+    ["Nf3", "e6", "g3"],
+  ]);
+  builder.getState().goToMove([0, 1, 0]);
+  builder.getState().save();
+  const initial = builder.getState();
+  const g3 = getNodeAtPath(initial.root, [0, 1, 0]);
+  const target = getNodeAtPath(initial.root, [0, 0, 0, 0]);
+  statisticsFixture(
+    new Map([
+      [getBoardState(g3.fen), ["d5"]],
+      [getBoardState(target.fen), ["Bg2"]],
+    ]),
+  );
+  let tree!: TreeStore;
+  await renderRepertoireInfo(initial, "transposing-opponent-move", (value) => {
+    tree = value;
+  });
+  await flush();
+  const row = () => host.querySelector<HTMLElement>('[data-repertoire-row="d5"]');
+  await vi.waitFor(() => expect(row()?.hasAttribute("data-in-repertoire")).toBe(true));
+  expect(row()!.getAttribute("title")).toBe("Notation.Transposition");
+  await vi.waitFor(() => expect(lastCoverage().coverageMap.get("0,1,0")).toBe(1));
+  const before = tree.getState().root;
+  await act(async () => row()!.click());
+  expect(tree.getState().position).toEqual([0, 0, 0, 0]);
+  expect(tree.getState().root).toBe(before);
+});
+
+test("an opponent move back into the root position goes to the root without adding a move", async () => {
+  // 1. Nf3 Nf6 2. Ng1: 2... Ng8 reaches the start position, whose path is [].
+  const builder = treeOf([["Nf3", "Nf6", "Ng1"]]);
+  builder.getState().goToMove([0, 0, 0]);
+  builder.getState().save();
+  const initial = builder.getState();
+  statisticsFixture(
+    new Map([[getBoardState(getNodeAtPath(initial.root, [0, 0, 0]).fen), ["Ng8"]]]),
+  );
+  let tree!: TreeStore;
+  await renderRepertoireInfo(initial, "transposing-into-root", (value) => {
+    tree = value;
+  });
+  await flush();
+  const row = () => host.querySelector<HTMLElement>('[data-repertoire-row="Ng8"]');
+  await vi.waitFor(() => expect(row()?.hasAttribute("data-in-repertoire")).toBe(true));
+  const before = tree.getState().root;
+  await act(async () => row()!.click());
+  expect(tree.getState().position).toEqual([]);
+  expect(tree.getState().root).toBe(before);
+});

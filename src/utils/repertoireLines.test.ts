@@ -10,6 +10,7 @@ import {
     linesFrom,
     severalReplies,
     tableMovesAt,
+    transposingMovesAt,
 } from "./repertoireLines";
 import { defaultTree, getBoardState, getNodeAtPath, type TreeNode } from "./treeReducer";
 
@@ -291,5 +292,51 @@ describe("several replies", () => {
             before,
         );
         expect(buildFromTree(root, "white", []).map((position) => position.fen)).toEqual(deck);
+    });
+});
+
+describe("moves into a position held after another move order", () => {
+    // 1. Nf3 d5 2. g3 e6 3. Bg2 and 1. Nf3 e6 2. g3: 2... d5 reaches the position after 2... e6.
+    const root = () =>
+        treeOf([
+            ["Nf3", "d5", "g3", "e6", "Bg2"],
+            ["Nf3", "e6", "g3"],
+        ]);
+
+    test("an opponent move the position holds no node of is held at the other order's position", () => {
+        const tree = root();
+        expect(transposingMovesAt(tree, [0, 1, 0], [], "white", ["d5", "c5", "Zz9"])).toEqual([
+            {
+                san: "d5",
+                node: getNodeAtPath(tree, [0, 0, 0, 0]),
+                path: [0, 0, 0, 0],
+                transposed: true,
+            },
+        ]);
+    });
+
+    test("none at the side's own turn, for a move the tree holds, or for a stale path", () => {
+        const tree = root();
+        // Black's repertoire: at 1. Nf3 e6 2. g3 Black is to move, its own turn.
+        expect(transposingMovesAt(tree, [0, 1, 0], [], "black", ["d5"])).toEqual([]);
+        // 1... d5 is held at 1. Nf3 itself.
+        expect(transposingMovesAt(tree, [0], [], "white", ["d5"])).toEqual([]);
+        expect(transposingMovesAt(tree, [0, 1, 0, 5], [], "white", ["d5"])).toEqual([]);
+    });
+
+    test("inside Start an occurrence inside Start comes first", () => {
+        // After 1. e4 e5 2. Nf3 Nc6 (outside Start 1. Nf3, first in tree order) = 1. Nf3 e5 2. e4
+        // Nc6 (inside it); at 1. Nf3 Nc6 2. e4, a position held nowhere else, 2... e5 reaches it.
+        const tree = treeOf([
+            ["e4", "e5", "Nf3", "Nc6"],
+            ["Nf3", "e5", "e4", "Nc6"],
+            ["Nf3", "Nc6", "e4"],
+        ]);
+        const at = (start: number[]) =>
+            transposingMovesAt(tree, [1, 1, 0], start, "white", ["e5"]).map((move) => move.path);
+        expect(at([1])).toEqual([[1, 0, 0, 0]]);
+        expect(at([])).toEqual([[0, 0, 0, 0]]);
+        // A Start holding no occurrence falls back to the whole tree.
+        expect(at([1, 1])).toEqual([[0, 0, 0, 0]]);
     });
 });

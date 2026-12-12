@@ -12,7 +12,13 @@ import { dateOrderKey } from "./pgnDate";
 import type { Position } from "./practicePosition";
 import { validWeight } from "./practicePosition";
 import { isInPracticeScope, isUserToMove } from "./practiceScope";
-import { getNodeAtPath, getResolvedPathLength, type TreeNode, getBoardState } from "./treeReducer";
+import {
+    boardStateAfterMove,
+    getNodeAtPath,
+    getResolvedPathLength,
+    type TreeNode,
+    getBoardState,
+} from "./treeReducer";
 
 export type PositionMove = {
     san: string;
@@ -318,6 +324,27 @@ export function applyReachWeights(
     return changed ? next : null;
 }
 
+/** The position a move at `boardFen` leads to in the tree, or undefined when the tree lacks it. */
+type HeldMoveTarget = (boardFen: string, san: string) => string | undefined;
+
+/**
+ * The position each move leads to where the tree holds it: the move's own node, or else, for a move
+ * the tree holds no node of, the position it leads to when that position stands in the tree after
+ * another move order (a transposition, f-20261212-13).
+ */
+function heldMoveTargets(stateMoves: Map<string, Map<string, string>>): HeldMoveTarget {
+    const positions = new Set<string>(stateMoves.keys());
+    for (const children of stateMoves.values()) {
+        for (const child of children.values()) positions.add(child);
+    }
+    return (boardFen, san) => {
+        const own = stateMoves.get(boardFen)?.get(san);
+        if (own !== undefined) return own;
+        const after = boardStateAfterMove(boardFen, san);
+        return after !== null && positions.has(after) ? after : undefined;
+    };
+}
+
 /**
  * Compute coverage and missing games for a single `getBoardState` key.
  * Recurses into child keys (which must already be in dbCache and stateMoves).
@@ -327,6 +354,7 @@ function computeCoverageForFen(
     boardFen: string,
     dbCache: TreeStatistics,
     stateMoves: Map<string, Map<string, string>>,
+    heldTarget: HeldMoveTarget,
     orientation: "white" | "black",
     minGames: number,
     memo: Map<string, { coverage: number; missing: number }>,
@@ -364,6 +392,7 @@ function computeCoverageForFen(
                 childFen,
                 dbCache,
                 stateMoves,
+                heldTarget,
                 orientation,
                 minGames,
                 memo,
@@ -387,12 +416,13 @@ function computeCoverageForFen(
         let fullyCovered = true;
         for (const m of significant) {
             const freq = (m.white + m.draw + m.black) / sigTotal;
-            const childFen = stateMoves.get(boardFen)?.get(m.move);
+            const childFen = heldTarget(boardFen, m.move);
             if (childFen) {
                 const child = computeCoverageForFen(
                     childFen,
                     dbCache,
                     stateMoves,
+                    heldTarget,
                     orientation,
                     minGames,
                     memo,
@@ -479,8 +509,9 @@ export function coverageByPosition(
     stateMoves: Map<string, Map<string, string>>,
 ): PositionCoverage {
     const memo = new Map<string, { coverage: number; missing: number }>();
+    const heldTarget = heldMoveTargets(stateMoves);
     for (const fen of dbCache.keys()) {
-        computeCoverageForFen(fen, dbCache, stateMoves, userColor, minGames, memo);
+        computeCoverageForFen(fen, dbCache, stateMoves, heldTarget, userColor, minGames, memo);
     }
     return memo;
 }

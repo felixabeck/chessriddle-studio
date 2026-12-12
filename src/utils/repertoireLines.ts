@@ -9,7 +9,14 @@ import {
     subtreeCountsFor,
     type RepertoireMove,
 } from "./repertoireCounts";
-import { getBoardState, getMemoizedBoardStateMap, type TreeNode } from "./treeReducer";
+import {
+    boardStateAfterMove,
+    getBoardState,
+    getMemoizedBoardStateMap,
+    getNodeAtPath,
+    getResolvedPathLength,
+    type TreeNode,
+} from "./treeReducer";
 
 /** The whole tree: the moves held anywhere, before or outside Start too. */
 const WHOLE_TREE: readonly number[] = [];
@@ -30,6 +37,44 @@ export function tableMovesAt(
     const insideStart = repertoireMovesAt(root, path, startPath);
     const held = new Set(insideStart.map((move) => move.san));
     return [...insideStart, ...wholeTree.filter((move) => !held.has(move.san))];
+}
+
+/**
+ * At a position `path` where `color`'s opponent is to move, the moves among `sans` that the tree
+ * holds no node of there but that lead into a position standing in the tree after another move
+ * order (f-20261212-13); none at `color`'s own turn, where coverage counts only the replies the tree
+ * holds (d-20261212-09). Each comes with that position's first occurrence in tree order
+ * (d-20261201-15) as the node a click goes to. With the position inside Start an occurrence inside
+ * Start is taken, as coverage counts only those; otherwise, or when Start holds none, the first
+ * occurrence in the whole tree.
+ */
+export function transposingMovesAt(
+    root: TreeNode,
+    path: readonly number[],
+    startPath: readonly number[],
+    color: "white" | "black",
+    sans: Iterable<string>,
+): RepertoireMove[] {
+    if (getResolvedPathLength(root, [...path]) !== path.length) return [];
+    const node = getNodeAtPath(root, [...path]);
+    if (turnFromFen(node.fen) === color) return [];
+    const held = new Set(tableMovesAt(root, path, startPath).map((move) => move.san));
+    const insideStart =
+        startPath.length > 0 && isPrefix([...startPath], [...path])
+            ? getMemoizedBoardStateMap(root, [...startPath])
+            : undefined;
+    const wholeTree = getMemoizedBoardStateMap(root, [...WHOLE_TREE]);
+    const moves: RepertoireMove[] = [];
+    for (const san of sans) {
+        if (held.has(san)) continue;
+        const after = boardStateAfterMove(node.fen, san);
+        if (after === null) continue;
+        const occurrence = insideStart?.[after]?.[0] ?? wholeTree[after]?.[0];
+        if (!occurrence) continue;
+        held.add(san);
+        moves.push({ san, node: occurrence.node, path: occurrence.path, transposed: true });
+    }
+    return moves;
 }
 
 /**
