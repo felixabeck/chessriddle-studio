@@ -87,8 +87,9 @@ function reloadedDrafts(
 /**
  * What the Coach knows about the player (step 21): six short fields in the player's own words that
  * the Coach keeps current with `update_profile` and reads with every question, the Coach's notes,
- * and the chess background (step 19, E), which the Coach saves from a long message with
- * `save_background` and reads with `read_background` when a question needs it. Each field is
+ * the procedures the player wants followed, and the chess background (step 19, E), which the Coach
+ * saves from a long message with `save_background` and reads with `read_background` when a
+ * question needs it. Each field is
  * saved when it loses focus; a field over its limit is not saved and says so; `revision` reloads
  * it after a Coach change, keeping any field the player has changed and not yet saved. A save
  * carries the stamp its draft started from (f-20261211-10), so a Coach write stored while the
@@ -404,8 +405,9 @@ export function ProfileSection({ revision }: { revision?: number }) {
     );
   };
 
-  // Step 21: what the Coach knows about the player in one place: the short fields and the
-  // Coach's notes go with every question; the chess background is read when a question needs it.
+  // Step 21: what the Coach knows about the player in one place: the short fields, the
+  // Coach's notes, and the procedures go with every question; the chess background is read
+  // when a question needs it.
   return (
     <Stack gap="lg" data-testid="coach-profile-section">
       <Card
@@ -430,17 +432,30 @@ export function ProfileSection({ revision }: { revision?: number }) {
       </Card>
 
       {coachEnabled && (
-        <Stack gap="sm" data-testid="coach-profile-notes">
-          <Stack gap={4}>
-            <Title order={2} size="h4">
-              {t("Coach.Profile.CoachNotesTitle")}
-            </Title>
-            <Text size="sm" c="dimmed">
-              {t("Coach.Profile.CoachNotesIntro")}
-            </Text>
+        <>
+          <Stack gap="sm" data-testid="coach-profile-notes">
+            <Stack gap={4}>
+              <Title order={2} size="h4">
+                {t("Coach.Profile.CoachNotesTitle")}
+              </Title>
+              <Text size="sm" c="dimmed">
+                {t("Coach.Profile.CoachNotesIntro")}
+              </Text>
+            </Stack>
+            <NotebookSection onlyKind="coachNote" />
           </Stack>
-          <NotebookSection coachNotesOnly />
-        </Stack>
+          <Stack gap="sm" data-testid="coach-profile-procedures">
+            <Stack gap={4}>
+              <Title order={2} size="h4">
+                {t("Coach.Profile.ProceduresTitle")}
+              </Title>
+              <Text size="sm" c="dimmed">
+                {t("Coach.Profile.ProceduresIntro")}
+              </Text>
+            </Stack>
+            <NotebookSection onlyKind="procedure" />
+          </Stack>
+        </>
       )}
 
       <Card

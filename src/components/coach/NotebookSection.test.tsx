@@ -12,11 +12,13 @@ import {
   NOTEBOOK_MAX_SEARCH_CHARS,
   NOTEBOOK_MAX_SOURCE_CHARS,
   NOTEBOOK_MAX_TITLE_CHARS,
+  NOTEBOOK_MAX_WHEN_TO_USE_CHARS,
 } from "@/utils/coach/notebook";
 import {
   coachNotebookKindAtom,
   coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
+  coachNotebookSnapshotAtom,
 } from "./coachPageState";
 import { moveNotationTypeAtom } from "@/state/atoms";
 
@@ -174,10 +176,10 @@ function createTestStore() {
 
 function ControlledNotebookSection({
   onNavigateToBoard,
-  coachNotesOnly,
+  onlyKind,
 }: {
   onNavigateToBoard?: () => void;
-  coachNotesOnly?: boolean;
+  onlyKind?: "coachNote" | "procedure";
 }) {
   const [kind, setKind] = useAtom(coachNotebookKindAtom);
   return (
@@ -185,14 +187,14 @@ function ControlledNotebookSection({
       activeKind={kind}
       onKindChange={setKind}
       onNavigateToBoard={onNavigateToBoard}
-      coachNotesOnly={coachNotesOnly}
+      onlyKind={onlyKind}
     />
   );
 }
 
 async function renderNotebook(
   store = createTestStore(),
-  props: { onNavigateToBoard?: () => void; coachNotesOnly?: boolean } = {},
+  props: { onNavigateToBoard?: () => void; onlyKind?: "coachNote" | "procedure" } = {},
 ) {
   await act(async () => {
     root.render(
@@ -2018,7 +2020,7 @@ describe("Coach's notes tab and writer badge", () => {
     mocks.notebookUndoCoachChange.mockResolvedValueOnce(null);
 
     const store = createTestStore();
-    await renderNotebook(store, { coachNotesOnly: true });
+    await renderNotebook(store, { onlyKind: "coachNote" });
     await act(async () => {});
 
     expect(host.querySelector('[data-testid="coach-notes-section"]')).not.toBeNull();
@@ -2116,7 +2118,7 @@ describe("Coach's notes tab and writer badge", () => {
       .mockRejectedValueOnce(new NotebookCommandError("cancelled"));
 
     const store = createTestStore();
-    await renderNotebook(store, { coachNotesOnly: true });
+    await renderNotebook(store, { onlyKind: "coachNote" });
     await act(async () => {});
 
     expect(host.querySelector('[data-testid="notebook-coach-changes-empty"]')).toBeNull();
@@ -2198,7 +2200,7 @@ describe("Coach's notes tab and writer badge", () => {
       .mockReturnValueOnce(unmountRejectPromise);
 
     const store = createTestStore();
-    await renderNotebook(store, { coachNotesOnly: true });
+    await renderNotebook(store, { onlyKind: "coachNote" });
     await act(async () => {});
 
     // 1) While the first request is still pending, a revision bump starts a newer one.
@@ -2275,7 +2277,7 @@ describe("Coach's notes tab and writer badge", () => {
       mocks.notebookListCoachChanges.mockRejectedValueOnce(new NotebookCommandError(fatalCode));
 
       const store = createTestStore();
-      await renderNotebook(store, { coachNotesOnly: true });
+      await renderNotebook(store, { onlyKind: "coachNote" });
       await act(async () => {});
 
       const expectedTestId =
@@ -2310,7 +2312,7 @@ describe("Coach's notes tab and writer badge", () => {
     mocks.notebookListCoachChanges.mockResolvedValue([]);
 
     const store = createTestStore();
-    await renderNotebook(store, { coachNotesOnly: true });
+    await renderNotebook(store, { onlyKind: "coachNote" });
     await act(async () => {});
 
     expect(host.querySelector('[data-testid="notebook-entry-card-cn-initial"]')).not.toBeNull();
@@ -2393,7 +2395,7 @@ describe("Coach's notes tab and writer badge", () => {
     mocks.coachAvailable.mockResolvedValue(true);
     mocks.notebookListCoachChanges.mockResolvedValue([]);
     const store = createTestStore();
-    await renderNotebook(store, { coachNotesOnly: true });
+    await renderNotebook(store, { onlyKind: "coachNote" });
     await act(async () => {});
     const emptyLine = () => host.querySelector('[data-testid="notebook-coach-changes-empty"]');
     expect(emptyLine()).not.toBeNull();
@@ -2539,5 +2541,300 @@ describe("Notes from my annotated games on the Game notes tab (Coach 5b, H1)", (
     await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
     await act(async () => {});
     expect(mocks.notebookMistakeTally.mock.calls.length).toBeGreaterThan(before);
+  });
+});
+
+describe("Procedures on the Profile section", () => {
+  test("the Profile procedures list shows the player's procedures and a New button", async () => {
+    const procedure = makeEntry({
+      id: "proc-1",
+      kind: "procedure",
+      title: "Ask before a long line",
+      body: "Stop and ask.",
+      whenToUse: "Before calculating a long line",
+    });
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [procedure],
+        total: 1,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 1 },
+      }),
+    );
+    await renderNotebook(createTestStore(), { onlyKind: "procedure" });
+    await act(async () => {});
+
+    expect(host.querySelector('[data-testid="coach-procedures-section"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-tab-principle"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-menu-trigger"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-coach-changes-card"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-new-button"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-entry-card-proc-1"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-when-to-use-proc-1"]')?.textContent).toBe(
+      'Coach.Notebook.Card.WhenToUse:{"when":"Before calculating a long line"}',
+    );
+    expect(mocks.notebookListEntries).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "procedure" }),
+    );
+  });
+
+  test("the Profile procedures list does not write the Notebook snapshot", async () => {
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [
+          makeEntry({
+            id: "proc-1",
+            kind: "procedure",
+            title: "Ask before a long line",
+            whenToUse: "Before calculating a long line",
+          }),
+        ],
+        total: 1,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 1 },
+      }),
+    );
+    const store = createTestStore();
+    const before = store.get(coachNotebookSnapshotAtom);
+    await renderNotebook(store, { onlyKind: "procedure" });
+    await act(async () => {});
+    expect(store.get(coachNotebookSnapshotAtom)).toEqual(before);
+  });
+
+  test("a new procedure on Profile requires when-to-use and saves kind procedure", async () => {
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [],
+        total: 0,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
+      }),
+    );
+    await renderNotebook(createTestStore(), { onlyKind: "procedure" });
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-empty-procedures"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-empty"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-empty-kind"]')).toBeNull();
+
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-new-button"]') as HTMLButtonElement).click();
+    });
+    const dialog = document.querySelector('[data-testid="notebook-entry-dialog"]')!;
+    expect(dialog.querySelector('input[type="radio"]')).toBeNull();
+    expect(dialog.querySelector('[data-testid="notebook-dialog-kind-description"]')).toBeNull();
+
+    const saveBtn = dialog.querySelector(
+      '[data-testid="notebook-dialog-save"]',
+    ) as HTMLButtonElement;
+    const titleInput = dialog.querySelector(
+      '[data-testid="notebook-dialog-title"]',
+    ) as HTMLInputElement;
+    await act(async () => setNativeValue(titleInput, "Ask before a long line"));
+    await act(async () => saveBtn.click());
+    expect(dialog.textContent).toContain("Coach.Notebook.Validation.WhenToUseRequired");
+    expect(mocks.notebookCreateEntry).not.toHaveBeenCalled();
+
+    const whenInput = dialog.querySelector(
+      '[data-testid="notebook-dialog-when-to-use"]',
+    ) as HTMLInputElement;
+    await act(async () =>
+      setNativeValue(whenInput, "w".repeat(NOTEBOOK_MAX_WHEN_TO_USE_CHARS + 1)),
+    );
+    await act(async () => saveBtn.click());
+    expect(dialog.textContent).toContain("Coach.Notebook.Validation.WhenToUseTooLong");
+    expect(mocks.notebookCreateEntry).not.toHaveBeenCalled();
+
+    mocks.notebookCreateEntry.mockResolvedValueOnce(
+      makeEntry({
+        id: "proc-new",
+        kind: "procedure",
+        title: "Ask before a long line",
+        body: "Stop and ask.",
+        whenToUse: "Before calculating a long line",
+      }),
+    );
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [
+          makeEntry({
+            id: "proc-new",
+            kind: "procedure",
+            title: "Ask before a long line",
+            whenToUse: "Before calculating a long line",
+          }),
+        ],
+        total: 1,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 1 },
+      }),
+    );
+    await act(async () => setNativeValue(whenInput, "Before calculating a long line"));
+    await act(async () =>
+      setNativeValue(
+        dialog.querySelector('[data-testid="notebook-dialog-body"]') as HTMLTextAreaElement,
+        "Stop and ask.",
+      ),
+    );
+    await act(async () => saveBtn.click());
+    await act(async () => {});
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith({
+      kind: "procedure",
+      title: "Ask before a long line",
+      body: "Stop and ask.",
+      group: null,
+      source: null,
+      inFocus: false,
+      positionFen: null,
+      orientation: null,
+      lineSan: [],
+      pictureId: null,
+      whenToUse: "Before calculating a long line",
+    });
+    expect(document.querySelector('[data-testid="notebook-entry-dialog"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-entry-card-proc-new"]')).not.toBeNull();
+  });
+
+  test("editing a procedure on Profile prefills when-to-use and saves the trimmed line", async () => {
+    const procedure = makeEntry({
+      id: "proc-1",
+      kind: "procedure",
+      title: "Ask before a long line",
+      body: "Stop and ask.",
+      whenToUse: "Before calculating a long line",
+    });
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [procedure],
+        total: 1,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 1 },
+      }),
+    );
+    await renderNotebook(createTestStore(), { onlyKind: "procedure" });
+    await act(async () => {});
+
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-edit-proc-1"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    const dialog = document.querySelector('[data-testid="notebook-entry-dialog"]')!;
+    const whenInput = dialog.querySelector(
+      '[data-testid="notebook-dialog-when-to-use"]',
+    ) as HTMLInputElement;
+    expect(whenInput.value).toBe("Before calculating a long line");
+
+    mocks.notebookUpdateEntry.mockResolvedValueOnce(
+      makeEntry({
+        ...procedure,
+        whenToUse: "After a blunder",
+      }),
+    );
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [makeEntry({ ...procedure, whenToUse: "After a blunder" })],
+        total: 1,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 1 },
+      }),
+    );
+    await act(async () => setNativeValue(whenInput, "  After a blunder  "));
+    await act(async () => {
+      (dialog.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith(
+      {
+        id: "proc-1",
+        title: "Ask before a long line",
+        body: "Stop and ask.",
+        group: null,
+        source: "Club game",
+        inFocus: false,
+        positionFen: null,
+        orientation: null,
+        lineSan: [],
+        pictureId: null,
+        whenToUse: "After a blunder",
+      },
+      { kind: "loaded", updatedAt: 1700000000000 },
+    );
+    expect(document.querySelector('[data-testid="notebook-entry-dialog"]')).toBeNull();
+  });
+
+  test("undoing a procedure change on Coach notes reloads the Profile procedures list", async () => {
+    const procedure = makeEntry({
+      id: "proc-1",
+      kind: "procedure",
+      title: "Ask before a long line",
+      body: "Stop and ask.",
+      whenToUse: "Before calculating a long line",
+    });
+    const changeRecord = {
+      id: "chg-proc",
+      changedAt: 1732876800000,
+      turnId: "turn-1",
+      action: "written" as const,
+      entryId: "proc-1",
+      entryKind: "procedure" as const,
+      entryTitle: "Ask before a long line",
+      undone: false,
+      canUndo: true,
+    };
+    let procedures = [procedure];
+    mocks.notebookListEntries.mockImplementation(async (query: { kind?: string }) => {
+      if (query.kind === "procedure") {
+        return makeListResult({
+          entries: procedures,
+          total: procedures.length,
+          counts: {
+            principles: 0,
+            lessons: 0,
+            notes: 0,
+            coachNotes: 0,
+            gameNotes: 0,
+            procedures: procedures.length,
+          },
+        });
+      }
+      return makeListResult({
+        entries: [],
+        total: 0,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
+      });
+    });
+    mocks.notebookListCoachChanges.mockResolvedValue([changeRecord]);
+    mocks.notebookUndoCoachChange.mockImplementation(async () => {
+      procedures = [];
+      return null;
+    });
+
+    const store = createTestStore();
+    await act(async () => {
+      root.render(
+        <Provider store={store}>
+          <MantineProvider env="test">
+            <NotebookSection activeKind="principle" onKindChange={() => {}} onlyKind="coachNote" />
+            <NotebookSection activeKind="principle" onKindChange={() => {}} onlyKind="procedure" />
+          </MantineProvider>
+        </Provider>,
+      );
+    });
+    await act(async () => {});
+
+    expect(host.querySelector('[data-testid="notebook-entry-card-proc-1"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="coach-change-line-chg-proc"]')).not.toBeNull();
+    const procedureCallsBefore = mocks.notebookListEntries.mock.calls.filter(
+      (call) => call[0]?.kind === "procedure",
+    ).length;
+
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="coach-change-undo-chg-proc"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {});
+
+    expect(mocks.notebookUndoCoachChange).toHaveBeenCalledWith("chg-proc", expect.any(Array));
+    expect(
+      mocks.notebookListEntries.mock.calls.filter((call) => call[0]?.kind === "procedure").length,
+    ).toBeGreaterThan(procedureCallsBefore);
+    expect(host.querySelector('[data-testid="notebook-entry-card-proc-1"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-empty-procedures"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-empty"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-empty-kind"]')).toBeNull();
   });
 });

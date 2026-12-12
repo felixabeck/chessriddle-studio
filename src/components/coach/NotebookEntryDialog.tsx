@@ -32,6 +32,7 @@ import {
   NOTEBOOK_MAX_POSITION_FEN_CHARS,
   NOTEBOOK_MAX_SOURCE_CHARS,
   NOTEBOOK_MAX_TITLE_CHARS,
+  NOTEBOOK_MAX_WHEN_TO_USE_CHARS,
   type NotebookDraftErrors,
   type NotebookFieldError,
   prepareNotebookDraft,
@@ -78,6 +79,14 @@ export function formatNotebookFieldError(
     case "sourceTooLong":
       return t("Coach.Notebook.Validation.SourceTooLong", { max: NOTEBOOK_MAX_SOURCE_CHARS });
     case "sourceControlChars":
+      return t("Coach.Notebook.Validation.SingleLineOnly");
+    case "whenToUseRequired":
+      return t("Coach.Notebook.Validation.WhenToUseRequired");
+    case "whenToUseTooLong":
+      return t("Coach.Notebook.Validation.WhenToUseTooLong", {
+        max: NOTEBOOK_MAX_WHEN_TO_USE_CHARS,
+      });
+    case "whenToUseControlChars":
       return t("Coach.Notebook.Validation.SingleLineOnly");
     case "positionTooLong":
       return t("Coach.Notebook.Validation.PositionTooLong", {
@@ -172,6 +181,7 @@ export function NotebookEntryDialog({
   const [body, setBody] = useState("");
   const [group, setGroup] = useState("");
   const [source, setSource] = useState("");
+  const [whenToUse, setWhenToUse] = useState("");
   const [inFocus, setInFocus] = useState(false);
   const [positionFen, setPositionFen] = useState("");
   const [orientation, setOrientation] = useState<BoardOrientation>("white");
@@ -200,6 +210,7 @@ export function NotebookEntryDialog({
       setBody(entry.body);
       setGroup(entry.group ?? "");
       setSource(entry.source ?? "");
+      setWhenToUse(entry.whenToUse ?? "");
       setInFocus(entry.inFocus);
       setPositionFen(entry.positionFen ?? "");
       setOrientation(entry.orientation ?? "white");
@@ -218,6 +229,7 @@ export function NotebookEntryDialog({
       setBody("");
       setGroup("");
       setSource(initialDraft?.source ?? "");
+      setWhenToUse("");
       setInFocus(false);
       setPositionFen(initialDraft?.positionFen ?? "");
       setOrientation(initialDraft?.orientation ?? "white");
@@ -238,6 +250,7 @@ export function NotebookEntryDialog({
   const effectiveKind = mode === "edit" && entry ? entry.kind : kind;
   const canToggleFocus = effectiveKind === "principle" && !(mode === "edit" && entry?.archived);
   const isLesson = effectiveKind === "lesson";
+  const isProcedure = effectiveKind === "procedure";
 
   const positionPreview = useMemo(
     () => (isLesson ? validateLessonPosition(positionFen) : null),
@@ -286,6 +299,7 @@ export function NotebookEntryDialog({
       body,
       group,
       source,
+      whenToUse: isProcedure ? whenToUse : undefined,
       positionFen: isLesson ? positionFen : undefined,
       lineText: isLesson ? lineText : undefined,
     });
@@ -329,7 +343,7 @@ export function NotebookEntryDialog({
         positionFen: normalizedPositionFen,
         orientation: normalizedOrientation,
         lineSan: normalizedLineSan,
-        whenToUse: entry?.whenToUse ?? null,
+        whenToUse: isProcedure ? whenToUse.trim() : null,
       };
       const saved =
         mode === "edit" && entry
@@ -477,6 +491,25 @@ export function NotebookEntryDialog({
           required
           data-testid="notebook-dialog-title"
         />
+
+        {isProcedure && (
+          <TextInput
+            label={t("Coach.Notebook.Dialog.WhenToUseLabel")}
+            description={t("Coach.Notebook.Dialog.WhenToUseHint")}
+            placeholder={t("Coach.Notebook.Dialog.WhenToUsePlaceholder")}
+            value={whenToUse}
+            onChange={(event) => {
+              setWhenToUse(event.currentTarget.value);
+              if (fieldErrors.whenToUse) {
+                setFieldErrors((prev) => ({ ...prev, whenToUse: undefined }));
+              }
+            }}
+            error={formatNotebookFieldError(t, fieldErrors.whenToUse)}
+            disabled={submitting}
+            required
+            data-testid="notebook-dialog-when-to-use"
+          />
+        )}
 
         {isLesson && (
           <Stack gap="xs">

@@ -2623,6 +2623,36 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             });
         }
         if (command === "plugin:window|close") emit("tauri://close-requested", null);
+        // Profile mounts Coach notes and Procedures together; a static list of one kind
+        // must not paint into the other. Rewrite total only when rows were dropped so a
+        // `{ entries: [], total: 1 }` "has notes" probe stays a probe.
+        if (
+            command === "notebook_list_entries" &&
+            result &&
+            typeof result === "object" &&
+            "entries" in result &&
+            Array.isArray((result as { entries: unknown }).entries)
+        ) {
+            const listed = result as { entries: unknown[]; total?: unknown };
+            const kind = (args.query as { kind?: unknown } | undefined)?.kind;
+            if (
+                typeof kind === "string" &&
+                listed.entries.length > 0 &&
+                listed.entries.every(
+                    (entry) =>
+                        entry != null &&
+                        typeof entry === "object" &&
+                        typeof (entry as { kind?: unknown }).kind === "string",
+                )
+            ) {
+                const entries = listed.entries.filter(
+                    (entry) => (entry as { kind: string }).kind === kind,
+                );
+                if (entries.length !== listed.entries.length) {
+                    return { ...listed, entries, total: entries.length };
+                }
+            }
+        }
         return result;
     };
 

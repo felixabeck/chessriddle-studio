@@ -35,8 +35,8 @@ vi.mock("@/platform/tauri", () => ({
 // The Coach-notes list is the Notebook's own component (tested in NotebookSection.test.tsx); here
 // only where and when the Profile section shows it.
 vi.mock("./NotebookSection", () => ({
-  NotebookSection: (props: { coachNotesOnly?: boolean }) => (
-    <div data-testid="stub-notebook-section" data-coach-notes-only={String(props.coachNotesOnly)} />
+  NotebookSection: (props: { onlyKind?: "coachNote" | "procedure" }) => (
+    <div data-testid="stub-notebook-section" data-only-kind={props.onlyKind ?? ""} />
   ),
 }));
 
@@ -543,24 +543,37 @@ describe("ProfileSection", () => {
     store.set(coachEnabledAtom as unknown as import("jotai").PrimitiveAtom<boolean>, false);
     await render();
     expect(host.querySelector('[data-testid="coach-profile-notes"]')).toBeNull();
+    expect(host.querySelector('[data-testid="coach-profile-procedures"]')).toBeNull();
 
     await act(async () => {
       store.set(coachEnabledAtom as unknown as import("jotai").PrimitiveAtom<boolean>, true);
     });
     const notes = host.querySelector('[data-testid="coach-profile-notes"]');
     expect(notes).not.toBeNull();
-    const stub = notes?.querySelector('[data-testid="stub-notebook-section"]');
-    expect(stub?.getAttribute("data-coach-notes-only")).toBe("true");
+    const notesStub = notes?.querySelector('[data-testid="stub-notebook-section"]');
+    expect(notesStub?.getAttribute("data-only-kind")).toBe("coachNote");
+    const procedures = host.querySelector('[data-testid="coach-profile-procedures"]');
+    expect(procedures).not.toBeNull();
+    const proceduresStub = procedures?.querySelector('[data-testid="stub-notebook-section"]');
+    expect(proceduresStub?.getAttribute("data-only-kind")).toBe("procedure");
     const order = [
       ...host.querySelectorAll(
-        '[data-testid="coach-profile"], [data-testid="coach-profile-notes"], [data-testid="coach-profile-background"]',
+        '[data-testid="coach-profile"], [data-testid="coach-profile-notes"], [data-testid="coach-profile-procedures"], [data-testid="coach-profile-background"]',
       ),
     ].map((element) => element.getAttribute("data-testid"));
-    expect(order).toEqual(["coach-profile", "coach-profile-notes", "coach-profile-background"]);
+    expect(order).toEqual([
+      "coach-profile",
+      "coach-profile-notes",
+      "coach-profile-procedures",
+      "coach-profile-background",
+    ]);
     expect(host.textContent).toContain("Coach.Profile.CoachNotesTitle");
+    expect(host.textContent).toContain("Coach.Profile.ProceduresTitle");
     await act(async () => {
       store.set(coachEnabledAtom as unknown as import("jotai").PrimitiveAtom<boolean>, false);
     });
+    expect(host.querySelector('[data-testid="coach-profile-notes"]')).toBeNull();
+    expect(host.querySelector('[data-testid="coach-profile-procedures"]')).toBeNull();
   });
 
   test("a failed save of the background shows in the background's card (step 21)", async () => {

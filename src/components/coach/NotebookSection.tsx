@@ -136,22 +136,24 @@ function formatChangeTimestamp(timestampMs: number, locale: string | undefined):
   }
 }
 
+export type NotebookOnlyKind = "coachNote" | "procedure";
+
 export function NotebookSection({
   activeKind = "principle",
   onKindChange,
   onNavigateToBoard,
-  coachNotesOnly = false,
+  onlyKind,
 }: {
-  /** The Notebook's tab; ignored with `coachNotesOnly`. */
+  /** The Notebook's tab; ignored with `onlyKind`. */
   activeKind?: CoachNotebookKind;
-  /** Called when the player picks another tab; the Coach-notes mode has no tabs. */
+  /** Called when the player picks another tab; a Profile-only list has no tabs. */
   onKindChange?: (next: CoachNotebookKind) => void;
   onNavigateToBoard?: () => void | Promise<unknown>;
   /**
-   * The Coach's notes alone, with their change history, as the Profile section shows them (step
-   * 21); the Notebook itself shows only the player's kinds.
+   * One kind on the Profile section: the Coach's notes with their change history, or procedures
+   * the player writes. The Notebook itself shows only the player's kinds.
    */
-  coachNotesOnly?: boolean;
+  onlyKind?: NotebookOnlyKind;
 }) {
   const { t, i18n } = useTranslation();
   const coachEnabled = useAtomValue(coachEnabledAtom);
@@ -159,17 +161,20 @@ export function NotebookSection({
   const setGameNoteImportOpen = useSetAtom(gameNoteImportOpenAtom);
   const setSheetImportOpen = useSetAtom(trackingSheetImportOpenAtom);
   const visibleKinds = useMemo<readonly CoachNotebookKind[]>(
-    () =>
-      coachNotesOnly ? ["coachNote"] : COACH_NOTEBOOK_KINDS.filter((item) => item !== "coachNote"),
-    [coachNotesOnly],
+    () => (onlyKind ? [] : COACH_NOTEBOOK_KINDS.filter((item) => item !== "coachNote")),
+    [onlyKind],
   );
-  const kind: CoachNotebookKind = coachNotesOnly
-    ? "coachNote"
-    : activeKind === "coachNote"
-      ? "principle"
-      : activeKind;
+  const kind: CoachNotebookKind | "procedure" =
+    onlyKind === "procedure"
+      ? "procedure"
+      : onlyKind === "coachNote"
+        ? "coachNote"
+        : activeKind === "coachNote"
+          ? "principle"
+          : activeKind;
   const [showArchived, setShowArchived] = useAtom(coachNotebookShowArchivedAtom);
   const notebookRevision = useAtomValue(coachNotebookRevisionAtom);
+  const setNotebookRevision = useSetAtom(coachNotebookRevisionAtom);
   const setTabs = useSetAtom(tabsAtom);
   const jotaiStore = useJotaiStore();
   const { openNote, openingKey } = useOpenReviewedGame();
@@ -185,6 +190,14 @@ export function NotebookSection({
   // still the newest read, the list it was to show will not come.
   const [cancelledListReadToken, setCancelledListReadToken] = useState(0);
   const [reloadNonce, setReloadNonce] = useState(0);
+  // Profile mounts Coach notes and Procedures together; a store write in one list must reload
+  // the other (the change log lives only on notes).
+  const reloadAfterWrite = useCallback(() => {
+    setReloadNonce((n) => n + 1);
+    if (onlyKind != null) {
+      setNotebookRevision((n) => n + 1);
+    }
+  }, [onlyKind, setNotebookRevision]);
 
   const [loadedPage, setLoadedPage] = useState<LoadedPage | null>(null);
   const [loadedGameNotes, setLoadedGameNotes] = useState<LoadedGameNotesPage | null>(null);
@@ -248,6 +261,7 @@ export function NotebookSection({
   const isGameNoteTab = kind === "gameNote";
 
   const isCoachNoteTab = kind === "coachNote";
+  const isProcedureTab = kind === "procedure";
   const activeCategoryFilter = isGameNoteTab ? categoryFilter : null;
   const currentQueryKey = useMemo(
     () => JSON.stringify([kind, showArchived, trimmedSearch, activeCategoryFilter]),
@@ -513,7 +527,7 @@ export function NotebookSection({
         if (onDone) {
           onDone(result);
         } else {
-          setReloadNonce((n) => n + 1);
+          reloadAfterWrite();
         }
       } catch (error) {
         if (!mountedRef.current) return;
@@ -524,7 +538,7 @@ export function NotebookSection({
         }
       }
     },
-    [handleCardActionError],
+    [handleCardActionError, reloadAfterWrite],
   );
 
   // Focus is toggled in place: the store lists principles in focus first and stamps the toggle as
@@ -564,7 +578,7 @@ export function NotebookSection({
       }
       if (!mountedRef.current) return;
       setDeleteTarget(null);
-      setReloadNonce((n) => n + 1);
+      reloadAfterWrite();
     } catch (error) {
       if (!mountedRef.current) return;
       setDeleteTarget(null);
@@ -574,7 +588,7 @@ export function NotebookSection({
         setDeleting(false);
       }
     }
-  }, [deleteTarget, handleCardActionError]);
+  }, [deleteTarget, handleCardActionError, reloadAfterWrite]);
 
   const openAnalysisTree = useCallback(
     async (pendingKey: string, name: string, tree: TreeState | null, failureMessage: string) => {
@@ -797,9 +811,9 @@ export function NotebookSection({
 
   const setNotebookSnapshot = useSetAtom(coachNotebookSnapshotAtom);
   useEffect(() => {
-    // The snapshot tells the Coach what the Notebook shows; the Coach-notes list on the Profile
-    // section is not the Notebook.
-    if (coachNotesOnly) return;
+    // The snapshot tells the Coach what the Notebook shows; the Coach-notes and procedures lists
+    // on the Profile section are not the Notebook.
+    if (onlyKind) return;
     const items: NotebookContextItem[] = isGameNoteTab
       ? gameNotes.map((note) => ({
           id: note.analysisKey,
@@ -825,7 +839,7 @@ export function NotebookSection({
       storeFatal,
     });
   }, [
-    coachNotesOnly,
+    onlyKind,
     entries,
     gameNotes,
     gameNotesTotal,
@@ -845,7 +859,7 @@ export function NotebookSection({
         onStoreFatalChange={setStoreFatal}
         onRecovered={() => {
           setStoreFatal(null);
-          setReloadNonce((n) => n + 1);
+          reloadAfterWrite();
         }}
       />
     );
@@ -858,11 +872,13 @@ export function NotebookSection({
   // state included (2026-12-10).
   const firstLoading = loading && !hasQueryResult;
   const totalAcrossKinds =
-    // The Coach's notes live on the Profile section (step 21): they do not make the Notebook non-empty.
+    // The Coach's notes and procedures live on the Profile section (step 21): they do not make
+    // the Notebook non-empty.
     counts.principles + counts.lessons + counts.notes + counts.gameNotes;
   const isWholeNotebookEmpty =
     !isGameNoteTab &&
     !isCoachNoteTab &&
+    !isProcedureTab &&
     hasQueryResult &&
     !listError &&
     searchError === null &&
@@ -879,6 +895,7 @@ export function NotebookSection({
   const isCurrentKindEmpty =
     !isGameNoteTab &&
     !isCoachNoteTab &&
+    !isProcedureTab &&
     hasQueryResult &&
     !listError &&
     searchError === null &&
@@ -887,6 +904,13 @@ export function NotebookSection({
     !isQueryEmpty;
   const isCoachNotesEmpty =
     isCoachNoteTab &&
+    hasQueryResult &&
+    !listError &&
+    searchError === null &&
+    entries.length === 0 &&
+    trimmedSearch === "";
+  const isProceduresEmpty =
+    isProcedureTab &&
     hasQueryResult &&
     !listError &&
     searchError === null &&
@@ -936,7 +960,13 @@ export function NotebookSection({
     <Stack
       gap="md"
       className={classes.notebookSection}
-      data-testid={coachNotesOnly ? "coach-notes-section" : "coach-notebook-section"}
+      data-testid={
+        onlyKind === "coachNote"
+          ? "coach-notes-section"
+          : onlyKind === "procedure"
+            ? "coach-procedures-section"
+            : "coach-notebook-section"
+      }
     >
       <Tabs
         value={kind}
@@ -957,7 +987,7 @@ export function NotebookSection({
           tab: classes.notebookTab,
         }}
       >
-        {!coachNotesOnly && (
+        {!onlyKind && (
           <Tabs.List>
             {visibleKinds.map((tabKind) => (
               <Tooltip
@@ -989,7 +1019,7 @@ export function NotebookSection({
           </Tabs.List>
         )}
 
-        {!coachNotesOnly && (
+        {!onlyKind && kind !== "procedure" && (
           <NotebookKindDescription
             kinds={visibleKinds}
             active={kind}
@@ -998,7 +1028,7 @@ export function NotebookSection({
           />
         )}
 
-        <Tabs.Panel value={kind} pt={coachNotesOnly ? 0 : "sm"}>
+        <Tabs.Panel value={kind} pt={onlyKind ? 0 : "sm"}>
           <Stack gap="md">
             <div className={classes.notebookToolbar}>
               <TextInput
@@ -1063,7 +1093,7 @@ export function NotebookSection({
                       onChange={(event) => setShowArchived(event.currentTarget.checked)}
                       data-testid="notebook-show-archived"
                     />
-                    {!coachNotesOnly && (
+                    {onlyKind !== "coachNote" && (
                       <Button
                         leftSection={<Plus size="1rem" strokeWidth={2} aria-hidden />}
                         onClick={() => setDialogState({ opened: true, mode: "create" })}
@@ -1074,7 +1104,7 @@ export function NotebookSection({
                     )}
                   </>
                 )}
-                {!coachNotesOnly && (
+                {!onlyKind && (
                   <Menu position="bottom-end" withinPortal>
                     <Menu.Target>
                       <IconAction
@@ -1230,6 +1260,31 @@ export function NotebookSection({
                   <Text size="sm" c="dimmed" data-testid="notebook-empty-kind-description">
                     {notebookKindDescription(t, "coachNote")}
                   </Text>
+                </Stack>
+              </Card>
+            )}
+
+            {isProceduresEmpty && (
+              <Card
+                withBorder
+                radius="lg"
+                padding="lg"
+                className={classes.card}
+                data-testid="notebook-empty-procedures"
+              >
+                <Stack gap="sm" align="flex-start">
+                  <Text size="sm" fw={600}>
+                    {t("Coach.Notebook.EmptyKind.Procedures")}
+                  </Text>
+                  <Button
+                    size="xs"
+                    variant="default"
+                    leftSection={<Plus size="0.875rem" strokeWidth={2} aria-hidden />}
+                    onClick={() => setDialogState({ opened: true, mode: "create" })}
+                    data-testid="notebook-empty-create"
+                  >
+                    {t("Coach.Notebook.Action.New")}
+                  </Button>
                 </Stack>
               </Card>
             )}
@@ -1498,7 +1553,7 @@ export function NotebookSection({
                           key={change.id}
                           change={change}
                           timestamp={formatChangeTimestamp(change.changedAt, i18n?.language)}
-                          onUndone={() => setReloadNonce((n) => n + 1)}
+                          onUndone={reloadAfterWrite}
                           onStoreFatal={setStoreFatal}
                         />
                       ))}
@@ -1522,6 +1577,7 @@ export function NotebookSection({
         opened={dialogState.opened}
         mode={dialogState.opened ? dialogState.mode : "create"}
         initialKind={kind === "gameNote" || kind === "coachNote" ? "note" : kind}
+        lockKind={onlyKind != null}
         entry={dialogState.opened && dialogState.mode === "edit" ? dialogState.entry : null}
         groups={groups}
         onClose={() => setDialogState({ opened: false })}
@@ -1530,7 +1586,7 @@ export function NotebookSection({
           if (saved.kind !== "procedure" && saved.kind !== kind) {
             onKindChange?.(saved.kind);
           } else {
-            setReloadNonce((n) => n + 1);
+            reloadAfterWrite();
           }
         }}
       />

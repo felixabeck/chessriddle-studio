@@ -119,6 +119,16 @@ export function NotebookEntryCard({
                 {t("Coach.Notebook.Card.Source", { source: entry.source })}
               </Text>
             )}
+            {entry.whenToUse && (
+              <Text
+                size="xs"
+                c="dimmed"
+                className={classes.notebookCardSource}
+                data-testid={`notebook-when-to-use-${entry.id}`}
+              >
+                {t("Coach.Notebook.Card.WhenToUse", { when: entry.whenToUse })}
+              </Text>
+            )}
             {entry.kind === "principle" && principleCount && principleCount.rated > 0 && (
               <div
                 className={classes.principleMeter}

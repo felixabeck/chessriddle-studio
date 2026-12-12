@@ -41,6 +41,7 @@ export const NOTEBOOK_MAX_TITLE_CHARS = 200;
 export const NOTEBOOK_MAX_BODY_BYTES = 16 * 1024;
 export const NOTEBOOK_MAX_GROUP_CHARS = 64;
 export const NOTEBOOK_MAX_SOURCE_CHARS = 200;
+export const NOTEBOOK_MAX_WHEN_TO_USE_CHARS = 200;
 export const NOTEBOOK_MAX_POSITION_FEN_CHARS = 128;
 export const NOTEBOOK_MAX_LINE_MOVES = 40;
 export const NOTEBOOK_MAX_LINE_MOVE_CHARS = 12;
@@ -98,6 +99,7 @@ export type NotebookDraft = {
     body: string;
     group: string;
     source: string;
+    whenToUse?: string;
     positionFen?: string;
     lineText?: string;
 };
@@ -112,6 +114,9 @@ export type NotebookFieldError =
     | "groupControlChars"
     | "sourceTooLong"
     | "sourceControlChars"
+    | "whenToUseRequired"
+    | "whenToUseTooLong"
+    | "whenToUseControlChars"
     | "positionTooLong"
     | "positionInvalid"
     | "lineRequiresPosition"
@@ -124,6 +129,7 @@ export type NotebookDraftErrors = {
     body?: NotebookFieldError;
     group?: NotebookFieldError;
     source?: NotebookFieldError;
+    whenToUse?: NotebookFieldError;
     positionFen?: NotebookFieldError;
     line?: NotebookFieldError;
     invalidMove?: string;
@@ -195,6 +201,17 @@ export function prepareNotebookDraft(draft: NotebookDraft): PreparedNotebookDraf
         }
     }
 
+    if (draft.kind === "procedure") {
+        const trimmedWhen = (draft.whenToUse ?? "").trim();
+        if (trimmedWhen.length === 0) {
+            errors.whenToUse = "whenToUseRequired";
+        } else if (charCount(trimmedWhen) > NOTEBOOK_MAX_WHEN_TO_USE_CHARS) {
+            errors.whenToUse = "whenToUseTooLong";
+        } else if (hasControlChars(trimmedWhen)) {
+            errors.whenToUse = "whenToUseControlChars";
+        }
+    }
+
     if (draft.kind === "lesson") {
         const positionCheck = validateLessonPosition(draft.positionFen ?? "");
         const rawLine = (draft.lineText ?? "").trim();
@@ -227,6 +244,7 @@ export function hasNotebookDraftErrors(errors: NotebookDraftErrors): boolean {
         errors.body ||
         errors.group ||
         errors.source ||
+        errors.whenToUse ||
         errors.positionFen ||
         errors.line,
     );

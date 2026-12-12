@@ -35,6 +35,7 @@ import {
     NOTEBOOK_MAX_SEARCH_CHARS,
     NOTEBOOK_MAX_SOURCE_CHARS,
     NOTEBOOK_MAX_TITLE_CHARS,
+    NOTEBOOK_MAX_WHEN_TO_USE_CHARS,
     prepareNotebookDraft,
     replayLessonLine,
     resolveTakeawayRequest,
@@ -132,6 +133,68 @@ describe("prepareNotebookDraft", () => {
         expect(ctrl.group).toBe("groupControlChars");
         expect(ctrl.source).toBe("sourceControlChars");
     });
+
+    test("requires a when-to-use line of 1 to 200 characters for a procedure", () => {
+        expect(
+            prepareNotebookDraft({
+                kind: "procedure",
+                title: "Ask before a long line",
+                body: "Stop and ask.",
+                group: "",
+                source: "",
+            }).errors.whenToUse,
+        ).toBe("whenToUseRequired");
+        expect(
+            prepareNotebookDraft({
+                kind: "procedure",
+                title: "Ask before a long line",
+                body: "Stop and ask.",
+                group: "",
+                source: "",
+                whenToUse: "   ",
+            }).errors.whenToUse,
+        ).toBe("whenToUseRequired");
+        expect(
+            prepareNotebookDraft({
+                kind: "procedure",
+                title: "Ask before a long line",
+                body: "Stop and ask.",
+                group: "",
+                source: "",
+                whenToUse: "w".repeat(NOTEBOOK_MAX_WHEN_TO_USE_CHARS + 1),
+            }).errors.whenToUse,
+        ).toBe("whenToUseTooLong");
+        expect(
+            prepareNotebookDraft({
+                kind: "procedure",
+                title: "Ask before a long line",
+                body: "Stop and ask.",
+                group: "",
+                source: "",
+                whenToUse: "before a long\nline",
+            }).errors.whenToUse,
+        ).toBe("whenToUseControlChars");
+        const { errors } = prepareNotebookDraft({
+            kind: "procedure",
+            title: "Ask before a long line",
+            body: "Stop and ask.",
+            group: "",
+            source: "",
+            whenToUse: "w".repeat(NOTEBOOK_MAX_WHEN_TO_USE_CHARS),
+        });
+        expect(errors.whenToUse).toBeUndefined();
+        expect(hasNotebookDraftErrors(errors)).toBe(false);
+        expect(
+            prepareNotebookDraft({
+                kind: "note",
+                title: "A note",
+                body: "",
+                group: "",
+                source: "",
+            }).errors.whenToUse,
+        ).toBeUndefined();
+    });
+
     test("checks search query bounds matching native normalize_search", () => {
         expect(validateNotebookSearch("")).toBeNull();
         expect(validateNotebookSearch("   ")).toBeNull();

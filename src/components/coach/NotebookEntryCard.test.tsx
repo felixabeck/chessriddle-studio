@@ -165,6 +165,21 @@ describe("a lesson card's picture", () => {
   });
 });
 
+describe("a procedure card", () => {
+  test("shows when to use under the title", async () => {
+    await show(
+      lesson({
+        id: "proc-1",
+        kind: "procedure",
+        title: "Ask before a long line",
+        pictureId: null,
+        whenToUse: "Before calculating a long line",
+      }),
+    );
+    expect(query("notebook-when-to-use-proc-1")?.textContent).toBe("Coach.Notebook.Card.WhenToUse");
+  });
+});
+
 describe("a lesson card's picture when it cannot be shown or changes", () => {
   test("an unreadable picture has the failure line", async () => {
     mocks.scoresheetReadPhotos.mockResolvedValueOnce([{ status: "unreadable" }]);

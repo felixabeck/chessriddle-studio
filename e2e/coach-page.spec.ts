@@ -2907,11 +2907,15 @@ test("Coach's notes on the Profile section show the notes with mark, change list
     await expect(page).toHaveURL(/\/coach\?section=profile$/);
     await expect(page.getByTestId("coach-profile-notes")).toBeVisible();
     await expect(page.getByTestId("notebook-tab-coachNote")).toHaveCount(0);
+    await expect(page.getByTestId("notebook-entry-card-cn-1")).toHaveCount(1);
     await expect(page.getByTestId("notebook-entry-card-cn-1")).toBeVisible();
     await expect(page.getByTestId("notebook-coach-badge-cn-1")).toBeVisible();
     await expect(page.getByTestId("notebook-coach-changes-list")).toBeVisible();
     await expect(page.getByTestId("coach-change-line-chg-1")).toBeVisible();
     await expect(page.getByTestId("coach-change-undo-chg-1")).toBeVisible();
+    await expect(page.getByTestId("coach-profile-procedures")).toBeVisible();
+    await expect(page.getByTestId("notebook-empty-procedures")).toBeVisible();
+    await expect(page.getByTestId("notebook-new-button")).toHaveCount(1);
 
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
