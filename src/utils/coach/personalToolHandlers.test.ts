@@ -340,16 +340,29 @@ describe("answerPersonalTool", () => {
     });
 
     test("repertoire_lookup names a future card's due day in the player's local day, not UTC", async () => {
-        vi.stubEnv("TZ", "America/New_York");
         vi.useFakeTimers({ toFake: ["Date"] });
         vi.setSystemTime(new Date("2026-12-10T12:00:00Z"));
+        // Runtime TZ is ignored in worker threads (Stryker's runner), so the local
+        // calendar fields are stubbed on the due instant instead (same as pgnDate.test.ts).
+        const dueUtc = "2026-12-15T02:00:00Z";
+        const dueMs = Date.parse(dueUtc);
+        const year = Date.prototype.getFullYear;
+        const month = Date.prototype.getMonth;
+        const date = Date.prototype.getDate;
+        vi.spyOn(Date.prototype, "getFullYear").mockImplementation(function (this: Date) {
+            return this.getTime() === dueMs ? 2026 : year.call(this);
+        });
+        vi.spyOn(Date.prototype, "getMonth").mockImplementation(function (this: Date) {
+            return this.getTime() === dueMs ? 11 : month.call(this);
+        });
+        vi.spyOn(Date.prototype, "getDate").mockImplementation(function (this: Date) {
+            return this.getTime() === dueMs ? 14 : date.call(this);
+        });
         try {
             const fens = fensAfter(["e4", "c5"]);
             mocks.readRepertoireIndex.mockReturnValue(snapshot([chapter(0, ["e4", "c5"])]));
             // Practised at 21:00 in New York: due at 02:00 UTC, which is still the 14th there.
-            mocks.readPracticeDeckPositions.mockResolvedValue([
-                card(fens[1], 2, "2026-12-15T02:00:00Z"),
-            ]);
+            mocks.readPracticeDeckPositions.mockResolvedValue([card(fens[1], 2, dueUtc)]);
             mocks.repertoireContextWith.mockResolvedValue({ text: "line", partial: false });
             const outcome = await answerPersonalTool(
                 atoms(),
@@ -361,7 +374,7 @@ describe("answerPersonalTool", () => {
             );
         } finally {
             vi.useRealTimers();
-            vi.unstubAllEnvs();
+            vi.restoreAllMocks();
         }
     });
 
