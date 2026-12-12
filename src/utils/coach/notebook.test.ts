@@ -65,6 +65,7 @@ function makeEntry(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
         createdAt: 1000,
         updatedAt: 1000,
         pictureId: null,
+        whenToUse: null,
         coachChanged: false,
         ...overrides,
     };

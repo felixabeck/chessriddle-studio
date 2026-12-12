@@ -422,6 +422,7 @@ fn coach_write_field(
             previous_coach_change_id: None,
             previous_game_note: None,
             previous_row: None,
+            previous_when_to_use: None,
         },
         #[cfg(test)]
         false,

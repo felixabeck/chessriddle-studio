@@ -87,7 +87,14 @@ function commands() {
             result: {
                 entries: [],
                 total: 1,
-                counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0, coachNotes: 1 },
+                counts: {
+                    principles: 0,
+                    lessons: 0,
+                    notes: 0,
+                    gameNotes: 0,
+                    coachNotes: 1,
+                    procedures: 0,
+                },
                 focusCount: 0,
                 groups: [],
                 latestBackupDate: null,

@@ -145,6 +145,7 @@ function makeEntry(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
     createdAt: 1700000000000,
     updatedAt: 1700000000000,
     pictureId: null,
+    whenToUse: null,
     coachChanged: false,
     ...overrides,
   };
@@ -154,7 +155,7 @@ function makeListResult(overrides: Partial<NotebookListResult> = {}): NotebookLi
   return {
     entries: [],
     total: 0,
-    counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+    counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
     focusCount: 0,
     groups: [],
     latestBackupDate: null,
@@ -230,7 +231,7 @@ beforeEach(() => {
   mocks.notebookListGameNotes.mockResolvedValue({
     notes: [],
     total: 0,
-    counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+    counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
     categories: [],
     latestBackupDate: null,
   });
@@ -286,7 +287,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [makeEntry()],
         total: 1,
-        counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
       }),
     );
     const retry = host.querySelector('[data-testid="notebook-retry-button"]') as HTMLButtonElement;
@@ -301,12 +302,12 @@ describe("NotebookSection states (N3, N7)", () => {
     const seeded = makeListResult({
       entries: [makeEntry()],
       total: 1,
-      counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+      counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
     });
     const empty = makeListResult({
       entries: [],
       total: 0,
-      counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+      counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
     });
     mocks.notebookListEntries.mockImplementation(async (query) =>
       query.search === "zugzwang" ? empty : seeded,
@@ -348,7 +349,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [makeEntry()],
         total: 1,
-        counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
       }),
     );
     await renderNotebook();
@@ -371,7 +372,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [makeEntry({ id: "p-1", kind: "principle", title: "Principle One" })],
         total: 5,
-        counts: { principles: 5, lessons: 0, notes: 2, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 5, lessons: 0, notes: 2, coachNotes: 0, gameNotes: 0, procedures: 0 },
       }),
     );
     await renderNotebook();
@@ -407,7 +408,14 @@ describe("NotebookSection states (N3, N7)", () => {
         makeListResult({
           entries: [makeEntry({ id: "newer", title: "Newer result" })],
           total: 1,
-          counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+          counts: {
+            principles: 1,
+            lessons: 0,
+            notes: 0,
+            coachNotes: 0,
+            gameNotes: 0,
+            procedures: 0,
+          },
         }),
       );
     });
@@ -418,7 +426,14 @@ describe("NotebookSection states (N3, N7)", () => {
         makeListResult({
           entries: [makeEntry({ id: "stale", title: "Stale result" })],
           total: 1,
-          counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+          counts: {
+            principles: 1,
+            lessons: 0,
+            notes: 0,
+            coachNotes: 0,
+            gameNotes: 0,
+            procedures: 0,
+          },
         }),
       );
     });
@@ -443,6 +458,7 @@ describe("NotebookSection states (N3, N7)", () => {
           notes: 0,
           coachNotes: 0,
           gameNotes: 0,
+          procedures: 0,
         },
         focusCount: 3,
       }),
@@ -467,7 +483,14 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries,
         total: entries.length,
-        counts: { principles: entries.length, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: {
+          principles: entries.length,
+          lessons: 0,
+          notes: 0,
+          coachNotes: 0,
+          gameNotes: 0,
+          procedures: 0,
+        },
         focusCount: 4,
         groups: ["Endgame", "Opening"],
       }),
@@ -507,7 +530,14 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries,
         total: entries.length,
-        counts: { principles: entries.length, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: {
+          principles: entries.length,
+          lessons: 0,
+          notes: 0,
+          coachNotes: 0,
+          gameNotes: 0,
+          procedures: 0,
+        },
         focusCount: 1,
       }),
     );
@@ -599,7 +629,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [activeEntry, archivedEntry],
         total: 2,
-        counts: { principles: 2, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 2, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
       }),
     );
 
@@ -698,27 +728,48 @@ describe("NotebookSection states (N3, N7)", () => {
         return makeListResult({
           entries: [initialNote],
           total: 1,
-          counts: { principles: 2, lessons: 0, notes: 1, coachNotes: 0, gameNotes: 0 },
+          counts: {
+            principles: 2,
+            lessons: 0,
+            notes: 1,
+            coachNotes: 0,
+            gameNotes: 0,
+            procedures: 0,
+          },
         });
       }
       if (query.offset > 0) {
         return makeListResult({
           entries: [secondPagePrinciple],
           total: 2,
-          counts: { principles: 2, lessons: 0, notes: 1, coachNotes: 0, gameNotes: 0 },
+          counts: {
+            principles: 2,
+            lessons: 0,
+            notes: 1,
+            coachNotes: 0,
+            gameNotes: 0,
+            procedures: 0,
+          },
         });
       }
       if (query.includeArchived) {
         return makeListResult({
           entries: [initialPrinciple, archivedPrinciple],
           total: 2,
-          counts: { principles: 2, lessons: 0, notes: 1, coachNotes: 0, gameNotes: 0 },
+          counts: {
+            principles: 2,
+            lessons: 0,
+            notes: 1,
+            coachNotes: 0,
+            gameNotes: 0,
+            procedures: 0,
+          },
         });
       }
       return makeListResult({
         entries: [initialPrinciple],
         total: 2,
-        counts: { principles: 2, lessons: 0, notes: 1, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 2, lessons: 0, notes: 1, coachNotes: 0, gameNotes: 0, procedures: 0 },
         groups: ["Opening"],
       });
     });
@@ -773,6 +824,7 @@ describe("NotebookSection states (N3, N7)", () => {
       orientation: null,
       lineSan: [],
       pictureId: null,
+      whenToUse: null,
     });
     expect(document.querySelector('[data-testid="notebook-entry-dialog"]')).toBeNull();
 
@@ -810,6 +862,7 @@ describe("NotebookSection states (N3, N7)", () => {
         orientation: null,
         lineSan: [],
         pictureId: null,
+        whenToUse: null,
       },
       { kind: "loaded", updatedAt: 1700000000000 },
     );
@@ -923,6 +976,7 @@ describe("NotebookSection states (N3, N7)", () => {
       orientation: null,
       lineSan: [],
       pictureId: null,
+      whenToUse: null,
     });
   });
 
@@ -960,7 +1014,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [validLesson, badPositionLesson, badLineLesson],
         total: 3,
-        counts: { principles: 0, lessons: 3, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 0, lessons: 3, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
       }),
     );
     mocks.createTab.mockResolvedValue("tab-new-1");
@@ -1033,7 +1087,7 @@ describe("NotebookSection states (N3, N7)", () => {
   test("lesson dialog validates position and line, supports flip and clear line, and saves normalised lesson", async () => {
     mocks.notebookListEntries.mockResolvedValue(
       makeListResult({
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
       }),
     );
     const store = createTestStore();
@@ -1144,6 +1198,7 @@ describe("NotebookSection states (N3, N7)", () => {
       orientation: "black",
       lineSan: ["e4", "e5"],
       pictureId: null,
+      whenToUse: null,
     });
   });
 
@@ -1161,7 +1216,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [lesson],
         total: 1,
-        counts: { principles: 0, lessons: 1, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 0, lessons: 1, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
       }),
     );
 
@@ -1211,7 +1266,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [lesson],
         total: 1,
-        counts: { principles: 0, lessons: 1, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 0, lessons: 1, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
       }),
     );
     const store = createTestStore();
@@ -1250,7 +1305,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [lesson],
         total: 1,
-        counts: { principles: 0, lessons: 1, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 0, lessons: 1, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
       }),
     );
 
@@ -1305,6 +1360,7 @@ describe("NotebookSection states (N3, N7)", () => {
         orientation: "white",
         lineSan: ["Bd7", "a3", "Rc8"],
         pictureId: null,
+        whenToUse: null,
       },
       { kind: "loaded", updatedAt: 1700000000000 },
     );
@@ -1412,7 +1468,7 @@ describe("NotebookSection export, backup date, and recovery (N5, N7)", () => {
       makeListResult({
         entries: [makeEntry({ id: "restored-1", title: "Restored principle" })],
         total: 1,
-        counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
         latestBackupDate: "2026-11-27",
       }),
     );
@@ -1666,7 +1722,7 @@ describe("NotebookSection kind descriptions", () => {
     return makeListResult({
       entries: [],
       total: 0,
-      counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+      counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1, procedures: 0 },
     });
   }
 
@@ -1822,7 +1878,7 @@ describe("NotebookSection kind descriptions", () => {
     mocks.notebookListGameNotes.mockResolvedValue({
       notes: [],
       total: 0,
-      counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+      counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
       categories: [],
       latestBackupDate: null,
     });
@@ -1881,7 +1937,7 @@ describe("Coach's notes tab and writer badge", () => {
       makeListResult({
         entries: [],
         total: 0,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 3, gameNotes: 0 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 3, gameNotes: 0, procedures: 0 },
       }),
     );
     await renderNotebook();
@@ -1896,7 +1952,14 @@ describe("Coach's notes tab and writer badge", () => {
         makeListResult({
           entries: [makeEntry({ id: "p-1", title: "Default principle" })],
           total: 1,
-          counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 2, gameNotes: 0 },
+          counts: {
+            principles: 1,
+            lessons: 0,
+            notes: 0,
+            coachNotes: 2,
+            gameNotes: 0,
+            procedures: 0,
+          },
         }),
       );
 
@@ -1944,7 +2007,7 @@ describe("Coach's notes tab and writer badge", () => {
       makeListResult({
         entries: [coachNoteEntry],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 1, gameNotes: 0 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 1, gameNotes: 0, procedures: 0 },
       }),
     );
     // First change-list load fails; notes above must stay intact.
@@ -1998,7 +2061,7 @@ describe("Coach's notes tab and writer badge", () => {
       makeListResult({
         entries: [editedEntry],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 1, gameNotes: 0 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 1, gameNotes: 0, procedures: 0 },
       }),
     );
     await act(async () => {
@@ -2030,7 +2093,7 @@ describe("Coach's notes tab and writer badge", () => {
       makeListResult({
         entries: [],
         total: 0,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
       }),
     );
 
@@ -2087,7 +2150,7 @@ describe("Coach's notes tab and writer badge", () => {
       makeListResult({
         entries: [],
         total: 0,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
       }),
     );
 
@@ -2199,7 +2262,14 @@ describe("Coach's notes tab and writer badge", () => {
         makeListResult({
           entries: [],
           total: 0,
-          counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+          counts: {
+            principles: 0,
+            lessons: 0,
+            notes: 0,
+            coachNotes: 0,
+            gameNotes: 0,
+            procedures: 0,
+          },
         }),
       );
       mocks.notebookListCoachChanges.mockRejectedValueOnce(new NotebookCommandError(fatalCode));
@@ -2234,7 +2304,7 @@ describe("Coach's notes tab and writer badge", () => {
       makeListResult({
         entries: [initialEntry],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 1, gameNotes: 0 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 1, gameNotes: 0, procedures: 0 },
       }),
     );
     mocks.notebookListCoachChanges.mockResolvedValue([]);
@@ -2253,7 +2323,7 @@ describe("Coach's notes tab and writer badge", () => {
       makeListResult({
         entries: [addedEntry, initialEntry],
         total: 2,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 2, gameNotes: 0 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 2, gameNotes: 0, procedures: 0 },
       }),
     );
     await act(async () => {
@@ -2272,7 +2342,7 @@ describe("Coach's notes tab and writer badge", () => {
       makeListResult({
         entries: [shown],
         total: 1,
-        counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
       }),
     );
     const store = createTestStore();
@@ -2294,7 +2364,14 @@ describe("Coach's notes tab and writer badge", () => {
         makeListResult({
           entries: [shown, makeEntry({ id: "p-added", title: "Added principle" })],
           total: 2,
-          counts: { principles: 2, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+          counts: {
+            principles: 2,
+            lessons: 0,
+            notes: 0,
+            coachNotes: 0,
+            gameNotes: 0,
+            procedures: 0,
+          },
         }),
       ),
     );
@@ -2335,7 +2412,7 @@ describe("Coach's notes tab and writer badge", () => {
       makeListResult({
         entries: entries.slice(offset, offset + 2),
         total: 3,
-        counts: { principles: 3, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 3, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
       });
     mocks.notebookListEntries.mockImplementation(async ({ offset }: { offset: number }) =>
       page(offset),
@@ -2360,7 +2437,7 @@ describe("Coach's notes tab and writer badge", () => {
   test("an empty tab stays empty through a reload, with no spinner in between (2026-12-10)", async () => {
     mocks.notebookListEntries.mockResolvedValue(
       makeListResult({
-        counts: { principles: 0, lessons: 0, notes: 1, coachNotes: 0, gameNotes: 0 },
+        counts: { principles: 0, lessons: 0, notes: 1, coachNotes: 0, gameNotes: 0, procedures: 0 },
       }),
     );
     const store = createTestStore();

@@ -1571,7 +1571,14 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             result: {
                 entries: [],
                 total: 0,
-                counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+                counts: {
+                    principles: 0,
+                    lessons: 0,
+                    notes: 0,
+                    coachNotes: 0,
+                    gameNotes: 0,
+                    procedures: 0,
+                },
                 focusCount: 0,
                 groups: [],
                 latestBackupDate: null,
@@ -1703,7 +1710,14 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             result: {
                 notes: [],
                 total: 0,
-                counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+                counts: {
+                    principles: 0,
+                    lessons: 0,
+                    notes: 0,
+                    coachNotes: 0,
+                    gameNotes: 0,
+                    procedures: 0,
+                },
                 categories: [
                     { id: "cat-1", name: "Own candidate move missed", sortOrder: 0 },
                     { id: "cat-2", name: "Opponent's candidate move missed", sortOrder: 1 },

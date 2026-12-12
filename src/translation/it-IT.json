@@ -1225,6 +1225,7 @@
     "Coach.Notebook.Kind.Lesson": "Lezione",
     "Coach.Notebook.Kind.Note": "Nota",
     "Coach.Notebook.Kind.Principle": "Principio",
+    "Coach.Notebook.Kind.Procedure": "Procedura",
     "Coach.Notebook.KindDescription.CoachNote": "Note che il coach scrive su di te: obiettivi, abitudini e schemi ricorrenti nelle tue partite. Puoi modificarle, archiviarle, eliminarle o annullarle.",
     "Coach.Notebook.KindDescription.GameNote": "La tua nota su una partita: la conclusione, gli spunti per tipo di errore e come hai rispettato i principi in evidenza.",
     "Coach.Notebook.KindDescription.Lesson": "Ciò che hai imparato da una posizione, con una linea facoltativa e cosa ricordare; si apre sulla scacchiera.",

@@ -1225,6 +1225,7 @@
     "Coach.Notebook.Kind.Lesson": "Lição",
     "Coach.Notebook.Kind.Note": "Nota",
     "Coach.Notebook.Kind.Principle": "Princípio",
+    "Coach.Notebook.Kind.Procedure": "Procedimento",
     "Coach.Notebook.KindDescription.CoachNote": "Notas que o treinador escreve sobre ti — objetivos, hábitos e padrões nas tuas partidas. Podes editá-las, arquivá-las, eliminá-las ou desfazê-las.",
     "Coach.Notebook.KindDescription.GameNote": "A sua nota sobre uma partida: a conclusão, lições por tipo de erro e como cumpriu os princípios em foco.",
     "Coach.Notebook.KindDescription.Lesson": "O que aprendeu com uma posição, com uma linha opcional e o que recordar; abre-se no tabuleiro.",

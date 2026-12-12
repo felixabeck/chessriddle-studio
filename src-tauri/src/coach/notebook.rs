@@ -85,7 +85,8 @@ const SCHEMA_VERSION_V9: i32 = 9;
 const SCHEMA_VERSION_V10: i32 = 10;
 const SCHEMA_VERSION_V11: i32 = 11;
 const SCHEMA_VERSION_V12: i32 = 12;
-const SCHEMA_VERSION: i32 = 13;
+const SCHEMA_VERSION_V13: i32 = 13;
+const SCHEMA_VERSION: i32 = 14;
 const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -157,6 +158,9 @@ const NOTEBOOK_V10_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 const NOTEBOOK_V11_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 /// Schema 13 adds nullable origin columns on GameNotes, so version 12 requires the same tables.
 const NOTEBOOK_V12_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+/// Schema 14 rebuilds Entries and CoachChanges under the same names, so version 13 requires the
+/// same tables.
+const NOTEBOOK_V13_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -199,6 +203,8 @@ const MIGRATION_V12_BACKUP_NAME: &str = "notebook-before-v12.db3";
 const MIGRATION_V12_TMP_NAME: &str = "notebook-before-v12.tmp";
 const MIGRATION_V13_BACKUP_NAME: &str = "notebook-before-v13.db3";
 const MIGRATION_V13_TMP_NAME: &str = "notebook-before-v13.tmp";
+const MIGRATION_V14_BACKUP_NAME: &str = "notebook-before-v14.db3";
+const MIGRATION_V14_TMP_NAME: &str = "notebook-before-v14.tmp";
 /// Maximum store changes of entries, profile fields and materials the Coach may make in a single
 /// turn (C2); game notes have their own cap.
 pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 6;
@@ -233,6 +239,8 @@ pub(crate) const MAX_ENTRIES: usize = 5_000;
 pub(crate) const MAX_GAME_NOTES: usize = 5_000;
 /// Maximum character count of an entry title (N1).
 pub(crate) const MAX_TITLE_CHARS: usize = 200;
+/// Maximum character count of a procedure's when-to-use line.
+pub(crate) const MAX_WHEN_TO_USE_CHARS: usize = 200;
 /// Maximum UTF-8 byte length of an entry body (16 KiB, N1).
 pub(crate) const MAX_BODY_BYTES: usize = 16 * 1024;
 /// Maximum character count of a group label (N1).
@@ -432,6 +440,7 @@ pub(crate) enum NotebookEntryKind {
     Lesson,
     Note,
     CoachNote,
+    Procedure,
 }
 
 impl NotebookEntryKind {
@@ -441,6 +450,7 @@ impl NotebookEntryKind {
             Self::Lesson => "lesson",
             Self::Note => "note",
             Self::CoachNote => "coachNote",
+            Self::Procedure => "procedure",
         }
     }
 
@@ -450,6 +460,7 @@ impl NotebookEntryKind {
             "lesson" => Ok(Self::Lesson),
             "note" => Ok(Self::Note),
             "coachNote" => Ok(Self::CoachNote),
+            "procedure" => Ok(Self::Procedure),
             other => Err(rusqlite::Error::FromSqlConversionFailure(
                 1,
                 rusqlite::types::Type::Text,
@@ -518,6 +529,8 @@ pub(crate) struct NotebookEntry {
     /// The Coach changed this entry the player wrote, and the player has not touched it since
     /// (step 21: `CoachChangeId` set on a `user` entry).
     pub(crate) coach_changed: bool,
+    /// When to use a procedure (required on that kind; `None` on every other kind).
+    pub(crate) when_to_use: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -528,6 +541,7 @@ pub(crate) struct NotebookKindCounts {
     pub(crate) notes: u32,
     pub(crate) coach_notes: u32,
     pub(crate) game_notes: u32,
+    pub(crate) procedures: u32,
 }
 
 /// Kind of store change recorded in `CoachChanges` (C2).
@@ -596,6 +610,8 @@ pub(crate) enum CoachChangeKind {
     SessionNote,
     /// A weekly or monthly review (area 3); `entry_id` is the review's id.
     Review,
+    /// A procedure (title, when-to-use, body) under Profile Coach notes.
+    Procedure,
 }
 
 impl CoachChangeKind {
@@ -614,6 +630,7 @@ impl CoachChangeKind {
             Self::Event => "event",
             Self::SessionNote => "sessionNote",
             Self::Review => "review",
+            Self::Procedure => "procedure",
         }
     }
 
@@ -632,6 +649,7 @@ impl CoachChangeKind {
             "event" => Ok(Self::Event),
             "sessionNote" => Ok(Self::SessionNote),
             "review" => Ok(Self::Review),
+            "procedure" => Ok(Self::Procedure),
             other => Err(rusqlite::Error::FromSqlConversionFailure(
                 5,
                 rusqlite::types::Type::Text,
@@ -651,6 +669,7 @@ impl CoachChangeKind {
             NotebookEntryKind::Lesson => Self::Lesson,
             NotebookEntryKind::Note => Self::Note,
             NotebookEntryKind::CoachNote => Self::CoachNote,
+            NotebookEntryKind::Procedure => Self::Procedure,
         }
     }
 }
@@ -681,6 +700,7 @@ pub(crate) struct CoachWriteEntryInput {
     pub(crate) title: String,
     pub(crate) body: String,
     pub(crate) group: Option<String>,
+    pub(crate) when_to_use: Option<String>,
 }
 
 /// Input for [`NotebookStore::coach_change_entry`] (C2, C4).
@@ -692,6 +712,8 @@ pub(crate) struct CoachChangeEntryInput {
     pub(crate) body: String,
     /// `None` keeps the entry's group; an empty text removes it (step 21).
     pub(crate) group: Option<String>,
+    /// Required on a procedure (same bounds as create); refused on every other kind when sent.
+    pub(crate) when_to_use: Option<String>,
 }
 
 /// Why the store refused a Coach change or archive of an entry (step 21, D), so the Coach can
@@ -794,6 +816,8 @@ pub(crate) struct CreateNotebookEntryInput {
     /// `Option` to `None`).
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) picture_id: Option<String>,
+    /// When to use a procedure; required for that kind, `None` for every other kind.
+    pub(crate) when_to_use: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -827,8 +851,8 @@ pub(crate) struct ImportCheckResult {
 }
 
 /// One entry an import saves: what the player could have typed. A principle, a lesson or a note;
-/// never a coach note. A lesson may carry the position the player confirmed from a picture of the
-/// document (plan 5c, V4), checked as every lesson's position is (`validate_lesson_fields`).
+/// never a coach note or a procedure. A lesson may carry the position the player confirmed from a
+/// picture of the document (plan 5c, V4), checked as every lesson's position is (`validate_lesson_fields`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ImportSaveEntry {
@@ -871,6 +895,10 @@ pub(crate) struct UpdateNotebookEntryInput {
     /// field can never be read as "remove".
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) picture_id: Option<String>,
+    /// When to use a procedure as it should be stored: `None` on every other kind. Required on
+    /// the wire (`deserialize_with` keeps serde from defaulting an absent `Option` to `None`).
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) when_to_use: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -1775,6 +1803,17 @@ impl NotebookStore {
         map_store_run_outcome(outcome)
     }
 
+    pub(crate) async fn get_entry(
+        self: &Arc<Self>,
+        id: String,
+    ) -> Result<Option<NotebookEntry>, NotebookError> {
+        validate_id(&id)?;
+        self.run_db("get_entry", move |open, _max_entries, _cancel| {
+            Ok(fetch_entry_by_id(&open.connection, &id)?)
+        })
+        .await
+    }
+
     pub(crate) async fn list_entries(
         self: &Arc<Self>,
         query: NotebookListQuery,
@@ -1796,6 +1835,7 @@ impl NotebookStore {
                 NotebookEntryKind::Lesson => counts.lessons,
                 NotebookEntryKind::Note => counts.notes,
                 NotebookEntryKind::CoachNote => counts.coach_notes,
+                NotebookEntryKind::Procedure => counts.procedures,
             };
 
             let focus_count: u32 = conn.query_row(
@@ -1810,7 +1850,7 @@ impl NotebookStore {
                 let mut stmt = conn.prepare(
                     "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
                             PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
-                            CoachChangeId \
+                            CoachChangeId, WhenToUse \
                      FROM Entries \
                      WHERE Kind = ?1 \
                        AND (?2 = 1 OR Archived = 0) \
@@ -1885,6 +1925,7 @@ impl NotebookStore {
             &input.line_san,
         )?;
         let picture_id = validate_picture_id(input.kind, input.picture_id)?;
+        let when_to_use = validate_when_to_use(input.kind, input.when_to_use)?;
         let position_fen = lesson.position_fen;
         let orientation = lesson.orientation;
         let line_san_db = if lesson.line_san.is_empty() {
@@ -1896,8 +1937,13 @@ impl NotebookStore {
         let id = Uuid::new_v4().to_string();
         let now = self.now_ms();
         let today = self.local_now().date();
-        let search_text =
-            build_search_text(&title, &input.body, group.as_deref(), source.as_deref());
+        let search_text = build_search_text(
+            &title,
+            &input.body,
+            group.as_deref(),
+            source.as_deref(),
+            when_to_use.as_deref(),
+        );
         let body = input.body;
         let kind = input.kind;
         let in_focus = input.in_focus;
@@ -1919,8 +1965,9 @@ impl NotebookStore {
             tx.execute(
                 "INSERT INTO Entries ( \
                     Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
-                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, PictureId \
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, PictureId, \
+                    WhenToUse \
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                 params![
                     &id,
                     kind.as_str(),
@@ -1936,6 +1983,7 @@ impl NotebookStore {
                     now,
                     now,
                     picture_id.as_deref(),
+                    when_to_use.as_deref(),
                 ],
             )?;
             let entry = fetch_entry_by_id(&tx, &id)?
@@ -2020,7 +2068,9 @@ impl NotebookStore {
             .ok_or(NotebookError::InvalidInput)?;
         let mut rows = Vec::with_capacity(entries.len());
         for entry in entries {
-            if entry.kind == NotebookEntryKind::CoachNote {
+            if entry.kind == NotebookEntryKind::CoachNote
+                || entry.kind == NotebookEntryKind::Procedure
+            {
                 return Err(NotebookError::InvalidInput);
             }
             let title = validate_title(&entry.title)?;
@@ -2029,7 +2079,7 @@ impl NotebookStore {
             let lesson =
                 validate_lesson_fields(entry.kind, &entry.position_fen, entry.orientation, &[])?;
             let search_text =
-                build_search_text(&title, &entry.body, group.as_deref(), Some(&source));
+                build_search_text(&title, &entry.body, group.as_deref(), Some(&source), None);
             rows.push((entry.kind, title, entry.body, group, lesson, search_text));
         }
         let now = self.now_ms();
@@ -2087,8 +2137,6 @@ impl NotebookStore {
 
         let now = self.now_ms();
         let today = self.local_now().date();
-        let search_text =
-            build_search_text(&title, &input.body, group.as_deref(), source.as_deref());
         let id = input.id;
         let body = input.body;
         let in_focus = input.in_focus;
@@ -2096,6 +2144,7 @@ impl NotebookStore {
         let raw_orientation = input.orientation;
         let raw_line_san = input.line_san;
         let raw_picture_id = input.picture_id;
+        let raw_when_to_use = input.when_to_use;
 
         self.run_db("update_entry", move |open, _max_entries, cancel| {
             let existing = fetch_entry_by_id(&open.connection, &id)?
@@ -2114,6 +2163,15 @@ impl NotebookStore {
             .map_err(StoreOpError::Domain)?;
             let picture_id =
                 validate_picture_id(existing.kind, raw_picture_id).map_err(StoreOpError::Domain)?;
+            let when_to_use = validate_when_to_use(existing.kind, raw_when_to_use)
+                .map_err(StoreOpError::Domain)?;
+            let search_text = build_search_text(
+                &title,
+                &body,
+                group.as_deref(),
+                source.as_deref(),
+                when_to_use.as_deref(),
+            );
             let position_fen = lesson.position_fen;
             let orientation = lesson.orientation;
             let line_san_db = if lesson.line_san.is_empty() {
@@ -2133,8 +2191,8 @@ impl NotebookStore {
                  SET Writer = 'user', CoachChangeId = NULL, Title = ?1, Body = ?2, GroupName = ?3, \
                      Source = ?4, InFocus = ?5, \
                      PositionFen = ?6, Orientation = ?7, LineSan = ?8, SearchText = ?9, UpdatedAt = ?10, \
-                     PictureId = ?11 \
-                 WHERE Id = ?12",
+                     PictureId = ?11, WhenToUse = ?12 \
+                 WHERE Id = ?13",
                 params![
                     &title,
                     &body,
@@ -2147,6 +2205,7 @@ impl NotebookStore {
                     &search_text,
                     now,
                     picture_id.as_deref(),
+                    when_to_use.as_deref(),
                     &id,
                 ],
             )?;
@@ -2268,7 +2327,7 @@ impl NotebookStore {
                 let mut stmt = open.connection.prepare(
                     "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
                             PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
-                            CoachChangeId \
+                            CoachChangeId, WhenToUse \
                      FROM Entries \
                      ORDER BY Archived ASC, InFocus DESC, (GroupName IS NOT NULL) ASC, \
                               LOWER(COALESCE(GroupName, '')) ASC, GroupName ASC, UpdatedAt DESC, Id ASC",
@@ -4533,9 +4592,9 @@ impl NotebookStore {
     // Coach memory writes, change log, and undo (C2)
     // -----------------------------------------------------------------------
 
-    /// Writes a new Coach-authored entry (`principle`, `note`, or `coachNote`) and records the
-    /// change in `CoachChanges` in the same transaction (C2). Refuses lessons with `InvalidInput`
-    /// and a 7th change in the same turn with `Full`.
+    /// Writes a new Coach-authored entry (`principle`, `note`, `coachNote`, or `procedure`) and
+    /// records the change in `CoachChanges` in the same transaction (C2). Refuses lessons with
+    /// `InvalidInput` and a 7th change in the same turn with `Full`.
     pub(crate) async fn coach_write_entry(
         self: &Arc<Self>,
         input: CoachWriteEntryInput,
@@ -4547,12 +4606,19 @@ impl NotebookStore {
         let title = validate_title(&input.title)?;
         validate_body(&input.body)?;
         let group = validate_optional_short(&input.group, MAX_GROUP_CHARS)?;
+        let when_to_use = validate_when_to_use(input.kind, input.when_to_use)?;
 
         let id = Uuid::new_v4().to_string();
         let change_id = Uuid::new_v4().to_string();
         let now = self.now_ms();
         let today = self.local_now().date();
-        let search_text = build_search_text(&title, &input.body, group.as_deref(), None);
+        let search_text = build_search_text(
+            &title,
+            &input.body,
+            group.as_deref(),
+            None,
+            when_to_use.as_deref(),
+        );
         let turn_id = input.turn_id;
         let kind = input.kind;
         let body = input.body;
@@ -4576,8 +4642,8 @@ impl NotebookStore {
             tx.execute(
                 "INSERT INTO Entries ( \
                     Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
-                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt \
-                 ) VALUES (?1, ?2, 'coach', ?3, ?4, ?5, NULL, 0, 0, NULL, NULL, NULL, ?6, ?7, ?8)",
+                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, WhenToUse \
+                 ) VALUES (?1, ?2, 'coach', ?3, ?4, ?5, NULL, 0, 0, NULL, NULL, NULL, ?6, ?7, ?8, ?9)",
                 params![
                     &id,
                     kind.as_str(),
@@ -4587,6 +4653,7 @@ impl NotebookStore {
                     &search_text,
                     now,
                     now,
+                    when_to_use.as_deref(),
                 ],
             )?;
             record_coach_change(
@@ -4606,6 +4673,7 @@ impl NotebookStore {
                     previous_coach_change_id: None,
                     previous_game_note: None,
                     previous_row: None,
+                    previous_when_to_use: None,
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4642,6 +4710,7 @@ impl NotebookStore {
             None => None,
             Some(_) => Some(validate_optional_short(&input.group, MAX_GROUP_CHARS)?),
         };
+        let requested_when_to_use = input.when_to_use;
 
         let change_id = Uuid::new_v4().to_string();
         let now = self.now_ms();
@@ -4663,17 +4732,25 @@ impl NotebookStore {
                 Err(refusal) => return Ok(CoachEntryOutcome::Refused(refusal)),
             };
             let group = new_group.unwrap_or_else(|| existing.group.clone());
+            let when_to_use = validate_when_to_use(existing.kind, requested_when_to_use)
+                .map_err(StoreOpError::Domain)?;
 
             maybe_run_daily_backup(open, today, cancel);
 
             let tx = open.connection.unchecked_transaction()?;
-            let search_text =
-                build_search_text(&title, &body, group.as_deref(), existing.source.as_deref());
+            let search_text = build_search_text(
+                &title,
+                &body,
+                group.as_deref(),
+                existing.source.as_deref(),
+                when_to_use.as_deref(),
+            );
             tx.execute(
                 "UPDATE Entries \
                  SET Title = ?1, Body = ?2, GroupName = ?3, SearchText = ?4, UpdatedAt = ?5, \
-                     CoachChangeId = CASE WHEN Writer = 'user' THEN ?6 ELSE CoachChangeId END \
-                 WHERE Id = ?7",
+                     CoachChangeId = CASE WHEN Writer = 'user' THEN ?6 ELSE CoachChangeId END, \
+                     WhenToUse = ?7 \
+                 WHERE Id = ?8",
                 params![
                     &title,
                     &body,
@@ -4681,6 +4758,7 @@ impl NotebookStore {
                     &search_text,
                     now,
                     &change_id,
+                    when_to_use.as_deref(),
                     &id
                 ],
             )?;
@@ -4701,6 +4779,7 @@ impl NotebookStore {
                     previous_coach_change_id: mark.as_deref(),
                     previous_game_note: None,
                     previous_row: None,
+                    previous_when_to_use: existing.when_to_use.as_deref(),
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4767,6 +4846,7 @@ impl NotebookStore {
                     previous_coach_change_id: mark.as_deref(),
                     previous_game_note: None,
                     previous_row: None,
+                    previous_when_to_use: None,
                 },
                 #[cfg(test)]
                 fail_log_insert,
@@ -4854,6 +4934,7 @@ impl NotebookStore {
                         previous_coach_change_id: None,
                         previous_game_note: None,
                         previous_row: None,
+                        previous_when_to_use: None,
                     },
                     #[cfg(test)]
                     false,
@@ -4997,7 +5078,7 @@ impl NotebookStore {
                     {training_entry_date} AS EntryDate \
                  FROM CoachChanges c \
                  LEFT JOIN Entries e \
-                     ON c.EntryKind IN ('principle', 'lesson', 'note', 'coachNote') \
+                     ON c.EntryKind IN ('principle', 'lesson', 'note', 'coachNote', 'procedure') \
                     AND e.Id = c.EntryId \
                  LEFT JOIN PlayerProfile pp ON c.EntryKind = 'profile' AND pp.Field = c.EntryId \
                  LEFT JOIN TrainingMaterials m ON c.EntryKind = 'material' AND m.Id = c.EntryId \
@@ -5491,6 +5572,7 @@ impl NotebookStore {
                     previous_coach_change_id: None,
                     previous_game_note: previous.as_deref(),
                     previous_row: None,
+                    previous_when_to_use: None,
                 },
                 #[cfg(test)]
                 false,
@@ -5544,32 +5626,47 @@ impl NotebookStore {
         self: &Arc<Self>,
         limit: u32,
     ) -> Result<Vec<NotebookEntry>, NotebookError> {
+        self.list_kind_by_recency(NotebookEntryKind::CoachNote, limit)
+            .await
+    }
+
+    /// Lists non-archived procedures ordered by most recently updated first (the procedures index).
+    pub(crate) async fn list_procedures_by_recency(
+        self: &Arc<Self>,
+        limit: u32,
+    ) -> Result<Vec<NotebookEntry>, NotebookError> {
+        self.list_kind_by_recency(NotebookEntryKind::Procedure, limit)
+            .await
+    }
+
+    async fn list_kind_by_recency(
+        self: &Arc<Self>,
+        kind: NotebookEntryKind,
+        limit: u32,
+    ) -> Result<Vec<NotebookEntry>, NotebookError> {
         if limit == 0 || limit > MAX_PAGE_LIMIT {
             return Err(NotebookError::InvalidInput);
         }
-        self.run_db(
-            "list_coach_notes_by_recency",
-            move |open, _max_entries, cancel| {
-                let mut stmt = open.connection.prepare(
-                    "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+        self.run_db("list_kind_by_recency", move |open, _max_entries, cancel| {
+            let mut stmt = open.connection.prepare(
+                "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
                             PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
-                            CoachChangeId \
+                            CoachChangeId, WhenToUse \
                      FROM Entries \
-                     WHERE Kind = 'coachNote' AND Archived = 0 \
+                     WHERE Kind = ?1 AND Archived = 0 \
                      ORDER BY UpdatedAt DESC, Id ASC \
-                     LIMIT ?1",
-                )?;
-                let rows = stmt.query_map(params![limit], row_to_entry)?;
-                let mut entries = Vec::new();
-                for row in rows {
-                    if cancel.is_cancelled() {
-                        return Err(StoreOpError::Cancelled);
-                    }
-                    entries.push(row?);
+                     LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![kind.as_str(), limit], row_to_entry)?;
+            let mut entries = Vec::new();
+            for row in rows {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
                 }
-                Ok(entries)
-            },
-        )
+                entries.push(row?);
+            }
+            Ok(entries)
+        })
         .await
     }
 
@@ -5583,7 +5680,7 @@ impl NotebookStore {
                 let mut stmt = open.connection.prepare(
                     "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
                         PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
-                        CoachChangeId \
+                        CoachChangeId, WhenToUse \
                  FROM Entries \
                  WHERE Kind = 'principle' AND Archived = 0 AND InFocus = 1 \
                  ORDER BY UpdatedAt DESC, Id ASC \
@@ -5678,6 +5775,7 @@ impl NotebookStore {
                         Some(PersonalSearchKind::Lesson) => Some("lesson"),
                         Some(PersonalSearchKind::Note) => Some("note"),
                         Some(PersonalSearchKind::CoachNote) => Some("coachNote"),
+                        Some(PersonalSearchKind::Procedure) => Some("procedure"),
                         Some(PersonalSearchKind::GameNote) | None => None,
                     };
                     let mut stmt = conn.prepare(
@@ -5702,6 +5800,7 @@ impl NotebookStore {
                                 "lesson" => PersonalSearchKind::Lesson,
                                 "note" => PersonalSearchKind::Note,
                                 "coachNote" => PersonalSearchKind::CoachNote,
+                                "procedure" => PersonalSearchKind::Procedure,
                                 other => {
                                     return Err(rusqlite::Error::FromSqlConversionFailure(
                                         1,
@@ -5864,6 +5963,7 @@ pub(crate) enum PersonalSearchKind {
     Lesson,
     Note,
     CoachNote,
+    Procedure,
     GameNote,
 }
 
@@ -5874,6 +5974,7 @@ impl PersonalSearchKind {
             Self::Lesson => "lesson",
             Self::Note => "note",
             Self::CoachNote => "coachNote",
+            Self::Procedure => "procedure",
             Self::GameNote => "gameNote",
         }
     }
@@ -6389,6 +6490,86 @@ const V13_ADDITIONS_SQL: &str = "\
     ALTER TABLE GameNotes ADD COLUMN OriginContentId TEXT; \
     ALTER TABLE GameNotes ADD COLUMN OriginRowNumberHint INTEGER;";
 
+/// Schema 14: procedure kind, WhenToUse on Entries, PreviousWhenToUse on CoachChanges. SQLite
+/// cannot widen a CHECK in place, so both tables are rebuilt.
+const V14_ADDITIONS_SQL: &str = "\
+    CREATE TABLE Entries_v14 ( \
+        Id TEXT PRIMARY KEY NOT NULL, \
+        Kind TEXT NOT NULL CHECK (Kind IN ('principle', 'lesson', 'note', 'coachNote', 'procedure')), \
+        Writer TEXT NOT NULL DEFAULT 'user' CHECK (Writer IN ('user', 'coach')), \
+        Title TEXT NOT NULL, \
+        Body TEXT NOT NULL, \
+        GroupName TEXT, \
+        Source TEXT, \
+        InFocus INTEGER NOT NULL DEFAULT 0 CHECK (InFocus IN (0, 1)), \
+        Archived INTEGER NOT NULL DEFAULT 0 CHECK (Archived IN (0, 1)), \
+        PositionFen TEXT, \
+        Orientation TEXT CHECK (Orientation IS NULL OR Orientation IN ('white', 'black')), \
+        LineSan TEXT, \
+        SearchText TEXT NOT NULL, \
+        CreatedAt INTEGER NOT NULL, \
+        UpdatedAt INTEGER NOT NULL, \
+        PictureId TEXT, \
+        CoachChangeId TEXT, \
+        WhenToUse TEXT, \
+        CHECK (Kind != 'lesson' OR Writer = 'user'), \
+        CHECK ((Kind = 'procedure' AND WhenToUse IS NOT NULL) \
+            OR (Kind != 'procedure' AND WhenToUse IS NULL)) \
+    ); \
+    INSERT INTO Entries_v14 ( \
+        Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+        PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, \
+        PictureId, CoachChangeId, WhenToUse \
+    ) \
+    SELECT \
+        Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+        PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, \
+        PictureId, CoachChangeId, NULL \
+    FROM Entries; \
+    DROP TABLE Entries; \
+    ALTER TABLE Entries_v14 RENAME TO Entries; \
+    CREATE INDEX EntriesListOrder \
+        ON Entries(Kind, Archived, InFocus DESC, GroupName, UpdatedAt DESC, Id ASC); \
+    CREATE TABLE CoachChanges_v14 ( \
+        Seq INTEGER PRIMARY KEY AUTOINCREMENT, \
+        Id TEXT NOT NULL UNIQUE, \
+        ChangedAt INTEGER NOT NULL, \
+        TurnId TEXT NOT NULL, \
+        Action TEXT NOT NULL CHECK (Action IN ('written', 'changed', 'archived', 'deleted')), \
+        EntryId TEXT NOT NULL, \
+        EntryKind TEXT NOT NULL CHECK (EntryKind IN ( \
+            'principle', 'lesson', 'note', 'coachNote', 'profile', 'material', 'gameNote', \
+            'gameComment', 'plan', 'task', 'event', 'sessionNote', 'review', 'procedure' \
+        )), \
+        EntryTitle TEXT NOT NULL, \
+        PreviousTitle TEXT, \
+        PreviousBody TEXT, \
+        PreviousGroup TEXT, \
+        PreviousWriter TEXT CHECK (PreviousWriter IS NULL OR PreviousWriter IN ('user', 'coach')), \
+        PreviousCoachChangeId TEXT, \
+        PreviousGameNote TEXT, \
+        PreviousGame TEXT, \
+        PreviousRow TEXT, \
+        PreviousWhenToUse TEXT, \
+        Undone INTEGER NOT NULL DEFAULT 0 CHECK (Undone IN (0, 1)) \
+    ); \
+    INSERT INTO CoachChanges_v14 ( \
+        Seq, Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+        PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
+        PreviousGameNote, PreviousGame, PreviousRow, PreviousWhenToUse, Undone \
+    ) \
+    SELECT \
+        Seq, Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+        PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
+        PreviousGameNote, PreviousGame, PreviousRow, NULL, Undone \
+    FROM CoachChanges; \
+    DROP TABLE CoachChanges; \
+    ALTER TABLE CoachChanges_v14 RENAME TO CoachChanges; \
+    CREATE INDEX CoachChangesByTurn \
+        ON CoachChanges(TurnId, Seq DESC); \
+    CREATE INDEX CoachChangesByEntry \
+        ON CoachChanges(EntryId, Seq DESC);";
+
 fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
@@ -6408,6 +6589,7 @@ fn notebook_schema_sql() -> String {
          {V11_ADDITIONS_SQL} \
          {V12_ADDITIONS_SQL} \
          {V13_ADDITIONS_SQL} \
+         {V14_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
@@ -6540,6 +6722,31 @@ fn notebook_v12_schema_sql() -> String {
          {V11_ADDITIONS_SQL} \
          {V12_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION_V12}; \
+         COMMIT;"
+    )
+}
+
+#[cfg(test)]
+fn notebook_v13_schema_sql() -> String {
+    format!(
+        "PRAGMA journal_mode=DELETE; \
+         PRAGMA synchronous=NORMAL; \
+         PRAGMA temp_store=FILE; \
+         BEGIN IMMEDIATE; \
+         {V1_ENTRIES_SCHEMA_SQL} \
+         {V2_ADDITIONS_SQL} \
+         {V3_ADDITIONS_SQL} \
+         {V4_ADDITIONS_SQL} \
+         {V5_ADDITIONS_SQL} \
+         {V6_ADDITIONS_SQL} \
+         {V7_ADDITIONS_SQL} \
+         {V8_ADDITIONS_SQL} \
+         {V9_ADDITIONS_SQL} \
+         {V10_ADDITIONS_SQL} \
+         {V11_ADDITIONS_SQL} \
+         {V12_ADDITIONS_SQL} \
+         {V13_ADDITIONS_SQL} \
+         PRAGMA user_version = {SCHEMA_VERSION_V13}; \
          COMMIT;"
     )
 }
@@ -6735,11 +6942,19 @@ const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V12,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V13,
         from_required_tables: NOTEBOOK_V12_REQUIRED_TABLES,
         additions_sql: V13_ADDITIONS_SQL,
         backup_name: MIGRATION_V13_BACKUP_NAME,
         tmp_name: MIGRATION_V13_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V13,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V13_REQUIRED_TABLES,
+        additions_sql: V14_ADDITIONS_SQL,
+        backup_name: MIGRATION_V14_BACKUP_NAME,
+        tmp_name: MIGRATION_V14_TMP_NAME,
     },
 ];
 
@@ -7057,7 +7272,8 @@ fn open_notebook_store(
                     found @ (SCHEMA_VERSION_V1 | SCHEMA_VERSION_V2 | SCHEMA_VERSION_V3
                     | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5 | SCHEMA_VERSION_V6
                     | SCHEMA_VERSION_V7 | SCHEMA_VERSION_V8 | SCHEMA_VERSION_V9
-                    | SCHEMA_VERSION_V10 | SCHEMA_VERSION_V11 | SCHEMA_VERSION_V12),
+                    | SCHEMA_VERSION_V10 | SCHEMA_VERSION_V11 | SCHEMA_VERSION_V12
+                    | SCHEMA_VERSION_V13),
                 ..
             }) => migrate_notebook_from(
                 dir,
@@ -7753,6 +7969,11 @@ fn append_markdown_entry(
         out.push_str(&escape_markdown_inline(source));
         out.push('\n');
     }
+    if let Some(when_to_use) = entry.when_to_use.as_deref() {
+        out.push_str("- When to use: ");
+        out.push_str(&escape_markdown_inline(when_to_use));
+        out.push('\n');
+    }
     out.push_str("- Created: ");
     out.push_str(&format_local_date(local_day, entry.created_at));
     out.push('\n');
@@ -8305,6 +8526,7 @@ fn build_notebook_markdown(
         (NotebookEntryKind::Lesson, "Lessons"),
         (NotebookEntryKind::Note, "Notes"),
         (NotebookEntryKind::CoachNote, "Coach's notes"),
+        (NotebookEntryKind::Procedure, "Procedures"),
     ];
 
     for (kind, heading) in kind_sections {
@@ -8476,6 +8698,7 @@ fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<NotebookEntry> {
         updated_at: updated_at as f64,
         picture_id: row.get(14)?,
         coach_changed: writer == NotebookEntryWriter::User && coach_change_id.is_some(),
+        when_to_use: row.get(16)?,
     })
 }
 
@@ -8493,6 +8716,7 @@ struct StoredCoachChangeRow {
     previous_game_note: Option<String>,
     /// The training item a change or delete replaced (area 3, schema 12).
     previous_row: Option<String>,
+    previous_when_to_use: Option<String>,
     entry_title: String,
     turn_id: String,
 }
@@ -8537,6 +8761,7 @@ struct NewCoachChange<'a> {
     previous_game_note: Option<&'a str>,
     /// The training item a Coach change or delete replaced, as JSON (schema 12).
     previous_row: Option<&'a str>,
+    previous_when_to_use: Option<&'a str>,
 }
 
 /// What the Coach is about to do with an entry (step 21, D): only an archive is refused for a
@@ -8862,7 +9087,7 @@ fn read_coach_change_row(
     conn.query_row(
         "SELECT Seq, Action, EntryId, PreviousTitle, PreviousBody, PreviousGroup, Undone, \
                 EntryKind, PreviousWriter, PreviousCoachChangeId, PreviousGameNote, EntryTitle, \
-                TurnId, PreviousRow \
+                TurnId, PreviousRow, PreviousWhenToUse \
          FROM CoachChanges WHERE Id = ?1",
         params![change_id],
         |row| {
@@ -8888,6 +9113,7 @@ fn read_coach_change_row(
                 entry_title: row.get(11)?,
                 turn_id: row.get(12)?,
                 previous_row: row.get(13)?,
+                previous_when_to_use: row.get(14)?,
             })
         },
     )
@@ -8951,7 +9177,8 @@ fn undo_one_coach_change(
         CoachChangeKind::Principle
         | CoachChangeKind::Lesson
         | CoachChangeKind::Note
-        | CoachChangeKind::CoachNote => {
+        | CoachChangeKind::CoachNote
+        | CoachChangeKind::Procedure => {
             undo_coach_entry(conn, &record, change_id, now)?;
             None
         }
@@ -9002,17 +9229,29 @@ fn undo_coach_entry(
                 );
                 return Err(StoreOpError::Domain(NotebookError::Storage));
             };
+            if existing.kind == NotebookEntryKind::Procedure
+                && record.previous_when_to_use.is_none()
+            {
+                log::warn!(
+                    "notebook: coach change record {} of turn {} for entry {} is missing previous when-to-use (category=coach_change_corrupt)",
+                    change_id,
+                    record.turn_id,
+                    record.entry_id
+                );
+                return Err(StoreOpError::Domain(NotebookError::Storage));
+            };
             let search_text = build_search_text(
                 prev_title,
                 prev_body,
                 record.previous_group.as_deref(),
                 existing.source.as_deref(),
+                record.previous_when_to_use.as_deref(),
             );
             conn.execute(
                 "UPDATE Entries \
                  SET Title = ?1, Body = ?2, GroupName = ?3, SearchText = ?4, \
-                     UpdatedAt = ?5, CoachChangeId = ?6 \
-                 WHERE Id = ?7",
+                     UpdatedAt = ?5, CoachChangeId = ?6, WhenToUse = ?7 \
+                 WHERE Id = ?8",
                 params![
                     prev_title,
                     prev_body,
@@ -9020,6 +9259,7 @@ fn undo_coach_entry(
                     &search_text,
                     now,
                     record.previous_coach_change_id.as_deref(),
+                    record.previous_when_to_use.as_deref(),
                     &record.entry_id,
                 ],
             )?;
@@ -9309,8 +9549,8 @@ fn record_coach_change(
         "INSERT INTO CoachChanges ( \
             Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
             PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, PreviousCoachChangeId, \
-            PreviousGameNote, PreviousRow, Undone \
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0)",
+            PreviousGameNote, PreviousRow, PreviousWhenToUse, Undone \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 0)",
         params![
             change.change_id,
             change.changed_at,
@@ -9326,6 +9566,7 @@ fn record_coach_change(
             change.previous_coach_change_id,
             change.previous_game_note,
             change.previous_row,
+            change.previous_when_to_use,
         ],
     )?;
     prune_coach_changes_log(tx)?;
@@ -9338,8 +9579,8 @@ fn ensure_coach_turn_change_capacity(
 ) -> Result<(), StoreOpError<NotebookError>> {
     let count: i64 = tx.query_row(
         "SELECT COUNT(*) FROM CoachChanges \
-         WHERE TurnId = ?1 AND EntryKind IN ('principle', 'lesson', 'note', 'coachNote', 'profile', \
-             'material') \
+         WHERE TurnId = ?1 AND EntryKind IN ('principle', 'lesson', 'note', 'coachNote', 'procedure', \
+             'profile', 'material') \
            AND NOT (EntryKind = 'material' AND Action = 'changed')",
         params![turn_id],
         |row| row.get(0),
@@ -9388,7 +9629,7 @@ fn fetch_entry_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<Not
     conn.query_row(
         "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
                 PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt, PictureId, \
-                CoachChangeId \
+                CoachChangeId, WhenToUse \
          FROM Entries WHERE Id = ?1",
         params![id],
         row_to_entry,
@@ -9416,6 +9657,29 @@ fn validate_required_short(raw: &str, max_chars: usize) -> Result<String, Notebo
 
 fn validate_title(title: &str) -> Result<String, NotebookError> {
     validate_required_short(title, MAX_TITLE_CHARS)
+}
+
+fn validate_when_to_use(
+    kind: NotebookEntryKind,
+    when_to_use: Option<String>,
+) -> Result<Option<String>, NotebookError> {
+    match kind {
+        NotebookEntryKind::Procedure => {
+            let Some(raw) = when_to_use else {
+                return Err(NotebookError::InvalidInput);
+            };
+            Ok(Some(validate_required_short(&raw, MAX_WHEN_TO_USE_CHARS)?))
+        }
+        _ => {
+            if when_to_use
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty())
+            {
+                return Err(NotebookError::InvalidInput);
+            }
+            Ok(None)
+        }
+    }
 }
 
 fn validate_body(body: &str) -> Result<(), NotebookError> {
@@ -9533,9 +9797,20 @@ fn normalize_search(value: Option<&str>) -> Result<Option<String>, NotebookError
     Ok(Some(trimmed.to_lowercase()))
 }
 
-fn build_search_text(title: &str, body: &str, group: Option<&str>, source: Option<&str>) -> String {
+fn build_search_text(
+    title: &str,
+    body: &str,
+    group: Option<&str>,
+    source: Option<&str>,
+    when_to_use: Option<&str>,
+) -> String {
     let mut combined = String::with_capacity(
-        title.len() + body.len() + group.map_or(0, str::len) + source.map_or(0, str::len) + 3,
+        title.len()
+            + body.len()
+            + group.map_or(0, str::len)
+            + source.map_or(0, str::len)
+            + when_to_use.map_or(0, str::len)
+            + 4,
     );
     combined.push_str(title);
     combined.push('\n');
@@ -9547,6 +9822,10 @@ fn build_search_text(title: &str, body: &str, group: Option<&str>, source: Optio
     combined.push('\n');
     if let Some(s) = source {
         combined.push_str(s);
+    }
+    combined.push('\n');
+    if let Some(when) = when_to_use {
+        combined.push_str(when);
     }
     combined.to_lowercase()
 }
@@ -10152,6 +10431,7 @@ fn count_notebook_kinds(
     let mut lessons: u32 = 0;
     let mut notes: u32 = 0;
     let mut coach_notes: u32 = 0;
+    let mut procedures: u32 = 0;
     {
         let mut stmt = conn.prepare(
             "SELECT Kind, COUNT(*) FROM Entries \
@@ -10172,6 +10452,7 @@ fn count_notebook_kinds(
                 "lesson" => lessons = count,
                 "note" => notes = count,
                 "coachNote" => coach_notes = count,
+                "procedure" => procedures = count,
                 _ => {}
             }
         }
@@ -10188,6 +10469,7 @@ fn count_notebook_kinds(
         notes,
         coach_notes,
         game_notes,
+        procedures,
     })
 }
 
@@ -11932,6 +12214,7 @@ mod tests {
             orientation: None,
             line_san: Vec::new(),
             picture_id: None,
+            when_to_use: None,
         }
     }
 
@@ -11947,6 +12230,23 @@ mod tests {
             orientation: None,
             line_san: Vec::new(),
             picture_id: None,
+            when_to_use: None,
+        }
+    }
+
+    fn procedure_input(title: &str) -> CreateNotebookEntryInput {
+        CreateNotebookEntryInput {
+            kind: NotebookEntryKind::Procedure,
+            title: title.into(),
+            body: "Read the matching procedure before the task.".into(),
+            group: None,
+            source: None,
+            in_focus: false,
+            position_fen: None,
+            orientation: None,
+            line_san: Vec::new(),
+            picture_id: None,
+            when_to_use: Some("When the player asks for a review.".into()),
         }
     }
 
@@ -11962,6 +12262,7 @@ mod tests {
             orientation: Some(BoardOrientation::Black),
             line_san: vec!["c5".into(), "Nf3".into()],
             picture_id: None,
+            when_to_use: None,
         }
     }
 
@@ -11977,6 +12278,7 @@ mod tests {
             orientation: None,
             line_san: Vec::new(),
             picture_id: None,
+            when_to_use: None,
         }
     }
 
@@ -12182,6 +12484,7 @@ mod tests {
                 orientation: None,
                 line_san: Vec::new(),
                 picture_id: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -12206,6 +12509,7 @@ mod tests {
                     orientation: None,
                     line_san: Vec::new(),
                     picture_id: None,
+                    when_to_use: None,
                 },
                 EditBase::Replace,
             )
@@ -12310,6 +12614,7 @@ mod tests {
                     orientation: None,
                     line_san: Vec::new(),
                     picture_id: None,
+                    when_to_use: None,
                 },
                 EditBase::Replace,
             )
@@ -12445,6 +12750,7 @@ mod tests {
                 notes: 1,
                 coach_notes: 0,
                 game_notes: 0,
+                procedures: 0,
             }
         );
         assert_eq!(page1.focus_count, 1);
@@ -12746,6 +13052,7 @@ mod tests {
                 orientation: None,
                 line_san: Vec::new(),
                 picture_id: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -12778,6 +13085,7 @@ mod tests {
                 notes: 0,
                 coach_notes: 0,
                 game_notes: 0,
+                procedures: 0,
             }
         );
         let found = listed.entries.iter().find(|e| e.id == created.id).unwrap();
@@ -12799,6 +13107,7 @@ mod tests {
                     orientation: Some(BoardOrientation::White),
                     line_san: vec!["d6".into(), "d4".into(), "cxd4".into()],
                     picture_id: None,
+                    when_to_use: None,
                 },
                 EditBase::Replace,
             )
@@ -12820,6 +13129,7 @@ mod tests {
                     orientation: None,
                     line_san: Vec::new(),
                     picture_id: None,
+                    when_to_use: None,
                 },
                 EditBase::Replace,
             )
@@ -13639,6 +13949,10 @@ mod tests {
             .create_entry(note_input("Tournament reflection"))
             .await
             .unwrap();
+        store
+            .create_entry(procedure_input("Review games first"))
+            .await
+            .unwrap();
         let archived_note = store.create_entry(note_input("Old prep")).await.unwrap();
         store
             .set_entry_archived(archived_note.id, true)
@@ -13660,6 +13974,9 @@ mod tests {
         assert!(md.contains("- Line: 15... Bd7 16. a3 Rc8"));
         assert!(md.contains("## Notes"));
         assert!(md.contains("#### Tournament reflection"));
+        assert!(md.contains("## Procedures"));
+        assert!(md.contains("#### Review games first"));
+        assert!(md.contains("- When to use: When the player asks for a review."));
         assert!(md.contains("## Appendix: Archived"));
         assert!(md.contains("#### Old prep"));
     }
@@ -15315,6 +15632,7 @@ mod tests {
                 orientation: None,
                 line_san: vec![],
                 picture_id: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -15331,6 +15649,7 @@ mod tests {
                 orientation: None,
                 line_san: vec![],
                 picture_id: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -15456,6 +15775,7 @@ mod tests {
                 orientation: None,
                 line_san: vec![],
                 picture_id: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -15517,6 +15837,7 @@ mod tests {
                 orientation: None,
                 line_san: vec![],
                 picture_id: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -15532,6 +15853,7 @@ mod tests {
                 orientation: None,
                 line_san: vec![],
                 picture_id: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -18335,6 +18657,7 @@ mod tests {
                     title: "Not allowed".into(),
                     body: String::new(),
                     group: None,
+                    when_to_use: None,
                 })
                 .await,
             Err(NotebookError::InvalidInput)
@@ -18348,6 +18671,7 @@ mod tests {
                 title: "Calculate forcing moves".into(),
                 body: "Checks first.".into(),
                 group: Some("Tactics".into()),
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -18361,6 +18685,7 @@ mod tests {
                 title: "Endgame reminder".into(),
                 body: "Activate the king.".into(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -18373,6 +18698,7 @@ mod tests {
                 title: "Player profile".into(),
                 body: "Plays 15+10 rapid, wants to reach 1800.".into(),
                 group: Some("Goals".into()),
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -18387,6 +18713,7 @@ mod tests {
                 title: "Player profile updated".into(),
                 body: "Plays 15+10 rapid, 5 hours a week.".into(),
                 group: Some("Profile".into()),
+                when_to_use: None,
             })
             .await
             .unwrap()
@@ -18420,6 +18747,7 @@ mod tests {
                     title: "Nope".into(),
                     body: String::new(),
                     group: None,
+                    when_to_use: None,
                 })
                 .await,
             Ok(CoachEntryOutcome::Refused(CoachEntryRefusal::Archived))
@@ -18433,6 +18761,7 @@ mod tests {
                 title: "Sixth change".into(),
                 body: String::new(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -18446,6 +18775,7 @@ mod tests {
                     title: "Seventh change".into(),
                     body: String::new(),
                     group: None,
+                    when_to_use: None,
                 })
                 .await,
             Err(NotebookError::Full)
@@ -18458,6 +18788,7 @@ mod tests {
                     title: "Seventh via change".into(),
                     body: String::new(),
                     group: None,
+                    when_to_use: None,
                 })
                 .await,
             Err(NotebookError::Full)
@@ -18477,6 +18808,7 @@ mod tests {
                 title: "Fresh turn".into(),
                 body: String::new(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -18505,6 +18837,7 @@ mod tests {
             orientation: None,
             line_san: Vec::new(),
             picture_id: None,
+            when_to_use: None,
         }
     }
 
@@ -18520,6 +18853,7 @@ mod tests {
             orientation: entry.orientation,
             line_san: entry.line_san.clone(),
             picture_id: entry.picture_id.clone(),
+            when_to_use: None,
         }
     }
 
@@ -18542,6 +18876,7 @@ mod tests {
                 title: "Sharpened".into(),
                 body: "Mine, sharper".into(),
                 group: Some("Endgames".into()),
+                when_to_use: None,
             })
             .await
             .unwrap()
@@ -18584,6 +18919,7 @@ mod tests {
             title: title.into(),
             body: format!("{title} body"),
             group: None,
+            when_to_use: None,
         };
         store
             .coach_change_entry(change("First", "t1"))
@@ -18636,6 +18972,7 @@ mod tests {
                 title: "Lesson, clearer".into(),
                 body: "Why the knight goes to d5.".into(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap()
@@ -18700,6 +19037,7 @@ mod tests {
                 title: "Coach note 1".into(),
                 body: "Original".into(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -18723,6 +19061,7 @@ mod tests {
                 title: "Coach note 2".into(),
                 body: String::new(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -18738,6 +19077,7 @@ mod tests {
                 title: "Coach note 3".into(),
                 body: String::new(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -18769,6 +19109,7 @@ mod tests {
                 title: "Coach principle".into(),
                 body: String::new(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -18796,6 +19137,7 @@ mod tests {
                 title: "Initial title".into(),
                 body: "Initial body".into(),
                 group: Some("Initial group".into()),
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -18806,6 +19148,7 @@ mod tests {
                 title: "Changed title".into(),
                 body: "Changed body".into(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -18914,6 +19257,7 @@ mod tests {
                 title: "Will be deleted".into(),
                 body: String::new(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -18955,6 +19299,7 @@ mod tests {
                 title: "Base".into(),
                 body: String::new(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -18974,6 +19319,7 @@ mod tests {
                     title: format!("Title {i}"),
                     body: String::new(),
                     group: None,
+                    when_to_use: None,
                 })
                 .await
                 .unwrap();
@@ -19020,6 +19366,7 @@ mod tests {
                 orientation: None,
                 line_san: Vec::new(),
                 picture_id: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -19031,6 +19378,7 @@ mod tests {
                 title: "Time trouble pattern".into(),
                 body: "Often spends 8 minutes on move 12.".into(),
                 group: Some("Habits".into()),
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -19078,6 +19426,7 @@ mod tests {
                 title: "Earlier at higher timestamp".into(),
                 body: String::new(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -19100,6 +19449,7 @@ mod tests {
                     title: format!("Later {i}"),
                     body: String::new(),
                     group: None,
+                    when_to_use: None,
                 })
                 .await
                 .unwrap();
@@ -19134,6 +19484,7 @@ mod tests {
                     title: "Should roll back".into(),
                     body: "Never persisted".into(),
                     group: None,
+                    when_to_use: None,
                 })
                 .await,
             Err(NotebookError::Storage)
@@ -19153,6 +19504,7 @@ mod tests {
                 title: "Original".into(),
                 body: "Original body".into(),
                 group: Some("G1".into()),
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -19167,6 +19519,7 @@ mod tests {
                     title: "Mutated".into(),
                     body: "Mutated body".into(),
                     group: None,
+                    when_to_use: None,
                 })
                 .await,
             Err(NotebookError::Storage)
@@ -19601,6 +19954,10 @@ mod tests {
                 source(),
             ),
             (
+                vec![import_entry(NotebookEntryKind::Procedure, "p")],
+                source(),
+            ),
+            (
                 vec![import_entry(NotebookEntryKind::Note, "d")],
                 "s".repeat(MAX_SOURCE_CHARS + 1),
             ),
@@ -19931,7 +20288,8 @@ mod tests {
             |value: serde_json::Value| serde_json::from_value::<UpdateNotebookEntryInput>(value);
         let fields = serde_json::json!({
             "id": "e1", "title": "T", "body": "", "group": null, "source": null,
-            "inFocus": false, "positionFen": null, "orientation": null, "lineSan": []
+            "inFocus": false, "positionFen": null, "orientation": null, "lineSan": [],
+            "whenToUse": null
         });
         assert!(
             update(fields.clone()).is_err(),
@@ -19939,10 +20297,18 @@ mod tests {
         );
         let mut with_null = fields.clone();
         with_null["pictureId"] = serde_json::Value::Null;
-        assert_eq!(update(with_null).unwrap().picture_id, None);
-        let mut with_id = fields;
+        assert_eq!(update(with_null.clone()).unwrap().picture_id, None);
+        assert_eq!(update(with_null).unwrap().when_to_use, None);
+        let mut with_id = fields.clone();
         with_id["pictureId"] = serde_json::json!(photo_id('a'));
         assert_eq!(update(with_id).unwrap().picture_id, Some(photo_id('a')));
+        let mut without_when = fields.clone();
+        without_when["pictureId"] = serde_json::Value::Null;
+        without_when.as_object_mut().unwrap().remove("whenToUse");
+        assert!(
+            update(without_when).is_err(),
+            "an absent whenToUse is refused"
+        );
 
         let create = serde_json::json!({
             "kind": "lesson", "title": "T", "body": "", "group": null, "source": null,
@@ -20310,6 +20676,7 @@ mod tests {
                 title: "Not on the map".into(),
                 body: String::new(),
                 group: Some("Profile".into()),
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -20352,6 +20719,7 @@ mod tests {
             title: "Grouped".into(),
             body: "New words".into(),
             group: group.map(str::to_owned),
+            when_to_use: None,
         };
         let kept = store
             .coach_change_entry(change(None, "t1"))
@@ -20569,6 +20937,7 @@ mod tests {
                 title: "Calculate".into(),
                 body: "Coach body.".into(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap()
@@ -21104,6 +21473,7 @@ mod tests {
                 title: "Plays fast".into(),
                 body: "Seen in many games.".into(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -21131,6 +21501,7 @@ mod tests {
                 title: "Plays fast".into(),
                 body: "Seen often.".into(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -21544,6 +21915,238 @@ mod tests {
             .join(BACKUPS_DIR_NAME)
             .join(MIGRATION_V13_BACKUP_NAME)
             .exists());
+    }
+
+    #[tokio::test]
+    async fn migrates_a_v13_notebook_adding_procedure_kind_and_null_when_to_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v13_schema_sql()).unwrap();
+            conn.execute(
+                "INSERT INTO Entries ( \
+                    Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, \
+                    PictureId, CoachChangeId \
+                 ) VALUES ('e-v13', 'note', 'user', 'Old note', 'Body', NULL, NULL, 0, 0, \
+                    NULL, NULL, NULL, 'old note body', 1000, 1000, NULL, NULL)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO CoachChanges ( \
+                    Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, \
+                    PreviousTitle, PreviousBody, PreviousGroup, PreviousWriter, \
+                    PreviousCoachChangeId, PreviousGameNote, PreviousGame, PreviousRow, Undone \
+                 ) VALUES ('chg-v13', 1000, 't-v13', 'written', 'e-v13', 'note', 'Old note', \
+                    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0)",
+                [],
+            )
+            .unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let listed = store
+            .list_entries(default_query(NotebookEntryKind::Note))
+            .await
+            .unwrap();
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        assert_eq!(listed.entries.len(), 1);
+        assert_eq!(listed.entries[0].when_to_use, None);
+        assert_eq!(listed.counts.procedures, 0);
+        let migrated_change = store
+            .list_coach_changes(Some("t-v13".into()))
+            .await
+            .unwrap();
+        assert_eq!(migrated_change.len(), 1);
+        assert_eq!(migrated_change[0].id, "chg-v13");
+        assert_eq!(migrated_change[0].entry_kind, CoachChangeKind::Note);
+
+        let procedure = store
+            .create_entry(procedure_input("Review games"))
+            .await
+            .unwrap();
+        assert_eq!(procedure.kind, NotebookEntryKind::Procedure);
+        assert_eq!(
+            procedure.when_to_use.as_deref(),
+            Some("When the player asks for a review.")
+        );
+        let backup = coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V14_BACKUP_NAME);
+        assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V13);
+    }
+
+    #[tokio::test]
+    async fn a_failed_v14_migration_leaves_the_notebook_at_v13() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v13_schema_sql()).unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
+        assert_eq!(
+            store
+                .list_entries(default_query(NotebookEntryKind::Note))
+                .await,
+            Err(NotebookError::Unavailable)
+        );
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V13);
+        assert!(coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V14_BACKUP_NAME)
+            .exists());
+    }
+
+    #[tokio::test]
+    async fn procedure_when_to_use_is_required_and_refused_on_other_kinds() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        let mut missing = procedure_input("No when");
+        missing.when_to_use = None;
+        assert_eq!(
+            store.create_entry(missing).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let mut empty = procedure_input("Empty when");
+        empty.when_to_use = Some("   ".into());
+        assert_eq!(
+            store.create_entry(empty).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let mut too_long = procedure_input("Long when");
+        too_long.when_to_use = Some("w".repeat(MAX_WHEN_TO_USE_CHARS + 1));
+        assert_eq!(
+            store.create_entry(too_long).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let mut note = note_input("Not a procedure");
+        note.when_to_use = Some("Should refuse".into());
+        assert_eq!(
+            store.create_entry(note).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let created = store
+            .create_entry(procedure_input("Keep the king active"))
+            .await
+            .unwrap();
+        assert_eq!(
+            created.when_to_use.as_deref(),
+            Some("When the player asks for a review.")
+        );
+
+        let mut update = update_input(created.id.clone(), "Keep the king active");
+        update.body = created.body.clone();
+        update.when_to_use = None;
+        assert_eq!(
+            store.update_entry(update, EditBase::Replace).await,
+            Err(NotebookError::InvalidInput)
+        );
+    }
+
+    #[tokio::test]
+    async fn coach_write_change_and_undo_of_a_procedure_restores_when_to_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let written = store
+            .coach_write_entry(CoachWriteEntryInput {
+                turn_id: "turn-proc".into(),
+                kind: NotebookEntryKind::Procedure,
+                title: "Annotate first".into(),
+                body: "Read the game before commenting.".into(),
+                group: None,
+                when_to_use: Some("Before writing game comments.".into()),
+            })
+            .await
+            .unwrap();
+        assert_eq!(written.kind, NotebookEntryKind::Procedure);
+        assert_eq!(
+            written.when_to_use.as_deref(),
+            Some("Before writing game comments.")
+        );
+
+        let changed = store
+            .coach_change_entry(CoachChangeEntryInput {
+                turn_id: "turn-proc".into(),
+                id: written.id.clone(),
+                title: "Annotate first".into(),
+                body: "Read the game, then comment.".into(),
+                group: None,
+                when_to_use: Some("When the player asks for comments.".into()),
+            })
+            .await
+            .unwrap()
+            .done();
+        assert_eq!(
+            changed.when_to_use.as_deref(),
+            Some("When the player asks for comments.")
+        );
+
+        let change = store
+            .list_coach_changes(Some("turn-proc".into()))
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|row| row.action == CoachChangeAction::Changed)
+            .unwrap();
+        assert_eq!(change.entry_kind, CoachChangeKind::Procedure);
+        assert!(
+            change.can_undo,
+            "a Coach procedure change is undoable from the change list"
+        );
+        store.undo_coach_change(change.id).await.unwrap();
+        let restored = store
+            .list_entries_for_test(NotebookEntryKind::Procedure)
+            .await
+            .remove(0);
+        assert_eq!(
+            restored.when_to_use.as_deref(),
+            Some("Before writing game comments.")
+        );
+        assert_eq!(restored.body, "Read the game before commenting.");
+    }
+
+    #[tokio::test]
+    async fn search_notebook_finds_procedures_filtered_and_unfiltered() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let procedure = store
+            .create_entry(procedure_input("Endgame reviews"))
+            .await
+            .unwrap();
+        store.create_entry(note_input("Other")).await.unwrap();
+
+        let filtered = store
+            .search_notebook_for_coach(
+                Some("asks for a review".into()),
+                Some(PersonalSearchKind::Procedure),
+                20,
+            )
+            .await
+            .unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].id, procedure.id);
+        assert_eq!(filtered[0].kind, PersonalSearchKind::Procedure);
+
+        let unfiltered = store
+            .search_notebook_for_coach(None, None, 20)
+            .await
+            .unwrap();
+        assert!(unfiltered.iter().any(|hit| hit.id == procedure.id));
+        assert!(unfiltered
+            .iter()
+            .any(|hit| hit.kind == PersonalSearchKind::Note));
     }
 
     #[tokio::test]

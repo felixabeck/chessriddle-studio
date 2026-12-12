@@ -3053,6 +3053,7 @@ pub(crate) mod tests {
                     orientation: None,
                     line_san: Vec::new(),
                     picture_id: None,
+                    when_to_use: None,
                 })
                 .await
                 .unwrap();
@@ -3067,6 +3068,7 @@ pub(crate) mod tests {
                 title: "The player has five hours a week".into(),
                 body: String::new(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();
@@ -3092,6 +3094,7 @@ pub(crate) mod tests {
                 title: "Coach-written principle".into(),
                 body: String::new(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();

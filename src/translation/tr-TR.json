@@ -1173,6 +1173,7 @@
     "Coach.Notebook.Kind.Lesson": "Ders",
     "Coach.Notebook.Kind.Note": "Not",
     "Coach.Notebook.Kind.Principle": "İlke",
+    "Coach.Notebook.Kind.Procedure": "Yöntem",
     "Coach.Notebook.KindDescription.CoachNote": "Koçun senin hakkında yazdığı notlar — hedeflerin, alışkanlıkların ve oyunlarındaki tekrarlayan kalıplar. Bunları düzenleyebilir, arşivleyebilir, silebilir veya geri alabilirsin.",
     "Coach.Notebook.KindDescription.GameNote": "Bir oyun hakkındaki notun: sonuç, hata türüne göre çıkarımlar ve odaktaki ilkelerine nasıl uyduğun.",
     "Coach.Notebook.KindDescription.Lesson": "Tek bir konumdan öğrendiğin şey, isteğe bağlı bir varyant ve akılda tutulacaklarla; tahtada açılır.",

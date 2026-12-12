@@ -1121,6 +1121,7 @@
     "Coach.Notebook.Kind.Lesson": "课程",
     "Coach.Notebook.Kind.Note": "笔记",
     "Coach.Notebook.Kind.Principle": "原则",
+    "Coach.Notebook.Kind.Procedure": "流程",
     "Coach.Notebook.KindDescription.CoachNote": "教练为你记录的笔记——你的目标、习惯以及多盘对局中的规律。你可以编辑、归档、删除或撤销它们。",
     "Coach.Notebook.KindDescription.GameNote": "关于一盘对局的笔记：总结、按错误类型整理的要点，以及你如何遵守重点关注的原则。",
     "Coach.Notebook.KindDescription.Lesson": "你从一个局面中学到的东西，可附一段着法和要记住的要点；它会在棋盘上打开。",

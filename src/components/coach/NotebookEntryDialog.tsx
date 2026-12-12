@@ -45,7 +45,7 @@ import { NotebookKindDescription, notebookKindDescriptionId } from "./NotebookKi
 import { editBaseOf, isEditConflict } from "./editBase";
 import { useStoredPicture } from "./useStoredPicture";
 
-const CHOOSABLE_KINDS: readonly NotebookEntryKind[] = ["principle", "lesson", "note"];
+const CHOOSABLE_KINDS = ["principle", "lesson", "note"] as const;
 
 export type NotebookDialogInitialDraft = {
   positionFen: string;
@@ -329,6 +329,7 @@ export function NotebookEntryDialog({
         positionFen: normalizedPositionFen,
         orientation: normalizedOrientation,
         lineSan: normalizedLineSan,
+        whenToUse: entry?.whenToUse ?? null,
       };
       const saved =
         mode === "edit" && entry
@@ -444,14 +445,18 @@ export function NotebookEntryDialog({
             ]}
             disabled={submitting}
             aria-label={t("Coach.Notebook.Dialog.KindLabel")}
-            aria-describedby={notebookKindDescriptionId(kindDescriptionIdPrefix, kind)}
+            aria-describedby={
+              kind === "procedure"
+                ? undefined
+                : notebookKindDescriptionId(kindDescriptionIdPrefix, kind)
+            }
           />
         )}
 
-        {mode === "create" && (
+        {mode === "create" && kind !== "procedure" && (
           <NotebookKindDescription
-            kinds={lockKind ? [effectiveKind] : CHOOSABLE_KINDS}
-            active={effectiveKind}
+            kinds={lockKind ? [kind] : CHOOSABLE_KINDS}
+            active={kind}
             idPrefix={kindDescriptionIdPrefix}
             testId="notebook-dialog-kind-description"
           />

@@ -151,6 +151,7 @@ describe("CoachChangeLine", () => {
     { entryKind: "event" as const, label: "Coach.Notebook.Changes.Kind.Event" },
     { entryKind: "sessionNote" as const, label: "Coach.Notebook.Changes.Kind.SessionNote" },
     { entryKind: "review" as const, label: "Coach.Notebook.Changes.Kind.Review" },
+    { entryKind: "procedure" as const, label: "Coach.Notebook.Kind.Procedure" },
   ])(
     "a $entryKind change names its kind beside its title (step 21)",
     async ({ entryKind, label }) => {

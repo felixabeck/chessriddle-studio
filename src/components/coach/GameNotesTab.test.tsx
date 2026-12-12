@@ -202,7 +202,7 @@ function makeGameNotesList(overrides: Partial<GameNoteListResult> = {}): GameNot
   return {
     notes: [],
     total: 0,
-    counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+    counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
     categories: SAMPLE_CATEGORIES,
     latestBackupDate: null,
     ...overrides,
@@ -255,6 +255,7 @@ function makePrincipleEntry(overrides: Partial<NotebookEntry> = {}): NotebookEnt
     createdAt: 1700000000000,
     updatedAt: 1700000000000,
     pictureId: null,
+    whenToUse: null,
     coachChanged: false,
     ...overrides,
   };
@@ -264,7 +265,14 @@ function makeEntriesResult(entries: NotebookEntry[]): NotebookListResult {
   return {
     entries,
     total: entries.length,
-    counts: { principles: entries.length, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 2 },
+    counts: {
+      principles: entries.length,
+      lessons: 0,
+      notes: 0,
+      coachNotes: 0,
+      gameNotes: 2,
+      procedures: 0,
+    },
     focusCount: entries.filter((e) => e.inFocus).length,
     groups: [],
     latestBackupDate: null,
@@ -365,7 +373,7 @@ describe("Game notes tab (G5, G7)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1, procedures: 0 },
       }),
     );
     await act(async () => {
@@ -505,7 +513,14 @@ describe("Game notes tab (G5, G7)", () => {
         makeGameNotesList({
           notes: [newNote],
           total: 1,
-          counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+          counts: {
+            principles: 0,
+            lessons: 0,
+            notes: 0,
+            coachNotes: 0,
+            gameNotes: 1,
+            procedures: 0,
+          },
         }),
       );
     });
@@ -518,7 +533,14 @@ describe("Game notes tab (G5, G7)", () => {
         makeGameNotesList({
           notes: [staleNote],
           total: 1,
-          counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+          counts: {
+            principles: 0,
+            lessons: 0,
+            notes: 0,
+            coachNotes: 0,
+            gameNotes: 1,
+            procedures: 0,
+          },
         }),
       );
     });
@@ -555,7 +577,7 @@ describe("Game notes tab (G5, G7)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1, procedures: 0 },
       }),
     );
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());
@@ -612,7 +634,7 @@ describe("Game notes tab (G5, G7)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1, procedures: 0 },
       }),
     );
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());
@@ -671,7 +693,7 @@ describe("Game notes tab (G5, G7)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1, procedures: 0 },
       }),
     );
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());
@@ -727,7 +749,7 @@ describe("Game notes tab (G5, G7)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1, coachNotes: 0 },
+        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1, coachNotes: 0, procedures: 0 },
       }),
     );
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());
@@ -747,7 +769,7 @@ describe("Game notes tab (G5, G7)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1, procedures: 0 },
       }),
     );
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());
@@ -850,21 +872,42 @@ describe("Game notes tab (G5, G7)", () => {
         makeGameNotesList({
           notes: [note1],
           total: 2,
-          counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 2 },
+          counts: {
+            principles: 0,
+            lessons: 0,
+            notes: 0,
+            coachNotes: 0,
+            gameNotes: 2,
+            procedures: 0,
+          },
         }),
       )
       .mockResolvedValueOnce(
         makeGameNotesList({
           notes: [note2],
           total: 2,
-          counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 2 },
+          counts: {
+            principles: 0,
+            lessons: 0,
+            notes: 0,
+            coachNotes: 0,
+            gameNotes: 2,
+            procedures: 0,
+          },
         }),
       )
       .mockResolvedValue(
         makeGameNotesList({
           notes: [note2],
           total: 1,
-          counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+          counts: {
+            principles: 0,
+            lessons: 0,
+            notes: 0,
+            coachNotes: 0,
+            gameNotes: 1,
+            procedures: 0,
+          },
         }),
       );
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());
@@ -924,7 +967,7 @@ describe("Game notes tab (G5, G7)", () => {
       makeGameNotesList({
         notes: [note1],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1, procedures: 0 },
       }),
     );
     mocks.notebookMistakeTally.mockRejectedValueOnce(new NotebookCommandError("damaged"));
@@ -941,7 +984,7 @@ describe("Mistake tally (G5, G7, Contract-check difference 4)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1, procedures: 0 },
       }),
     );
     // cat-1 total = 4 -> 100%, cat-2 total = 2 -> 50%
@@ -1025,7 +1068,7 @@ describe("Mistake tally (G5, G7, Contract-check difference 4)", () => {
       makeGameNotesList({
         notes: [makeGameNote()],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1, procedures: 0 },
       }),
     );
 
@@ -1097,7 +1140,7 @@ describe("Mistake tally (G5, G7, Contract-check difference 4)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1, procedures: 0 },
         categories: SAMPLE_CATEGORIES,
       }),
     );
@@ -1243,6 +1286,7 @@ describe("Principles tab counts (G5, G7, Contract-check difference 4)", () => {
           notes: 3,
           coachNotes: 0,
           gameNotes: 2,
+          procedures: 0,
         },
         focusCount: 0,
         groups: [],
@@ -1258,6 +1302,7 @@ describe("Principles tab counts (G5, G7, Contract-check difference 4)", () => {
             notes: 3,
             coachNotes: 0,
             gameNotes: 2,
+            procedures: 0,
           },
         }),
       ),
@@ -1670,7 +1715,7 @@ describe("Game-note list navigation (collapsed notes, kind filter, tally rows)",
       makeGameNotesList({
         notes: [makeGameNote()],
         total: query.categoryId === "cat-1" ? 1 : 5,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 5 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 5, procedures: 0 },
       }),
     );
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());

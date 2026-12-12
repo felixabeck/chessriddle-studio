@@ -63,6 +63,8 @@ function formatChangeKind(
       return t("Coach.Notebook.Changes.Kind.SessionNote");
     case "review":
       return t("Coach.Notebook.Changes.Kind.Review");
+    case "procedure":
+      return t("Coach.Notebook.Kind.Procedure");
     case "principle":
     case "note":
     case "coachNote":

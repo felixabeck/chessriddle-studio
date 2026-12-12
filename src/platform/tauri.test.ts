@@ -645,6 +645,7 @@ test.each([
                     orientation: null,
                     lineSan: [],
                     pictureId: null,
+                    whenToUse: null,
                 });
             case "notebookImportCheck":
                 return tauri.notebookImportCheck([{ title: "Develop", body: "" }]);
@@ -666,6 +667,7 @@ test.each([
                         orientation: null,
                         lineSan: [],
                         pictureId: null,
+                        whenToUse: null,
                     },
                     { kind: "replace" },
                 );

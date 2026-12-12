@@ -1225,6 +1225,7 @@
     "Coach.Notebook.Kind.Lesson": "Leçon",
     "Coach.Notebook.Kind.Note": "Note",
     "Coach.Notebook.Kind.Principle": "Principe",
+    "Coach.Notebook.Kind.Procedure": "Procédure",
     "Coach.Notebook.KindDescription.CoachNote": "Notes que le coach écrit à votre sujet — vos objectifs, vos habitudes et les tendances repérées dans vos parties. Vous pouvez les modifier, les archiver, les supprimer ou les annuler.",
     "Coach.Notebook.KindDescription.GameNote": "Votre note sur une partie : la conclusion, les points clés par type d’erreur et le respect de vos principes en priorité.",
     "Coach.Notebook.KindDescription.Lesson": "Ce qu’une position vous a appris, avec une ligne facultative et ce qu’il faut retenir ; elle s’ouvre sur l’échiquier.",

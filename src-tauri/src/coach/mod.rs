@@ -4337,6 +4337,7 @@ mod tests {
             orientation: None,
             line_san: Vec::new(),
             picture_id: None,
+            when_to_use: None,
         };
         let archived = notebook
             .create_entry(entry(notebook::NotebookEntryKind::Note, "Archived thought"))
@@ -4353,6 +4354,7 @@ mod tests {
                 title: "The player has five hours a week".into(),
                 body: String::new(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();

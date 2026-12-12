@@ -187,7 +187,7 @@ describe("Coach page-context snapshot wiring (C3b)", () => {
         },
       ],
       total: 25,
-      counts: { principles: 25, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+      counts: { principles: 25, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1, procedures: 0 },
       focusCount: 0,
       groups: [],
       latestBackupDate: null,
@@ -237,7 +237,7 @@ describe("Coach page-context snapshot wiring (C3b)", () => {
         },
       ],
       total: 1,
-      counts: { principles: 25, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
+      counts: { principles: 25, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1, procedures: 0 },
       categories: [],
       latestBackupDate: null,
     });

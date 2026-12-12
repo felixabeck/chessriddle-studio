@@ -171,6 +171,7 @@ const FOCUSED_PRINCIPLE: NotebookEntry = {
   createdAt: 1000,
   updatedAt: 1000,
   pictureId: null,
+  whenToUse: null,
   coachChanged: false,
 };
 
@@ -178,7 +179,14 @@ function principlesList(entries: NotebookEntry[] = [FOCUSED_PRINCIPLE]): Noteboo
   return {
     entries,
     total: entries.length,
-    counts: { principles: entries.length, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+    counts: {
+      principles: entries.length,
+      lessons: 0,
+      notes: 0,
+      coachNotes: 0,
+      gameNotes: 0,
+      procedures: 0,
+    },
     focusCount: entries.filter((e) => e.inFocus).length,
     groups: [],
     latestBackupDate: null,

@@ -506,6 +506,7 @@ impl ChangeLog<'_> {
                 previous_coach_change_id: None,
                 previous_game_note: None,
                 previous_row,
+                previous_when_to_use: None,
             },
             #[cfg(test)]
             false,
@@ -2247,6 +2248,7 @@ mod tests {
                 title: "Still writable".into(),
                 body: "Body".into(),
                 group: None,
+                when_to_use: None,
             })
             .await
             .unwrap();

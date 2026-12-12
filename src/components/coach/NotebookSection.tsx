@@ -36,6 +36,7 @@ import type {
   GameNoteTakeaway,
   MistakeCategory,
   NotebookEntry,
+  NotebookEntryKind,
   NotebookError,
   NotebookKindCounts,
   PrincipleFocusCount,
@@ -193,6 +194,7 @@ export function NotebookSection({
     notes: 0,
     coachNotes: 0,
     gameNotes: 0,
+    procedures: 0,
   });
   const [focusCount, setFocusCount] = useState(0);
   const [groups, setGroups] = useState<string[]>([]);
@@ -322,6 +324,7 @@ export function NotebookSection({
             notes: result.counts.notes,
             coachNotes: result.counts.coachNotes,
             gameNotes: result.counts.gameNotes,
+            procedures: result.counts.procedures,
           });
           setCategories(result.categories);
           setLatestBackupDate(result.latestBackupDate ?? null);
@@ -356,6 +359,7 @@ export function NotebookSection({
             notes: result.counts.notes,
             coachNotes: result.counts.coachNotes,
             gameNotes: result.counts.gameNotes,
+            procedures: result.counts.procedures,
           });
           setFocusCount(result.focusCount);
           setGroups(result.groups);
@@ -802,11 +806,16 @@ export function NotebookSection({
           kind: "gameNote",
           title: `${note.white || "?"} – ${note.black || "?"}`,
         }))
-      : entries.map((entry) => ({
-          id: entry.id,
-          kind: entry.kind,
-          title: entry.title,
-        }));
+      : entries
+          .filter(
+            (entry): entry is NotebookEntry & { kind: Exclude<NotebookEntryKind, "procedure"> } =>
+              entry.kind !== "procedure",
+          )
+          .map((entry) => ({
+            id: entry.id,
+            kind: entry.kind,
+            title: entry.title,
+          }));
     setNotebookSnapshot({
       search: trimmedSearch,
       items,
@@ -1518,7 +1527,7 @@ export function NotebookSection({
         onClose={() => setDialogState({ opened: false })}
         onSaved={(saved) => {
           setDialogState({ opened: false });
-          if (saved.kind !== kind) {
+          if (saved.kind !== "procedure" && saved.kind !== kind) {
             onKindChange?.(saved.kind);
           } else {
             setReloadNonce((n) => n + 1);

@@ -222,6 +222,7 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
       createdAt: 1700000000000,
       updatedAt: 1700000000000,
       pictureId: null,
+      whenToUse: null,
       coachChanged: false,
     };
     mocks.notebookCreateEntry.mockResolvedValueOnce(created);

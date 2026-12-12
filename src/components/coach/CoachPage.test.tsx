@@ -312,7 +312,7 @@ beforeEach(() => {
   mocks.notebookListEntries.mockResolvedValue({
     entries: [],
     total: 0,
-    counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+    counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
     focusCount: 0,
     groups: [],
     latestBackupDate: null,

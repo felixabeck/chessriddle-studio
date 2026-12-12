@@ -559,10 +559,18 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
 
   const handleOpenChange = useCallback(
     (change: CoachChangeRecord) => {
-      // The profile and the Coach's notes share the Profile section (step 21).
-      if (change.entryKind === "profile" || change.entryKind === "coachNote") {
+      // The profile, the Coach's notes, and procedures share the Profile section (step 21).
+      if (
+        change.entryKind === "profile" ||
+        change.entryKind === "coachNote" ||
+        change.entryKind === "procedure"
+      ) {
         atoms.set(coachSectionAtom, "profile");
-        if (change.entryKind === "coachNote" && change.action === "archived" && !change.undone) {
+        if (
+          (change.entryKind === "coachNote" || change.entryKind === "procedure") &&
+          change.action === "archived" &&
+          !change.undone
+        ) {
           atoms.set(coachNotebookShowArchivedAtom, true);
         }
         atoms.set(coachNotebookRevisionAtom, (n) => n + 1);

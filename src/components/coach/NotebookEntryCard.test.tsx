@@ -69,6 +69,7 @@ function lesson(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
     createdAt: 1000,
     updatedAt: 1000,
     pictureId: PICTURE_ID,
+    whenToUse: null,
     coachChanged: false,
     ...overrides,
   };

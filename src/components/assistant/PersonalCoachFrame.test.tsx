@@ -1322,6 +1322,14 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
       view: "week",
       showArchived: true,
     },
+    {
+      kind: "procedure" as const,
+      action: "archived" as const,
+      section: "profile",
+      search: { section: "profile", kind: undefined, view: undefined },
+      view: "week",
+      showArchived: true,
+    },
   ])(
     "Open on a $kind change goes to its own place (step 21)",
     async ({ kind, action, section, search, view, showArchived }) => {

@@ -1277,6 +1277,7 @@
     "Coach.Notebook.Kind.Lesson": "Урок",
     "Coach.Notebook.Kind.Note": "Заметка",
     "Coach.Notebook.Kind.Principle": "Принцип",
+    "Coach.Notebook.Kind.Procedure": "Процедура",
     "Coach.Notebook.KindDescription.CoachNote": "Заметки, которые тренер ведёт о вас: цели, привычки и повторяющиеся особенности в партиях. Вы можете редактировать, архивировать, удалять или отменять их.",
     "Coach.Notebook.KindDescription.GameNote": "Ваша заметка к одной партии: итог, выводы по типам ошибок и как вы соблюдали принципы в фокусе.",
     "Coach.Notebook.KindDescription.Lesson": "Чему вас научила одна позиция: вариант по желанию и что запомнить; она открывается на доске.",

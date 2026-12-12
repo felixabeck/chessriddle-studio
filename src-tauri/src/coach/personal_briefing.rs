@@ -35,6 +35,8 @@ pub(crate) const MAX_META_AND_COUNTS_BYTES: usize = 512;
 pub(crate) const MAX_PROFILE_BYTES: usize = 4 * 1024;
 /// Byte budget for the notebook map (step 21, B): 2 KiB.
 pub(crate) const MAX_NOTEBOOK_MAP_BYTES: usize = 2 * 1024;
+/// Byte budget for the procedures index (title and when-to-use, newest change first).
+pub(crate) const MAX_PROCEDURES_INDEX_BYTES: usize = 2 * 1024;
 /// Bytes of a map line kept free for its tail: the cut ", n more groups with m" and the closing
 /// full stop (the "; without group: n" part is counted where it is built).
 const MAP_LINE_TAIL_BYTES: usize = 48;
@@ -80,16 +82,17 @@ pub(crate) const MAX_MATERIALS_BYTES: usize = 3 * 1024;
 pub(crate) const MAX_BRIEFING_MATERIAL_NOTE_CHARS: usize = 160;
 /// Maximum characters of a material's title in a session note line.
 pub(crate) const MAX_SESSION_MATERIAL_TITLE_CHARS: usize = 80;
-/// Total ceiling for the entire briefing including headings and fences: 54 KiB (35 KiB before the
+/// Total ceiling for the entire briefing including headings and fences: 56 KiB (35 KiB before the
 /// profile of step 18, 39 KiB before the background of step 19, 79 KiB before the calendar of
 /// step 20, 84 KiB before step 21 replaced the 40 KiB background by one line and added 8 KiB of
-/// Coach's notes and the 2 KiB map).
+/// Coach's notes and the 2 KiB map, 54 KiB before the 2 KiB procedures index).
 #[cfg(test)]
 pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize = 31 * 1024
     + MAX_COACH_NOTES_BYTES
     + MAX_CALENDAR_DATES_BYTES
     + MAX_CALENDAR_TASKS_BYTES
-    + MAX_NOTEBOOK_MAP_BYTES;
+    + MAX_NOTEBOOK_MAP_BYTES
+    + MAX_PROCEDURES_INDEX_BYTES;
 /// The same ceiling with the games packet in place of the digest: 6 KiB more (step 4, K5).
 #[cfg(test)]
 pub(crate) const MAX_BRIEFING_WITH_PACKET_BYTES: usize =
@@ -97,6 +100,9 @@ pub(crate) const MAX_BRIEFING_WITH_PACKET_BYTES: usize =
 
 pub(crate) const MORE_TO_LOOK_UP_LINE: &str =
     "(More items exist; look them up with the notebook tools.)";
+/// The procedures index look-up line, naming the tools that read a cut procedure.
+pub(crate) const MORE_PROCEDURES_LINE: &str =
+    "(More procedures exist; look them up with search_notebook or read_notebook.)";
 /// The materials part's look-up line, naming the `materials` tool.
 pub(crate) const MORE_MATERIALS_LINE: &str =
     "(More materials exist; look them up with the materials tool.)";
@@ -464,6 +470,11 @@ fn format_minutes(minutes: u32) -> String {
         (h, 0) => format!("{h} h"),
         (h, m) => format!("{h} h {m} min"),
     }
+}
+
+fn format_procedure_index_item(entry: &NotebookEntry) -> String {
+    let when = entry.when_to_use.as_deref().unwrap_or("");
+    format!("- [{}] {} — {when}", entry.id, entry.title)
 }
 
 fn format_coach_note_item(
@@ -1022,6 +1033,10 @@ pub(crate) async fn build_briefing_parts(
         "coach_notes",
         notebook.list_coach_notes_by_recency(MAX_PAGE_LIMIT).await,
     )?;
+    let procedures: Option<Vec<NotebookEntry>> = handle_store_read(
+        "procedures",
+        notebook.list_procedures_by_recency(MAX_PAGE_LIMIT).await,
+    )?;
     let plan_state: Option<TrainingPlanState> =
         handle_store_read("training_plan", notebook.get_training_plan().await)?;
     let focus_principles: Option<Vec<NotebookEntry>> =
@@ -1150,8 +1165,8 @@ pub(crate) async fn build_briefing_parts(
     // Part 1 + Part 7 (<= 0.5 KiB combined), in the activity part.
     let counts_line = match counts {
         Some(c) => format!(
-            "Notebook counts: {} principles, {} lessons, {} notes, {} Coach's notes, {} game notes.",
-            c.principles, c.lessons, c.notes, c.coach_notes, c.game_notes
+            "Notebook counts: {} principles, {} lessons, {} notes, {} Coach's notes, {} game notes, {} procedures.",
+            c.principles, c.lessons, c.notes, c.coach_notes, c.game_notes, c.procedures
         ),
         None => format!("Notebook counts: {STORE_UNREADABLE_LINE}"),
     };
@@ -1189,6 +1204,24 @@ pub(crate) async fn build_briefing_parts(
         }
     };
     sections.push(coach_notes_section);
+
+    // Procedures index: title and when-to-use, newest change first (<= 2 KiB).
+    let procedures_section = match procedures {
+        None => format!("Procedures:\n{STORE_UNREADABLE_LINE}"),
+        Some(entries) if entries.is_empty() => "Procedures:\nNone yet.".to_owned(),
+        Some(entries) => {
+            let formatted: Vec<String> = entries.iter().map(format_procedure_index_item).collect();
+            let packed = pack_whole_items(
+                "procedures",
+                &formatted,
+                MAX_PROCEDURES_INDEX_BYTES,
+                MORE_PROCEDURES_LINE,
+                false,
+            );
+            format!("Procedures:\n{}", prompt::fenced("procedures", &packed))
+        }
+    };
+    sections.push(procedures_section);
 
     // Part 3: Training plan (<= 4 KiB).
     let plan_section = match &plan_state {
@@ -1434,5 +1467,53 @@ mod actual_training_tests {
             crate::coach::personal_tools::MAX_COACH_NOTES_BUDGET_BYTES,
             MAX_COACH_NOTES_BYTES
         );
+    }
+
+    #[test]
+    fn the_procedures_index_packs_newest_first_and_cuts_at_two_kib() {
+        let first = NotebookEntry {
+            id: "p-new".into(),
+            kind: NotebookEntryKind::Procedure,
+            writer: NotebookEntryWriter::Coach,
+            title: "Newest".into(),
+            body: "Body".into(),
+            group: None,
+            source: None,
+            in_focus: false,
+            archived: false,
+            position_fen: None,
+            orientation: None,
+            line_san: Vec::new(),
+            created_at: 2.0,
+            updated_at: 2.0,
+            picture_id: None,
+            coach_changed: false,
+            when_to_use: Some("When reviewing.".into()),
+        };
+        assert_eq!(
+            format_procedure_index_item(&first),
+            "- [p-new] Newest — When reviewing."
+        );
+
+        let many: Vec<String> = (0..200)
+            .map(|i| {
+                format_procedure_index_item(&NotebookEntry {
+                    id: format!("p-{i:03}"),
+                    title: format!("Procedure {i:03}"),
+                    when_to_use: Some("When this task comes up.".into()),
+                    ..first.clone()
+                })
+            })
+            .collect();
+        let packed = pack_whole_items(
+            "procedures",
+            &many,
+            MAX_PROCEDURES_INDEX_BYTES,
+            MORE_PROCEDURES_LINE,
+            false,
+        );
+        assert!(packed.contains("- [p-000] Procedure 000 — When this task comes up."));
+        assert!(packed.contains(MORE_PROCEDURES_LINE));
+        assert!(packed.len() <= MAX_PROCEDURES_INDEX_BYTES + MORE_PROCEDURES_LINE.len() + 8);
     }
 }

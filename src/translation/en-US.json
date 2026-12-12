@@ -1173,6 +1173,7 @@
     "Coach.Notebook.Kind.Lesson": "Lesson",
     "Coach.Notebook.Kind.Note": "Note",
     "Coach.Notebook.Kind.Principle": "Principle",
+    "Coach.Notebook.Kind.Procedure": "Procedure",
     "Coach.Notebook.KindDescription.CoachNote": "Notes the Coach writes about you — your goals, habits, and patterns across games. You can edit, archive, delete, or undo them.",
     "Coach.Notebook.KindDescription.GameNote": "Your note on one game: the conclusion, takeaways by kind of mistake and how you kept your principles in focus.",
     "Coach.Notebook.KindDescription.Lesson": "What you learned from one position, with an optional line and what to remember; it opens on the board.",

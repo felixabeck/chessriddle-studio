@@ -3430,7 +3430,11 @@ export type CoachChangeKind = "principle" | "lesson" | "note" | "coachNote" | "p
 /**
  * A weekly or monthly review (area 3); `entry_id` is the review's id.
  */
-"review"
+"review" | 
+/**
+ * A procedure (title, when-to-use, body) under Profile Coach notes.
+ */
+"procedure"
 /**
  * One record from the Coach's change log (C2, C7).
  */
@@ -3718,7 +3722,11 @@ export type CreateNotebookEntryInput = { kind: NotebookEntryKind; title: string;
  * wire like the TypeScript type says (`deserialize_with` keeps serde from defaulting an absent
  * `Option` to `None`).
  */
-pictureId: string | null }
+pictureId: string | null; 
+/**
+ * When to use a procedure; required for that kind, `None` for every other kind.
+ */
+whenToUse: string | null }
 export type CreateTrainingMaterialInput = { title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
 export type CreateTrainingReviewInput = { periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null }
 export type CreateTrainingSessionNoteInput = { date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }
@@ -4464,8 +4472,12 @@ pictureId: string | null;
  * The Coach changed this entry the player wrote, and the player has not touched it since
  * (step 21: `CoachChangeId` set on a `user` entry).
  */
-coachChanged: boolean }
-export type NotebookEntryKind = "principle" | "lesson" | "note" | "coachNote"
+coachChanged: boolean; 
+/**
+ * When to use a procedure (required on that kind; `None` on every other kind).
+ */
+whenToUse: string | null }
+export type NotebookEntryKind = "principle" | "lesson" | "note" | "coachNote" | "procedure"
 /**
  * Who currently owns an entry: `User` (the default; always for lessons and after any user action)
  * or `Coach` (written by the Coach and not yet changed by the user) (C2).
@@ -4525,7 +4537,7 @@ export type NotebookError =
  * an import or another window wrote it meanwhile); nothing was written.
  */
 "conflict"
-export type NotebookKindCounts = { principles: number; lessons: number; notes: number; coachNotes: number; gameNotes: number }
+export type NotebookKindCounts = { principles: number; lessons: number; notes: number; coachNotes: number; gameNotes: number; procedures: number }
 export type NotebookListQuery = { kind: NotebookEntryKind; includeArchived: boolean; search: string | null; limit: number; offset: number }
 export type NotebookListResult = { entries: NotebookEntry[]; total: number; counts: NotebookKindCounts; focusCount: number; groups: string[]; latestBackupDate: string | null }
 /**
@@ -5711,7 +5723,12 @@ export type UpdateNotebookEntryInput = { id: string; title: string; body: string
  * (`deserialize_with` keeps serde from defaulting an absent `Option` to `None`), so an absent
  * field can never be read as "remove".
  */
-pictureId: string | null }
+pictureId: string | null; 
+/**
+ * When to use a procedure as it should be stored: `None` on every other kind. Required on
+ * the wire (`deserialize_with` keeps serde from defaulting an absent `Option` to `None`).
+ */
+whenToUse: string | null }
 export type UpdateTrainingMaterialInput = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
 export type UpdateTrainingReviewInput = { id: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[] }
 export type UpdateTrainingSessionNoteInput = { id: string; date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }

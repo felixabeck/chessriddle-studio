@@ -97,7 +97,14 @@ function makeNotebookListResult(total: number): NotebookListResult {
     return {
         entries: [],
         total,
-        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0, coachNotes: total },
+        counts: {
+            principles: 0,
+            lessons: 0,
+            notes: 0,
+            gameNotes: 0,
+            coachNotes: total,
+            procedures: 0,
+        },
         focusCount: 0,
         groups: [],
         latestBackupDate: null,

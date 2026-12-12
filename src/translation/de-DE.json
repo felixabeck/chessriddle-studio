@@ -1173,6 +1173,7 @@
     "Coach.Notebook.Kind.Lesson": "Lektion",
     "Coach.Notebook.Kind.Note": "Notiz",
     "Coach.Notebook.Kind.Principle": "Prinzip",
+    "Coach.Notebook.Kind.Procedure": "Vorgehen",
     "Coach.Notebook.KindDescription.CoachNote": "Notizen, die der Coach über dich schreibt — deine Ziele, Gewohnheiten und Muster über Partien hinweg. Du kannst sie bearbeiten, archivieren, löschen oder rückgängig machen.",
     "Coach.Notebook.KindDescription.GameNote": "Deine Notiz zu einer Partie: Fazit, Erkenntnisse nach Fehlerart und wie du deine Prinzipien im Fokus gehalten hast.",
     "Coach.Notebook.KindDescription.Lesson": "Was du aus einer Stellung gelernt hast, mit optionaler Zugfolge und Merksatz; sie öffnet sich auf dem Brett.",

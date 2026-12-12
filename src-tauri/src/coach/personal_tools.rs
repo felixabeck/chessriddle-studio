@@ -39,6 +39,7 @@ use super::{
         MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD,
         MAX_REVIEW_QUESTION_CHARS, MAX_SEARCH_CHARS, MAX_TITLE_CHARS, MAX_TRAINING_AREAS,
         MAX_TRAINING_AREA_NAME_CHARS, MAX_TRAINING_MATERIALS, MAX_WEEKLY_TARGET_MINUTES,
+        MAX_WHEN_TO_USE_CHARS,
     },
     personal::{
         PersonalActivity, PersonalPlanProposal, PersonalTasksProposal, ProposedTask,
@@ -85,8 +86,9 @@ const BUDGET_REFUSAL_NOTES: usize = 5;
 
 /// Maximum UTF-8 byte length of any single tool result returned to the model (24 KiB, C4).
 pub(crate) const MAX_TOOL_RESULT_BYTES: usize = 24 * 1024;
-/// Maximum UTF-8 byte length of one item returned by `read_notebook` (8 KiB, C4).
-pub(crate) const MAX_READ_ITEM_BYTES: usize = 8 * 1024;
+/// Maximum UTF-8 byte length of one item returned by `read_notebook`: a 16 KiB body plus
+/// headers and a 200-character when-to-use line stay uncut.
+pub(crate) const MAX_READ_ITEM_BYTES: usize = MAX_BODY_BYTES + 2 * 1024;
 /// Maximum hits returned by `search_notebook` (C4).
 pub(crate) const MAX_SEARCH_HITS: u32 = 20;
 /// Maximum span in days between `start_date` and `end_date` for `training_log` (C4).
@@ -123,7 +125,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     },
                     "kind": {
                         "type": "string",
-                        "enum": ["principle", "lesson", "note", "coachNote", "gameNote"],
+                        "enum": ["principle", "lesson", "note", "coachNote", "procedure", "gameNote"],
                         "description": "Optional kind filter."
                     }
                 },
@@ -274,15 +276,16 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: WRITE_NOTE,
             description: "Write a new entry of the Coach's own in the player's notebook \
-                          (kind: coachNote, principle or note; lessons cannot be written). \
-                          Keep each note short and about one thing.",
+                          (kind: coachNote, principle, note or procedure; lessons cannot be \
+                          written). Keep each note short and about one thing. A procedure needs \
+                          when_to_use.",
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "kind": {
                         "type": "string",
-                        "enum": ["coachNote", "principle", "note"],
-                        "description": "Entry kind: coachNote, principle or note."
+                        "enum": ["coachNote", "principle", "note", "procedure"],
+                        "description": "Entry kind: coachNote, principle, note or procedure."
                     },
                     "title": {
                         "type": "string",
@@ -295,6 +298,10 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     "group": {
                         "type": "string",
                         "description": "Optional group name (up to 64 characters)."
+                    },
+                    "when_to_use": {
+                        "type": "string",
+                        "description": "Required for kind procedure: one line naming when to use it (1 to 200 characters)."
                     }
                 },
                 "required": ["kind", "title", "body"],
@@ -305,8 +312,9 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             name: CHANGE_NOTE,
             description: "Change the title, body and optional group of an active notebook entry: \
                           your own notes at any time, an entry the player wrote (principle, \
-                          lesson or note) only when the player asked for it or agreed in this \
-                          conversation. A lesson's position and line stay as they are.",
+                          lesson, note or procedure) only when the player asked for it or agreed \
+                          in this conversation. A lesson's position and line stay as they are. A \
+                          procedure also takes when_to_use.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -325,6 +333,10 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     "group": {
                         "type": "string",
                         "description": "Optional new group name (up to 64 characters); leave it out to keep the entry's group, give an empty text to remove it."
+                    },
+                    "when_to_use": {
+                        "type": "string",
+                        "description": "Required when the entry is a procedure (1 to 200 characters); refused on every other kind."
                     }
                 },
                 "required": ["id", "title", "body"],
@@ -582,6 +594,8 @@ struct WriteNoteArgs {
     body: String,
     #[serde(default)]
     group: Option<String>,
+    #[serde(default)]
+    when_to_use: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -592,6 +606,8 @@ struct ChangeNoteArgs {
     body: String,
     #[serde(default)]
     group: Option<String>,
+    #[serde(default)]
+    when_to_use: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1052,12 +1068,43 @@ pub(crate) fn bound_tool_result_with_tail(tag: &str, body: &str, tail: Option<&s
     prompt::fenced(tag, &bounded)
 }
 
+fn when_to_use_refusal(kind: NotebookEntryKind, when_to_use: Option<&str>) -> Option<String> {
+    if kind == NotebookEntryKind::Procedure {
+        let Some(raw) = when_to_use else {
+            return Some(error_result(
+                "Invalid arguments: kind procedure needs when_to_use (1 to 200 characters).",
+            ));
+        };
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            Some(error_result(
+                "Invalid arguments: kind procedure needs when_to_use (1 to 200 characters).",
+            ))
+        } else if trimmed.chars().count() > MAX_WHEN_TO_USE_CHARS
+            || trimmed.chars().any(char::is_control)
+        {
+            Some(error_result(
+                "Invalid arguments: when_to_use must be 1 to 200 characters without control characters.",
+            ))
+        } else {
+            None
+        }
+    } else if when_to_use.is_some_and(|value| !value.trim().is_empty()) {
+        Some(error_result(
+            "Invalid arguments: when_to_use is only for kind procedure.",
+        ))
+    } else {
+        None
+    }
+}
+
 fn parse_search_kind(raw: &str) -> Option<PersonalSearchKind> {
     match raw {
         "principle" => Some(PersonalSearchKind::Principle),
         "lesson" => Some(PersonalSearchKind::Lesson),
         "note" => Some(PersonalSearchKind::Note),
         "coachNote" => Some(PersonalSearchKind::CoachNote),
+        "procedure" => Some(PersonalSearchKind::Procedure),
         "gameNote" => Some(PersonalSearchKind::GameNote),
         _ => None,
     }
@@ -1068,6 +1115,11 @@ fn format_entry_full(entry: &NotebookEntry) -> String {
     lines.push(format!("ID: {}", entry.id));
     lines.push(format!("Kind: {}", entry.kind.as_str()));
     lines.push(format!("Title: {}", entry.title));
+    if let Some(when_to_use) = &entry.when_to_use {
+        if !when_to_use.is_empty() {
+            lines.push(format!("When to use: {when_to_use}"));
+        }
+    }
     if let Some(group) = &entry.group {
         if !group.is_empty() {
             lines.push(format!("Group: {group}"));
@@ -1455,7 +1507,7 @@ impl PersonalTools {
                 Some(parsed) => Some(parsed),
                 None => {
                     return Ok(error_result(
-                        "Invalid arguments: kind must be principle, lesson, note, coachNote or gameNote.",
+                        "Invalid arguments: kind must be principle, lesson, note, coachNote, procedure or gameNote.",
                     ))
                 }
             },
@@ -1837,7 +1889,7 @@ impl PersonalTools {
             Ok(args) => args,
             Err(_) => {
                 return Ok(error_result(
-                    "Invalid arguments: expected { kind: 'coachNote' | 'principle' | 'note', title: string, body: string, group?: string }.",
+                    "Invalid arguments: expected { kind: 'coachNote' | 'principle' | 'note' | 'procedure', title: string, body: string, group?: string, when_to_use?: string }.",
                 ))
             }
         };
@@ -1845,17 +1897,21 @@ impl PersonalTools {
             "coachNote" => NotebookEntryKind::CoachNote,
             "principle" => NotebookEntryKind::Principle,
             "note" => NotebookEntryKind::Note,
+            "procedure" => NotebookEntryKind::Procedure,
             "lesson" => {
                 return Ok(error_result(
-                    "Refused: the Coach cannot write lessons; kind must be coachNote, principle or note.",
+                    "Refused: the Coach cannot write lessons; kind must be coachNote, principle, note or procedure.",
                 ))
             }
             _ => {
                 return Ok(error_result(
-                    "Invalid arguments: kind must be coachNote, principle or note.",
+                    "Invalid arguments: kind must be coachNote, principle, note or procedure.",
                 ))
             }
         };
+        if let Some(refusal) = when_to_use_refusal(kind, args.when_to_use.as_deref()) {
+            return Ok(refusal);
+        }
         let trimmed_title =
             match validate_note_fields(&args.title, &args.body, args.group.as_deref()) {
                 Ok(title) => title,
@@ -1878,6 +1934,7 @@ impl PersonalTools {
                 title: args.title,
                 body: args.body,
                 group: args.group,
+                when_to_use: args.when_to_use,
             })
             .await
         {
@@ -1895,12 +1952,24 @@ impl PersonalTools {
             Ok(args) => args,
             Err(_) => {
                 return Ok(error_result(
-                    "Invalid arguments: expected { id: string, title: string, body: string, group?: string }.",
+                    "Invalid arguments: expected { id: string, title: string, body: string, group?: string, when_to_use?: string }.",
                 ))
             }
         };
         if let Err(err_json) = validate_entry_id(&args.id) {
             return Ok(err_json);
+        }
+        match self.notebook.get_entry(args.id.clone()).await {
+            Ok(Some(entry)) => {
+                if let Some(refusal) = when_to_use_refusal(entry.kind, args.when_to_use.as_deref())
+                {
+                    return Ok(refusal);
+                }
+            }
+            Ok(None) => {}
+            Err(err) => {
+                return map_write_store_error(err, WriteOp::Modify, &self.turn_id, CHANGE_NOTE)
+            }
         }
         let trimmed_title =
             match validate_note_fields(&args.title, &args.body, args.group.as_deref()) {
@@ -1922,6 +1991,7 @@ impl PersonalTools {
                 title: args.title,
                 body: args.body,
                 group: args.group,
+                when_to_use: args.when_to_use,
             })
             .await
         {
