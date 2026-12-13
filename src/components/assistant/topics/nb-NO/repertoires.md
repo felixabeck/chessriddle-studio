@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, før det som filer eller som ett tre, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer. Lister viser linjene under en stilling og stillingene der du har flere egne trekk.
-source: 89adc562fd04c296
+source: ca311f207b359a79
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}.
@@ -20,6 +20,7 @@ Bygg repertoaret ditt i fanen {{label:Board.Tabs.Repertoire}}:
 - Klikk {{label:Board.Practice.StartPractice}} for å øve på forfalte og nye stillinger med tidsfordelt repetisjon, eller {{label:Board.Practice.PracticeFullRepertoire}} for å gå gjennom hver stilling i repertoaret.
 - Spill det forberedte trekket ditt på brettet. Hvis du står fast etter et feiltrekk, klikker du {{label:Board.Practice.ShowMove}}.
 - Se over alle kort med {{label:Board.Practice.ShowAll}}, sjekk historikken med {{label:Board.Practice.ShowLogs}} eller nullstill fremdriften med {{label:Common.Reset}}.
+- Treningsframdriften hører til hele repertoarfilen: alle partiene i den deler ett sett med kort. Fanen til et parti trener og teller kortene til det partiet, i partiets egen farge eller, for et parti uten farge, i repertoarets farge. {{label:Common.Reset}} starter alle partiene i filen på nytt, og {{label:Board.Practice.ShowLogs}} viser repetisjonene for hele filen.
 - Repertoarer med kort til repetisjon vises også under {{label:Home.Library.Due}} på [[page:new-tab]].
 - Konfigurer vurdering av tidsfordelt repetisjon og grenser for nye kort i [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
 

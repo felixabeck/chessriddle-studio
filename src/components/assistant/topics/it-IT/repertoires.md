@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, gestiscilo come file o come un unico albero, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni. Gli elenchi mostrano le linee sotto una posizione e le posizioni con più mosse tue.
-source: 89adc562fd04c296
+source: ca311f207b359a79
 ---
 
 I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}.
@@ -20,6 +20,7 @@ Esercita il tuo repertorio nella scheda {{label:Board.Tabs.Practice}}:
 - Fai clic su {{label:Board.Practice.StartPractice}} per ripassare le posizioni in scadenza e nuove con la ripetizione dilazionata, oppure su {{label:Board.Practice.PracticeFullRepertoire}} per allenare ogni posizione del repertorio.
 - Gioca la tua mossa preparata sulla scacchiera. Se resti bloccato dopo una mossa sbagliata, fai clic su {{label:Board.Practice.ShowMove}}.
 - Esamina tutte le schede con {{label:Board.Practice.ShowAll}}, consulta la cronologia con {{label:Board.Practice.ShowLogs}} oppure azzera i progressi con {{label:Common.Reset}}.
+- I progressi di allenamento appartengono all'intero file di repertorio: tutte le sue partite condividono un unico insieme di schede. La scheda di una partita allena e conta le schede di quella partita, nel colore proprio della partita o, se non ne ha uno, nel colore del repertorio. {{label:Common.Reset}} riporta all'inizio tutte le partite del file e {{label:Board.Practice.ShowLogs}} mostra i ripassi dell'intero file.
 - I repertori con posizioni da ripassare compaiono anche sotto {{label:Home.Library.Due}} su [[page:new-tab]].
 - Configura la valutazione della ripetizione dilazionata e il limite di nuove posizioni in [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
 

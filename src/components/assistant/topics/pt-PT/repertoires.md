@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertórios de aberturas
 summary: Crie um repertório, mantenha-o em ficheiros ou como uma única árvore, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições. As listas mostram as linhas abaixo de uma posição e as posições com vários lances seus.
-source: 89adc562fd04c296
+source: ca311f207b359a79
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que acrescentam os separadores {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} ao tabuleiro de análise. O tabuleiro de um repertório abre em {{label:Board.Tabs.Repertoire}}.
@@ -20,6 +20,7 @@ Pratica o teu repertório no separador {{label:Board.Tabs.Practice}}:
 - Clique em {{label:Board.Practice.StartPractice}} para treinar posições pendentes e novas com repetição espaçada, ou em {{label:Board.Practice.PracticeFullRepertoire}} para praticar todas as posições do repertório.
 - Jogue o seu lance preparado no tabuleiro. Se ficar bloqueado após um lance errado, clique em {{label:Board.Practice.ShowMove}}.
 - Inspecione todos os cartões com {{label:Board.Practice.ShowAll}}, consulte o histórico com {{label:Board.Practice.ShowLogs}} ou reponha o progresso com {{label:Common.Reset}}.
+- O progresso de treino pertence a todo o ficheiro de repertório: todas as suas partidas partilham um mesmo conjunto de cartões. O separador de uma partida treina e conta os cartões dessa partida, na cor própria da partida ou, se não tiver nenhuma, na cor do repertório. {{label:Common.Reset}} recomeça todas as partidas do ficheiro e {{label:Board.Practice.ShowLogs}} mostra as revisões de todo o ficheiro.
 - Os repertórios com cartões por rever também aparecem em {{label:Home.Library.Due}} em [[page:new-tab]].
 - Configure a classificação por repetição espaçada e os limites de novos cartões em [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
 

@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertorios de aperturas
 summary: Crea un repertorio, mantenlo como archivos o como un solo árbol, importa y añade líneas, pon nombre a posiciones y trabaja una parte, amplía la cobertura frente a una base de datos de referencia, practica con repetición espaciada, mantén varias respuestas propias en una misma posición y sigue variantes abiertas y transposiciones. Las listas muestran las líneas bajo una posición y las posiciones con varias jugadas tuyas.
-source: 89adc562fd04c296
+source: ca311f207b359a79
 ---
 
 Los repertorios son archivos PGN de tipo Repertorio que añaden las pestañas {{label:Board.Tabs.Repertoire}} y {{label:Board.Tabs.Practice}} al tablero de análisis. El tablero de un repertorio se abre en {{label:Board.Tabs.Repertoire}}.
@@ -20,6 +20,7 @@ Practica tu repertorio en la pestaña {{label:Board.Tabs.Practice}}:
 - Haz clic en {{label:Board.Practice.StartPractice}} para entrenar posiciones pendientes y nuevas con repetición espaciada, o en {{label:Board.Practice.PracticeFullRepertoire}} para repasar cada posición del repertorio.
 - Juega tu jugada preparada en el tablero. Si te quedas bloqueado tras una jugada incorrecta, haz clic en {{label:Board.Practice.ShowMove}}.
 - Revisa todas las tarjetas con {{label:Board.Practice.ShowAll}}, consulta el historial con {{label:Board.Practice.ShowLogs}} o reinicia el progreso con {{label:Common.Reset}}.
+- El progreso de práctica pertenece a todo el archivo de repertorio: todas sus partidas comparten un mismo conjunto de tarjetas. La pestaña de una partida practica y cuenta las tarjetas de esa partida, en el color propio de la partida o, si no tiene, en el color del repertorio. {{label:Common.Reset}} reinicia todas las partidas del archivo, y {{label:Board.Practice.ShowLogs}} muestra los repasos de todo el archivo.
 - Los repertorios con tarjetas pendientes también aparecen en {{label:Home.Library.Due}} en [[page:new-tab]].
 - Configura la calificación de repetición espaciada y los límites de tarjetas nuevas en [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
 

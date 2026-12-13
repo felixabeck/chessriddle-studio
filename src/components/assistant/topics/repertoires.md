@@ -19,6 +19,7 @@ Practise your repertoire in the {{label:Board.Tabs.Practice}} tab:
 - Click {{label:Board.Practice.StartPractice}} to drill due and new positions using spaced repetition, or {{label:Board.Practice.PracticeFullRepertoire}} to drill every position in the repertoire.
 - Play your prepared move on the board. If you get stuck after a wrong move, click {{label:Board.Practice.ShowMove}}.
 - Inspect all cards with {{label:Board.Practice.ShowAll}}, review history with {{label:Board.Practice.ShowLogs}}, or reset progress with {{label:Common.Reset}}.
+- Practice progress belongs to the whole repertoire file: all its games share one set of cards. A game's tab practises and counts the cards of that game, in the game's own colour or, for a game without one, in the repertoire's colour. {{label:Common.Reset}} starts every game of the file again, and {{label:Board.Practice.ShowLogs}} shows the reviews of the whole file.
 - Repertoires with due cards also appear under {{label:Home.Library.Due}} on [[page:new-tab]].
 - Configure spaced-repetition grading and new-card limits in [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
 

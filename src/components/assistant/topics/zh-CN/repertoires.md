@@ -2,7 +2,7 @@
 id: repertoires
 title: 开局库
 summary: 创建开局库、以文件或单棵树形式管理、导入与添加变化、为局面命名并仅处理其中一部分、对照参考数据库构建覆盖范围、通过间隔重复进行练习、在同一局面下保留多个己方应着，以及跟踪未完成的变例和转置。 列表显示某一局面下的变化，以及你有多步己方着法的局面。
-source: 89adc562fd04c296
+source: ca311f207b359a79
 ---
 
 开局库是类型为“开局库”的 PGN 文件，会在分析棋盘上添加 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 选项卡。开局库的棋盘在 {{label:Board.Tabs.Repertoire}} 中打开。
@@ -20,6 +20,7 @@ source: 89adc562fd04c296
 - 点击 {{label:Board.Practice.StartPractice}} 通过间隔重复练习待复习和新局面，或点击 {{label:Board.Practice.PracticeFullRepertoire}} 练习开局库中的所有局面。
 - 在棋盘上走出您准备好的着法。走错后如果卡住，请点击 {{label:Board.Practice.ShowMove}}。
 - 使用 {{label:Board.Practice.ShowAll}} 查看所有卡片，使用 {{label:Board.Practice.ShowLogs}} 回顾记录，或使用 {{label:Common.Reset}} 重置进度。
+- 练习进度属于整个开局库文件：文件中的所有对局共用一套卡片。某个对局的标签页练习并统计该对局的卡片，使用对局自己的颜色；对局没有颜色时，使用开局库的颜色。{{label:Common.Reset}} 会让文件中的所有对局重新开始，{{label:Board.Practice.ShowLogs}} 显示整个文件的复习记录。
 - 有待复习卡片的开局库也会显示在 [[page:new-tab]] 的 {{label:Home.Library.Due}} 筛选器下。
 - 在 [[settings-category:repertoire]]（[[setting:practice-grading]]、[[setting:practice-new-per-session]]）中配置间隔重复评分和每次练习的新卡片上限。
 

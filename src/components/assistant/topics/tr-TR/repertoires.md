@@ -2,7 +2,7 @@
 id: repertoires
 title: Açılış repertuvarları
 summary: Repertuvar oluşturma, dosya olarak veya tek bir ağaç halinde tutma, varyant içe aktarma ve ekleme, konumları adlandırma ve bir bölüm üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme. Listeler bir konumun altındaki varyantları ve birden fazla kendi hamlenizin olduğu konumları gösterir.
-source: 89adc562fd04c296
+source: ca311f207b359a79
 ---
 
 Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Repertoire}} ve {{label:Board.Tabs.Practice}} sekmelerini ekleyen Repertuvar türündeki PGN dosyalarıdır. Bir repertuvarın tahtası {{label:Board.Tabs.Repertoire}} sekmesinde açılır.
@@ -20,6 +20,7 @@ Repertuvarını {{label:Board.Tabs.Practice}} sekmesinde çalış:
 - Tekrar zamanı gelen ve yeni konumları aralıklı tekrarla çalışmak için {{label:Board.Practice.StartPractice}} düğmesine veya repertuvardaki her konumu çalışmak için {{label:Board.Practice.PracticeFullRepertoire}} düğmesine tıklayın.
 - Hazırladığınız hamleyi tahtada oynayın. Yanlış bir hamleden sonra takılırsanız {{label:Board.Practice.ShowMove}} düğmesine tıklayın.
 - {{label:Board.Practice.ShowAll}} ile tüm kartları inceleyin, {{label:Board.Practice.ShowLogs}} ile geçmişi görün veya {{label:Common.Reset}} ile ilerlemeyi sıfırlayın.
+- Çalışma ilerlemesi repertuvar dosyasının tamamına aittir: dosyadaki tüm oyunlar tek bir kart setini paylaşır. Bir oyunun sekmesi o oyunun kartlarını, oyunun kendi renginde ya da rengi yoksa repertuvarın renginde çalıştırır ve sayar. {{label:Common.Reset}} dosyadaki tüm oyunları yeniden başlatır, {{label:Board.Practice.ShowLogs}} ise tüm dosyanın tekrarlarını gösterir.
 - Tekrar zamanı gelmiş kartları olan repertuvarlar [[page:new-tab]] sayfasındaki {{label:Home.Library.Due}} filtresi altında da görünür.
 - Aralıklı tekrar derecelendirmesini ve yeni kart sınırlarını [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]) içinde yapılandırın.
 
