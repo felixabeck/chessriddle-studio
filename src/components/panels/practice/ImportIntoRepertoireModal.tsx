@@ -84,6 +84,13 @@ export function ImportIntoRepertoireModal({
           return;
         }
 
+        // Read refuses a command while an earlier one is being saved: the import waits for it.
+        while (store.getState().editMode === "read" && store.getState().readCommandSave !== null) {
+          const earlier = readCommandOutcome(store);
+          if (!earlier) break;
+          await earlier;
+          if (!isMounted() || signal.aborted || isStale()) return;
+        }
         const reading = store.getState().editMode === "read";
         const earlierSave = readCommandOutcome(store);
         const applied = store

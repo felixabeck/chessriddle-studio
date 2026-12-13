@@ -263,6 +263,39 @@ describe("Read mode", () => {
         expect(store.getState().position).toEqual([1, 0, 0, 0]);
     });
 
+    test("a move held at another occurrence is followed although the cursor's node has moves", () => {
+        const store = createTreeStore();
+        store.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bb5"] });
+        store.getState().goToMove([]);
+        store.getState().makeMoves({ payload: ["Nf3", "Nc6", "e4", "e5", "Bc4"] });
+        store.getState().save();
+        store.getState().setEditMode("read");
+        store.getState().goToMove([1, 0, 0, 0]);
+        store.getState().makeMove({ payload: "Bb5" });
+        expect(store.getState().readRefusal).toBeNull();
+        expect(store.getState().position).toEqual([0, 0, 0, 0, 0]);
+        expect(
+            store.getState().root.children[1].children[0].children[0].children[0].children,
+        ).toHaveLength(1);
+        expect(store.getState().dirty).toBe(false);
+        store.getState().goToPrevious();
+        expect(store.getState().position).toEqual([1, 0, 0, 0]);
+    });
+
+    test("during a drill a move held only at another occurrence is refused", () => {
+        const store = createTreeStore();
+        store.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bb5"] });
+        store.getState().goToMove([]);
+        store.getState().makeMoves({ payload: ["Nf3", "Nc6", "e4", "e5", "Bc4"] });
+        store.getState().save();
+        store.getState().setEditMode("read");
+        store.getState().goToMove([1, 0, 0, 0]);
+        store.getState().setPracticePath([1, 0, 0, 0, 0]);
+        store.getState().makeMove({ payload: "Bb5" });
+        expect(store.getState().readRefusal?.missingSan).toBe("Bb5");
+        expect(store.getState().position).toEqual([1, 0, 0, 0]);
+    });
+
     test("an undone command clears a refusal it made out of date", () => {
         const store = readRepertoire();
         store.getState().deleteMove([0, 0, 1]);
@@ -480,6 +513,23 @@ describe("session-only state", () => {
         expect(restored.getState().editMode).toBeNull();
         expect(restored.getState().readRefusal).toBeNull();
         expect(getNodeAtPath(restored.getState().root, [0]).san).toBe("e4");
+    });
+
+    test("a change after the tab closed writes no orphan tree", () => {
+        const id = crypto.randomUUID();
+        persistedIds.push(id);
+        const store = createTreeStore(id);
+        store.getState().makeMove({ payload: "e4" });
+        tabStorage.flush();
+        expect(sessionStorage.getItem(id)).not.toBeNull();
+        // The close order of a tab: its storage is reclaimed, then its store is closed, then
+        // its panels unmount and clear their session fields.
+        tabStorage.remove(id);
+        closeTreeStore(id);
+        store.getState().setNextMoveFigures(null);
+        store.getState().endReadCommandSave(0);
+        tabStorage.flush();
+        expect(sessionStorage.getItem(id)).toBeNull();
     });
 
     test("a rehydrated tree leaves the mode undecided, so its arrival is no Read command", async () => {

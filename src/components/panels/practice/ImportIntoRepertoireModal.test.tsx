@@ -596,6 +596,69 @@ test("in Read mode closes without a success notice when the save was not confirm
   expect(mocks.notificationsShow).not.toHaveBeenCalled();
 });
 
+test("in Read mode an import submitted while an earlier command is being saved waits for it", async () => {
+  const store = createTreeStore();
+  store.getState().setEditMode("read");
+  const token = store.getState().beginReadCommandSave()!;
+  const earlier = deferred<ReadCommandOutcome>();
+  const own = deferred<ReadCommandOutcome>();
+  mocks.readCommandOutcome.mockImplementation(() =>
+    store.getState().readCommandSave !== null
+      ? earlier.promise
+      : store.getState().dirty
+        ? own.promise
+        : null,
+  );
+  mocks.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [{ status: "ok", tokens: [{ type: "San", value: "e4" }] }],
+  } satisfies LexPgnGamesOutcome);
+
+  const onClose = await renderModal(store);
+  await pastePgn("1. e4 *");
+  await act(async () => submitButton().click());
+  expect(store.getState().root.children).toHaveLength(0);
+
+  await act(async () => {
+    store.getState().endReadCommandSave(token);
+    earlier.resolve({ kind: "saved" });
+  });
+  expect(store.getState().root.children.map((child) => child.san)).toEqual(["e4"]);
+
+  await act(async () => own.resolve({ kind: "saved" }));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(mocks.notificationsShow).toHaveBeenCalledWith(
+    expect.objectContaining({ color: "success" }),
+  );
+});
+
+test("in Read mode an import waiting for an earlier save is dropped when the dialog unmounts", async () => {
+  const store = createTreeStore();
+  store.getState().setEditMode("read");
+  const token = store.getState().beginReadCommandSave()!;
+  const earlier = deferred<ReadCommandOutcome>();
+  mocks.readCommandOutcome.mockImplementation(() =>
+    store.getState().readCommandSave !== null ? earlier.promise : null,
+  );
+  mocks.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [{ status: "ok", tokens: [{ type: "San", value: "e4" }] }],
+  } satisfies LexPgnGamesOutcome);
+
+  await renderModal(store);
+  await pastePgn("1. e4 *");
+  await act(async () => submitButton().click());
+  await act(async () => root.unmount());
+  await act(async () => {
+    store.getState().endReadCommandSave(token);
+    earlier.resolve({ kind: "saved" });
+  });
+
+  expect(store.getState().root.children).toHaveLength(0);
+  expect(mocks.notificationsShow).not.toHaveBeenCalled();
+  root = createRoot(host);
+});
+
 test("in Edit mode reports success immediately without waiting for readCommandOutcome", async () => {
   const store = createTreeStore();
   store.getState().setEditMode("edit");

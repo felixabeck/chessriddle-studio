@@ -67,7 +67,14 @@ function MoveControls({ readOnly }: { readOnly?: boolean }) {
     } else {
       const state = store.getState();
       const c = nextContinuation(state);
-      if (chooseVariation && state.practicePath === null && c && c.children.length > 1) {
+      // In Read the arrow follows one line, the most played move (`goToNext`), so no chooser.
+      if (
+        chooseVariation &&
+        state.practicePath === null &&
+        state.editMode !== "read" &&
+        c &&
+        c.children.length > 1
+      ) {
         open(c.children);
       } else {
         goToNext();

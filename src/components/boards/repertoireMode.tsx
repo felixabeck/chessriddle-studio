@@ -14,6 +14,7 @@ import {
   type TreeStore,
   type TreeStoreState,
 } from "@/state/store/tree";
+import { getFileFreshness } from "@/state/fileFreshness";
 import { documentChanged } from "@/state/store/treeHistory";
 import type { Tab } from "@/state/workspaceTypes";
 import { positionFromFen } from "@/utils/chessops";
@@ -116,14 +117,24 @@ async function saveReadCommand(
   // Refused or failed before anything was replaced: the change goes. A store the tab no longer
   // owns, another document or a mode change keeps it (the take-back refuses).
   const error = typeof result === "object" ? result.error : undefined;
+  const refusal = refusalReason(tabId);
   const takenBack =
     getCachedTreeStore(tabId) === store && store.getState().takeBackReadCommand(token, before);
   store.getState().endReadCommandSave(token);
   if (!takenBack) return { kind: "kept" };
-  // A refusal without an error (the file changed) also shows the freshness panel.
-  const reason = error ?? new Error(i18n.t("Repertoire.Mode.FileChanged"));
+  // A refusal without an error also shows the freshness panel; the notice names its reason.
+  const reason = error ?? refusal;
   notifyUnlessCancelled(i18n.t("Repertoire.Mode.TakenBack"), reason);
   return { kind: "taken-back", error: reason };
+}
+
+/** Why a save refused without an error, from the freshness state the refusal set. */
+function refusalReason(tabId: string): Error {
+  const freshness = getFileFreshness(tabId);
+  if (freshness.state === "unavailable") return new Error(i18n.t("FileFreshness.Unavailable"));
+  if (freshness.conflictReason === "lossy-source")
+    return new Error(i18n.t("FileFreshness.LossySource"));
+  return new Error(i18n.t("Repertoire.Mode.FileChanged"));
 }
 
 /**

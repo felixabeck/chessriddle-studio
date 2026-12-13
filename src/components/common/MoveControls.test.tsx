@@ -10,7 +10,7 @@ import { press } from "@/tests/keyboard";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { fixtureNode } from "@/tests/treeFixtures";
-import { defaultTree } from "@/utils/treeReducer";
+import { defaultTree, getBoardState } from "@/utils/treeReducer";
 import { TreeStateContext, TreeStateProvider } from "@/components/common/TreeStateContext";
 import BoardFrame from "@/components/boards/BoardFrame";
 import AppModal from "./AppModal";
@@ -204,6 +204,22 @@ test("next move at a branch lists every continuation, main line first, without m
     { text: "1. d4", selected: false },
     { text: "1. c4", selected: false },
   ]);
+});
+
+test("in a Read repertoire the right arrow follows the most played move without a chooser", () => {
+  render();
+  act(() => {
+    expect(store.getState().setEditMode("read")).toBe(true);
+    store.getState().setNextMoveFigures({
+      boardState: getBoardState(store.getState().root.fen),
+      games: { d4: 9, e4: 2 },
+    });
+  });
+
+  press("ArrowRight");
+
+  expect(options()).toEqual([]);
+  expect(store.getState().position).toEqual([1]);
 });
 
 test("ArrowDown on the open variation listbox still changes the chooser selection", () => {

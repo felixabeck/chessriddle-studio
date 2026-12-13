@@ -573,10 +573,24 @@ export function onReportOwnerClosed(tab: string, owner: object, listener: () => 
     };
 }
 
+/** The storage of a closed store: its tree was removed with the tab and is never written again. */
+const CLOSED_TREE_STORAGE: PersistStorage<PersistedTreeStoreState> = {
+    getItem: () => null,
+    setItem: () => {},
+    removeItem: () => {},
+};
+
 export function closeTreeStore(tab: string): void {
     const closing = closingReportOwners.get(tab);
     const activeOwner = reportOwners.get(tab);
     closingReportOwners.delete(tab);
+    // A change after the close (an unmounting panel's cleanup, a save that settles late) would
+    // otherwise write the closed tab's tree back to storage as an orphan.
+    const store = treeStores.get(tab);
+    store?.persist.setOptions({
+        name: store.persist.getOptions().name ?? tab,
+        storage: CLOSED_TREE_STORAGE,
+    });
     treeStores.delete(tab);
     reportOwners.delete(tab);
     removeFileFreshness(tab);
@@ -1896,6 +1910,36 @@ function moveAtCursor(
  * position). When the repertoire holds every move the cursor goes there and nothing else
  * changes; otherwise nothing moves and the refusal is recorded for the notice.
  */
+/**
+ * Where the repertoire holds `san` at the node at `path`: the node's own continuation, else
+ * (outside a drill) another occurrence of the same board state that holds it, as the Repertoire
+ * table counts it. `null` when the repertoire does not hold the move there.
+ */
+function heldContinuation(
+    state: TreeStoreState,
+    path: number[],
+    node: TreeNode,
+    san: string,
+): { continuation: { path: number[]; children: TreeNode[] }; childIndex: number } | null {
+    const own = nextContinuation({ ...state, position: path });
+    const ownIndex = own?.children.findIndex((child) => child.san === san) ?? -1;
+    if (own && ownIndex !== -1) return { continuation: own, childIndex: ownIndex };
+    if (state.practicePath !== null) return null;
+    const entries =
+        getMemoizedBoardStateMap(state.root, state.headers.start ?? [])[getBoardState(node.fen)] ??
+        [];
+    for (const entry of entries) {
+        if (entry.node === node) continue;
+        const childIndex = entry.node.children.findIndex((child) => child.san === san);
+        if (childIndex !== -1)
+            return {
+                continuation: { path: entry.path, children: entry.node.children },
+                childIndex,
+            };
+    }
+    return null;
+}
+
 function readMoveActions(
     set: TreeSet,
     get: TreeGet,
@@ -1912,9 +1956,8 @@ function readMoveActions(
             const [pos] = node ? positionFromFen(node.fen) : [null];
             if (!pos || !pos.isLegal(move)) return false;
             const san = makeSan(pos, move);
-            const continuation = nextContinuation({ ...state, position: path });
-            const childIndex = continuation?.children.findIndex((child) => child.san === san) ?? -1;
-            if (!continuation || childIndex === -1) {
+            const held = heldContinuation(state, path, node, san);
+            if (!held) {
                 set({
                     readRefusal: {
                         documentId: state.documentId,
@@ -1926,8 +1969,8 @@ function readMoveActions(
                 });
                 return false;
             }
-            taken.push({ from: path, continuation });
-            path = [...continuation.path, childIndex];
+            taken.push({ from: path, continuation: held.continuation });
+            path = [...held.continuation.path, held.childIndex];
             lastSan = san;
         }
         for (const step of taken) {

@@ -2,6 +2,8 @@ import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import i18n from "@/i18n";
+import { setFileFreshness } from "@/state/fileFreshness";
 import { closeTreeStore, createTreeStore, type TreeStore } from "@/state/store/tree";
 import { tabStorage } from "@/state/store/tabStorage";
 import type { Tab } from "@/state/workspaceTypes";
@@ -69,6 +71,7 @@ afterEach(async () => {
   host.remove();
   closeTreeStore(TAB);
   tabStorage.remove(TAB);
+  vi.restoreAllMocks();
 });
 
 describe("a command made in Read", () => {
@@ -102,6 +105,7 @@ describe("a command made in Read", () => {
   test("is taken back when the save is refused because the file changed", async () => {
     // A stale stamp or a native conflict error: the board's freshness panel unmounts it, the
     // save still ends here.
+    vi.spyOn(i18n, "t").mockImplementation(((k: string) => k) as never);
     saves.saveToFile.mockResolvedValue("conflict");
     store.getState().deleteMove([1]);
     const outcome = await readCommandOutcome(store);
@@ -109,10 +113,37 @@ describe("a command made in Read", () => {
     // The refusal names the reason (the file changed) for the notice and for a waiting dialog.
     const reason = outcome?.kind === "taken-back" ? outcome.error : undefined;
     expect(reason).toBeInstanceOf(Error);
+    expect((reason as Error).message).toBe("Repertoire.Mode.FileChanged");
     expect(notices.notify.mock.calls[0][1]).toBe(reason);
     expect(sans()).toEqual(["e4", "d4"]);
     expect(notices.notify).toHaveBeenCalledOnce();
   });
+
+  test.each([
+    ["the game or its file is gone", "unavailable", undefined, "FileFreshness.Unavailable"],
+    [
+      "the file holds content Studio cannot keep",
+      "conflict",
+      "lossy-source",
+      "FileFreshness.LossySource",
+    ],
+  ] as const)(
+    "names the reason when the save is refused because %s",
+    async (_case, state, conflictReason, key) => {
+      vi.spyOn(i18n, "t").mockImplementation(((k: string) => k) as never);
+      saves.saveToFile.mockImplementation(async () => {
+        setFileFreshness(TAB, state, conflictReason ? { conflictReason } : {});
+        return "conflict";
+      });
+      store.getState().deleteMove([1]);
+      const outcome = await readCommandOutcome(store);
+      expect(outcome?.kind).toBe("taken-back");
+      const reason = outcome?.kind === "taken-back" ? outcome.error : undefined;
+      expect(reason).toBeInstanceOf(Error);
+      expect((reason as Error).message).toBe(key);
+      expect(sans()).toEqual(["e4", "d4"]);
+    },
+  );
 
   test("is kept and left to the unverified handling when the write's outcome is unknown", async () => {
     saves.saveToFile.mockImplementation(async (args: { onUncertainWrite?: () => void }) => {
