@@ -33862,7 +33862,7 @@ Duplicate of f-20261211-09, already fixed in af3a5af68 (on origin/master): same 
 
 ### Practice progress is stored per game: a position that stands in two games of a repertoire file is counted and asked once per game (one repertoire, three views, package B)
 
-* **ID:** f-20261212-09 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261212-09 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** build · **Blocked:** none
 * **Impact class:** behaviour
 * **Where:** `src-tauri/src/practice.rs` (`PracticeDeckIdentity { file_id, game }` near :157; the per-file deck map that follows game reorder and delete, :44-54, :627-657, :814-849; a negative ordinal refused, :884-893; version capture and restore, :1884-2030; the inventory, :2639-2957), `src/components/panels/practice/useDeckSync.ts` (`tabDeckIdentity` = file and game number), `src/components/files/opening.ts` (`syncDeck` drops a card that is in no scope of the tab's tree, :224-287), `src/components/panels/practice/retainedPositions.ts`, `src/state/practiceStorage.ts` (legacy migration per file and game, :681-725), and the readers per game: `src/components/library/useLibraryDueCounts.ts`, `src/components/panels/practice/runPlanner.ts`, `TimedRunOwner.tsx`, `prepareTimedRun.ts`, `TrainOpeningsPopover.tsx`, `src/utils/preparationRun.ts`, `src/utils/coach/personalToolHandlers.ts` (:128-158 figures, :460-536 review results), `src/components/tabs/combineRepertoireFiles.ts` (:213, :244-267), `src/state/pathOwners.ts` (:329-366).
 * **Defect:** Each game of a repertoire file has its own practice deck. Overlapping chapters already hold the same position as two cards with two schedules; the preparation run makes one candidate per chapter for the same position and the Coach sums per chapter. Once imports stay separate games (packages C and D, d-20261212-05), the first moves of an opening stand in many games, so due counts multiply and the same position is asked once per game. The tree of a file with several games (package C) needs one deck to train from.
@@ -33886,7 +33886,39 @@ Duplicate of f-20261211-09, already fixed in af3a5af68 (on origin/master): same 
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"ec786d607c4109ad893d70fdf5fb43ab13e4dd4a24a0a7de085086db20f7cd6f","input_sha256":"3a58998b989cabfbd5cb20a9fa6c6ccd4b1e9266be35cbe40932e5f05ef4821a","kind":"mutation-receipt","operation":"32d82aa941c9f621aa33eee52d1e97dc27049f19dc207d772ab8e11afb695ec6","options":{"section":null},"request_id_sha256":null,"results":["f-20261212-09"],"target":"f-20261212-09","v":1} -->
 
 * **Released (2026-12-13):** package F (f-20261212-10) closed in `7c4765207`; this package is pickable next.
-<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"a104e19594c28e21789610362bd4d05c705282f6a547b674b7d6b1f0cdc31ce3","header_sha256":"3611968d254a83e1ef511339d6c2105d75650c06850bade51e370a01b06322ca","header_status":"open","input_sha256":"1a5cc721a63d0b0aa54bc86b8102da0ea6e9d1cff37f123f4013e24841f41714","kind":"mutation-receipt","operation":"1f5e4f7c4cf440d577798bfc942e1add1efc62ac1f7fd05d5d293bb9b943c2dd","options":{"headers":{"Blocked":"none"},"section":null},"request_id_sha256":null,"results":["f-20261212-09"],"target":"f-20261212-09","v":1} -->
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"a104e19594c28e21789610362bd4d05c705282f6a547b674b7d6b1f0cdc31ce3","header_sha256":"a1d2e85806b1a0754ba4fe8efe24c261245000c40a3105a8b4051e210eb69e13","header_status":"handled","input_sha256":"1a5cc721a63d0b0aa54bc86b8102da0ea6e9d1cff37f123f4013e24841f41714","kind":"mutation-receipt","operation":"1f5e4f7c4cf440d577798bfc942e1add1efc62ac1f7fd05d5d293bb9b943c2dd","options":{"headers":{"Blocked":"none"},"section":null},"request_id_sha256":null,"results":["f-20261212-09"],"target":"f-20261212-09","v":1} -->
+
+* **Handled (2026-12-13, drain session 6a6341a1, build tier, plan `tasks/plans/2026-12-13-practice-file-deck.md`):** one practice deck per repertoire file.
+  * Commits:
+    * `025b07eb4` d-20261213-08 bundle ceilings.
+    * `bb8821063` Phase 1: native file deck and facade. The deck is a reserved internal deck number outside the per-file map, so the reorder/delete journal never touches it, addressed on the wire as `PracticeDeckAddress {kind:"file"}`. Its epoch lives in its own envelope (`"absent"` until created). Creation is one compare-and-swap native step (`create_practice_file_deck`: Created or Exists) over a renderer merge of the per-game decks. The inventory lists `fileDecks` and a `fileDeck` anomaly flag. Repair targets are file deck, map or game. Version capture and restore include the deck.
+    * `3f0c61496` Phase 2: the repertoire document. A file's games are read at one revision within 2,000 games and 32 MB, with the repertoire colour and Start, merged into one tree. One lease per file while in use.
+    * `2959527a0` Phase 3: a game tab trains `fileDeckKey(file)`. The sync takes its sources from every usable game plus the open tabs and removes a card only when everything was read. The tab's queue and figures count its own cards. Reset rebuilds the whole file. Logs read the file deck. Weights come from the merged tree.
+    * `fafe836b7` Phase 4: Home, Train openings, timed runs, preparation runs, Coach and Combine read one file deck per file. Each card is routed to the first game that holds it. Files without a ready document are skipped and counted (new FilesSkipped notice).
+    * `4b110000a` Phase 5: Guide topic in 15 languages and the changelog.
+    * `892100350` cumulative-review repair: the per-game deck-atom path, dead after phases 3 and 4, is removed. A file deck's Retry/Repair forgets the file's per-game records only when the inventory reruns, and only after an in-flight pass settles; a Reset leaves them alone. A map whose epoch read proves it damaged is offered as the map's Repair. The migration-pass tests were rewritten against file decks, and the e2e fixtures gained `count_pgn_games`.
+  * Decided autonomously in the plan:
+    * DA1: renderer merge plus native compare-and-swap commit.
+    * DA2: reserved internal deck number plus typed wire address.
+    * DA3: file-deck epoch in its envelope.
+    * DA4: a tab's queue and figures are its own cards; Home is file-wide.
+    * DA5: a card trains in the first game holding it.
+    * DA6: the step runs for every Library repertoire file.
+    * DA7: colour readers outside practice move to package C.
+    * DA8: no new error variant for a source anomaly.
+  * Deviation, recorded: `ensureFileDeck` and the deck atoms are keyed by file only, not workspace and file. Home puts the workspace in its effect identity, so a workspace change starts its reads over.
+  * Skipped, with reason:
+    * A Combine test through the real facade. Combine's read and creation go through the same `readPracticeDeckPositions` and `createPracticeFileDeck` that the facade tests cover.
+    * Serialising concurrent inventory reads across files. It fails safe: a reorder refuses until the next Retry.
+  * Real-data copy run: Studio's practice store (`~/.local/share/com.chessriddle.studio/practice`, 483 leaves) was copied to a scratch directory, and the step was run there only, never on the live store. The step builds from the per-game decks, so the repertoire folders were not needed for it.
+    * 11 repertoire files with 34 per-game decks, no anomalies; every file deck was `absent` before.
+    * The step returned Created for all 11, and Exists on a second run.
+    * Distinct positions per file: 261, 109, 1958, 538, 38, 1958, 89, 31, 90, 143, 668. Cards before: 262, 109, 1958, 566, 38, 1958, 91, 31, 90, 144, 718. Total: 5,883 distinct positions.
+    * Lost cards 0, duplicates 0, wrong schedules 0. The one reviewed position kept its schedule.
+    * All 483 original leaves were byte-identical afterwards (sha256). The 22 new leaves are 11 positions files and 11 locks.
+    * No per-game deck was changed or deleted.
+  * Next: package C (f-20261212-08) is released.
+<!-- ledger-meta {"command":"close","effect_lines":30,"effect_sha256":"0df3ea36493c6c72bee0eddc4ee604d154f27340a49c989fdad500d34b517f5d","header_sha256":"a1d2e85806b1a0754ba4fe8efe24c261245000c40a3105a8b4051e210eb69e13","header_status":"handled","input_sha256":"715aef94295b97274a88bff7b35b4bed2df3c5bacad44e842c94cd6a12b90a01","kind":"mutation-receipt","operation":"aa48c354d37b36b5125be89925f5de3d54b1c26106781786a7ee7c3386416d51","options":{"section":null},"request_id_sha256":null,"results":["f-20261212-09"],"target":"f-20261212-09","v":1} -->
 
 ---
 
