@@ -3291,6 +3291,7 @@
     "Repertoire.Import.Error.TooManyGames": "Este PGN tiene demasiadas partidas (máximo {{max}}).",
     "Repertoire.Import.SuccessSummary": "Partidas leídas: {{read}} · Omitidas: {{skipped}} · Sin ubicar: {{unplaced}}",
     "Repertoire.Import.SuccessTitle": "Repertorio importado",
+    "Repertoire.Mode.NotInRepertoire": "Esta jugada no está en el repertorio.",
     "RichText.Bold": "Negrita",
     "RichText.ClearFormatting": "Limpiar formato",
     "RichText.Italic": "Cursiva",

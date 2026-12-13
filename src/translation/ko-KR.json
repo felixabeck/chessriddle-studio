@@ -3059,6 +3059,7 @@
     "Repertoire.Import.Error.TooManyGames": "이 PGN에 대국이 너무 많습니다(최대 {{max}}개).",
     "Repertoire.Import.SuccessSummary": "읽은 대국: {{read}} · 건너뜀: {{skipped}} · 배치 불가: {{unplaced}}",
     "Repertoire.Import.SuccessTitle": "레퍼토리 가져옴",
+    "Repertoire.Mode.NotInRepertoire": "이 수는 레퍼토리에 없습니다.",
     "RichText.Bold": "굵게",
     "RichText.ClearFormatting": "서식 지우기",
     "RichText.Italic": "기울임",

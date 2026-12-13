@@ -3059,6 +3059,7 @@
     "Repertoire.Import.Error.TooManyGames": "此 PGN 包含過多對局（最多 {{max}} 局）。",
     "Repertoire.Import.SuccessSummary": "已讀對局：{{read}} · 已略過：{{skipped}} · 未放置：{{unplaced}}",
     "Repertoire.Import.SuccessTitle": "開局庫已匯入",
+    "Repertoire.Mode.NotInRepertoire": "此著法不在開局庫中。",
     "RichText.Bold": "粗體",
     "RichText.ClearFormatting": "清除格式",
     "RichText.Italic": "斜體",

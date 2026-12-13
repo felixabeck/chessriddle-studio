@@ -3407,6 +3407,7 @@
     "Repertoire.Import.Error.TooManyGames": "У гэтым PGN занадта шмат партый (максімум {{max}}).",
     "Repertoire.Import.SuccessSummary": "Прачытана партый: {{read}} · Прапушчана: {{skipped}} · Не размешчана: {{unplaced}}",
     "Repertoire.Import.SuccessTitle": "Рэпертуар імпартаваны",
+    "Repertoire.Mode.NotInRepertoire": "Гэтага ходу няма ў рэпертуары.",
     "RichText.Bold": "Тлусты",
     "RichText.ClearFormatting": "Ачысціць фарматаванне",
     "RichText.Italic": "Курсіў",

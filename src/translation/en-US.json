@@ -3175,6 +3175,7 @@
     "Repertoire.Import.Error.TooManyGames": "This PGN has too many games (maximum {{max}}).",
     "Repertoire.Import.SuccessSummary": "Games read: {{read}} · Skipped: {{skipped}} · Not placed: {{unplaced}}",
     "Repertoire.Import.SuccessTitle": "Repertoire imported",
+    "Repertoire.Mode.NotInRepertoire": "This move is not in the repertoire.",
     "RichText.Bold": "Bold",
     "RichText.ClearFormatting": "Clear formatting",
     "RichText.Italic": "Italic",

@@ -3175,6 +3175,7 @@
     "Repertoire.Import.Error.TooManyGames": "Dieses PGN enthält zu viele Partien (maximal {{max}}).",
     "Repertoire.Import.SuccessSummary": "Gelesene Partien: {{read}} · Übersprungen: {{skipped}} · Nicht platziert: {{unplaced}}",
     "Repertoire.Import.SuccessTitle": "Repertoire importiert",
+    "Repertoire.Mode.NotInRepertoire": "Dieser Zug steht nicht im Repertoire.",
     "RichText.Bold": "Fett",
     "RichText.ClearFormatting": "Formatierung löschen",
     "RichText.Italic": "Kursiv",

@@ -3407,6 +3407,7 @@
     "Repertoire.Import.Error.TooManyGames": "Ten PGN zawiera zbyt wiele partii (maksimum {{max}}).",
     "Repertoire.Import.SuccessSummary": "Odczytane partie: {{read}} · Pominięte: {{skipped}} · Nieumieszczone: {{unplaced}}",
     "Repertoire.Import.SuccessTitle": "Zaimportowano repertuar",
+    "Repertoire.Mode.NotInRepertoire": "Tego ruchu nie ma w repertuarze.",
     "RichText.Bold": "Pogrubienie",
     "RichText.ClearFormatting": "Wyczyść formatowanie",
     "RichText.Italic": "Kursywa",

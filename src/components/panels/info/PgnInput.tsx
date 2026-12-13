@@ -27,7 +27,7 @@ function PgnInput() {
   const { workspace, getTab } = useTabActions();
   const mounted = useRef(false);
   const { root, headers } = useTreeView(store);
-  const setState = useStore(store, (s) => s.setState);
+  const applyPgnEdit = useStore(store, (s) => s.applyPgnEdit);
   const [options, setOptions] = useAtom(useTabAtom(pgnOptionsFamily));
   const { t } = useTranslation();
   const { copied, copy } = useClipboardCopy(t("Board.CopyFailed"));
@@ -173,7 +173,7 @@ function PgnInput() {
       if (deepEqual(tree.root, captured.root) && deepEqual(tree.headers, captured.headers)) {
         if (mounted.current) setTmp(pgn);
       } else {
-        setState({
+        applyPgnEdit({
           ...tree,
           linkedSource: source.linkedSource,
           sourceStamp: source.sourceStamp,

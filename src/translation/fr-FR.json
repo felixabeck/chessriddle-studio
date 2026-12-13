@@ -3291,6 +3291,7 @@
     "Repertoire.Import.Error.TooManyGames": "Ce PGN contient trop de parties (maximum {{max}}).",
     "Repertoire.Import.SuccessSummary": "Parties lues : {{read}} · Ignorées : {{skipped}} · Non placées : {{unplaced}}",
     "Repertoire.Import.SuccessTitle": "Répertoire importé",
+    "Repertoire.Mode.NotInRepertoire": "Ce coup ne fait pas partie du répertoire.",
     "RichText.Bold": "Gras",
     "RichText.ClearFormatting": "Effacer le formatage",
     "RichText.Italic": "Italique",

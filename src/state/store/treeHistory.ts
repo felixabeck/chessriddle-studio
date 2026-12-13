@@ -8,6 +8,11 @@ export type TreeSnapshot = {
     documentId: number;
     /** The report summary that describes `root`; the run flags are never part of a snapshot. */
     reportSummary: ReportSummary | null;
+    /**
+     * The action whose edit leads from this snapshot to the next state of the document: what an
+     * undo to it takes back, or a redo from it applies again. A Read tab steps only over commands.
+     */
+    edit?: string;
 };
 
 /** The store state a snapshot is taken from. */
@@ -72,16 +77,25 @@ export function recordEdit(
     history: TreeHistory,
     before: SnapshotSource,
     mergeKey: string | null,
+    edit?: string,
 ): TreeHistory {
     if (mergeKey !== null && mergeKey === history.mergeKey && history.future.length === 0) {
         return history;
     }
-    const past = [...history.past, treeSnapshot(before)];
+    const past = [...history.past, { ...treeSnapshot(before), edit }];
     return {
         past: past.length > TREE_HISTORY_LIMIT ? past.slice(-TREE_HISTORY_LIMIT) : past,
         future: [],
         mergeKey,
     };
+}
+
+/** The action recorded for the step an undo (`past`) or a redo (`future`) would take, if any. */
+export function nextHistoryEdit(
+    history: TreeHistory,
+    direction: "undo" | "redo",
+): string | undefined {
+    return (direction === "undo" ? history.past : history.future).at(-1)?.edit;
 }
 
 /**
@@ -98,7 +112,8 @@ export function stepHistory(
     if (!restore) return null;
     const remaining = source.slice(0, -1);
     const target = direction === "undo" ? history.future : history.past;
-    const pushed = [...target, treeSnapshot(current)];
+    // The step keeps the action it records on whichever side it is filed.
+    const pushed = [...target, { ...treeSnapshot(current), edit: restore.edit }];
     return {
         restore,
         history:

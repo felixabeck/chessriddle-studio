@@ -3175,6 +3175,7 @@
     "Repertoire.Import.Error.TooManyGames": "Denne PGN-en har for mange partier (maksimum {{max}}).",
     "Repertoire.Import.SuccessSummary": "Partier lest: {{read}} · Hoppet over: {{skipped}} · Ikke plassert: {{unplaced}}",
     "Repertoire.Import.SuccessTitle": "Repertoar importert",
+    "Repertoire.Mode.NotInRepertoire": "Dette trekket finnes ikke i repertoaret.",
     "RichText.Bold": "Fet",
     "RichText.ClearFormatting": "Fjern formatering",
     "RichText.Italic": "Kursiv",

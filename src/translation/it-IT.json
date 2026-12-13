@@ -3291,6 +3291,7 @@
     "Repertoire.Import.Error.TooManyGames": "Questo PGN contiene troppe partite (massimo {{max}}).",
     "Repertoire.Import.SuccessSummary": "Partite lette: {{read}} · Saltate: {{skipped}} · Non posizionate: {{unplaced}}",
     "Repertoire.Import.SuccessTitle": "Repertorio importato",
+    "Repertoire.Mode.NotInRepertoire": "Questa mossa non è nel repertorio.",
     "RichText.Bold": "Grassetto",
     "RichText.ClearFormatting": "Cancella formattazione",
     "RichText.Italic": "Corsivo",

@@ -89,6 +89,7 @@ import {
     editedHeaderFields,
     documentChanged,
     EMPTY_TREE_HISTORY,
+    nextHistoryEdit,
     recordEdit,
     stepHistory,
     type TreeHistory,
@@ -98,6 +99,8 @@ type CompleteTreeState = TreeState & Pick<TreeStoreState, "linkedSource">;
 
 let nextDocumentId = 0;
 const newDocumentId = () => ++nextDocumentId;
+/** Tokens of the saves of commands made in Read, unique across stores. */
+let readCommandSaves = 0;
 
 async function copyPgnToClipboard(serialize: () => string): Promise<boolean> {
     try {
@@ -265,6 +268,11 @@ export interface TreeStoreState extends TreeState {
     continueScoresheet: () => void;
 
     setFen: (fen: string) => void;
+    /**
+     * Installs a game edited as PGN text (the Info panel) as the tab's unsaved document. Not
+     * undoable; refused in Read.
+     */
+    applyPgnEdit: (tree: CompleteTreeState) => void;
 
     /**
      * Writes a finished report onto the tree as one undoable edit, replacing the previous report.
@@ -302,14 +310,81 @@ export interface TreeStoreState extends TreeState {
 
     /** Session-only undo/redo of document edits. Never persisted. */
     history: TreeHistory;
-    /** Restores the document before the last edit; refused during a practice drill. */
+    /**
+     * Restores the document before the last edit; refused during a practice drill, and in Read
+     * unless the step undoes a command.
+     */
     undo: () => void;
-    /** Reapplies the last undone edit; refused during a practice drill. */
+    /**
+     * Reapplies the last undone edit; refused during a practice drill, and in Read unless the
+     * step redoes a command.
+     */
     redo: () => void;
+
+    /**
+     * Read or Edit of a single-tree repertoire tab; `null` for every other tab, where every action
+     * works as it always did. Session-only: set by the tab's board on mount, never persisted.
+     */
+    editMode: EditMode | null;
+    /** Changes the mode; refused (false) while a Read command is being saved. */
+    setEditMode: (mode: EditMode | null) => boolean;
+    /** The last move refused in Read because the repertoire does not hold it. Session-only. */
+    readRefusal: ReadRefusal | null;
+    clearReadRefusal: () => void;
+    /** The reference figures of a position, published by the Repertoire panel. Session-only. */
+    nextMoveFigures: NextMoveFigures | null;
+    setNextMoveFigures: (figures: NextMoveFigures | null) => void;
+    /**
+     * The token of the command made in Read that is being saved, or `null`. While it is set,
+     * commands, undo, redo and a mode change are refused, so a take-back can only remove its own
+     * command. Installing a document ends it. Session-only.
+     */
+    readCommandSave: number | null;
+    /**
+     * Starts the save of a command made in Read and returns its token; `null` when the tab is not
+     * in Read or another command is being saved.
+     */
+    beginReadCommandSave: () => number | null;
+    /** Ends the save `token` keeping its change; nothing when that save has already ended. */
+    endReadCommandSave: (token: number) => void;
+    /**
+     * Ends the save `token` by restoring the document from before its command. Refused (false)
+     * unless that save is still the current one and the store is still in Read.
+     */
+    takeBackReadCommand: (token: number, before: ReadTakeBackPoint) => boolean;
 }
 
-/** The store state written to tab storage: everything except `documentId` and `history`. */
-type PersistedTreeStoreState = Omit<TreeStoreState, "documentId" | "history">;
+export type EditMode = "read" | "edit";
+
+/** A move call refused in Read: `moves` replayed from `position` add it; `missing` is the first one not held. */
+export type ReadRefusal = {
+    documentId: number;
+    position: number[];
+    moves: Move[];
+    missing: number;
+    missingSan: string;
+};
+
+/** Games per move (SAN) of one position (`getBoardState`) in the reference database. */
+export type NextMoveFigures = { boardState: string; games: Record<string, number> };
+
+/** The document state a failed Read command returns to. */
+export type ReadTakeBackPoint = Pick<
+    TreeStoreState,
+    "documentId" | "root" | "headers" | "position" | "practicePath" | "history" | "dirty"
+>;
+
+/** Session-only fields: never written to tab storage. */
+type SessionOnlyField =
+    | "documentId"
+    | "history"
+    | "editMode"
+    | "readRefusal"
+    | "nextMoveFigures"
+    | "readCommandSave";
+
+/** The store state written to tab storage: everything except the session-only fields. */
+type PersistedTreeStoreState = Omit<TreeStoreState, SessionOnlyField>;
 
 export type SessionTransitionResult =
     | { success: true; persistence: "saved" | "memory" }
@@ -390,6 +465,9 @@ function treeReplacementState(tree: CompleteTreeState) {
         linkedSource: tree.linkedSource ?? null,
         practicePath: null,
         history: EMPTY_TREE_HISTORY,
+        readRefusal: null,
+        // An installed document ends a Read command's save: it never takes back over it.
+        readCommandSave: null,
     };
 }
 
@@ -569,6 +647,30 @@ export function nextContinuation(
 }
 
 /**
+ * The continuation a Read tab's right arrow takes without a drill: the move played most often in
+ * the reference database when the position's figures are loaded, else (and on a tie) the first.
+ */
+function mostPlayedContinuation(
+    state: Pick<TreeStoreState, "root" | "nextMoveFigures">,
+    c: { path: number[]; children: TreeNode[] },
+): number {
+    const figures = state.nextMoveFigures;
+    if (!figures || c.children.length < 2) return 0;
+    const node = getNodeAtPath(state.root, c.path);
+    if (!node || getBoardState(node.fen) !== figures.boardState) return 0;
+    let best = 0;
+    let bestGames = 0;
+    for (const [index, child] of c.children.entries()) {
+        const games = child.san ? (figures.games[child.san] ?? 0) : 0;
+        if (games > bestGames) {
+            best = index;
+            bestGames = games;
+        }
+    }
+    return best;
+}
+
+/**
  * A step through a transposition: the right arrow at the leaf `origin` went on at `target`, the
  * first other node of the same position with moves (`nextContinuation`). Session-only, never
  * persisted; the store's own subscription drops it (`dropStaleJumps`).
@@ -718,6 +820,7 @@ type TreeMutationActions = Pick<
     | "promoteToMainline"
     | "continueScoresheet"
     | "applyRepertoireImport"
+    | "applyPgnEdit"
 >;
 
 type TreeMarkupActions = Pick<
@@ -799,7 +902,12 @@ function treeNavigationActions(
 
                 const c = nextContinuation(state);
                 if (!c) return {};
-                const index = practicePath === null ? 0 : practicePath[state.position.length];
+                const index =
+                    practicePath !== null
+                        ? practicePath[state.position.length]
+                        : state.editMode === "read"
+                          ? mostPlayedContinuation(state, c)
+                          : 0;
                 const step = stepIntoChild(c.path, c.children, index, moveSoundEnabled());
                 if (step.position) rememberJump(jumps, state, c);
                 return step;
@@ -1021,21 +1129,19 @@ function treeMutationActions(
             if (tabId) notifyScoresheetReviewEnded(tabId);
         },
 
+        applyPgnEdit: (tree) => {
+            if (tabId) notifyScoresheetReviewEnded(tabId);
+            set(() => treeReplacementState({ ...tree, dirty: true }));
+        },
+
         makeMove: ({ payload, changePosition, mainline, clock, changeHeaders = true }) => {
             set(
                 produce((state) => {
-                    if (typeof payload === "string") {
-                        const node = getNodeAtPath(state.root, state.position);
-                        if (!node) return;
-                        const [pos] = positionFromFen(node.fen);
-                        if (!pos) return;
-                        const move = parseSan(pos, payload);
-                        if (!move) return;
-                        payload = move;
-                    }
+                    const move = moveAtCursor(state, payload);
+                    if (!move) return;
                     makeMove({
                         state,
-                        move: payload,
+                        move,
                         last: false,
                         changePosition,
                         changeHeaders,
@@ -1597,8 +1703,12 @@ const UNDOABLE_EDITS = [
     "setPositionName",
 ] as const;
 
-/** Clipboard export, the engine's view-only score, report bookkeeping and scoresheet review controls are not edits. */
+/**
+ * Not recorded for undo: clipboard export, the engine's view-only score, report bookkeeping,
+ * scoresheet review controls, and the Info panel's PGN text edit, which installs a whole document.
+ */
 const NOT_UNDOABLE = [
+    "applyPgnEdit",
     "copyPgn",
     "copyVariationPgn",
     "setEngineScore",
@@ -1639,13 +1749,16 @@ function editMergeKey(
 /**
  * Builds the mutation and markup actions on a setter that records the replaced document in the
  * same state write, so an edit notifies subscribers and queues persistence once. Only a call to an
- * action in `UNDOABLE_EDITS` records; the `NOT_UNDOABLE` actions write through the same setter
- * with no edit active, so they never record.
+ * action in `UNDOABLE_EDITS` records, with the action's name; the `NOT_UNDOABLE` actions write
+ * through the same setter with no edit active, so they never record. In a Read tab every action
+ * passes the `READ_ACCESS` guard first; its move actions follow held continuations instead
+ * (`readMoveActions`, which records transposition steps in `jumps`).
  */
 function recordingEditActions(
     set: TreeSet,
     get: TreeGet,
     moveSoundEnabled: MoveSoundEnabled,
+    jumps: TranspositionJump[],
     tabId?: string,
 ): EditActions {
     let active: UndoableEdit | null = null;
@@ -1658,7 +1771,12 @@ function recordingEditActions(
                 if (!documentChanged(state, next)) return update;
                 return {
                     ...update,
-                    history: recordEdit(state.history, state, editMergeKey(active, state, next)),
+                    history: recordEdit(
+                        state.history,
+                        state,
+                        editMergeKey(active, state, next),
+                        active,
+                    ),
                 };
             },
             replace as false | undefined,
@@ -1679,7 +1797,168 @@ function recordingEditActions(
             }
         };
     }
-    return recorded as EditActions;
+    const readMoves = readMoveActions(set, get, moveSoundEnabled, jumps);
+    const guarded: Record<string, unknown> = {};
+    for (const name of Object.keys(READ_ACCESS) as (keyof EditActions)[]) {
+        const action = recorded[name] as (...args: unknown[]) => unknown;
+        const access = READ_ACCESS[name];
+        guarded[name] = (...args: unknown[]) => {
+            const state = get();
+            if (state.editMode !== "read" || access === "view") return action(...args);
+            if (access === "command" && state.readCommandSave === null) return action(...args);
+            if (access === "move") {
+                return name === "makeMoves"
+                    ? readMoves.makeMoves(args[0] as Parameters<EditActions["makeMoves"]>[0])
+                    : readMoves.makeMove(args[0] as Parameters<EditActions["makeMove"]>[0]);
+            }
+            return READ_REFUSED_VALUE[name];
+        };
+    }
+    return guarded as EditActions;
+}
+
+/**
+ * What an edit action may do in a Read tab (a single-tree repertoire looked at, not edited): a
+ * `command` names its change and runs (the tab saves it at once), a `move` only follows a
+ * continuation the repertoire holds, a `view` action changes no document, and an `edit` is
+ * refused. Every edit action is listed, or this table stops compiling.
+ */
+export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" | "edit"> = {
+    deleteMove: "command",
+    deleteMoves: "command",
+    deleteVariation: "command",
+    deleteMovesAfter: "command",
+    applyRepertoireImport: "command",
+    setPositionName: "command",
+    makeMove: "move",
+    makeMoves: "move",
+    copyPgn: "view",
+    copyVariationPgn: "view",
+    setEngineScore: "view",
+    setReportInProgress: "view",
+    setReportOperationId: "view",
+    // The main line's end has no continuation to follow.
+    appendMove: "edit",
+    setFen: "edit",
+    applyPgnEdit: "edit",
+    promoteVariation: "edit",
+    promoteToMainline: "edit",
+    continueScoresheet: "edit",
+    setStart: "edit",
+    setAnnotation: "edit",
+    setClock: "edit",
+    setComment: "edit",
+    deleteCoachComment: "edit",
+    moveCoachCommentToNote: "edit",
+    setStartingComment: "edit",
+    toggleDiagram: "edit",
+    setGameEnd: "edit",
+    clearGameEnd: "edit",
+    setTermination: "edit",
+    setHeaders: "edit",
+    setResult: "edit",
+    setShapes: "edit",
+    applyReport: "edit",
+    applyStoredReview: "edit",
+    clearShapes: "edit",
+    clearUnsureMark: "edit",
+    clearScoresheetLayout: "edit",
+};
+
+/** What a refused action returns in Read: its "nothing happened" value where it has a result. */
+const READ_REFUSED_VALUE: Partial<Record<keyof EditActions, unknown>> = {
+    applyReport: false,
+    applyStoredReview: false,
+    applyRepertoireImport: false,
+    deleteMoves: 0,
+};
+
+/** Whether `edit` names an action that may change a Read tab's document. */
+function isReadCommand(edit: string | undefined): boolean {
+    return edit !== undefined && READ_ACCESS[edit as keyof EditActions] === "command";
+}
+
+/** `payload` as a move from the cursor's position: a SAN is parsed there; `undefined` if it is not legal SAN. */
+function moveAtCursor(
+    state: Pick<TreeState, "root" | "position">,
+    payload: string | Move,
+): Move | undefined {
+    if (typeof payload !== "string") return payload;
+    const node = getNodeAtPath(state.root, state.position);
+    const [pos] = node ? positionFromFen(node.fen) : [null];
+    return pos ? parseSan(pos, payload) : undefined;
+}
+
+/**
+ * The move actions of a Read tab. Legality is checked first as in Edit (an illegal move does
+ * nothing). Each move is then looked up by SAN among the continuations the right arrow follows
+ * (`nextContinuation`: the node's children, at a leaf those of the first other node of the same
+ * position). When the repertoire holds every move the cursor goes there and nothing else
+ * changes; otherwise nothing moves and the refusal is recorded for the notice.
+ */
+function readMoveActions(
+    set: TreeSet,
+    get: TreeGet,
+    moveSoundEnabled: MoveSoundEnabled,
+    jumps: TranspositionJump[],
+) {
+    const follow = (moves: Move[]): boolean => {
+        const state = get();
+        let path = state.position;
+        const taken: { from: number[]; continuation: { path: number[] } }[] = [];
+        let lastSan: string | undefined;
+        for (const [index, move] of moves.entries()) {
+            const node = getNodeAtPath(state.root, path);
+            const [pos] = node ? positionFromFen(node.fen) : [null];
+            if (!pos || !pos.isLegal(move)) return false;
+            const san = makeSan(pos, move);
+            const continuation = nextContinuation({ ...state, position: path });
+            const childIndex = continuation?.children.findIndex((child) => child.san === san) ?? -1;
+            if (!continuation || childIndex === -1) {
+                set({
+                    readRefusal: {
+                        documentId: state.documentId,
+                        position: [...state.position],
+                        moves: [...moves],
+                        missing: index,
+                        missingSan: san,
+                    },
+                });
+                return false;
+            }
+            taken.push({ from: path, continuation });
+            path = [...continuation.path, childIndex];
+            lastSan = san;
+        }
+        for (const step of taken) {
+            rememberJump(jumps, { root: state.root, position: step.from }, step.continuation);
+        }
+        if (lastSan !== undefined && moveSoundEnabled()) playMoveSound(lastSan);
+        set({ position: path });
+        return true;
+    };
+    return {
+        makeMove: ({ payload }: Parameters<EditActions["makeMove"]>[0]) => {
+            const move = moveAtCursor(get(), payload);
+            if (move) follow([move]);
+        },
+        makeMoves: ({ payload }: Parameters<EditActions["makeMoves"]>[0]): MoveSequenceResult => {
+            if (payload.length === 0) return { success: true, moves: [] };
+            const node = getNodeAtPath(get().root, get().position);
+            const result = validateMoveSequence(node.fen, payload);
+            if (!result.success) return result;
+            return follow(result.moves)
+                ? result
+                : { success: false, error: new Error(i18n.t("Repertoire.Mode.NotInRepertoire")) };
+        },
+    };
+}
+
+/** Recorded headers with the board orientation the user has now (a view choice, never restored). */
+function withLiveOrientation(recorded: GameHeaders, live: GameHeaders): GameHeaders {
+    const { orientation: _recorded, ...headers } = recorded;
+    const { orientation } = live;
+    return orientation === undefined ? headers : { ...headers, orientation };
 }
 
 /** Restores a recorded document. The board orientation stays as the user has it now. */
@@ -1688,13 +1967,18 @@ function applyHistoryStep(
     direction: "undo" | "redo",
 ): Partial<TreeStoreState> {
     if (state.practicePath !== null) return {};
+    // In Read only a command's step may be undone or redone, and not while one is being saved.
+    if (
+        state.editMode === "read" &&
+        (state.readCommandSave !== null ||
+            !isReadCommand(nextHistoryEdit(state.history, direction)))
+    )
+        return {};
     const step = stepHistory(state.history, state, direction);
     if (!step) return {};
-    const { orientation: _recorded, ...headers } = step.restore.headers;
-    const { orientation } = state.headers;
     return {
         root: step.restore.root,
-        headers: orientation === undefined ? headers : { ...headers, orientation },
+        headers: withLiveOrientation(step.restore.headers, state.headers),
         position: step.restore.position,
         documentId: step.restore.documentId,
         // The summary belongs to the tree it describes; the run flags belong to the live run.
@@ -1756,6 +2040,50 @@ export const createTreeStore = (
         history: EMPTY_TREE_HISTORY,
         undo: () => set((state) => applyHistoryStep(state, "undo")),
         redo: () => set((state) => applyHistoryStep(state, "redo")),
+
+        editMode: null,
+        setEditMode: (mode) => {
+            const state = get();
+            if (state.editMode === mode) return true;
+            if (state.readCommandSave !== null) return false;
+            set({ editMode: mode, readRefusal: null });
+            return true;
+        },
+        readRefusal: null,
+        clearReadRefusal: () => set({ readRefusal: null }),
+        nextMoveFigures: null,
+        setNextMoveFigures: (figures) => set({ nextMoveFigures: figures }),
+        readCommandSave: null,
+        beginReadCommandSave: () => {
+            const state = get();
+            if (state.editMode !== "read" || state.readCommandSave !== null) return null;
+            const token = ++readCommandSaves;
+            set({ readCommandSave: token });
+            return token;
+        },
+        endReadCommandSave: (token) => {
+            if (get().readCommandSave === token) set({ readCommandSave: null });
+        },
+        takeBackReadCommand: (token, before) => {
+            const state = get();
+            if (
+                state.editMode !== "read" ||
+                state.readCommandSave !== token ||
+                state.documentId !== before.documentId
+            )
+                return false;
+            set({
+                root: before.root,
+                headers: withLiveOrientation(before.headers, state.headers),
+                position: before.position,
+                practicePath: before.practicePath,
+                history: before.history,
+                dirty: before.dirty,
+                readCommandSave: null,
+                readRefusal: null,
+            });
+            return true;
+        },
 
         capturePuzzleSessionOwner: () => {
             const key = persistenceKey();
@@ -1845,12 +2173,26 @@ export const createTreeStore = (
         setLinkedSource: (linkedSource) => set({ linkedSource }),
 
         ...treeNavigationActions(set, get, moveSoundEnabled, jumps),
-        ...recordingEditActions(set, get, moveSoundEnabled, id),
+        ...recordingEditActions(set, get, moveSoundEnabled, jumps, id),
     });
     const stateCreator: StateCreator<TreeStoreState> = (set, get, api) => {
         // Transposition jumps of this store; its subscription is the only place they are dropped.
         const jumps: TranspositionJump[] = [];
         api.subscribe((state) => dropStaleJumps(jumps, state));
+        // A Read refusal belongs to the cursor and document it was made at: a cursor move, an
+        // install, a recorded edit (a command, undo, redo) or a mode change ends it. A live engine
+        // score replaces the root without an edit, so the root alone does not end it.
+        api.subscribe((state, previous) => {
+            if (
+                state.readRefusal !== null &&
+                state.readRefusal === previous.readRefusal &&
+                (state.position !== previous.position ||
+                    state.documentId !== previous.documentId ||
+                    state.history !== previous.history ||
+                    state.editMode !== previous.editMode)
+            )
+                set({ readRefusal: null });
+        });
         return treeStoreState(set, get, jumps);
     };
 
@@ -1859,7 +2201,15 @@ export const createTreeStore = (
             name: treeKey!,
             version: TREE_STORAGE_VERSION,
             storage: tabStorage.storageFor<PersistedTreeStoreState>(treeKey !== id),
-            partialize: ({ documentId: _documentId, history: _history, ...state }) =>
+            partialize: ({
+                documentId: _documentId,
+                history: _history,
+                editMode: _editMode,
+                readRefusal: _readRefusal,
+                nextMoveFigures: _nextMoveFigures,
+                readCommandSave: _readCommandSave,
+                ...state
+            }) =>
                 state.scoresheetReview ? state : { ...state, root: stripUnsureMarks(state.root) },
             onRehydrateStorage: () => (state, error) => {
                 if (!error && state) {

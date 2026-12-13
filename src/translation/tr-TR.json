@@ -3175,6 +3175,7 @@
     "Repertoire.Import.Error.TooManyGames": "Bu PGN çok fazla oyun içeriyor (azami {{max}}).",
     "Repertoire.Import.SuccessSummary": "Okunan oyun: {{read}} · Atlanan: {{skipped}} · Yerleştirilemeyen: {{unplaced}}",
     "Repertoire.Import.SuccessTitle": "Repertuvar içe aktarıldı",
+    "Repertoire.Mode.NotInRepertoire": "Bu hamle repertuvarda yok.",
     "RichText.Bold": "Kalın",
     "RichText.ClearFormatting": "Formatı temizle",
     "RichText.Italic": "İtalik",

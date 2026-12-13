@@ -473,12 +473,16 @@ function fileReplacementFixture(ownerActive = true) {
     candidate.getState().setHeaders({ ...candidate.getState().headers, event: "Replacement game" });
     candidate.getState().save();
     const tree = deserializeStorageValue<ReturnType<typeof defaultTree>>(
-        // documentId and the undo history are live store state and never persisted; JSON drops
-        // the undefined fields.
+        // documentId, the undo history and the Read/Edit session fields are live store state and
+        // never persisted; JSON drops the undefined fields.
         serializeStorageValue({
             ...candidate.getState(),
             documentId: undefined,
             history: undefined,
+            editMode: undefined,
+            readRefusal: undefined,
+            nextMoveFigures: undefined,
+            readCommandSave: undefined,
         }),
     )!;
     const replace = (store = fixture.store, isCurrent = () => true) =>
