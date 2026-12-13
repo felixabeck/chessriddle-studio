@@ -35,6 +35,7 @@ describe("getTranspositionTarget", () => {
                     hasContinuation: true,
                     rootKey: AFTER_E4_KEY,
                     moveOrder: "",
+                    color: "white",
                 },
             ],
             expected: undefined,
@@ -54,6 +55,7 @@ describe("getTranspositionTarget", () => {
                     hasContinuation: true,
                     rootKey: START_KEY,
                     moveOrder: "Nf3 e5 e4",
+                    color: "white",
                 },
             ],
             expected: { scope: "chapter", path: [1, 0, 0] },
@@ -73,6 +75,7 @@ describe("getTranspositionTarget", () => {
                     hasContinuation: true,
                     rootKey: START_KEY,
                     moveOrder: "Nf3 e5 e4",
+                    color: "white",
                 },
             ],
             expected: { scope: "file", chapter: 2, chapterName: "Italian", path: [0, 0, 0] },
@@ -96,6 +99,7 @@ describe("getTranspositionTarget", () => {
                         "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 7 25",
                     ),
                     moveOrder: "e5",
+                    color: "white",
                 },
             ],
             expected: undefined,
@@ -112,6 +116,7 @@ describe("getTranspositionTarget", () => {
                     hasContinuation: true,
                     rootKey: AFTER_E4_KEY,
                     moveOrder: "e4",
+                    color: "white",
                 },
             ],
             expected: { scope: "file", chapter: 1, chapterName: "Setup position", path: [0] },
@@ -128,6 +133,7 @@ describe("getTranspositionTarget", () => {
                     hasContinuation: false,
                     rootKey: START_KEY,
                     moveOrder: "Nf3 e5 e4",
+                    color: "white",
                 },
             ],
             expected: { scope: "file", chapter: 1, chapterName: "Transposed", path: [0, 0, 0] },
@@ -144,6 +150,7 @@ describe("getTranspositionTarget", () => {
                     hasContinuation: true,
                     rootKey: AFTER_E4_KEY,
                     moveOrder: "",
+                    color: "white",
                 },
             ],
             expected: { scope: "file", chapter: 3, chapterName: "1.e4 Tabiya", path: [] },
@@ -160,6 +167,7 @@ describe("getTranspositionTarget", () => {
                     hasContinuation: true,
                     rootKey: START_KEY,
                     moveOrder: "Nf3 e5 e4",
+                    color: "white",
                 },
                 {
                     chapter: 4,
@@ -168,6 +176,7 @@ describe("getTranspositionTarget", () => {
                     hasContinuation: false,
                     rootKey: START_KEY,
                     moveOrder: "Nf3 e5 e4",
+                    color: "white",
                 },
             ],
             expected: { scope: "file", chapter: 4, chapterName: "Other chapter", path: [0, 0, 0] },
@@ -196,6 +205,7 @@ describe("getTranspositionTarget", () => {
                     hasContinuation: true,
                     rootKey: START_KEY,
                     moveOrder: "Nf3 e5 e4",
+                    color: "white",
                 },
                 {
                     chapter: 1,
@@ -204,6 +214,7 @@ describe("getTranspositionTarget", () => {
                     hasContinuation: true,
                     rootKey: START_KEY,
                     moveOrder: "e4 Nf6 Nf3",
+                    color: "white",
                 },
             ],
             expected: { scope: "file", chapter: 1, chapterName: "Earlier", path: [0, 0, 0] },
@@ -220,6 +231,7 @@ describe("getTranspositionTarget", () => {
                     hasContinuation: false,
                     rootKey: START_KEY,
                     moveOrder: "Nf3 e5 e4",
+                    color: "white",
                 },
             ],
             expected: { scope: "chapter", path: [1, 0, 0] },
@@ -245,6 +257,7 @@ describe("continuesElsewhere", () => {
         hasContinuation: true,
         rootKey: START_KEY,
         moveOrder: "Nf3 e5 e4",
+        color: "white",
         ...occurrence,
     });
     const cases: {
@@ -336,6 +349,18 @@ describe("continuesElsewhere", () => {
                         : "chapter" in occurrence && occurrence.chapter === target.chapter),
             );
         expect(targetContinues).toBe(expected);
+    });
+
+    test("in a repertoire, a chapter of the open game's colour goes on after the same moves (f-20261212-07)", () => {
+        const shared = inFile({ moveOrder: "e4 e5 Nf3", color: "black" });
+        // The other game plays on from the same line: the side line is not open.
+        expect(continuesElsewhere(move, [], [shared], "black")).toBe(true);
+        // A game of the other colour does not continue the open game's line.
+        expect(continuesElsewhere(move, [], [shared], "white")).toBe(false);
+        // Without a colour (a file that is not a repertoire) a shared opening never counts.
+        expect(continuesElsewhere(move, [], [shared])).toBe(false);
+        // The marker still skips a shared move order: it is no transposition.
+        expect(getTranspositionTarget(move, [], [shared])).toBeUndefined();
     });
 });
 

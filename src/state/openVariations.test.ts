@@ -86,6 +86,7 @@ describe("createOpenVariationCheck", () => {
                                   hasContinuation: true,
                                   rootKey: startKey,
                                   moveOrder: "c4 c5 e4",
+                                  color: "white",
                                   ...occurrence,
                               },
                           ]
@@ -112,6 +113,20 @@ describe("createOpenVariationCheck", () => {
             },
         ])("$name", ({ occurrence, open }) => {
             expect(isOpenAt(tree(), sideLeaf, file(occurrence))).toBe(open);
+        });
+
+        test("in a repertoire, a game of the open game's colour continuing by the same moves closes it (f-20261212-07)", () => {
+            const lookup = (
+                color: "white" | "black" | undefined,
+                chapterColor: "white" | "black",
+            ) => ({
+                ...file({ moveOrder: "e4 c5", color: chapterColor }),
+                ...(color ? { color } : {}),
+            });
+            expect(isOpenAt(tree(), sideLeaf, lookup("black", "black"))).toBe(false);
+            expect(isOpenAt(tree(), sideLeaf, lookup("white", "black"))).toBe(true);
+            // A file that is not a repertoire has no colour on its lookup.
+            expect(isOpenAt(tree(), sideLeaf, lookup(undefined, "black"))).toBe(true);
         });
 
         test("without the file's index only the open chapter counts", () => {

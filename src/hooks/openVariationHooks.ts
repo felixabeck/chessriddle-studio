@@ -1,5 +1,6 @@
 import { useSetAtom } from "jotai";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useStore } from "zustand";
 import { useFileChapterSwitch } from "@/components/boards/gameSwitchContext";
 import { showVariationsFamily } from "@/state/atoms";
 import { useFileFreshness } from "@/state/fileFreshness";
@@ -15,12 +16,20 @@ import type { FileOccurrenceLookup } from "@/state/transpositionTarget";
 import { getTabFile, getTabGameNumber } from "@/utils/tabs";
 import type { TreeNode } from "@/utils/treeReducer";
 
+/** Reads no store: the hooks below take the tab's store optionally, and a hook cannot be skipped. */
+const NO_STORE = {
+    getState: () => undefined,
+    subscribe: () => () => {},
+} as unknown as TreeStore;
+
 /**
  * The open file's other chapters, for the transposition marker and the open-variation rule: null
  * outside a file-backed analysis tab that can switch chapters, while the tab's revision is
  * unverified, and while the file has no index (still building, ineligible or over its limits).
+ * With the tab's `store`, a repertoire file's lookup carries the open game's colour: its live
+ * `Orientation`, else the file's (f-20261212-07, G5).
  */
-export function useFileOccurrences(): FileOccurrenceLookup | null {
+export function useFileOccurrences(store?: TreeStore): FileOccurrenceLookup | null {
     const [currentTab] = useOwnerTab();
     const switchChapter = useFileChapterSwitch();
     const tabFile =
@@ -33,6 +42,10 @@ export function useFileOccurrences(): FileOccurrenceLookup | null {
         () => (tabFile ? getFilePositionIndex(tabFile.handle, activeRevision) : null),
         () => null,
     );
+    const orientation = useStore(store ?? NO_STORE, (state) => state?.headers.orientation);
+    const repertoire = tabFile?.metadata.type === "repertoire";
+    const color =
+        !store || !repertoire || !fileIndex ? undefined : (orientation ?? fileIndex.color);
     return useMemo(
         () =>
             fileIndex && openChapter !== undefined
@@ -40,9 +53,10 @@ export function useFileOccurrences(): FileOccurrenceLookup | null {
                       chapter: openChapter,
                       occurrences: (boardState: string) =>
                           getFileChapterOccurrences(fileIndex, boardState, openChapter),
+                      ...(color ? { color } : {}),
                   }
                 : null,
-        [fileIndex, openChapter],
+        [fileIndex, openChapter, color],
     );
 }
 
@@ -51,8 +65,8 @@ export function useFileOccurrences(): FileOccurrenceLookup | null {
  * known. The frame and the count take it from here; `useVariationJump` builds the same rule from the
  * same file context for the store's tree at the moment of the jump, so all three agree.
  */
-export function useOpenVariationCheck(root: TreeNode): OpenVariationCheck {
-    const fileOccurrences = useFileOccurrences();
+export function useOpenVariationCheck(root: TreeNode, store?: TreeStore): OpenVariationCheck {
+    const fileOccurrences = useFileOccurrences(store);
     return useMemo(() => createOpenVariationCheck(root, fileOccurrences), [root, fileOccurrences]);
 }
 
@@ -64,7 +78,7 @@ export function useOpenVariationCheck(root: TreeNode): OpenVariationCheck {
  */
 export function useVariationJump(store: TreeStore): () => void {
     const setShowVariations = useSetAtom(useTabAtom(showVariationsFamily));
-    const fileOccurrences = useFileOccurrences();
+    const fileOccurrences = useFileOccurrences(store);
     return useCallback(() => {
         const before = store.getState().position;
         store

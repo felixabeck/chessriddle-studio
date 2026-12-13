@@ -4,7 +4,6 @@ import { tauri } from "@/platform/tauri";
 import { scanChapterPositions } from "@/state/chapterScan";
 import { repertoireColorOf, type RepertoireColor } from "@/state/repertoireColorRule";
 import { getPGN, parsePGN } from "@/utils/chess";
-import { positionFromFen } from "@/utils/chessops";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import {
     defaultTree,
@@ -305,8 +304,7 @@ async function indexFile(
             });
             // A chapter whose start position cannot be set up as a legal position is left out
             // alone so one malformed FEN never poisons a batch statistics request.
-            const [startPosition] = positionFromFen(scanResult.headers.fen);
-            if (!startPosition) {
+            if (!scanResult.validStart) {
                 file.partial = true;
                 file.readFailed = true;
                 continue;
@@ -562,17 +560,31 @@ export async function repertoireContextWith(
     let partial = index.partial || index.refreshing !== null;
     const position = getBoardState(fen);
     // A chapter without its own colour has its repertoire's (O2), as everywhere else.
+    const colorOfGame = (file: IndexedFile, game: number) =>
+        file.chapters.find((chapter) => chapter.chapter === game)?.headers.orientation ??
+        indexedRepertoireColor(file);
     const ofColor = (file: IndexedFile, game: number) =>
-        options.color === undefined ||
-        (file.chapters.find((chapter) => chapter.chapter === game)?.headers.orientation ??
-            indexedRepertoireColor(file)) === options.color;
+        options.color === undefined || colorOfGame(file, game) === options.color;
     const games: { file: IndexedFile; occurrence: Occurrence }[] = [];
     const ends: string[] = [];
     for (const file of index.files.values()) {
         const seen = new Set<number>();
+        // Per colour, the board states the games taken so far play below this position: a game
+        // that adds none repeats them and is not read (f-20261212-07, O12).
+        const taken = new Map<RepertoireColor, Set<string>>();
         for (const occurrence of file.positions.get(position) ?? []) {
             if (seen.has(occurrence.game) || !ofColor(file, occurrence.game)) continue;
             seen.add(occurrence.game);
+            const chapter = file.chapters.find((item) => item.chapter === occurrence.game);
+            const below = chapter ? statesBelow(chapter, occurrence.path) : null;
+            // No indexed node below (a bound stopped the chapter's nodes): nothing to compare.
+            if (below && below.length > 0) {
+                const color = colorOfGame(file, occurrence.game);
+                const states = taken.get(color) ?? new Set<string>();
+                taken.set(color, states);
+                if (below.every((state) => states.has(state))) continue;
+                for (const state of below) states.add(state);
+            }
             games.push({ file, occurrence });
         }
         if (!options.lineEnds) continue;
@@ -635,6 +647,25 @@ export async function repertoireContextWith(
         budget -= encoder.encode(end).length + 2;
     }
     return { text: parts.length > 0 ? parts.join("\n\n") : null, partial };
+}
+
+/**
+ * The board states of the chapter's nodes below the node at `path` (its descendants, in pre-order),
+ * or `null` when the chapter has no node there.
+ */
+function statesBelow(chapter: IndexedRepertoireChapter, path: readonly number[]): string[] | null {
+    const at = chapter.nodes.findIndex(
+        (node) =>
+            node.path.length === path.length && node.path.every((step, i) => step === path[i]),
+    );
+    if (at < 0) return null;
+    const depth = chapter.nodes[at].path.length;
+    const states: string[] = [];
+    for (let index = at + 1; index < chapter.nodes.length; index += 1) {
+        if (chapter.nodes[index].path.length <= depth) break;
+        states.push(chapter.nodes[index].boardState);
+    }
+    return states;
 }
 
 /**

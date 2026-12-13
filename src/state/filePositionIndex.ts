@@ -12,6 +12,7 @@ import { readPgnGamePages } from "@/utils/chess";
 import { getFileGameName } from "@/utils/files";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { FileChapterOccurrence } from "@/state/transpositionTarget";
+import { repertoireColorOf, type RepertoireColor } from "@/state/repertoireColorRule";
 
 export type FilePositionIndexBounds = {
     maxChapters: number;
@@ -40,6 +41,10 @@ export type FileIndexTarget = Pick<FileMetadata, "handle" | "name" | "metadata">
 export type IndexedChapter = {
     name: string;
     rootKey: string;
+    /** It takes part in the repertoire's rules: not lossy, with a legal start (O2). */
+    usable: boolean;
+    /** Its own `Orientation`, when it has one. */
+    ownColor?: RepertoireColor;
 };
 
 export type IndexedFileOccurrence = {
@@ -52,6 +57,8 @@ export type IndexedFileOccurrence = {
 export type FilePositionIndex = {
     revision: string;
     chapters: ReadonlyMap<number, IndexedChapter>;
+    /** The file's colour as a repertoire (`repertoireColorOf` over its usable chapters). */
+    color: RepertoireColor;
     positions: ReadonlyMap<string, readonly IndexedFileOccurrence[]>;
 };
 
@@ -183,9 +190,14 @@ async function buildFilePositionIndex(
                     return { outcome: "ineligible" };
                 }
 
+                const orientation = scanResult.headers.orientation;
                 chapters.set(chapterIndex, {
                     name: getFileGameName(scanResult.headers, file),
                     rootKey: scanResult.rootKey,
+                    usable: !scanResult.lossy && scanResult.validStart,
+                    ...(orientation === "white" || orientation === "black"
+                        ? { ownColor: orientation }
+                        : {}),
                 });
             }
         }
@@ -205,7 +217,12 @@ async function buildFilePositionIndex(
 
         return {
             outcome: "built",
-            index: { revision, chapters, positions },
+            index: {
+                revision,
+                chapters,
+                color: repertoireColorOf([...chapters.values()]),
+                positions,
+            },
         };
     } catch (cause) {
         if (signal.aborted || isCancellationError(cause)) {
@@ -455,6 +472,7 @@ export function getFileChapterOccurrences(
             hasContinuation: occ.hasContinuation,
             rootKey: chapterInfo.rootKey,
             moveOrder: occ.moveOrder,
+            color: chapterInfo.ownColor ?? index.color,
         });
     }
     return occurrences;

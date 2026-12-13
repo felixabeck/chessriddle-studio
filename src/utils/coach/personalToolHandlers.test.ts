@@ -188,7 +188,7 @@ describe("buildCoachOverview", () => {
         // Each colour counts only its own chapters' cards; the out-of-scope card is not counted;
         // the due card counts as practised at least once. The file's deck is read once.
         expect(overview.text).toContain(
-            '"Sicilian.pgn": 2 chapter(s), 8 positions; practice: 1 due, 2 practised at least once, 0 never practised',
+            '"Sicilian.pgn": 2 chapter(s), 7 positions; practice: 1 due, 2 practised at least once, 0 never practised',
         );
         expect(overview.text).toContain(
             '"Sicilian.pgn": 2 chapter(s), 5 positions; practice: 0 due, 0 practised at least once, 1 never practised',
@@ -197,6 +197,69 @@ describe("buildCoachOverview", () => {
             file: "file-1",
             deck: "file",
         });
+    });
+
+    test("games sharing their opening count each position once and list a shared line once (f-20261212-07, O12)", async () => {
+        const shared = ["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6"];
+        mocks.readRepertoireIndex.mockReturnValue(
+            snapshot([
+                chapter(0, shared, { event: "Najdorf" }),
+                // The same first ten moves, then one of its own: a position the first does not hold.
+                chapter(1, [...shared, "Be3"], { event: "English Attack" }),
+                // The same ten moves again and nothing new within the overview's moves.
+                chapter(2, shared, { event: "Najdorf again" }),
+            ]),
+        );
+        const overview = await buildCoachOverview(workspace);
+        if (overview.kind !== "text") throw new Error(overview.kind);
+        // 11 positions of the first game (start included) and one more of the second.
+        expect(overview.text).toContain('"Sicilian.pgn": 3 chapter(s), 12 positions;');
+        expect(overview.text).toContain("· Najdorf: 1. e4 c5");
+        expect(overview.text).not.toContain("Najdorf again");
+        // A main line reaching a new position is listed.
+        expect(overview.text).toContain("· English Attack:");
+    });
+
+    test("a line already listed under a name keeps a later chapter's same main line out", async () => {
+        mocks.readRepertoireIndex.mockReturnValue(
+            snapshot([
+                chapter(0, ["e4", "c5", "Nf3"], {}, 0, { 1: "Sicilian" }),
+                chapter(1, ["e4", "c5"], { event: "Plain Sicilian" }),
+            ]),
+        );
+        const overview = await buildCoachOverview(workspace);
+        if (overview.kind !== "text") throw new Error(overview.kind);
+        expect(overview.text).toContain("· Sicilian: 1. e4 c5");
+        expect(overview.text).not.toContain("Plain Sicilian");
+    });
+
+    test("a name not listed again does not keep out a main line its moves reach", async () => {
+        mocks.readRepertoireIndex.mockReturnValue(
+            snapshot([
+                chapter(0, ["Nf3", "d5", "c4"], {}, 0, { 2: "Reti" }),
+                // The same position by 1. c4 d5 2. Nf3: the name is listed once.
+                chapter(1, ["c4", "d5", "Nf3"], {}, 0, { 2: "Reti" }),
+                chapter(2, ["c4", "d5"], { event: "English" }),
+            ]),
+        );
+        const overview = await buildCoachOverview(workspace);
+        if (overview.kind !== "text") throw new Error(overview.kind);
+        expect(overview.text.match(/· Reti:/g)).toHaveLength(1);
+        // 1. c4 d5 was reached only by the line not listed: the English is listed.
+        expect(overview.text).toContain("· English: 1. c4 d5");
+    });
+
+    test("a named position held by two games is listed once", async () => {
+        mocks.readRepertoireIndex.mockReturnValue(
+            snapshot([
+                chapter(0, ["e4", "c5", "Nf3"], {}, 0, { 1: "Sicilian" }),
+                chapter(1, ["e4", "c5", "Nc3"], {}, 0, { 1: "Sicilian" }),
+            ]),
+        );
+        const overview = await buildCoachOverview(workspace);
+        if (overview.kind !== "text") throw new Error(overview.kind);
+        expect(overview.text.match(/· Sicilian:/g)).toHaveLength(1);
+        expect(overview.text).toContain('"Sicilian.pgn": 2 chapter(s), 5 positions;');
     });
 
     test("a chapter without a colour is listed with its repertoire's colour (f-20261212-08, O2)", async () => {
@@ -229,8 +292,9 @@ describe("buildCoachOverview", () => {
     test("stays within its bound and says when it was cut, and each failure has its state", async () => {
         mocks.readRepertoireIndex.mockReturnValue(
             snapshot(
+                // Each from its own later position (distinct board states): none repeats another.
                 Array.from({ length: 300 }, (_, index) =>
-                    chapter(index, ["e4", "c5"], { event: `Chapter title number ${index}` }),
+                    chapter(index, ["e4", "c5"], { event: `Chapter title number ${index}` }, 10),
                 ),
             ),
         );

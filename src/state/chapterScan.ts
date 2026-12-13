@@ -1,4 +1,5 @@
 import { parsePGNWithLossReport } from "@/utils/chess";
+import { positionFromFen } from "@/utils/chessops";
 import { getBoardState, treeIterator, type GameHeaders } from "@/utils/treeReducer";
 
 export type ChapterPosition = {
@@ -20,6 +21,8 @@ export type ChapterScanResult = {
     rootKey: string;
     /** Saving the chapter would lose content: the repertoire's rules do not use it (O2). */
     lossy: boolean;
+    /** Its start position is a legal position (a chapter that is not takes no part either). */
+    validStart: boolean;
 };
 
 /**
@@ -58,5 +61,10 @@ export async function scanChapterPositions(
         });
         if (shouldContinue === false) break;
     }
-    return { headers: tree.headers, rootKey, lossy: losses.length > 0 };
+    return {
+        headers: tree.headers,
+        rootKey,
+        lossy: losses.length > 0,
+        validStart: positionFromFen(tree.root.fen)[1] === null,
+    };
 }

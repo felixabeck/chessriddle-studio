@@ -7,7 +7,7 @@ export type RepertoireColor = "white" | "black";
  * repertoire document and by the repertoire index.
  */
 export function repertoireColorOf(
-    games: readonly { usable: boolean; ownColor: RepertoireColor | undefined }[],
+    games: readonly { usable: boolean; ownColor?: RepertoireColor | undefined }[],
 ): RepertoireColor {
     let white = 0;
     let black = 0;

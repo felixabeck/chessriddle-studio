@@ -252,9 +252,15 @@ vi.mock("@/hooks/openVariationHooks", async () => {
     );
   return {
     useFileOccurrences,
-    // Stable per tree and lookup, like the real hook: a new check rebuilds the rows.
-    useOpenVariationCheck: (root: TreeNode) => {
-      const file = useFileOccurrences();
+    // Stable per tree and lookup, like the real hook: a new check rebuilds the rows. As the
+    // real hook, it puts the open game's colour on the lookup only when given the tab's store.
+    useOpenVariationCheck: (root: TreeNode, store?: TreeStore) => {
+      const lookup = useFileOccurrences();
+      const file = useMemo(() => {
+        if (!lookup || store) return lookup;
+        const { color: _color, ...uncoloured } = lookup;
+        return uncoloured;
+      }, [lookup, store]);
       return useMemo(() => createOpenVariationCheck(root, file), [root, file]);
     },
     useVariationJump: (store: TreeStore) => () => store.getState().goToNextOpenVariation(),
@@ -2997,11 +3003,49 @@ test("the frame follows the file's other chapters once their index is in", async
                 hasContinuation: true,
                 rootKey: getBoardState(tree.fen),
                 moveOrder: "c4 c5 e4",
+                color: "white",
               },
             ]
           : [],
     }),
   );
+  expect(framed()).toEqual(["d4"]);
+});
+
+test("the frame reads the open game's colour: the notation gives its store (f-20261212-07)", async () => {
+  // 1.e4 e5 (1...c5) and 1.d4; another black game plays 1.e4 c5 and goes on.
+  store.getState().makeMoves({ payload: ["e4", "e5"] });
+  store.getState().goToMove([0]);
+  store.getState().makeMove({ payload: "c5" });
+  store.getState().goToStart();
+  store.getState().makeMove({ payload: "d4" });
+  const framed = () =>
+    [...host.querySelectorAll('[data-open-variation="true"]')].map((cell) =>
+      cell.getAttribute("data-node"),
+    );
+  const tree = store.getState().root;
+  const sicilian = getBoardState(tree.children[0].children[1].fen);
+  await act(async () =>
+    otherChapters.publish({
+      chapter: 0,
+      color: "black",
+      occurrences: (boardState) =>
+        boardState === sicilian
+          ? [
+              {
+                chapter: 1,
+                chapterName: "Black",
+                path: [0, 1],
+                hasContinuation: true,
+                rootKey: getBoardState(tree.fen),
+                moveOrder: "e4 c5",
+                color: "black",
+              },
+            ]
+          : [],
+    }),
+  );
+  await renderNotation(true);
   expect(framed()).toEqual(["d4"]);
 });
 

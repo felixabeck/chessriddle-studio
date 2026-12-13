@@ -108,13 +108,23 @@ function colorOf(chapter: IndexedRepertoireChapter, file: Pick<IndexedRepertoire
     return chapterOrientation(chapter.headers.orientation, indexedRepertoireColor(file));
 }
 
-/** The chapter's main line (first children only) to `plies` moves. */
-function mainLine(chapter: IndexedRepertoireChapter, plies: number): string {
+/** The node index where the chapter's main line (first children only) ends within `plies`. */
+function mainLineEnd(chapter: IndexedRepertoireChapter, plies: number): number {
     let last = -1;
     chapter.nodes.forEach((node, index) => {
         if (node.path.every((step) => step === 0) && node.path.length <= plies) last = index;
     });
-    return last >= 0 ? lineText(chapter, last) : "";
+    return last;
+}
+
+/** The board states of the moves from the chapter's start to node `nodeIndex`. */
+function statesToNode(chapter: IndexedRepertoireChapter, nodeIndex: number): string[] {
+    const states: string[] = [];
+    for (let index = nodeIndex; index >= 0 && chapter.nodes[index].parent >= 0; ) {
+        states.push(chapter.nodes[index].boardState);
+        index = chapter.nodes[index].parent;
+    }
+    return states.reverse();
 }
 
 type FilePractice = {
@@ -254,22 +264,35 @@ export async function buildCoachOverview(
         lines.push(`${color === "white" ? "White" : "Black"} repertoire:`);
         for (const file of files) {
             const chapters = file.chapters.filter((chapter) => colorOf(chapter, file) === color);
-            const positions = chapters.reduce((sum, chapter) => sum + chapter.nodes.length, 0);
+            // Games of one repertoire share their openings: a position counts once (O12).
+            const positions = new Set(
+                chapters.flatMap((chapter) => chapter.nodes.map((node) => node.boardState)),
+            ).size;
             const practice = await readFilePractice(file, chapters, reads);
             lines.push(
                 `- "${clean(file.file.name)}": ${chapters.length} chapter(s), ${positions} positions${file.partial ? " (read in part)" : ""}; ${practiceText(practice)}`,
             );
+            const namedStates = new Set<string>();
+            // The board states the lines listed so far reach.
+            const reached = new Set<string>();
             for (const chapter of chapters) {
                 const named = chapter.nodes
                     .map((node, index) => ({ node, index }))
                     .filter(({ node }) => node.name);
                 if (named.length > 0) {
                     for (const { node, index } of named) {
+                        if (namedStates.has(node.boardState)) continue;
+                        namedStates.add(node.boardState);
+                        for (const state of statesToNode(chapter, index)) reached.add(state);
                         lines.push(`  · ${clean(node.name ?? "")}: ${lineText(chapter, index)}`);
                     }
                 } else {
+                    const end = mainLineEnd(chapter, OVERVIEW_LINE_PLIES);
+                    const states = end >= 0 ? statesToNode(chapter, end) : [];
+                    if (states.length > 0 && states.every((state) => reached.has(state))) continue;
+                    for (const state of states) reached.add(state);
                     lines.push(
-                        `  · ${clean(chapterLabel(chapter, chapter.chapter))}: ${mainLine(chapter, OVERVIEW_LINE_PLIES)}`,
+                        `  · ${clean(chapterLabel(chapter, chapter.chapter))}: ${end >= 0 ? lineText(chapter, end) : ""}`,
                     );
                 }
             }

@@ -776,7 +776,7 @@ function GameNotation({
     revealedVariations,
   ]);
 
-  const openVariations = useOpenVariationCheck(root);
+  const openVariations = useOpenVariationCheck(root, store);
   // Read rebuilds the rows on every step, since they end at the current move; Edit does not.
   const lineNode = showReadLine ? currentNode : undefined;
   const lineComments = useLineGameComments(

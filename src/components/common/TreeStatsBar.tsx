@@ -14,8 +14,8 @@ type SettledTree = ReturnType<typeof useSettledTree>;
 // While a file install defers the view, skip the tree walk; release re-renders with real counts.
 // The counts follow the settled tree, so an edit paints before the whole tree is walked. Open
 // variations follow the notation frame's rule, the file's other chapters included.
-function useTreeStats({ root }: SettledTree, deferred: boolean) {
-  const isOpen = useOpenVariationCheck(root);
+function useTreeStats({ root }: SettledTree, deferred: boolean, store: TreeStore) {
+  const isOpen = useOpenVariationCheck(root, store);
   return useMemo(
     () => (deferred ? DEFERRED_STATS : getTreeStats(root, isOpen)),
     [deferred, root, isOpen],
@@ -27,7 +27,7 @@ export function TreeStatsBar({ store }: { store: TreeStore }) {
   const settled = useSettledTree(store);
   // A hook, not a read at render: the React Compiler would cache a plain read per store.
   const deferred = useTreeViewDeferred(store);
-  const stats = useTreeStats(settled, deferred);
+  const stats = useTreeStats(settled, deferred, store);
   const goToNextOpenVariation = useVariationJump(store);
   const openVariationsLabel = `${t("TreeStats.OpenVariations")}: ${stats.openVariations}`;
   return (

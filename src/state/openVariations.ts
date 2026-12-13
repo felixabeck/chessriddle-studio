@@ -30,7 +30,7 @@ export function createOpenVariationCheck(
             parent.children[childIndex].fen,
             file,
         );
-        return !continuesElsewhere(move, openOccurrences, fileOccurrences);
+        return !continuesElsewhere(move, openOccurrences, fileOccurrences, file?.color);
     };
 }
 

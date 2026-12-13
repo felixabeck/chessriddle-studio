@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { FileWorkspaceHandle, WorkspaceEntry } from "@/bindings";
 import { lex } from "./tests/lexPgn";
 
@@ -286,10 +286,8 @@ test("another workspace starts a new index and the old build stops writing", asy
 });
 
 test("more than three games with the position are named as partly told", async () => {
-    games.Vienna = Array.from(
-        { length: 5 },
-        (_, index) => `1. e4 e5 2. Nc3 Nf6 ${index + 3}. a3 *`,
-    );
+    // Five games that each play on differently: none repeats another (O12).
+    games.Vienna = ["a3", "a4", "h3", "h4", "b3"].map((move) => `1. e4 e5 2. Nc3 Nf6 3. ${move} *`);
     serve([file("Vienna", "repertoire", 5)]);
     await refreshRepertoireIndex(workspace);
     const context = await repertoireContext(AFTER_E4_E5);
@@ -700,4 +698,74 @@ test("the Coach's look-up of one colour reads an uncoloured chapter with its rep
     expect(black.text).toContain('Repertoire file "Defence", Uncoloured:\n2. Nf3 Nc6');
     const white = await repertoireContextWith(AFTER_E4_E5, { ...options, color: "white" });
     expect(white.text).toBeNull();
+});
+
+describe("the Coach's look-up under overlap (f-20261212-07, O12)", () => {
+    const options = { maxGames: 1, budget: 4096, chapterTitles: true };
+
+    test("a game repeating what an earlier game plays below the position is not read", async () => {
+        games = {
+            Lines: [
+                '[Event "First"]\n\n1. e4 e5 2. Nf3 Nc6 *',
+                '[Event "Second"]\n\n1. e4 e5 2. Nf3 Nc6 *',
+            ],
+        };
+        serve([file("Lines", "repertoire", 2)]);
+        await refreshRepertoireIndex(workspace);
+        mocks.readGame.mockClear();
+        const answer = await repertoireContextWith(AFTER_E4_E5, options);
+        expect(answer).toEqual({
+            text: 'Repertoire file "Lines", First:\n2. Nf3 Nc6',
+            partial: false,
+        });
+        expect(mocks.readGame).toHaveBeenCalledOnce();
+    });
+
+    test("a game adding a position below it is taken", async () => {
+        games = {
+            Lines: [
+                '[Event "First"]\n\n1. e4 e5 2. Nf3 Nc6 *',
+                '[Event "Second"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 *',
+            ],
+        };
+        serve([file("Lines", "repertoire", 2)]);
+        await refreshRepertoireIndex(workspace);
+        // Two games to read, one allowed: the answer is partial.
+        expect((await repertoireContextWith(AFTER_E4_E5, options)).partial).toBe(true);
+        const both = await repertoireContextWith(AFTER_E4_E5, { ...options, maxGames: 2 });
+        expect(both.text).toContain("First:");
+        expect(both.text).toContain("Second:");
+        expect(both.partial).toBe(false);
+    });
+
+    test("only the part below the position counts, not the game's other lines", async () => {
+        games = {
+            Lines: [
+                '[Event "First"]\n\n1. e4 e5 2. Nf3 Nc6 *',
+                // The same below 1. e4 e5, and a line of its own elsewhere.
+                '[Event "Second"]\n\n1. e4 (1. d4 d5) e5 2. Nf3 Nc6 *',
+            ],
+        };
+        serve([file("Lines", "repertoire", 2)]);
+        await refreshRepertoireIndex(workspace);
+        mocks.readGame.mockClear();
+        const answer = await repertoireContextWith(AFTER_E4_E5, { ...options, maxGames: 2 });
+        expect(answer.text).not.toContain("Second");
+        expect(answer.partial).toBe(false);
+        expect(mocks.readGame).toHaveBeenCalledOnce();
+    });
+
+    test("with no colour asked, a white and a black game sharing the continuation are both read", async () => {
+        games = {
+            Both: [
+                '[Event "As White"]\n[Orientation "white"]\n\n1. e4 e5 2. Nf3 Nc6 *',
+                '[Event "As Black"]\n[Orientation "black"]\n\n1. e4 e5 2. Nf3 Nc6 *',
+            ],
+        };
+        serve([file("Both", "repertoire", 2)]);
+        await refreshRepertoireIndex(workspace);
+        const answer = await repertoireContextWith(AFTER_E4_E5, { ...options, maxGames: 2 });
+        expect(answer.text).toContain("As White:");
+        expect(answer.text).toContain("As Black:");
+    });
 });

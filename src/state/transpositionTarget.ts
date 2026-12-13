@@ -1,4 +1,5 @@
 import { isPrefix } from "@/utils/misc";
+import type { RepertoireColor } from "@/state/repertoireColorRule";
 import { getBoardState, getMemoizedBoardStateMap, type TreeNode } from "@/utils/treeReducer";
 
 export type OpenMoveLine = {
@@ -20,6 +21,8 @@ export type FileChapterOccurrence = {
     hasContinuation: boolean;
     rootKey: string;
     moveOrder: string;
+    /** The chapter's colour: its own, else its file's. */
+    color: RepertoireColor;
 };
 
 export type TranspositionTarget =
@@ -52,12 +55,14 @@ export function getMoveLine(
  * The occurrences a transposition of `move` may lead to, in preference order: the open chapter's
  * occurrences in tree order (excluding the move's own line), then other chapters by chapter number,
  * each in tree order (excluding the open chapter's own number and occurrences reached by the same
- * moves from the same starting position).
+ * moves from the same starting position). With `sameMovesColor`, an occurrence reached by the same
+ * moves in a chapter of that colour is kept: in a repertoire it continues the same line.
  */
 function* transpositionCandidates(
     move: OpenMoveLine,
     openOccurrences: readonly OpenChapterOccurrence[],
     fileOccurrences: readonly FileChapterOccurrence[],
+    sameMovesColor?: RepertoireColor,
 ): Generator<{ target: TranspositionTarget; hasContinuation: boolean }> {
     if (move.path.length === 0) return;
     const movePath = [...move.path];
@@ -82,7 +87,11 @@ function* transpositionCandidates(
 
     for (const candidate of orderedFileOccurrences) {
         if (move.chapter !== undefined && candidate.chapter === move.chapter) continue;
-        if (candidate.rootKey === move.rootKey && candidate.moveOrder === move.moveOrder) {
+        if (
+            candidate.rootKey === move.rootKey &&
+            candidate.moveOrder === move.moveOrder &&
+            candidate.color !== sameMovesColor
+        ) {
             continue;
         }
         yield {
@@ -121,17 +130,21 @@ export function getTranspositionTarget(
 
 /**
  * Whether the position a move reaches goes on somewhere its transposition marker can lead: some
- * candidate of `getTranspositionTarget` has a continuation.
+ * candidate of `getTranspositionTarget` has a continuation. With `color` (the open game's, in a
+ * repertoire file) another chapter of that colour that plays on after the same moves counts too:
+ * the line goes on there (f-20261212-07, G5).
  */
 export function continuesElsewhere(
     move: OpenMoveLine,
     openOccurrences: readonly OpenChapterOccurrence[],
     fileOccurrences: readonly FileChapterOccurrence[] = [],
+    color?: RepertoireColor,
 ): boolean {
     for (const { hasContinuation } of transpositionCandidates(
         move,
         openOccurrences,
         fileOccurrences,
+        color,
     )) {
         if (hasContinuation) return true;
     }
@@ -142,6 +155,8 @@ export function continuesElsewhere(
 export type FileOccurrenceLookup = {
     chapter: number;
     occurrences: (boardState: string) => FileChapterOccurrence[];
+    /** The open game's colour, in a repertoire file only (the open-variation rule reads it). */
+    color?: RepertoireColor;
 };
 
 /**

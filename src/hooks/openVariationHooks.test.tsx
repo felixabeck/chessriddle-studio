@@ -10,6 +10,8 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import { getTreeStats } from "@/utils/repertoire";
 import { getBoardState, getNodeAtPath } from "@/utils/treeReducer";
 import { TreeStatsBar } from "@/components/common/TreeStatsBar";
+import { useFileOccurrences } from "@/hooks/openVariationHooks";
+import type { FileOccurrenceLookup } from "@/state/transpositionTarget";
 
 // The tab is chapter 0 of a file whose index is published later, as the real registry does once
 // its background build settles.
@@ -32,9 +34,11 @@ vi.mock("@/state/tabScope", async (original) => ({
   ...(await original<typeof import("@/state/tabScope")>()),
   useOwnerTab: () => [{ value: "file-tab", type: "analysis" }, () => true],
 }));
+// The open file's type: a repertoire unless a test says otherwise.
+const tabFileType = vi.hoisted(() => ({ value: "repertoire" }));
 vi.mock("@/utils/tabs", async (original) => ({
   ...(await original<typeof import("@/utils/tabs")>()),
-  getTabFile: () => ({ handle: "file-handle" }),
+  getTabFile: () => ({ handle: "file-handle", metadata: { type: tabFileType.value } }),
   getTabGameNumber: () => 0,
 }));
 vi.mock("@/state/fileFreshness", async (original) => ({
@@ -68,6 +72,7 @@ beforeEach(() => {
   store = createTreeStore();
   atoms = createStore();
   fileIndex.publish(null);
+  tabFileType.value = "repertoire";
   // 1.e4 e5 (1...c5) and 1.d4: two side lines one move long.
   store.getState().makeMoves({ payload: ["e4", "e5"] });
   store.getState().goToMove([0]);
@@ -88,7 +93,8 @@ function indexWithSicilian(hasContinuation: boolean): FilePositionIndex {
   const sicilian = getBoardState(getNodeAtPath(start, [0, 1]).fen);
   return {
     revision: "revision-1",
-    chapters: new Map([[1, { name: "English", rootKey: getBoardState(start.fen) }]]),
+    chapters: new Map([[1, { name: "English", rootKey: getBoardState(start.fen), usable: true }]]),
+    color: "white",
     positions: new Map([
       [sicilian, [{ chapter: 1, path: [0, 0, 0], hasContinuation, moveOrder: "c4 c5 e4" }]],
     ]),
@@ -145,4 +151,76 @@ test("a re-render with the same tree and index walks the tree no further", async
 
   expect(vi.mocked(getTreeStats).mock.calls.length).toBe(walks);
   expect(control()?.textContent).toBe("TreeStats.OpenVariations: 1");
+});
+
+/**
+ * An index whose chapter 1, a black game, plays 1.e4 c5 too and goes on from there; the file's
+ * colour is white (f-20261212-07, G5).
+ */
+function indexWithSameMoves(): FilePositionIndex {
+  const start = store.getState().root;
+  const sicilian = getBoardState(getNodeAtPath(start, [0, 1]).fen);
+  return {
+    revision: "revision-1",
+    chapters: new Map([
+      [1, { name: "Black", rootKey: getBoardState(start.fen), usable: true, ownColor: "black" }],
+    ]),
+    color: "white",
+    positions: new Map([
+      [sicilian, [{ chapter: 1, path: [0, 1], hasContinuation: true, moveOrder: "e4 c5" }]],
+    ]),
+  };
+}
+
+test("a side line another game of the open game's colour continues by the same moves is not open (CR-1)", async () => {
+  // The tab plays Black though the file reads White: the live orientation decides.
+  store.getState().setHeaders({ ...store.getState().headers, orientation: "black" });
+  await render();
+  await act(async () => fileIndex.publish(indexWithSameMoves()));
+
+  expect(control()?.textContent).toBe("TreeStats.OpenVariations: 1");
+  // From 1.d4 the jump finds no other open variation: it stays, never landing on 1...c5.
+  await act(async () => store.getState().goToMove([1]));
+  await act(async () => control()!.click());
+  expect(store.getState().position).toEqual([1]);
+
+  // A white tab does not continue a black game's line.
+  store.getState().setHeaders({ ...store.getState().headers, orientation: "white" });
+  await render();
+  expect(control()?.textContent).toBe("TreeStats.OpenVariations: 2");
+});
+
+test("useFileOccurrences(store): the live orientation, the file's colour, and no colour outside a repertoire", async () => {
+  let seen: FileOccurrenceLookup | null = null;
+  const Probe = ({ withStore }: { withStore: boolean }) => {
+    seen = useFileOccurrences(withStore ? store : undefined);
+    return null;
+  };
+  const probe = (withStore = true) =>
+    act(async () =>
+      root.render(
+        <Provider store={atoms}>
+          <WorkspaceTabScope tabId="file-tab">
+            <Probe withStore={withStore} />
+          </WorkspaceTabScope>
+        </Provider>,
+      ),
+    );
+  await act(async () => fileIndex.publish(indexWithSameMoves()));
+
+  await probe();
+  expect(seen!.color).toBe("white");
+  await act(async () =>
+    store.getState().setHeaders({ ...store.getState().headers, orientation: "black" }),
+  );
+  await probe();
+  expect(seen!.color).toBe("black");
+  // The transposition marker asks without a store: no colour.
+  await probe(false);
+  expect(seen!.color).toBeUndefined();
+
+  tabFileType.value = "game";
+  await probe();
+  expect(seen!.color).toBeUndefined();
+  expect(seen!.chapter).toBe(0);
 });

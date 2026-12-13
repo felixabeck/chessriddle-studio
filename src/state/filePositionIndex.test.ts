@@ -122,6 +122,7 @@ test("indexes chapters reaching one position by different move orders, keeping r
             hasContinuation: true,
             rootKey: getBoardState("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"),
             moveOrder: "e4 e5 Nf3 Nc6",
+            color: "white",
         },
         {
             chapter: 1,
@@ -130,6 +131,7 @@ test("indexes chapters reaching one position by different move orders, keeping r
             hasContinuation: false,
             rootKey: getBoardState("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"),
             moveOrder: "Nf3 Nc6 e4 e5",
+            color: "white",
         },
         {
             chapter: 2,
@@ -138,11 +140,64 @@ test("indexes chapters reaching one position by different move orders, keeping r
             hasContinuation: true,
             rootKey: afterNf3Nc6,
             moveOrder: "",
+            color: "white",
         },
     ]);
 
     // The open chapter's occurrences are excluded at lookup.
     expect(getFileChapterOccurrences(index!, afterNf3Nc6, 0).map((o) => o.chapter)).toEqual([1, 2]);
+});
+
+test("a chapter's colour: its own, else the file's by the vote of its usable chapters (f-20261212-07)", async () => {
+    const file = makeFile("ws-colors", { name: "Black.pgn", type: "repertoire" });
+    serveChapters([
+        stamped('[Orientation "black"]\n\n1. e4 c5 *'),
+        stamped('[White "Plain"]\n\n1. e4 e6 *'),
+    ]);
+    expect(await requestFilePositionIndex(file, "r1").finished).toBe("built");
+    const index = getFilePositionIndex(file.handle, "r1")!;
+    expect(index.color).toBe("black");
+    const afterE4 = getBoardState("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
+    // The game without an Orientation reads as the file's colour.
+    expect(getFileChapterOccurrences(index, afterE4).map((o) => [o.chapter, o.color])).toEqual([
+        [0, "black"],
+        [1, "black"],
+    ]);
+});
+
+test("lossy chapters do not vote: two lossy black games do not outvote a usable white one", async () => {
+    const file = makeFile("ws-lossy-vote", { name: "Mixed.pgn", type: "repertoire" });
+    serveChapters([
+        stamped('[Orientation "black"]\n\n1. e4 e4 *'),
+        stamped('[Orientation "black"]\n\n1. d4 Qxd7 *'),
+        stamped('[Orientation "white"]\n\n1. c4 e5 *'),
+    ]);
+    expect(await requestFilePositionIndex(file, "r1").finished).toBe("built");
+    const index = getFilePositionIndex(file.handle, "r1")!;
+    expect([...index.chapters.values()].map((chapter) => chapter.usable)).toEqual([
+        false,
+        false,
+        true,
+    ]);
+    expect(index.color).toBe("white");
+});
+
+test("a chapter whose start is not a legal position does not vote either", async () => {
+    const file = makeFile("ws-invalid-start", { name: "Mixed.pgn", type: "repertoire" });
+    const noKings = '[SetUp "1"]\n[FEN "8/8/8/8/8/8/8/8 w - - 0 1"]';
+    serveChapters([
+        stamped(`[Orientation "black"]\n${noKings}\n\n*`),
+        stamped(`[Orientation "black"]\n${noKings}\n\n*`),
+        stamped('[Orientation "white"]\n\n1. c4 e5 *'),
+    ]);
+    expect(await requestFilePositionIndex(file, "r1").finished).toBe("built");
+    const index = getFilePositionIndex(file.handle, "r1")!;
+    expect([...index.chapters.values()].map((chapter) => chapter.usable)).toEqual([
+        false,
+        false,
+        true,
+    ]);
+    expect(index.color).toBe("white");
 });
 
 test("O0: two spellings of one position form one occurrence set across chapters", async () => {
