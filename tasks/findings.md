@@ -33891,7 +33891,7 @@ Duplicate of f-20261211-09, already fixed in af3a5af68 (on origin/master): same 
 
 ### Named positions cannot be put in an order of the player's own (feedback sheet row 67; one repertoire, three views, package F)
 
-* **ID:** f-20261212-10 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** build · **Blocked:** repertoire-package-a-landed
+* **ID:** f-20261212-10 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** build · **Blocked:** none
 * **Impact class:** ux
 * **Where:** `src/utils/namedPositionNesting.ts` (:31-140, the list is built in tree order and nested), `src/utils/repertoireCounts.ts` (`collectNamedPositions` :212-240, `indexedNamedPositions` :263-284 for the Library card), the named-position list in `src/components/panels/practice/RepertoireInfo.tsx` (:1175-1236), `src/components/files/FileCard.tsx` (:134-152), `src/utils/treeReducer.ts` (the Studio comment commands; no order mark exists).
 * **Defect:** Sheet row 67 (verbatim): "In der Liste meiner Benannten Stellungen will ich die EInträge per Drag & Drop anordnen können." The list follows the order of the moves in the tree; no order of the player's own is stored anywhere.
