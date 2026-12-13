@@ -28,6 +28,8 @@ function PgnInput() {
   const mounted = useRef(false);
   const { root, headers } = useTreeView(store);
   const applyPgnEdit = useStore(store, (s) => s.applyPgnEdit);
+  // A repertoire in Read shows its PGN but takes no edit of it (the store refuses one too).
+  const reading = useStore(store, (s) => s.editMode === "read");
   const [options, setOptions] = useAtom(useTabAtom(pgnOptionsFamily));
   const { t } = useTranslation();
   const { copied, copy } = useClipboardCopy(t("Board.CopyFailed"));
@@ -195,7 +197,8 @@ function PgnInput() {
         id="pgn-editor"
         aria-label={t("Common.PGNGame")}
         autosize
-        readOnly={hidesContent}
+        readOnly={hidesContent || reading}
+        description={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
         value={tmp}
         onChange={(e) => {
           pendingPgnEdits.get(store)?.retire();
@@ -211,7 +214,7 @@ function PgnInput() {
       >
         {copied ? <Check style={{ width: rem(16) }} /> : <Copy style={{ width: rem(16) }} />}
       </IconAction>
-      {!hidesContent && draftIsComplete && realPGN !== tmp && (
+      {!hidesContent && !reading && draftIsComplete && realPGN !== tmp && (
         <Button style={{ position: "absolute", bottom: 15, right: 15 }} onClick={() => updatePgn()}>
           {t("Common.Update")}
         </Button>

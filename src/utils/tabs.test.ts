@@ -2839,3 +2839,109 @@ test("a file save writes an unmodeled comment command back", () => {
 
     expect(serializeStoreTree(store)).toContain("{[%evp 0,34,61] note}");
 });
+
+test("saveToFile calls onUncertainWrite when the read-back has no stamp or fails with applied-despite-error", async () => {
+    const nullStampFixture = saveFixture();
+    const onNullStampUncertain = vi.fn();
+    mocks.writeGame.mockResolvedValueOnce({ stamp: null, revision: "r1" });
+
+    await expect(
+        saveToFile({
+            tab: nullStampFixture.tabs[0],
+            updateTab: nullStampFixture.updateTab,
+            getTab: nullStampFixture.getTab,
+            store: nullStampFixture.store,
+            onUncertainWrite: onNullStampUncertain,
+        }),
+    ).resolves.toBe("conflict");
+    expect(onNullStampUncertain).toHaveBeenCalledOnce();
+
+    const appliedFixture = saveFixture();
+    const onAppliedUncertain = vi.fn();
+    mocks.writeGame.mockRejectedValueOnce({
+        tag: "backend-error",
+        category: "durability",
+        message: "Committed but durability uncertain: follow-up failed",
+    });
+
+    await expect(
+        saveToFile({
+            tab: appliedFixture.tabs[0],
+            updateTab: appliedFixture.updateTab,
+            getTab: appliedFixture.getTab,
+            store: appliedFixture.store,
+            onUncertainWrite: onAppliedUncertain,
+        }),
+    ).resolves.toMatchObject({
+        status: "failed",
+        error: { category: "applied-despite-error" },
+    });
+    expect(onAppliedUncertain).toHaveBeenCalledOnce();
+});
+
+test.each([
+    {
+        name: "conflict",
+        stamp: stampA as string | null,
+        setup: () => {
+            mocks.writeGame.mockRejectedValueOnce({
+                tag: "backend-error",
+                category: "conflict",
+                message: "Conflict: PGN changed after scan",
+            });
+        },
+        expectedResult: expect.objectContaining({
+            status: "failed",
+            error: expect.objectContaining({ backendCategory: "conflict" }),
+        }) as unknown,
+        expectedWriteCalls: 1,
+    },
+    {
+        name: "stale-source-before-write",
+        stamp: stampA as string | null,
+        setup: () => {
+            mocks.readFileGame.mockResolvedValueOnce({
+                pgn: "1. e4 *",
+                stamp: stampB,
+                present: true,
+            });
+        },
+        expectedResult: "conflict",
+        expectedWriteCalls: 0,
+    },
+    {
+        name: "missing-stamp-before-write",
+        stamp: null as string | null,
+        setup: () => {},
+        expectedResult: "conflict",
+        expectedWriteCalls: 0,
+    },
+    {
+        name: "saved",
+        stamp: stampA as string | null,
+        setup: () => {
+            mocks.writeGame.mockResolvedValueOnce({ stamp: stampB, revision: "r2" });
+        },
+        expectedResult: "saved",
+        expectedWriteCalls: 1,
+    },
+])(
+    "saveToFile does not call onUncertainWrite on $name",
+    async ({ stamp, setup, expectedResult, expectedWriteCalls }) => {
+        const fixture = saveFixture({ stamp });
+        const onUncertainWrite = vi.fn();
+        setup();
+
+        const result = await saveToFile({
+            tab: fixture.tabs[0],
+            updateTab: fixture.updateTab,
+            getTab: fixture.getTab,
+            store: fixture.store,
+            onUncertainWrite,
+        });
+
+        expect(result).toEqual(expectedResult);
+        expect(mocks.writeGame).toHaveBeenCalledTimes(expectedWriteCalls);
+        expect(onUncertainWrite).not.toHaveBeenCalled();
+    },
+);

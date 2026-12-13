@@ -240,6 +240,9 @@ function Board({
   const goToNext = useStore(store, (s) => s.goToNext);
   const goToPrevious = useStore(store, (s) => s.goToPrevious);
   const storeMakeMove = useStore(store, (s) => s.makeMove);
+  // A repertoire in Read is looked at, not edited: nothing is drawn, and a move it does not hold
+  // is refused by the store (the notation shows the notice).
+  const reading = useStore(store, (s) => s.editMode === "read");
   const setHeaders = useStore(store, (s) => s.setHeaders);
   const clearShapes = useStore(store, (s) => s.clearShapes);
   const nodeDrawables = useNodeDrawables(store);
@@ -277,7 +280,7 @@ function Board({
   const shownMove = submittedMove?.baseFen === currentNode.fen ? submittedMove : null;
   const shownPos = shownMove ? positionFromFen(shownMove.fen)[0] : pos;
   const boardFen = shownMove?.fen ?? currentNode.fen;
-  const [, restorePracticeBoard] = useState(0);
+  const [, restoreLiveBoard] = useState(0);
   // A pending promotion belongs to the position it was started in. Navigating away (wheel,
   // notation, engine line) drops it, so a later choice can never play the move in a position the
   // user did not make it in.
@@ -314,7 +317,7 @@ function Board({
       practiceMove.submitMove(san);
       // Chessground already moved the piece. Reapply the live position and destinations
       // even when the controller rejects the move without changing the tree or phase.
-      restorePracticeBoard((revision) => revision + 1);
+      restoreLiveBoard((revision) => revision + 1);
       setPendingMove(null);
     } else {
       // A game move becomes part of the tree only after the native authority
@@ -336,10 +339,14 @@ function Board({
         }
         return;
       }
+      const refusal = store.getState().readRefusal;
       storeMakeMove({
         payload: move,
         clock: pos.turn === "white" ? whiteTime : blackTime,
       });
+      // Chessground already moved the piece. A move Read refused changes no tree field, so put
+      // the live position back as for a rejected practice move.
+      if (store.getState().readRefusal !== refusal) restoreLiveBoard((revision) => revision + 1);
       setPendingMove(null);
     }
   }
@@ -579,7 +586,9 @@ function Board({
             detail={repertoire ? repertoireDetail : undefined}
             rating={repertoire ? undefined : topPlayer.rating}
             placeholder={repertoire ? t("GameInfo.UntitledLine") : undefined}
-            onNameClick={repertoire ? (viewOnly ? undefined : onRenameLine) : topPlayer.onNameClick}
+            onNameClick={
+              repertoire ? (viewOnly || reading ? undefined : onRenameLine) : topPlayer.onNameClick
+            }
             height={BAR_HEIGHT}
             placement="above"
             actions={actions}
@@ -800,7 +809,7 @@ function Board({
                     deleteOnDropOff: editingMode,
                   }}
                   drawable={{
-                    enabled: true,
+                    enabled: !reading,
                     visible: true,
                     defaultSnapToValidMove: snapArrows,
                     ...nodeDrawables,

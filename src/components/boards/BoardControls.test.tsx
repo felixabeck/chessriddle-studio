@@ -1082,4 +1082,47 @@ describe("BoardControls", () => {
     await openMoreMenu();
     expect(menuItem("Repertoire.AddLines.Action")).toBeNull();
   });
+
+  test("in Read Flip board and Edit position are disabled with the reason, and both work again in Edit", async () => {
+    const toggleEditingMode = vi.fn();
+    await renderControls({ toggleEditingMode });
+
+    await act(async () => {
+      treeStore.getState().setEditMode("read");
+    });
+
+    const lockedFlip = actionButton("Repertoire.Mode.SwitchToEdit");
+    expect(lockedFlip).not.toBeNull();
+    expect(lockedFlip!.disabled).toBe(true);
+    expect(actionButton("Board.Action.FlipBoard")).toBeNull();
+
+    await openMoreMenu();
+    const lockedEdit = menuItem("Board.Action.EditPosition") as HTMLButtonElement | null;
+    expect(lockedEdit).not.toBeNull();
+    expect(lockedEdit!.disabled || lockedEdit!.getAttribute("data-disabled") === "true").toBe(true);
+    expect(lockedEdit!.getAttribute("title")).toBe("Repertoire.Mode.SwitchToEdit");
+
+    press("e");
+    expect(toggleEditingMode).not.toHaveBeenCalled();
+
+    // Close the menu before switching to Edit so the re-opened menu renders fresh items.
+    await act(async () => moreButton()!.click());
+    await act(async () => {
+      treeStore.getState().setEditMode("edit");
+    });
+
+    const flip = actionButton("Board.Action.FlipBoard");
+    expect(flip).not.toBeNull();
+    expect(flip!.disabled).toBe(false);
+    await act(async () => flip!.click());
+    expect(treeStore.getState().headers.orientation).toBe("black");
+
+    await openMoreMenu();
+    const editItem = menuItem("Board.Action.EditPosition") as HTMLButtonElement | null;
+    expect(editItem).not.toBeNull();
+    expect(editItem!.disabled).toBe(false);
+    expect(editItem!.getAttribute("data-disabled")).toBeNull();
+    await act(async () => editItem!.click());
+    expect(toggleEditingMode).toHaveBeenCalledOnce();
+  });
 });

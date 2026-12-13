@@ -2610,3 +2610,94 @@ test("an opponent move back into the root position goes to the root without addi
   expect(tree.getState().position).toEqual([]);
   expect(tree.getState().root).toBe(before);
 });
+
+test("publishes cursor figures for Read right-arrow navigation and clears them when absent or unmounted", async () => {
+  const initial = defaultTree();
+  initial.root = treeFromLines([
+    ["e4", "e5"],
+    ["d4", "d5"],
+  ]);
+  const rootBoardState = getBoardState(initial.root.fen);
+  mocks.searchPositionsCounts.mockImplementation(async (_db: unknown, fens: string[]) =>
+    fens.map((fen) => ({
+      fen,
+      moves:
+        fen === rootBoardState
+          ? [
+              { move: "e4", white: 10, draw: 5, black: 3 },
+              { move: "d4", white: 20, draw: 10, black: 5 },
+            ]
+          : [],
+    })),
+  );
+  let tree!: TreeStore;
+  const atoms = await renderRepertoireInfo(initial, "read-next-move-figures", (value) => {
+    tree = value;
+  });
+  await flush();
+
+  expect(tree.getState().nextMoveFigures).toEqual({
+    boardState: rootBoardState,
+    games: { e4: 18, d4: 35 },
+  });
+
+  await act(async () => {
+    tree.getState().setEditMode("read");
+  });
+  await act(async () => {
+    tree.getState().goToNext();
+  });
+  expect(tree.getState().position).toEqual([1]);
+  expect(tree.getState().currentNode().san).toBe("d4");
+
+  await act(async () => {
+    tree.getState().goToStart();
+  });
+  await flush();
+  expect(tree.getState().nextMoveFigures).toEqual({
+    boardState: rootBoardState,
+    games: { e4: 18, d4: 35 },
+  });
+
+  // Clearing the reference database makes the cursor entry absent, clearing nextMoveFigures.
+  await act(async () => atoms.set(referenceDbAtom, null));
+  await flush();
+  expect(tree.getState().nextMoveFigures).toBeNull();
+
+  await act(async () => atoms.set(referenceDbAtom, database));
+  await flush();
+  expect(tree.getState().nextMoveFigures).toEqual({
+    boardState: rootBoardState,
+    games: { e4: 18, d4: 35 },
+  });
+
+  await act(async () => root.unmount());
+  expect(tree.getState().nextMoveFigures).toBeNull();
+});
+
+test("in Read on an empty tree, a start preset switches to Edit and plays its moves", async () => {
+  const initial = defaultTree();
+  initial.headers.orientation = "white";
+  let tree!: TreeStore;
+  await renderRepertoireInfo(initial, "read-start-preset", (value) => {
+    tree = value;
+  });
+  await flush();
+  await act(async () => {
+    tree.getState().setEditMode("read");
+  });
+
+  const preset = [...host.querySelectorAll("button")].find(
+    (element) => element.textContent === "Italian Game",
+  )!;
+  expect(preset).toBeDefined();
+  await act(async () => preset.click());
+
+  const state = tree.getState();
+  expect(state.editMode).toBe("edit");
+  expect(state.position).toHaveLength(5);
+  expect(state.currentNode().san).toBe("Bc4");
+  expect(state.headers.start).toEqual(state.position);
+  expect(state.dirty).toBe(true);
+  expect(state.readRefusal).toBeNull();
+});

@@ -1,5 +1,11 @@
 import { useTabAtom, useOwnerTab, useOwnerTabId } from "@/state/tabScope";
 import { useSingleTreeTab } from "./useSingleTreeTab";
+import {
+  ReadRefusalNotice,
+  RepertoireModeControl,
+  useRepertoireMode,
+  watchReadCommands,
+} from "./repertoireMode";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { errorUnlessCancelled } from "@/platform/errors";
 import { Menu, Paper, Portal, Stack, Tabs } from "@mantine/core";
@@ -399,7 +405,18 @@ function BoardAnalysis() {
     saveLayoutAs: openSaveLayoutAs,
     manageLayouts: openManageLayouts,
   });
-  useAutoSave(store, hasPersistentOrigin && autoSave, saveFile);
+  // A single-tree repertoire opens in Read (f-20261212-11). Read has no autosave: a command made
+  // there is saved at once, and taken back when that save fails before writing.
+  // A single-tree repertoire takes no second game, so its board offers no Add game (O6).
+  const singleTree = useSingleTreeTab(store);
+  const editMode = useRepertoireMode(store, singleTree);
+  useEffect(
+    () =>
+      singleTree && tabId ? watchReadCommands(store, tabId, { getTab, updateTab }) : undefined,
+    [singleTree, store, tabId, getTab, updateTab],
+  );
+  const userSave = useCallback(() => saveFile(true), [saveFile]);
+  useAutoSave(store, hasPersistentOrigin && autoSave && editMode !== "read", saveFile);
 
   const addGameAction = useContext(AddGameContext);
   const appendGame = useCallback(async () => {
@@ -413,8 +430,6 @@ function BoardAnalysis() {
     }
     void appendGame();
   }, [tabFile, currentTab, store, appendGame]);
-  // A single-tree repertoire takes no second game, so its board offers no Add game (O6).
-  const singleTree = useSingleTreeTab(store);
 
   const [, enable] = useAtom(enableAllFamily(useOwnerTabId()));
   const allEnabled = useAtomValue(allEnabledFamily(useOwnerTabId()));
@@ -1019,19 +1034,23 @@ function BoardAnalysis() {
                   : undefined
               }
               headerActions={
-                arrangingAvailable && tabsHidden ? (
-                  <IconAction
-                    label={t("Board.Arrange.ShowTabs")}
-                    size="sm"
-                    variant="subtle"
-                    data-show-tabs="true"
-                    data-no-drag="true"
-                    onClick={() => setTabsHidden(false)}
-                  >
-                    <PanelTop size="0.875rem" />
-                  </IconAction>
-                ) : undefined
+                <>
+                  {singleTree && <RepertoireModeControl store={store} save={userSave} />}
+                  {arrangingAvailable && tabsHidden && (
+                    <IconAction
+                      label={t("Board.Arrange.ShowTabs")}
+                      size="sm"
+                      variant="subtle"
+                      data-show-tabs="true"
+                      data-no-drag="true"
+                      onClick={() => setTabsHidden(false)}
+                    >
+                      <PanelTop size="0.875rem" />
+                    </IconAction>
+                  )}
+                </>
               }
+              notice={singleTree ? <ReadRefusalNotice store={store} /> : undefined}
             />
             <MoveControls />
           </NotationColumn>

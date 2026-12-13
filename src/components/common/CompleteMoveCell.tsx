@@ -2,6 +2,7 @@ import { useOwnerTab, useTabAtom } from "@/state/tabScope";
 import { Box, Menu, Text } from "@mantine/core";
 import {
   Merge,
+  Pencil,
   ArrowUpRight,
   Copy,
   FileText,
@@ -16,6 +17,7 @@ import {
 } from "lucide-react";
 import equal from "fast-deep-equal";
 import { useAtomValue, useSetAtom } from "jotai";
+import { useStore } from "zustand";
 import { createContext, memo, useContext, useMemo, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useFileChapterSwitch } from "@/components/boards/gameSwitchContext";
@@ -332,6 +334,8 @@ function TranspositionAction({
 
 type MoveMenuActions = {
   showLinesFromHere?: () => void;
+  /** A repertoire in Read: switches to Edit and shows the lines from this move. */
+  editLinesFromHere?: () => void;
   namePosition?: () => void;
   renamePosition?: () => void;
   removeName?: () => void;
@@ -352,14 +356,18 @@ function MoveActionItems({
   actions,
   isGameEnd,
   hasDiagram,
+  reading,
   onAction,
 }: {
   actions: MoveMenuActions;
   isGameEnd?: boolean;
   hasDiagram?: boolean;
+  /** A repertoire in Read: the items that edit the tree are disabled, with the reason. */
+  reading?: boolean;
   onAction: (action: () => void) => void;
 }) {
   const { t } = useTranslation();
+  const readReason = reading ? t("Repertoire.Mode.SwitchToEdit") : undefined;
   return (
     <>
       {actions.showLinesFromHere && (
@@ -368,6 +376,14 @@ function MoveActionItems({
           onClick={() => onAction(actions.showLinesFromHere!)}
         >
           {t("Notation.Focus.ShowLinesFromHere")}
+        </Menu.Item>
+      )}
+      {actions.editLinesFromHere && (
+        <Menu.Item
+          leftSection={<Pencil size="0.875rem" />}
+          onClick={() => onAction(actions.editLinesFromHere!)}
+        >
+          {t("Repertoire.Mode.EditLinesFromHere")}
         </Menu.Item>
       )}
       {actions.namePosition && (
@@ -413,6 +429,8 @@ function MoveActionItems({
       {actions.toggleDiagram && (
         <Menu.Item
           leftSection={<Grid2x2 size="0.875rem" />}
+          disabled={reading}
+          title={readReason}
           onClick={() => onAction(actions.toggleDiagram!)}
         >
           {hasDiagram ? t("Notation.RemoveDiagram") : t("Notation.AddDiagram")}
@@ -421,6 +439,8 @@ function MoveActionItems({
       {actions.markGameEnd && (
         <Menu.Item
           leftSection={<Flag size="0.875rem" />}
+          disabled={reading}
+          title={readReason}
           onClick={() => onAction(actions.markGameEnd!)}
         >
           {isGameEnd ? t("Notation.ClearGameEnd") : t("Notation.MarkGameEndHere")}
@@ -429,6 +449,8 @@ function MoveActionItems({
       {actions.markStart && (
         <Menu.Item
           leftSection={<Flag size="0.875rem" />}
+          disabled={reading}
+          title={readReason}
           onClick={() => onAction(actions.markStart!)}
         >
           {t("Menu.MarkAsStart")}
@@ -437,6 +459,8 @@ function MoveActionItems({
       {actions.promoteToMainline && (
         <Menu.Item
           leftSection={<ArrowUpRight size="0.875rem" />}
+          disabled={reading}
+          title={readReason}
           onClick={() => onAction(actions.promoteToMainline!)}
         >
           {t("Menu.PromoteToMainLine")}
@@ -444,10 +468,13 @@ function MoveActionItems({
       )}
       <Menu.Item
         leftSection={<ArrowUpRight size="0.875rem" />}
+        disabled={reading}
+        title={readReason}
         onClick={() => onAction(actions.promote)}
       >
         {t("Menu.PromoteVariation")}
       </Menu.Item>
+      {readReason && <Menu.Label data-read-reason>{readReason}</Menu.Label>}
       {actions.copy && (
         <Menu.Item leftSection={<Copy size="0.875rem" />} onClick={() => onAction(actions.copy!)}>
           {t("Menu.CopyVariationPGN")}
@@ -523,6 +550,7 @@ function OpenMoveMenu({
   const deletion = useContext(MoveDeletionContext);
   const playFromHere = usePlayFromHere();
   const actions = store.getState();
+  const reading = useStore(store, (s) => s.editMode === "read");
   const mainline = path.length > 0 && path.every((index) => index === 0);
   const isGameEnd = equal(getEffectiveGameEnd(root)?.position, path);
 
@@ -551,7 +579,14 @@ function OpenMoveMenu({
       <Menu.Dropdown>
         <MoveActionItems
           actions={{
-            showLinesFromHere: repertoireView ? () => repertoireView.focusAt(path) : undefined,
+            showLinesFromHere:
+              repertoireView && !reading ? () => repertoireView.focusAt(path) : undefined,
+            editLinesFromHere:
+              repertoireView && reading
+                ? () => {
+                    if (store.getState().setEditMode("edit")) repertoireView.focusAt(path);
+                  }
+                : undefined,
             namePosition:
               repertoireView && positionName === undefined
                 ? () => repertoireView.editName(path)
@@ -610,6 +645,7 @@ function OpenMoveMenu({
           }}
           isGameEnd={isGameEnd}
           hasDiagram={hasDiagram}
+          reading={reading}
           onAction={(action) => {
             if (store.getState().root !== root) return;
             action();

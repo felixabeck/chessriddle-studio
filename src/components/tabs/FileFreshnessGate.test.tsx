@@ -677,7 +677,7 @@ test("installing a disk game keeps a manual tab name", async () => {
   expect(jotaiStore.get(tabsAtom)[0].name).toBe("My study");
 });
 
-test("a stampless tree matching the present disk text adopts its stamp without clearing dirty", async () => {
+test("a dirty stampless tree matching the present disk text reconciles to verified and clears dirty", async () => {
   await setup({
     treeStamp: null,
     dirty: true,
@@ -686,8 +686,23 @@ test("a stampless tree matching the present disk text adopts its stamp without c
 
   await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe("verified"));
 
-  expect(treeStore.getState()).toMatchObject({ dirty: true, sourceStamp: changedStamp });
+  expect(treeStore.getState()).toMatchObject({ dirty: false, sourceStamp: changedStamp });
   expect(host.querySelector('[data-testid="board-and-panels"]')).not.toBeNull();
+});
+
+test("a dirty stampless tree with different disk text conflicts without clearing dirty", async () => {
+  await setup({
+    treeStamp: null,
+    dirty: true,
+    readResult: () => stampedGame(changedStamp, '[Event "Different on disk"]\n\n1. d4 *'),
+  });
+  const rootBefore = treeStore.getState().root;
+
+  await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe("conflict"));
+
+  expect(treeStore.getState()).toMatchObject({ dirty: true, sourceStamp: null });
+  expect(treeStore.getState().root).toBe(rootBefore);
+  expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
 });
 
 test("a clean stampless tree with different disk text conflicts without replacing the tree", async () => {

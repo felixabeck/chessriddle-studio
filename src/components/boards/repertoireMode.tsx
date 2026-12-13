@@ -1,0 +1,262 @@
+import { Alert, Button, Group, Text } from "@mantine/core";
+import { Check, Pencil, X } from "lucide-react";
+import { makeSan } from "chessops/san";
+import { useCallback, useLayoutEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
+import { notifyUnlessCancelled } from "@/components/files/notifyError";
+import { normalizeError } from "@/platform/errors";
+import IconAction from "@/components/common/IconAction";
+import i18n from "@/i18n";
+import {
+  getCachedTreeStore,
+  type ReadTakeBackPoint,
+  type TreeStore,
+  type TreeStoreState,
+} from "@/state/store/tree";
+import { documentChanged } from "@/state/store/treeHistory";
+import type { Tab } from "@/state/workspaceTypes";
+import { positionFromFen } from "@/utils/chessops";
+import { saveToFile, type SaveResult } from "@/utils/tabs";
+import { getNodeAtPath } from "@/utils/treeReducer";
+
+/**
+ * Read and Edit of a single-tree repertoire tab (f-20261212-11). The tree store holds the mode and
+ * refuses edits in Read (`READ_ACCESS`); this module sets the mode when the board mounts, saves a
+ * command made in Read at once and takes it back when that save fails before writing.
+ */
+
+type TabActions = {
+  getTab: (tabId: string) => Tab | undefined;
+  updateTab: Parameters<typeof saveToFile>[0]["updateTab"];
+};
+
+/** How the save of a command made in Read ended. */
+export type ReadCommandOutcome =
+  | { kind: "saved" }
+  /** The write was issued and its outcome is unknown; the change stays and the tab is unverified. */
+  | { kind: "uncertain" }
+  /** Not written, but the tab moved on (another document, Edit, closed): nothing taken back. */
+  | { kind: "kept" }
+  /** Nothing was written; the change was taken back. `error` is the failure, when there is one. */
+  | { kind: "taken-back"; error?: unknown };
+
+/** The outcome of each store's latest Read command save, for a dialog that must await it. */
+const outcomes = new WeakMap<TreeStore, Promise<ReadCommandOutcome>>();
+
+/** The outcome of the store's latest command save in Read, or `null` when none was started. */
+export function readCommandOutcome(store: TreeStore): Promise<ReadCommandOutcome> | null {
+  return outcomes.get(store) ?? null;
+}
+
+function takeBackPoint(state: TreeStoreState): ReadTakeBackPoint {
+  return {
+    documentId: state.documentId,
+    root: state.root,
+    headers: state.headers,
+    position: state.position,
+    practicePath: state.practicePath,
+    history: state.history,
+    dirty: state.dirty,
+  };
+}
+
+/**
+ * Saves every command made in Read in `store` at once, whatever the autosave setting. The save
+ * runs to its end even when the board unmounts meanwhile (a freshness panel, a tab switch); the
+ * subscription itself lives with the board, the only place a command comes from. Returns the
+ * unsubscribe.
+ */
+export function watchReadCommands(store: TreeStore, tabId: string, actions: TabActions) {
+  return store.subscribe((state, previous) => {
+    if (
+      state.editMode !== "read" ||
+      !state.dirty ||
+      state.readCommandSave !== null ||
+      state.documentId !== previous.documentId ||
+      !documentChanged(previous, state)
+    )
+      return;
+    const token = state.beginReadCommandSave();
+    if (token === null) return;
+    const outcome = saveReadCommand(store, tabId, actions, token, takeBackPoint(previous));
+    outcomes.set(store, outcome);
+  });
+}
+
+async function saveReadCommand(
+  store: TreeStore,
+  tabId: string,
+  actions: TabActions,
+  token: number,
+  before: ReadTakeBackPoint,
+): Promise<ReadCommandOutcome> {
+  let uncertain = false;
+  let result: SaveResult;
+  try {
+    result = await saveToFile({
+      tab: actions.getTab(tabId),
+      store,
+      getTab: actions.getTab,
+      updateTab: actions.updateTab,
+      skipIfClean: true,
+      onUncertainWrite: () => {
+        uncertain = true;
+      },
+    });
+  } catch (error) {
+    result = { status: "failed", error: normalizeError(error) };
+  }
+  if (uncertain || result === "saved" || result === "cancelled" || result === "superseded") {
+    store.getState().endReadCommandSave(token);
+    // Cancelled (nothing left to write) and superseded (the tab or its tree moved on during the
+    // save) confirm no save of this command: kept, never reported as saved.
+    return { kind: uncertain ? "uncertain" : result === "saved" ? "saved" : "kept" };
+  }
+  // Refused or failed before anything was replaced: the change goes. A store the tab no longer
+  // owns, another document or a mode change keeps it (the take-back refuses).
+  const error = typeof result === "object" ? result.error : undefined;
+  const takenBack =
+    getCachedTreeStore(tabId) === store && store.getState().takeBackReadCommand(token, before);
+  store.getState().endReadCommandSave(token);
+  if (!takenBack) return { kind: "kept" };
+  // A refusal without an error (the file changed) also shows the freshness panel.
+  const reason = error ?? new Error(i18n.t("Repertoire.Mode.FileChanged"));
+  notifyUnlessCancelled(i18n.t("Repertoire.Mode.TakenBack"), reason);
+  return { kind: "taken-back", error: reason };
+}
+
+/**
+ * Sets a single-tree repertoire tab's mode when its board mounts: Read for a clean tree, Edit for a
+ * tree restored with unsaved changes. Any other tab has no mode. Returns the mode.
+ */
+export function useRepertoireMode(store: TreeStore, singleTree: boolean) {
+  const editMode = useStore(store, (s) => s.editMode);
+  useLayoutEffect(() => {
+    const state = store.getState();
+    if (singleTree && state.editMode === null) state.setEditMode(state.dirty ? "edit" : "read");
+    else if (!singleTree && state.editMode !== null) state.setEditMode(null);
+  }, [store, singleTree, editMode]);
+  return singleTree ? editMode : null;
+}
+
+/**
+ * The notation header's switch of a single-tree repertoire: "Edit" in Read; "Done" in Edit, which
+ * saves when needed and returns to Read only when the tree is saved.
+ */
+export function RepertoireModeControl({
+  store,
+  save,
+}: {
+  store: TreeStore;
+  /** The user save of the tab; it reports its own failure. */
+  save: () => Promise<unknown>;
+}) {
+  const { t } = useTranslation();
+  const editMode = useStore(store, (s) => s.editMode);
+  const commandSaving = useStore(store, (s) => s.readCommandSave !== null);
+  const [saving, setSaving] = useState(false);
+  const done = useCallback(async () => {
+    if (saving) return;
+    if (store.getState().dirty) {
+      setSaving(true);
+      try {
+        await save();
+      } finally {
+        setSaving(false);
+      }
+    }
+    if (!store.getState().dirty) store.getState().setEditMode("read");
+  }, [save, saving, store]);
+  if (editMode === null) return null;
+  return editMode === "read" ? (
+    <Button
+      size="compact-xs"
+      variant="subtle"
+      leftSection={<Pencil size="0.875rem" />}
+      disabled={commandSaving}
+      data-repertoire-mode="read"
+      data-no-drag="true"
+      onClick={() => store.getState().setEditMode("edit")}
+    >
+      {t("Repertoire.Mode.Edit")}
+    </Button>
+  ) : (
+    <Button
+      size="compact-xs"
+      variant="light"
+      leftSection={<Check size="0.875rem" />}
+      loading={saving}
+      disabled={saving}
+      data-repertoire-mode="edit"
+      data-no-drag="true"
+      onClick={() => void done()}
+    >
+      {t("Repertoire.Mode.Done")}
+    </Button>
+  );
+}
+
+/** The SANs of `refusal.moves`, played from the refusal's position. */
+function refusedSans(state: TreeStoreState): string[] | null {
+  const refusal = state.readRefusal;
+  if (!refusal) return null;
+  const node = getNodeAtPath(state.root, refusal.position);
+  const [pos] = node ? positionFromFen(node.fen) : [null];
+  if (!pos) return null;
+  const sans: string[] = [];
+  for (const move of refusal.moves) {
+    if (!pos.isLegal(move)) return null;
+    sans.push(makeSan(pos, move));
+    pos.play(move);
+  }
+  return sans;
+}
+
+/**
+ * The notice of a move Read refused: it names the move and offers "Add this move", which switches
+ * to Edit and plays the refused moves from where they were tried.
+ */
+export function ReadRefusalNotice({ store }: { store: TreeStore }) {
+  const { t } = useTranslation();
+  const refusal = useStore(store, (s) =>
+    s.readRefusal !== null && s.readRefusal.documentId === s.documentId ? s.readRefusal : null,
+  );
+  if (!refusal) return null;
+  const add = () => {
+    const state = store.getState();
+    const sans = refusedSans(state);
+    if (!sans || !state.setEditMode("edit")) return;
+    store.getState().goToMove(refusal.position);
+    const result = store.getState().makeMoves({ payload: sans });
+    if (!result.success) notifyUnlessCancelled(t("Common.Error"), result.error);
+  };
+  return (
+    <Alert
+      variant="light"
+      color="warning"
+      py={6}
+      px="sm"
+      radius={0}
+      data-read-refusal
+      aria-live="polite"
+    >
+      <Group justify="space-between" gap="xs" wrap="nowrap">
+        <Text size="sm">{t("Repertoire.Mode.MoveNotHeld", { move: refusal.missingSan })}</Text>
+        <Group gap={4} wrap="nowrap">
+          <Button size="compact-xs" variant="filled" onClick={add}>
+            {t("Repertoire.Mode.AddThisMove")}
+          </Button>
+          <IconAction
+            label={t("Common.Close")}
+            size="sm"
+            variant="subtle"
+            onClick={() => store.getState().clearReadRefusal()}
+          >
+            <X size="0.875rem" />
+          </IconAction>
+        </Group>
+      </Group>
+    </Alert>
+  );
+}

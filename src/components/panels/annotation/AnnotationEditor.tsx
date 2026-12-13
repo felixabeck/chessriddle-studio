@@ -95,6 +95,8 @@ function AnnotationEditor() {
   const documentId = useStore(store, (s) => s.documentId);
   const setComment = useStore(store, (s) => s.setComment);
   const setStartingComment = useStore(store, (s) => s.setStartingComment);
+  // A repertoire in Read shows its comments without taking an edit (the store refuses one too).
+  const reading = useStore(store, (s) => s.editMode === "read");
   const [beforeChosen, setBeforeChosen] = useState(false);
 
   const currentNode = getNodeAtPath(root, position);
@@ -148,6 +150,7 @@ function AnnotationEditor() {
       ],
       content: comment || null,
       contentType: "markdown",
+      editable: !reading,
       autofocus: false,
       onCreate: ({ editor }) => {
         if (focusDestination.current !== position.join()) return;
@@ -176,6 +179,10 @@ function AnnotationEditor() {
     },
     [position.join(), documentId, i18n.language, writesBefore],
   );
+
+  useEffect(() => {
+    if (editor && editor.isEditable === reading) editor.setEditable(!reading, false);
+  }, [editor, reading]);
 
   const editedFieldIdentity = `${position.join()}:${currentNode.fen}:${writesBefore}`;
   useEffect(() => {

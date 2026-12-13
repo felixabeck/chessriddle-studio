@@ -450,7 +450,9 @@ function FileBackedGate({
             setFileFreshness(tabId, "conflict", { conflictReason: "changed" });
             return;
           }
-          store.getState().setSourceStamp(current.stamp, current.revision);
+          // The file holds exactly the tree, so the tree has no unsaved change: an uncertain
+          // write did land. (A Read repertoire has no autosave that would end `dirty` later.)
+          store.getState().save(current.stamp, current.revision);
           setFileFreshness(tabId, "verified", { verifiedRevision: current.revision });
           return;
         }

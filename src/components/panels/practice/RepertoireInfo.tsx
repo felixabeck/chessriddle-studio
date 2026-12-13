@@ -28,7 +28,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
-import { useCallback, useContext, useDeferredValue, useMemo, useState } from "react";
+import { useCallback, useContext, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
@@ -66,7 +66,7 @@ import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import { useNotationFocus } from "@/components/boards/useNotationFocus";
 import { useSingleTreeTab } from "@/components/boards/useSingleTreeTab";
 import { NamedPositionList, type NamedPositionEntry } from "./NamedPositionList";
-import { getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
+import { getBoardState, getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 import {
   usePositionStatistics,
   usePracticeStatistics,
@@ -209,6 +209,20 @@ function RepertoireView() {
     status: positionStatus,
     retry: retryPosition,
   } = usePositionStatistics(currentNode.fen, statisticsIdentity, referenceDb);
+
+  // The cursor's figures, for a Read tab's right arrow (the move played most often). Keyed by the
+  // position, so figures of another position never decide; absent figures are cleared.
+  useEffect(() => {
+    const games = positionEntry
+      ? Object.fromEntries(
+          positionEntry.moves.map((move) => [move.move, move.white + move.draw + move.black]),
+        )
+      : null;
+    store
+      .getState()
+      .setNextMoveFigures(games ? { boardState: getBoardState(currentNode.fen), games } : null);
+    return () => store.getState().setNextMoveFigures(null);
+  }, [currentNode.fen, positionEntry, store]);
 
   const startPath = useMemo(() => headers.start || [], [headers.start]);
   const hasStart = headers.start != null && headers.start.length > 0;
@@ -508,6 +522,9 @@ function RepertoireView() {
                       onClick={() => {
                         // The card belongs to the settled empty tree.
                         if (!isSettledCurrent()) return;
+                        // Starting the repertoire is editing it: a Read tab switches to Edit.
+                        const live = store.getState();
+                        if (live.editMode === "read" && !live.setEditMode("edit")) return;
                         const result = makeMoves({ payload: preset.moves });
                         if (!result.success) {
                           notifyUnlessCancelled(t("Common.Error"), result.error);

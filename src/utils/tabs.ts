@@ -1245,6 +1245,12 @@ type SaveArguments = {
     isUserSave?: boolean;
     /** An autosave queued behind another save skips when that save already left the tree clean. */
     skipIfClean?: boolean;
+    /**
+     * Called when a write was issued and its outcome is unknown (the tab becomes unverified):
+     * the read-back has no stamp, or the backend reports the write applied despite an error.
+     * Every other failure happened before anything was replaced.
+     */
+    onUncertainWrite?: () => void;
 };
 
 export function saveToDatabase(
@@ -1641,6 +1647,7 @@ async function saveToFileNow({
     store,
     isUserSave,
     target,
+    onUncertainWrite,
 }: {
     tab: Tab | undefined;
     updateTab: UpdateTab;
@@ -1648,6 +1655,7 @@ async function saveToFileNow({
     store: StoreApi<TreeStoreState>;
     isUserSave?: boolean;
     target?: ResolvedStoreTarget;
+    onUncertainWrite?: () => void;
 }): Promise<SaveResult> {
     if (!tab) return failed(new Error("There is no active tab to save."));
     const tabId = tab.value;
@@ -1765,6 +1773,7 @@ async function saveToFileNow({
             if (written && (written.stamp === null || written.revision === null)) {
                 if (written.stamp === null) store.getState().setSourceStamp(null);
                 setFileFreshness(tabId, "unverified");
+                onUncertainWrite?.();
                 return "conflict";
             }
             if (commitOrigin && !commitOrigin()) return "superseded";
@@ -1875,6 +1884,7 @@ async function saveToFileNow({
             // write whose read-back failed.
             store.getState().setSourceStamp(null);
             setFileFreshness(tabId, "unverified");
+            onUncertainWrite?.();
             return failure;
         }
         if (currentFileOperation && normalized.backendCategory === "conflict") {

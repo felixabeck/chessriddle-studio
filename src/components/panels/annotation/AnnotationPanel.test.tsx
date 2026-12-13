@@ -13,12 +13,19 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import AnnotationPanel from "./AnnotationPanel";
 
+const mocks = vi.hoisted(() => ({ useActualEditor: false }));
+
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ i18n: { language: "en-US" }, t: (key: string) => key }),
 }));
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 vi.mock("@/platform/native", () => ({ platform: vi.fn(() => "linux") }));
-vi.mock("./AnnotationEditor", () => ({ default: () => null }));
+vi.mock("./AnnotationEditor", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./AnnotationEditor")>();
+  return {
+    default: () => (mocks.useActualEditor ? <actual.default /> : null),
+  };
+});
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -31,6 +38,7 @@ let atoms: ReturnType<typeof createStore>;
 const PANEL_TAB = "annotation-panel-test";
 
 afterEach(async () => {
+  mocks.useActualEditor = false;
   await act(async () => root?.unmount());
   host?.remove();
 });
@@ -389,4 +397,31 @@ test("a board clock's request focuses and selects the field at its move once; a 
   });
   expect(document.activeElement).not.toBe(input);
   expect(atoms.get(clockEntryFocusFamily(PANEL_TAB))).toBeNull();
+});
+
+test("in Read the comment editor is not editable, symbols are disabled, and clicking Edit unlocks both", async () => {
+  mocks.useActualEditor = true;
+  tree = createTreeStore();
+  tree.getState().makeMove({ payload: "e4" });
+  tree.getState().setEditMode("read");
+  await renderPanel();
+
+  const tiptap = () => host.querySelector<HTMLElement>(".tiptap")!;
+  expect(tiptap().getAttribute("contenteditable")).toBe("false");
+  expect(goodButton().matches(":disabled")).toBe(true);
+
+  const lockBanner = host.querySelector<HTMLElement>("[data-read-locked]");
+  expect(lockBanner).not.toBeNull();
+  expect(lockBanner!.textContent).toContain("Repertoire.Mode.SwitchToEdit");
+
+  const editButton = Array.from(lockBanner!.querySelectorAll("button")).find(
+    (button) => button.textContent === "Repertoire.Mode.Edit",
+  );
+  expect(editButton).toBeDefined();
+
+  await act(async () => editButton!.click());
+  expect(tree.getState().editMode).toBe("edit");
+  expect(host.querySelector("[data-read-locked]")).toBeNull();
+  expect(goodButton().matches(":disabled")).toBe(false);
+  expect(tiptap().getAttribute("contenteditable")).toBe("true");
 });

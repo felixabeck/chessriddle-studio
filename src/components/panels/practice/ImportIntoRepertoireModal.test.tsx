@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { LexPgnGamesOutcome } from "@/bindings";
+import type { ReadCommandOutcome } from "@/components/boards/repertoireMode";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { defaultTree } from "@/utils/treeReducer";
@@ -13,12 +14,16 @@ const mocks = vi.hoisted(() => ({
   lexPgnGames: vi.fn(),
   notificationsShow: vi.fn(),
   pickPgnFile: vi.fn(),
+  readCommandOutcome: vi.fn(),
   readGames: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.notificationsShow },
+}));
+vi.mock("@/components/boards/repertoireMode", () => ({
+  readCommandOutcome: mocks.readCommandOutcome,
 }));
 vi.mock("@/utils/files", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/files")>()),
@@ -80,6 +85,7 @@ let root: Root;
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.fileRevision.mockResolvedValue("r1");
+  mocks.readCommandOutcome.mockReturnValue(null);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -500,4 +506,124 @@ test("submit button is disabled while read is pending and second submit is ignor
       games: [{ status: "ok", tokens: [{ type: "San", value: "e4" }] }],
     });
   });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+async function startReadImport() {
+  const store = createTreeStore();
+  store.getState().setEditMode("read");
+  const pendingOutcome = deferred<ReadCommandOutcome>();
+  mocks.readCommandOutcome.mockImplementation(() =>
+    store.getState().dirty ? pendingOutcome.promise : null,
+  );
+  mocks.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [
+      {
+        status: "ok",
+        tokens: [
+          { type: "San", value: "e4" },
+          { type: "San", value: "e5" },
+        ],
+      },
+    ],
+  } satisfies LexPgnGamesOutcome);
+
+  const onClose = await renderModal(store);
+  await pastePgn("1. e4 e5 *");
+  await act(async () => submitButton().click());
+
+  // Nothing is reported or closed while the Read command save is still in flight.
+  expect(mocks.notificationsShow).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  return { onClose, pendingOutcome };
+}
+
+test("in Read mode notifies, clears text, and closes when readCommandOutcome resolves to saved", async () => {
+  const { onClose, pendingOutcome } = await startReadImport();
+
+  await act(async () => pendingOutcome.resolve({ kind: "saved" }));
+
+  expect(mocks.notificationsShow).toHaveBeenCalledWith(
+    expect.objectContaining({
+      color: "success",
+      title: "Repertoire.Import.SuccessTitle",
+      message: "Repertoire.Import.SuccessSummary",
+    }),
+  );
+  expect(host.querySelector("textarea")?.value).toBe("");
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+test("in Read mode keeps dialog open with pasted PGN and error when readCommandOutcome resolves to taken-back", async () => {
+  const { onClose, pendingOutcome } = await startReadImport();
+
+  await act(async () =>
+    pendingOutcome.resolve({ kind: "taken-back", error: new Error("save failed") }),
+  );
+
+  expect(mocks.notificationsShow).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(host.querySelector("textarea")?.value).toBe("1. e4 e5 *");
+  // The save's reason stays in the dialog, beside the note that the import was taken back.
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    "Repertoire.Mode.ImportNotSaved save failed",
+  );
+});
+
+test("in Read mode closes without a success notice when readCommandOutcome resolves to uncertain", async () => {
+  const { onClose, pendingOutcome } = await startReadImport();
+
+  await act(async () => pendingOutcome.resolve({ kind: "uncertain" }));
+
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(mocks.notificationsShow).not.toHaveBeenCalled();
+});
+
+test("in Read mode closes without a success notice when the save was not confirmed (kept)", async () => {
+  const { onClose, pendingOutcome } = await startReadImport();
+
+  await act(async () => pendingOutcome.resolve({ kind: "kept" }));
+
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(mocks.notificationsShow).not.toHaveBeenCalled();
+});
+
+test("in Edit mode reports success immediately without waiting for readCommandOutcome", async () => {
+  const store = createTreeStore();
+  store.getState().setEditMode("edit");
+  mocks.readCommandOutcome.mockReturnValue(new Promise<ReadCommandOutcome>(() => {}));
+  mocks.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [
+      {
+        status: "ok",
+        tokens: [
+          { type: "San", value: "e4" },
+          { type: "San", value: "e5" },
+        ],
+      },
+    ],
+  } satisfies LexPgnGamesOutcome);
+
+  const onClose = await renderModal(store);
+  await pastePgn("1. e4 e5 *");
+  await act(async () => submitButton().click());
+
+  expect(mocks.notificationsShow).toHaveBeenCalledWith(
+    expect.objectContaining({
+      color: "success",
+      title: "Repertoire.Import.SuccessTitle",
+      message: "Repertoire.Import.SuccessSummary",
+    }),
+  );
+  expect(host.querySelector("textarea")?.value).toBe("");
+  expect(onClose).toHaveBeenCalledOnce();
 });

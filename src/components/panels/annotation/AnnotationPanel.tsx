@@ -10,7 +10,7 @@ import {
   TextInput,
   useMantineTheme,
 } from "@mantine/core";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Pencil } from "lucide-react";
 import { atom, useAtom } from "jotai";
 import { memo, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -228,6 +228,9 @@ function CoachCommentBlock() {
   );
 }
 
+/** A fieldset only to disable every control at once: `display: contents` adds no box. */
+const LOCKED_FIELDS = { display: "contents" } as const;
+
 function AnnotationPanel() {
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
@@ -236,57 +239,88 @@ function AnnotationPanel() {
   const currentNode = getNodeAtPath(root, position);
   const annotations = nagGlyphs(currentNode.nags);
   const [showMoreSymbols, setShowMoreSymbols] = useAtom(showMoreSymbolsAtom);
+  // A repertoire in Read is annotated only after switching to Edit (the store refuses it too).
+  const reading = useStore(store, (s) => s.editMode === "read");
 
   return (
     <Stack h="100%" gap={0} py="sm">
-      <Stack gap={0}>
-        <Group grow px="sm">
-          {BASIC.map((annotation) => {
-            return (
-              <SymbolButton key={annotation} curAnnotations={annotations} annotation={annotation} />
-            );
-          })}
-        </Group>
-        {/* The button sits between two rules, not inside a separator's label (nested-interactive). */}
-        <Group gap="xs" wrap="nowrap" align="center">
-          <Divider flex={1} />
-          <IconAction
-            label={showMoreSymbols ? t("Annotate.ShowLess") : t("Annotate.ShowMore")}
-            pressed={showMoreSymbols}
-            onClick={() => setShowMoreSymbols(!showMoreSymbols)}
-            color="dimmed"
-            style={{
-              transition: "transform 0.2s",
-              transform: showMoreSymbols ? "rotate(180deg)" : "rotate(0deg)",
-            }}
+      {reading && (
+        <Group justify="space-between" gap="xs" px="sm" pb="xs" wrap="nowrap" data-read-locked>
+          <Text size="sm" c="dimmed">
+            {t("Repertoire.Mode.SwitchToEdit")}
+          </Text>
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            leftSection={<Pencil size="0.875rem" />}
+            onClick={() => store.getState().setEditMode("edit")}
           >
-            <ChevronDown size="1rem" />
-          </IconAction>
-          <Divider flex={1} />
+            {t("Repertoire.Mode.Edit")}
+          </Button>
         </Group>
-      </Stack>
-
-      <Collapse in={showMoreSymbols} px="sm">
-        <Stack mb="md">
-          <Group grow>
-            {ADVANTAGE.map((annotation) => (
-              <SymbolButton key={annotation} curAnnotations={annotations} annotation={annotation} />
-            ))}
+      )}
+      <Box component="fieldset" disabled={reading} style={LOCKED_FIELDS}>
+        <Stack gap={0}>
+          <Group grow px="sm">
+            {BASIC.map((annotation) => {
+              return (
+                <SymbolButton
+                  key={annotation}
+                  curAnnotations={annotations}
+                  annotation={annotation}
+                />
+              );
+            })}
           </Group>
-          <Group grow>
-            {EXTRA.map((annotation) => (
-              <SymbolButton key={annotation} curAnnotations={annotations} annotation={annotation} />
-            ))}
+          {/* The button sits between two rules, not inside a separator's label (nested-interactive). */}
+          <Group gap="xs" wrap="nowrap" align="center">
+            <Divider flex={1} />
+            <IconAction
+              label={showMoreSymbols ? t("Annotate.ShowLess") : t("Annotate.ShowMore")}
+              pressed={showMoreSymbols}
+              onClick={() => setShowMoreSymbols(!showMoreSymbols)}
+              color="dimmed"
+              style={{
+                transition: "transform 0.2s",
+                transform: showMoreSymbols ? "rotate(180deg)" : "rotate(0deg)",
+              }}
+            >
+              <ChevronDown size="1rem" />
+            </IconAction>
+            <Divider flex={1} />
           </Group>
         </Stack>
-      </Collapse>
 
-      <ClockInput />
+        <Collapse in={showMoreSymbols} px="sm">
+          <Stack mb="md">
+            <Group grow>
+              {ADVANTAGE.map((annotation) => (
+                <SymbolButton
+                  key={annotation}
+                  curAnnotations={annotations}
+                  annotation={annotation}
+                />
+              ))}
+            </Group>
+            <Group grow>
+              {EXTRA.map((annotation) => (
+                <SymbolButton
+                  key={annotation}
+                  curAnnotations={annotations}
+                  annotation={annotation}
+                />
+              ))}
+            </Group>
+          </Stack>
+        </Collapse>
 
-      <ScrollArea offsetScrollbars pl="sm">
-        <AnnotationEditor />
-        <CoachCommentBlock />
-      </ScrollArea>
+        <ClockInput />
+
+        <ScrollArea offsetScrollbars pl="sm">
+          <AnnotationEditor />
+          <CoachCommentBlock />
+        </ScrollArea>
+      </Box>
     </Stack>
   );
 }

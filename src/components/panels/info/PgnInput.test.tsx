@@ -105,9 +105,16 @@ vi.mock("@mantine/core", () => ({
   ),
   Textarea: ({
     autosize: _autosize,
+    description,
     ...props
-  }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { autosize?: boolean }) => (
-    <textarea {...props} />
+  }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & {
+    autosize?: boolean;
+    description?: React.ReactNode;
+  }) => (
+    <>
+      <textarea {...props} />
+      {description && <div data-description>{description}</div>}
+    </>
   ),
 }));
 vi.mock("@/components/common/IconAction", () => ({
@@ -833,4 +840,52 @@ test("editing the raw PGN keeps the ScoresheetPhotos tag in the serialized text 
   expect(mocks.parsePGN.mock.calls[0][0]).toContain(`[ScoresheetPhotos "${photoId}"]`);
   expect(fixture.store.getState().headers.event).toBe("Updated Event");
   expect(fixture.store.getState().headers.other?.ScoresheetPhotos).toBe(photoId);
+});
+
+test("in Read the PGN textarea is read-only with the reason, shows no Update button, and leaves the root unchanged", async () => {
+  const fixture = await setup();
+  const rootBefore = fixture.store.getState().root;
+  await act(async () => {
+    fixture.store.getState().setEditMode("read");
+  });
+
+  const textarea = editor().querySelector("textarea")!;
+  expect(textarea.readOnly).toBe(true);
+  expect(textarea.hasAttribute("readonly")).toBe(true);
+  expect(editor().textContent).toContain("Repertoire.Mode.SwitchToEdit");
+  expect(updateButton()).toBeUndefined();
+
+  await draft('[Event "Refused draft"]\n\n1. d4 *');
+  expect(updateButton()).toBeUndefined();
+  expect(mocks.parsePGN).not.toHaveBeenCalled();
+  expect(fixture.store.getState().root).toBe(rootBefore);
+});
+
+test("in Edit updating the PGN routes the replacement through applyPgnEdit rather than setState", async () => {
+  const fixture = await setup();
+  const rootBefore = fixture.store.getState().root;
+  await act(async () => {
+    fixture.store.getState().setEditMode("edit");
+  });
+
+  const applyPgnEditSpy = vi.spyOn(fixture.store.getState(), "applyPgnEdit");
+  await act(async () => {
+    fixture.store.setState({
+      applyPgnEdit: fixture.store.getState().applyPgnEdit,
+      setState: fixture.store.getState().setState,
+    });
+  });
+  const setStateSpy = vi.spyOn(fixture.store.getState(), "setState");
+  await act(async () => {
+    fixture.store.setState({ setState: fixture.store.getState().setState });
+  });
+
+  mocks.parsePGN.mockResolvedValueOnce(parsedTree("Edited via applyPgnEdit"));
+  await draft('[Event "Edited via applyPgnEdit"]\n\n1. d4 *');
+  await update();
+
+  expect(applyPgnEditSpy).toHaveBeenCalledOnce();
+  expect(setStateSpy).not.toHaveBeenCalled();
+  expect(fixture.store.getState().root).not.toBe(rootBefore);
+  expect(fixture.store.getState().headers.event).toBe("Edited via applyPgnEdit");
 });

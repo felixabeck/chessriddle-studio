@@ -61,6 +61,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   useActualGameSelector: false,
   useActualGameInfo: false,
+  useActualFenSearch: false,
   visibleIndices: [0],
 }));
 
@@ -219,9 +220,13 @@ vi.mock("./FileInfo", () => ({
   default: () => <div data-testid="file-info" />,
 }));
 
-vi.mock("./FenSearch", () => ({
-  default: () => <div data-testid="fen-search" />,
-}));
+vi.mock("./FenSearch", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./FenSearch")>();
+  return {
+    default: (props: React.ComponentProps<typeof actual.default>) =>
+      mocks.useActualFenSearch ? <actual.default {...props} /> : <div data-testid="fen-search" />,
+  };
+});
 
 vi.mock("./PgnInput", () => ({
   default: () => <div data-testid="pgn-input" />,
@@ -338,6 +343,7 @@ describe("InfoPanel game loading and cancellation", () => {
     mocks.navigate.mockReset().mockResolvedValue(undefined);
     mocks.useActualGameSelector = false;
     mocks.useActualGameInfo = false;
+    mocks.useActualFenSearch = false;
     mocks.visibleIndices = [0];
     mocks.writeGame
       .mockReset()
@@ -356,6 +362,7 @@ describe("InfoPanel game loading and cancellation", () => {
     resetDatabaseTabs();
     mocks.useActualGameSelector = false;
     mocks.useActualGameInfo = false;
+    mocks.useActualFenSearch = false;
     vi.restoreAllMocks();
     tabStorage.flush();
   });
@@ -2491,5 +2498,54 @@ describe("InfoPanel game loading and cancellation", () => {
     await act(async () => trigger.click());
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(addGame).toHaveBeenCalledTimes(1);
+  });
+
+  test("in Read the game data and FEN search fields sit in a disabled fieldset and are enabled in Edit", async () => {
+    mocks.useActualGameInfo = true;
+    mocks.useActualFenSearch = true;
+    if (tabA.gameOrigin.kind !== "file") throw new Error("Expected a file fixture");
+    jotaiStore.set(tabsAtom, [
+      {
+        ...tabA,
+        gameOrigin: {
+          ...tabA.gameOrigin,
+          file: {
+            ...tabA.gameOrigin.file,
+            numGames: 1,
+            metadata: { type: "repertoire", tags: [] },
+          },
+        },
+      },
+      tabB,
+    ]);
+    treeStore.getState().setEditMode("read");
+    await act(async () => root.render(renderPanel()));
+
+    const lockedFieldset = container.querySelector<HTMLFieldSetElement>(
+      "fieldset[data-read-locked]",
+    );
+    expect(lockedFieldset).not.toBeNull();
+    expect(lockedFieldset!.disabled).toBe(true);
+    expect(lockedFieldset!.getAttribute("title")).toBe("Repertoire.Mode.SwitchToEdit");
+
+    const lineNameInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="GameInfo.LineName"]',
+    )!;
+    const fenInput = container.querySelector<HTMLInputElement>('input[placeholder="Fen.Enter"]')!;
+    expect(lockedFieldset!.contains(lineNameInput)).toBe(true);
+    expect(lockedFieldset!.contains(fenInput)).toBe(true);
+    expect(lineNameInput.matches(":disabled")).toBe(true);
+    expect(fenInput.matches(":disabled")).toBe(true);
+
+    await act(async () => {
+      treeStore.getState().setEditMode("edit");
+    });
+
+    expect(container.querySelector("fieldset[data-read-locked]")).toBeNull();
+    const unlockedFieldset = container.querySelector<HTMLFieldSetElement>("fieldset")!;
+    expect(unlockedFieldset.disabled).toBe(false);
+    expect(unlockedFieldset.hasAttribute("title")).toBe(false);
+    expect(lineNameInput.matches(":disabled")).toBe(false);
+    expect(fenInput.matches(":disabled")).toBe(false);
   });
 });

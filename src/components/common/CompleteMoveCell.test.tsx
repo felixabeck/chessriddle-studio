@@ -198,11 +198,12 @@ vi.mock("@mantine/core", () => {
   const Menu = ({ children }: any) => <div>{children}</div>;
   Menu.Target = ({ children }: any) => <>{children}</>;
   Menu.Dropdown = ({ children }: any) => <div data-menu="true">{children}</div>;
-  Menu.Item = ({ children, onClick }: any) => (
-    <button type="button" data-menu-item="true" onClick={onClick}>
+  Menu.Item = ({ children, onClick, disabled, title }: any) => (
+    <button type="button" data-menu-item="true" disabled={disabled} title={title} onClick={onClick}>
       {children}
     </button>
   );
+  Menu.Label = ({ children, ...props }: any) => <div {...props}>{children}</div>;
   return {
     Box: ({ component: Component = "span", children, ...props }: any) => (
       <Component {...props}>{children}</Component>
@@ -2543,4 +2544,100 @@ test("the Coach's comment follows the player's in its own look, and a Coach vari
     );
   });
   expect(host.querySelector("[data-notation-coach-comment]")).toBeNull();
+});
+
+test("in Read the move menu replaces ShowLinesFromHere with EditLinesFromHere, disables tree edits with the reason, and enables them in Edit", async () => {
+  const tree = defaultTree();
+  const e4 = createNode({
+    fen: "after-e4 b - - 0 1",
+    move: parseUci("e2e4")!,
+    san: "e4",
+    halfMoves: 1,
+  });
+  tree.root.children = [e4];
+  const store = createTreeStore(undefined, tree);
+  store.getState().setEditMode("read");
+  const actions = { focusAt: vi.fn(), editName: vi.fn() };
+
+  moveCell.useReal = true;
+  try {
+    const render = () =>
+      act(async () => {
+        const rootNode = store.getState().root;
+        root.render(
+          <TreeStateContext.Provider value={store}>
+            <WorkspaceTabScope tabId="tab">
+              <RepertoireNotationContext.Provider value={actions}>
+                <CompleteMoveCell
+                  node={e4}
+                  nodeIndex={createNotationNodeIndex(rootNode)}
+                  root={rootNode}
+                  halfMoves={e4.halfMoves}
+                  move={e4.san}
+                  fen={e4.fen}
+                  comment=""
+                  annotations={[]}
+                  showComments={false}
+                />
+              </RepertoireNotationContext.Provider>
+            </WorkspaceTabScope>
+          </TreeStateContext.Provider>,
+        );
+      });
+    const openMenu = () =>
+      act(async () => {
+        host
+          .querySelector<HTMLButtonElement>("button[class]")!
+          .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      });
+    const menuItems = () => [
+      ...host.querySelectorAll<HTMLButtonElement>('[data-menu-item="true"]'),
+    ];
+    const findItem = (label: string) => menuItems().find((item) => item.textContent === label);
+
+    await render();
+    await openMenu();
+
+    expect(findItem("Repertoire.Mode.EditLinesFromHere")).toBeDefined();
+    expect(findItem("Notation.Focus.ShowLinesFromHere")).toBeUndefined();
+    for (const label of [
+      "Menu.PromoteVariation",
+      "Menu.PromoteToMainLine",
+      "Notation.AddDiagram",
+      "Notation.MarkGameEndHere",
+      "Menu.MarkAsStart",
+    ]) {
+      const item = findItem(label);
+      expect(item).toBeDefined();
+      expect(item!.disabled).toBe(true);
+      expect(item!.title).toBe("Repertoire.Mode.SwitchToEdit");
+    }
+    expect(host.querySelector("[data-read-reason]")?.textContent).toBe(
+      "Repertoire.Mode.SwitchToEdit",
+    );
+
+    await act(async () => {
+      findItem("Repertoire.Mode.EditLinesFromHere")!.click();
+    });
+    expect(store.getState().editMode).toBe("edit");
+    expect(actions.focusAt).toHaveBeenCalledExactlyOnceWith([0]);
+
+    await openMenu();
+    expect(findItem("Notation.Focus.ShowLinesFromHere")).toBeDefined();
+    expect(findItem("Repertoire.Mode.EditLinesFromHere")).toBeUndefined();
+    expect(host.querySelector("[data-read-reason]")).toBeNull();
+    for (const label of [
+      "Menu.PromoteVariation",
+      "Menu.PromoteToMainLine",
+      "Notation.AddDiagram",
+      "Notation.MarkGameEndHere",
+      "Menu.MarkAsStart",
+    ]) {
+      const item = findItem(label);
+      expect(item).toBeDefined();
+      expect(item!.disabled).toBe(false);
+    }
+  } finally {
+    moveCell.useReal = false;
+  }
 });

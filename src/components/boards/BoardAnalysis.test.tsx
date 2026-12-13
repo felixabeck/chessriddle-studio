@@ -386,6 +386,7 @@ vi.mock("../common/GameNotation", () => ({
   default: ({
     arrange,
     headerActions,
+    notice,
     markOpenVariations,
   }: {
     arrange?: {
@@ -394,6 +395,7 @@ vi.mock("../common/GameNotation", () => ({
       onStartPlacing: () => void;
     };
     headerActions?: ReactNode;
+    notice?: ReactNode;
     markOpenVariations?: boolean;
   }) => {
     mocks.notationChapterSwitch = useFileChapterSwitch();
@@ -411,6 +413,7 @@ vi.mock("../common/GameNotation", () => ({
           </button>
         )}
         {headerActions}
+        {notice}
       </span>
     );
   },
@@ -1930,6 +1933,66 @@ describe("BoardAnalysis", () => {
       setHeaders({ ...headers, other: { RepertoireLayout: "chapters" } });
     });
     expect(mocks.addGameActivation).toBeTypeOf("function");
+  });
+
+  test("a clean single-tree repertoire opens in Read: no autosave, a command saves at once", async () => {
+    if (!isFileBackedTab(tab)) throw new Error("Expected file owner");
+    const treeTab: Tab = {
+      ...tab,
+      gameOrigin: {
+        ...tab.gameOrigin,
+        gameNumber: 0,
+        file: { ...tab.gameOrigin.file, numGames: 1, metadata: { type: "repertoire", tags: [] } },
+      },
+    };
+    await act(async () => jotaiStore.set(tabsAtom, [treeTab], tabId));
+    await act(async () => {
+      const state = treeStore.getState();
+      state.makeMove({ payload: "e4" });
+      state.setHeaders({ ...treeStore.getState().headers, other: { RepertoireLayout: "tree" } });
+      treeStore.getState().save();
+    });
+    // The board sets the mode of a tab without one: Read, since the tree is clean.
+    await act(async () => treeStore.getState().setEditMode(null));
+    expect(treeStore.getState().editMode).toBe("read");
+
+    const save = vi.spyOn(tabs, "saveToFile").mockResolvedValue("saved");
+    try {
+      await act(async () => jotaiStore.set(autoSaveAtom, true));
+      // An edit is refused in Read, so nothing changes and nothing is written.
+      await act(async () => treeStore.getState().setComment("A comment"));
+      expect(treeStore.getState().dirty).toBe(false);
+      // A command is saved at once by the Read path, and autosave does not write it again.
+      await act(async () => treeStore.getState().deleteMove([0]));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+      expect(save).toHaveBeenCalledOnce();
+      expect(save.mock.calls[0][0]).toMatchObject({ store: treeStore, skipIfClean: true });
+      expect(save.mock.calls[0][0].onUncertainWrite).toBeTypeOf("function");
+
+      // The notation header switches to Edit; a refused move shows its notice there.
+      const modeButton = () => container.querySelector<HTMLButtonElement>("[data-repertoire-mode]");
+      expect(modeButton()?.dataset.repertoireMode).toBe("read");
+      await act(async () => treeStore.getState().makeMove({ payload: "d4" }));
+      // (Alert is mocked here, so the notice is found by its text.)
+      expect(container.textContent).toContain("Repertoire.Mode.MoveNotHeld");
+      await act(async () => modeButton()!.click());
+      expect(treeStore.getState().editMode).toBe("edit");
+      expect(container.textContent).not.toContain("Repertoire.Mode.MoveNotHeld");
+
+      // Done saves the edited tree as a user save and returns to Read once it is clean.
+      await act(async () => treeStore.getState().makeMove({ payload: "c4" }));
+      save.mockClear();
+      save.mockImplementation(async () => {
+        treeStore.getState().save();
+        return "saved";
+      });
+      await act(async () => modeButton()!.click());
+      expect(save).toHaveBeenCalledOnce();
+      expect(save.mock.calls[0][0]).toMatchObject({ isUserSave: true });
+      expect(treeStore.getState().editMode).toBe("read");
+    } finally {
+      save.mockRestore();
+    }
   });
 
   test("dirty Add Game asks first and Cancel keeps the edited tree without writing", async () => {

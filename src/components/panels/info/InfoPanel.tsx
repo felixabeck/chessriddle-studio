@@ -31,8 +31,11 @@ import { getFileGameName } from "@/utils/files";
 import type { GameSelectorRow } from "./GameSelector";
 
 function InfoPanel({ addGame }: { addGame?: () => void }) {
+  const { t } = useTranslation();
   const store = use(TreeStateContext)!;
   const headers = useStore(store, (s) => s.headers);
+  // A repertoire in Read: its game data and position are shown, not edited.
+  const reading = useStore(store, (s) => s.editMode === "read");
   const [games, setGames] = useState<Map<number, GameSelectorRow>>(new Map());
   const [currentTab, setCurrentTab] = useOwnerTab();
   const tabFile = getTabFile(currentTab);
@@ -70,8 +73,16 @@ function InfoPanel({ addGame }: { addGame?: () => void }) {
       <ScrollArea pb="sm">
         <FileInfo setGames={setGames} />
         <Stack px="sm">
-          <GameInfo headers={headers} simplified={isRepertoire} />
-          <FenSearch />
+          {/* A fieldset only to disable its controls in Read; display: contents adds no box. */}
+          <fieldset
+            disabled={reading}
+            title={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
+            data-read-locked={reading || undefined}
+            style={{ display: "contents" }}
+          >
+            <GameInfo headers={headers} simplified={isRepertoire} />
+            <FenSearch />
+          </fieldset>
           <PgnInput />
 
           <TreeStatsBar store={store} />

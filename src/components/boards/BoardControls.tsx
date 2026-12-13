@@ -106,6 +106,8 @@ function BoardControls({
   const position = useStore(store, (s) => s.position);
   const setHeaders = useStore(store, (s) => s.setHeaders);
   const copyPgn = useStore(store, (s) => s.copyPgn);
+  // A repertoire in Read: its colour (the board orientation) and its position are not edited.
+  const reading = useStore(store, (s) => s.editMode === "read");
 
   const keyMap = useAtomValue(keyMapAtom);
   const layoutList = useAtomValue(boardLayoutListAtom);
@@ -175,7 +177,7 @@ function BoardControls({
 
   useHotkeys(keyMap.EDIT_POSITION.keys, () => toggleEditingMode(), {
     ...backgroundHotkeyOptions,
-    enabled: canEdit,
+    enabled: canEdit && !reading,
     preventDefault: true,
   });
   useHotkeys(
@@ -226,11 +228,16 @@ function BoardControls({
         {isAnalysis ? <Target size="1rem" /> : <ScanSearch size="1rem" />}
       </IconAction>
       <IconAction
-        label={t("Board.Action.FlipBoard", {
-          key: formatKeymap(keyMap.SWAP_ORIENTATION.keys),
-        })}
+        label={
+          reading
+            ? t("Repertoire.Mode.SwitchToEdit")
+            : t("Board.Action.FlipBoard", {
+                key: formatKeymap(keyMap.SWAP_ORIENTATION.keys),
+              })
+        }
         size="sm"
         variant="subtle"
+        disabled={reading}
         onClick={() => toggleOrientation()}
       >
         <ArrowUpDown size="1rem" />
@@ -391,6 +398,8 @@ function BoardControls({
                   </Text>
                 </Group>
               }
+              disabled={reading}
+              title={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
               onClick={() => toggleEditingMode()}
             >
               {t("Board.Action.EditPosition")}

@@ -270,6 +270,15 @@ test("a view-only repertoire board does not rename its line", async () => {
   expect(repertoireBar().onNameClick).toBeUndefined();
 });
 
+test("a repertoire in Read does not rename its line; in Edit it does", async () => {
+  const onRenameLine = vi.fn();
+  tree.getState().setEditMode("read");
+  await render({ repertoire: true, onRenameLine });
+  expect(repertoireBar().onNameClick).toBeUndefined();
+  await act(async () => tree.getState().setEditMode("edit"));
+  expect(repertoireBar().onNameClick).toBe(onRenameLine);
+});
+
 test("repertoire bars use trimmed line titles with the event fallback for an unknown White header", async () => {
   tree.getState().setHeaders({
     ...tree.getState().headers,
@@ -843,4 +852,26 @@ test("a typed move waits while a dropped move is still waiting", async () => {
   expect(onMove).toHaveBeenCalledExactlyOnceWith("e2e4");
   expect(boardConfig.current.fen).toBe(AFTER_E4);
   await act(async () => answer.resolve(false));
+});
+
+test("in Read an unknown board move leaves the tree unchanged and re-renders the board with the live position", async () => {
+  tree.getState().makeMove({ payload: "e4" });
+  tree.getState().goToStart();
+  tree.setState({ dirty: false });
+  tree.getState().setEditMode("read");
+
+  await render({ onMove: undefined, repertoire: true });
+  const before = boardConfig.current;
+  const rootBefore = tree.getState().root;
+  expect(before.drawable.enabled).toBe(false);
+
+  await act(async () => boardConfig.current.movable.events.after("d2", "d4", {}));
+
+  expect(tree.getState().root).toBe(rootBefore);
+  expect(tree.getState().position).toEqual([]);
+  expect(tree.getState().dirty).toBe(false);
+  expect(tree.getState().readRefusal).toMatchObject({ missingSan: "d4" });
+  expect(boardConfig.current).not.toBe(before);
+  expect(boardConfig.current.fen).toBe(before.fen);
+  expect(boardConfig.current.movable.dests.get("d2")).toContain("d4");
 });
