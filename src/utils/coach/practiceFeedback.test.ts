@@ -10,6 +10,16 @@ vi.mock("@/state/coachAvailability", async () => {
 });
 const strip = vi.hoisted(() => ({ select: vi.fn() }));
 vi.mock("@/state/stripTab", () => ({ selectStripTab: strip.select }));
+// A corrupt stored setting is logged through the native log, which a test window does not have.
+const log = vi.hoisted(() => ({
+    warn: vi.fn(() => Promise.resolve()),
+    error: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("@/platform/native", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    warn: log.warn,
+    error: log.error,
+}));
 
 import {
     autoBoardPracticeFeedback,
@@ -124,5 +134,8 @@ describe("feedback from the Coach after a Practice session (f-20261212-03)", () 
                 recorderSettling({ stored: 1, cut: false, failed: false }),
             ),
         ).toBe(false);
+        expect(log.warn).toHaveBeenCalledWith(
+            "Invalid persisted value for practice-coach-feedback-always",
+        );
     });
 });
