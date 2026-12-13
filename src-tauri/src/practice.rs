@@ -42,7 +42,7 @@ const MAP_MAX_ORDINALS: usize = 1_000_000;
 /// negative number (`read_map`) and `file_deck_leaves` never attributes one, so game reorder,
 /// delete, retire and damaged-map repair never reach this deck. It never crosses the IPC
 /// boundary: the renderer addresses it as `PracticeDeckAddress::File`.
-const FILE_DECK_NUMBER: i32 = -1;
+pub(crate) const FILE_DECK_NUMBER: i32 = -1;
 /// The epoch a file address reports while the file deck has no leaf.
 const ABSENT_FILE_DECK_EPOCH: &str = "absent";
 
@@ -99,6 +99,8 @@ struct FileDeckMap {
     pending: Option<PendingDelete>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pending_reorder: Option<PendingReorder>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending_batch_delete: Option<PendingBatchDelete>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -111,9 +113,20 @@ struct PendingReorder {
     order: Vec<usize>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PendingBatchDelete {
+    id: String,
+    original_digest: String,
+    output_digest: String,
+    ordinals: Vec<Option<i32>>,
+}
+
 impl FileDeckMap {
     fn has_pending(&self) -> bool {
-        self.pending.is_some() || self.pending_reorder.is_some()
+        self.pending.is_some()
+            || self.pending_reorder.is_some()
+            || self.pending_batch_delete.is_some()
     }
 }
 
@@ -475,6 +488,13 @@ fn with_map_lock<T>(
     with_store_lock(directory, &key, operation)
 }
 
+fn is_valid_digest_pair(original: &str, output: &str) -> bool {
+    original != output
+        && [original, output]
+            .iter()
+            .all(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
 fn read_map(directory: &AuthorizedDir, file_id: &str) -> Result<Option<FileDeckMap>, Error> {
     let leaf = map_leaf(file_id);
     let Some(map) = read_json::<FileDeckMap>(directory, &leaf, MAP_MAX_BYTES, "read deck map")?
@@ -498,17 +518,15 @@ fn read_map(directory: &AuthorizedDir, file_id: &str) -> Result<Option<FileDeckM
                 || pending.ordinal >= pending.game_count
                 || uuid::Uuid::parse_str(&pending.id).is_err()
         })
-        || (map.pending.is_some() && map.pending_reorder.is_some())
+        || (usize::from(map.pending.is_some())
+            + usize::from(map.pending_reorder.is_some())
+            + usize::from(map.pending_batch_delete.is_some())
+            > 1)
         || map.pending_reorder.as_ref().is_some_and(|pending| {
             let mut order = pending.order.clone();
             order.sort_unstable();
             uuid::Uuid::parse_str(&pending.id).is_err()
-                || [&pending.original_digest, &pending.output_digest]
-                    .iter()
-                    .any(|digest| {
-                        digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit())
-                    })
-                || pending.original_digest == pending.output_digest
+                || !is_valid_digest_pair(&pending.original_digest, &pending.output_digest)
                 || pending
                     .start
                     .checked_add(order.len())
@@ -517,6 +535,18 @@ fn read_map(directory: &AuthorizedDir, file_id: &str) -> Result<Option<FileDeckM
                     .iter()
                     .enumerate()
                     .any(|(i, old)| *old != pending.start + i)
+        })
+        || map.pending_batch_delete.as_ref().is_some_and(|pending| {
+            let mut pending_seen = std::collections::HashSet::new();
+            uuid::Uuid::parse_str(&pending.id).is_err()
+                || !is_valid_digest_pair(&pending.original_digest, &pending.output_digest)
+                || pending.ordinals.len() > MAP_MAX_ORDINALS
+                || pending.ordinals.iter().flatten().any(|number| {
+                    *number < 0
+                        || *number >= map.next_deck
+                        || !seen.contains(number)
+                        || !pending_seen.insert(*number)
+                })
         })
     {
         return Err(invalid_leaf(&leaf, "deck map is invalid"));
@@ -663,6 +693,7 @@ fn fresh_map(
         legacy_superseded: !identities,
         pending: None,
         pending_reorder: None,
+        pending_batch_delete: None,
     })
 }
 
@@ -728,9 +759,20 @@ pub(crate) fn has_pending_structural_mutation(
     })
 }
 
+#[cfg(all(test, unix))]
 pub(crate) fn has_pending_reorder(directory: &AuthorizedDir, file_id: &str) -> Result<bool, Error> {
     with_map_lock(directory, file_id, || {
         Ok(read_map(directory, file_id)?.is_some_and(|map| map.pending_reorder.is_some()))
+    })
+}
+
+pub(crate) fn has_pending_digest_resolution(
+    directory: &AuthorizedDir,
+    file_id: &str,
+) -> Result<bool, Error> {
+    with_map_lock(directory, file_id, || {
+        Ok(read_map(directory, file_id)?
+            .is_some_and(|map| map.pending_reorder.is_some() || map.pending_batch_delete.is_some()))
     })
 }
 
@@ -761,6 +803,21 @@ pub(crate) fn resolve_pending_in(
     )
 }
 
+fn resolve_digest_outcome(
+    digest: Option<&str>,
+    original_digest: &str,
+    output_digest: &str,
+    conflict_message: &'static str,
+) -> Result<bool, Error> {
+    if digest == Some(output_digest) {
+        Ok(true)
+    } else if digest == Some(original_digest) {
+        Ok(false)
+    } else {
+        Err(Error::Conflict(conflict_message.into()))
+    }
+}
+
 fn resolve_pending_locked(
     directory: &AuthorizedDir,
     file_id: &str,
@@ -771,19 +828,28 @@ fn resolve_pending_locked(
     with_map_lock(directory, file_id, || {
         if let Some(mut map) = read_map(directory, file_id)? {
             if let Some(pending) = &map.pending_reorder {
-                let landed = if digest == Some(pending.output_digest.as_str()) {
-                    true
-                } else if digest == Some(pending.original_digest.as_str()) {
-                    false
-                } else {
-                    return Err(Error::Conflict(
-                        "practice reorder requires resolution".into(),
-                    ));
-                };
+                let landed = resolve_digest_outcome(
+                    digest,
+                    &pending.original_digest,
+                    &pending.output_digest,
+                    "practice reorder requires resolution",
+                )?;
                 if landed {
                     establish_durability()?;
                 }
                 return apply_reorder(directory, &mut map, landed);
+            }
+            if let Some(pending) = &map.pending_batch_delete {
+                let landed = resolve_digest_outcome(
+                    digest,
+                    &pending.original_digest,
+                    &pending.output_digest,
+                    "practice batch delete requires resolution",
+                )?;
+                if landed {
+                    establish_durability()?;
+                }
+                return apply_batch_delete(directory, &mut map, landed);
             }
         }
         resolve_pending_delete_locked(directory, file_id, count, establish_durability)
@@ -891,24 +957,40 @@ fn apply_reorder(
     write_map(directory, map)
 }
 
+fn finish_pending_in(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    id: &str,
+    landed: bool,
+    missing_message: &'static str,
+    pending_id: impl Fn(&FileDeckMap) -> Option<&str>,
+    apply: impl FnOnce(&AuthorizedDir, &mut FileDeckMap, bool) -> Result<(), Error>,
+) -> Result<(), Error> {
+    with_map_lock(directory, file_id, || {
+        let mut map =
+            read_map(directory, file_id)?.ok_or_else(|| Error::Conflict(missing_message.into()))?;
+        if pending_id(&map) != Some(id) {
+            return Ok(());
+        }
+        apply(directory, &mut map, landed)
+    })
+}
+
 pub(crate) fn finish_reorder_in(
     directory: &AuthorizedDir,
     file_id: &str,
     id: &str,
     landed: bool,
 ) -> Result<(), Error> {
-    with_map_lock(directory, file_id, || {
-        let mut map = read_map(directory, file_id)?
-            .ok_or_else(|| Error::Conflict("practice reorder map disappeared".into()))?;
-        if !map
-            .pending_reorder
-            .as_ref()
-            .is_some_and(|pending| pending.id == id)
-        {
-            return Ok(());
-        }
-        apply_reorder(directory, &mut map, landed)
-    })
+    finish_pending_in(
+        directory,
+        file_id,
+        id,
+        landed,
+        "practice reorder map disappeared",
+        |map| map.pending_reorder.as_ref().map(|p| p.id.as_str()),
+        apply_reorder,
+    )
 }
 
 pub(crate) fn finish_delete_in(
@@ -917,14 +999,126 @@ pub(crate) fn finish_delete_in(
     id: &str,
     landed: bool,
 ) -> Result<(), Error> {
+    finish_pending_in(
+        directory,
+        file_id,
+        id,
+        landed,
+        "practice delete map disappeared",
+        |map| map.pending.as_ref().map(|p| p.id.as_str()),
+        apply_pending,
+    )
+}
+
+pub(crate) fn prepare_batch_delete_in(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    count: usize,
+    deleted: &[usize],
+    appended: usize,
+    original_digest: String,
+    output_digest: String,
+) -> Result<String, Error> {
     with_map_lock(directory, file_id, || {
-        let mut map = read_map(directory, file_id)?
-            .ok_or_else(|| Error::Conflict("practice delete map disappeared".into()))?;
-        if !map.pending.as_ref().is_some_and(|pending| pending.id == id) {
-            return Ok(());
+        let mut map = match read_map(directory, file_id)? {
+            Some(map) => map,
+            None => fresh_map(directory, file_id, count, true)?,
+        };
+        if map.has_pending() {
+            return Err(Error::Conflict("practice delete is pending".into()));
         }
-        apply_pending(directory, &mut map, landed)
+        if count > MAP_MAX_ORDINALS || deleted.is_empty() {
+            return Err(Error::InvalidInput("invalid practice batch delete".into()));
+        }
+        let mut deleted_set = std::collections::HashSet::with_capacity(deleted.len());
+        for &index in deleted {
+            if index >= count || !deleted_set.insert(index) {
+                return Err(Error::InvalidInput("invalid practice batch delete".into()));
+            }
+        }
+        let resulting_len = count
+            .saturating_sub(deleted_set.len())
+            .checked_add(appended)
+            .ok_or_else(|| Error::ResourceLimit("practice ordinal limit exceeded".into()))?;
+        if resulting_len > MAP_MAX_ORDINALS {
+            return Err(Error::ResourceLimit(
+                "practice ordinal limit exceeded".into(),
+            ));
+        }
+        if !is_valid_digest_pair(&original_digest, &output_digest) {
+            return Err(Error::InvalidInput("invalid practice batch digest".into()));
+        }
+        let mut ordinals = Vec::with_capacity(resulting_len);
+        for index in 0..count {
+            if !deleted_set.contains(&index) {
+                ordinals.push(map.ordinals.get(index).copied().flatten());
+            }
+        }
+        ordinals.resize(resulting_len, None);
+        let id = uuid::Uuid::new_v4().to_string();
+        map.pending_batch_delete = Some(PendingBatchDelete {
+            id: id.clone(),
+            original_digest,
+            output_digest,
+            ordinals,
+        });
+        write_map(directory, &map)?;
+        Ok(id)
     })
+}
+
+fn apply_batch_delete(
+    directory: &AuthorizedDir,
+    map: &mut FileDeckMap,
+    landed: bool,
+) -> Result<(), Error> {
+    let Some(pending) = map.pending_batch_delete.take() else {
+        return Ok(());
+    };
+    let retired: Vec<i32> = if landed {
+        let kept: std::collections::HashSet<i32> =
+            pending.ordinals.iter().flatten().copied().collect();
+        let retired: Vec<i32> = map
+            .ordinals
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|number| !kept.contains(number))
+            .collect();
+        map.ordinals = pending.ordinals;
+        map.epoch = uuid::Uuid::new_v4().to_string();
+        map.legacy_superseded = true;
+        retired
+    } else {
+        Vec::new()
+    };
+    write_map(directory, map)?;
+    for number in retired {
+        if let Err(error) = retire_deck(directory, &map.file_id, number) {
+            log::warn!(
+                "retired practice deck {number} could not be removed: {}",
+                error.diagnostic()
+            );
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn finish_batch_delete_in(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    id: &str,
+    landed: bool,
+) -> Result<(), Error> {
+    finish_pending_in(
+        directory,
+        file_id,
+        id,
+        landed,
+        "practice batch delete map disappeared",
+        |map| map.pending_batch_delete.as_ref().map(|p| p.id.as_str()),
+        apply_batch_delete,
+    )
 }
 
 fn with_mapped_deck<T>(
@@ -2478,6 +2672,7 @@ pub(crate) fn import_file_state(
         map.legacy_superseded = true;
         map.pending = None;
         map.pending_reorder = None;
+        map.pending_batch_delete = None;
         if let Some(current) = &current {
             map.next_deck = map.next_deck.max(current.next_deck);
         }
@@ -4658,6 +4853,7 @@ mod tests {
             legacy_superseded: true,
             pending: None,
             pending_reorder: None,
+            pending_batch_delete: None,
         };
         write_map(&directory, &map).unwrap();
         let before = leaf_bytes(&directory, &map_leaf("file"));
@@ -10260,5 +10456,156 @@ mod tests {
             .iter()
             .all(|deck| deck.file_id != handle_a.path_ref().id));
         assert!(inventory.anomalies.is_empty());
+    }
+
+    #[test]
+    fn batch_delete_journal_retires_deleted_decks_preserves_file_deck_and_resolves_by_digest() {
+        let (_temp, directory) = directory();
+        let file_id = "rep-batch";
+        // Create the file deck (FILE_DECK_NUMBER), then per-game decks for games 0, 1, 2, 3.
+        let file_doc = r#"{"positions":[{"fen":"file-card"}]}"#;
+        let file_deck_creation =
+            create_practice_file_deck_in(&directory, file_id, None, &[], file_doc).unwrap();
+        assert_eq!(
+            file_deck_creation.status,
+            PracticeFileDeckCreationStatus::Created
+        );
+        for ordinal in 0..4 {
+            let loaded = load_mapped_practice_deck_in(&directory, file_id, ordinal).unwrap();
+            let doc = format!(r#"{{"positions":[{{"fen":"pos-g{ordinal}"}}]}}"#);
+            sync_mapped_practice_positions_in(
+                &directory,
+                file_id,
+                ordinal,
+                &loaded.epoch,
+                0,
+                0,
+                &doc,
+            )
+            .unwrap();
+        }
+
+        let orig_digest = "a".repeat(64);
+        let out_digest = "b".repeat(64);
+
+        // Prepare batch delete of game 1 with 1 appended game, then roll back via digest.
+        let _id = prepare_batch_delete_in(
+            &directory,
+            file_id,
+            4,
+            &[1],
+            1,
+            orig_digest.clone(),
+            out_digest.clone(),
+        )
+        .unwrap();
+        assert!(has_pending_structural_mutation(&directory, file_id).unwrap());
+        assert!(has_pending_digest_resolution(&directory, file_id).unwrap());
+
+        // Unknown digest is refused without mutating the pending journal.
+        let wrong_digest = "c".repeat(64);
+        assert!(matches!(
+            resolve_pending_in(&directory, file_id, 0, Some(&wrong_digest), || Ok(())),
+            Err(Error::Conflict(_))
+        ));
+        assert!(has_pending_structural_mutation(&directory, file_id).unwrap());
+
+        // Original digest rolls back: all 4 decks remain at their original ordinals.
+        resolve_pending_in(&directory, file_id, 0, Some(&orig_digest), || Ok(())).unwrap();
+        assert!(!has_pending_structural_mutation(&directory, file_id).unwrap());
+        assert!(load_mapped_practice_deck_in(&directory, file_id, 1)
+            .unwrap()
+            .deck
+            .unwrap()
+            .positions_document
+            .contains("pos-g1"));
+
+        // Prepare again and resolve as landed via output digest.
+        let _id2 = prepare_batch_delete_in(
+            &directory,
+            file_id,
+            4,
+            &[1],
+            1,
+            orig_digest.clone(),
+            out_digest.clone(),
+        )
+        .unwrap();
+        let mut durability_called = false;
+        resolve_pending_in(&directory, file_id, 0, Some(&out_digest), || {
+            durability_called = true;
+            Ok(())
+        })
+        .unwrap();
+        assert!(durability_called);
+        assert!(!has_pending_structural_mutation(&directory, file_id).unwrap());
+
+        // Game 0 stays 0, game 2 shifted to 1, game 3 shifted to 2, appended game 3 has no deck.
+        assert!(load_mapped_practice_deck_in(&directory, file_id, 0)
+            .unwrap()
+            .deck
+            .unwrap()
+            .positions_document
+            .contains("pos-g0"));
+        assert!(load_mapped_practice_deck_in(&directory, file_id, 1)
+            .unwrap()
+            .deck
+            .unwrap()
+            .positions_document
+            .contains("pos-g2"));
+        assert!(load_mapped_practice_deck_in(&directory, file_id, 2)
+            .unwrap()
+            .deck
+            .unwrap()
+            .positions_document
+            .contains("pos-g3"));
+        assert!(load_mapped_practice_deck_in(&directory, file_id, 3)
+            .unwrap()
+            .deck
+            .is_none());
+
+        // Deleted game 1's per-game deck (deck number 1) was actually retired from storage.
+        assert!(load_practice_deck_in(&directory, file_id, 1)
+            .unwrap()
+            .is_none());
+
+        // File deck (FILE_DECK_NUMBER) is completely untouched.
+        let file_deck = load_practice_deck_in(&directory, file_id, FILE_DECK_NUMBER)
+            .unwrap()
+            .unwrap();
+        assert!(file_deck.positions_document.contains("file-card"));
+
+        // Restoring from a snapshot whose map carries a pending_batch_delete clears it.
+        let (_src_temp, source) = self::directory();
+        let src_loaded = load_mapped_practice_deck_in(&source, file_id, 0).unwrap();
+        sync_mapped_practice_positions_in(
+            &source,
+            file_id,
+            0,
+            &src_loaded.epoch,
+            0,
+            0,
+            r#"{"positions":[{"fen":"restored-g0"}]}"#,
+        )
+        .unwrap();
+        prepare_batch_delete_in(
+            &source,
+            file_id,
+            1,
+            &[0],
+            0,
+            orig_digest.clone(),
+            out_digest.clone(),
+        )
+        .unwrap();
+        assert!(has_pending_structural_mutation(&source, file_id).unwrap());
+        import_file_state(&directory, file_id, 4, 1, Some(&source)).unwrap();
+        assert!(!has_pending_structural_mutation(&directory, file_id).unwrap());
+        assert!(load_mapped_practice_deck_in(&directory, file_id, 0)
+            .unwrap()
+            .deck
+            .unwrap()
+            .positions_document
+            .contains("restored-g0"));
     }
 }

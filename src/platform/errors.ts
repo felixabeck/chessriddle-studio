@@ -4,6 +4,7 @@ import type {
     ErrorPayload,
     ErrorPayloadTag,
     FolderSwitchFailure,
+    PgnBatchRefusal,
     RemoteHttpRejection,
     RootFailure,
 } from "@/bindings";
@@ -35,6 +36,7 @@ export type AppError = {
     chessBaseDatabase?: true;
     progress_generation?: string;
     folderSwitch?: FolderSwitchFailure;
+    pgnBatch?: PgnBatchRefusal;
 };
 
 const reportedErrors = new WeakSet<object>();
@@ -276,6 +278,7 @@ export function normalizeError(error: unknown): AppError {
                 : {}),
             ...(error.rootFailure == null ? {} : { rootFailure: error.rootFailure }),
             ...(error.folderSwitch == null ? {} : { folderSwitch: error.folderSwitch }),
+            ...(error.pgnBatch == null ? {} : { pgnBatch: error.pgnBatch }),
             ...(error.engineFailure == null
                 ? {}
                 : { engineFailure: safeEngineFailure(error.engineFailure) }),

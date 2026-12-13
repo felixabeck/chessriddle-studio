@@ -213,6 +213,57 @@ impl std::fmt::Display for RemoteHttpRejection {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PgnBatchRefusalReason {
+    Stale,
+    SeveralGames,
+    NotOneGame,
+    TooLarge,
+    LineTooLong,
+    UnclosedComment,
+    Boundary,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PgnBatchRefusal {
+    pub game: u32,
+    pub reason: PgnBatchRefusalReason,
+}
+
+impl std::fmt::Display for PgnBatchRefusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let number = self.game.saturating_add(1);
+        match self.reason {
+            PgnBatchRefusalReason::Stale => {
+                write!(formatter, "Game {number} changed on disk")
+            }
+            PgnBatchRefusalReason::SeveralGames => {
+                write!(formatter, "Game {number} range contains more than one game")
+            }
+            PgnBatchRefusalReason::NotOneGame => {
+                write!(formatter, "Game {number} must contain exactly one game")
+            }
+            PgnBatchRefusalReason::TooLarge => {
+                write!(formatter, "Game {number} exceeds the 10 MiB limit")
+            }
+            PgnBatchRefusalReason::LineTooLong => {
+                write!(
+                    formatter,
+                    "Game {number} has a line exceeding the 1 MiB limit"
+                )
+            }
+            PgnBatchRefusalReason::UnclosedComment => {
+                write!(formatter, "Game {number} has an unclosed comment")
+            }
+            PgnBatchRefusalReason::Boundary => {
+                write!(formatter, "Game {number} would change PGN game boundaries")
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ErrorPayload {
@@ -255,6 +306,9 @@ pub struct ErrorPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub folder_switch: Option<FolderSwitchFailure>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub pgn_batch: Option<PgnBatchRefusal>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Type)]
@@ -480,6 +534,9 @@ pub enum Error {
 
     #[error("{0}")]
     FolderSwitch(FolderSwitchFailure),
+
+    #[error("{0}")]
+    PgnBatch(PgnBatchRefusal),
 }
 
 /// Whether the OS reported that the named filesystem entry does not exist.
@@ -778,6 +835,16 @@ impl Error {
                 | FolderSwitchFailure::SymlinkInTree
                 | FolderSwitchFailure::InterruptedMove
                 | FolderSwitchFailure::SwitchInProgress => ErrorCategory::Conflict,
+            },
+            Self::PgnBatch(detail) => match detail.reason {
+                PgnBatchRefusalReason::Stale => ErrorCategory::StaleGame,
+                PgnBatchRefusalReason::TooLarge | PgnBatchRefusalReason::LineTooLong => {
+                    ErrorCategory::ResourceLimit
+                }
+                PgnBatchRefusalReason::SeveralGames
+                | PgnBatchRefusalReason::NotOneGame
+                | PgnBatchRefusalReason::UnclosedComment
+                | PgnBatchRefusalReason::Boundary => ErrorCategory::InvalidInput,
             },
         }
     }
@@ -1233,6 +1300,15 @@ impl From<std::time::SystemTimeError> for Error {
 }
 
 impl Error {
+    pub(crate) fn pgn_batch_refusal(&self) -> Option<PgnBatchRefusal> {
+        match self {
+            Self::Shared(error) => error.pgn_batch_refusal(),
+            Self::RootFailure { error, .. } => error.pgn_batch_refusal(),
+            Self::PgnBatch(detail) => Some(*detail),
+            _ => None,
+        }
+    }
+
     pub(crate) fn folder_switch_failure(&self) -> Option<FolderSwitchFailure> {
         match self {
             Self::Shared(error) => error.folder_switch_failure(),
@@ -1277,6 +1353,7 @@ impl Error {
                 .then_some(true),
             progress_generation: None,
             folder_switch,
+            pgn_batch: self.pgn_batch_refusal(),
         }
     }
 }
@@ -2684,5 +2761,54 @@ mod tests {
         assert_eq!(payload["message"], "Credential operation failed");
         assert!(!serialized.contains("/private/keyring-secret-token"));
         assert!(!serialized.contains("keyring-secret-token"));
+    }
+
+    #[test]
+    fn pgn_batch_refusal_serializes_with_expected_category_and_survives_shared(
+    ) -> Result<(), serde_json::Error> {
+        let cases = [
+            (PgnBatchRefusalReason::Stale, "stale", "stale-game"),
+            (
+                PgnBatchRefusalReason::SeveralGames,
+                "severalGames",
+                "invalid-input",
+            ),
+            (
+                PgnBatchRefusalReason::NotOneGame,
+                "notOneGame",
+                "invalid-input",
+            ),
+            (
+                PgnBatchRefusalReason::TooLarge,
+                "tooLarge",
+                "resource-limit",
+            ),
+            (
+                PgnBatchRefusalReason::LineTooLong,
+                "lineTooLong",
+                "resource-limit",
+            ),
+            (
+                PgnBatchRefusalReason::UnclosedComment,
+                "unclosedComment",
+                "invalid-input",
+            ),
+            (PgnBatchRefusalReason::Boundary, "boundary", "invalid-input"),
+        ];
+        for (reason, wire_reason, category) in cases {
+            let detail = PgnBatchRefusal { game: 2, reason };
+            for error in [
+                Error::PgnBatch(detail),
+                Error::Shared(std::sync::Arc::new(Error::PgnBatch(detail))),
+            ] {
+                let payload = serde_json::to_value(&error)?;
+                assert_eq!(payload["category"], category);
+                assert_eq!(payload["pgnBatch"]["game"], 2);
+                assert_eq!(payload["pgnBatch"]["reason"], wire_reason);
+            }
+        }
+        let other = serde_json::to_value(Error::StaleGame)?;
+        assert!(other.get("pgnBatch").is_none());
+        Ok(())
     }
 }

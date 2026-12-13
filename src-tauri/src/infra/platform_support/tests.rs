@@ -2614,6 +2614,7 @@ fn phase_f_removed_rows_have_one_ungated_definition_without_refusals() {
             ("pgn.rs", "pub async fn set_game_section("),
             ("pgn.rs", "pub async fn set_game_orientation("),
             ("pgn.rs", "pub async fn move_games("),
+            ("pgn.rs", "pub async fn apply_pgn_batch("),
             ("db/export.rs", "pub async fn export_to_pgn("),
             (
                 "db/linked_collections.rs",

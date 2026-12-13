@@ -12,6 +12,8 @@ import { reconcileWorkspaceListing, type WorkspaceListingCache } from "./workspa
 import type {
     FileWorkspaceDescriptor,
     FileWorkspaceHandle,
+    PgnBatch,
+    PgnBatchResult,
     WorkspaceFileContent,
     WriteExpectation,
     WriteStamp,
@@ -164,6 +166,14 @@ export async function writeFileGame(
     expectation: WriteExpectation,
 ): Promise<WriteStamp> {
     return withFileWrite(handle, () => tauri.writeGame(handle, gameNumber, pgn, expectation));
+}
+
+export async function applyFileBatch(
+    handle: FileWorkspaceHandle,
+    revision: string,
+    batch: PgnBatch,
+): Promise<PgnBatchResult> {
+    return withFileWrite(handle, () => tauri.applyPgnBatch(handle, revision, batch));
 }
 
 export async function setFileGameSection(

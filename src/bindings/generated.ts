@@ -1857,6 +1857,14 @@ async moveGames(file: FileWorkspaceHandle, gameMove: PgnLineMove, revision: stri
     else return { status: "error", error: e  as any };
 }
 },
+async applyPgnBatch(file: FileWorkspaceHandle, revision: string, batch: PgnBatch) : Promise<Result<PgnBatchResult, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("apply_pgn_batch", { file, revision, batch }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 /**
  * Saves a byte-identical copy of the Library PGN file `file` to `destination`, the file chosen in
  * the Save dialog of `issue_pgn_export_destination`.
@@ -3988,7 +3996,7 @@ export type EngineTerminalEntry = { type: "infoString"; value: string } | { type
  */
 export type EngineTerminalSnapshot = { kind: EngineFailureKind; exitStatus: EngineExitStatus | null; reason: string | null; entries: EngineTerminalEntry[] }
 export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable" | "not-indexed"
-export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null }
+export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null }
 export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switch"
 export type Event = { id: number; name: string | null; start_date: string | null; end_date: string | null; site: string | null; player_count: number; game_count: number; avg_elo: number | null; 
 /**
@@ -5028,6 +5036,12 @@ export type PersonalTurnWork =
  * Feedback on one stored practice session, which the turn carries (f-20261212-03).
  */
 "practiceFeedback"
+export type PgnBatch = { replace: PgnBatchReplace[]; delete: PgnBatchDelete[]; append: string[] }
+export type PgnBatchDelete = { n: number; stamp: string }
+export type PgnBatchRefusal = { game: number; reason: PgnBatchRefusalReason }
+export type PgnBatchRefusalReason = "stale" | "severalGames" | "notOneGame" | "tooLarge" | "lineTooLong" | "unclosedComment" | "boundary"
+export type PgnBatchReplace = { n: number; stamp: string; pgn: string }
+export type PgnBatchResult = { revision: string | null; stamps: string[] | null }
 /**
  * Sent to the main window only. `Over` and `Leave` are sent for every drag; the receiver
  * ignores them unless the current drag's `Enter` carried PGN. A drop with no `.pgn` path is
@@ -5993,7 +6007,7 @@ export type WorkPhase = "searchIndex"
 export type WorkspaceChoice<D> = { status: "activated"; descriptor: D } | { status: "pending"; grant: FolderSwitchGrant; displayName: string; itemCount: number }
 export type WorkspaceEntry = { handle: FileWorkspaceHandle; kind: WorkspaceEntryKind; name: string; children: WorkspaceEntry[]; metadata: WorkspaceMetadata | null; readError: ErrorCategory | null; gameCount: number | null; lastModified: bigint }
 export type WorkspaceEntryKind = "file" | "directory"
-export type WorkspaceFileContent = { kind: "text"; pgn: string } | { kind: "copy"; source: FileWorkspaceHandle; revision: string }
+export type WorkspaceFileContent = { kind: "text"; pgn: string } | { kind: "copy"; source: FileWorkspaceHandle; revision: string } | { kind: "games"; pgns: string[] }
 export type WorkspaceFileType = "repertoire" | "game" | "tournament" | "puzzle" | "other"
 export type WorkspaceListing = { entries: WorkspaceEntry[]; unread: WorkspaceUnread[] }
 export type WorkspaceMetadata = { type: WorkspaceFileType; tags: string[] }

@@ -962,3 +962,24 @@ describe("isPgnContentError", () => {
         expect(isPgnContentError("validation failed")).toBe(false);
     });
 });
+
+describe("normalizeError pgnBatch detail", () => {
+    test("keeps pgnBatch when present on an ErrorPayload", () => {
+        const normalized = normalizeError({
+            tag: "backend-error",
+            category: "invalid-input",
+            message: "Game 2 would change PGN game boundaries",
+            pgnBatch: { game: 1, reason: "boundary" },
+        });
+        expect(normalized.pgnBatch).toEqual({ game: 1, reason: "boundary" });
+    });
+
+    test("omits pgnBatch when absent from an ErrorPayload", () => {
+        const normalized = normalizeError({
+            tag: "backend-error",
+            category: "stale-game",
+            message: "The game changed on disk",
+        });
+        expect("pgnBatch" in normalized).toBe(false);
+    });
+});

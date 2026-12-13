@@ -593,6 +593,9 @@ pub enum WorkspaceFileContent {
         source: FileWorkspaceHandle,
         revision: String,
     },
+    Games {
+        pgns: Vec<String>,
+    },
 }
 
 /// What a newly created workspace file is filled with.
@@ -2789,7 +2792,9 @@ pub(crate) fn create_owned_workspace_file_blocking(
         ));
     }
     let source_snapshot = match &content {
-        None | Some(WorkspaceFileContent::Text { .. }) => None,
+        None
+        | Some(WorkspaceFileContent::Text { .. })
+        | Some(WorkspaceFileContent::Games { .. }) => None,
         Some(WorkspaceFileContent::Copy { source, revision }) => {
             let resolved = {
                 pgn_path_authority.with_mut(|authority| {
@@ -2812,6 +2817,26 @@ pub(crate) fn create_owned_workspace_file_blocking(
     let source_size = source_snapshot
         .as_ref()
         .map(|snapshot| snapshot.revision.size);
+    let mut assembled_games = match &content {
+        Some(WorkspaceFileContent::Games { pgns }) => {
+            let segments: Vec<pgn::AssembleSegment<'_>> = pgns
+                .iter()
+                .enumerate()
+                .map(|(index, pgn)| pgn::AssembleSegment::Text {
+                    game_id: u32::try_from(index).unwrap_or(u32::MAX),
+                    pgn: pgn.as_str(),
+                })
+                .collect();
+            Some(pgn::assemble_games::<std::fs::File>(
+                None,
+                0,
+                b"\n",
+                &segments,
+                cancellation,
+            )?)
+        }
+        _ => None,
+    };
     let installed = crate::infra::fs::atomic_create_at_identified_with_precommit(
         parent_dir,
         &target_leaf,
@@ -2848,6 +2873,18 @@ pub(crate) fn create_owned_workspace_file_blocking(
                         Error::Conflict("source PGN snapshot size is unavailable".into())
                     })?;
                     pgn::copy_range(source, file, 0, end, cancellation)
+                }
+                Some(WorkspaceFileContent::Games { .. }) => {
+                    let assembled = assembled_games.as_mut().ok_or_else(|| {
+                        Error::Conflict("assembled PGN games are unavailable".into())
+                    })?;
+                    pgn::copy_range(
+                        assembled.file.as_file_mut(),
+                        file,
+                        0,
+                        assembled.size,
+                        cancellation,
+                    )
                 }
                 None => {
                     let (source, size) = stream.as_mut().ok_or_else(|| {
@@ -12873,8 +12910,116 @@ mod tests {
                 assert_eq!(decoded, source);
                 assert_eq!(revision, "device:inode:revision");
             }
-            WorkspaceFileContent::Text { .. } => panic!("copy JSON decoded as text"),
+            WorkspaceFileContent::Text { .. } | WorkspaceFileContent::Games { .. } => {
+                panic!("copy JSON decoded as non-copy")
+            }
         }
+
+        let games: WorkspaceFileContent =
+            serde_json::from_str(r#"{"kind":"games","pgns":["[Event \"A\"]\n\n1. e4 *"]}"#)
+                .expect("games content");
+        assert!(
+            matches!(games, WorkspaceFileContent::Games { pgns } if pgns == vec!["[Event \"A\"]\n\n1. e4 *"])
+        );
+    }
+
+    #[test]
+    fn create_workspace_file_games_assembles_scans_and_refuses_invalid_without_creating() {
+        let (_directory, state, workspace) = workspace_state();
+        let root = workspace_root(&state.pgn_path_authority, &workspace).expect("workspace root");
+
+        // 1. Source game without a final line break followed by another stays two games.
+        let created = create_workspace_file_blocking(
+            workspace.clone(),
+            workspace.clone(),
+            "two-games".into(),
+            WorkspaceMetadata {
+                file_type: WorkspaceFileType::Repertoire,
+                tags: vec![],
+            },
+            WorkspaceFileContent::Games {
+                pgns: vec![
+                    "[Event \"A\"]\n\n1. e4 *".into(),
+                    "[Event \"B\"]\n\n1. d4 *".into(),
+                ],
+            },
+            &state.pgn_path_authority,
+            &state.workspace_mutation,
+            &state.pgn_repository,
+            &CancellationToken::new(),
+        )
+        .expect("create two-game repertoire");
+        assert_eq!(created.game_count, Some(2));
+        let created_bytes = fs::read(root.join("two-games.pgn")).unwrap();
+        let ranges = pgn::scan_game_ranges(
+            std::io::Cursor::new(&created_bytes),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(ranges.len(), 2);
+
+        // 2. A scan mismatch (headerless second game swallowed into the first during rescan)
+        // creates no file and names game 1 with Boundary.
+        let err = create_workspace_file_blocking(
+            workspace.clone(),
+            workspace.clone(),
+            "mismatch".into(),
+            WorkspaceMetadata {
+                file_type: WorkspaceFileType::Repertoire,
+                tags: vec![],
+            },
+            WorkspaceFileContent::Games {
+                pgns: vec![
+                    "[Event \"A\"]\n\n1. e4 *".into(),
+                    "1. d4 *".into(),
+                    "[Event \"C\"]\n\n1. c4 *".into(),
+                ],
+            },
+            &state.pgn_path_authority,
+            &state.workspace_mutation,
+            &state.pgn_repository,
+            &CancellationToken::new(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.pgn_batch_refusal(),
+            Some(crate::error::PgnBatchRefusal {
+                game: 1,
+                reason: crate::error::PgnBatchRefusalReason::Boundary,
+            })
+        );
+        assert!(!root.join("mismatch.pgn").exists());
+        assert!(!root.join("mismatch.info").exists());
+
+        // 3. A game over 10 MiB is refused (TooLarge, names game 0) and creates no file.
+        let huge = format!(
+            "[Event \"Huge\"]\n\n1. e4 {{ {} }} *",
+            "a".repeat(10 * 1024 * 1024)
+        );
+        let err = create_workspace_file_blocking(
+            workspace.clone(),
+            workspace.clone(),
+            "too-large".into(),
+            WorkspaceMetadata {
+                file_type: WorkspaceFileType::Repertoire,
+                tags: vec![],
+            },
+            WorkspaceFileContent::Games { pgns: vec![huge] },
+            &state.pgn_path_authority,
+            &state.workspace_mutation,
+            &state.pgn_repository,
+            &CancellationToken::new(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.pgn_batch_refusal(),
+            Some(crate::error::PgnBatchRefusal {
+                game: 0,
+                reason: crate::error::PgnBatchRefusalReason::TooLarge,
+            })
+        );
+        assert!(!root.join("too-large.pgn").exists());
+        assert!(!root.join("too-large.info").exists());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

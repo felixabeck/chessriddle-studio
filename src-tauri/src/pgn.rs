@@ -13,7 +13,7 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    error::Error,
+    error::{Error, PgnBatchRefusal, PgnBatchRefusalReason},
     infra::{
         blocking::BLOCKING_GATEWAY,
         keyed_locks::{KeyedLockLease, KeyedLocks},
@@ -220,6 +220,36 @@ pub struct WriteStamp {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub linked: Option<crate::db::linked_collections::LinkedGameLocator>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PgnBatchReplace {
+    pub n: u32,
+    pub stamp: String,
+    pub pgn: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PgnBatchDelete {
+    pub n: u32,
+    pub stamp: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PgnBatch {
+    pub replace: Vec<PgnBatchReplace>,
+    pub delete: Vec<PgnBatchDelete>,
+    pub append: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PgnBatchResult {
+    pub revision: Option<String>,
+    pub stamps: Option<Vec<String>>,
 }
 
 pub(crate) const MAX_LINE_LEN: usize = 1024 * 1024;
@@ -1086,6 +1116,8 @@ fn escaped_section(value: &str) -> Result<String, Error> {
         .collect())
 }
 
+const LINE_TOO_LONG_MESSAGE: &str = "PGN line exceeds the 1 MiB limit";
+
 fn malformed(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
@@ -1095,7 +1127,7 @@ fn read_bounded_line<R: Read>(reader: &mut BufReader<R>, line: &mut Vec<u8>) -> 
     let mut limited = reader.by_ref().take((MAX_LINE_LEN + 1) as u64);
     let bytes = limited.read_until(b'\n', line)?;
     if bytes > MAX_LINE_LEN {
-        return Err(malformed("PGN line exceeds the 1 MiB limit"));
+        return Err(malformed(LINE_TOO_LONG_MESSAGE));
     }
     Ok(bytes)
 }
@@ -2302,10 +2334,10 @@ async fn resolve_practice_pending_locked(
     }
     let check_directory = directory.clone();
     let check_id = file_id.clone();
-    let reorder = BLOCKING_GATEWAY
-        .spawn(move || crate::practice::has_pending_reorder(&check_directory, &check_id))
+    let digest_resolution = BLOCKING_GATEWAY
+        .spawn(move || crate::practice::has_pending_digest_resolution(&check_directory, &check_id))
         .await?;
-    let count = if reorder {
+    let count = if digest_resolution {
         0
     } else {
         let (_, games) = scan_current(resolved.pgn_snapshot()?, repository, cancellation).await?;
@@ -3583,6 +3615,651 @@ async fn move_games_core(
         finalize_practice_mutation(result, practice, pending_id, "reorder", crate::practice::finish_reorder_in).await?;
         Ok(prepared.result)
     }).await
+}
+
+pub(crate) enum AssembleSegment<'a> {
+    /// Copies an existing game range unchanged from `source`.
+    /// When `pad_blank_line_if_followed` is true and another output segment follows,
+    /// ensures the copied bytes end in a blank line using `eol`.
+    Keep {
+        game_id: u32,
+        range: GameRange,
+        pad_blank_line_if_followed: bool,
+    },
+    /// Validates, converts line endings to `eol`, and writes one game's text.
+    Text { game_id: u32, pgn: &'a str },
+}
+
+pub(crate) struct AssembledGames {
+    pub(crate) file: tempfile::NamedTempFile,
+    pub(crate) size: u64,
+}
+
+struct WrittenSegment {
+    game_id: u32,
+    start: u64,
+    end: u64,
+}
+
+fn detect_first_eol(
+    source: &mut (impl Read + Seek),
+    cancellation: &CancellationToken,
+) -> Result<&'static [u8], Error> {
+    source.seek(SeekFrom::Start(0))?;
+    let mut buffer = [0u8; IO_CHUNK_LEN];
+    let mut prev = 0u8;
+    loop {
+        if cancellation.is_cancelled() {
+            return Err(Error::Cancellation);
+        }
+        let read = source.read(&mut buffer)?;
+        if read == 0 {
+            return Ok(b"\n");
+        }
+        for &byte in &buffer[..read] {
+            if byte == b'\n' {
+                return Ok(if prev == b'\r' { b"\r\n" } else { b"\n" });
+            }
+            prev = byte;
+        }
+    }
+}
+
+fn convert_and_validate_game_text(
+    game_id: u32,
+    raw: &str,
+    eol: &[u8],
+    is_last_output: bool,
+) -> Result<Vec<u8>, Error> {
+    let trimmed = raw.trim_end_matches(['\r', '\n']);
+    let mut bytes = Vec::with_capacity(trimmed.len().min(MAX_PGN_BYTES).saturating_add(4));
+    if eol == b"\r\n" {
+        let mut prev = 0u8;
+        for &byte in trimmed.as_bytes() {
+            if byte == b'\n' && prev != b'\r' {
+                if bytes.len() + 2 > MAX_PGN_BYTES {
+                    return Err(Error::PgnBatch(PgnBatchRefusal {
+                        game: game_id,
+                        reason: PgnBatchRefusalReason::TooLarge,
+                    }));
+                }
+                bytes.push(b'\r');
+                bytes.push(b'\n');
+            } else {
+                if bytes.len() + 1 > MAX_PGN_BYTES {
+                    return Err(Error::PgnBatch(PgnBatchRefusal {
+                        game: game_id,
+                        reason: PgnBatchRefusalReason::TooLarge,
+                    }));
+                }
+                bytes.push(byte);
+            }
+            prev = byte;
+        }
+    } else {
+        if trimmed.len() > MAX_PGN_BYTES {
+            return Err(Error::PgnBatch(PgnBatchRefusal {
+                game: game_id,
+                reason: PgnBatchRefusalReason::TooLarge,
+            }));
+        }
+        bytes.extend_from_slice(trimmed.as_bytes());
+    }
+    let trailing = if is_last_output {
+        eol.len()
+    } else {
+        eol.len() * 2
+    };
+    if bytes.len() + trailing > MAX_PGN_BYTES {
+        return Err(Error::PgnBatch(PgnBatchRefusal {
+            game: game_id,
+            reason: PgnBatchRefusalReason::TooLarge,
+        }));
+    }
+    bytes.extend_from_slice(eol);
+    if !is_last_output {
+        bytes.extend_from_slice(eol);
+    }
+    let mut boundary = PgnGameBoundaryState::default();
+    for line in bytes.split_inclusive(|byte| *byte == b'\n') {
+        if line.len() > MAX_LINE_LEN {
+            return Err(Error::PgnBatch(PgnBatchRefusal {
+                game: game_id,
+                reason: PgnBatchRefusalReason::LineTooLong,
+            }));
+        }
+        let decoded = crate::db::decode_pgn_text(line);
+        boundary.feed_line(&decoded);
+    }
+    if boundary.in_brace_comment() {
+        return Err(Error::PgnBatch(PgnBatchRefusal {
+            game: game_id,
+            reason: PgnBatchRefusalReason::UnclosedComment,
+        }));
+    }
+    match read_one_range_game(
+        &mut BufferedReader::new(bytes.as_slice()),
+        &mut SkipRemainder,
+    )? {
+        RangeGame::One(()) => Ok(bytes),
+        RangeGame::Empty | RangeGame::Remainder => Err(Error::PgnBatch(PgnBatchRefusal {
+            game: game_id,
+            reason: PgnBatchRefusalReason::NotOneGame,
+        })),
+    }
+}
+
+fn validate_assembled_boundaries(
+    actual: &[GameRange],
+    segments: &[WrittenSegment],
+) -> Result<(), Error> {
+    for (index, segment) in segments.iter().enumerate() {
+        match actual.get(index) {
+            Some(range) if segment.start <= range.start && range.start < segment.end => {}
+            Some(range) if range.start >= segment.end => {
+                // This segment never started a game (it was swallowed into the previous game).
+                return Err(Error::PgnBatch(PgnBatchRefusal {
+                    game: segment.game_id,
+                    reason: PgnBatchRefusalReason::Boundary,
+                }));
+            }
+            Some(range) => {
+                // `range.start < segment.start`: an earlier segment split into an extra game.
+                let culprit = segments
+                    .iter()
+                    .find(|candidate| candidate.start <= range.start && range.start < candidate.end)
+                    .unwrap_or(segment);
+                return Err(Error::PgnBatch(PgnBatchRefusal {
+                    game: culprit.game_id,
+                    reason: PgnBatchRefusalReason::Boundary,
+                }));
+            }
+            None => {
+                return Err(Error::PgnBatch(PgnBatchRefusal {
+                    game: segment.game_id,
+                    reason: PgnBatchRefusalReason::Boundary,
+                }));
+            }
+        }
+    }
+    if let Some(extra) = actual.get(segments.len()) {
+        let culprit = segments
+            .iter()
+            .find(|candidate| candidate.start <= extra.start && extra.start < candidate.end)
+            .or_else(|| segments.last());
+        return Err(Error::PgnBatch(PgnBatchRefusal {
+            game: culprit.map_or(0, |segment| segment.game_id),
+            reason: PgnBatchRefusalReason::Boundary,
+        }));
+    }
+    Ok(())
+}
+
+/// Shared assembler and scanner used by both `apply_pgn_batch` and `create_workspace_file`'s
+/// `games` content kind. Assembles segments into a temporary file, validates each text game's
+/// limits and single-game structure, and rescans the assembled output to confirm boundaries.
+pub(crate) fn assemble_games<R: Read + Seek>(
+    mut source: Option<&mut R>,
+    prefix_end: u64,
+    eol: &[u8],
+    segments: &[AssembleSegment<'_>],
+    cancellation: &CancellationToken,
+) -> Result<AssembledGames, Error> {
+    let mut assembled = tempfile::NamedTempFile::new()?;
+    if prefix_end > 0 {
+        let source = source
+            .as_deref_mut()
+            .ok_or_else(|| Error::Conflict("PGN source is unavailable".into()))?;
+        copy_range(source, assembled.as_file_mut(), 0, prefix_end, cancellation)?;
+        if !segments.is_empty() {
+            let mut follows_only_bom = false;
+            if prefix_end == 3 {
+                source.seek(SeekFrom::Start(0))?;
+                let mut leading = [0u8; 3];
+                source.read_exact(&mut leading)?;
+                follows_only_bom = leading == [0xEF, 0xBB, 0xBF];
+            }
+            if !follows_only_bom {
+                source.seek(SeekFrom::Start(prefix_end - 1))?;
+                let mut last = [0u8; 1];
+                source.read_exact(&mut last)?;
+                if last[0] != b'\n' {
+                    assembled.write_all(eol)?;
+                }
+            }
+        }
+    }
+    let mut written = Vec::with_capacity(segments.len());
+    for (index, segment) in segments.iter().enumerate() {
+        if cancellation.is_cancelled() {
+            return Err(Error::Cancellation);
+        }
+        let is_last_output = index + 1 == segments.len();
+        let start = assembled.as_file_mut().stream_position()?;
+        let game_id = match segment {
+            AssembleSegment::Keep {
+                game_id,
+                range,
+                pad_blank_line_if_followed,
+            } => {
+                let source = source
+                    .as_deref_mut()
+                    .ok_or_else(|| Error::Conflict("PGN source is unavailable".into()))?;
+                copy_range(
+                    source,
+                    assembled.as_file_mut(),
+                    range.start,
+                    range.end,
+                    cancellation,
+                )?;
+                if *pad_blank_line_if_followed && !is_last_output {
+                    let tail_start = range.end.saturating_sub(4).max(range.start);
+                    let tail_len = usize::try_from(range.end - tail_start)
+                        .map_err(|_| Error::Conflict("invalid PGN byte range".into()))?;
+                    let mut tail = [0u8; 4];
+                    source.seek(SeekFrom::Start(tail_start))?;
+                    source.read_exact(&mut tail[..tail_len])?;
+                    let tail = &tail[..tail_len];
+                    if !tail.ends_with(b"\n") {
+                        assembled.write_all(eol)?;
+                        assembled.write_all(eol)?;
+                    } else if !tail.ends_with(b"\n\n") && !tail.ends_with(b"\r\n\r\n") {
+                        assembled.write_all(eol)?;
+                    }
+                }
+                *game_id
+            }
+            AssembleSegment::Text { game_id, pgn } => {
+                let bytes = convert_and_validate_game_text(*game_id, pgn, eol, is_last_output)?;
+                assembled.write_all(&bytes)?;
+                *game_id
+            }
+        };
+        let end = assembled.as_file_mut().stream_position()?;
+        written.push(WrittenSegment {
+            game_id,
+            start,
+            end,
+        });
+    }
+    assembled.flush()?;
+    let size = assembled.as_file().metadata()?.len();
+    let actual = match scan_games_cancelled(assembled.as_file_mut(), cancellation) {
+        Ok(ranges) => ranges,
+        Err(error) => {
+            if cancellation.is_cancelled() || error.kind() == io::ErrorKind::Interrupted {
+                return Err(crate::cancellable_read::map_read_error(error, cancellation));
+            }
+            if error.kind() == io::ErrorKind::InvalidData {
+                let failure_pos = assembled.as_file_mut().stream_position().ok();
+                let culprit = failure_pos
+                    .and_then(|pos| {
+                        written
+                            .iter()
+                            .find(|segment| segment.start <= pos && pos < segment.end)
+                    })
+                    .or_else(|| written.last());
+                let reason = if error.to_string() == LINE_TOO_LONG_MESSAGE {
+                    PgnBatchRefusalReason::LineTooLong
+                } else {
+                    PgnBatchRefusalReason::Boundary
+                };
+                return Err(Error::PgnBatch(PgnBatchRefusal {
+                    game: culprit.map_or(0, |segment| segment.game_id),
+                    reason,
+                }));
+            }
+            return Err(Error::from(error));
+        }
+    };
+    validate_assembled_boundaries(&actual, &written)?;
+    Ok(AssembledGames {
+        file: assembled,
+        size,
+    })
+}
+
+struct PreparedBatch {
+    assembled: tempfile::NamedTempFile,
+    deleted: Vec<usize>,
+    appended: usize,
+    expected_count: usize,
+    original_digest: String,
+    output_digest: String,
+    changed: bool,
+}
+
+fn prepare_pgn_batch(
+    source: &mut (impl Read + Seek),
+    games: &[GameRange],
+    file_size: u64,
+    batch: &PgnBatch,
+    cancellation: &CancellationToken,
+) -> Result<PreparedBatch, Error> {
+    let count = games.len();
+    let mut replacements: HashMap<usize, &PgnBatchReplace> =
+        HashMap::with_capacity(batch.replace.len());
+    let mut deleted_set: std::collections::HashSet<usize> =
+        std::collections::HashSet::with_capacity(batch.delete.len());
+    let mut deleted = Vec::with_capacity(batch.delete.len());
+
+    for entry in &batch.replace {
+        let index = usize::try_from(entry.n).map_err(|_| {
+            Error::PgnBatch(PgnBatchRefusal {
+                game: entry.n,
+                reason: PgnBatchRefusalReason::Stale,
+            })
+        })?;
+        if index >= count {
+            return Err(Error::PgnBatch(PgnBatchRefusal {
+                game: entry.n,
+                reason: PgnBatchRefusalReason::Stale,
+            }));
+        }
+        if replacements.insert(index, entry).is_some() {
+            return Err(Error::InvalidInput(
+                "duplicate game index in PGN batch".into(),
+            ));
+        }
+    }
+    for entry in &batch.delete {
+        let index = usize::try_from(entry.n).map_err(|_| {
+            Error::PgnBatch(PgnBatchRefusal {
+                game: entry.n,
+                reason: PgnBatchRefusalReason::Stale,
+            })
+        })?;
+        if index >= count {
+            return Err(Error::PgnBatch(PgnBatchRefusal {
+                game: entry.n,
+                reason: PgnBatchRefusalReason::Stale,
+            }));
+        }
+        if replacements.contains_key(&index) || !deleted_set.insert(index) {
+            return Err(Error::InvalidInput(
+                "duplicate game index in PGN batch".into(),
+            ));
+        }
+        deleted.push(index);
+    }
+
+    // Verify stamps and single-game ranges for every replaced and deleted game before assembly.
+    let expected_stamps = batch
+        .replace
+        .iter()
+        .map(|entry| (entry.n, entry.stamp.as_str()))
+        .chain(
+            batch
+                .delete
+                .iter()
+                .map(|entry| (entry.n, entry.stamp.as_str())),
+        );
+    for (game, expected_stamp) in expected_stamps {
+        let index = game as usize;
+        let bytes = read_range_bytes(source, games[index], cancellation)?;
+        if game_stamp(&bytes) != expected_stamp {
+            return Err(Error::PgnBatch(PgnBatchRefusal {
+                game,
+                reason: PgnBatchRefusalReason::Stale,
+            }));
+        }
+        if !bytes.is_empty() && refuse_multi_game_range(&bytes).is_err() {
+            return Err(Error::PgnBatch(PgnBatchRefusal {
+                game,
+                reason: PgnBatchRefusalReason::SeveralGames,
+            }));
+        }
+    }
+
+    let original_digest = streamed_digest(source, cancellation)?;
+    let eol = detect_first_eol(source, cancellation)?;
+    let prefix_end = games.first().map_or(file_size, |first| first.start);
+
+    let expected_count = count
+        .saturating_sub(deleted.len())
+        .saturating_add(batch.append.len());
+    let mut segments = Vec::with_capacity(expected_count);
+    for (index, &range) in games.iter().enumerate() {
+        if deleted_set.contains(&index) {
+            continue;
+        }
+        if let Some(entry) = replacements.get(&index) {
+            segments.push(AssembleSegment::Text {
+                game_id: entry.n,
+                pgn: entry.pgn.as_str(),
+            });
+        } else {
+            segments.push(AssembleSegment::Keep {
+                game_id: u32::try_from(index).unwrap_or(u32::MAX),
+                range,
+                pad_blank_line_if_followed: index + 1 == count,
+            });
+        }
+    }
+    for (offset, pgn) in batch.append.iter().enumerate() {
+        let game_id = u32::try_from(count.saturating_add(offset)).unwrap_or(u32::MAX);
+        segments.push(AssembleSegment::Text {
+            game_id,
+            pgn: pgn.as_str(),
+        });
+    }
+
+    let mut assembled = assemble_games(Some(source), prefix_end, eol, &segments, cancellation)?;
+    let output_digest = streamed_digest(assembled.file.as_file_mut(), cancellation)?;
+    let changed = output_digest != original_digest;
+    Ok(PreparedBatch {
+        assembled: assembled.file,
+        deleted,
+        appended: batch.append.len(),
+        expected_count,
+        original_digest,
+        output_digest,
+        changed,
+    })
+}
+
+fn read_all_game_stamps(
+    source: &mut (impl Read + Seek),
+    games: &[GameRange],
+    cancellation: &CancellationToken,
+) -> Result<Vec<String>, Error> {
+    let mut stamps = Vec::with_capacity(games.len());
+    for &range in games {
+        let bytes = read_range_bytes(source, range, cancellation)?;
+        stamps.push(game_stamp(&bytes));
+    }
+    Ok(stamps)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn apply_pgn_batch(
+    file: crate::infra::path_authority::FileWorkspaceHandle,
+    revision: String,
+    batch: PgnBatch,
+    state: tauri::State<'_, AppState>,
+) -> Result<PgnBatchResult, Error> {
+    let lease = state.operations.accept("apply_pgn_batch")?;
+    refuse_positional_collection_write(&state, &file)?;
+    let resolved = resolve_pgn(
+        &state,
+        &file,
+        crate::infra::path_authority::PathOperation::WritePgn,
+    )?;
+    let repository = state.pgn_repository.clone();
+    let rebind = PgnCapabilityRebind::new(state.pgn_path_authority.clone(), &file);
+    apply_pgn_batch_core(lease, resolved, revision, batch, repository, rebind).await
+}
+
+async fn read_pinned_batch_result(
+    resolved: &crate::infra::path_authority::ResolvedPath,
+    rebind: &PgnCapabilityRebind,
+    key: &CacheKey,
+    games: &Arc<[GameRange]>,
+    cancellation: &CancellationToken,
+) -> Result<PgnBatchResult, Error> {
+    rebind.validate_binding()?;
+    let current = resolved.pgn_snapshot()?;
+    if snapshot_key(&current) != *key {
+        return Err(Error::StaleGame);
+    }
+    let mut source = current.file;
+    let games_for_stamps = Arc::clone(games);
+    let stamps = BLOCKING_GATEWAY
+        .spawn_cancellable(cancellation.clone(), move |token| {
+            read_all_game_stamps(&mut source, &games_for_stamps, token)
+        })
+        .await?;
+    if snapshot_key(&resolved.pgn_snapshot()?) != *key {
+        return Err(Error::StaleGame);
+    }
+    Ok(PgnBatchResult {
+        revision: Some(revision_string_for_key(key)),
+        stamps: Some(stamps),
+    })
+}
+
+async fn apply_pgn_batch_core(
+    lease: OperationLease,
+    resolved: crate::infra::path_authority::ResolvedPath,
+    revision: String,
+    batch: PgnBatch,
+    repository: PgnRepository,
+    mut rebind: PgnCapabilityRebind,
+) -> Result<PgnBatchResult, Error> {
+    let cancellation = lease.token();
+    crate::infra::operations::run_native_operation(lease, "apply_pgn_batch", async move {
+        rebind.capture_binding()?;
+        let practice_lock = repository.practice_mutation_lock(Some(&rebind))?;
+        let _practice_guard = match &practice_lock {
+            Some(lock) => Some(tokio::select! {
+                guard = lock.lock() => guard,
+                _ = cancellation.cancelled() => return Err(Error::Cancellation),
+            }),
+            None => None,
+        };
+        let snapshot = resolved.pgn_snapshot()?;
+        let lock = rebind.edit_lock(&repository, snapshot.identity.clone())?;
+        let _guard = tokio::select! {
+            guard = lock.lock() => guard,
+            _ = cancellation.cancelled() => return Err(Error::Cancellation),
+        };
+        rebind.validate_binding()?;
+        resolve_practice_before_mutation(&repository, Some(&rebind), &cancellation).await?;
+        let (key, games) = scan_current(snapshot, &repository, &cancellation).await?;
+        if revision_string_for_key(&key) != revision {
+            return Err(Error::StaleGame);
+        }
+        let count = games.len();
+        if batch.replace.is_empty() && batch.delete.is_empty() && batch.append.is_empty() {
+            return read_pinned_batch_result(&resolved, &rebind, &key, &games, &cancellation).await;
+        }
+        capture_pgn_version(&repository, Some(&rebind), &resolved, count, &cancellation).await;
+        let prepare_snapshot = resolved.pgn_snapshot()?;
+        if snapshot_key(&prepare_snapshot) != key {
+            return Err(Error::StaleGame);
+        }
+        let mut source = prepare_snapshot.file;
+        let file_size = key.revision.size;
+        let games_for_prepare = Arc::clone(&games);
+        let prepared = BLOCKING_GATEWAY
+            .spawn_cancellable(cancellation.clone(), move |token| {
+                prepare_pgn_batch(&mut source, &games_for_prepare, file_size, &batch, token)
+            })
+            .await?;
+        if !prepared.changed {
+            return read_pinned_batch_result(&resolved, &rebind, &key, &games, &cancellation).await;
+        }
+        let practice = repository.practice_file(Some(&rebind))?;
+        let pending_id = if !prepared.deleted.is_empty() {
+            if let Some((directory, file_id)) = &practice {
+                let directory = directory.clone();
+                let file_id = file_id.clone();
+                let deleted = prepared.deleted;
+                let appended = prepared.appended;
+                let original = prepared.original_digest;
+                let output = prepared.output_digest;
+                Some(
+                    BLOCKING_GATEWAY
+                        .spawn(move || {
+                            crate::practice::prepare_batch_delete_in(
+                                &directory, &file_id, count, &deleted, appended, original, output,
+                            )
+                        })
+                        .await?,
+                )
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let readback_capability = rebind.clone();
+        let expected_count = prepared.expected_count;
+        let result = commit_pgn_mutation(
+            resolved,
+            key,
+            PgnMutation {
+                target: GameRange {
+                    start: 0,
+                    end: file_size,
+                },
+                replacement: Some(PgnReplacement::Stream(prepared.assembled)),
+                expectation: None,
+                stale_on_snapshot_change: true,
+                operation_name: "apply_pgn_batch",
+                rebind: Some(rebind),
+            },
+            &repository,
+            &cancellation,
+        )
+        .await;
+        finalize_practice_mutation(
+            result,
+            practice,
+            pending_id,
+            "batch delete",
+            crate::practice::finish_batch_delete_in,
+        )
+        .await?;
+
+        let (revision, stamps) = match readback_capability.resolve_read() {
+            Ok(readback_path) => match readback_path.pgn_snapshot() {
+                Ok(readback_snapshot) => {
+                    match scan_current(readback_snapshot, &repository, &cancellation).await {
+                        Ok((new_key, new_games)) if new_games.len() == expected_count => {
+                            match readback_path.pgn_snapshot() {
+                                Ok(stamp_snapshot) if snapshot_key(&stamp_snapshot) == new_key => {
+                                    let mut stamp_file = stamp_snapshot.file;
+                                    match BLOCKING_GATEWAY
+                                        .spawn_cancellable(cancellation.clone(), move |token| {
+                                            read_all_game_stamps(&mut stamp_file, &new_games, token)
+                                        })
+                                        .await
+                                    {
+                                        Ok(stamps)
+                                            if readback_path.pgn_snapshot().is_ok_and(
+                                                |after| snapshot_key(&after) == new_key,
+                                            ) =>
+                                        {
+                                            (Some(revision_string_for_key(&new_key)), Some(stamps))
+                                        }
+                                        _ => (None, None),
+                                    }
+                                }
+                                _ => (None, None),
+                            }
+                        }
+                        _ => (None, None),
+                    }
+                }
+                Err(_) => (None, None),
+            },
+            Err(_) => (None, None),
+        };
+        Ok(PgnBatchResult { revision, stamps })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -10891,5 +11568,853 @@ mod tests {
         file.seek(SeekFrom::Start(0)).unwrap();
         file.read_to_end(&mut replacement).unwrap();
         assert_eq!(replacement, [plain[1], plain[0]].concat());
+    }
+
+    async fn run_test_batch(
+        state: &AppState,
+        handle: &crate::infra::path_authority::FileWorkspaceHandle,
+        revision: String,
+        batch: PgnBatch,
+    ) -> Result<PgnBatchResult, Error> {
+        let lease = state.operations.accept("apply_pgn_batch")?;
+        refuse_positional_collection_write(state, handle)?;
+        let resolved = resolve_pgn(
+            state,
+            handle,
+            crate::infra::path_authority::PathOperation::WritePgn,
+        )?;
+        let repository = state.pgn_repository.clone();
+        let rebind = PgnCapabilityRebind::new(state.pgn_path_authority.clone(), handle);
+        apply_pgn_batch_core(lease, resolved, revision, batch, repository, rebind).await
+    }
+
+    fn fresh_revision_and_stamps(path: &std::path::Path) -> (String, Vec<String>) {
+        let bytes = std::fs::read(path).unwrap();
+        let ranges = scan_games(Cursor::new(&bytes)).unwrap();
+        let stamps = ranges
+            .iter()
+            .map(|range| game_stamp(&bytes[range.start as usize..range.end as usize]))
+            .collect();
+        let directory = path.parent().unwrap();
+        let snapshot = snapshot_for_dir(directory, path);
+        (revision_string(&snapshot), stamps)
+    }
+
+    fn snapshot_for_dir(
+        directory: &std::path::Path,
+        path: &std::path::Path,
+    ) -> crate::infra::path_authority::PgnSnapshot {
+        let mut authority = crate::infra::path_authority::PathAuthority::open(
+            directory.join("snapshot-helper-registry.json"),
+            vec![],
+        )
+        .unwrap();
+        let handle = promote_pgn_file(&mut authority, path);
+        let resolved = authority
+            .resolve(
+                handle.path_ref(),
+                crate::infra::path_authority::PathOperation::ReadPgn,
+                &[],
+            )
+            .unwrap();
+        resolved.pgn_snapshot().unwrap()
+    }
+
+    fn batch_test_setup(
+        content: &[u8],
+    ) -> (
+        tempfile::TempDir,
+        std::path::PathBuf,
+        tauri::AppHandle<tauri::test::MockRuntime>,
+        crate::infra::path_authority::FileWorkspaceHandle,
+    ) {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("batch.pgn");
+        std::fs::write(&path, content).unwrap();
+        let mut authority = crate::infra::path_authority::PathAuthority::open(
+            directory.path().join("registry.json"),
+            vec![],
+        )
+        .unwrap();
+        let handle = promote_pgn_file(&mut authority, &path);
+        let app = mock_app();
+        let state = app.state::<AppState>();
+        state.pgn_path_authority.install(authority).unwrap();
+        (directory, path, app, handle)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn apply_pgn_batch_refuses_invalid_inputs_stale_and_multi_game_range_without_writing() {
+        let original = b"[Event \"A\"]\n\n1. e4 *\n\n[Event \"B\"]\n\n1. d4 *\n";
+        let (_dir, path, app, handle) = batch_test_setup(original);
+        let state = app.state::<AppState>();
+        let (revision, stamps) = fresh_revision_and_stamps(&path);
+
+        // 1. Replacement holding two games -> NotOneGame, names game 0.
+        let err = run_test_batch(
+            &state,
+            &handle,
+            revision.clone(),
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 0,
+                    stamp: stamps[0].clone(),
+                    pgn: "[Event \"A1\"]\n\n1. e4 *\n\n[Event \"A2\"]\n\n1. c4 *".into(),
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.pgn_batch_refusal(),
+            Some(PgnBatchRefusal {
+                game: 0,
+                reason: PgnBatchRefusalReason::NotOneGame,
+            })
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+
+        // 2. Replacement holding an unclosed comment -> UnclosedComment, names game 1.
+        let err = run_test_batch(
+            &state,
+            &handle,
+            revision.clone(),
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 1,
+                    stamp: stamps[1].clone(),
+                    pgn: "[Event \"B\"]\n\n1. d4 { unclosed".into(),
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.pgn_batch_refusal(),
+            Some(PgnBatchRefusal {
+                game: 1,
+                reason: PgnBatchRefusalReason::UnclosedComment,
+            })
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+
+        // 3. Replacement holding a line over 1 MiB -> LineTooLong, names game 0.
+        let over_line = format!(
+            "[Event \"A\"]\n\n1. e4 {{ {} }} *",
+            "a".repeat(MAX_LINE_LEN)
+        );
+        let err = run_test_batch(
+            &state,
+            &handle,
+            revision.clone(),
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 0,
+                    stamp: stamps[0].clone(),
+                    pgn: over_line,
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.pgn_batch_refusal(),
+            Some(PgnBatchRefusal {
+                game: 0,
+                reason: PgnBatchRefusalReason::LineTooLong,
+            })
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+
+        // 4. Stale revision -> Error::StaleGame.
+        let err = run_test_batch(
+            &state,
+            &handle,
+            "0:0:0:0:0".into(),
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 0,
+                    stamp: stamps[0].clone(),
+                    pgn: "[Event \"A\"]\n\n1. e4 e5 *".into(),
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, Error::StaleGame), "{err:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+
+        // 5. Stale stamp -> Stale, names game 1.
+        let err = run_test_batch(
+            &state,
+            &handle,
+            revision.clone(),
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 1,
+                    stamp: "0".repeat(64),
+                    pgn: "[Event \"B\"]\n\n1. d4 d5 *".into(),
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.pgn_batch_refusal(),
+            Some(PgnBatchRefusal {
+                game: 1,
+                reason: PgnBatchRefusalReason::Stale,
+            })
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+
+        // 6. Line that only exceeds 1 MiB AFTER CRLF conversion -> LineTooLong, names game 0.
+        let crlf_original = b"[Event \"A\"]\r\n\r\n1. e4 *\r\n";
+        let (_dir2, crlf_path, crlf_app, crlf_handle) = batch_test_setup(crlf_original);
+        let crlf_state = crlf_app.state::<AppState>();
+        let (crlf_rev, crlf_stamps) = fresh_revision_and_stamps(&crlf_path);
+        // Content of the move line is MAX_LINE_LEN - 1 bytes, so with LF it is MAX_LINE_LEN (ok),
+        // but after CRLF conversion it is MAX_LINE_LEN + 1 bytes (too long).
+        let prefix = "1. e4 { ";
+        let suffix = " } *";
+        let fill = MAX_LINE_LEN - 1 - prefix.len() - suffix.len();
+        let exact_lf_line = format!("[Event \"A\"]\n\n{prefix}{}{suffix}\n", "x".repeat(fill));
+        let err = run_test_batch(
+            &crlf_state,
+            &crlf_handle,
+            crlf_rev,
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 0,
+                    stamp: crlf_stamps[0].clone(),
+                    pgn: exact_lf_line,
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.pgn_batch_refusal(),
+            Some(PgnBatchRefusal {
+                game: 0,
+                reason: PgnBatchRefusalReason::LineTooLong,
+            })
+        );
+        assert_eq!(std::fs::read(&crlf_path).unwrap(), crlf_original);
+
+        // 7. Replaced range holding two games -> SeveralGames, names game 0.
+        let multi_range = b"[Event \"A\"]\n\n1. e4 *\n\n1. d4 *\n";
+        let (_dir3, multi_path, multi_app, multi_handle) = batch_test_setup(multi_range);
+        let multi_state = multi_app.state::<AppState>();
+        let (multi_rev, multi_stamps) = fresh_revision_and_stamps(&multi_path);
+        assert_eq!(multi_stamps.len(), 1);
+        let err = run_test_batch(
+            &multi_state,
+            &multi_handle,
+            multi_rev,
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 0,
+                    stamp: multi_stamps[0].clone(),
+                    pgn: "[Event \"A\"]\n\n1. e4 *".into(),
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.pgn_batch_refusal(),
+            Some(PgnBatchRefusal {
+                game: 0,
+                reason: PgnBatchRefusalReason::SeveralGames,
+            })
+        );
+        assert_eq!(std::fs::read(&multi_path).unwrap(), multi_range);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn apply_pgn_batch_preserves_bom_crlf_untouched_games_and_returns_fresh_stamps() {
+        let bom_crlf = b"\xEF\xBB\xBF[Event \"A\"]\r\n\r\n1. e4 *\r\n\r\n[Event \"B\"]\r\n\r\n1. d4 *\r\n\r\n[Event \"C\"]\r\n\r\n1. c4 *\r\n";
+        let (_dir, path, app, handle) = batch_test_setup(bom_crlf);
+        let state = app.state::<AppState>();
+        let (revision, stamps) = fresh_revision_and_stamps(&path);
+        assert_eq!(stamps.len(), 3);
+
+        let result = run_test_batch(
+            &state,
+            &handle,
+            revision,
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 1,
+                    stamp: stamps[1].clone(),
+                    pgn: "[Event \"B2\"]\n\n1. d4 d5 *".into(),
+                }],
+                delete: vec![],
+                append: vec!["[Event \"D\"]\n\n1. Nf3 *".into()],
+            },
+        )
+        .await
+        .unwrap();
+
+        let written = std::fs::read(&path).unwrap();
+        assert!(written.starts_with(&[0xEF, 0xBB, 0xBF]));
+        // Every line break in the written file is CRLF.
+        assert!(!written
+            .windows(2)
+            .any(|pair| pair[1] == b'\n' && pair[0] != b'\r'));
+
+        let (fresh_rev, fresh_stamps) = fresh_revision_and_stamps(&path);
+        assert_eq!(result.revision.as_deref(), Some(fresh_rev.as_str()));
+        assert_eq!(result.stamps.as_ref(), Some(&fresh_stamps));
+        assert_eq!(fresh_stamps.len(), 4);
+        // Untouched game 0 kept its exact bytes and stamp.
+        assert_eq!(fresh_stamps[0], stamps[0]);
+        // Untouched original last game (game 2) already ended in one \r\n, so appending
+        // game 3 padded it with one \r\n to end in a blank line.
+        assert_ne!(fresh_stamps[2], stamps[2]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn apply_pgn_batch_handles_no_trailing_newline_header_only_interior_single_lf_and_percent_prefix(
+    ) {
+        // 1. Replacing the last game of a file without a final line break, and appending after it.
+        let no_eof_nl = b"[Event \"A\"]\n\n1. e4 *\n\n[Event \"B\"]\n\n1. d4 *";
+        let (_dir1, path1, app1, handle1) = batch_test_setup(no_eof_nl);
+        let state1 = app1.state::<AppState>();
+        let (rev1, stamps1) = fresh_revision_and_stamps(&path1);
+        let res1 = run_test_batch(
+            &state1,
+            &handle1,
+            rev1,
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 1,
+                    stamp: stamps1[1].clone(),
+                    pgn: "[Event \"B2\"]\n\n1. d4 d5 *".into(),
+                }],
+                delete: vec![],
+                append: vec!["[Event \"C\"]\n\n1. c4 *".into()],
+            },
+        )
+        .await
+        .unwrap();
+        let (_, fresh1) = fresh_revision_and_stamps(&path1);
+        assert_eq!(fresh1.len(), 3);
+        assert_eq!(res1.stamps.as_ref(), Some(&fresh1));
+        assert_eq!(fresh1[0], stamps1[0]);
+
+        // 2. Appending after a header-only last game scans to two games.
+        let header_only = b"[Event \"OnlyHeader\"]\n";
+        let (_dir2, path2, app2, handle2) = batch_test_setup(header_only);
+        let state2 = app2.state::<AppState>();
+        let (rev2, _) = fresh_revision_and_stamps(&path2);
+        let res2 = run_test_batch(
+            &state2,
+            &handle2,
+            rev2,
+            PgnBatch {
+                append: vec!["[Event \"Second\"]\n\n1. e4 *".into()],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let (_, fresh2) = fresh_revision_and_stamps(&path2);
+        assert_eq!(fresh2.len(), 2);
+        assert_eq!(res2.stamps.as_ref(), Some(&fresh2));
+
+        // 3. CR-4: untouched interior game separated from the next game by a single line break
+        // (no blank line) stays byte-identical when the next game is replaced.
+        let single_lf_interior = b"[Event \"A\"]\n\n1. e4 *\n[Event \"B\"]\n\n1. d4 *\n";
+        let (_dir3, path3, app3, handle3) = batch_test_setup(single_lf_interior);
+        let state3 = app3.state::<AppState>();
+        let (rev3, stamps3) = fresh_revision_and_stamps(&path3);
+        assert_eq!(stamps3.len(), 2);
+        let res3 = run_test_batch(
+            &state3,
+            &handle3,
+            rev3,
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 1,
+                    stamp: stamps3[1].clone(),
+                    pgn: "[Event \"B2\"]\n\n1. d4 d5 *".into(),
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let written3 = std::fs::read(&path3).unwrap();
+        let ranges3 = scan_games(Cursor::new(&written3)).unwrap();
+        assert_eq!(ranges3.len(), 2);
+        assert_eq!(
+            &written3[ranges3[0].start as usize..ranges3[0].end as usize],
+            b"[Event \"A\"]\n\n1. e4 *\n"
+        );
+        let (_, fresh3) = fresh_revision_and_stamps(&path3);
+        assert_eq!(fresh3[0], stamps3[0]);
+        assert_eq!(res3.stamps.as_ref(), Some(&fresh3));
+
+        // 4. A replacement starting with a `%` line passes the boundary check.
+        let (_dir4, path4, app4, handle4) =
+            batch_test_setup(b"[Event \"A\"]\n\n1. e4 *\n\n[Event \"B\"]\n\n1. d4 *\n");
+        let state4 = app4.state::<AppState>();
+        let (rev4, stamps4) = fresh_revision_and_stamps(&path4);
+        let res4 = run_test_batch(
+            &state4,
+            &handle4,
+            rev4,
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 1,
+                    stamp: stamps4[1].clone(),
+                    pgn: "% escape line\n[Event \"B2\"]\n\n1. d4 d5 *".into(),
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let (_, fresh4) = fresh_revision_and_stamps(&path4);
+        assert_eq!(fresh4.len(), 2);
+        assert_eq!(res4.stamps.as_ref(), Some(&fresh4));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn apply_pgn_batch_crash_before_rename_leaves_original_intact() {
+        use crate::infra::fs::{AtomicFileFaultPoint, AtomicWriterInjector};
+
+        struct FailRename;
+        impl AtomicWriterInjector for FailRename {
+            fn inject(&self, point: AtomicFileFaultPoint) -> io::Result<()> {
+                if point == AtomicFileFaultPoint::Rename {
+                    return Err(io::Error::other("injected crash before rename"));
+                }
+                Ok(())
+            }
+        }
+
+        let original = b"[Event \"A\"]\n\n1. e4 *\n\n[Event \"B\"]\n\n1. d4 *\n";
+        let (_dir, path, app, handle) = batch_test_setup(original);
+        let state = app.state::<AppState>();
+        let (revision, stamps) = fresh_revision_and_stamps(&path);
+        state
+            .pgn_repository
+            .set_atomic_file_injector(Some(Arc::new(FailRename)))
+            .unwrap();
+
+        let err = run_test_batch(
+            &state,
+            &handle,
+            revision,
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 0,
+                    stamp: stamps[0].clone(),
+                    pgn: "[Event \"A2\"]\n\n1. e4 e5 *".into(),
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        state.pgn_repository.set_atomic_file_injector(None).unwrap();
+        assert!(matches!(err, Error::Io(_)), "{err:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn apply_pgn_batch_practice_delete_keeps_file_deck_and_interrupted_journal_resolves() {
+        use crate::infra::path_authority::{
+            ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot,
+        };
+
+        let original = b"[Event \"G0\"]\n\n1. e4 *\n\n[Event \"G1\"]\n\n1. d4 *\n\n[Event \"G2\"]\n\n1. c4 *\n\n[Event \"G3\"]\n\n1. Nf3 *\n";
+        let (dir, path, app, handle) = batch_test_setup(original);
+        let state = app.state::<AppState>();
+        let appdata = dir.path().join("appdata");
+        std::fs::create_dir_all(&appdata).unwrap();
+        let practice = ensure_app_owned_default_dir(
+            &AppDataDir::for_test(&appdata),
+            AppOwnedDefaultRoot::Practice,
+        )
+        .unwrap();
+        let practice = Arc::new(practice);
+        state.pgn_repository.inner().unwrap().practice_directory = Some(practice.clone());
+        let file_id = handle.path_ref().id.clone();
+
+        // Create the file deck first, then populate per-game decks 0..4.
+        crate::practice::create_practice_file_deck_in(
+            &practice,
+            &file_id,
+            None,
+            &[],
+            r#"{"positions":[{"fen":"file-deck-card"}]}"#,
+        )
+        .unwrap();
+        for ordinal in 0..4 {
+            let doc = format!(r#"{{"positions":[{{"fen":"g{ordinal}"}}]}}"#);
+            crate::practice::sync_practice_positions_in(&practice, &file_id, ordinal, 0, 0, &doc)
+                .unwrap();
+        }
+
+        // Batch deleting game 1 and replacing game 3.
+        let (revision, stamps) = fresh_revision_and_stamps(&path);
+        let res = run_test_batch(
+            &state,
+            &handle,
+            revision,
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 3,
+                    stamp: stamps[3].clone(),
+                    pgn: "[Event \"G3-new\"]\n\n1. Nf3 d5 *".into(),
+                }],
+                delete: vec![PgnBatchDelete {
+                    n: 1,
+                    stamp: stamps[1].clone(),
+                }],
+                append: vec![],
+            },
+        )
+        .await
+        .unwrap();
+        let (_, fresh) = fresh_revision_and_stamps(&path);
+        assert_eq!(fresh.len(), 3);
+        assert_eq!(res.stamps.as_ref(), Some(&fresh));
+        assert!(!crate::practice::has_pending_structural_mutation(&practice, &file_id).unwrap());
+
+        // Per-game decks: 0 -> g0, 1 -> g2, 2 -> g3; file deck untouched.
+        assert!(
+            crate::practice::load_mapped_practice_deck_in(&practice, &file_id, 0)
+                .unwrap()
+                .deck
+                .unwrap()
+                .positions_document
+                .contains("g0")
+        );
+        assert!(
+            crate::practice::load_mapped_practice_deck_in(&practice, &file_id, 1)
+                .unwrap()
+                .deck
+                .unwrap()
+                .positions_document
+                .contains("g2")
+        );
+        assert!(
+            crate::practice::load_mapped_practice_deck_in(&practice, &file_id, 2)
+                .unwrap()
+                .deck
+                .unwrap()
+                .positions_document
+                .contains("g3")
+        );
+        assert!(crate::practice::load_practice_deck_in(
+            &practice,
+            &file_id,
+            crate::practice::FILE_DECK_NUMBER,
+        )
+        .unwrap()
+        .unwrap()
+        .positions_document
+        .contains("file-deck-card"));
+        // Deleted game 1's per-game deck (deck number 1) was actually retired from storage.
+        assert!(
+            crate::practice::load_practice_deck_in(&practice, &file_id, 1)
+                .unwrap()
+                .is_none()
+        );
+
+        // Simulate an interrupted batch delete journal where the file DID land on disk,
+        // and verify recovery resolves it by digest on the next batch call.
+        let current_bytes = std::fs::read(&path).unwrap();
+        let current_digest = game_stamp(&current_bytes);
+        let fake_original_digest = "0".repeat(64);
+        crate::practice::prepare_batch_delete_in(
+            &practice,
+            &file_id,
+            3,
+            &[0],
+            0,
+            fake_original_digest,
+            current_digest,
+        )
+        .unwrap();
+        assert!(crate::practice::has_pending_structural_mutation(&practice, &file_id).unwrap());
+
+        let (rev_after, _) = fresh_revision_and_stamps(&path);
+        run_test_batch(&state, &handle, rev_after, PgnBatch::default())
+            .await
+            .unwrap();
+        assert!(!crate::practice::has_pending_structural_mutation(&practice, &file_id).unwrap());
+        // Game 0 was retired by recovery, so ordinal 0 now points to g2.
+        assert!(
+            crate::practice::load_mapped_practice_deck_in(&practice, &file_id, 0)
+                .unwrap()
+                .deck
+                .unwrap()
+                .positions_document
+                .contains("g2")
+        );
+    }
+
+    // The linked-collection fixture is Unix-only, like the module's other collection tests.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn apply_pgn_batch_refuses_linked_collection_source() {
+        use crate::{db::linked_collections::tests::Fixture, file_workspace::WorkspaceFileType};
+
+        let fixture = Fixture::new();
+        let games = fixture.create(
+            "linked-games",
+            "[Event \"A\"]\n\n1. e4 *\n",
+            WorkspaceFileType::Game,
+        );
+        assert_eq!(fixture.list().len(), 1);
+        let (revision, stamps) = fresh_revision_and_stamps(&fixture.path("linked-games"));
+
+        let err = run_test_batch(
+            &fixture.state,
+            &games,
+            revision,
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 0,
+                    stamp: stamps[0].clone(),
+                    pgn: "[Event \"A2\"]\n\n1. d4 *".into(),
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, Error::StaleGame), "{err:?}");
+        assert_eq!(
+            std::fs::read(fixture.path("linked-games")).unwrap(),
+            b"[Event \"A\"]\n\n1. e4 *\n"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn apply_pgn_batch_swallowed_segment_blames_current_segment_and_keeps_file() {
+        let original =
+            b"[Event \"A\"]\n\n1. e4 *\n\n[Event \"B\"]\n\n1. d4 *\n\n[Event \"C\"]\n\n1. c4 *\n";
+        let (_dir, path, app, handle) = batch_test_setup(original);
+        let state = app.state::<AppState>();
+        let (revision, stamps) = fresh_revision_and_stamps(&path);
+
+        let err = run_test_batch(
+            &state,
+            &handle,
+            revision,
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 1,
+                    stamp: stamps[1].clone(),
+                    pgn: "1. d4 *".into(),
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.pgn_batch_refusal(),
+            Some(PgnBatchRefusal {
+                game: 1,
+                reason: PgnBatchRefusalReason::Boundary,
+            })
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn apply_pgn_batch_separates_prefix_without_newline_and_pads_kept_last_game_without_newline(
+    ) {
+        // 1. Prefix-only file (`% Created by ChessBase` with no newline) + append -> 1 game,
+        // `%` line kept.
+        let (_dir1, path1, app1, handle1) = batch_test_setup(b"% Created by ChessBase");
+        let state1 = app1.state::<AppState>();
+        let (rev1, stamps1) = fresh_revision_and_stamps(&path1);
+        assert!(stamps1.is_empty());
+        let res1 = run_test_batch(
+            &state1,
+            &handle1,
+            rev1,
+            PgnBatch {
+                append: vec!["[Event \"First\"]\n\n1. e4 *".into()],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let written1 = std::fs::read(&path1).unwrap();
+        assert!(written1.starts_with(b"% Created by ChessBase\n"));
+        let (_, fresh1) = fresh_revision_and_stamps(&path1);
+        assert_eq!(fresh1.len(), 1);
+        assert_eq!(res1.stamps.as_ref(), Some(&fresh1));
+
+        // 2. Kept original last game has NO trailing newline and a game is appended ->
+        // exercises the `!tail.ends_with(b"\n")` padding branch and scans to 2 games.
+        let (_dir2, path2, app2, handle2) = batch_test_setup(b"[Event \"A\"]\n\n1. e4 *");
+        let state2 = app2.state::<AppState>();
+        let (rev2, _) = fresh_revision_and_stamps(&path2);
+        let res2 = run_test_batch(
+            &state2,
+            &handle2,
+            rev2,
+            PgnBatch {
+                append: vec!["[Event \"B\"]\n\n1. d4 *".into()],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let written2 = std::fs::read(&path2).unwrap();
+        assert_eq!(
+            written2,
+            b"[Event \"A\"]\n\n1. e4 *\n\n[Event \"B\"]\n\n1. d4 *\n"
+        );
+        let (_, fresh2) = fresh_revision_and_stamps(&path2);
+        assert_eq!(fresh2.len(), 2);
+        assert_eq!(res2.stamps.as_ref(), Some(&fresh2));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn apply_pgn_batch_refuses_invalid_append_and_delete_entries() {
+        let original = b"[Event \"A\"]\n\n1. e4 *\n\n[Event \"B\"]\n\n1. d4 *\n";
+        let (_dir, path, app, handle) = batch_test_setup(original);
+        let state = app.state::<AppState>();
+        let (revision, stamps) = fresh_revision_and_stamps(&path);
+
+        // 1. Append holding two games at offset i = 1 -> game = count + 1 = 3, NotOneGame.
+        let err = run_test_batch(
+            &state,
+            &handle,
+            revision.clone(),
+            PgnBatch {
+                append: vec![
+                    "[Event \"C\"]\n\n1. c4 *".into(),
+                    "[Event \"D1\"]\n\n1. Nf3 *\n\n[Event \"D2\"]\n\n1. f4 *".into(),
+                ],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.pgn_batch_refusal(),
+            Some(PgnBatchRefusal {
+                game: 3,
+                reason: PgnBatchRefusalReason::NotOneGame,
+            })
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+
+        // 2. Delete with stale stamp -> Stale, names game 0.
+        let err = run_test_batch(
+            &state,
+            &handle,
+            revision.clone(),
+            PgnBatch {
+                delete: vec![PgnBatchDelete {
+                    n: 0,
+                    stamp: "0".repeat(64),
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.pgn_batch_refusal(),
+            Some(PgnBatchRefusal {
+                game: 0,
+                reason: PgnBatchRefusalReason::Stale,
+            })
+        );
+
+        // 3. Delete out-of-range index -> Stale, names game 5.
+        let err = run_test_batch(
+            &state,
+            &handle,
+            revision.clone(),
+            PgnBatch {
+                delete: vec![PgnBatchDelete {
+                    n: 5,
+                    stamp: stamps[0].clone(),
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.pgn_batch_refusal(),
+            Some(PgnBatchRefusal {
+                game: 5,
+                reason: PgnBatchRefusalReason::Stale,
+            })
+        );
+
+        // 4. Duplicate index across replace and delete -> InvalidInput.
+        let err = run_test_batch(
+            &state,
+            &handle,
+            revision.clone(),
+            PgnBatch {
+                replace: vec![PgnBatchReplace {
+                    n: 1,
+                    stamp: stamps[1].clone(),
+                    pgn: "[Event \"B2\"]\n\n1. d4 d5 *".into(),
+                }],
+                delete: vec![PgnBatchDelete {
+                    n: 1,
+                    stamp: stamps[1].clone(),
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+
+        // 5. Delete of a range holding two games -> SeveralGames, names game 0.
+        let multi = b"[Event \"A\"]\n\n1. e4 *\n\n1. d4 *\n";
+        let (_dir2, multi_path, multi_app, multi_handle) = batch_test_setup(multi);
+        let multi_state = multi_app.state::<AppState>();
+        let (multi_rev, multi_stamps) = fresh_revision_and_stamps(&multi_path);
+        let err = run_test_batch(
+            &multi_state,
+            &multi_handle,
+            multi_rev,
+            PgnBatch {
+                delete: vec![PgnBatchDelete {
+                    n: 0,
+                    stamp: multi_stamps[0].clone(),
+                }],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.pgn_batch_refusal(),
+            Some(PgnBatchRefusal {
+                game: 0,
+                reason: PgnBatchRefusalReason::SeveralGames,
+            })
+        );
+        assert_eq!(std::fs::read(&multi_path).unwrap(), multi);
     }
 }
