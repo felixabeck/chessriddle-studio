@@ -11,7 +11,8 @@ import type { Position } from "@/utils/practicePosition";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { Tab } from "@/utils/tabs";
 import { defaultTree, getBoardState, type TreeState } from "@/utils/treeReducer";
-import { useDeckSync, type UseDeckSyncResult } from "./useDeckSync";
+import { TREE_TAB_GAME } from "./fileDeckSources";
+import { tabDeckIdentity, useDeckSync, type UseDeckSyncResult } from "./useDeckSync";
 
 const mocks = vi.hoisted(() => ({
   native: {
@@ -368,5 +369,52 @@ describe("a game tab trains its file's deck", () => {
     await renderWith(r2);
     expect(latest.syncedWithTreeAndScope).toBe(true);
     expect(keysOf(latest.deck.positions)).toEqual(keysOf(games.flatMap(cardsOf)));
+  });
+});
+
+describe("a repertoire's tree tab trains its file's deck (f-20261212-08)", () => {
+  const treeTab = (value: string): Tab =>
+    ({
+      ...tab(value, 0),
+      gameOrigin: {
+        kind: "repertoireTree",
+        file: (tab(value, 0).gameOrigin as { file: unknown }).file,
+      },
+    }) as Tab;
+
+  test("a tree tab stands under its file, at no single game", () => {
+    expect(tabDeckIdentity(treeTab("tree"))).toEqual({ file: FILE, game: TREE_TAB_GAME });
+  });
+
+  /** The merged tree of the fixture's games with one unsaved move after 1. d4 d5 2. c4. */
+  function editedTree(document: RepertoireDocument): TreeState {
+    if (document.status !== "ready" || !document.tree) throw new Error("fixture has a tree");
+    const store = createTreeStore(undefined, {
+      ...defaultTree(),
+      root: structuredClone(document.tree.root),
+      headers: { ...defaultTree().headers, orientation: "white" },
+    });
+    store.getState().goToMove([1, 0, 0]);
+    expect(store.getState().makeMoves({ payload: ["e6", "Nc3"] }).success).toBe(true);
+    const state = store.getState();
+    return { ...defaultTree(), root: state.root, headers: state.headers };
+  }
+
+  test.each([
+    [true, "adds the unsaved move's card"],
+    [false, "adds nothing beyond the games: a clean tree tab is the games on disk"],
+  ])("a tree tab with unsaved changes %s, %s", async (dirty) => {
+    const games = GAMES();
+    const document = documentOf(games);
+    storedDeck(games.flatMap(cardsOf));
+    const current = editedTree(document);
+    mocks.cachedTrees.set("current", {
+      getState: () => ({ ...current, dirty }),
+    } as unknown as TreeStore);
+    const result = await syncTab({ current, game: TREE_TAB_GAME, document });
+    const expected = dirty
+      ? [...games.flatMap(cardsOf), ...cardsOf(current)]
+      : games.flatMap(cardsOf);
+    expect(keysOf(result.deck.positions)).toEqual(keysOf(expected));
   });
 });

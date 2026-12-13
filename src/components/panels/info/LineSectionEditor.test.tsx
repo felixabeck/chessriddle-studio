@@ -12,7 +12,11 @@ const mocks = vi.hoisted(() => ({
   tabs: [] as unknown[],
 }));
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: { tab?: string }) => (options?.tab ? `${key} ${options.tab}` : key),
+  }),
+}));
 vi.mock("jotai", async () => ({
   ...(await vi.importActual<typeof import("jotai")>("jotai")),
   useAtomValue: () => mocks.tabs,
@@ -22,14 +26,6 @@ vi.mock("@/state/quitGate", () => ({ scanBlockingTabs: mocks.scanBlockingTabs })
 vi.mock("@/utils/files", () => ({
   readFileGame: mocks.readFileGame,
   setFileGameSection: mocks.setFileGameSection,
-}));
-vi.mock("@/utils/tabs", () => ({
-  isTabOfFileGame: (
-    tab: { gameOrigin: { gameNumber: number; file: { handle: unknown } } },
-    handle: unknown,
-    gameNumber: number,
-  ) => tab.gameOrigin.gameNumber === gameNumber && tab.gameOrigin.file.handle === handle,
-  isTreeTab: () => false,
 }));
 vi.mock("@/components/library/presentation", () => ({ libraryButtonProps: {} }));
 vi.mock("@/components/common/AppModal", () => ({
@@ -268,7 +264,30 @@ test("refuses while this line has unsaved changes in an open tab", async () => {
   expect(mocks.readFileGame).not.toHaveBeenCalled();
   expect(mocks.setFileGameSection).not.toHaveBeenCalled();
   expect(vi.mocked(notifications.show).mock.calls[0][0].message).toBe(
-    "Files.LineSection.UnsavedTabNamed",
+    "Files.LineSection.UnsavedTabNamed Line 5",
   );
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+test("refuses while the file's tree tab has unsaved changes, naming it (f-20261212-08)", async () => {
+  const treeTab = {
+    value: "tree",
+    name: "Repertoire",
+    gameOrigin: { kind: "repertoireTree", file: { handle: file } },
+  };
+  const otherLineTab = {
+    gameOrigin: { kind: "file", gameNumber: 4, file: { handle: file } },
+  };
+  mocks.tabs = [otherLineTab, treeTab];
+  mocks.scanBlockingTabs.mockImplementation((tabs: { value?: string; name?: string }[]) =>
+    tabs.map((tab) => ({ value: tab.value, name: tab.name })),
+  );
+  await render();
+  await clickItem("Files.LineSection.Start");
+  await submit();
+  expect(mocks.scanBlockingTabs).toHaveBeenCalledExactlyOnceWith([treeTab]);
+  expect(mocks.setFileGameSection).not.toHaveBeenCalled();
+  expect(vi.mocked(notifications.show).mock.calls[0][0].message).toBe(
+    "Files.LineSection.UnsavedTabNamed Repertoire",
+  );
 });

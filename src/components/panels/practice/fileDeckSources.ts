@@ -34,7 +34,7 @@ export type OpenTabTree = {
 /** The game number a tree tab stands under: it holds no single game. */
 export const TREE_TAB_GAME = -1;
 
-/** The current tab's tree as a source of its file's deck; a tree tab says whether it is unsaved. */
+/** An open tab's tree as a source of its file's deck; a tree tab says whether it is unsaved. */
 export function currentTabTree(
     game: number,
     state: { root: TreeNode; headers: GameHeaders; dirty?: boolean },
@@ -92,12 +92,9 @@ export function collectOpenTabTrees({
                 ? cached.getState()
                 : tabStorage.readForClone(getTabTreeKey(tab), tab.treeKey !== undefined);
             if (!state) continue;
-            trees.push({
-                game: getTabGameNumber(tab),
-                root: state.root,
-                headers: state.headers,
-                ...(isTreeTab(tab) ? { tree: { dirty: state.dirty === true } } : {}),
-            });
+            trees.push(
+                currentTabTree(isTreeTab(tab) ? TREE_TAB_GAME : getTabGameNumber(tab), state),
+            );
         } catch {
             unreadable = true;
         }

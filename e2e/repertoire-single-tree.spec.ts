@@ -15,6 +15,7 @@ import {
     test,
     waitForFontsSettled,
 } from "./fixtures";
+import type { MockScenario } from "./fixtures";
 
 const REVISION = "e2e-repertoire-single-tree-rev-1";
 
@@ -479,31 +480,40 @@ function threeGameEntry(index: number, white: string, moves: string[], orientati
     return { pgn, stamp: String(index).repeat(64), revision: REVISION, present: true };
 }
 
-test("repertoire-single-tree: a file of three games opens as one tree, lists the outside game and saves into the game that held a move", async ({
-    page,
-    mockScenario,
-}) => {
-    const games = [
-        // Two White games make it a White repertoire; the Black game stays outside the tree.
-        threeGameEntry(0, "King pawn", ["e4", "e5", "Nf3"], "white"),
-        threeGameEntry(1, "Queen pawn", ["d4", "d5"], "white"),
-        threeGameEntry(2, "Black answers", ["e4", "c5"], "black"),
-    ];
-    await mockScenario({
-        commands: filesWorkspaceCommands([[threeGames]], {
-            list_file_workspace: { result: { entries: [threeGames], unread: [] } },
-            count_pgn_games: { result: 3 },
-            read_games: { pgnGames: games },
-            read_game: { pgnGames: games },
-            file_revision: { result: REVISION },
-            lex_pgn: { pgnTokens: {}, lexUnknown: true },
-            // The mock's file does not change: the saved games keep their stamps and revision,
-            // so the tab's own save is not taken for a change on disk.
-            apply_pgn_batch: {
-                result: { revision: REVISION, stamps: games.map(({ stamp }) => stamp) },
-            },
-        }),
+/** The three games: two White games make it a White repertoire, the Black game stays outside. */
+const threeGameTexts = () => [
+    threeGameEntry(0, "King pawn", ["e4", "e5", "Nf3"], "white"),
+    threeGameEntry(1, "Queen pawn", ["d4", "d5"], "white"),
+    threeGameEntry(2, "Black answers", ["e4", "c5"], "black"),
+];
+
+/** The mock's commands over `games` of the three-game file at `revision`, counting `count`. */
+function threeGameCommands(
+    games: ReturnType<typeof threeGameEntry>[],
+    revision = REVISION,
+    count = games.length,
+) {
+    return filesWorkspaceCommands([[threeGames]], {
+        list_file_workspace: { result: { entries: [threeGames], unread: [] } },
+        count_pgn_games: { result: count },
+        read_games: { pgnGames: games },
+        read_game: { pgnGames: games },
+        file_revision: { result: revision },
+        lex_pgn: { pgnTokens: {}, lexUnknown: true },
+        // The mock's file does not change: the saved games keep their stamps and revision,
+        // so the tab's own save is not taken for a change on disk.
+        apply_pgn_batch: {
+            result: { revision, stamps: games.map(({ stamp }) => stamp) },
+        },
     });
+}
+
+/** Opens the three-game file's tree from the name on its Library card. */
+async function openThreeGameTree(
+    page: Page,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
+) {
+    await mockScenario({ commands: threeGameCommands(threeGameTexts()) });
     await seedSettings(page);
     await page.goto("/library");
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
@@ -517,6 +527,13 @@ test("repertoire-single-tree: a file of three games opens as one tree, lists the
     expect((await activeWorkspaceTab(page))?.gameOrigin).toMatchObject({
         kind: "repertoireTree",
     });
+}
+
+test("repertoire-single-tree: a file of three games opens as one tree, lists the outside game and saves into the game that held a move", async ({
+    page,
+    mockScenario,
+}) => {
+    await openThreeGameTree(page, mockScenario);
 
     // Games: the black game is not part of the white tree, and says why.
     await page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }).click();
@@ -560,5 +577,64 @@ test("repertoire-single-tree: a file of three games opens as one tree, lists the
     await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
     await expect(page.getByText("Not saved", { exact: false })).toHaveCount(0);
     await expect(notation.getByRole("button", { name: "d5", exact: true })).toHaveCount(0);
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+test("repertoire-single-tree: a tree tab follows its file on disk: unsaved changes meet a conflict, a file past the bound lists its games", async ({
+    page,
+    mockScenario,
+}) => {
+    await openThreeGameTree(page, mockScenario);
+    const notation = page.locator("#bottomRight");
+    const gate = page.locator("[data-file-freshness]");
+    await expect(gate).toHaveAttribute("data-file-freshness", /^verified:/);
+
+    // An unsaved deletion in Edit, then game 2 changes on disk: the tab keeps its tree and asks.
+    await notation.locator('[data-repertoire-mode="read"]').click();
+    await notation.getByRole("button", { name: "Show whole repertoire", exact: true }).click();
+    await notation.getByRole("button", { name: "d5", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete Move", exact: true }).click();
+    await expect(notation.getByRole("button", { name: "d5", exact: true })).toHaveCount(0);
+    const changedRevision = `${REVISION}-changed`;
+    const changed = threeGameTexts().map((game) => ({ ...game, revision: changedRevision }));
+    changed[1] = {
+        ...threeGameEntry(1, "Queen pawn", ["d4", "d5", "c4"], "white"),
+        stamp: "c".repeat(64),
+        revision: changedRevision,
+    };
+    await page.evaluate(
+        (commands) => window.__E2E_TAURI__.configure({ commands }),
+        threeGameCommands(changed, changedRevision),
+    );
+    await expect(gate).toHaveAttribute("data-file-freshness", /^conflict:/, { timeout: 8_000 });
+    await expect(gate.getByRole("button", { name: "Reload from disk" })).toBeVisible();
+    await expect(page.getByRole("group", { name: /^Chessboard, / })).toHaveCount(0);
+
+    // Reload installs the file's tree: the deleted move is back with the move added on disk.
+    await gate.getByRole("button", { name: "Reload from disk" }).click();
+    await expect(gate).toHaveAttribute("data-file-freshness", /^verified:/);
+    await expect(notation.getByRole("button", { name: "d5", exact: true })).toHaveCount(1);
+    await expect(notation.getByRole("button", { name: "c4", exact: true })).toHaveCount(1);
+
+    // The file grows past 2,000 games: the clean tab says why and lists the games instead.
+    const grown = threeGameCommands(changed, `${REVISION}-grown`, 2001);
+    await page.evaluate((commands) => window.__E2E_TAURI__.configure({ commands }), grown);
+    const treeless = page.locator("[data-tree-unavailable]");
+    const expectTreeless = async () => {
+        await expect(treeless).toContainText(
+            "This repertoire is too large to show as one tree. Its games are listed below.",
+            { timeout: 8_000 },
+        );
+        await expect(
+            treeless.locator("[data-repertoire-games] [data-line-index]").first(),
+        ).toBeVisible();
+        await expect(page.getByRole("group", { name: /^Chessboard, / })).toHaveCount(0);
+    };
+    await expectTreeless();
+    // After a reload the tab still says why and lists the games.
+    await mockScenario({ commands: grown });
+    await preserveStorageForReload(page);
+    await expectTreeless();
+    expect(await writes(page)).toHaveLength(0);
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });

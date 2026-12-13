@@ -404,6 +404,23 @@ describe("saveTreeTab (f-20261212-08, C4)", () => {
         expect(store.getState().dirty).toBe(true);
     });
 
+    test("a game the batch refuses is named and the tree keeps the change", async () => {
+        const { store, tab } = await setup([W("1. e4 e5")], (root) => {
+            child(root, "e4").nags = [1];
+        });
+        mocks.applyFileBatch.mockRejectedValue({
+            category: "validation",
+            backendCategory: "invalid-input",
+            message: "Game 1 has an unclosed comment",
+            pgnBatch: { game: 0, reason: "unclosedComment" },
+        });
+        expect(await saveTreeTab({ tab, store, owns: () => true })).toMatchObject({
+            status: "failed",
+            error: { message: expect.stringContaining("Files.PgnBatch.UnclosedComment") },
+        });
+        expect(store.getState().dirty).toBe(true);
+    });
+
     test("a write whose read-back has no stamps is checked by content", async () => {
         const { store, tab } = await setup([W("1. e4 e5")], (root) => {
             child(root, "e4").nags = [1];

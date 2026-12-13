@@ -23,7 +23,11 @@ vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
   }),
 }));
 vi.mock("@/components/panels/practice/RepertoireGamesView", () => ({
-  RepertoireGamesView: () => <div data-testid="games-view">games</div>,
+  RepertoireGamesView: ({ document }: { document: { revision?: string } | null }) => (
+    <div data-testid="games-view" data-document={document?.revision ?? "none"}>
+      games
+    </div>
+  ),
 }));
 vi.mock("@/hooks/useDatabaseList", () => ({
   useDatabaseList: () => ({ data: { collections: [] } }),
@@ -247,6 +251,12 @@ test("a file grown past the games bound says why, shows its games and keeps its 
   expect(host.querySelector('[data-testid="games-view"]')).not.toBeNull();
   expect(host.querySelector('[data-testid="board"]')).toBeNull();
   expect(host.textContent).toContain("Repertoire.Tree.NoTreeBound");
+  // The Games view lists the file's games from the document the gate holds.
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="games-view"]')!.getAttribute("data-document")).toBe(
+      "t-revision",
+    ),
+  );
   expect(jotaiStore.get(tabsAtom)[0].gameOrigin).toMatchObject({ file: { numGames: 2001 } });
 });
 

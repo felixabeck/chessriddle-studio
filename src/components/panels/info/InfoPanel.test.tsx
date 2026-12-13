@@ -67,7 +67,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("react-i18next", async (original) => ({
   ...(await original<typeof import("react-i18next")>()),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: { tab?: string }) => (options?.tab ? `${key} ${options.tab}` : key),
+  }),
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -1683,7 +1685,7 @@ describe("InfoPanel game loading and cancellation", () => {
 
       expect(mocks.deleteGame).not.toHaveBeenCalled();
       expect(mocks.notify).toHaveBeenCalledWith(
-        expect.objectContaining({ message: "Files.RemoveGameBlocked" }),
+        expect.objectContaining({ message: "Files.RemoveGameBlocked Repertoire tree" }),
       );
     } finally {
       closeTreeStore(treeId);

@@ -20,7 +20,7 @@ export type UncoloredRepertoire = {
   file: FileMetadata;
   /** Zero-based game indices of the chapters without a color. */
   games: readonly number[];
-  /** The color the file's other chapters share, else White. */
+  /** The color most of the file's usable chapters carry, White on a tie or when none has one. */
   suggested: RepertoireColor;
 };
 

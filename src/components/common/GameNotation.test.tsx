@@ -147,10 +147,19 @@ vi.mock("@/state/atoms", () => ({
   notationFocusFamily: () => atoms.focus,
 }));
 vi.mock("@/state/keybinds", () => ({ keyMapAtom: atoms.keyMap }));
-// No owner tab: a preparation's missing chapter colour is not looked up in these tests.
+// No owner tab unless a test names one: a preparation's missing chapter colour is then looked up
+// from the owner tab's repertoire file.
+const ownerTabState = vi.hoisted(() => ({
+  tab: undefined as unknown,
+  fileColor: vi.fn(async (_file: unknown): Promise<"white" | "black"> => "white"),
+}));
 vi.mock("@/state/tabScope", async (original) => ({
   ...(await original<typeof import("@/state/tabScope")>()),
-  useOwnerTab: () => [undefined, () => false],
+  useOwnerTab: () => [ownerTabState.tab, () => false],
+}));
+vi.mock("@/components/files/repertoireColor", async (original) => ({
+  ...(await original<typeof import("@/components/files/repertoireColor")>()),
+  repertoireFileColor: ownerTabState.fileColor,
 }));
 vi.mock("jotai", async () => {
   const { useSyncExternalStore } = await import("react");
@@ -538,6 +547,8 @@ beforeEach(() => {
   prepState.preparation = null;
   prepState.view = null;
   prepState.setView.mockClear();
+  ownerTabState.tab = undefined;
+  ownerTabState.fileColor.mockClear();
   focusState.value = null;
   openingNameMock.name = null;
 });
@@ -3132,6 +3143,57 @@ describe("opponent preparation notation filtering", () => {
       prepState.preparation = makePrep(["nonexistent/fen w - -"], { id: "prep-1" });
       prepState.notify();
     });
+    expect(host.querySelector("[data-notation-preparation-header]")).toBeNull();
+    expect(host.querySelector('[data-node="d4"]')).not.toBeNull();
+  });
+
+  test("a chapter without its own colour takes its repertoire file's colour for the preparation", async () => {
+    const { e4, c5 } = setupVariedTree();
+    store.getState().setHeaders({ ...store.getState().headers, orientation: undefined });
+    const file = {
+      type: "file",
+      handle: { id: { id: "black-repertoire" }, kind: "fileWorkspace" },
+      name: "Black.pgn",
+      numGames: 2,
+      metadata: { type: "repertoire", tags: [] },
+      lastModified: 1,
+    };
+    ownerTabState.tab = {
+      value: "notation-test",
+      name: "Sicilian",
+      type: "analysis",
+      gameOrigin: { kind: "file", file, gameNumber: 1 },
+    };
+    ownerTabState.fileColor.mockResolvedValue("black");
+    prepState.preparation = makePrep([getBoardState(e4.fen), getBoardState(c5.fen)]);
+    prepState.view = { preparationId: "prep-1", landing: null, showAllLines: false };
+    await renderTopBar();
+    // Read as the Black repertoire against White, the opponent's other first moves are hidden.
+    await vi.waitFor(async () => {
+      await act(async () => undefined);
+      expect(host.querySelector("[data-notation-preparation-header]")).not.toBeNull();
+    });
+    expect(ownerTabState.fileColor).toHaveBeenCalledWith(file);
+    expect(host.querySelector('[data-notation-reveal-variations="2"]')).not.toBeNull();
+
+    // Read as White, the chapter is not the preparation's: nothing is hidden.
+    ownerTabState.fileColor.mockResolvedValue("white");
+    ownerTabState.tab = {
+      ...(ownerTabState.tab as object),
+      gameOrigin: {
+        kind: "file",
+        file: { ...file, handle: { id: { id: "white-repertoire" }, kind: "fileWorkspace" } },
+        gameNumber: 1,
+      },
+    };
+    // A fresh mount: the notation reads its owner tab when it mounts.
+    await act(async () => root.render(<></>));
+    await renderTopBar();
+    await vi.waitFor(async () => {
+      await act(async () => undefined);
+      expect(ownerTabState.fileColor).toHaveBeenCalledTimes(2);
+    });
+    await act(async () => undefined);
     expect(host.querySelector("[data-notation-preparation-header]")).toBeNull();
     expect(host.querySelector('[data-node="d4"]')).not.toBeNull();
   });

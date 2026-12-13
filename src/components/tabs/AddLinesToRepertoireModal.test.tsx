@@ -163,6 +163,16 @@ test("offers readable repertoire files with games only, never one whose only gam
   expect(options("Repertoire")).toEqual(["Black chapters", "White tree"]);
 });
 
+test("a repertoire's tree tab never offers its own file: the tree holds every game of it", async () => {
+  const treeTab = {
+    ...chapterTab,
+    gameOrigin: { kind: "repertoireTree", file: chapters },
+  } as unknown as Tab;
+  await render(treeTab);
+  await openSelect("Repertoire");
+  expect(options("Repertoire")).toEqual(["White tree", "Own tree"]);
+});
+
 test("a chapter repertoire offers its chapters except this board's own and writes to the picked one", async () => {
   mocks.addLines.mockResolvedValue({ status: "added", added: 3 });
   await render(chapterTab);

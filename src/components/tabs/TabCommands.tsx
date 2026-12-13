@@ -594,6 +594,11 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
                   ...tree,
                   puzzleSession: restorePuzzleSession(tab.value, tree),
                 });
+              } else if (isTreeTab(tab)) {
+                // The copy is backed by no file: the tree tab's record of its file stays behind.
+                const tree = tabStorage.readForClone(getTabTreeKey(tab), tab.treeKey !== undefined);
+                if (tree)
+                  tabStorage.seed(id, { ...tree, sourceStamp: null, appendAttempted: false });
               } else {
                 tabStorage.cloneDurable(getTabTreeKey(tab), id, tab.treeKey !== undefined);
               }

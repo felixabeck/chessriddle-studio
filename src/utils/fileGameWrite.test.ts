@@ -20,7 +20,6 @@ import { getFileFreshness, removeFileFreshness, setFileFreshness } from "@/state
 
 const mocks = vi.hoisted(() => ({
     scanBlockingTabs: vi.fn(),
-    isTabOfFileGame: vi.fn(),
     readFileGame: vi.fn(),
     writeFileGame: vi.fn(),
     parsePGNWithLossReport: vi.fn(),
@@ -28,10 +27,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/state/quitGate", () => ({ scanBlockingTabs: mocks.scanBlockingTabs }));
-vi.mock("@/utils/tabs", async (original) => ({
-    ...(await original<typeof import("@/utils/tabs")>()),
-    isTabOfFileGame: mocks.isTabOfFileGame,
-}));
 vi.mock("@/utils/files", async (original) => ({
     ...(await original<typeof import("@/utils/files")>()),
     readFileGame: mocks.readFileGame,
@@ -67,10 +62,6 @@ describe("fileGameHasBlockingOpenTab", () => {
     test("refuses when a blocking tab belongs to this file game", () => {
         const line = tab(3);
         const other = tab(4);
-        mocks.isTabOfFileGame.mockImplementation(
-            (candidate: Tab, file: FileWorkspaceHandle, gameNumber: number) =>
-                candidate === line && file === handle && gameNumber === 3,
-        );
         mocks.scanBlockingTabs.mockReturnValue([{ value: line.value }]);
         expect(fileGameHasBlockingOpenTab([line, other], handle, 3)).toBe(true);
         expect(mocks.scanBlockingTabs).toHaveBeenCalledExactlyOnceWith([line]);
@@ -78,7 +69,6 @@ describe("fileGameHasBlockingOpenTab", () => {
 
     test("allows a clean open tab of this game", () => {
         const line = tab(3);
-        mocks.isTabOfFileGame.mockReturnValue(true);
         mocks.scanBlockingTabs.mockReturnValue([]);
         expect(fileGameHasBlockingOpenTab([line], handle, 3)).toBe(false);
     });
@@ -93,7 +83,6 @@ describe("the file's tree tab holds every game (f-20261212-08)", () => {
     } as Tab;
 
     test("a blocking tree tab blocks a write into any game of its file, except its own save", () => {
-        mocks.isTabOfFileGame.mockReturnValue(false);
         mocks.scanBlockingTabs.mockImplementation((tabs: Tab[]) =>
             tabs.map((candidate) => ({ value: candidate.value })),
         );
@@ -308,7 +297,6 @@ describe("advanceRowsAfterTagWrite", () => {
 describe("firstBlockingTabOfFileGame", () => {
     test("names the first blocking tab of that file game and ignores other games", () => {
         const line = tab(3);
-        mocks.isTabOfFileGame.mockImplementation((candidate: Tab) => candidate === line);
         mocks.scanBlockingTabs.mockImplementation((tabs: Tab[]) =>
             tabs.map((candidate) => ({ value: candidate.value, name: candidate.name })),
         );
@@ -350,7 +338,6 @@ describe("addLinesToFileGame", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.mergerOverride = null;
-        mocks.isTabOfFileGame.mockReturnValue(false);
         mocks.scanBlockingTabs.mockReturnValue([]);
         target = line(["e4", "e5", "Nf3"]);
         target.headers = { ...target.headers, orientation: "white" };
@@ -387,7 +374,6 @@ describe("addLinesToFileGame", () => {
 
     test("an open tab of the target that blocks refuses before anything is read", async () => {
         const open = tab(2);
-        mocks.isTabOfFileGame.mockImplementation((candidate: Tab) => candidate === open);
         mocks.scanBlockingTabs.mockImplementation((tabs: Tab[]) =>
             tabs.map((candidate) => ({
                 value: candidate.value,
@@ -395,20 +381,19 @@ describe("addLinesToFileGame", () => {
                 uninspectable: false,
             })),
         );
-        const outcome = await run(line(["e4", "c5"]), () => [open]);
+        const outcome = await run(line(["e4", "c5"]), () => [tab(3), open]);
         expect(outcome).toEqual({
             status: "blocked",
             tab: { value: "tab-2", name: "Game", uninspectable: false },
         });
         // The tabs asked about are the target game's own.
-        expect(mocks.isTabOfFileGame).toHaveBeenCalledWith(open, handle, 2);
+        expect(mocks.scanBlockingTabs).toHaveBeenCalledWith([open]);
         expect(mocks.readFileGame).not.toHaveBeenCalled();
         expect(mocks.writeFileGame).not.toHaveBeenCalled();
     });
 
     test("a tab of the target that starts blocking after the read still refuses the write", async () => {
         const open = tab(2);
-        mocks.isTabOfFileGame.mockImplementation((candidate: Tab) => candidate === open);
         mocks.scanBlockingTabs
             .mockReturnValueOnce([])
             .mockReturnValueOnce([{ value: "tab-2", name: "Game", uninspectable: false }]);

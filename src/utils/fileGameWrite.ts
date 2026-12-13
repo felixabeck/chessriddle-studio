@@ -15,7 +15,6 @@ import { withFileWrite } from "@/utils/files";
 import {
     getTabDestinationFile,
     isFileBackedTab,
-    isTabOfFileGame,
     isTreeTab,
     rebindFileTabsAfterStructureChange,
     serializeTree,
@@ -47,14 +46,32 @@ export function firstBlockingTabOfFileGame(
     /** A tab not counted: the tree tab whose own save writes the game. */
     except?: string,
 ): BlockingTab | null {
+    return firstBlockingTabOfFileGames(tabs, handle, (game) => game === gameNumber, except);
+}
+
+/**
+ * The first open tab of a game of `handle` that `writes` names, or of the file's tree tab, that
+ * is dirty, in conflict or cannot be inspected (`scanBlockingTabs`), or `null`. A write into
+ * those games refuses on it.
+ */
+export function firstBlockingTabOfFileGames(
+    tabs: readonly Tab[],
+    handle: FileWorkspaceHandle,
+    writes: (gameNumber: number) => boolean,
+    /** A tab not counted: the tree tab whose own save writes the games. */
+    except?: string,
+): BlockingTab | null {
     const key = fileWorkspaceKey(handle);
-    const holders = tabs.filter(
-        (tab) =>
-            (except === undefined || tab.value !== except) &&
-            // The file's tree tab holds every game of the file (f-20261212-08, O7).
-            (isTabOfFileGame(tab, handle, gameNumber) ||
-                (isTreeTab(tab) && fileWorkspaceKey(tab.gameOrigin.file.handle) === key)),
-    );
+    const holders = tabs.filter((tab) => {
+        if (except !== undefined && tab.value === except) return false;
+        // The file's tree tab holds every game of the file (f-20261212-08, O7).
+        if (isTreeTab(tab)) return fileWorkspaceKey(tab.gameOrigin.file.handle) === key;
+        return (
+            isFileBackedTab(tab) &&
+            fileWorkspaceKey(tab.gameOrigin.file.handle) === key &&
+            writes(tab.gameOrigin.gameNumber)
+        );
+    });
     return scanBlockingTabs(holders)[0] ?? null;
 }
 

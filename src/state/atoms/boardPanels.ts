@@ -11,13 +11,13 @@ export const evalBarDisplayFamily = tabAtomFamily((_tab: string) => atom<"cp" | 
 
 export const invisibleFamily = tabAtomFamily((_tab: string) => atom(false));
 
-/** A tree tab's view of its repertoire (f-20261212-08, O9): kept while the tab lives, not stored. */
 /**
  * A repertoire tree tab's board turned for viewing (f-20261212-08): the board shows the other side
  * while the tree keeps the repertoire's colour, which practice and the panels read.
  */
 export const boardTurnedFamily = tabAtomFamily((_tab: string) => atom(false));
 
+/** A tree tab's view of its repertoire (f-20261212-08, O9): kept while the tab lives, not stored. */
 export const repertoireViewFamily = tabAtomFamily((_tab: string) => atom<"tree" | "games">("tree"));
 
 export const showCommentsFamily = tabAtomFamily((_tab: string) => atom(true));

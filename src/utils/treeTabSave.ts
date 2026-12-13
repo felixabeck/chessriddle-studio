@@ -6,6 +6,7 @@
 import { getDefaultStore } from "jotai";
 import type { StoreApi } from "zustand";
 import i18n from "@/i18n";
+import { pgnBatchRefusalMessage } from "@/components/files/workspaceError";
 import { normalizeError } from "@/platform/errors";
 import { tabsAtom } from "@/state/atoms";
 import { setFileFreshness } from "@/state/fileFreshness";
@@ -16,7 +17,7 @@ import {
 } from "@/state/repertoireDocument";
 import type { TreeStoreState } from "@/state/store/tree";
 import {
-    firstBlockingTabOfFileGame,
+    firstBlockingTabOfFileGames,
     FileStructureWriteUncertain,
     runFileStructureWrite,
 } from "@/utils/fileGameWrite";
@@ -114,10 +115,14 @@ export async function saveTreeTab({
         }
         const atoms = getDefaultStore();
         const tabs = atoms.get(tabsAtom);
-        for (const index of [...plan.replace, ...plan.delete].map((entry) => entry.index)) {
-            const blocking = firstBlockingTabOfFileGame(tabs, file.handle, index, tabId);
-            if (blocking) return failed(refusalMessage("blocked", blocking.name));
-        }
+        const touched = new Set([...plan.replace, ...plan.delete].map((entry) => entry.index));
+        const blocking = firstBlockingTabOfFileGames(
+            tabs,
+            file.handle,
+            (game) => touched.has(game),
+            tabId,
+        );
+        if (blocking) return failed(refusalMessage("blocked", blocking.name));
 
         const originalCount = document.games.length;
         let result: Awaited<ReturnType<typeof applyFileBatch>> | null = null;
@@ -166,6 +171,10 @@ export async function saveTreeTab({
             if (normalized.backendCategory === "stale-game") {
                 setFileFreshness(tabId, "conflict", { conflictReason: "changed" });
                 return "conflict";
+            }
+            // A game the batch refused is named, as Combine and Create from PGN name it.
+            if (normalized.pgnBatch) {
+                return failed(pgnBatchRefusalMessage(normalized.pgnBatch, i18n.t));
             }
             return { status: "failed", error: normalized };
         }

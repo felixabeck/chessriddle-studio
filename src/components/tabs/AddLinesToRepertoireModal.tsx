@@ -23,7 +23,7 @@ import { fileWorkspaceAtom, tabsAtom } from "@/state/atoms";
 import type { TreeStoreState } from "@/state/store/tree";
 import { type AddLinesOutcome, addLinesToFileGame } from "@/utils/fileGameWrite";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { isTabOfFileGame, type Tab } from "@/utils/tabs";
+import { isTabOfFileGame, isTreeTab, type Tab } from "@/utils/tabs";
 import { repertoireMergeRefusalMessage } from "./createRepertoireFromPgn";
 
 /** The message for an outcome that wrote nothing (or could not confirm the write). */
@@ -83,14 +83,17 @@ export default function AddLinesToRepertoireModal({
   const { canCancel, abort, runAbortable } = useAbortableAction(true);
   const { pending, run, isMounted } = useSingleFlight();
 
-  // Every repertoire file with a game this board does not hold itself.
+  // Every repertoire file with a game this board does not hold itself; a tree tab holds every
+  // game of its file.
   const files = useMemo(() => {
     if (!workspace || failure !== "silent") return [];
+    const ownTree = isTreeTab(tab) ? fileWorkspaceKey(tab.gameOrigin.file.handle) : null;
     return collectionFiles(listing.data ?? []).filter(
       (file) =>
         isRepertoireFile(file) &&
         !file.readError &&
         file.numGames > 0 &&
+        fileWorkspaceKey(file.handle) !== ownTree &&
         !(file.numGames === 1 && isTabOfFileGame(tab, file.handle, 0)),
     );
   }, [workspace, failure, listing.data, tab]);

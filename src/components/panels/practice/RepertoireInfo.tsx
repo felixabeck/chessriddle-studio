@@ -295,8 +295,8 @@ function RepertoireView() {
   const startPath = useMemo(() => headers.start || [], [headers.start]);
   const hasStart = headers.start != null && headers.start.length > 0;
   // A tree tab holds the whole repertoire: a Start would take every other part out of
-  // practice, and "Train this part" trains one part. Its board therefore gets no Start hint;
-  // "Mark as start" in the move menu and the before-Start notice stay.
+  // practice, and "Train this part" trains one part. Its board therefore gets no Start hint
+  // and no "Mark as start" in the move menu.
   const treeTab = currentTab?.type === "analysis" && isTreeTab(currentTab);
   const isBeforeStart =
     hasStart && position.length < startPath.length && isPrefix(position, startPath);

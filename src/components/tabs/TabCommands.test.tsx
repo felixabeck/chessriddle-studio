@@ -1,3 +1,4 @@
+import { defaultTree } from "@/utils/treeReducer";
 import { act, useLayoutEffect, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getDefaultStore } from "jotai";
@@ -459,11 +460,22 @@ test("duplicating a repertoire tree tab makes an analysis of its own (f-20261212
         tab.value === "current" ? { ...tab, gameOrigin: { kind: "repertoireTree", file } } : tab,
       ),
   );
+  // An uncertain "Save as new game" left its mark: the copy, backed by no file, drops it.
+  fixtures.readForClone.mockReturnValueOnce({
+    ...defaultTree(),
+    sourceStamp: "stamp",
+    appendAttempted: true,
+  });
   await renderOwner();
   await act(async () => latest!.duplicateTab("current"));
   expect(store.get(tabsAtom)).toHaveLength(3);
   expect(store.get(tabsAtom)[0].gameOrigin.kind).toBe("repertoireTree");
   expect(store.get(tabsAtom)[2].gameOrigin).toEqual({ kind: "none" });
+  expect(fixtures.cloneDurable).not.toHaveBeenCalled();
+  expect(fixtures.seed).toHaveBeenCalledWith(
+    store.get(tabsAtom)[2].value,
+    expect.objectContaining({ sourceStamp: null, appendAttempted: false }),
+  );
 });
 
 test.each(["new", "endgames"] as const)(
