@@ -514,7 +514,8 @@ function migrateLegacyNode(
         isRoot: boolean,
         variationStart: boolean,
     ) => {
-        // A rank stands only beside a name: an orphan one never decides what the split lifts.
+        // A rank stands only beside a name: an orphan one never decides what the split lifts, and
+        // never reaches the validated tree (every read migrates first, with the schema's own test).
         if (!isValidPositionName(migrated.positionName)) delete migrated.positionOrder;
         if (
             !Object.prototype.hasOwnProperty.call(node, "commands") &&
@@ -696,8 +697,6 @@ function validatePersistedTree(
             children: [],
         };
         if (stripUnsure || node.unsure !== true) delete node.unsure;
-        // A rank stands only beside a name: one whose name did not survive reads as absent.
-        if (node.positionName === undefined) delete node.positionOrder;
         if (frame.parent) {
             // Only a variation's first move carries a Coach line mark.
             if (frame.parent.children.length === 0) delete node.coachLine;

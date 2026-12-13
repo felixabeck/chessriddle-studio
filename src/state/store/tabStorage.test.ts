@@ -4059,6 +4059,39 @@ test("migrating stored commands lifts a rank beside its name, never onto an orph
     });
 });
 
+test("migrating stored commands lifts a rank given to a name stored apart, and keeps a stored rank the commands do not change", () => {
+    const legacy = treeWithPaths({}) as unknown as {
+        root: { children: Record<string, unknown>[] };
+    };
+    // The name is already a field; the commands hold only its rank.
+    legacy.root.children[0].positionName = "Open";
+    legacy.root.children[0].commands = "[%crorder 3]";
+    // A stored name and rank, and commands that hold another mark only.
+    legacy.root.children[1].positionName = "Other";
+    legacy.root.children[1].positionOrder = 5;
+    legacy.root.children[1].commands = "[%crcoach Fine.]";
+    const migrated = migrateTreeForStorage(legacy) as ReturnType<typeof defaultTree>;
+    expect(migrated.root.children[0]).toMatchObject({
+        positionName: "Open",
+        positionOrder: 3,
+        commands: "",
+    });
+    expect(migrated.root.children[1]).toMatchObject({
+        positionName: "Other",
+        positionOrder: 5,
+        coachComment: "Fine.",
+        commands: "",
+    });
+});
+
+test("a current tree's rank without a name reads as absent", () => {
+    const tree = treeWithPaths({});
+    tree.root.children[0].positionOrder = 2;
+    storage.seed("rank-orphan-current", tree);
+    const read = storage.read("rank-orphan-current")?.state as ReturnType<typeof defaultTree>;
+    expect(read.root.children[0].positionOrder).toBeUndefined();
+});
+
 test("hydrates a legacy comment's name and rank, and drops a rank without a name", () => {
     const tree = structuredClone(defaultTree());
     const named = { ...tree.root, children: [], comment: "[%crname Open] [%crorder 3] prose" };

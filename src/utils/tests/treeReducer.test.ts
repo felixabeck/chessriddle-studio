@@ -7,6 +7,7 @@ import { fixtureNode } from "@/tests/treeFixtures";
 import { openingLine } from "./openingLine";
 import {
     acceptsStartingComment,
+    boardStateAfterMove,
     boardStateMapBuilder,
     countMainPly,
     createNode,
@@ -667,6 +668,39 @@ test("the board-state cache holds exactly BOARD_STATE_CACHE_LIMIT FENs and drops
         getBoardState(filler(2 * BOARD_STATE_CACHE_LIMIT));
         expect(getBoardState(tracked)).toBe(key);
         expect(parse).toHaveBeenCalledTimes(1);
+    } finally {
+        parse.mockRestore();
+    }
+});
+
+test("boardStateAfterMove answers each position and move once and holds exactly BOARD_STATE_CACHE_LIMIT of them", () => {
+    // Every computation parses its FEN, so a recomputation is visible. The questions are unique to
+    // this test, so the cache's earlier content does not matter: the filler evicts it first.
+    const tracked = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 7301";
+    const filler = (index: number) => `8/8/8/8/8/8/8/K6k w - - 0 ${index + 12001}`;
+    const parse = vi.spyOn(chessops, "positionFromFen");
+    try {
+        const answer = boardStateAfterMove(tracked, "Nf3");
+        expect(answer).toBe(
+            getBoardState("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -"),
+        );
+        parse.mockClear();
+        // Asked again: answered from the cache.
+        expect(boardStateAfterMove(tracked, "Nf3")).toBe(answer);
+        expect(parse).not.toHaveBeenCalled();
+        // The tracked answer and the newer ones fill the cache exactly: it is still there.
+        for (let index = 0; index < BOARD_STATE_CACHE_LIMIT - 1; index++) {
+            boardStateAfterMove(filler(index), "Kb1");
+        }
+        parse.mockClear();
+        expect(boardStateAfterMove(tracked, "Nf3")).toBe(answer);
+        expect(parse).not.toHaveBeenCalled();
+        // One more answer drops the oldest, the tracked one: it is computed again (its board state
+        // may be derived again too, so at least one parse; a cache hit parses nothing).
+        boardStateAfterMove(filler(BOARD_STATE_CACHE_LIMIT), "Kb1");
+        parse.mockClear();
+        expect(boardStateAfterMove(tracked, "Nf3")).toBe(answer);
+        expect(parse.mock.calls.length).toBeGreaterThanOrEqual(1);
     } finally {
         parse.mockRestore();
     }

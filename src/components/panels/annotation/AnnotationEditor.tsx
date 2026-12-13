@@ -181,7 +181,8 @@ function AnnotationEditor() {
   );
 
   useEffect(() => {
-    if (editor && editor.isEditable === reading) editor.setEditable(!reading, false);
+    // Switching emits no update: the comment did not change, so nothing is written.
+    if (editor) editor.setEditable(!reading, false);
   }, [editor, reading]);
 
   const editedFieldIdentity = `${position.join()}:${currentNode.fen}:${writesBefore}`;

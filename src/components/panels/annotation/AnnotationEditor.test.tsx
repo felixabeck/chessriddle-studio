@@ -548,6 +548,32 @@ test("an empty editor shows its translated placeholder and excludes block extens
   expect(names).not.toContain("listKeymap");
 });
 
+test("an editor made while the repertoire is in Read is read-only from the start", async () => {
+  store = createTreeStore(undefined, defaultTree());
+  store.getState().makeMove({ payload: "e4" });
+  store.getState().setComment("A note");
+  store.getState().setEditMode("read");
+  vi.mocked(tiptap.useEditor).mockClear();
+  await rerender();
+  // Created read-only, not made read-only afterwards: a focus asked for on creation finds nothing
+  // to edit.
+  expect(vi.mocked(tiptap.useEditor).mock.calls[0][0]).toMatchObject({ editable: false });
+  expect(editorElement().getAttribute("contenteditable")).toBe("false");
+});
+
+test("switching between Read and Edit writes no comment", async () => {
+  await mount("A **stored** note", false, false, true);
+  await act(async () => {
+    store.getState().setEditMode("read");
+  });
+  expect(editorElement().getAttribute("contenteditable")).toBe("false");
+  await act(async () => {
+    store.getState().setEditMode("edit");
+  });
+  expect(editorElement().getAttribute("contenteditable")).toBe("true");
+  expect(writeComment).not.toHaveBeenCalled();
+});
+
 test("the panel can render while the editor is unavailable", async () => {
   const useEditor = vi.mocked(tiptap.useEditor);
   const implementation = useEditor.getMockImplementation()!;
