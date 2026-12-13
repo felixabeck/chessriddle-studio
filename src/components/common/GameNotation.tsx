@@ -527,6 +527,7 @@ function GameNotation({
   topBar,
   arrange,
   headerActions,
+  notice,
   moveActions,
   fixedView,
   markOpenVariations,
@@ -539,6 +540,8 @@ function GameNotation({
   arrange?: NotationArrangeProps;
   /** Optional controls rendered at the right end of the notation header after the View menu. */
   headerActions?: React.ReactNode;
+  /** A notice row shown below the header, above the moves (a Read repertoire's refused move). */
+  notice?: React.ReactNode;
   /** Replaces the right-click edit actions; `false` offers none (a line its owner keeps). */
   moveActions?: NotationMoveActions;
   /**
@@ -642,8 +645,10 @@ function GameNotation({
 
   const preparationInChapter = treeClassification?.inPreparation === true;
 
+  // A repertoire in Read shows only the line to the current move: no focus, no folds (row 36).
+  const showReadLine = useStore(store, (s) => s.editMode === "read") && repertoireView === true;
   const focusControl = useNotationFocus();
-  const focusPath = repertoireView ? focusControl.path : EMPTY_PATH;
+  const focusPath = repertoireView && !showReadLine ? focusControl.path : EMPTY_PATH;
   const focusNode = useMemo(
     () => (focusPath.length > 0 ? getNodeAtPath(root, focusPath) : undefined),
     [focusPath, root],
@@ -679,10 +684,10 @@ function GameNotation({
   );
   const subtreeCounts = useMemo(
     () =>
-      repertoireView && !activePreparation && !isTreeViewDeferred(store)
+      repertoireView && !showReadLine && !activePreparation && !isTreeViewDeferred(store)
         ? subtreeCountsFor(root)
         : null,
-    [activePreparation, repertoireView, root, store],
+    [activePreparation, showReadLine, repertoireView, root, store],
   );
   const folds = useMemo<NotationFolds | undefined>(
     () =>
@@ -727,6 +732,8 @@ function GameNotation({
   ]);
 
   const openVariations = useOpenVariationCheck(root);
+  // Read rebuilds the rows on every step, since they end at the current move; Edit does not.
+  const lineNode = showReadLine ? currentNode : undefined;
   const model = useMemo<NotationRows>(() => {
     // A remount while deferred has no previous rows. Skipping avoids walking either tree.
     // An already mounted notation keeps its cached rows because this root has not changed.
@@ -743,6 +750,7 @@ function GameNotation({
       openVariations: markOpenVariations ? openVariations : undefined,
       focus: focusNode,
       folds,
+      line: lineNode,
     });
   }, [
     root,
@@ -756,6 +764,7 @@ function GameNotation({
     openVariations,
     focusNode,
     folds,
+    lineNode,
     store,
     fixedView,
   ]);
@@ -1042,6 +1051,8 @@ function GameNotation({
     rowVirtualizer,
     invisible,
     collapseAllRequest,
+    // Read and Edit show other rows for the same cursor (a line, a tree): a view change.
+    showReadLine,
   ]);
 
   // The viewport's height changes after the scroll effect ran when the header above the list changes
@@ -1147,6 +1158,7 @@ function GameNotation({
             headerActions={headerActions}
           />
         )}
+        {notice}
         <ScrollArea
           flex={topBar ? "1 1 0px" : 1}
           mih={topBar ? NOTATION_MIN_HEIGHT_REM : undefined}

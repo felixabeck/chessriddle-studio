@@ -161,6 +161,12 @@ export type NotationRowOptions = {
     focus?: TreeNode;
     /** Fold named positions below the focus (or anywhere, without one). */
     folds?: NotationFolds;
+    /**
+     * A node of the tree (a Read repertoire's current move): only the moves from the start to it
+     * are shown, as one plain line with their comments, with no side lines and no later moves.
+     * Takes the place of `focus` and `folds`.
+     */
+    line?: TreeNode;
 };
 
 /** Which named positions are folded, and the counts their fold rows show. */
@@ -833,9 +839,21 @@ function appendTableRows(
     while (deferred.length > 0) addInlineVariationRows(rows, rowForNode, deferred.pop()!, options);
 }
 
+/** The nodes from the root's child down to the end of `path`, in order. */
+function nodesOnPath(root: TreeNode, path: readonly number[]): TreeNode[] {
+    const nodes: TreeNode[] = [];
+    let node = root;
+    for (const childIndex of path) {
+        node = node.children[childIndex];
+        nodes.push(node);
+    }
+    return nodes;
+}
+
 /**
- * The moves from the root to the focus as one plain line: every move with its comment, no side
- * lines, no fold points. Table view pairs a White move with Black's reply as the main line does.
+ * The moves from the root to a node (the focus, or a Read line's current move) as one plain
+ * line: every move with its comment, no side lines, no fold points. Table view pairs a White move
+ * with Black's reply as the main line does.
  */
 function appendLeadInRows(
     rows: NotationRow[],
@@ -935,15 +953,12 @@ export function buildNotationRows(root: TreeNode, options: NotationRowOptions): 
         addComment(rows, rowForNode, root.comment, root);
     }
 
-    const focusPath = focus ? pathForNotationNode(index, focus) : undefined;
-    if (focus && focusPath !== undefined) {
-        const leadIn: TreeNode[] = [];
-        let node = root;
-        for (const childIndex of focusPath) {
-            node = node.children[childIndex];
-            leadIn.push(node);
-        }
-        appendLeadInRows(rows, rowForNode, leadIn, buildOptions);
+    const focusPath = focus && !options.line ? pathForNotationNode(index, focus) : undefined;
+    if (options.line) {
+        const linePath = pathForNotationNode(index, options.line) ?? [];
+        appendLeadInRows(rows, rowForNode, nodesOnPath(root, linePath), buildOptions);
+    } else if (focus && focusPath !== undefined) {
+        appendLeadInRows(rows, rowForNode, nodesOnPath(root, focusPath), buildOptions);
         addRow(rows, rowForNode, { type: "focusBoundary" });
         if (options.tableView) {
             appendTableRows(rows, rowForNode, focus, buildOptions);

@@ -3725,6 +3725,96 @@ describe("repertoire view: focus and folding", () => {
   const shown = () =>
     [...host.querySelectorAll("[data-move-cell]")].map((cell) => cell.textContent);
 
+  test("in Read only the line to the current move shows and follows the cursor; Edit shows the tree", async () => {
+    repertoire();
+    store.getState().goToMove([0, 1]);
+    store.getState().setEditMode("read");
+    // A focus of the tab stays for Edit; Read shows no focus header and no boundary.
+    focusState.value = { documentId: store.getState().documentId, tokens: ["e4", "e5"] };
+    try {
+      await renderNotation();
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+      expect(shown()).toEqual(["e4", "c5"]);
+      expect(host.querySelector("[data-notation-fold]")).toBeNull();
+      expect(host.querySelector("[data-notation-focus-header]")).toBeNull();
+      expect(host.querySelector("[data-notation-focus-boundary]")).toBeNull();
+      // The line has no headings, so there is nothing to collapse.
+      expect(host.querySelector('[aria-label="Notation.CollapseAll"]')).toBeNull();
+
+      // Stepping while mounted rebuilds the line.
+      await act(async () => store.getState().goToMove([0, 0, 0]));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+      expect(shown()).toEqual(["e4", "e5", "Nf3"]);
+
+      // Switching to Edit with the cursor and the (now empty) focus in place is a view change of
+      // its own: it centres the current move.
+      await act(async () => focusState.set(null));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+      virtualizerMock.indexRequests.length = 0;
+      await act(async () => store.getState().setEditMode("edit"));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+      expect(shown()).toEqual(["e4", "e5", "Nf3", "Nc6", "c5", "Nc3"]);
+      expect(virtualizerMock.indexRequests).toContainEqual(
+        expect.objectContaining({ align: "center" }),
+      );
+      expect(host.querySelector('[aria-label="Notation.CollapseAll"]')).not.toBeNull();
+
+      // Back to Read with the cursor in place: folds end, nothing else changes, and the switch
+      // alone centres the current move.
+      virtualizerMock.indexRequests.length = 0;
+      await act(async () => store.getState().setEditMode("read"));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+      expect(shown()).toEqual(["e4", "e5", "Nf3"]);
+      expect(virtualizerMock.indexRequests).toContainEqual(
+        expect.objectContaining({ align: "center" }),
+      );
+
+      // In Edit the tab's focus shows again.
+      await act(async () => store.getState().setEditMode("edit"));
+      await act(async () =>
+        focusState.set({ documentId: store.getState().documentId, tokens: ["e4", "e5"] }),
+      );
+      expect(host.querySelector("[data-notation-focus-header]")).not.toBeNull();
+    } finally {
+      await act(async () => store.getState().setEditMode(null));
+    }
+  });
+
+  test("a notation that is not the repertoire view shows the whole tree in Read too", async () => {
+    repertoire();
+    store.getState().goToMove([0, 1]);
+    store.getState().setEditMode("read");
+    try {
+      await renderNotation(false);
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+      // Without the repertoire view's headings the side line 1...c5 follows its move.
+      expect(shown()).toEqual(["e4", "e5", "c5", "Nc3", "Nf3", "Nc6"]);
+    } finally {
+      await act(async () => store.getState().setEditMode(null));
+    }
+  });
+
+  test("a notice shows between the header and the moves", async () => {
+    repertoire();
+    await act(async () =>
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <WorkspaceTabScope tabId="notation-test">
+            <GameNotation topBar repertoireView notice={<div data-test-notice>Notice</div>} />
+          </WorkspaceTabScope>
+        </TreeStateContext.Provider>,
+      ),
+    );
+    const notice = host.querySelector("[data-test-notice]");
+    expect(notice).not.toBeNull();
+    const header = host.querySelector("[data-notation-opening-row]")!;
+    expect(header.compareDocumentPosition(notice!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const firstMove = host.querySelector("[data-move-cell]")!;
+    expect(
+      notice!.compareDocumentPosition(firstMove) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   test("the lines under a heading are indented but keep the main line's look", async () => {
     repertoire();
     await renderNotation();

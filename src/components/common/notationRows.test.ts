@@ -1682,3 +1682,50 @@ describe("folding named positions", () => {
         },
     );
 });
+
+describe("Read line", () => {
+    test("inline: exactly the moves from the start to the current move, with comments", () => {
+        const tree = focusTree();
+        tree.e4.comment = "King's pawn";
+        tree.bc4.comment = "Italian";
+        // The cursor in a side line: its line holds the main-line moves before it and nothing else.
+        const model = buildNotationRows(tree.root, { ...FOCUS_OPTIONS, line: tree.bc4 });
+        expect(rowSummary(model.rows)).toEqual(["moves@0:e4 e5 Bc4"]);
+        for (const hidden of [tree.c5, tree.d4, tree.nf3, tree.nc6]) {
+            expect(model.rowForNode.has(hidden)).toBe(false);
+        }
+        const line = model.rows[0];
+        if (line.type !== "moves") throw new Error("Expected an inline line");
+        expect(line.moves.map((move) => move.node)).toEqual([tree.e4, tree.e5, tree.bc4]);
+        expect(line.moves.map((move) => move.node.comment)).toEqual(["King's pawn", "", "Italian"]);
+    });
+
+    test("a line takes the place of a focus and of folds", () => {
+        const tree = focusTree();
+        tree.e5.positionName = "Open game";
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            focus: tree.e4,
+            folds: foldsFor(tree.root),
+            line: tree.nc6,
+        });
+        expect(rowSummary(model.rows)).toEqual(["moves@0:e4 e5 Nf3 Nc6"]);
+    });
+
+    test("table view from a Black-to-move start numbers the line from the start position", () => {
+        const tree = focusTree(1);
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            tableView: true,
+            line: tree.nf3,
+        });
+        expect(rowSummary(model.rows)).toEqual(["table:… e4", "table:e5 Nf3"]);
+    });
+
+    test("at the start position the line holds no move, only the start comment", () => {
+        const tree = focusTree();
+        tree.root.comment = "Start";
+        const model = buildNotationRows(tree.root, { ...FOCUS_OPTIONS, line: tree.root });
+        expect(rowSummary(model.rows)).toEqual(["comment:Start"]);
+    });
+});
