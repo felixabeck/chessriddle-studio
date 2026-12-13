@@ -2,13 +2,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { makeFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
 import type { FileWorkspaceHandle, WriteStamp } from "@/bindings";
-import { cancellationError } from "@/platform/tauri";
 import { parseSanOrUci, positionFromFen } from "@/utils/chessops";
 import type { Tab } from "@/utils/tabs";
 import { createNode, defaultTree, type TreeNode, type TreeState } from "@/utils/treeReducer";
 import {
-    addLinesToFileGame,
     advanceRowsAfterTagWrite,
+    appendFileGames,
     certainWriteIdentity,
     deleteFileGames,
     fileGameHasBlockingOpenTab,
@@ -18,38 +17,27 @@ import {
     runFileStructureWrite,
 } from "./fileGameWrite";
 import { getFileFreshness, removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
+import { buildDocument, type RepertoireDocument } from "@/state/repertoireDocument";
 
 const mocks = vi.hoisted(() => ({
     scanBlockingTabs: vi.fn(),
-    readFileGame: vi.fn(),
-    writeFileGame: vi.fn(),
     applyFileBatch: vi.fn(),
-    parsePGNWithLossReport: vi.fn(),
-    mergerOverride: null as null | ((...args: unknown[]) => unknown),
+    document: null as unknown,
 }));
 
 vi.mock("@/state/quitGate", () => ({ scanBlockingTabs: mocks.scanBlockingTabs }));
+vi.mock("@/state/repertoireDocument", async (original) => ({
+    ...(await original<typeof import("@/state/repertoireDocument")>()),
+    acquireRepertoireDocument: () => ({
+        document: async () => mocks.document,
+        refresh: async () => mocks.document,
+        release: () => undefined,
+    }),
+}));
 vi.mock("@/utils/files", async (original) => ({
     ...(await original<typeof import("@/utils/files")>()),
-    readFileGame: mocks.readFileGame,
-    writeFileGame: mocks.writeFileGame,
     applyFileBatch: mocks.applyFileBatch,
 }));
-vi.mock("@/utils/chess", async (original) => ({
-    ...(await original<typeof import("@/utils/chess")>()),
-    parsePGNWithLossReport: mocks.parsePGNWithLossReport,
-}));
-vi.mock("@/utils/repertoireImport", async (original) => {
-    const actual = await original<typeof import("@/utils/repertoireImport")>();
-    return {
-        ...actual,
-        createRepertoireMerger: (...args: Parameters<typeof actual.createRepertoireMerger>) =>
-            mocks.mergerOverride
-                ? mocks.mergerOverride(...args)
-                : actual.createRepertoireMerger(...args),
-    };
-});
-
 const handle: FileWorkspaceHandle = { id: { id: "file" }, kind: "fileWorkspace" };
 
 function tab(gameNumber: number): Tab {
@@ -435,225 +423,226 @@ function line(moves: string[], fen?: string): TreeState {
     return tree;
 }
 
-describe("addLinesToFileGame", () => {
-    const read = { pgn: "target pgn", stamp: "s1", revision: "r1", present: true, omission: null };
-    let target: TreeState;
+describe("appendFileGames (f-20261212-07)", () => {
+    type Ready = Extract<RepertoireDocument, { status: "ready" }>;
+    const colored = (moves: string[], color: "white" | "black", fen?: string) => {
+        const tree = line(moves, fen);
+        tree.headers = { ...tree.headers, orientation: color };
+        return tree;
+    };
+    const fileOf = (trees: TreeState[], extra: Partial<Ready> = {}): Ready => ({
+        ...buildDocument(
+            "r1",
+            trees.map((tree, index) => ({
+                index,
+                stamp: `s${index}`,
+                parsed: { tree, losses: [] },
+            })),
+            null,
+            trees.length,
+            1000,
+        ),
+        ...extra,
+    });
+    function harness(document: RepertoireDocument, dirty: readonly string[] = []) {
+        mocks.document = document;
+        let tabs: Tab[] = [
+            ...[0, 1, 2].map(
+                (gameNumber) =>
+                    ({
+                        value: `g${gameNumber}`,
+                        name: `Game ${gameNumber + 1}`,
+                        type: "analysis",
+                        gameOrigin: { kind: "file", file: { handle, numGames: 3 }, gameNumber },
+                    }) as unknown as Tab,
+            ),
+            {
+                value: "tree",
+                name: "Repertoire",
+                type: "analysis",
+                gameOrigin: { kind: "repertoireTree", file: { handle, numGames: 3 } },
+            } as unknown as Tab,
+        ];
+        mocks.scanBlockingTabs.mockImplementation((candidates: Tab[]) =>
+            candidates
+                .filter((candidate) => dirty.includes(candidate.value))
+                .map((candidate) => ({ value: candidate.value, name: candidate.name })),
+        );
+        const setTabs = vi.fn((update: Tab[] | ((tabs: Tab[]) => Tab[])) => {
+            tabs = typeof update === "function" ? update(tabs) : update;
+            return true;
+        });
+        return { setTabs, getTabs: () => tabs };
+    }
+    const run = (
+        context: ReturnType<typeof harness>,
+        games: TreeState[] | ((document: Ready) => TreeState[]),
+        signal?: AbortSignal,
+    ) =>
+        appendFileGames({
+            handle,
+            games: typeof games === "function" ? games : () => games,
+            unavailableMessage: "gone",
+            signal,
+            ...context,
+        });
 
     beforeEach(() => {
-        vi.clearAllMocks();
-        mocks.mergerOverride = null;
-        mocks.scanBlockingTabs.mockReturnValue([]);
-        target = line(["e4", "e5", "Nf3"]);
-        target.headers = { ...target.headers, orientation: "white" };
-        mocks.readFileGame.mockResolvedValue(read);
-        mocks.parsePGNWithLossReport.mockImplementation(async () => ({ tree: target, losses: [] }));
-        mocks.writeFileGame.mockResolvedValue({ stamp: "s2", revision: "r2" });
+        mocks.applyFileBatch.mockReset();
+        mocks.applyFileBatch.mockResolvedValue({ revision: "r2", stamps: [] });
+    });
+    afterEach(() => {
+        for (const id of ["g0", "g1", "g2", "tree"]) removeFileFreshness(id);
     });
 
-    const run = (
-        source: TreeState,
-        getTabs: () => readonly Tab[] = () => [],
-        signal?: AbortSignal,
-    ) => addLinesToFileGame({ getTabs, handle, gameNumber: 2, source, signal });
-
-    test("success merges the source and writes with the stamp and revision it read", async () => {
-        const outcome = await run(line(["e4", "c5", "Nf3"]));
-        expect(outcome).toEqual({ status: "added", added: 2 });
-        expect(mocks.readFileGame).toHaveBeenCalledWith(handle, 2, undefined);
-        expect(mocks.writeFileGame).toHaveBeenCalledExactlyOnceWith(
-            handle,
-            2,
-            expect.stringMatching(/1\. e4 e5\s+\(1\.\.\. c5\s+2\. Nf3\) 2\. Nf3/),
-            { kind: "gameAtRevision", stamp: "s1", revision: "r1" },
-        );
-    });
-
-    // No "for review" marks on add-lines (2026-12-02): every own reply counts in practice.
-    test("an own reply that differs is added beside the existing one without a mark", async () => {
-        const outcome = await run(line(["e4", "e5", "Bc4"]));
-        expect(outcome).toEqual({ status: "added", added: 1 });
-        expect(mocks.writeFileGame.mock.calls[0][2]).toMatch(/2\. Nf3\s+\(2\. Bc4\s*\)/);
-        expect(mocks.writeFileGame.mock.calls[0][2]).not.toContain("[%crreview]");
-    });
-
-    test("an open tab of the target that blocks refuses before anything is read", async () => {
-        const open = tab(2);
-        mocks.scanBlockingTabs.mockImplementation((tabs: Tab[]) =>
-            tabs.map((candidate) => ({
-                value: candidate.value,
-                name: candidate.name,
-                uninspectable: false,
-            })),
-        );
-        const outcome = await run(line(["e4", "c5"]), () => [tab(3), open]);
+    test("games are appended in one batch pinned to the read revision, judged on the file they make", async () => {
+        const context = harness(fileOf([colored(["e4", "e5"], "white")]));
+        const outcome = await run(context, [
+            colored(["d4", "d5"], "black"),
+            colored(["c4", "e5"], "black"),
+        ]);
+        // Two black games outvote the white one: the tree turns black and holds both.
         expect(outcome).toEqual({
-            status: "blocked",
-            tab: { value: "tab-2", name: "Game", uninspectable: false },
-        });
-        // The tabs asked about are the target game's own.
-        expect(mocks.scanBlockingTabs).toHaveBeenCalledWith([open]);
-        expect(mocks.readFileGame).not.toHaveBeenCalled();
-        expect(mocks.writeFileGame).not.toHaveBeenCalled();
-    });
-
-    test("a tab of the target that starts blocking after the read still refuses the write", async () => {
-        const open = tab(2);
-        mocks.scanBlockingTabs
-            .mockReturnValueOnce([])
-            .mockReturnValueOnce([{ value: "tab-2", name: "Game", uninspectable: false }]);
-        const outcome = await run(line(["e4", "c5"]), () => [open]);
-        expect(outcome.status).toBe("blocked");
-        expect(mocks.readFileGame).toHaveBeenCalledOnce();
-        expect(mocks.writeFileGame).not.toHaveBeenCalled();
-    });
-
-    test.each([
-        ["a missing game", { ...read, present: false }, "missing"],
-        ["a game omitted as too large", { ...read, omission: "tooLarge" }, "too-large"],
-    ])("%s refuses and writes nothing", async (_label, answer, status) => {
-        mocks.readFileGame.mockResolvedValue(answer);
-        expect(await run(line(["e4", "c5"]))).toEqual({ status });
-        expect(mocks.parsePGNWithLossReport).not.toHaveBeenCalled();
-        expect(mocks.writeFileGame).not.toHaveBeenCalled();
-    });
-
-    test.each(["missing-resource", "invalid-input"])(
-        "a read refused as %s means the game is missing",
-        async (category) => {
-            mocks.readFileGame.mockRejectedValueOnce({
-                tag: "backend-error",
-                category,
-                message: "gone",
-            });
-            expect(await run(line(["e4", "c5"]))).toEqual({ status: "missing" });
-            expect(mocks.writeFileGame).not.toHaveBeenCalled();
-        },
-    );
-
-    test("a read over the read limit is too large; other read failures are thrown", async () => {
-        mocks.readFileGame.mockRejectedValueOnce({
-            tag: "backend-error",
-            category: "resource-limit",
-            message: "big",
-        });
-        expect(await run(line(["e4", "c5"]))).toEqual({ status: "too-large" });
-        mocks.readFileGame.mockRejectedValueOnce({
-            tag: "backend-error",
-            category: "permission",
-            message: "no",
-        });
-        await expect(run(line(["e4", "c5"]))).rejects.toMatchObject({ category: "permission" });
-        expect(mocks.writeFileGame).not.toHaveBeenCalled();
-    });
-
-    test("a lossy target refuses and writes nothing", async () => {
-        mocks.parsePGNWithLossReport.mockResolvedValue({ tree: target, losses: ["%unknown"] });
-        expect(await run(line(["e4", "c5"]))).toEqual({ status: "lossy" });
-        expect(mocks.writeFileGame).not.toHaveBeenCalled();
-    });
-
-    test("a bound refusal while merging or when finishing writes nothing", async () => {
-        mocks.mergerOverride = () => ({ add: () => "max-nodes", finish: vi.fn() });
-        expect(await run(line(["e4", "c5"]))).toEqual({ status: "refused", reason: "max-nodes" });
-        mocks.mergerOverride = () => ({
-            add: () => null,
-            finish: () => ({ ok: false, reason: "max-bytes", message: "too big" }),
-        });
-        expect(await run(line(["e4", "c5"]))).toEqual({ status: "refused", reason: "max-bytes" });
-        expect(mocks.writeFileGame).not.toHaveBeenCalled();
-    });
-
-    test("a start position that does not occur in the target writes nothing", async () => {
-        const custom = "4k3/8/8/8/8/8/8/4K2R w K - 0 1";
-        expect(await run(line(["Kf1"], custom))).toEqual({ status: "unplaced" });
-        expect(mocks.writeFileGame).not.toHaveBeenCalled();
-    });
-
-    test("a start position deeper in the target attaches there", async () => {
-        const afterE4 = target.root.children[0].fen;
-        expect(await run(line(["c5"], afterE4))).toEqual({
             status: "added",
-            added: 1,
+            first: 1,
+            outside: { color: 0, start: 0, unusable: 0 },
+            noTree: false,
+        });
+        expect(mocks.applyFileBatch).toHaveBeenCalledExactlyOnceWith(handle, "r1", {
+            replace: [],
+            delete: [],
+            append: [expect.stringContaining("1. d4 d5"), expect.stringContaining("1. c4 e5")],
         });
     });
 
-    test("nothing new writes nothing", async () => {
-        expect(await run(line(["e4", "e5"]))).toEqual({ status: "nothing-new" });
-        expect(mocks.writeFileGame).not.toHaveBeenCalled();
-    });
-
-    test("a target changed since the read is stale", async () => {
-        mocks.writeFileGame.mockRejectedValue({
-            tag: "backend-error",
-            category: "stale-game",
-            message: "stale",
+    test("a game of the other colour is reported outside the tree", async () => {
+        const white = colored(["e4", "e5"], "white");
+        const context = harness(fileOf([white, white, white]));
+        const outcome = await run(context, [colored(["d4", "d5"], "black")]);
+        expect(outcome).toMatchObject({
+            status: "added",
+            outside: { color: 1, start: 0, unusable: 0 },
         });
-        expect(await run(line(["e4", "c5"]))).toEqual({ status: "stale" });
     });
 
-    test("a write that finds the game index past the file's end is stale", async () => {
-        mocks.writeFileGame.mockRejectedValue({
-            tag: "backend-error",
-            category: "invalid-input",
-            message: "out of bounds",
+    test("a standard-start game joins a file whose only game starts elsewhere", async () => {
+        const later = colored(
+            ["e5"],
+            "white",
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        );
+        const context = harness(fileOf([later]));
+        const outcome = await run(context, [colored(["d4"], "white")]);
+        // The tree now starts from the standard position; the older game is outside, the new one in.
+        expect(outcome).toMatchObject({ status: "added", outside: { color: 0, start: 0 } });
+    });
+
+    test("the file's tree tab or its last game's tab with unsaved work refuses; another game's tab does not", async () => {
+        const games = [0, 1, 2].map(() => colored(["e4"], "white"));
+        expect(await run(harness(fileOf(games), ["tree"]), [line(["d4"])])).toEqual({
+            status: "blocked",
+            tab: { value: "tree", name: "Repertoire" },
         });
-        expect(await run(line(["e4", "c5"]))).toEqual({ status: "stale" });
-    });
-
-    test("a write into a file that is gone is missing; other write failures are thrown", async () => {
-        mocks.writeFileGame.mockRejectedValueOnce({
-            tag: "backend-error",
-            category: "missing-resource",
-            message: "gone",
+        expect(await run(harness(fileOf(games), ["g2"]), [line(["d4"])])).toEqual({
+            status: "blocked",
+            tab: { value: "g2", name: "Game 3" },
         });
-        expect(await run(line(["e4", "c5"]))).toEqual({ status: "missing" });
-        mocks.writeFileGame.mockRejectedValueOnce({
-            tag: "backend-error",
-            category: "io",
-            message: "disk",
+        expect(mocks.applyFileBatch).not.toHaveBeenCalled();
+        expect(await run(harness(fileOf(games), ["g0"]), [line(["d4"])])).toMatchObject({
+            status: "added",
         });
-        await expect(run(line(["e4", "c5"]))).rejects.toMatchObject({ category: "io" });
     });
 
-    test("a write refused at the native size limit is the byte bound", async () => {
-        mocks.writeFileGame.mockRejectedValue({
-            tag: "backend-error",
-            category: "resource-limit",
-            message: "replacement PGN exceeds 10 MiB",
+    test("bounds refuse without a write", async () => {
+        const one = [colored(["e4"], "white")];
+        expect(
+            await run(harness(fileOf(one, { gameCount: 1999 })), [line(["d4"]), line(["c4"])]),
+        ).toEqual({ status: "bound", bound: "games" });
+        expect(
+            await run(harness(fileOf(one, { bytes: 32 * 1024 * 1024 - 10 })), [line(["d4"])]),
+        ).toEqual({ status: "bound", bound: "bytes" });
+        expect(await run(harness(fileOf(one, { complete: false })), [line(["d4"])])).toEqual({
+            status: "bound",
+            bound: "incomplete",
         });
-        expect(await run(line(["e4", "c5"]))).toEqual({ status: "refused", reason: "max-bytes" });
+        const long = line(["d4"]);
+        long.root.children[0].comment = "x".repeat(1024 * 1024);
+        expect(await run(harness(fileOf(one)), [long])).toEqual({
+            status: "bound",
+            bound: "line-bytes",
+        });
+        expect(mocks.applyFileBatch).not.toHaveBeenCalled();
     });
 
-    test("a Black repertoire adds a differing Black reply and a new White move alike, unmarked", async () => {
-        target = line(["e4", "e5", "Nf3"]);
-        target.headers = { ...target.headers, orientation: "black" };
-        expect(await run(line(["e4", "c5"]))).toEqual({ status: "added", added: 1 });
-        expect(mocks.writeFileGame.mock.calls[0][2]).toMatch(/\(1\.\.\. c5\s*\)/);
-        mocks.writeFileGame.mockClear();
-        expect(await run(line(["d4"]))).toEqual({ status: "added", added: 1 });
-        expect(mocks.writeFileGame.mock.calls[0][2]).not.toContain("[%crreview]");
+    test("a game from another start position is reported outside; games from two other starts leave no tree", async () => {
+        const later = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+        const other = "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1";
+        expect(
+            await run(harness(fileOf([colored(["e4"], "white")])), [
+                colored(["e5"], "white", later),
+            ]),
+        ).toMatchObject({ status: "added", outside: { color: 0, start: 1 }, noTree: false });
+        expect(
+            await run(harness(fileOf([colored(["e5"], "white", later)])), [
+                colored(["d5"], "white", other),
+            ]),
+        ).toMatchObject({ status: "added", noTree: true });
     });
 
-    test("an unconfirmed write is uncertain", async () => {
-        mocks.writeFileGame.mockResolvedValueOnce({ stamp: null, revision: "r2" });
-        expect(await run(line(["e4", "c5"]))).toEqual({ status: "uncertain" });
-        mocks.writeFileGame.mockRejectedValueOnce({
+    test("a game over 10 MiB, and a tree over its depth, refuse without a write", async () => {
+        const one = [colored(["e4"], "white")];
+        const large = line(["d4"]);
+        // Many comments, so no line passes the line bound before the game passes its own.
+        large.root.children[0].comment = Array.from({ length: 11 }, () =>
+            "x".repeat(1024 * 1024 - 64),
+        ).join("\n");
+        expect(await run(harness(fileOf(one)), [large])).toEqual({
+            status: "bound",
+            bound: "game-bytes",
+        });
+        const shuffle = ["Nf3", "Nf6", "Ng1", "Ng8"];
+        const deep = line(Array.from({ length: 2052 }, (_, ply) => shuffle[ply % 4]));
+        expect(await run(harness(fileOf(one)), [deep])).toEqual({
+            status: "bound",
+            bound: "max-depth",
+        });
+        expect(mocks.applyFileBatch).not.toHaveBeenCalled();
+    });
+
+    test("the games are taken from the fresh document; nothing to add writes nothing", async () => {
+        const black = colored(["e4", "c5"], "black");
+        const seen: string[] = [];
+        await run(harness(fileOf([black])), (document) => {
+            seen.push(document.color);
+            return [];
+        });
+        expect(seen).toEqual(["black"]);
+        expect(mocks.applyFileBatch).not.toHaveBeenCalled();
+    });
+
+    test("a cancelled append writes nothing; an uncertain one is reported, never retried", async () => {
+        const controller = new AbortController();
+        controller.abort();
+        expect(
+            await run(harness(fileOf([line(["e4"])])), [line(["d4"])], controller.signal),
+        ).toEqual({ status: "cancelled" });
+        expect(mocks.applyFileBatch).not.toHaveBeenCalled();
+        mocks.applyFileBatch.mockRejectedValueOnce({
             tag: "backend-error",
             category: "durability",
             message: "fsync",
         });
-        expect(await run(line(["e4", "c5"]))).toEqual({ status: "uncertain" });
+        expect(await run(harness(fileOf([line(["e4"])])), [line(["d4"])])).toMatchObject({
+            status: "uncertain",
+        });
+        expect(mocks.applyFileBatch).toHaveBeenCalledOnce();
     });
 
-    test("cancellation before the write throws and writes nothing", async () => {
-        const controller = new AbortController();
-        mocks.parsePGNWithLossReport.mockImplementation(async () => {
-            controller.abort();
-            return { tree: target, losses: [] };
+    test("an unreadable file is unavailable", async () => {
+        const error = { category: "io", message: "gone" } as never;
+        expect(await run(harness({ status: "unavailable", error }), [line(["d4"])])).toEqual({
+            status: "unavailable",
+            error,
         });
-        await expect(run(line(["e4", "c5"]), () => [], controller.signal)).rejects.toMatchObject(
-            cancellationError(),
-        );
-        expect(mocks.writeFileGame).not.toHaveBeenCalled();
     });
 });

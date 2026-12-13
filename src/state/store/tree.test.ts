@@ -31,7 +31,6 @@ import {
     setUnsavedScoresheetPhotos,
 } from "@/state/scoresheetPhotos";
 import { positionFromFen } from "@/utils/chessops";
-import { mergeIntoRepertoire } from "@/utils/repertoireImport";
 import * as sound from "@/utils/sound";
 import {
     closeTreeStore,
@@ -3507,113 +3506,6 @@ test("continueScoresheet preserves clocks on after-stop and rescues clocks on af
     keptStore.getState().continueScoresheet();
     expect(getNodeAtPath(keptStore.getState().root, [0, 0]).clock).toBe(5300);
     expect(getNodeAtPath(keptStore.getState().root, [0, 1]).clock).toBe(5340);
-});
-
-test("applyRepertoireImport applies a finished merge as one undo step, marks dirty, and keeps cursor valid", () => {
-    const initial = defaultTree();
-    const e4 = addMove(initial.root, "e2e4");
-    addMove(e4, "e7e5");
-    initial.position = [0, 0];
-    const store = createTreeStore(undefined, initial);
-
-    const game1 = defaultTree();
-    const g1e4 = addMove(game1.root, "e2e4");
-    addMove(g1e4, "c7c5");
-
-    const game2 = defaultTree();
-    const g2d4 = addMove(game2.root, "d2d4");
-    addMove(g2d4, "d7d5");
-
-    const snapshot = store.getState();
-    const merged = mergeIntoRepertoire(snapshot, [game1, game2]);
-    expect(merged.ok).toBe(true);
-    if (!merged.ok) throw new Error("Expected merge to succeed");
-
-    const applied = store
-        .getState()
-        .applyRepertoireImport(snapshot.documentId, snapshot.root, snapshot.headers, merged);
-    expect(applied).toBe(true);
-    expect(merged.report).toEqual({ added: 3, unplaced: 0 });
-    expect(store.getState().dirty).toBe(true);
-    expect(store.getState().history.past).toHaveLength(1);
-    expect(store.getState().position).toEqual([0, 0]);
-    expect(getNodeAtPath(store.getState().root, [0, 0]).san).toBe("e5");
-    // 1. d4 is added beside 1. e4 with no "for review" mark (2026-12-02).
-    expect(JSON.stringify(getNodeAtPath(store.getState().root, [1]))).not.toMatch(/review/i);
-
-    // One undo restores the entire pre-import tree.
-    store.getState().undo();
-    expect(store.getState().root.children).toHaveLength(1);
-    expect(store.getState().root.children[0].children).toHaveLength(1);
-    expect(store.getState().position).toEqual([0, 0]);
-});
-
-test("applyRepertoireImport no-op and stale snapshot change nothing (no history, dirty unchanged)", () => {
-    const initial = defaultTree();
-    const e4 = addMove(initial.root, "e2e4");
-    addMove(e4, "e7e5");
-    const store = createTreeStore(undefined, initial);
-
-    // No-op: identical game already present (changed === false).
-    const duplicate = defaultTree();
-    const de4 = addMove(duplicate.root, "e2e4");
-    addMove(de4, "e7e5");
-    const snap1 = store.getState();
-    const noopMerged = mergeIntoRepertoire(snap1, [duplicate]);
-    expect(noopMerged.ok).toBe(true);
-    if (!noopMerged.ok) throw new Error("Expected no-op merge to succeed");
-    expect(
-        store
-            .getState()
-            .applyRepertoireImport(snap1.documentId, snap1.root, snap1.headers, noopMerged),
-    ).toBe(true);
-    expect(store.getState().dirty).toBe(false);
-    expect(store.getState().history.past).toHaveLength(0);
-
-    // Prepare a real merge against snap1, then mutate the store before applying.
-    const extra = defaultTree();
-    addMove(extra.root, "d2d4");
-    const realMerged = mergeIntoRepertoire(snap1, [extra]);
-    expect(realMerged.ok).toBe(true);
-    if (!realMerged.ok) throw new Error("Expected merge to succeed");
-
-    // Stale documentId -> rejected without changing state.
-    expect(
-        store
-            .getState()
-            .applyRepertoireImport(snap1.documentId + 1, snap1.root, snap1.headers, realMerged),
-    ).toBe(false);
-    expect(store.getState().dirty).toBe(false);
-    expect(store.getState().history.past).toHaveLength(0);
-    expect(store.getState().root.children).toHaveLength(1);
-
-    // Stale root (same documentId, tree edited while import was in flight) -> rejected.
-    store.getState().makeMove({ payload: "c4" });
-    const historyAfterEdit = store.getState().history.past.length;
-    expect(
-        store
-            .getState()
-            .applyRepertoireImport(snap1.documentId, snap1.root, snap1.headers, realMerged),
-    ).toBe(false);
-    expect(store.getState().history.past).toHaveLength(historyAfterEdit);
-    expect(store.getState().root.children.map((c) => c.san)).toEqual(["e4", "c4"]);
-
-    // Stale headers (setHeaders between snapshot and apply) -> rejected, never reverts headers.
-    const snap2 = store.getState();
-    const extra2 = defaultTree();
-    addMove(extra2.root, "f2f4");
-    const merged2 = mergeIntoRepertoire(snap2, [extra2]);
-    expect(merged2.ok).toBe(true);
-    if (!merged2.ok) throw new Error("Expected merge to succeed");
-    store.getState().setHeaders({ ...snap2.headers, white: "Carlsen" });
-    const historyAfterHeaders = store.getState().history.past.length;
-    expect(
-        store
-            .getState()
-            .applyRepertoireImport(snap2.documentId, snap2.root, snap2.headers, merged2),
-    ).toBe(false);
-    expect(store.getState().headers.white).toBe("Carlsen");
-    expect(store.getState().history.past).toHaveLength(historyAfterHeaders);
 });
 
 test("setClock refuses the root and invalid values, sets/clears valid clocks, and undoes per step", () => {

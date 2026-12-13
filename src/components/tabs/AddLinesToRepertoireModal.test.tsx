@@ -1,43 +1,47 @@
 import { MantineProvider } from "@mantine/core";
-import i18n from "i18next";
 import { createStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { StoreApi } from "zustand";
 import type { FileMetadata } from "@/components/files/file";
 import { initializeI18n } from "@/i18n";
-import { cancellationError } from "@/platform/tauri";
-import { fileWorkspaceAtom } from "@/state/atoms";
-import type { TreeStoreState } from "@/state/store/tree";
+import { fileWorkspaceAtom, tabsAtom } from "@/state/atoms";
+import { buildDocument, type RepertoireDocument } from "@/state/repertoireDocument";
+import { createTreeStore, type TreeStoreState } from "@/state/store/tree";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { stubScrollIntoView } from "@/tests/scrollIntoView";
 import { chooseSelectOption } from "@/tests/select";
-import type { AddLinesOutcome } from "@/utils/fileGameWrite";
 import type { Tab } from "@/utils/tabs";
-import { defaultTree } from "@/utils/treeReducer";
+import { defaultTree, type TreeState } from "@/utils/treeReducer";
 
 const mocks = vi.hoisted(() => ({
   listing: vi.fn(),
-  target: vi.fn(),
-  addLines: vi.fn(),
   notify: vi.fn(),
+  applyFileBatch: vi.fn(),
+  scanBlockingTabs: vi.fn(),
+  documents: new Map<string, unknown>(),
 }));
 vi.mock("@/components/library/useWorkspaceListing", () => ({
   useWorkspaceListing: mocks.listing,
 }));
-vi.mock("@/components/files/repertoireColor", async (original) => ({
-  ...(await original<typeof import("@/components/files/repertoireColor")>()),
-  repertoireLinesTarget: mocks.target,
+vi.mock("@/state/quitGate", () => ({ scanBlockingTabs: mocks.scanBlockingTabs }));
+vi.mock("@/state/repertoireDocument", async (original) => ({
+  ...(await original<typeof import("@/state/repertoireDocument")>()),
+  acquireRepertoireDocument: (handle: { id: { id: string } }) => ({
+    document: async () => mocks.documents.get(handle.id.id),
+    refresh: async () => mocks.documents.get(handle.id.id),
+    release: () => undefined,
+  }),
 }));
-vi.mock("@/utils/fileGameWrite", async (original) => ({
-  ...(await original<typeof import("@/utils/fileGameWrite")>()),
-  addLinesToFileGame: mocks.addLines,
+vi.mock("@/utils/files", async (original) => ({
+  ...(await original<typeof import("@/utils/files")>()),
+  applyFileBatch: mocks.applyFileBatch,
 }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notify } }));
 
-import AddLinesToRepertoireModal, { addLinesRefusalMessage } from "./AddLinesToRepertoireModal";
+import AddLinesToRepertoireModal from "./AddLinesToRepertoireModal";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -65,29 +69,57 @@ const game = file("A game", 4, "game");
 const unreadable = { ...file("Unreadable", 2), readError: "io" } as FileMetadata;
 const empty = file("Empty", 0);
 const workspace = { id: { id: "workspace" }, kind: "fileWorkspace" } as const;
-// The board is either chapter 2 of "Black chapters" or the one game of "Own tree": one tab for
-// each case.
+// The board is game 2 of "Black chapters".
 const chapterTab = {
   value: "board",
   name: "Board",
   type: "analysis",
   gameOrigin: { kind: "file", file: chapters, gameNumber: 1 },
 } as unknown as Tab;
-const ownTreeTab = {
-  ...chapterTab,
-  gameOrigin: { kind: "file", file: own, gameNumber: 0 },
-} as unknown as Tab;
 
-const source = defaultTree();
+/** The board: 1. Nf3 d5 played as White, with a section of its own file and its own Start. */
+function board(orientation?: "white" | "black"): TreeState {
+  const built = createTreeStore();
+  built.getState().makeMoves({ payload: ["Nf3", "d5"] });
+  const state = built.getState();
+  return {
+    ...defaultTree(),
+    root: state.root,
+    headers: {
+      ...state.headers,
+      event: "Analysis",
+      start: [0],
+      other: { Section: "Old section", Annotator: "Me" },
+      ...(orientation ? { orientation } : {}),
+    },
+  };
+}
+let source = board("white");
 const store = { getState: () => source } as unknown as StoreApi<TreeStoreState>;
+
+function fileOf(trees: TreeState[]): RepertoireDocument {
+  return buildDocument(
+    "r1",
+    trees.map((tree, index) => ({ index, stamp: `s${index}`, parsed: { tree, losses: [] } })),
+    null,
+    trees.length,
+    100,
+  );
+}
+function blackGame(): TreeState {
+  const tree = defaultTree();
+  tree.headers = { ...tree.headers, orientation: "black" };
+  return tree;
+}
 
 let container: HTMLDivElement;
 let root: Root;
 const onClose = vi.fn();
 
-async function render(tab: Tab) {
+async function render(tab: Tab, tabs: Tab[] = [tab]) {
   const atoms = createStore();
   atoms.set(fileWorkspaceAtom, workspace);
+  atoms.set(tabsAtom, tabs);
   await act(async () => {
     root.render(
       <Provider store={atoms}>
@@ -107,17 +139,12 @@ beforeEach(async () => {
     error: undefined,
     isLoading: false,
   });
-  mocks.target.mockImplementation(async (picked: FileMetadata) =>
-    picked.numGames === 1
-      ? { chapters: [{ game: 0, title: undefined }] }
-      : {
-          chapters: [
-            { game: 0, title: "Sicilian" },
-            { game: 1, title: "French" },
-            { game: 2, title: undefined },
-          ],
-        },
-  );
+  mocks.scanBlockingTabs.mockReturnValue([]);
+  mocks.applyFileBatch.mockResolvedValue({ revision: "r2", stamps: [] });
+  mocks.documents.clear();
+  mocks.documents.set("White tree", fileOf([blackGame()]));
+  mocks.documents.set("Empty", fileOf([]));
+  source = board("white");
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -157,63 +184,97 @@ const submit = () =>
     (button) => button.textContent === "Add lines",
   )!;
 
-test("offers readable repertoire files with games only, never one whose only game is this board's", async () => {
-  await render(ownTreeTab);
+const appended = () => mocks.applyFileBatch.mock.calls[0]?.[2]?.append?.[0] as string | undefined;
+
+test("offers every readable repertoire file but the board's own, empty ones included; no game picker", async () => {
+  await render(chapterTab);
   await openSelect("Repertoire");
-  expect(options("Repertoire")).toEqual(["Black chapters", "White tree"]);
+  expect(options("Repertoire")).toEqual(["White tree", "Own tree", "Empty"]);
+  expect(dialog().textContent).not.toContain("Chapter");
 });
 
-test("a repertoire's tree tab never offers its own file: the tree holds every game of it", async () => {
+test("a repertoire's tree tab never offers its own file", async () => {
   const treeTab = {
     ...chapterTab,
     gameOrigin: { kind: "repertoireTree", file: chapters },
   } as unknown as Tab;
   await render(treeTab);
   await openSelect("Repertoire");
-  expect(options("Repertoire")).toEqual(["White tree", "Own tree"]);
+  expect(options("Repertoire")).toEqual(["White tree", "Own tree", "Empty"]);
 });
 
-test("a chapter repertoire offers its chapters except this board's own and writes to the picked one", async () => {
-  mocks.addLines.mockResolvedValue({ status: "added", added: 3 });
+test("the board is added as a new game in the repertoire's colour, without its section or Start (CR-3)", async () => {
   await render(chapterTab);
   expect(submit().disabled).toBe(true);
-  await pick("Repertoire", "Black chapters");
-  expect(mocks.target).toHaveBeenCalledWith(chapters);
-  await openSelect("Chapter");
-  expect(options("Chapter")).toEqual(["Sicilian", "Chapter 3"]);
-  await pick("Chapter", "Chapter 3");
+  await pick("Repertoire", "White tree");
   await act(async () => submit().click());
-  expect(mocks.addLines).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ handle: chapters.handle, gameNumber: 2, source }),
-  );
+  expect(mocks.applyFileBatch).toHaveBeenCalledOnce();
+  const [handle, revision, batch] = mocks.applyFileBatch.mock.calls[0];
+  expect(handle).toEqual(tree.handle);
+  expect(revision).toBe("r1");
+  expect(batch.delete).toEqual([]);
+  expect(batch.replace).toEqual([]);
+  expect(batch.append).toHaveLength(1);
+  expect(appended()).toContain('[Orientation "black"]');
+  expect(appended()).toContain('[Annotator "Me"]');
+  expect(appended()).not.toContain("Section");
+  expect(appended()).not.toContain("[Start");
+  expect(appended()).toContain("1. Nf3 d5");
   expect(mocks.notify).toHaveBeenCalledWith(
     expect.objectContaining({
       title: "Lines added",
-      message: "Added to “Black chapters”. New moves: 3",
+      message: expect.stringContaining("Added to “White tree” as game 2."),
     }),
   );
   expect(onClose).toHaveBeenCalledOnce();
 });
 
-test("a one-game repertoire, tagged single-tree once or not, needs no chapter: its game is the target; a refusal stays in the dialog", async () => {
-  mocks.addLines.mockResolvedValue({ status: "unplaced" });
+test("a target without a coloured game takes the board's colour", async () => {
+  source = board("black");
   await render(chapterTab);
-  await pick("Repertoire", "White tree");
-  expect(dialog().textContent).not.toContain("Chapter");
+  await pick("Repertoire", "Empty");
   await act(async () => submit().click());
-  expect(mocks.addLines).toHaveBeenCalledWith(
-    expect.objectContaining({ handle: tree.handle, gameNumber: 0 }),
-  );
-  expect(dialog().querySelector('[role="alert"]')?.textContent).toBe(
-    "The starting position of this board does not occur in this repertoire. Nothing was written.",
-  );
-  expect(onClose).not.toHaveBeenCalled();
-  expect(mocks.notify).not.toHaveBeenCalled();
+  expect(appended()).toContain('[Orientation "black"]');
 });
 
-test("a failed write is reported even after Cancel; a cancellation stays quiet", async () => {
+test("a target whose tree tab holds unsaved changes refuses in the dialog, naming it", async () => {
+  const targetTree = {
+    value: "target-tree",
+    name: "White tree (tree)",
+    type: "analysis",
+    gameOrigin: { kind: "repertoireTree", file: tree },
+  } as unknown as Tab;
+  mocks.scanBlockingTabs.mockImplementation((tabs: Tab[]) =>
+    tabs
+      .filter((candidate) => candidate.value === "target-tree")
+      .map((candidate) => ({ value: candidate.value, name: candidate.name })),
+  );
+  await render(chapterTab, [chapterTab, targetTree]);
+  await pick("Repertoire", "White tree");
+  await act(async () => submit().click());
+  expect(mocks.applyFileBatch).not.toHaveBeenCalled();
+  expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("White tree (tree)");
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test("a game the native command refuses is named in the dialog", async () => {
+  mocks.applyFileBatch.mockRejectedValueOnce({
+    tag: "backend-error",
+    category: "resource-limit",
+    message: "too large",
+    pgnBatch: { game: 1, reason: "tooLarge" },
+  });
+  await render(chapterTab);
+  await pick("Repertoire", "White tree");
+  await act(async () => submit().click());
+  expect(dialog().querySelector('[role="alert"]')?.textContent).toBe(
+    "Game 2 is larger than a game may be. Nothing was written.",
+  );
+});
+
+test("a failed write is reported even after Cancel", async () => {
   let fail!: (cause: unknown) => void;
-  mocks.addLines.mockImplementationOnce(
+  mocks.applyFileBatch.mockImplementationOnce(
     () =>
       new Promise((_, reject) => {
         fail = reject;
@@ -222,7 +283,6 @@ test("a failed write is reported even after Cancel; a cancellation stays quiet",
   await render(chapterTab);
   await pick("Repertoire", "White tree");
   await act(async () => submit().click());
-  // The write has started; Cancel cannot stop it, and its failure must still be shown.
   const cancel = Array.from(dialog().querySelectorAll<HTMLButtonElement>("button")).find(
     (button) => button.textContent === "Cancel",
   )!;
@@ -231,26 +291,21 @@ test("a failed write is reported even after Cancel; a cancellation stays quiet",
   expect(mocks.notify).toHaveBeenCalledWith(
     expect.objectContaining({ title: "Error", message: expect.stringContaining("disk full") }),
   );
-  mocks.notify.mockClear();
-  mocks.addLines.mockRejectedValueOnce(cancellationError());
-  await act(async () => submit().click());
-  expect(mocks.notify).not.toHaveBeenCalled();
-  expect(onClose).not.toHaveBeenCalled();
 });
 
-test("an outcome that arrives after the dialog is gone is still shown", async () => {
-  let settle!: (outcome: AddLinesOutcome) => void;
-  mocks.addLines.mockImplementationOnce(
+test("an uncertain outcome that arrives after the dialog is gone is still shown", async () => {
+  let settle!: (cause: unknown) => void;
+  mocks.applyFileBatch.mockImplementationOnce(
     () =>
-      new Promise((resolve) => {
-        settle = resolve;
+      new Promise((_, reject) => {
+        settle = reject;
       }),
   );
   await render(chapterTab);
   await pick("Repertoire", "White tree");
   await act(async () => submit().click());
   await act(async () => root.render(null));
-  await act(async () => settle({ status: "uncertain" }));
+  await act(async () => settle({ tag: "backend-error", category: "durability", message: "fsync" }));
   expect(mocks.notify).toHaveBeenCalledWith(
     expect.objectContaining({
       color: "warning",
@@ -259,73 +314,74 @@ test("an outcome that arrives after the dialog is gone is still shown", async ()
   );
 });
 
-test("a picked chapter that a refreshed listing no longer offers falls back to the first one", async () => {
+test("a target whose games carry no colour of their own takes the board's colour", async () => {
+  // One usable game without a colour: the repertoire reads as white, but nothing says so.
+  mocks.documents.set("White tree", fileOf([defaultTree()]));
+  source = board("black");
   await render(chapterTab);
-  await pick("Repertoire", "Black chapters");
-  await pick("Chapter", "Chapter 3");
-  // The file lost its third game: the index now reads two chapters.
-  mocks.target.mockResolvedValue({
-    chapters: [
-      { game: 0, title: "Sicilian" },
-      { game: 1, title: "French" },
-    ],
-  });
-  mocks.listing.mockReturnValue({
-    data: [{ ...chapters, numGames: 2 }, tree],
-    error: undefined,
-    isLoading: false,
-  });
-  await render(chapterTab);
-  await act(async () => {});
-  mocks.addLines.mockResolvedValue({ status: "nothing-new" });
+  await pick("Repertoire", "White tree");
   await act(async () => submit().click());
-  expect(mocks.addLines).toHaveBeenCalledWith(expect.objectContaining({ gameNumber: 0 }));
+  expect(appended()).toContain('[Orientation "black"]');
 });
 
-test("a file the listing still counts two games in but the index reads as only this board's game is no target", async () => {
-  mocks.listing.mockReturnValue({
-    data: [{ ...own, numGames: 2 }],
-    error: undefined,
-    isLoading: false,
+test("an uncertain write closes the dialog, so it is not tried again", async () => {
+  mocks.applyFileBatch.mockRejectedValueOnce({
+    tag: "backend-error",
+    category: "durability",
+    message: "fsync",
   });
-  mocks.target.mockResolvedValue({ chapters: [{ game: 0, title: undefined }] });
-  await render(ownTreeTab);
-  await pick("Repertoire", "Own tree");
-  expect(mocks.target).toHaveBeenCalled();
-  expect(submit().disabled).toBe(true);
+  await render(chapterTab);
+  await pick("Repertoire", "White tree");
+  await act(async () => submit().click());
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ color: "warning" }));
 });
 
-describe("addLinesRefusalMessage", () => {
-  test.each<[Exclude<AddLinesOutcome, { status: "added" }>, string]>([
-    [
-      { status: "blocked", tab: { value: "t", name: "Najdorf", uninspectable: false } },
-      "“Najdorf” has unsaved changes, a conflict or cannot be checked. Save or close it first.",
-    ],
-    [{ status: "missing" }, "This repertoire game is no longer in its file. Nothing was written."],
-    [{ status: "too-large" }, "This repertoire game is too large to read. Nothing was written."],
-    [
-      { status: "lossy" },
-      "This repertoire game contains moves or comments ChessRiddle Studio cannot keep, so nothing was written.",
-    ],
-    [
-      { status: "nothing-new" },
-      "This repertoire already holds every move and comment of this board. Nothing was written.",
-    ],
-    [
-      { status: "stale" },
-      "The repertoire changed while the lines were being added. Nothing was written. Try again.",
-    ],
-    [
-      { status: "uncertain" },
-      "The change was saved, but the save could not be fully confirmed. Do not retry.",
-    ],
-  ])("%o", (outcome, message) => {
-    expect(addLinesRefusalMessage(outcome, i18n.t.bind(i18n))).toBe(message);
-  });
+test("a coloured game the repertoire cannot use gives no colour to follow", async () => {
+  const lossy = blackGame();
+  mocks.documents.set(
+    "White tree",
+    buildDocument(
+      "r1",
+      [{ index: 0, stamp: "s0", parsed: { tree: lossy, losses: ["x"] } }],
+      null,
+      1,
+      10,
+    ),
+  );
+  source = board("black");
+  await render(chapterTab);
+  await pick("Repertoire", "White tree");
+  await act(async () => submit().click());
+  expect(appended()).toContain('[Orientation "black"]');
+});
 
-  test("a bound refusal uses the merge's own bound message", () => {
-    expect(
-      addLinesRefusalMessage({ status: "refused", reason: "max-bytes" }, i18n.t.bind(i18n)),
-    ).toBe(i18n.t("Repertoire.Import.Error.MaxBytes"));
-  });
+test("a new game outside the tree is reported with a warning that stays", async () => {
+  // The board starts after 1. e4; the target's tree starts from the standard position.
+  const later = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+  const built = createTreeStore(undefined, defaultTree(later));
+  built.getState().makeMoves({ payload: ["e5"] });
+  source = {
+    ...defaultTree(later),
+    root: built.getState().root,
+    headers: built.getState().headers,
+  };
+  const standard = createTreeStore();
+  standard.getState().makeMoves({ payload: ["d4"] });
+  mocks.documents.set(
+    "White tree",
+    fileOf([
+      {
+        ...defaultTree(),
+        root: standard.getState().root,
+        headers: { ...standard.getState().headers, orientation: "white" },
+      },
+    ]),
+  );
+  await render(chapterTab);
+  await pick("Repertoire", "White tree");
+  await act(async () => submit().click());
+  expect(mocks.notify).toHaveBeenCalledWith(
+    expect.objectContaining({ color: "warning", autoClose: false, title: "Lines added" }),
+  );
 });

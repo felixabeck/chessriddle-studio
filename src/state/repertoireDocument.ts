@@ -63,6 +63,8 @@ export type RepertoireDocument =
           complete: boolean;
           /** The number of games in the file at this revision, also those a bound left unread. */
           gameCount: number;
+          /** The UTF-8 bytes of the games read (all of the file's game text when `complete`). */
+          bytes: number;
           color: RepertoireColor;
           /** The merged tree of the member games, or why there is none. */
           tree: TreeState | null;
@@ -114,6 +116,7 @@ export function buildDocument(
     read: readonly ReadGame[],
     stop: DocumentBound | null,
     gameCount: number = read.length,
+    bytes = 0,
 ): Extract<RepertoireDocument, { status: "ready" }> {
     const games: DocumentGame[] = read.map(({ index, stamp, parsed, reason }) => {
         let unusable = reason;
@@ -142,6 +145,7 @@ export function buildDocument(
         games,
         complete: stop === null,
         gameCount,
+        bytes,
         color,
     };
     if (stop !== null) return { ...base, tree: null, noTree: { reason: "bound", bound: stop } };
@@ -220,10 +224,10 @@ async function readOnce(
     const total = await tauri.countPgnGames(handle, options);
     const read: ReadGame[] = [];
     let stop: DocumentBound | null = null;
+    let bytes = 0;
     if (total > REPERTOIRE_BOUNDS.games) {
         stop = "games";
     } else {
-        let bytes = 0;
         try {
             pages: for await (const page of readPgnGamePages({
                 handle,
@@ -284,7 +288,35 @@ async function readOnce(
     for (const stamp of parsedByStamp.keys()) {
         if (!stamps.has(stamp)) parsedByStamp.delete(stamp);
     }
-    return buildDocument(revision, read, stop, total);
+    return buildDocument(revision, read, stop, total, bytes);
+}
+
+/**
+ * The document the file would have with `added` appended after its games (f-20261212-07, G2):
+ * colour, start position, tree bounds and which games join the tree, judged on the file an append
+ * produces. Requires a complete document; the games already read are reused, not parsed again.
+ * Its `bytes` stay those of the games read: the added games have no file text yet, and the caller
+ * measures the text it writes.
+ */
+export function prospectiveDocument(
+    document: Extract<RepertoireDocument, { status: "ready" }>,
+    added: readonly TreeState[],
+): Extract<RepertoireDocument, { status: "ready" }> {
+    const read: ReadGame[] = document.games.map((game) => ({
+        index: game.index,
+        stamp: game.stamp,
+        // A lossy game stays lossy; one that could not be read stays without a parse.
+        parsed: game.tree
+            ? { tree: game.tree, losses: game.reason === "lossy" ? ["lossy"] : [] }
+            : null,
+        ...(game.reason && game.reason !== "lossy" && game.reason !== "invalid-start"
+            ? { reason: game.reason }
+            : {}),
+    }));
+    for (const [offset, tree] of added.entries()) {
+        read.push({ index: document.gameCount + offset, stamp: "", parsed: { tree, losses: [] } });
+    }
+    return buildDocument(document.revision, read, null, read.length, document.bytes);
 }
 
 /**

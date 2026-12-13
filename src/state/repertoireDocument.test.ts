@@ -39,6 +39,7 @@ import {
     DOCUMENT_READ_ATTEMPTS,
     documentStamp,
     practiceColorOf,
+    prospectiveDocument,
     readRepertoireDocument,
     repertoireDocumentEntriesForTests,
     type RepertoireDocument,
@@ -512,5 +513,59 @@ describe("which games hold each node (f-20261212-08, C1)", () => {
 
         file.countOverride = 2_001;
         expect(await documentStamp(await read())).toBeNull();
+    });
+});
+
+describe("prospectiveDocument (f-20261212-07)", () => {
+    const parsed = async (pgn: string) => (await parsePGNWithLossReport(pgn)).tree;
+
+    test("the read records the bytes of the file's games", async () => {
+        file.games = [white("1. e4 e5"), black("1. d4 d5")];
+        const document = await read();
+        expect(document.bytes).toBe(
+            file.games.reduce((sum, pgn) => sum + new TextEncoder().encode(pgn).length, 0),
+        );
+    });
+
+    test("two black games added to a file of one white game turn its tree black", async () => {
+        file.games = [white("1. e4 e5")];
+        const document = await read();
+        const after = prospectiveDocument(document, [
+            await parsed(black("1. d4 d5")),
+            await parsed(black("1. c4 e5")),
+        ]);
+        expect(after.color).toBe("black");
+        expect(after.games.map((game) => [game.index, game.inTree, game.outside])).toEqual([
+            [0, false, "color"],
+            [1, true, undefined],
+            [2, true, undefined],
+        ]);
+        expect(sans(after.tree?.root)).toEqual(["d4", "d5", "c4", "e5"]);
+        // The games read are not parsed again.
+        expect(after.games[0].tree).toBe(document.games[0].tree);
+    });
+
+    test("a standard-start game makes the tree of a file whose games start elsewhere", async () => {
+        file.games = [white("2. Nf3", from(SICILIAN))];
+        const document = await read();
+        expect(getBoardState(document.tree!.root.fen)).toBe(getBoardState(SICILIAN));
+        const after = prospectiveDocument(document, [await parsed(white("1. d4 d5"))]);
+        expect(getBoardState(after.tree!.root.fen)).toBe(getBoardState(START));
+        expect(after.games.map((game) => [game.inTree, game.outside])).toEqual([
+            [false, "start"],
+            [true, undefined],
+        ]);
+    });
+
+    test("a lossy game stays out of the tree, as on disk", async () => {
+        file.games = [white("1. e4 e5"), white("1. d4 Qxd7")];
+        const document = await read();
+        expect(document.games[1].reason).toBe("lossy");
+        const after = prospectiveDocument(document, [await parsed(white("1. c4"))]);
+        expect(after.games.map((game) => [game.usable, game.reason ?? null, game.inTree])).toEqual([
+            [true, null, true],
+            [false, "lossy", false],
+            [true, null, true],
+        ]);
     });
 });

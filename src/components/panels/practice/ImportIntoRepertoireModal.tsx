@@ -1,26 +1,32 @@
 import { Button, Stack, Text } from "@mantine/core";
-import { useContext, useState } from "react";
+import { useSetAtom, useStore as useJotaiStore } from "jotai";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import AppModal from "@/components/common/AppModal";
-import { readCommandOutcome } from "@/components/boards/repertoireMode";
-import { TreeStateContext } from "@/components/common/TreeStateContext";
 import type { FileMetadata } from "@/components/files/file";
 import {
-  notifyRepertoireImportSuccess,
+  notifyRepertoireGames,
+  reportRepertoireAppend,
   repertoireImportErrorMessage,
-  repertoireMergeRefusalMessage,
 } from "@/components/tabs/createRepertoireFromPgn";
 import { PgnSourceControl } from "@/components/tabs/PgnSourceControl";
 import { useAbortableAction } from "@/hooks/useAbortableAction";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
-import { errorUnlessCancelled, normalizeError } from "@/platform/errors";
-import {
-  createRepertoireMerger,
-  readRepertoireSource,
-  type RepertoireImportSource,
-} from "@/utils/repertoireImport";
+import { errorUnlessCancelled } from "@/platform/errors";
+import { tabsAtom } from "@/state/atoms";
+import { REPERTOIRE_BOUNDS } from "@/state/repertoireIndex";
+import { useOwnerTab } from "@/state/tabScope";
+import { serializeTree, utf8ByteLength } from "@/utils/chess";
+import { appendFileGames } from "@/utils/fileGameWrite";
+import { readRepertoireSource, type RepertoireImportSource } from "@/utils/repertoireImport";
+import { getTabDestinationFile } from "@/utils/tabs";
+import type { TreeState } from "@/utils/treeReducer";
 
-/** Modal for importing PGN games into the currently open repertoire tab. */
+/**
+ * "Import PGN" of a repertoire (f-20261212-07, G2): every game of the PGN that can be read and
+ * saved without loss is added to the repertoire's file as its own game, in one write; the others
+ * are left out and named. The tree of the file is built from its games again afterwards.
+ */
 export function ImportIntoRepertoireModal({
   opened,
   onClose,
@@ -29,102 +35,75 @@ export function ImportIntoRepertoireModal({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const store = useContext(TreeStateContext)!;
+  const [currentTab] = useOwnerTab();
+  const workspace = useJotaiStore();
+  const setTabs = useSetAtom(tabsAtom);
   const [file, setFile] = useState<FileMetadata | null>(null);
   const [pgn, setPgn] = useState("");
   const [error, setError] = useState("");
   const { canCancel, abort, runAbortable } = useAbortableAction(opened);
   const { pending, run, isMounted } = useSingleFlight();
+  const target = getTabDestinationFile(currentTab);
 
   async function handleSubmit() {
-    if (!file && pgn.trim() === "") return;
-
-    const snapshot = store.getState();
-    const submittedDocumentId = snapshot.documentId;
-    const submittedRoot = snapshot.root;
-    const submittedHeaders = snapshot.headers;
+    if ((!file && pgn.trim() === "") || !target) return;
     const source: RepertoireImportSource = file ? { kind: "file", file } : { kind: "text", pgn };
-    const isStale = () => {
-      const live = store.getState();
-      return (
-        live.documentId !== submittedDocumentId ||
-        live.root !== submittedRoot ||
-        live.headers !== submittedHeaders
-      );
-    };
 
     await run(() =>
       runAbortable(async (signal) => {
         setError("");
-        const merger = createRepertoireMerger(snapshot);
+        const trees: TreeState[] = [];
+        const leftOut: number[] = [];
+        let bytes = 0;
         let readResult;
         try {
           readResult = await readRepertoireSource(source, {
             signal,
-            onGame: merger.add,
+            lossless: true,
+            onSkipped: (index) => leftOut.push(index),
+            onGame: (tree) => {
+              // No more of the source is held than a repertoire may hold.
+              bytes += utf8ByteLength(serializeTree(tree));
+              if (bytes > REPERTOIRE_BOUNDS.bytes) return "max-bytes";
+              trees.push(tree);
+              return null;
+            },
           });
         } catch (err) {
-          if (errorUnlessCancelled(err) === null || signal.aborted) {
-            return;
-          }
-          if (!isMounted() || isStale()) {
-            return;
-          }
+          if (errorUnlessCancelled(err) === null || signal.aborted || !isMounted()) return;
           setError(repertoireImportErrorMessage(err, t));
           return;
         }
 
-        if (!isMounted() || signal.aborted || isStale()) {
-          return;
-        }
-
-        const merged = merger.finish();
-        if (!merged.ok) {
-          setError(repertoireMergeRefusalMessage(merged.reason, t));
-          return;
-        }
-
-        // Read refuses a command while an earlier one is being saved: the import waits for it.
-        while (store.getState().editMode === "read" && store.getState().readCommandSave !== null) {
-          const earlier = readCommandOutcome(store);
-          if (!earlier) break;
-          await earlier;
-          if (!isMounted() || signal.aborted || isStale()) return;
-        }
-        const reading = store.getState().editMode === "read";
-        const earlierSave = readCommandOutcome(store);
-        const applied = store
-          .getState()
-          .applyRepertoireImport(submittedDocumentId, submittedRoot, submittedHeaders, merged);
-        if (!applied) {
-          return;
-        }
-        // In Read the import is saved at once: report it only once it is saved, and keep the
-        // dialog with its PGN when the save failed and the import was taken back.
-        const save = readCommandOutcome(store);
-        if (reading && save !== null && save !== earlierSave) {
-          const outcome = await save;
-          if (!isMounted()) return;
-          if (outcome.kind === "taken-back") {
-            const reason = outcome.error ? normalizeError(outcome.error).message : "";
-            setError(`${t("Repertoire.Mode.ImportNotSaved")} ${reason}`.trim());
-            return;
-          }
-          if (outcome.kind !== "saved") {
+        await reportRepertoireAppend({
+          append: () =>
+            appendFileGames({
+              handle: target.handle,
+              games: () => trees,
+              setTabs,
+              getTabs: () => workspace.get(tabsAtom),
+              unavailableMessage: t("FileFreshness.GameNoLongerInFile"),
+              signal,
+            }),
+          t,
+          title: t("Board.Practice.Build.ImportPgnTitle"),
+          isMounted,
+          setError,
+          close: () => {
+            setFile(null);
+            setPgn("");
             onClose();
-            return;
-          }
-        }
-
-        notifyRepertoireImportSuccess(t, {
-          read: readResult.read,
-          skipped: readResult.skipped,
-          report: merged.report,
+          },
+          // The write checks the file's tabs again, which may close this dialog with its panel:
+          // the report is a notice either way.
+          onAdded: (outcome) =>
+            notifyRepertoireGames(t, {
+              read: readResult.read,
+              skipped: readResult.skipped,
+              leftOut,
+              added: { name: target.name, outside: outcome.outside, noTree: outcome.noTree },
+            }),
         });
-        setFile(null);
-        setPgn("");
-        setError("");
-        onClose();
       }),
     );
   }
@@ -165,7 +144,7 @@ export function ImportIntoRepertoireModal({
         <Button
           fullWidth
           loading={pending}
-          disabled={(!file && pgn.trim() === "") || pending}
+          disabled={(!file && pgn.trim() === "") || pending || !target}
           onClick={() => void handleSubmit()}
         >
           {pending ? t("Import.Importing") : t("Home.Card.ImportGame.Button")}

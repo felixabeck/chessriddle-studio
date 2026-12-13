@@ -2,46 +2,50 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { LexPgnGamesOutcome } from "@/bindings";
-import type { ReadCommandOutcome } from "@/components/boards/repertoireMode";
-import { TreeStateContext } from "@/components/common/TreeStateContext";
-import { createTreeStore, type TreeStore } from "@/state/store/tree";
-import { defaultTree } from "@/utils/treeReducer";
+import type { Tab } from "@/state/workspaceTypes";
+import { defaultTree, type TreeState } from "@/utils/treeReducer";
 
 const mocks = vi.hoisted(() => ({
-  countPgnGames: vi.fn(),
-  fileRevision: vi.fn(),
-  lexPgn: vi.fn(),
   lexPgnGames: vi.fn(),
   notificationsShow: vi.fn(),
   pickPgnFile: vi.fn(),
-  readCommandOutcome: vi.fn(),
-  readGames: vi.fn(),
+  applyFileBatch: vi.fn(),
+  document: null as unknown,
+  scanBlockingTabs: vi.fn(),
+  tab: undefined as unknown,
 }));
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) => {
+      const shown = Object.entries(options ?? {})
+        .filter(([name]) => name !== "defaultValue")
+        .map(([, value]) => String(value));
+      return [key, ...shown].join(" ");
+    },
+  }),
+}));
 vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.notificationsShow },
 }));
-vi.mock("@/components/boards/repertoireMode", () => ({
-  readCommandOutcome: mocks.readCommandOutcome,
+vi.mock("@/state/tabScope", () => ({ useOwnerTab: () => [mocks.tab, vi.fn()] }));
+vi.mock("@/state/quitGate", () => ({ scanBlockingTabs: mocks.scanBlockingTabs }));
+vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/state/repertoireDocument")>()),
+  acquireRepertoireDocument: () => ({
+    document: async () => mocks.document,
+    refresh: async () => mocks.document,
+    release: () => undefined,
+  }),
 }));
 vi.mock("@/utils/files", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/files")>()),
   pickPgnFile: mocks.pickPgnFile,
+  applyFileBatch: mocks.applyFileBatch,
 }));
 vi.mock("@/platform/tauri", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/platform/tauri")>();
-  return {
-    ...actual,
-    tauri: {
-      ...actual.tauri,
-      countPgnGames: mocks.countPgnGames,
-      fileRevision: mocks.fileRevision,
-      lexPgn: mocks.lexPgn,
-      lexPgnGames: mocks.lexPgnGames,
-      readGames: mocks.readGames,
-    },
-  };
+  return { ...actual, tauri: { ...actual.tauri, lexPgnGames: mocks.lexPgnGames } };
 });
 vi.mock("@/components/common/AppModal", async () => ({
   default: (await import("@/tests/appModal")).PendingAppModal,
@@ -75,17 +79,67 @@ vi.mock("@mantine/core", () => ({
   Textarea: (props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...props} />,
 }));
 
+import { Provider, createStore } from "jotai";
+import { tabsAtom } from "@/state/atoms";
+import { buildDocument, type RepertoireDocument } from "@/state/repertoireDocument";
+import { createTreeStore } from "@/state/store/tree";
 import { ImportIntoRepertoireModal } from "./ImportIntoRepertoireModal";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+const file = {
+  type: "file" as const,
+  handle: { id: { id: "rep" }, kind: "fileWorkspace" as const },
+  name: "Reti.pgn",
+  numGames: 3,
+  metadata: { type: "repertoire" as const, tags: [] },
+  lastModified: 1,
+};
+const treeTab = {
+  value: "tree",
+  name: "Reti tree",
+  type: "analysis",
+  gameOrigin: { kind: "repertoireTree", file },
+} as unknown as Tab;
+
 let host: HTMLDivElement;
 let root: Root;
+let workspace: ReturnType<typeof createStore>;
+
+function game(moves: string[], color?: "white" | "black"): TreeState {
+  const store = createTreeStore();
+  store.getState().makeMoves({ payload: moves });
+  const state = store.getState();
+  return {
+    ...defaultTree(),
+    root: state.root,
+    headers: { ...state.headers, ...(color ? { orientation: color } : {}) },
+  };
+}
+
+function fileOf(trees: TreeState[], extra: Record<string, unknown> = {}): RepertoireDocument {
+  return {
+    ...buildDocument(
+      "r1",
+      trees.map((tree, index) => ({ index, stamp: `s${index}`, parsed: { tree, losses: [] } })),
+      null,
+      trees.length,
+      1000,
+    ),
+    ...extra,
+  } as RepertoireDocument;
+}
+
+const tokens = (...sans: string[]) => sans.map((value) => ({ type: "San" as const, value }));
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.fileRevision.mockResolvedValue("r1");
-  mocks.readCommandOutcome.mockReturnValue(null);
+  mocks.tab = treeTab;
+  mocks.scanBlockingTabs.mockReturnValue([]);
+  mocks.applyFileBatch.mockResolvedValue({ revision: "r2", stamps: [] });
+  mocks.document = fileOf([game(["e4"], "white"), game(["d4"], "white"), game(["c4"], "white")]);
+  workspace = createStore();
+  workspace.set(tabsAtom, [treeTab]);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -96,12 +150,12 @@ afterEach(async () => {
   host.remove();
 });
 
-async function renderModal(store: TreeStore, onClose = vi.fn()) {
+async function renderModal(onClose = vi.fn()) {
   await act(async () => {
     root.render(
-      <TreeStateContext.Provider value={store}>
+      <Provider store={workspace}>
         <ImportIntoRepertoireModal opened onClose={onClose} />
-      </TreeStateContext.Provider>,
+      </Provider>,
     );
   });
   return onClose;
@@ -123,62 +177,150 @@ function submitButton() {
   )!;
 }
 
-test("merges pasted PGN into open repertoire using its orientation, notifies counts, and closes", async () => {
-  const tree = defaultTree();
-  tree.headers.orientation = "black";
-  const store = createTreeStore(undefined, tree);
-  store.getState().makeMoves({ payload: ["e4", "c5"] });
-  store.getState().save();
+function lastNotice(): { message: string; title: string } {
+  return mocks.notificationsShow.mock.calls.at(-1)?.[0];
+}
 
+test("each readable game is appended as its own game in one write; a malformed one is named", async () => {
+  mocks.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [
+      { status: "ok", tokens: tokens("Nf3", "d5") },
+      { status: "failed" },
+      { status: "ok", tokens: tokens("Nf3", "Nf6") },
+    ],
+  } as LexPgnGamesOutcome);
+  const onClose = await renderModal();
+  await pastePgn("three games");
+  await act(async () => submitButton().click());
+
+  expect(mocks.applyFileBatch).toHaveBeenCalledOnce();
+  const [handle, revision, batch] = mocks.applyFileBatch.mock.calls[0];
+  expect(handle).toEqual(file.handle);
+  expect(revision).toBe("r1");
+  expect(batch.replace).toEqual([]);
+  expect(batch.delete).toEqual([]);
+  expect(batch.append).toHaveLength(2);
+  expect(batch.append[0]).toContain("1. Nf3 d5");
+  expect(batch.append[1]).toContain("1. Nf3 Nf6");
+  expect(lastNotice().title).toBe("Repertoire.Import.AddedTitle");
+  expect(lastNotice().message).toContain("Repertoire.Import.AddedGames 2 Reti.pgn");
+  expect(lastNotice().message).toContain("Repertoire.Import.LeftOut 1 2");
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(workspace.get(tabsAtom)[0].gameOrigin).toMatchObject({ file: { numGames: 5 } });
+});
+
+test("a game of the other colour is reported outside the tree", async () => {
+  await renderModal();
+  await pastePgn('[Orientation "black"] 1. d4 *');
   mocks.lexPgnGames.mockResolvedValueOnce({
     status: "games",
     games: [
       {
         status: "ok",
         tokens: [
-          { type: "San", value: "e4" },
-          { type: "San", value: "e5" },
+          { type: "Header", value: { tag: "Orientation", value: "black" } },
+          ...tokens("d4"),
         ],
       },
     ],
-  } satisfies LexPgnGamesOutcome);
-
-  const onClose = await renderModal(store);
-  await pastePgn("1. e4 e5 *");
+  } as unknown as LexPgnGamesOutcome);
   await act(async () => submitButton().click());
-
-  const children = store.getState().root.children[0].children;
-  expect(children.map((c) => c.san)).toEqual(["c5", "e5"]);
-  // A differing own reply is added beside the existing one without any "for review" mark.
-  expect(JSON.stringify(children[1])).not.toMatch(/review/i);
-  expect(mocks.notificationsShow).toHaveBeenCalledWith(
-    expect.objectContaining({
-      color: "success",
-      title: "Repertoire.Import.SuccessTitle",
-      message: "Repertoire.Import.SuccessSummary",
-    }),
-  );
-  expect(onClose).toHaveBeenCalledOnce();
+  expect(mocks.applyFileBatch).toHaveBeenCalledOnce();
+  expect(lastNotice().message).toContain("Repertoire.Import.OutsideColor 1");
 });
 
-test("inline refusal keeps modal open with error and preserves input", async () => {
-  const store = createTreeStore();
-  mocks.lexPgnGames.mockResolvedValueOnce({ status: "games", games: [] });
+test("the import is refused, naming the tab, while the tree tab holds unsaved changes", async () => {
+  mocks.scanBlockingTabs.mockImplementation((tabs: Tab[]) =>
+    tabs.filter((tab) => tab.value === "tree").map((tab) => ({ value: tab.value, name: tab.name })),
+  );
+  mocks.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [{ status: "ok", tokens: tokens("Nf3") }],
+  } as LexPgnGamesOutcome);
+  const onClose = await renderModal();
+  await pastePgn("1. Nf3 *");
+  await act(async () => submitButton().click());
+  expect(mocks.applyFileBatch).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    "Repertoire.Combine.Error.OpenTab Reti tree",
+  );
+  expect(host.querySelector("textarea")?.value).toBe("1. Nf3 *");
+  expect(onClose).not.toHaveBeenCalled();
+});
 
-  const onClose = await renderModal(store);
+test("nothing is written when the repertoire would hold more than 2,000 games or 32 MB", async () => {
+  mocks.lexPgnGames.mockResolvedValue({
+    status: "games",
+    games: [
+      { status: "ok", tokens: tokens("Nf3") },
+      { status: "ok", tokens: tokens("g3") },
+    ],
+  } as LexPgnGamesOutcome);
+  mocks.document = fileOf([game(["e4"], "white")], { gameCount: 1999 });
+  await renderModal();
+  await pastePgn("two games");
+  await act(async () => submitButton().click());
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    "Repertoire.Append.Error.TooManyGames 2000",
+  );
+  mocks.document = fileOf([game(["e4"], "white")], { bytes: 32 * 1024 * 1024 });
+  await act(async () => submitButton().click());
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    "Repertoire.Import.Error.MaxBytes",
+  );
+  expect(mocks.applyFileBatch).not.toHaveBeenCalled();
+});
+
+test("the report is shown after the dialog was closed during the write", async () => {
+  mocks.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [{ status: "ok", tokens: tokens("Nf3") }],
+  } as LexPgnGamesOutcome);
+  let finish!: (value: unknown) => void;
+  mocks.applyFileBatch.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+  await renderModal();
+  await pastePgn("1. Nf3 *");
+  await act(async () => {
+    submitButton().click();
+    await Promise.resolve();
+  });
+  await act(async () => root.render(<Provider store={workspace}>{null}</Provider>));
+  await act(async () => finish({ revision: "r2", stamps: [] }));
+  expect(lastNotice().title).toBe("Repertoire.Import.AddedTitle");
+});
+
+test("an uncertain write says not to retry", async () => {
+  mocks.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [{ status: "ok", tokens: tokens("Nf3") }],
+  } as LexPgnGamesOutcome);
+  mocks.applyFileBatch.mockRejectedValueOnce({
+    tag: "backend-error",
+    category: "durability",
+    message: "fsync",
+  });
+  await renderModal();
+  await pastePgn("1. Nf3 *");
+  await act(async () => submitButton().click());
+  expect(lastNotice().message).toBe("Common.DurabilityUncertain");
+});
+
+test("a source without a usable game is refused in the dialog with the input kept", async () => {
+  mocks.lexPgnGames.mockResolvedValueOnce({ status: "games", games: [] });
+  const onClose = await renderModal();
   await pastePgn("bad");
   await act(async () => submitButton().click());
-
   expect(host.querySelector('[role="alert"]')?.textContent).toBe(
     "Repertoire.Import.Error.NoUsableGames",
   );
   expect(host.querySelector("textarea")?.value).toBe("bad");
   expect(onClose).not.toHaveBeenCalled();
+  expect(mocks.applyFileBatch).not.toHaveBeenCalled();
 });
 
-test("Cancel aborts in-flight read without error", async () => {
+test("Cancel aborts an in-flight read without error or write", async () => {
   const { cancellationError } = await import("@/platform/tauri");
-  const store = createTreeStore();
   let capturedSignal: AbortSignal | undefined;
   mocks.lexPgnGames.mockImplementationOnce(
     (_pgn: string, _max: number, options?: { signal?: AbortSignal }) => {
@@ -188,505 +330,153 @@ test("Cancel aborts in-flight read without error", async () => {
       });
     },
   );
-
-  const onClose = await renderModal(store);
+  const onClose = await renderModal();
   await pastePgn("1. e4 e5 *");
   await act(async () => submitButton().click());
-
-  expect(capturedSignal?.aborted).toBe(false);
-  const cancelBtn = [...host.querySelectorAll("button")].find(
+  const cancel = [...host.querySelectorAll("button")].find(
     (btn) => btn.textContent === "Common.Cancel",
   )!;
-  await act(async () => cancelBtn.click());
-
+  await act(async () => cancel.click());
   expect(capturedSignal?.aborted).toBe(true);
   expect(host.querySelector('[role="alert"]')).toBeNull();
   expect(onClose).not.toHaveBeenCalled();
+  expect(mocks.applyFileBatch).not.toHaveBeenCalled();
 });
 
-test("drops read result silently when the document changes while reading", async () => {
-  const store = createTreeStore();
-  const initialDoc = store.getState().documentId;
-  let resolveRead!: (value: unknown) => void;
-  mocks.lexPgnGames.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        resolveRead = resolve;
-      }),
+test("a game that would lose content is left out and named, not imported", async () => {
+  mocks.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [
+      { status: "ok", tokens: tokens("Nf3", "d5") },
+      // Legal moves, but a move after the result: saving the game would lose it.
+      {
+        status: "ok",
+        tokens: [...tokens("e4"), { type: "Outcome", value: "1-0" }, ...tokens("e5")],
+      },
+    ],
+  } as LexPgnGamesOutcome);
+  await renderModal();
+  await pastePgn("two games");
+  await act(async () => submitButton().click());
+  const batch = mocks.applyFileBatch.mock.calls[0][2];
+  expect(batch.append).toHaveLength(1);
+  expect(batch.append[0]).toContain("1. Nf3 d5");
+  expect(lastNotice().message).toContain("Repertoire.Import.LeftOut 1 2");
+});
+
+test("the read stops once the source holds more than a repertoire may hold", async () => {
+  const comment = "x".repeat(17 * 1024 * 1024);
+  mocks.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [
+      { status: "ok", tokens: [...tokens("Nf3"), { type: "Comment", value: comment }] },
+      { status: "ok", tokens: [...tokens("d4"), { type: "Comment", value: comment }] },
+    ],
+  } as LexPgnGamesOutcome);
+  mocks.document = undefined;
+  await renderModal();
+  await pastePgn("large");
+  await act(async () => submitButton().click());
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    "Repertoire.Import.Error.MaxBytes",
   );
-
-  const onClose = await renderModal(store);
-  await pastePgn("1. e4 e5 *");
-  await act(async () => submitButton().click());
-
-  // Simulate another game/document replacing the store while the read is in flight.
-  store.setState({ ...store.getState(), documentId: initialDoc + 1 });
-  const spy = vi.spyOn(store.getState(), "applyRepertoireImport");
-
-  await act(async () => {
-    resolveRead({
-      status: "games",
-      games: [{ status: "ok", tokens: [{ type: "San", value: "e4" }] }],
-    } satisfies LexPgnGamesOutcome);
-  });
-
-  expect(spy).not.toHaveBeenCalled();
-  expect(mocks.notificationsShow).not.toHaveBeenCalled();
-  expect(onClose).not.toHaveBeenCalled();
+  expect(mocks.applyFileBatch).not.toHaveBeenCalled();
 });
 
-test("drops read result silently when the tree root is edited while reading (same documentId)", async () => {
-  const store = createTreeStore();
-  let resolveRead!: (value: unknown) => void;
-  mocks.lexPgnGames.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        resolveRead = resolve;
-      }),
-  );
-
-  const onClose = await renderModal(store);
-  await pastePgn("1. e4 e5 *");
-  await act(async () => submitButton().click());
-
-  // Edit the tree while reading (same documentId, new root object).
-  store.getState().makeMove({ payload: "d4" });
-  const spy = vi.spyOn(store.getState(), "applyRepertoireImport");
-
-  await act(async () => {
-    resolveRead({
-      status: "games",
-      games: [{ status: "ok", tokens: [{ type: "San", value: "e4" }] }],
-    } satisfies LexPgnGamesOutcome);
-  });
-
-  expect(spy).not.toHaveBeenCalled();
-  expect(store.getState().root.children.map((c) => c.san)).toEqual(["d4"]);
-  expect(mocks.notificationsShow).not.toHaveBeenCalled();
-  expect(onClose).not.toHaveBeenCalled();
-});
-
-test("unmounting during read drops result silently without merging or notifying", async () => {
-  const store = createTreeStore();
-  let resolveRead!: (value: unknown) => void;
-  mocks.lexPgnGames.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        resolveRead = resolve;
-      }),
-  );
-
-  const onClose = await renderModal(store);
-  await pastePgn("1. e4 e5 *");
-  await act(async () => submitButton().click());
-
-  const spy = vi.spyOn(store.getState(), "applyRepertoireImport");
-  await act(async () => root.unmount());
-  await act(async () => {
-    resolveRead({
-      status: "games",
-      games: [{ status: "ok", tokens: [{ type: "San", value: "e4" }] }],
-    } satisfies LexPgnGamesOutcome);
-  });
-
-  expect(spy).not.toHaveBeenCalled();
-  expect(mocks.notificationsShow).not.toHaveBeenCalled();
-  expect(onClose).not.toHaveBeenCalled();
-});
-
-test("whitespace-only pasted PGN with no file keeps Import button disabled", async () => {
-  const store = createTreeStore();
-  await renderModal(store);
-
-  await pastePgn("   \t\n  ");
-  expect(submitButton().disabled).toBe(true);
-
-  await act(async () => submitButton().click());
-  expect(mocks.lexPgnGames).not.toHaveBeenCalled();
-});
-
-test("imports PGN file source into open repertoire", async () => {
-  const store = createTreeStore();
-  mocks.pickPgnFile.mockResolvedValueOnce({
-    type: "file",
-    name: "source.pgn",
-    handle: { id: { id: "src" }, kind: "fileWorkspace" },
-    numGames: 1,
-    metadata: { type: "game", tags: [] },
-    lastModified: 1,
-  });
-  mocks.countPgnGames.mockResolvedValueOnce(1);
-  mocks.readGames.mockResolvedValueOnce([
-    { pgn: "1. d4 d5 *", stamp: "s0", revision: "r1", present: true },
+test("games from another start leave the repertoire without a tree, and the report says so", async () => {
+  const later = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+  const other = "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1";
+  const store = createTreeStore(undefined, defaultTree(later));
+  store.getState().makeMoves({ payload: ["e5"] });
+  mocks.document = fileOf([
+    { ...defaultTree(later), root: store.getState().root, headers: store.getState().headers },
   ]);
-  mocks.lexPgn.mockResolvedValueOnce([
-    { type: "San", value: "d4" },
-    { type: "San", value: "d5" },
-  ]);
-
-  const onClose = await renderModal(store);
-  await act(async () => {
-    host.querySelector<HTMLButtonElement>('[data-testid="choose-file"]')!.click();
-  });
-  await vi.waitFor(() => expect(mocks.pickPgnFile).toHaveBeenCalledOnce());
-  await act(async () => submitButton().click());
-
-  expect(store.getState().root.children.map((c) => c.san)).toEqual(["d4"]);
-  expect(mocks.notificationsShow).toHaveBeenCalledOnce();
-  expect(onClose).toHaveBeenCalledOnce();
-});
-
-test("streaming reader depth refusal (too-large with max-depth) shows inline error and leaves tree unchanged", async () => {
-  const store = createTreeStore();
-  const applySpy = vi.spyOn(store.getState(), "applyRepertoireImport");
-  const tooDeepMoves = Array.from({ length: 513 }, () => ["Nf3", "Nf6", "Ng1", "Ng8"]).flat();
-  mocks.lexPgnGames.mockResolvedValueOnce({
-    status: "games",
-    games: [
-      {
-        status: "ok",
-        tokens: tooDeepMoves.map((value) => ({ type: "San", value })),
-      },
-    ],
-  } satisfies LexPgnGamesOutcome);
-
-  const onClose = await renderModal(store);
-  await pastePgn("1. Nf3 Nf6 *");
-  await act(async () => submitButton().click());
-
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
-    "Repertoire.Import.Error.MaxDepth",
-  );
-  expect(applySpy).not.toHaveBeenCalled();
-  expect(store.getState().root.children).toHaveLength(0);
-  expect(onClose).not.toHaveBeenCalled();
-});
-
-test("drops a read refusal silently when the document or root changes while reading", async () => {
-  const store = createTreeStore();
-  let resolveRead!: (value: LexPgnGamesOutcome) => void;
-  mocks.lexPgnGames.mockImplementationOnce(
-    () =>
-      new Promise<LexPgnGamesOutcome>((resolve) => {
-        resolveRead = resolve;
-      }),
-  );
-
-  const onClose = await renderModal(store);
-  await pastePgn("bad");
-  await act(async () => submitButton().click());
-
-  // Mutate the tree root while reading so the snapshot becomes stale before readRepertoireSource throws.
-  store.getState().makeMove({ payload: "d4" });
-  await act(async () => {
-    resolveRead({ status: "games", games: [] });
-  });
-
-  expect(host.querySelector('[role="alert"]')).toBeNull();
-  expect(store.getState().root.children.map((c) => c.san)).toEqual(["d4"]);
-  expect(onClose).not.toHaveBeenCalled();
-});
-
-test("merger.finish() max-line-bytes refusal shows inline error and leaves tree unchanged", async () => {
-  const store = createTreeStore();
-  const applySpy = vi.spyOn(store.getState(), "applyRepertoireImport");
   mocks.lexPgnGames.mockResolvedValueOnce({
     status: "games",
     games: [
       {
         status: "ok",
         tokens: [
-          { type: "San", value: "e4" },
-          { type: "Comment", value: "a".repeat(600 * 1024) },
-        ],
-      },
-      {
-        status: "ok",
-        tokens: [
-          { type: "San", value: "e4" },
-          { type: "Comment", value: "b".repeat(600 * 1024) },
+          { type: "Header", value: { tag: "SetUp", value: "1" } },
+          { type: "Header", value: { tag: "FEN", value: other } },
+          ...tokens("d5"),
         ],
       },
     ],
-  } satisfies LexPgnGamesOutcome);
-
-  const onClose = await renderModal(store);
-  await pastePgn("1. e4 {a} * 1. e4 {b} *");
+  } as unknown as LexPgnGamesOutcome);
+  await renderModal();
+  await pastePgn("other start");
   await act(async () => submitButton().click());
-
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
-    "Repertoire.Import.Error.MaxLineBytes",
-  );
-  expect(applySpy).not.toHaveBeenCalled();
-  expect(store.getState().root.children).toHaveLength(0);
-  expect(onClose).not.toHaveBeenCalled();
+  expect(lastNotice().message).toContain("Repertoire.Import.NoTree");
 });
 
-test("drops both a read result and a read refusal silently when headers change while reading", async () => {
-  // Case 1: successful read after setHeaders -> dropped silently, headers kept.
-  const store1 = createTreeStore();
-  let resolveSuccess!: (value: LexPgnGamesOutcome) => void;
-  mocks.lexPgnGames.mockImplementationOnce(
-    () =>
-      new Promise<LexPgnGamesOutcome>((resolve) => {
-        resolveSuccess = resolve;
-      }),
-  );
-
-  const onClose1 = await renderModal(store1);
-  await pastePgn("1. e4 *");
-  await act(async () => submitButton().click());
-
-  store1.getState().setHeaders({ ...store1.getState().headers, white: "Carlsen" });
-  const spy1 = vi.spyOn(store1.getState(), "applyRepertoireImport");
-
-  await act(async () => {
-    resolveSuccess({
-      status: "games",
-      games: [{ status: "ok", tokens: [{ type: "San", value: "e4" }] }],
-    });
+test("an uncertain write closes the dialog, so it is not tried again", async () => {
+  mocks.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [{ status: "ok", tokens: tokens("Nf3") }],
+  } as LexPgnGamesOutcome);
+  mocks.applyFileBatch.mockRejectedValueOnce({
+    tag: "backend-error",
+    category: "durability",
+    message: "fsync",
   });
-
-  expect(spy1).not.toHaveBeenCalled();
-  expect(store1.getState().headers.white).toBe("Carlsen");
-  expect(store1.getState().root.children).toHaveLength(0);
-  expect(mocks.notificationsShow).not.toHaveBeenCalled();
-  expect(onClose1).not.toHaveBeenCalled();
-
-  // Case 2: read refusal after setHeaders -> dropped silently, no alert shown.
-  const store2 = createTreeStore();
-  let resolveRefusal!: (value: LexPgnGamesOutcome) => void;
-  mocks.lexPgnGames.mockImplementationOnce(
-    () =>
-      new Promise<LexPgnGamesOutcome>((resolve) => {
-        resolveRefusal = resolve;
-      }),
-  );
-
-  const onClose2 = await renderModal(store2);
-  await pastePgn("bad");
+  const onClose = await renderModal();
+  await pastePgn("1. Nf3 *");
   await act(async () => submitButton().click());
-
-  store2.getState().setHeaders({ ...store2.getState().headers, white: "Carlsen" });
-
-  await act(async () => {
-    resolveRefusal({ status: "games", games: [] });
-  });
-
-  expect(host.querySelector('[role="alert"]')).toBeNull();
-  expect(store2.getState().headers.white).toBe("Carlsen");
-  expect(onClose2).not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledOnce();
 });
 
-test("submit button is disabled while read is pending and second submit is ignored", async () => {
-  const store = createTreeStore();
-  let resolveRead!: (value: LexPgnGamesOutcome) => void;
-  mocks.lexPgnGames.mockImplementation(
-    () =>
-      new Promise<LexPgnGamesOutcome>((resolve) => {
-        resolveRead = resolve;
-      }),
-  );
-
-  await renderModal(store);
-  await pastePgn("1. e4 e5 *");
-  // Two synchronous clicks in one act test useSingleFlight before React disables the button.
+test("a refusal after the dialog was closed is still reported", async () => {
+  mocks.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [{ status: "ok", tokens: tokens("Nf3") }],
+  } as LexPgnGamesOutcome);
+  let fail!: (cause: unknown) => void;
+  mocks.applyFileBatch.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+  await renderModal();
+  await pastePgn("1. Nf3 *");
   await act(async () => {
-    const button = submitButton();
-    button.click();
-    button.click();
+    submitButton().click();
+    await Promise.resolve();
   });
-
-  expect(mocks.lexPgnGames).toHaveBeenCalledOnce();
-  expect(submitButton().disabled).toBe(true);
-
-  await act(async () => {
-    resolveRead({
-      status: "games",
-      games: [{ status: "ok", tokens: [{ type: "San", value: "e4" }] }],
-    });
-  });
+  await act(async () => root.render(<Provider store={workspace}>{null}</Provider>));
+  await act(async () => fail({ tag: "backend-error", category: "stale-game", message: "stale" }));
+  expect(lastNotice().message).toBe("Repertoire.Append.Error.Stale");
 });
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
-async function startReadImport() {
-  const store = createTreeStore();
-  store.getState().setEditMode("read");
-  const pendingOutcome = deferred<ReadCommandOutcome>();
-  mocks.readCommandOutcome.mockImplementation(() =>
-    store.getState().dirty ? pendingOutcome.promise : null,
-  );
+test("a game from another start position is reported outside the tree", async () => {
+  const later = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
   mocks.lexPgnGames.mockResolvedValueOnce({
     status: "games",
     games: [
       {
         status: "ok",
         tokens: [
-          { type: "San", value: "e4" },
-          { type: "San", value: "e5" },
+          { type: "Header", value: { tag: "SetUp", value: "1" } },
+          { type: "Header", value: { tag: "FEN", value: later } },
+          ...tokens("e5"),
         ],
       },
     ],
-  } satisfies LexPgnGamesOutcome);
-
-  const onClose = await renderModal(store);
-  await pastePgn("1. e4 e5 *");
+  } as unknown as LexPgnGamesOutcome);
+  await renderModal();
+  await pastePgn("other start");
   await act(async () => submitButton().click());
-
-  // Nothing is reported or closed while the Read command save is still in flight.
-  expect(mocks.notificationsShow).not.toHaveBeenCalled();
-  expect(onClose).not.toHaveBeenCalled();
-  return { onClose, pendingOutcome };
-}
-
-test("in Read mode notifies, clears text, and closes when readCommandOutcome resolves to saved", async () => {
-  const { onClose, pendingOutcome } = await startReadImport();
-
-  await act(async () => pendingOutcome.resolve({ kind: "saved" }));
-
-  expect(mocks.notificationsShow).toHaveBeenCalledWith(
-    expect.objectContaining({
-      color: "success",
-      title: "Repertoire.Import.SuccessTitle",
-      message: "Repertoire.Import.SuccessSummary",
-    }),
-  );
-  expect(host.querySelector("textarea")?.value).toBe("");
-  expect(onClose).toHaveBeenCalledOnce();
+  expect(lastNotice().message).toContain("Repertoire.Import.OutsideStart 1");
 });
 
-test("in Read mode keeps dialog open with pasted PGN and error when readCommandOutcome resolves to taken-back", async () => {
-  const { onClose, pendingOutcome } = await startReadImport();
-
-  await act(async () =>
-    pendingOutcome.resolve({ kind: "taken-back", error: new Error("save failed") }),
-  );
-
-  expect(mocks.notificationsShow).not.toHaveBeenCalled();
-  expect(onClose).not.toHaveBeenCalled();
-  expect(host.querySelector("textarea")?.value).toBe("1. e4 e5 *");
-  // The save's reason stays in the dialog, beside the note that the import was taken back.
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
-    "Repertoire.Mode.ImportNotSaved save failed",
-  );
-});
-
-test("in Read mode closes without a success notice when readCommandOutcome resolves to uncertain", async () => {
-  const { onClose, pendingOutcome } = await startReadImport();
-
-  await act(async () => pendingOutcome.resolve({ kind: "uncertain" }));
-
-  expect(onClose).toHaveBeenCalledOnce();
-  expect(mocks.notificationsShow).not.toHaveBeenCalled();
-});
-
-test("in Read mode closes without a success notice when the save was not confirmed (kept)", async () => {
-  const { onClose, pendingOutcome } = await startReadImport();
-
-  await act(async () => pendingOutcome.resolve({ kind: "kept" }));
-
-  expect(onClose).toHaveBeenCalledOnce();
-  expect(mocks.notificationsShow).not.toHaveBeenCalled();
-});
-
-test("in Read mode an import submitted while an earlier command is being saved waits for it", async () => {
-  const store = createTreeStore();
-  store.getState().setEditMode("read");
-  const token = store.getState().beginReadCommandSave()!;
-  const earlier = deferred<ReadCommandOutcome>();
-  const own = deferred<ReadCommandOutcome>();
-  mocks.readCommandOutcome.mockImplementation(() =>
-    store.getState().readCommandSave !== null
-      ? earlier.promise
-      : store.getState().dirty
-        ? own.promise
-        : null,
-  );
+test("an unreadable repertoire is named through the file-error messages, not the raw error", async () => {
+  mocks.document = {
+    status: "unavailable",
+    error: { category: "permission", message: "raw backend text" },
+  };
   mocks.lexPgnGames.mockResolvedValueOnce({
     status: "games",
-    games: [{ status: "ok", tokens: [{ type: "San", value: "e4" }] }],
-  } satisfies LexPgnGamesOutcome);
-
-  const onClose = await renderModal(store);
-  await pastePgn("1. e4 *");
+    games: [{ status: "ok", tokens: tokens("Nf3") }],
+  } as LexPgnGamesOutcome);
+  await renderModal();
+  await pastePgn("1. Nf3 *");
   await act(async () => submitButton().click());
-  expect(store.getState().root.children).toHaveLength(0);
-
-  await act(async () => {
-    store.getState().endReadCommandSave(token);
-    earlier.resolve({ kind: "saved" });
-  });
-  expect(store.getState().root.children.map((child) => child.san)).toEqual(["e4"]);
-
-  await act(async () => own.resolve({ kind: "saved" }));
-  expect(onClose).toHaveBeenCalledOnce();
-  expect(mocks.notificationsShow).toHaveBeenCalledWith(
-    expect.objectContaining({ color: "success" }),
-  );
-});
-
-test("in Read mode an import waiting for an earlier save is dropped when the dialog unmounts", async () => {
-  const store = createTreeStore();
-  store.getState().setEditMode("read");
-  const token = store.getState().beginReadCommandSave()!;
-  const earlier = deferred<ReadCommandOutcome>();
-  mocks.readCommandOutcome.mockImplementation(() =>
-    store.getState().readCommandSave !== null ? earlier.promise : null,
-  );
-  mocks.lexPgnGames.mockResolvedValueOnce({
-    status: "games",
-    games: [{ status: "ok", tokens: [{ type: "San", value: "e4" }] }],
-  } satisfies LexPgnGamesOutcome);
-
-  await renderModal(store);
-  await pastePgn("1. e4 *");
-  await act(async () => submitButton().click());
-  await act(async () => root.unmount());
-  await act(async () => {
-    store.getState().endReadCommandSave(token);
-    earlier.resolve({ kind: "saved" });
-  });
-
-  expect(store.getState().root.children).toHaveLength(0);
-  expect(mocks.notificationsShow).not.toHaveBeenCalled();
-  root = createRoot(host);
-});
-
-test("in Edit mode reports success immediately without waiting for readCommandOutcome", async () => {
-  const store = createTreeStore();
-  store.getState().setEditMode("edit");
-  mocks.readCommandOutcome.mockReturnValue(new Promise<ReadCommandOutcome>(() => {}));
-  mocks.lexPgnGames.mockResolvedValueOnce({
-    status: "games",
-    games: [
-      {
-        status: "ok",
-        tokens: [
-          { type: "San", value: "e4" },
-          { type: "San", value: "e5" },
-        ],
-      },
-    ],
-  } satisfies LexPgnGamesOutcome);
-
-  const onClose = await renderModal(store);
-  await pastePgn("1. e4 e5 *");
-  await act(async () => submitButton().click());
-
-  expect(mocks.notificationsShow).toHaveBeenCalledWith(
-    expect.objectContaining({
-      color: "success",
-      title: "Repertoire.Import.SuccessTitle",
-      message: "Repertoire.Import.SuccessSummary",
-    }),
-  );
-  expect(host.querySelector("textarea")?.value).toBe("");
-  expect(onClose).toHaveBeenCalledOnce();
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Files.Refusal.Permission");
+  expect(mocks.applyFileBatch).not.toHaveBeenCalled();
 });

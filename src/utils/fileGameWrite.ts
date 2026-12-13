@@ -1,13 +1,16 @@
 import type { FileWorkspaceHandle, PgnBatchRefusal, WriteStamp } from "@/bindings";
 import { type BlockingTab, scanBlockingTabs } from "@/state/quitGate";
-import { normalizeError } from "@/platform/errors";
-import { cancellationError } from "@/platform/tauri";
-import { parsePGNWithLossReport } from "@/utils/chess";
-import { readFileGame, setFileGameOrientation, writeFileGame } from "@/utils/files";
+import { normalizeError, type AppError } from "@/platform/errors";
+import { MAX_PGN_SCANNER_LINE_BYTES, utf8ByteLength } from "@/utils/chess";
+import { PGN_TEXT_MAX } from "@/state/store/tabStorage";
+import { REPERTOIRE_BOUNDS } from "@/state/repertoireIndex";
 import {
-    createRepertoireMerger,
-    type RepertoireMergeRefusalReason,
-} from "@/utils/repertoireImport";
+    acquireRepertoireDocument,
+    prospectiveDocument,
+    type DocumentBound,
+    type RepertoireDocument,
+} from "@/state/repertoireDocument";
+import { readFileGame, setFileGameOrientation } from "@/utils/files";
 import { beginFileStructureChange, hasFileOpenInFlight } from "@/state/fileStructureChange";
 import { invalidateFileStructureCaches, markFileTabsFreshness } from "@/state/fileStructureEffects";
 import { setFileFreshness } from "@/state/fileFreshness";
@@ -321,19 +324,182 @@ export async function deleteFileGames({
         if (outcome === "written") return { status: "deleted" };
         return { status: outcome };
     } catch (error) {
-        if (error instanceof FileStructureWriteUncertain) {
-            return { status: "uncertain", cause: error.cause, written: error.written };
-        }
-        const normalized = normalizeError(error);
-        if (
-            normalized.backendCategory === "stale-game" ||
-            normalized.pgnBatch?.reason === "stale"
-        ) {
-            return { status: "stale" };
-        }
-        if (normalized.pgnBatch) return { status: "refused", refusal: normalized.pgnBatch };
-        throw error;
+        return batchWriteFailure(error);
     }
+}
+
+/**
+ * What a failed batch write through `runFileStructureWrite` means, for the outcomes the batch
+ * facades share: uncertain, stale (the file or a named game changed) or a game the native command
+ * refused. Any other failure replaced nothing and is rethrown.
+ */
+function batchWriteFailure(
+    error: unknown,
+):
+    | { status: "uncertain"; cause: unknown; written: boolean }
+    | { status: "stale" }
+    | { status: "refused"; refusal: PgnBatchRefusal } {
+    if (error instanceof FileStructureWriteUncertain) {
+        return { status: "uncertain", cause: error.cause, written: error.written };
+    }
+    const normalized = normalizeError(error);
+    if (normalized.backendCategory === "stale-game" || normalized.pgnBatch?.reason === "stale") {
+        return { status: "stale" };
+    }
+    if (normalized.pgnBatch) return { status: "refused", refusal: normalized.pgnBatch };
+    throw error;
+}
+
+/** Why an append was refused before anything was written. */
+export type AppendBound =
+    /** The file is already over a document bound, so it was not read whole. */
+    | "incomplete"
+    /** A game would be larger than a game may be (10 MiB). */
+    | "game-bytes"
+    /** A game would hold a line longer than the scanner reads (1 MiB). */
+    | "line-bytes"
+    /** More than 2,000 games, more than 32 MB of game text, or a tree over its bounds. */
+    | DocumentBound;
+
+/** Why a game added to a repertoire is not part of its tree. */
+export type OutsideTally = { color: number; start: number; unusable: number };
+
+/**
+ * What `appendFileGames` did. Only `added` and `uncertain` may have changed the file; every other
+ * outcome left it as it was.
+ */
+export type AppendFileGamesOutcome =
+    /** The file's tree tab, or a tab of its last game, holds unsaved work. */
+    | { status: "blocked"; tab: BlockingTab }
+    | { status: "unavailable"; error: AppError }
+    | { status: "cancelled" }
+    | { status: "bound"; bound: AppendBound }
+    /** There was no game to add. */
+    | { status: "nothing" }
+    /** The file changed since it was read; nothing was written. */
+    | { status: "stale" }
+    /** A file open was in flight; nothing was written. */
+    | { status: "busy" }
+    | { status: "refused"; refusal: PgnBatchRefusal }
+    /** The write may have replaced the file; the file's tabs are in conflict. Never retried. */
+    | { status: "uncertain"; cause: unknown; written: boolean }
+    | {
+          status: "added";
+          /** The number of the first added game, counted from 0. */
+          first: number;
+          /** The added games that are not part of the tree, by reason. */
+          outside: OutsideTally;
+          /** The file has no tree after the append (games from several start positions). */
+          noTree: boolean;
+      };
+
+/**
+ * A line break as a CRLF file holds it. The native batch writes the file's own line breaks, so a
+ * text is measured as the larger of the two it may become.
+ */
+const CRLF_BYTES = 2;
+
+/** The bytes a text may take once written: every line break counted as CRLF. */
+function writtenBytes(text: string): number {
+    return utf8ByteLength(text) + (text.match(/\n/g)?.length ?? 0) * (CRLF_BYTES - 1);
+}
+
+/** The longest line of a text once written, its CRLF line break included. */
+function longestLineBytes(text: string): number {
+    let longest = 0;
+    for (const line of text.split("\n")) {
+        longest = Math.max(longest, utf8ByteLength(line) + CRLF_BYTES);
+    }
+    return longest;
+}
+
+/**
+ * Appends games to the repertoire file `handle` in one native batch pinned to the revision of a
+ * fresh read of its document (f-20261212-07, G2). `games` gives the games to append from that
+ * document (Add lines takes the repertoire's colour from it). Bounds and which added games join
+ * the tree are judged on the document the append produces. Refused, writing nothing, while the
+ * file's tree tab or a tab of its last game (whose separating line breaks an append may complete)
+ * holds unsaved work. `signal` is honoured until the write starts. A failure other than those
+ * named in `AppendFileGamesOutcome` is thrown before anything was replaced.
+ */
+export async function appendFileGames({
+    handle,
+    games,
+    setTabs,
+    getTabs,
+    unavailableMessage,
+    signal,
+}: {
+    handle: FileWorkspaceHandle;
+    games: (document: Extract<RepertoireDocument, { status: "ready" }>) => readonly TreeState[];
+    setTabs: SetTabs;
+    getTabs: () => readonly Tab[];
+    unavailableMessage: string;
+    signal?: AbortSignal;
+}): Promise<AppendFileGamesOutcome> {
+    if (signal?.aborted) return { status: "cancelled" };
+    const lease = acquireRepertoireDocument(handle);
+    let document: RepertoireDocument;
+    try {
+        document = await lease.refresh();
+    } finally {
+        lease.release();
+    }
+    if (signal?.aborted) return { status: "cancelled" };
+    if (document.status !== "ready") return { status: "unavailable", error: document.error };
+    if (!document.complete) return { status: "bound", bound: "incomplete" };
+    const trees = games(document);
+    if (trees.length === 0) return { status: "nothing" };
+    if (document.gameCount + trees.length > REPERTOIRE_BOUNDS.games) {
+        return { status: "bound", bound: "games" };
+    }
+    const texts = trees.map((tree) => serializeTree(tree));
+    let bytes = document.bytes;
+    for (const text of texts) {
+        const size = writtenBytes(text);
+        if (size > PGN_TEXT_MAX) return { status: "bound", bound: "game-bytes" };
+        if (longestLineBytes(text) > MAX_PGN_SCANNER_LINE_BYTES) {
+            return { status: "bound", bound: "line-bytes" };
+        }
+        bytes += size;
+    }
+    if (bytes > REPERTOIRE_BOUNDS.bytes) return { status: "bound", bound: "bytes" };
+    const after = prospectiveDocument(document, trees);
+    if (after.noTree?.reason === "bound") return { status: "bound", bound: after.noTree.bound };
+
+    const last = document.gameCount - 1;
+    const blocking = firstBlockingTabOfFileGames(getTabs(), handle, (game) => game === last);
+    if (blocking) return { status: "blocked", tab: blocking };
+    if (signal?.aborted) return { status: "cancelled" };
+
+    const revision = document.revision;
+    const first = document.gameCount;
+    try {
+        const outcome = await runFileStructureWrite({
+            handle,
+            setTabs,
+            getTabs,
+            originalCount: first,
+            numGames: first + texts.length,
+            deleted: [],
+            write: () =>
+                applyFileBatch(handle, revision, { replace: [], delete: [], append: texts }).then(
+                    () => undefined,
+                ),
+            unavailableMessage,
+        });
+        if (outcome !== "written") return { status: outcome === "busy" ? "busy" : "stale" };
+    } catch (error) {
+        return batchWriteFailure(error);
+    }
+    const outside: OutsideTally = { color: 0, start: 0, unusable: 0 };
+    for (const game of after.games.slice(first)) {
+        if (game.inTree) continue;
+        if (game.outside === "color") outside.color += 1;
+        else if (game.outside === "start") outside.start += 1;
+        else outside.unusable += 1;
+    }
+    return { status: "added", first, outside, noTree: after.tree === null };
 }
 
 /** The first of `games` that an open tab with unsaved work holds, or `null` when none is. */
@@ -393,115 +559,4 @@ export function advanceRowsAfterTagWrite<Row extends { identity?: TagWriteIdenti
                   : row,
         ]),
     );
-}
-
-/**
- * What `addLinesToFileGame` did. Only `added` and `uncertain` mean the file was written; every
- * other outcome left it as it was.
- */
-export type AddLinesOutcome =
-    /** An open tab of the target game is dirty, in conflict or cannot be inspected. */
-    | { status: "blocked"; tab: BlockingTab }
-    /** The target game is no longer in the file. */
-    | { status: "missing" }
-    /** The target game is omitted as too large or exceeds the read limit. */
-    | { status: "too-large" }
-    /** The target game holds content a rewrite would lose (the save's lossy-source check). */
-    | { status: "lossy" }
-    /** The merged tree would exceed a tree or file bound. */
-    | { status: "refused"; reason: RepertoireMergeRefusalReason }
-    /** The source's start position does not occur in the target. */
-    | { status: "unplaced" }
-    /** The target already holds every move and annotation of the source. */
-    | { status: "nothing-new" }
-    /** The target game changed between the read and the write. */
-    | { status: "stale" }
-    /** The write ran, but its result could not be confirmed. */
-    | { status: "uncertain" }
-    | { status: "added"; added: number };
-
-/**
- * Merges the tree `source` into game `gameNumber` of the repertoire file `handle` and writes it
- * there (O8 of the single-tree plan). `getTabs` is read before the read and again just before the
- * write, so a tab of the target that became dirty meanwhile still refuses. The target is read
- * once; the write carries that read's stamp and file revision, so any change in between is
- * `stale`. Cancellation through `signal` is honoured until the write starts and is thrown as the
- * platform's cancellation error. Failures outside the outcomes above (I/O, permission) are thrown.
- */
-export async function addLinesToFileGame({
-    getTabs,
-    handle,
-    gameNumber,
-    source,
-    signal,
-}: {
-    getTabs: () => readonly Tab[];
-    handle: FileWorkspaceHandle;
-    gameNumber: number;
-    source: TreeState;
-    signal?: AbortSignal;
-}): Promise<AddLinesOutcome> {
-    const blockingNow = (): AddLinesOutcome | null => {
-        const tab = firstBlockingTabOfFileGame(getTabs(), handle, gameNumber);
-        return tab ? { status: "blocked", tab } : null;
-    };
-    const checkCancelled = () => {
-        if (signal?.aborted) throw cancellationError();
-    };
-
-    const blockedBefore = blockingNow();
-    if (blockedBefore) return blockedBefore;
-
-    let read: Awaited<ReturnType<typeof readFileGame>>;
-    try {
-        read = await readFileGame(handle, gameNumber, signal);
-    } catch (cause) {
-        const category = normalizeError(cause).backendCategory;
-        if (category === "resource-limit") return { status: "too-large" };
-        // The file is gone, or it lost this game and the ones after it (an index past the end).
-        if (category === "missing-resource" || category === "invalid-input") {
-            return { status: "missing" };
-        }
-        throw cause;
-    }
-    checkCancelled();
-    if (!read.present) return { status: "missing" };
-    if (read.omission) return { status: "too-large" };
-
-    const parsed = await parsePGNWithLossReport(read.pgn, undefined, { signal });
-    checkCancelled();
-    if (parsed.losses.length > 0) return { status: "lossy" };
-
-    const target = parsed.tree;
-    const merger = createRepertoireMerger(target);
-    const bound = merger.add(source);
-    if (bound !== null) return { status: "refused", reason: bound };
-    const merged = merger.finish();
-    if (!merged.ok) return { status: "refused", reason: merged.reason };
-    if (merged.report.unplaced > 0) return { status: "unplaced" };
-    if (!merged.changed) return { status: "nothing-new" };
-
-    checkCancelled();
-    const blockedAfter = blockingNow();
-    if (blockedAfter) return blockedAfter;
-
-    let written: WriteStamp;
-    try {
-        written = await writeFileGame(handle, gameNumber, serializeTree(merged.tree), {
-            kind: "gameAtRevision",
-            stamp: read.stamp,
-            revision: read.revision,
-        });
-    } catch (cause) {
-        const category = normalizeError(cause).backendCategory;
-        // A game index past the file's end means the file lost games since the read.
-        if (category === "stale-game" || category === "invalid-input") return { status: "stale" };
-        if (category === "durability") return { status: "uncertain" };
-        if (category === "missing-resource") return { status: "missing" };
-        // The written text ends in two line breaks the merge's byte check does not count.
-        if (category === "resource-limit") return { status: "refused", reason: "max-bytes" };
-        throw cause;
-    }
-    if (certainWriteIdentity(written) === null) return { status: "uncertain" };
-    return { status: "added", added: merged.report.added };
 }

@@ -523,9 +523,8 @@ test("an import that replaces the root (same document id) loads at once and show
   if (!merged.ok) throw new Error("Expected the import to merge");
   holdCalls = true;
   await act(async () => {
-    tree
-      .getState()
-      .applyRepertoireImport(snapshot.documentId, snapshot.root, snapshot.headers, merged);
+    // The tree of the same document is replaced, as a rebuild from the file's games does.
+    tree.setState({ root: merged.tree.root, headers: merged.tree.headers, position: [] });
   });
   await settle();
   expect(tree.getState().documentId).toBe(documentId);

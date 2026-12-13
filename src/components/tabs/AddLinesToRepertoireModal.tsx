@@ -1,64 +1,52 @@
 import { Alert, Button, Loader, Select, Stack, Text } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
-import type { TFunction } from "i18next";
-import { useAtomValue, useStore as useAtomStore } from "jotai";
-import { useEffect, useMemo, useState } from "react";
+import { useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { StoreApi } from "zustand";
 import AppModal from "@/components/common/AppModal";
-import { durabilityUncertainMessage } from "@/components/common/ConfirmModal";
 import type { FileMetadata } from "@/components/files/file";
+import { LINE_SECTION_TAG } from "@/components/files/lineSection";
 import { listingFailure, rootFailureMessage } from "@/components/files/listingFailure";
-import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import {
-  isRepertoireFile,
-  type RepertoireLinesTarget,
-  repertoireLinesTarget,
-} from "@/components/files/repertoireColor";
+import { isRepertoireFile } from "@/components/files/repertoireColor";
 import { collectionFiles } from "@/components/library/libraryData";
 import { useWorkspaceListing } from "@/components/library/useWorkspaceListing";
 import { useAbortableAction } from "@/hooks/useAbortableAction";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { fileWorkspaceAtom, tabsAtom } from "@/state/atoms";
+import type { RepertoireDocument } from "@/state/repertoireDocument";
 import type { TreeStoreState } from "@/state/store/tree";
-import { type AddLinesOutcome, addLinesToFileGame } from "@/utils/fileGameWrite";
+import { appendFileGames } from "@/utils/fileGameWrite";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { isTabOfFileGame, isTreeTab, type Tab } from "@/utils/tabs";
-import { repertoireMergeRefusalMessage } from "./createRepertoireFromPgn";
-
-/** The message for an outcome that wrote nothing (or could not confirm the write). */
-export function addLinesRefusalMessage(
-  outcome: Exclude<AddLinesOutcome, { status: "added" }>,
-  t: TFunction,
-): string {
-  switch (outcome.status) {
-    case "blocked":
-      return t("Repertoire.Combine.Error.OpenTab", { tab: outcome.tab.name });
-    case "missing":
-      return t("Repertoire.AddLines.Error.Missing");
-    case "too-large":
-      return t("Repertoire.AddLines.Error.TooLarge");
-    case "lossy":
-      return t("Repertoire.AddLines.Error.Lossy");
-    case "refused":
-      return repertoireMergeRefusalMessage(outcome.reason, t);
-    case "unplaced":
-      return t("Repertoire.AddLines.Error.Unplaced");
-    case "nothing-new":
-      return t("Repertoire.AddLines.Error.NothingNew");
-    case "stale":
-      return t("Repertoire.AddLines.Error.Stale");
-    case "uncertain":
-      return durabilityUncertainMessage(t);
-  }
-}
-
-type LoadedTarget = { key: string; target: RepertoireLinesTarget };
+import { getTabDestinationFile, type Tab } from "@/utils/tabs";
+import { defaultTree, type GameHeaders, type TreeState } from "@/utils/treeReducer";
+import {
+  outsideTreeLines,
+  reportRepertoireAppend,
+  showGamesNotice,
+} from "./createRepertoireFromPgn";
 
 /**
- * "Add lines to a repertoire…" (O8 of the single-tree plan): picks a repertoire file of the
- * Library and one of its games, then merges this board's tree into that game
- * through the guarded file-game write. The board's own game is never offered. Mounted only while
+ * The board as a new game of `document`'s file (f-20261212-07, G3): its headers without the
+ * section of its own file and without its own Start mark, and with the repertoire's colour, or the
+ * board's when no usable game of the repertoire carries one.
+ */
+function boardAsRepertoireGame(
+  board: Pick<TreeState, "root" | "headers">,
+  document: Extract<RepertoireDocument, { status: "ready" }>,
+): TreeState {
+  const { start: _start, ...headers } = board.headers;
+  const other = Object.fromEntries(
+    Object.entries(board.headers.other ?? {}).filter(([tag]) => tag !== LINE_SECTION_TAG),
+  );
+  const coloured = document.games.some((game) => game.usable && game.ownColor !== undefined);
+  const orientation = coloured ? document.color : (board.headers.orientation ?? document.color);
+  const written: GameHeaders = { ...headers, other, orientation };
+  return { ...defaultTree(board.root.fen), root: board.root, headers: written };
+}
+
+/**
+ * "Add lines to a repertoire…" (f-20261212-07, G3): picks a repertoire file of the Library and
+ * adds this board to it as a new game. The board's own file is never offered. Mounted only while
  * open.
  */
 export default function AddLinesToRepertoireModal({
@@ -72,29 +60,24 @@ export default function AddLinesToRepertoireModal({
 }) {
   const { t } = useTranslation();
   const atoms = useAtomStore();
+  const setTabs = useSetAtom(tabsAtom);
   const workspace = useAtomValue(fileWorkspaceAtom);
   const listing = useWorkspaceListing(workspace);
   const failure = listingFailure(listing.error);
   const listingFailed = !!workspace && failure !== "silent";
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState<LoadedTarget | null>(null);
-  const [chapter, setChapter] = useState<string | null>(null);
   const [error, setError] = useState("");
   const { canCancel, abort, runAbortable } = useAbortableAction(true);
   const { pending, run, isMounted } = useSingleFlight();
 
-  // Every repertoire file with a game this board does not hold itself; a tree tab holds every
-  // game of its file.
+  // Every repertoire file but the board's own, empty ones included.
   const files = useMemo(() => {
     if (!workspace || failure !== "silent") return [];
-    const ownTree = isTreeTab(tab) ? fileWorkspaceKey(tab.gameOrigin.file.handle) : null;
+    const own = getTabDestinationFile(tab);
+    const ownKey = own ? fileWorkspaceKey(own.handle) : null;
     return collectionFiles(listing.data ?? []).filter(
       (file) =>
-        isRepertoireFile(file) &&
-        !file.readError &&
-        file.numGames > 0 &&
-        fileWorkspaceKey(file.handle) !== ownTree &&
-        !(file.numGames === 1 && isTabOfFileGame(tab, file.handle, 0)),
+        isRepertoireFile(file) && !file.readError && fileWorkspaceKey(file.handle) !== ownKey,
     );
   }, [workspace, failure, listing.data, tab]);
   const filesByKey = useMemo(
@@ -103,77 +86,37 @@ export default function AddLinesToRepertoireModal({
   );
   const selected: FileMetadata | null = selectedKey ? (filesByKey.get(selectedKey) ?? null) : null;
 
-  useEffect(() => {
-    if (!selected) return;
-    const key = fileWorkspaceKey(selected.handle);
-    let current = true;
-    void repertoireLinesTarget(selected).then((target) => {
-      if (!current) return;
-      setLoaded({ key, target });
-      // A listing refresh runs this again; a chapter already picked stays while it is offered.
-      const offered = target.chapters
-        .filter(({ game }) => !isTabOfFileGame(tab, selected.handle, game))
-        .map(({ game }) => String(game));
-      setChapter((picked) =>
-        picked !== null && offered.includes(picked) ? picked : (offered[0] ?? null),
-      );
-    });
-    return () => {
-      current = false;
-    };
-  }, [selected, tab]);
-
-  const target = selected && loaded?.key === selectedKey ? loaded.target : null;
-  const chapters =
-    target && selected
-      ? target.chapters.filter(({ game }) => !isTabOfFileGame(tab, selected.handle, game))
-      : [];
-  // The board's own game is never a target.
-  const gameNumber =
-    !selected || !target
-      ? null
-      : chapters.some(({ game }) => String(game) === chapter)
-        ? Number(chapter)
-        : null;
-
   async function submit() {
-    if (!selected || gameNumber === null) return;
+    if (!selected) return;
     const file = selected;
-    const source = store.getState();
+    const board = store.getState();
     await run(() =>
       runAbortable(async (signal) => {
         setError("");
-        let outcome: AddLinesOutcome;
-        try {
-          outcome = await addLinesToFileGame({
-            getTabs: () => atoms.get(tabsAtom),
-            handle: file.handle,
-            gameNumber,
-            source,
-            signal,
-          });
-        } catch (cause) {
-          // Only a cancellation stays quiet: the failure of a write that had already started
-          // still reaches the user, also after Cancel or once the dialog is gone.
-          notifyUnlessCancelled(t("Common.Error"), cause, "files");
-          return;
-        }
-        if (outcome.status === "added") {
-          notifications.show({
-            color: "success",
-            title: t("Repertoire.AddLines.Success.Title"),
-            message: t("Repertoire.AddLines.Success.Body", {
-              target: file.name,
-              added: outcome.added,
+        await reportRepertoireAppend({
+          append: () =>
+            appendFileGames({
+              handle: file.handle,
+              games: (document) => [boardAsRepertoireGame(board, document)],
+              setTabs,
+              getTabs: () => atoms.get(tabsAtom),
+              unavailableMessage: t("FileFreshness.GameNoLongerInFile"),
+              signal,
             }),
-          });
-          if (isMounted()) onClose();
-          return;
-        }
-        const message = addLinesRefusalMessage(outcome, t);
-        if (isMounted()) setError(message);
-        else
-          notifications.show({ color: "warning", title: t("Repertoire.AddLines.Title"), message });
+          t,
+          title: t("Repertoire.AddLines.Title"),
+          isMounted,
+          setError,
+          close: onClose,
+          onAdded: (outcome) =>
+            showGamesNotice(t("Repertoire.AddLines.Success.Title"), [
+              t("Repertoire.AddLines.Success.NewGame", {
+                target: file.name,
+                number: outcome.first + 1,
+              }),
+              ...outsideTreeLines(t, outcome.outside, outcome.noTree),
+            ]),
+        });
       }),
     );
   }
@@ -206,7 +149,6 @@ export default function AddLinesToRepertoireModal({
             value={selected ? selectedKey : null}
             onChange={(value) => {
               setSelectedKey(value);
-              setChapter(null);
               setError("");
             }}
             disabled={pending || listingFailed}
@@ -214,36 +156,12 @@ export default function AddLinesToRepertoireModal({
             nothingFoundMessage={t("Repertoire.AddLines.NoTargets")}
             searchable
           />
-          {selected && !target && <Loader size="sm" />}
-          {chapters.length > 1 && (
-            <Select
-              label={t("Repertoire.AddLines.Chapter")}
-              value={chapter}
-              onChange={(value) => {
-                setChapter(value);
-                setError("");
-              }}
-              disabled={pending}
-              allowDeselect={false}
-              data={chapters.map(({ game, title }) => ({
-                value: String(game),
-                label: title ?? t("Databases.Preparation.ChapterFallback", { number: game + 1 }),
-              }))}
-              searchable
-              data-add-lines-chapter
-            />
-          )}
           {error && (
             <Text c="danger" size="sm" role="alert">
               {error}
             </Text>
           )}
-          <Button
-            type="submit"
-            fullWidth
-            loading={pending}
-            disabled={pending || gameNumber === null}
-          >
+          <Button type="submit" fullWidth loading={pending} disabled={pending || selected === null}>
             {t("Repertoire.AddLines.Submit")}
           </Button>
           {pending && canCancel && (

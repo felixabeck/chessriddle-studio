@@ -9,7 +9,6 @@ import {
     refreshRepertoireIndex,
 } from "@/state/repertoireIndex";
 import type { TreeStoreState } from "@/state/store/tree";
-import { lineTitleOf } from "@/utils/lineTitle";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 
 export type RepertoireColor = "white" | "black";
@@ -77,31 +76,6 @@ async function indexedRepertoireFile(file: FileMetadata): Promise<IndexedReperto
     await refreshRepertoireIndex(workspace);
     const key = fileWorkspaceKey(file.handle);
     return readRepertoireIndex(workspace)?.files.find((f) => f.workspaceKey === key) ?? null;
-}
-
-/** Where lines added to a repertoire file go: one of its games. */
-export type RepertoireLinesTarget = {
-    chapters: { game: number; title: string | undefined }[];
-};
-
-/**
- * Repertoire `file` as a target for "Add lines to a repertoire…": every game as a chapter, titled
- * from the chapter headers the index holds. A chapter outside the index has no title.
- */
-export async function repertoireLinesTarget(file: FileMetadata): Promise<RepertoireLinesTarget> {
-    const indexed = await indexedRepertoireFile(file);
-    const titles = new Map(
-        (indexed?.chapters ?? []).map((chapter) => [
-            chapter.chapter,
-            lineTitleOf(chapter.headers).name,
-        ]),
-    );
-    return {
-        chapters: Array.from({ length: file.numGames }, (_, game) => ({
-            game,
-            title: titles.get(game),
-        })),
-    };
 }
 
 /**

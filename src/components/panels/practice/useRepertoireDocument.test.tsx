@@ -38,6 +38,7 @@ const ready = (revision: string): RepertoireDocument => ({
   games: [],
   complete: true,
   gameCount: 0,
+  bytes: 0,
   color: "white",
   tree: null,
 });

@@ -323,9 +323,6 @@ describe("Read mode", () => {
         state.deleteVariation([0, 0, 1]);
         state.deleteMovesAfter([0]);
         state.setPositionName([0], "Name");
-        expect(
-            state.applyRepertoireImport(state.documentId, state.root, state.headers, merged()),
-        ).toBe(false);
         expect(documentOf(store.getState())).toEqual(before);
         // Each alone, so an undo and a redo cannot cancel each other out.
         state.undo();
@@ -342,15 +339,6 @@ describe("Read mode", () => {
         for (const run of [
             (state: TreeStoreState) => state.deleteVariation([0, 0, 1]),
             (state: TreeStoreState) => state.deleteMovesAfter([0]),
-            (state: TreeStoreState) =>
-                expect(
-                    state.applyRepertoireImport(
-                        state.documentId,
-                        state.root,
-                        state.headers,
-                        merged(),
-                    ),
-                ).toBe(true),
         ]) {
             const store = readRepertoire();
             const before = store.getState().root;
@@ -425,18 +413,6 @@ describe("Read mode", () => {
         expect(store.getState().beginReadCommandSave()).toBeNull();
     });
 });
-
-/** A finished merge that replaces the tree with 1. c4. */
-function merged() {
-    const tree = createTreeStore();
-    tree.getState().makeMove({ payload: "c4" });
-    return {
-        ok: true as const,
-        changed: true,
-        tree: { ...tree.getState() },
-        report: {} as never,
-    };
-}
 
 function other() {
     return { ...defaultTree(), linkedSource: null };

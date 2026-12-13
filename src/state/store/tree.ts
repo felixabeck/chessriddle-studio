@@ -28,8 +28,7 @@ import {
     isMistakeAnnotation,
     nagGlyph,
 } from "@/utils/annotation";
-import { getMainLine, getPGN, parseStartHeader, reportRootFingerprint } from "@/utils/chess";
-import type { RepertoireMergeResult } from "@/utils/repertoireImport";
+import { getMainLine, getPGN, reportRootFingerprint } from "@/utils/chess";
 import { isSameMove, positionFromFen } from "@/utils/chessops";
 import { validateMoveSequence, type MoveSequenceResult } from "@/utils/puzzles";
 export { validateMoveSequence, type MoveSequenceResult } from "@/utils/puzzles";
@@ -74,7 +73,6 @@ import {
     treeIteratorMainLine,
     getBoardState,
     getMemoizedBoardStateMap,
-    locateBoardState,
     normalizeFen,
     normalizeTreeHalfMoves,
     getEffectiveGameEnd,
@@ -261,17 +259,6 @@ export interface TreeStoreState extends TreeState {
      * bundle). One undo step; in Read a command, saved at once.
      */
     setPositionOrder: (paths: number[][]) => void;
-    /**
-     * Applies a finished repertoire merge as one undoable edit if the store's `documentId`,
-     * `root`, and `headers` still match the snapshot the merge was built on. Returns `false` when
-     * stale (nothing changed); returns `true` when applied or when the merge changed nothing.
-     */
-    applyRepertoireImport: (
-        expectedDocumentId: number,
-        expectedRoot: TreeNode,
-        expectedHeaders: GameHeaders,
-        merged: Extract<RepertoireMergeResult, { ok: true }>,
-    ) => boolean;
     /** Replays remaining moves from the scoresheet after a stop or a mid-game correction. One undo step. */
     continueScoresheet: () => void;
 
@@ -841,7 +828,6 @@ type TreeMutationActions = Pick<
     | "promoteVariation"
     | "promoteToMainline"
     | "continueScoresheet"
-    | "applyRepertoireImport"
     | "applyPgnEdit"
 >;
 
@@ -1342,38 +1328,6 @@ function treeMutationActions(
                     state.dirty = true;
                 }),
             ),
-        applyRepertoireImport: (expectedDocumentId, expectedRoot, expectedHeaders, merged) => {
-            const current = get();
-            if (
-                current.documentId !== expectedDocumentId ||
-                current.root !== expectedRoot ||
-                current.headers !== expectedHeaders
-            ) {
-                return false;
-            }
-            if (!merged.changed) {
-                return true;
-            }
-            const currentNode = getNodeAtPath(current.root, current.position);
-            const currentBoardState = currentNode ? getBoardState(currentNode.fen) : null;
-            const nextPosition =
-                currentBoardState !== null
-                    ? (locateBoardState(merged.tree.root, current.position, currentBoardState)
-                          ?.position ?? [])
-                    : [];
-            const nextStart = parseStartHeader(merged.tree.headers.start, merged.tree.root);
-            const nextHeaders =
-                merged.tree.headers.start !== undefined
-                    ? { ...merged.tree.headers, start: nextStart }
-                    : merged.tree.headers;
-            set({
-                root: merged.tree.root,
-                headers: nextHeaders,
-                position: nextPosition,
-                dirty: true,
-            });
-            return true;
-        },
     };
 }
 
@@ -1737,7 +1691,6 @@ const UNDOABLE_EDITS = [
     "promoteVariation",
     "promoteToMainline",
     "continueScoresheet",
-    "applyRepertoireImport",
     "setStart",
     "setAnnotation",
     "setClock",
@@ -1884,7 +1837,6 @@ export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" 
     deleteMoves: "command",
     deleteVariation: "command",
     deleteMovesAfter: "command",
-    applyRepertoireImport: "command",
     setPositionName: "command",
     setPositionOrder: "command",
     makeMove: "move",
@@ -1926,7 +1878,6 @@ export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" 
 const READ_REFUSED_VALUE: Partial<Record<keyof EditActions, unknown>> = {
     applyReport: false,
     applyStoredReview: false,
-    applyRepertoireImport: false,
     deleteMoves: 0,
 };
 

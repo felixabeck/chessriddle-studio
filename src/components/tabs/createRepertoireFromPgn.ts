@@ -3,8 +3,14 @@ import type { TFunction } from "i18next";
 import type { getDefaultStore } from "jotai";
 import type { FileWorkspaceHandle } from "@/bindings";
 import type { FileMetadata } from "@/components/files/file";
+import { durabilityUncertainMessage } from "@/components/common/ConfirmModal";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
-import { createFileErrorMessage, type CreateFileStage } from "@/components/files/workspaceError";
+import {
+    createFileErrorMessage,
+    filesMutationErrorMessage,
+    pgnBatchRefusalMessage,
+    type CreateFileStage,
+} from "@/components/files/workspaceError";
 import {
     errorUnlessCancelled,
     normalizeError,
@@ -14,6 +20,7 @@ import {
 import { REPERTOIRE_BOUNDS } from "@/state/repertoireIndex";
 import { MAX_TREE_DEPTH, MAX_TREE_NODES } from "@/state/store/tabStorage";
 import { getPGN, utf8ByteLength } from "@/utils/chess";
+import type { AppendFileGamesOutcome, OutsideTally } from "@/utils/fileGameWrite";
 import { createFile, ensureFileWorkspace } from "@/utils/files";
 import { openFile } from "@/utils/openFile";
 import {
@@ -22,7 +29,6 @@ import {
     RepertoireImportError,
     type RepertoireImportSource,
     type RepertoireMergeRefusalReason,
-    type RepertoireMergeReport,
 } from "@/utils/repertoireImport";
 import type { SetTabs } from "@/utils/tabs";
 import type { TreeState } from "@/utils/treeReducer";
@@ -66,31 +72,82 @@ export function repertoireMergeRefusalMessage(
     }
 }
 
-/** Shows the post-import summary notification with read, skipped and unplaced counts. */
-export function notifyRepertoireImportSuccess(
+/**
+ * Why an append of games to a repertoire (Import PGN, Add lines) wrote nothing, or could not
+ * confirm what it wrote (f-20261212-07); `null` for a cancelled run.
+ */
+function appendFailureMessage(
+    outcome: Exclude<AppendFileGamesOutcome, { status: "added" }>,
     t: TFunction,
-    counts: { read: number; skipped: number; report: RepertoireMergeReport },
-): void {
-    notifications.show({
-        color: "success",
-        title: t("Repertoire.Import.SuccessTitle"),
-        message: t("Repertoire.Import.SuccessSummary", {
-            read: counts.read,
-            skipped: counts.skipped,
-            unplaced: counts.report.unplaced,
-        }),
-    });
+): string | null {
+    switch (outcome.status) {
+        case "cancelled":
+            return null;
+        case "blocked":
+            return t("Repertoire.Combine.Error.OpenTab", { tab: outcome.tab.name });
+        case "unavailable":
+            return filesMutationErrorMessage(outcome.error, t("Files.OperationFailed"), t);
+        case "nothing":
+            return t("Repertoire.Append.Error.Nothing");
+        case "stale":
+            return t("Repertoire.Append.Error.Stale");
+        case "busy":
+            return t("Repertoire.Append.Error.Busy");
+        case "refused":
+            return pgnBatchRefusalMessage(outcome.refusal, t);
+        case "uncertain":
+            return durabilityUncertainMessage(t);
+        case "bound":
+            switch (outcome.bound) {
+                case "incomplete":
+                    return t("Repertoire.Append.Error.Incomplete");
+                case "games":
+                    return t("Repertoire.Append.Error.TooManyGames", {
+                        max: REPERTOIRE_BOUNDS.games,
+                    });
+                case "bytes":
+                    return t("Repertoire.Import.Error.MaxBytes");
+                case "game-bytes":
+                    return t("Repertoire.Append.Error.GameTooLarge");
+                case "line-bytes":
+                    return t("Repertoire.Import.Error.MaxLineBytes");
+                default:
+                    return repertoireMergeRefusalMessage(outcome.bound, t);
+            }
+    }
+}
+
+/** The lines that say which added games are not part of the tree, and why. */
+export function outsideTreeLines(t: TFunction, outside: OutsideTally, noTree: boolean): string[] {
+    if (noTree) return [t("Repertoire.Import.NoTree")];
+    const lines: string[] = [];
+    if (outside.color > 0)
+        lines.push(t("Repertoire.Import.OutsideColor", { count: outside.color }));
+    if (outside.start + outside.unusable > 0)
+        lines.push(
+            t("Repertoire.Import.OutsideStart", { count: outside.start + outside.unusable }),
+        );
+    return lines;
 }
 
 /**
- * The summary of a repertoire created from PGN: the games it holds and, when some were left out,
- * which ones (numbered from 1 in the source).
+ * The summary of games read from a PGN into a repertoire (a new one, or one they were added to):
+ * the games it now holds from the PGN and, when some were left out, which ones (numbered from 1 in
+ * the source), then which added games are outside the tree.
  */
-function notifyRepertoireCreated(
+export function notifyRepertoireGames(
     t: TFunction,
-    counts: { read: number; skipped: number; leftOut: readonly number[] },
+    counts: {
+        read: number;
+        skipped: number;
+        leftOut: readonly number[];
+        /** Games added to an existing repertoire: its name, and the tree facts of the append. */
+        added?: { name: string; outside: OutsideTally; noTree: boolean };
+    },
 ): void {
-    const lines = [t("Repertoire.Import.SuccessGames", { count: counts.read })];
+    const lines = counts.added
+        ? [t("Repertoire.Import.AddedGames", { count: counts.read, name: counts.added.name })]
+        : [t("Repertoire.Import.SuccessGames", { count: counts.read })];
     if (counts.skipped > 0)
         lines.push(
             t("Repertoire.Import.LeftOut", {
@@ -98,13 +155,73 @@ function notifyRepertoireCreated(
                 list: counts.leftOut.map((index) => index + 1).join(", "),
             }),
         );
+    if (counts.added) lines.push(...outsideTreeLines(t, counts.added.outside, counts.added.noTree));
+    showGamesNotice(
+        t(counts.added ? "Repertoire.Import.AddedTitle" : "Repertoire.Import.SuccessTitle"),
+        lines,
+    );
+}
+
+/**
+ * A report of games written into a repertoire: its first line says what was done; any further
+ * line is something to look at, so the notice then warns and stays until it is closed.
+ */
+export function showGamesNotice(title: string, lines: readonly string[]): void {
+    const warn = lines.length > 1;
     notifications.show({
-        color: counts.skipped > 0 ? "warning" : "success",
-        autoClose: counts.skipped > 0 ? false : undefined,
-        title: t("Repertoire.Import.SuccessTitle"),
+        color: warn ? "warning" : "success",
+        autoClose: warn ? false : undefined,
+        title,
         message: lines.join("\n"),
         style: { whiteSpace: "pre-line" },
     });
+}
+
+/**
+ * Runs an append of games for a dialog (Import PGN, Add lines; f-20261212-07) and reports how it
+ * ended. A refusal that wrote nothing is shown in the dialog while it is open, else as a notice.
+ * An uncertain write is a notice and closes the dialog, so it is not tried again blindly. Any other
+ * failure is a notice, also once the dialog is gone; a cancellation stays quiet.
+ */
+export async function reportRepertoireAppend({
+    append,
+    t,
+    title,
+    isMounted,
+    setError,
+    close,
+    onAdded,
+}: {
+    append: () => Promise<AppendFileGamesOutcome>;
+    t: TFunction;
+    /** The title of a notice about a failure. */
+    title: string;
+    isMounted: () => boolean;
+    setError: (message: string) => void;
+    close: () => void;
+    onAdded: (outcome: Extract<AppendFileGamesOutcome, { status: "added" }>) => void;
+}): Promise<void> {
+    let outcome: AppendFileGamesOutcome;
+    try {
+        outcome = await append();
+    } catch (cause) {
+        // Nothing was replaced; the failure is named also after Cancel or once the dialog is gone.
+        notifyUnlessCancelled(t("Common.Error"), cause, "files");
+        return;
+    }
+    if (outcome.status === "added") {
+        onAdded(outcome);
+        if (isMounted()) close();
+        return;
+    }
+    const message = appendFailureMessage(outcome, t);
+    if (message === null) return;
+    if (outcome.status !== "uncertain" && isMounted()) {
+        setError(message);
+        return;
+    }
+    notifications.show({ color: "warning", title, message });
+    if (isMounted()) close();
 }
 
 export type CreateRepertoireFromPgnResult =
@@ -240,7 +357,7 @@ export async function createRepertoireFromPgn({
                 return { games };
             },
             created: async () => undefined,
-            announce: () => notifyRepertoireCreated(t, { read, skipped, leftOut }),
+            announce: () => notifyRepertoireGames(t, { read, skipped, leftOut }),
         },
     });
 }
