@@ -22,10 +22,15 @@ import { buildDocument, type RepertoireDocument } from "@/state/repertoireDocume
 const mocks = vi.hoisted(() => ({
     scanBlockingTabs: vi.fn(),
     applyFileBatch: vi.fn(),
+    deleteGame: vi.fn(),
     document: null as unknown,
 }));
 
 vi.mock("@/state/quitGate", () => ({ scanBlockingTabs: mocks.scanBlockingTabs }));
+vi.mock("@/platform/tauri", async (original) => {
+    const actual = await original<typeof import("@/platform/tauri")>();
+    return { ...actual, tauri: { ...actual.tauri, deleteGame: mocks.deleteGame } };
+});
 vi.mock("@/state/repertoireDocument", async (original) => ({
     ...(await original<typeof import("@/state/repertoireDocument")>()),
     acquireRepertoireDocument: () => ({
@@ -300,7 +305,11 @@ describe("deleteFileGames (f-20261212-07)", () => {
             message: "two games",
             pgnBatch: { game: 1, reason: "severalGames" },
         });
-        expect(await run(harness([]), [{ index: 1, stamp: "s1", revision: "r" }])).toEqual({
+        const two = [
+            { index: 0, stamp: "s0", revision: "r" },
+            { index: 1, stamp: "s1", revision: "r" },
+        ];
+        expect(await run(harness([]), two)).toEqual({
             status: "refused",
             refusal: { game: 1, reason: "severalGames" },
         });
@@ -309,8 +318,38 @@ describe("deleteFileGames (f-20261212-07)", () => {
             category: "stale-game",
             message: "stale",
         });
+        expect(await run(harness([]), two)).toEqual({ status: "stale" });
+    });
+
+    test("one game goes through the single-game delete, pinned to its revision", async () => {
+        mocks.deleteGame.mockResolvedValueOnce(null);
+        const context = harness([]);
+        expect(await run(context, [{ index: 1, stamp: "s1", revision: "r" }])).toEqual({
+            status: "deleted",
+        });
+        expect(mocks.deleteGame).toHaveBeenCalledExactlyOnceWith(handle, 1, "s1", "r");
+        expect(mocks.applyFileBatch).not.toHaveBeenCalled();
+        expect(context.getTabs().find((tab) => tab.value === "g2")?.gameOrigin).toMatchObject({
+            gameNumber: 1,
+            file: { numGames: 2 },
+        });
+        mocks.deleteGame.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "stale-game",
+            message: "stale",
+        });
         expect(await run(harness([]), [{ index: 1, stamp: "s1", revision: "r" }])).toEqual({
             status: "stale",
+        });
+        mocks.deleteGame.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "invalid-input",
+            message: "two games",
+            pgnBatch: { game: 1, reason: "severalGames" },
+        });
+        expect(await run(harness([]), [{ index: 1, stamp: "s1", revision: "r" }])).toEqual({
+            status: "refused",
+            refusal: { game: 1, reason: "severalGames" },
         });
     });
 });

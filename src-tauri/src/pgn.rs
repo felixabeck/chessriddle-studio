@@ -1854,6 +1854,18 @@ pub(crate) fn copy_range(
     Ok(())
 }
 
+/// Whether the bytes before `start` are exactly a UTF-8 BOM: a game written or kept there needs no
+/// separating newline before it.
+fn follows_only_bom(source: &mut (impl Read + Seek), start: u64) -> Result<bool, Error> {
+    if start != 3 {
+        return Ok(false);
+    }
+    source.seek(SeekFrom::Start(0))?;
+    let mut leading = [0; 3];
+    source.read_exact(&mut leading)?;
+    Ok(leading == [0xEF, 0xBB, 0xBF])
+}
+
 fn edit_existing(
     resolved: &mut crate::infra::path_authority::ResolvedPath,
     expected: CacheKey,
@@ -1875,14 +1887,7 @@ fn edit_existing(
                 source.seek(SeekFrom::Start(target.start - 1))?;
                 let mut prior = [0];
                 source.read_exact(&mut prior)?;
-                let mut follows_only_bom = false;
-                if target.start == 3 {
-                    source.seek(SeekFrom::Start(0))?;
-                    let mut leading = [0; 3];
-                    source.read_exact(&mut leading)?;
-                    follows_only_bom = leading == [0xEF, 0xBB, 0xBF];
-                }
-                if prior[0] != b'\n' && !follows_only_bom {
+                if prior[0] != b'\n' && !follows_only_bom(source, target.start)? {
                     temporary.write_all(b"\n")?;
                 }
             }
@@ -1899,7 +1904,10 @@ fn edit_existing(
             source.seek(SeekFrom::Start(target.end))?;
             let mut following = [0];
             source.read_exact(&mut following)?;
-            if prior[0] != b'\n' && following[0] != b'\n' {
+            if prior[0] != b'\n'
+                && following[0] != b'\n'
+                && !follows_only_bom(source, target.start)?
+            {
                 temporary.write_all(b"\n")?;
             }
         }
@@ -3170,8 +3178,17 @@ async fn commit_pgn_mutation(
                         if game_stamp(&bytes) != stamp {
                             return Err(Error::StaleGame);
                         }
-                        if replacing && !bytes.is_empty() {
-                            refuse_multi_game_range(&bytes)?;
+                        // Replacing or deleting a range that holds several games would change
+                        // games the caller never saw. A delete refuses any range that does not
+                        // read as one game, as a batch delete does (f-20261212-07).
+                        if !bytes.is_empty() {
+                            match refuse_multi_game_range(&bytes) {
+                                Err(error) if replacing => return Err(error),
+                                Err(_) => {
+                                    return Err(Error::InvalidInput(MORE_THAN_ONE_GAME.into()))
+                                }
+                                Ok(()) => {}
+                            }
                         }
                         Ok(())
                     })
@@ -4375,7 +4392,8 @@ pub async fn delete_game_core(
             &repository,
             &cancellation,
         )
-        .await;
+        .await
+        .map_err(|error| several_games_refusal(error, n));
         finalize_practice_mutation(
             result,
             practice,
@@ -4386,6 +4404,20 @@ pub async fn delete_game_core(
         .await
     })
     .await
+}
+
+/// A delete of one game refuses a range that holds several games with the same typed refusal a
+/// batch delete gives, so every game-list delete names the game the same way (f-20261212-07).
+fn several_games_refusal(error: Error, n: usize) -> Error {
+    match (&error, u32::try_from(n)) {
+        (Error::InvalidInput(message), Ok(game)) if message == MORE_THAN_ONE_GAME => {
+            Error::PgnBatch(PgnBatchRefusal {
+                game,
+                reason: PgnBatchRefusalReason::SeveralGames,
+            })
+        }
+        _ => error,
+    }
 }
 
 async fn finalize_practice_mutation(
@@ -9199,6 +9231,77 @@ mod tests {
 
         assert!(matches!(result, Err(Error::StaleGame)));
         assert_eq!(std::fs::read(&path).expect("read unchanged PGN"), changed);
+    }
+
+    #[tokio::test]
+    async fn delete_game_refuses_a_range_holding_several_games_like_the_batch() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("several-games-delete.pgn");
+        // The scanner reads the headerless `1. c4` as part of game 1.
+        let original = b"[Event \"A\"]\n\n1. e4 *\n\n[Event \"B\"]\n\n1. d4 *\n\n1. c4 *\n";
+        std::fs::write(&path, original).expect("write PGN");
+        let (revision, stamps) = fresh_revision_and_stamps(&path);
+        assert_eq!(stamps.len(), 2);
+        let app = mock_app();
+        let state = app.state::<AppState>();
+        let lease = state
+            .operations
+            .accept("delete_game")
+            .expect("accept delete");
+
+        let result = delete_game_core(
+            lease,
+            writable_for(&directory, &path),
+            1,
+            stamps[1].clone(),
+            revision,
+            state.pgn_repository.clone(),
+            None,
+        )
+        .await;
+
+        let error = result.expect_err("a range holding two games is refused");
+        assert_eq!(
+            error.pgn_batch_refusal(),
+            Some(PgnBatchRefusal {
+                game: 1,
+                reason: PgnBatchRefusalReason::SeveralGames,
+            })
+        );
+        assert_eq!(std::fs::read(&path).expect("read unchanged PGN"), original);
+    }
+
+    #[tokio::test]
+    async fn delete_game_of_the_first_game_after_a_bom_adds_no_newline() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("bom-delete.pgn");
+        let original =
+            b"\xEF\xBB\xBF[Event \"A\"]\r\n\r\n1. e4 *\r\n\r\n[Event \"B\"]\r\n\r\n1. d4 *\r\n";
+        std::fs::write(&path, original).expect("write PGN");
+        let (revision, stamps) = fresh_revision_and_stamps(&path);
+        let app = mock_app();
+        let state = app.state::<AppState>();
+        let lease = state
+            .operations
+            .accept("delete_game")
+            .expect("accept delete");
+
+        delete_game_core(
+            lease,
+            writable_for(&directory, &path),
+            0,
+            stamps[0].clone(),
+            revision,
+            state.pgn_repository.clone(),
+            None,
+        )
+        .await
+        .expect("delete the first game");
+
+        assert_eq!(
+            std::fs::read(&path).expect("read PGN"),
+            b"\xEF\xBB\xBF[Event \"B\"]\r\n\r\n1. d4 *\r\n"
+        );
     }
 
     #[tokio::test]

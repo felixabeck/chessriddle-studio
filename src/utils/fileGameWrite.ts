@@ -1,6 +1,7 @@
 import type { FileWorkspaceHandle, PgnBatchRefusal, WriteStamp } from "@/bindings";
 import { type BlockingTab, scanBlockingTabs } from "@/state/quitGate";
 import { normalizeError, type AppError } from "@/platform/errors";
+import { tauri } from "@/platform/tauri";
 import { MAX_PGN_SCANNER_LINE_BYTES, utf8ByteLength } from "@/utils/chess";
 import { PGN_TEXT_MAX } from "@/state/store/tabStorage";
 import { REPERTOIRE_BOUNDS } from "@/state/repertoireIndex";
@@ -268,8 +269,10 @@ export type DeleteFileGamesOutcome =
     | { status: "uncertain"; cause: unknown; written: boolean };
 
 /**
- * Deletes `snapshots` from the file `handle` in one native batch pinned to the revision they were
- * read at (f-20261212-07, G1): the one delete path of the Games view and the board's game list.
+ * Deletes `snapshots` from the file `handle` in one atomic native write pinned to the revision they
+ * were read at (f-20261212-07, G1): the one delete path of the Games view and the board's game list.
+ * One game goes through the single-game delete, which rewrites only its range; several go through
+ * the batch.
  * Refused, writing nothing, while a tab of a chosen game or the file's tree tab holds unsaved work.
  * `prepare`, `optimisticOwner` and `onFailure` are passed to `runFileStructureWrite`. A failure
  * other than those named in `DeleteFileGamesOutcome` is thrown before anything was replaced.
@@ -313,11 +316,15 @@ export async function deleteFileGames({
             optimisticOwner,
             prepare,
             write: () =>
-                applyFileBatch(handle, revision, {
-                    replace: [],
-                    delete: snapshots.map(({ index, stamp }) => ({ n: index, stamp })),
-                    append: [],
-                }).then(() => undefined),
+                snapshots.length === 1
+                    ? tauri
+                          .deleteGame(handle, snapshots[0].index, snapshots[0].stamp, revision)
+                          .then(() => undefined)
+                    : applyFileBatch(handle, revision, {
+                          replace: [],
+                          delete: snapshots.map(({ index, stamp }) => ({ n: index, stamp })),
+                          append: [],
+                      }).then(() => undefined),
             onFailure,
             unavailableMessage,
         });

@@ -169,6 +169,7 @@ beforeEach(() => {
     Array.from({ length: end - start + 1 }, (_, offset) => stamped(start + offset)),
   );
   mocks.applyPgnBatch.mockResolvedValue({ revision: "r2", stamps: ["s0"] });
+  mocks.deleteGame.mockResolvedValue(null);
 });
 
 afterEach(async () => {
@@ -267,11 +268,11 @@ test("a game over the read limit cannot be selected; an unreadable game can be d
   await act(async () => checkbox(1).click());
   await act(async () => buttonByText("Files.RemoveSelected").click());
   await act(async () => buttonByText("Common.Delete").click());
-  expect(mocks.applyPgnBatch).toHaveBeenCalledWith(file.handle, "r1", {
-    replace: [],
-    delete: [{ n: 1, stamp: "s1" }],
-    append: [],
-  });
+  // One game goes through the single-game delete, pinned to the same revision.
+  expect(mocks.deleteGame).toHaveBeenCalledExactlyOnceWith(file.handle, 1, "s1", "r1");
+  expect(mocks.applyPgnBatch).not.toHaveBeenCalled();
+  expect(mocks.notify).not.toHaveBeenCalledWith(expect.objectContaining({ color: "danger" }));
+  expect(workspace.get(tabsAtom)[0].gameOrigin).toMatchObject({ file: { numGames: 3 } });
 });
 
 test("the delete is refused, naming the tab, while the tree tab holds unsaved changes", async () => {
@@ -283,6 +284,7 @@ test("the delete is refused, naming the tab, while the tree tab holds unsaved ch
     await act(async () => buttonByText("Files.RemoveSelected").click());
     await act(async () => buttonByText("Common.Delete").click());
     expect(mocks.applyPgnBatch).not.toHaveBeenCalled();
+    expect(mocks.deleteGame).not.toHaveBeenCalled();
     expect(mocks.notify).toHaveBeenCalledWith(
       expect.objectContaining({ message: "Files.RemoveGamesBlocked Repertoire tree" }),
     );
@@ -312,7 +314,7 @@ test("rows read at two revisions are refused as stale without a write", async ()
 });
 
 test("an uncertain delete says not to retry instead of the confirmation's retry text", async () => {
-  mocks.applyPgnBatch.mockRejectedValueOnce({
+  mocks.deleteGame.mockRejectedValueOnce({
     tag: "backend-error",
     category: "durability",
     message: "Committed but durability uncertain: PGN edit",
@@ -364,7 +366,7 @@ test("a section saved in the Games view checks the tab again and shows the rows 
 });
 
 test("a stale delete resets the rows and checks the verified tab again", async () => {
-  mocks.applyPgnBatch.mockRejectedValueOnce({
+  mocks.deleteGame.mockRejectedValueOnce({
     tag: "backend-error",
     category: "stale-game",
     message: "stale game",
@@ -400,6 +402,7 @@ test("a game the native command refuses is named", async () => {
     pgnBatch: { game: 1, reason: "severalGames" },
   });
   await render();
+  await act(async () => checkbox(0).click());
   await act(async () => checkbox(1).click());
   await act(async () => buttonByText("Files.RemoveSelected").click());
   await act(async () => buttonByText("Common.Delete").click());
@@ -409,7 +412,7 @@ test("a game the native command refuses is named", async () => {
 });
 
 test("an unexpected failure is named and the confirmation closes", async () => {
-  mocks.applyPgnBatch.mockRejectedValueOnce({
+  mocks.deleteGame.mockRejectedValueOnce({
     tag: "backend-error",
     category: "permission",
     message: "permission denied",
@@ -418,7 +421,10 @@ test("an unexpected failure is named and the confirmation closes", async () => {
   await act(async () => checkbox(1).click());
   await act(async () => buttonByText("Files.RemoveSelected").click());
   await act(async () => buttonByText("Common.Delete").click());
-  expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ title: "Common.Error" }));
+  expect(mocks.deleteGame).toHaveBeenCalledOnce();
+  expect(mocks.notify).toHaveBeenCalledWith(
+    expect.objectContaining({ title: "Common.Error", message: "permission denied" }),
+  );
   expect(window.document.body.textContent).not.toContain("Common.ConfirmationError.unexpected");
   expect(window.document.body.querySelector('[role="dialog"]')).toBeNull();
 });
