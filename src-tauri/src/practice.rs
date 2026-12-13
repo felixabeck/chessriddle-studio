@@ -5073,6 +5073,131 @@ mod tests {
     }
 
     #[test]
+    fn a_stored_batch_delete_journal_that_does_not_fit_its_map_is_refused() {
+        let (_temp, directory) = directory();
+        let leaf = directory.path().join(map_leaf("file"));
+        let mut base = fresh_map(&directory, "file", 2, false).unwrap();
+        base.ordinals = vec![Some(0), None];
+        base.next_deck = 2;
+        let valid = PendingBatchDelete {
+            id: uuid::Uuid::new_v4().to_string(),
+            original_digest: "a".repeat(64),
+            output_digest: "b".repeat(64),
+            ordinals: vec![Some(0)],
+        };
+        let mut map = base.clone();
+        map.pending_batch_delete = Some(valid.clone());
+        fs::write(&leaf, serde_json::to_vec(&map).unwrap()).unwrap();
+        assert_eq!(
+            read_map(&directory, "file")
+                .unwrap()
+                .unwrap()
+                .pending_batch_delete
+                .unwrap()
+                .ordinals,
+            vec![Some(0)]
+        );
+        let variants = [
+            // Not a journal id, the same digest twice, more ordinals than a file holds.
+            PendingBatchDelete {
+                id: "not-a-uuid".into(),
+                ..valid.clone()
+            },
+            PendingBatchDelete {
+                output_digest: "a".repeat(64),
+                ..valid.clone()
+            },
+            PendingBatchDelete {
+                ordinals: vec![None; MAP_MAX_ORDINALS + 1],
+                ..valid.clone()
+            },
+            // A negative deck, one never allocated, one the map does not hold, one kept twice.
+            PendingBatchDelete {
+                ordinals: vec![Some(-1)],
+                ..valid.clone()
+            },
+            PendingBatchDelete {
+                ordinals: vec![Some(2)],
+                ..valid.clone()
+            },
+            PendingBatchDelete {
+                ordinals: vec![Some(1)],
+                ..valid.clone()
+            },
+            PendingBatchDelete {
+                ordinals: vec![Some(0), Some(0)],
+                ..valid.clone()
+            },
+        ];
+        let refused = invalid_leaf(&map_leaf("file"), "deck map is invalid").diagnostic();
+        for pending in variants {
+            let mut map = base.clone();
+            map.pending_batch_delete = Some(pending);
+            fs::write(&leaf, serde_json::to_vec(&map).unwrap()).unwrap();
+            assert_eq!(
+                read_map(&directory, "file").unwrap_err().diagnostic(),
+                refused
+            );
+        }
+    }
+
+    #[test]
+    fn a_batch_delete_that_does_not_fit_the_file_is_refused_and_writes_nothing() {
+        let (_temp, directory) = directory();
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        write_map(
+            &directory,
+            &fresh_map(&directory, "file", 3, false).unwrap(),
+        )
+        .unwrap();
+        let stored = leaf_bytes(&directory, &map_leaf("file"));
+        let prepare = |count: usize, deleted: &[usize], appended: usize, output: &str| {
+            prepare_batch_delete_in(
+                &directory,
+                "file",
+                count,
+                deleted,
+                appended,
+                a.clone(),
+                output.to_owned(),
+            )
+        };
+        let invalid = Error::InvalidInput("invalid practice batch delete".into()).diagnostic();
+        // Too many games, nothing deleted, a game past the file, a game named twice.
+        for (count, deleted) in [
+            (MAP_MAX_ORDINALS + 1, &[0][..]),
+            (3, &[][..]),
+            (3, &[3][..]),
+            (3, &[1, 1][..]),
+        ] {
+            assert_eq!(
+                prepare(count, deleted, 0, &b).unwrap_err().diagnostic(),
+                invalid
+            );
+        }
+        let limit = Error::ResourceLimit("practice ordinal limit exceeded".into()).diagnostic();
+        for appended in [MAP_MAX_ORDINALS, usize::MAX] {
+            assert_eq!(
+                prepare(3, &[0], appended, &b).unwrap_err().diagnostic(),
+                limit
+            );
+        }
+        assert_eq!(
+            prepare(3, &[0], 0, &a).unwrap_err().diagnostic(),
+            Error::InvalidInput("invalid practice batch digest".into()).diagnostic()
+        );
+        assert_eq!(leaf_bytes(&directory, &map_leaf("file")), stored);
+        // A batch that fits is journaled; a second one waits for it to resolve.
+        prepare(3, &[0], 1, &b).unwrap();
+        let journaled = leaf_bytes(&directory, &map_leaf("file"));
+        assert_eq!(
+            prepare(3, &[1], 0, &b).unwrap_err().diagnostic(),
+            Error::Conflict("practice delete is pending".into()).diagnostic()
+        );
+        assert_eq!(leaf_bytes(&directory, &map_leaf("file")), journaled);
+    }
+
+    #[test]
     fn pending_delete_uncertain_publication_advances_map_and_retirement_failure_is_best_effort() {
         let (_temp, directory) = directory();
         let id = prepare_delete_in(&directory, "file", 0, 1).unwrap();
