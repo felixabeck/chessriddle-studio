@@ -60,6 +60,8 @@ const mocks = vi.hoisted(() => ({
     coachRemoveMaterialFile: vi.fn(),
     coachReadMaterialFile: vi.fn(),
     coachSaveMaterialText: vi.fn(),
+    coachPracticeSessionAppend: vi.fn(),
+    coachPracticeSessionEnd: vi.fn(),
     reviewCacheReconcileSource: vi.fn(),
     reviewCachePruneSources: vi.fn(),
     reviewCacheGetAnalysis: vi.fn(),
@@ -369,6 +371,8 @@ test.each([
     "coachRemoveMaterialFile",
     "coachReadMaterialFile",
     "coachSaveMaterialText",
+    "coachPracticeSessionAppend",
+    "coachPracticeSessionEnd",
 ] as const)("%s uses the closed Coach boundary", async (command) => {
     const { tauri } = await import("./tauri");
     const invoke = async () => {
@@ -444,6 +448,13 @@ test.each([
                 return tauri.coachReadMaterialFile("material-1", 1);
             case "coachSaveMaterialText":
                 return tauri.coachSaveMaterialText("material-1", "body");
+            case "coachPracticeSessionAppend":
+                return tauri.coachPracticeSessionAppend(
+                    { id: "s1", surface: "practice", subject: "Practice" },
+                    [],
+                );
+            case "coachPracticeSessionEnd":
+                return tauri.coachPracticeSessionEnd("s1");
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -472,6 +483,7 @@ test.each([
         "materialEmpty",
         "materialNoText",
         "materialStoreFull",
+        "practiceSessionUnreadable",
         "cancelled",
         "notFound",
     ]) {
@@ -1200,6 +1212,8 @@ vi.mock("@/bindings/generated", () => ({
         coachRemoveMaterialFile: mocks.coachRemoveMaterialFile,
         coachReadMaterialFile: mocks.coachReadMaterialFile,
         coachSaveMaterialText: mocks.coachSaveMaterialText,
+        coachPracticeSessionAppend: mocks.coachPracticeSessionAppend,
+        coachPracticeSessionEnd: mocks.coachPracticeSessionEnd,
         coachImportCompare: mocks.coachImportCompare,
         reviewCacheReconcileSource: mocks.reviewCacheReconcileSource,
         reviewCachePruneSources: mocks.reviewCachePruneSources,

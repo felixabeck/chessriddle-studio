@@ -52,6 +52,7 @@ pub(crate) mod personal_materials;
 pub(crate) mod personal_overview;
 pub(crate) mod personal_tools;
 pub(crate) mod picture_position;
+pub(crate) mod practice_sessions;
 pub(crate) mod prompt;
 pub(crate) mod responses;
 pub(crate) mod review_cache;
@@ -98,6 +99,7 @@ pub(crate) use self::personal::{
     MAX_PERSONAL_TURN_ID_CHARS,
 };
 pub(crate) use self::picture_position::{PositionReadInput, PositionReading, MAX_POSITION_READS};
+pub(crate) use self::practice_sessions::PracticeSessionStore;
 pub(crate) use self::review_cache::ReviewCache;
 pub(crate) use self::scoresheet::{ScoresheetGame, ScoresheetReadInput, MAX_SCORESHEET_READS};
 pub(crate) use self::scoresheet_photo::{
@@ -3406,6 +3408,7 @@ mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            practice_session: None,
             review_sources: None,
         }
     }
@@ -3638,6 +3641,7 @@ mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            practice_session: None,
             review_sources: None,
         };
 
@@ -3846,6 +3850,7 @@ mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            practice_session: None,
             review_sources: None,
         };
 

@@ -760,6 +760,7 @@
     "Coach.Error.PhotoStorage": "Не ўдалося захаваць або прачытаць фота на гэтым камп’ютары.",
     "Coach.Error.PhotoUnreadable": "Не ўдалося прачытаць гэты файл. Выкарыстоўвайце фота JPEG, PNG або WebP ці PDF да 32 МБ.",
     "Coach.Error.PositionUnreadable": "Мадэлі не ўдалося прачытаць з выявы дапушчальную пазіцыю.",
+    "Coach.Error.PracticeSessionUnreadable": "Не ўдалося прачытаць гэтую трэніроўку, таму трэнер не пачаў.",
     "Coach.Error.ProposalsUnreadable": "Не ўдалося выкарыстаць прапановы мадэлі для гэтай часткі.",
     "Coach.Error.ProviderFailure": "Сэрвіс даў нечаканы адказ.",
     "Coach.Error.ProviderOverloaded": "Сэрвіс зараз перагружаны. Паспрабуйце яшчэ раз праз некалькі хвілін або выберыце іншую мадэль.",

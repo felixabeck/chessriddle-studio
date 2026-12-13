@@ -52,6 +52,7 @@ use super::{
     personal_materials::{self, MaterialTools},
     personal_overview::{self, PersonalOverviewInput},
     personal_tools::{self, copyable_messages, PersonalTools},
+    practice_sessions::{self, PracticeSessionStore, PracticeSessionTools},
     prompt,
     review_cache::ReviewCache,
     stats::Statistics,
@@ -170,6 +171,8 @@ pub(crate) enum PersonalTurnWork {
     PatternReview,
     /// Talking one of the player's newest reviews through.
     ReviewTalk,
+    /// Feedback on one stored practice session, which the turn carries (f-20261212-03).
+    PracticeFeedback,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Type)]
@@ -278,6 +281,11 @@ pub(crate) struct PersonalTurnInput {
     #[serde(default)]
     #[specta(optional)]
     pub busy_games: Option<Vec<BusyGameInput>>,
+    /// The stored practice session a feedback turn is about (f-20261212-03): present exactly when
+    /// the work is `practiceFeedback`.
+    #[serde(default)]
+    #[specta(optional)]
+    pub practice_session: Option<String>,
 }
 
 /// The board part of a personal turn (step 4, K1): the position, the game, the repertoire, the
@@ -629,6 +637,8 @@ pub(crate) struct PersonalTurnRequest {
     pub writes_training: bool,
     /// The stored games the Coach does not write (area 2).
     pub busy_games: Vec<BusyGameInput>,
+    /// The practice session a feedback turn carries (f-20261212-03).
+    pub practice_session: Option<String>,
 }
 
 impl PersonalTurnRequest {
@@ -858,6 +868,17 @@ impl PersonalTurnInput {
         if busy_games.len() > game_comments::MAX_BUSY_GAMES {
             return Err(CoachError::InvalidInput);
         }
+        // A practice feedback turn names its session, and only such a turn names one; it is not a
+        // debrief.
+        let feedback = self.work == Some(PersonalTurnWork::PracticeFeedback);
+        match &self.practice_session {
+            Some(id) if feedback && practice_sessions::is_valid_session_id(id) => {}
+            None if !feedback => {}
+            _ => return Err(CoachError::InvalidInput),
+        }
+        if feedback && board.as_ref().is_some_and(|board| board.debrief) {
+            return Err(CoachError::InvalidInput);
+        }
 
         Ok(PersonalTurnParts {
             connection: self.connection,
@@ -882,6 +903,7 @@ impl PersonalTurnInput {
                 writes_game_comments: self.writes_game_comments.unwrap_or(false),
                 writes_training: self.writes_training.unwrap_or(false),
                 busy_games,
+                practice_session: self.practice_session,
             },
             board_claim,
         })
@@ -973,12 +995,14 @@ type TurnBlock = (Block, Option<String>);
 /// The user message of a question after the record of the previous question's look-ups (step 7,
 /// S1; the record heads it through [`conversation::turn_message`]): the blocks that changed since
 /// they were last sent in the conversation (`last_sent`; `None` for a new epoch, where every block
-/// is new), one line naming the blocks that did not, and the question. Returns that body and the
-/// blocks it sent. With every block new and no record the message reads as today's message
-/// ([`compose_user_message`]).
+/// is new), one line naming the blocks that did not, a feedback turn's practice session part
+/// (`practice_packet`, sent with this message only), and the question. Returns that body and the
+/// blocks it sent. With every block new, no record and no practice part the message reads as
+/// today's message ([`compose_user_message`]).
 fn compose_turn_body(
     blocks: &[TurnBlock],
     last_sent: Option<&std::collections::HashMap<Block, String>>,
+    practice_packet: Option<&str>,
     question: &str,
 ) -> (String, Vec<(Block, String)>) {
     let mut sent = Vec::new();
@@ -1016,6 +1040,11 @@ fn compose_turn_body(
             "Unchanged since earlier in this conversation: {}.",
             unchanged.join(", ")
         ));
+    }
+    // A feedback turn's session goes with this message only, right before the question
+    // (f-20261212-03); it is no block, so a later question does not carry it.
+    if let Some(packet) = practice_packet {
+        parts.push(packet.to_owned());
     }
     parts.push(format!("Player's question:\n{question}"));
     (parts.join("\n\n"), sent)
@@ -1206,6 +1235,8 @@ struct PersonalExecutor<'a, 'b> {
     databases: DatabaseTools<'a>,
     /// The repertoire, preparation and practice tools the window serves (step 18, G).
     bridge: BridgeTools<'a>,
+    /// `practice_sessions`, in every personal turn (f-20261212-03).
+    practice: PracticeSessionTools,
     board: Option<(&'a PersonalBoardRequest, PersonalBoardTools<'a, 'b>)>,
     /// `write_game_notes` and `undo_changes`, in every personal turn (area 1).
     game_notes: NoteWriteTools<'a>,
@@ -1245,6 +1276,9 @@ impl PersonalExecutor<'_, '_> {
             return result;
         }
         if let Some(result) = self.bridge.execute(call, on_activity).await {
+            return result;
+        }
+        if let Some(result) = self.practice.execute(call, on_activity).await {
             return result;
         }
         if let Some((request, board)) = self.board.as_mut() {
@@ -1297,6 +1331,9 @@ pub(crate) struct TurnContext {
     tool_bridge: Option<Arc<dyn PersonalToolBridge>>,
     /// How the turn writes and restores the player's stored games; `None` writes none (area 2).
     game_store: Option<Arc<dyn CoachGameStore>>,
+    /// The practice session records; `None` answers `practice_sessions` unavailable and refuses a
+    /// feedback turn (f-20261212-03).
+    practice_sessions: Option<Arc<PracticeSessionStore>>,
 }
 
 impl TurnContext {
@@ -1316,6 +1353,12 @@ impl TurnContext {
     /// The turn writes and restores the player's stored games through `store`.
     pub(crate) fn with_game_store(mut self, store: Arc<dyn CoachGameStore>) -> Self {
         self.game_store = Some(store);
+        self
+    }
+
+    /// The turn reads the practice session records from `store`.
+    pub(crate) fn with_practice_sessions(mut self, store: Arc<PracticeSessionStore>) -> Self {
+        self.practice_sessions = Some(store);
         self
     }
 
@@ -1477,6 +1520,29 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         return cancelled_outcome();
     }
 
+    // A feedback turn reads its practice session before anything is sent: a session that cannot be
+    // read refuses the turn, so no answer is billed for an empty packet (f-20261212-03).
+    let practice_packet = match &request.practice_session {
+        Some(id) => match practice_sessions::feedback_packet(
+            context.practice_sessions.as_deref(),
+            id,
+            turn_id,
+            cancellation,
+        )
+        .await
+        {
+            Ok(packet) => Some(packet),
+            Err(practice_sessions::PacketFailure::Cancelled) => return cancelled_outcome(),
+            Err(practice_sessions::PacketFailure::Unreadable) => {
+                return TurnOutcome::Failed {
+                    error: CoachError::PracticeSessionUnreadable,
+                    text: String::new(),
+                }
+            }
+        },
+        None => None,
+    };
+
     let transcript = context.transcript.as_ref();
     let mut evidence_state = None;
     let mut blocks: Vec<TurnBlock> = vec![
@@ -1559,7 +1625,12 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     };
     // The question's pictures go with this message only; the conversation store keeps its text.
     let noted_question = request.noted_question();
-    let (body, sent_blocks) = compose_turn_body(&blocks, last_sent, &noted_question);
+    let (body, sent_blocks) = compose_turn_body(
+        &blocks,
+        last_sent,
+        practice_packet.as_deref(),
+        &noted_question,
+    );
     messages.push(super::question_message(
         conversation::turn_message(lookups.as_ref(), &body),
         &request.pictures,
@@ -1574,6 +1645,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     tool_list.extend(personal_materials::tool_specs());
     tool_list.extend(personal_databases::tool_specs());
     tool_list.extend(personal_bridge::tool_specs());
+    tool_list.extend(practice_sessions::tool_specs());
     if board.is_some() {
         tool_list.extend(tools::specs_with_game_moves(with_statistics));
     }
@@ -1586,6 +1658,9 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         match request.work {
             Some(PersonalTurnWork::PatternReview) => Some(prompt::PersonalWork::PatternReview),
             Some(PersonalTurnWork::ReviewTalk) => Some(prompt::PersonalWork::ReviewTalk),
+            Some(PersonalTurnWork::PracticeFeedback) => {
+                Some(prompt::PersonalWork::PracticeFeedback)
+            }
             None => None,
         }
     };
@@ -1650,6 +1725,11 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         databases: DatabaseTools::new(&lookup, context.lookup_access.clone(), cancellation.clone())
             .with_resolved_games(resolved_games.clone()),
         bridge: BridgeTools::new(&lookup, context.tool_bridge.clone(), cancellation.clone()),
+        practice: PracticeSessionTools::new(
+            context.practice_sessions.clone(),
+            turn_id.to_owned(),
+            cancellation.clone(),
+        ),
         game_notes: NoteWriteTools::new(
             Arc::clone(notebook),
             Arc::clone(material_files),
@@ -2026,6 +2106,9 @@ async fn drive_counted_turn<'a, R: tauri::Runtime>(
     }
     if let Some(bridge) = tool_bridge {
         context = context.with_tool_bridge(bridge);
+    }
+    if let Some(state) = tauri::Manager::try_state::<crate::AppState>(app) {
+        context = context.with_practice_sessions(Arc::clone(&state.practice_sessions));
     }
     let context = Arc::new(context);
     let turn = PersonalTurn {
@@ -2661,6 +2744,7 @@ pub(crate) mod tests {
             writes_game_comments: false,
             writes_training: false,
             busy_games: Vec::new(),
+            practice_session: None,
             review_sources: Vec::new(),
         }
     }
@@ -2718,6 +2802,7 @@ pub(crate) mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            practice_session: None,
             review_sources: None,
         };
         assert_eq!(
@@ -2749,6 +2834,7 @@ pub(crate) mod tests {
                 writes_game_comments: None,
                 writes_training: None,
                 busy_games: None,
+                practice_session: None,
                 review_sources: None,
             };
         let packet = |bytes: usize| PersonalGamesDigest::Packet {
@@ -2800,6 +2886,7 @@ pub(crate) mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            practice_session: None,
             review_sources: None,
         };
         assert_eq!(over_lang.into_parts().err(), Some(CoachError::InvalidInput));
@@ -2837,6 +2924,7 @@ pub(crate) mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            practice_session: None,
             review_sources: None,
         };
         let overview = |text: &str| {
@@ -2860,6 +2948,7 @@ pub(crate) mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            practice_session: None,
             review_sources: None,
             history: vec![],
             ..valid.clone()
@@ -2892,6 +2981,7 @@ pub(crate) mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            practice_session: None,
             review_sources: None,
         };
 
@@ -6127,6 +6217,7 @@ pub(crate) mod tests {
             writes_game_comments: None,
             writes_training: None,
             busy_games: None,
+            practice_session: None,
             review_sources: None,
         }
     }
@@ -7251,6 +7342,190 @@ pub(crate) mod tests {
             } else {
                 assert!(first_user.contains("Games digest:"));
             }
+        }
+    }
+
+    /// f-20261212-03: a practice feedback turn carries its session as a fenced part before the
+    /// question, gets the feedback rules and offers `practice_sessions`.
+    #[tokio::test]
+    async fn a_practice_feedback_turn_carries_its_session_and_its_rules() {
+        let (store, dir) = test_notebook();
+        let sessions = practice_sessions::PracticeSessionStore::for_test(AppDataDir::for_test(
+            &dir.path().join("practice"),
+        ));
+        practice_sessions::append_session(
+            &sessions,
+            practice_sessions::PracticeSessionStart {
+                id: "s1".into(),
+                surface: practice_sessions::PracticeSurface::Practice,
+                subject: "Sicilian.pgn, chapter 1, due cards".into(),
+            },
+            vec![practice_sessions::PracticeAttemptInput {
+                exercise: "file#0#key".into(),
+                fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1".into(),
+                result: practice_sessions::PracticeAttemptResult::Wrong,
+                expected: Some("c5".into()),
+                moves: vec!["e5".into(), "c5".into()],
+                retries: 0,
+                hint: false,
+                solution_shown: true,
+                response_ms: 5300,
+                at: 1_765_620_000_000.0,
+                verdict: None,
+            }],
+        )
+        .await
+        .unwrap();
+        let backend = ScriptedBackend::new(vec![Ok(Round {
+            text: "Two points.".into(),
+            ..Default::default()
+        })]);
+        let request = PersonalTurnRequest {
+            work: Some(PersonalTurnWork::PracticeFeedback),
+            practice_session: Some("s1".into()),
+            ..base_request("Give me feedback on this practice session.")
+        };
+        let context = TurnContext::new(None).with_practice_sessions(Arc::clone(&sessions));
+        let mut sink = RecordedSink::default();
+        let outcome = run_turn_with_board_tools(
+            "turn-feedback",
+            &backend,
+            &store,
+            &Arc::new(ReviewCache::new()),
+            &unavailable_material_files(),
+            &request,
+            None,
+            NaiveDate::from_ymd_opt(2026, 12, 13).unwrap(),
+            &context,
+            &mut sink,
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+        assert_eq!(
+            backend.seen_systems.lock().unwrap()[0],
+            prompt::personal_system_prompt(false, Some(prompt::PersonalWork::PracticeFeedback))
+        );
+        assert!(
+            backend.seen_tools.lock().unwrap()[0].contains(&practice_sessions::PRACTICE_SESSIONS)
+        );
+        let messages = backend.seen_messages.lock().unwrap();
+        let first_user = messages[0]
+            .iter()
+            .find_map(|message| match message {
+                Message::User(content) => Some(content.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let packet = first_user
+            .find("The practice session to give feedback on:\n<practice_session>\nSession s1")
+            .expect("the session part");
+        let question = first_user
+            .find("Player's question:\nGive me feedback on this practice session.")
+            .expect("the question");
+        assert!(packet < question);
+        assert!(first_user.contains("played e5 c5; solution shown; response 5.3 s"));
+    }
+
+    /// f-20261212-03: a feedback turn whose session is not stored, or without the store, is
+    /// refused before the provider is asked.
+    #[tokio::test]
+    async fn a_practice_feedback_turn_without_its_session_is_refused_before_the_provider() {
+        let (store, dir) = test_notebook();
+        let sessions = practice_sessions::PracticeSessionStore::for_test(AppDataDir::for_test(
+            &dir.path().join("practice"),
+        ));
+        for context in [
+            TurnContext::new(None).with_practice_sessions(sessions),
+            TurnContext::new(None),
+        ] {
+            let backend = ScriptedBackend::new(vec![Ok(Round {
+                text: "Never asked.".into(),
+                ..Default::default()
+            })]);
+            let request = PersonalTurnRequest {
+                work: Some(PersonalTurnWork::PracticeFeedback),
+                practice_session: Some("missing".into()),
+                ..base_request("Give me feedback on this practice session.")
+            };
+            let mut sink = RecordedSink::default();
+            let outcome = run_turn_with_board_tools(
+                "turn-feedback",
+                &backend,
+                &store,
+                &Arc::new(ReviewCache::new()),
+                &unavailable_material_files(),
+                &request,
+                None,
+                NaiveDate::from_ymd_opt(2026, 12, 13).unwrap(),
+                &context,
+                &mut sink,
+                &CancellationToken::new(),
+            )
+            .await;
+            assert!(
+                matches!(
+                    outcome,
+                    TurnOutcome::Failed {
+                        error: CoachError::PracticeSessionUnreadable,
+                        ..
+                    }
+                ),
+                "{outcome:?}"
+            );
+            assert!(backend.seen_systems.lock().unwrap().is_empty());
+        }
+    }
+
+    /// f-20261212-03: the session id and the work come together, and a feedback turn is no
+    /// debrief.
+    #[test]
+    fn a_practice_session_id_needs_the_feedback_work_and_the_feedback_work_needs_an_id() {
+        let input = |work: Option<PersonalTurnWork>, session: Option<&str>| {
+            serde_json::from_value::<PersonalTurnInput>(json!({
+                "connection": "conn-1",
+                "conversation": TEST_CONVERSATION,
+                "model": "gpt-test",
+                "history": [],
+                "question": "Feedback, please.",
+                "language": "en-US",
+                "rulesVersion": 1,
+                "digest": { "kind": "none" },
+                "page": "coach",
+                "work": work,
+                "practiceSession": session,
+            }))
+            .unwrap()
+        };
+        let parts = input(Some(PersonalTurnWork::PracticeFeedback), Some("s-1_a"))
+            .into_parts()
+            .unwrap();
+        assert_eq!(parts.request.practice_session.as_deref(), Some("s-1_a"));
+        for (work, session) in [
+            (Some(PersonalTurnWork::PracticeFeedback), None),
+            (None, Some("s1")),
+            (Some(PersonalTurnWork::ReviewTalk), Some("s1")),
+            (Some(PersonalTurnWork::PracticeFeedback), Some("bad id")),
+        ] {
+            assert!(
+                matches!(
+                    input(work, session).into_parts(),
+                    Err(CoachError::InvalidInput)
+                ),
+                "{work:?} {session:?}"
+            );
+        }
+        // A feedback turn may come from a board, but never as a debrief.
+        for (debrief, accepted) in [(false, true), (true, false)] {
+            let turn = PersonalTurnInput {
+                work: Some(PersonalTurnWork::PracticeFeedback),
+                practice_session: Some("s1".into()),
+                ..board_turn_input(Some(PersonalBoardInput {
+                    debrief,
+                    ..board_input()
+                }))
+            };
+            assert_eq!(turn.into_parts().is_ok(), accepted, "debrief {debrief}");
         }
     }
 

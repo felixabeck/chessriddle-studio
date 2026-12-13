@@ -767,6 +767,8 @@ pub struct AppState {
     pub(crate) review_cache: Arc<crate::coach::ReviewCache>,
     pub(crate) notebook: Arc<crate::coach::NotebookStore>,
     pub(crate) material_files: Arc<crate::coach::MaterialFileStore>,
+    /// The practice session records the Coach reads (f-20261212-03).
+    pub(crate) practice_sessions: Arc<crate::coach::PracticeSessionStore>,
     /// At most two book helper children at a time over the process.
     pub(crate) book_helpers: Arc<crate::book::BookHelpers>,
     game_manager: Arc<GameManager>,
@@ -819,6 +821,7 @@ impl AppState {
             coach: Arc::new(std::sync::OnceLock::new()),
             review_cache: Arc::new(crate::coach::ReviewCache::new()),
             material_files: Arc::new(crate::coach::MaterialFileStore::new()),
+            practice_sessions: Arc::new(crate::coach::PracticeSessionStore::new()),
             notebook: Arc::new(crate::coach::NotebookStore::new()),
             book_helpers: Arc::default(),
             game_manager: Arc::new(GameManager::default()),
@@ -1916,6 +1919,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::material_file::coach_remove_material_file,
             coach::material_file::coach_read_material_file,
             coach::material_file::coach_save_material_text,
+            coach::practice_sessions::coach_practice_session_append,
+            coach::practice_sessions::coach_practice_session_end,
             coach::coach_import_part,
             coach::coach_import_compare,
             coach::coach_read_game_note,
@@ -2403,6 +2408,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .material_files
                 .configure_for_app(app.handle(), app_data_locked)
                 .map_err(|_| "application data directory could not be acquired")?;
+            app.state::<AppState>()
+                .practice_sessions
+                .configure_for_app(app.handle(), app_data_locked)
+                .map_err(|_| "application data directory could not be acquired")?;
             app.state::<AppState>().pgn_repository.initialize_practice(
                 crate::infra::path_authority::ensure_app_owned_default_dir(
                     &app_data,
@@ -2683,6 +2692,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     state.review_cache.shutdown().await;
                                     state.notebook.shutdown().await;
                                     state.material_files.shutdown().await;
+                                    state.practice_sessions.shutdown().await;
                                     library_sync::shutdown(&state).await;
                                     state
                                         .folder_switch
@@ -7161,6 +7171,14 @@ mod blocking_offload_scans {
             (
                 "coach_save_material_text",
                 "stores edited text of a material's attached file in the app-owned Coach root; touches no user file",
+            ),
+            (
+                "coach_practice_session_append",
+                "stores practice attempts in the app-owned Coach root; touches no user file",
+            ),
+            (
+                "coach_practice_session_end",
+                "marks a practice session ended in the app-owned Coach root; touches no user file",
             ),
             (
                 "scoresheet_store_photos",

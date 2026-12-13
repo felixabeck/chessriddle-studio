@@ -712,6 +712,7 @@
     "Coach.Error.PhotoStorage": "無法在此電腦上儲存或讀取這張照片。",
     "Coach.Error.PhotoUnreadable": "無法讀取此檔案。請使用小於 32 MB 的 JPEG、PNG 或 WebP 照片或 PDF。",
     "Coach.Error.PositionUnreadable": "模型無法從圖片中讀出合法的局面。",
+    "Coach.Error.PracticeSessionUnreadable": "無法讀取此練習紀錄，因此教練沒有開始。",
     "Coach.Error.ProposalsUnreadable": "無法使用模型對這一部分的建議。",
     "Coach.Error.ProviderFailure": "服務傳回了非預期的回應。",
     "Coach.Error.ProviderOverloaded": "服務目前負載過高。請幾分鐘後再試，或選擇其他模型。",

@@ -639,6 +639,31 @@ async coachSaveMaterialText(materialId: string, text: string) : Promise<Result<M
 }
 },
 /**
+ * Stores attempts of a practice session, creating the session on its first append. Not
+ * gated on the Coach switch: the records stay on this computer and are sent only when the
+ * player asks the Coach.
+ */
+async coachPracticeSessionAppend(session: PracticeSessionStart, attempts: PracticeAttemptInput[]) : Promise<Result<PracticeAppendResult, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_practice_session_append", { session, attempts }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Ends a practice session; `false` when no session has that id. Ending twice keeps the first
+ * end.
+ */
+async coachPracticeSessionEnd(id: string) : Promise<Result<boolean, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_practice_session_end", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Reads one part of a notes import with the chosen connection and answers the model's
  * proposals for it (Coach 5a, I3).
  */
@@ -3632,7 +3657,12 @@ export type CoachError =
 /**
  * The store for attached files would pass its total bound.
  */
-"materialStoreFull"
+"materialStoreFull" | 
+/**
+ * The practice session a feedback turn names is not stored, has no attempts or cannot be
+ * read, so the turn did not start (f-20261212-03).
+ */
+"practiceSessionUnreadable"
 /**
  * A Coach write or restore changed a stored game: open views of it read it again. A plain
  * database's game names its database and id; a linked collection's game names its PGN file and
@@ -4954,7 +4984,12 @@ writesTraining?: boolean | null;
  * The stored games open in a tab with unsaved changes, in conflict, or unreadable (area 2):
  * the Coach writes none of them.
  */
-busyGames?: BusyGameInput[] | null }
+busyGames?: BusyGameInput[] | null; 
+/**
+ * The stored practice session a feedback turn is about (f-20261212-03): present exactly when
+ * the work is `practiceFeedback`.
+ */
+practiceSession?: string | null }
 /**
  * What a running personal Coach turn tells the renderer.
  */
@@ -4980,7 +5015,11 @@ export type PersonalTurnWork =
 /**
  * Talking one of the player's newest reviews through.
  */
-"reviewTalk"
+"reviewTalk" | 
+/**
+ * Feedback on one stored practice session, which the turn carries (f-20261212-03).
+ */
+"practiceFeedback"
 /**
  * Sent to the main window only. `Over` and `Leave` are sent for every drag; the receiver
  * ignores them unless the current drag's `Enter` carried PGN. A drop with no `.pgn` path is
@@ -5100,6 +5139,66 @@ export type PositionStats = { move: string; white: number; draw: number; black: 
  */
 export type PositionStatsFilter = { player1?: number | null; player2?: number | null; startDate?: string | null; includeUnknownResults?: boolean | null }
 export type PositionStatsForFen = { fen: string; openings: PositionStats[] }
+/**
+ * What an append stored.
+ */
+export type PracticeAppendResult = { 
+/**
+ * Attempts of this append that were stored.
+ */
+stored: number; 
+/**
+ * The session reached its attempt bound; attempts past it were not stored.
+ */
+cut: boolean }
+/**
+ * One exercise as the player met it.
+ */
+export type PracticeAttemptInput = { 
+/**
+ * The exercise's identity on its surface (a card of a deck, a puzzle of a source).
+ */
+exercise: string; 
+/**
+ * The position the exercise asked from, as a FEN.
+ */
+fen: string; result: PracticeAttemptResult; 
+/**
+ * The answer the exercise expected, in SAN, when the surface knows it.
+ */
+expected?: string | null; 
+/**
+ * The moves the player played, in SAN, first one first.
+ */
+moves: string[]; 
+/**
+ * Wrong moves after the first one.
+ */
+retries: number; hint: boolean; solutionShown: boolean; 
+/**
+ * From the exercise being shown to the first move, in milliseconds.
+ */
+responseMs: number; 
+/**
+ * When the attempt ended, in milliseconds since the epoch.
+ */
+at: number; verdict?: PracticeVerdict | null }
+/**
+ * How one attempt went.
+ */
+export type PracticeAttemptResult = 
+/**
+ * Answered right at the first move.
+ */
+"right" | 
+/**
+ * The first move was wrong, or the solution was shown.
+ */
+"wrong" | 
+/**
+ * A new card was shown before it was asked.
+ */
+"introduced"
 export type PracticeDeckIdentity = { fileId: string; game: number }
 export type PracticeDeckInventory = { decks: PracticeDeckIdentity[]; anomalies: PracticeStoreAnomaly[] }
 export type PracticeDeckLoad = { epoch: string; deck: PracticeDeckSnapshot | null }
@@ -5137,8 +5236,40 @@ entry: string;
  * Stable id used to recognize retries of the same review entry.
  */
 entryId: string }
+/**
+ * The session an append belongs to; the first append creates it.
+ */
+export type PracticeSessionStart = { 
+/**
+ * Minted by the renderer: 1 to 64 characters of `A-Z a-z 0-9 _ -`.
+ */
+id: string; surface: PracticeSurface; 
+/**
+ * What was practised, as the player reads it.
+ */
+subject: string }
 export type PracticeStoreAnomaly = { kind: PracticeStoreAnomalyKind; leaf: string; fileId: string | null; game: number | null; epoch?: string | null }
 export type PracticeStoreAnomalyKind = "OrphanShard" | "DamagedDeck" | "IdentityMismatch" | "Unreadable" | "NotARegularFile" | "StrandedMigration"
+/**
+ * Where the player practised.
+ */
+export type PracticeSurface = 
+/**
+ * Repertoire Practice on an analysis board.
+ */
+"practice" | 
+/**
+ * ChessRiddle Training.
+ */
+"chessriddle"
+/**
+ * What a ChessRiddle verdict returned, its moves in SAN.
+ */
+export type PracticeVerdict = { correct: boolean; ratingChange?: number | null; 
+/**
+ * The solution the server showed, at most 40 plies.
+ */
+shownLine?: string[]; incorrectMove?: string | null; correctMove?: string | null }
 export type PrincipleFocusCount = { principleId: string; kept: number; rated: number }
 /**
  * One field of the player's profile. Goal and weekly time live in the training plan.

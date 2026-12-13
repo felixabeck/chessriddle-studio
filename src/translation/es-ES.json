@@ -744,6 +744,7 @@
     "Coach.Error.PhotoStorage": "No se pudo guardar ni leer la foto en este equipo.",
     "Coach.Error.PhotoUnreadable": "No se pudo leer este archivo. Usa una foto JPEG, PNG o WebP o un PDF de menos de 32 MB.",
     "Coach.Error.PositionUnreadable": "El modelo no pudo leer una posición legal en la imagen.",
+    "Coach.Error.PracticeSessionUnreadable": "No se pudo leer esta sesión de práctica, así que el Coach no empezó.",
     "Coach.Error.ProposalsUnreadable": "No se pudieron usar las propuestas del modelo para esta parte.",
     "Coach.Error.ProviderFailure": "El servicio dio una respuesta inesperada.",
     "Coach.Error.ProviderOverloaded": "El servicio está saturado en este momento. Vuelve a intentarlo dentro de unos minutos o elige otro modelo.",

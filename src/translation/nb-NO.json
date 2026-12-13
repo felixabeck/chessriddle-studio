@@ -728,6 +728,7 @@
     "Coach.Error.PhotoStorage": "Bildet kunne ikke lagres eller leses på denne datamaskinen.",
     "Coach.Error.PhotoUnreadable": "Kunne ikke lese denne filen. Bruk et JPEG-, PNG- eller WebP-bilde eller en PDF under 32 MB.",
     "Coach.Error.PositionUnreadable": "Modellen kunne ikke lese en lovlig stilling fra bildet.",
+    "Coach.Error.PracticeSessionUnreadable": "Denne treningsøkten kunne ikke leses, så treneren startet ikke.",
     "Coach.Error.ProposalsUnreadable": "Modellens forslag for denne delen kunne ikke brukes.",
     "Coach.Error.ProviderFailure": "Tjenesten ga et uventet svar.",
     "Coach.Error.ProviderOverloaded": "Tjenesten er overbelastet akkurat nå. Prøv igjen om noen minutter, eller velg en annen modell.",

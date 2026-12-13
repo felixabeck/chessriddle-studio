@@ -760,6 +760,7 @@
     "Coach.Error.PhotoStorage": "Не удалось сохранить или прочитать фотографию на этом компьютере.",
     "Coach.Error.PhotoUnreadable": "Не удалось прочитать этот файл. Используйте фото JPEG, PNG или WebP либо PDF размером до 32 МБ.",
     "Coach.Error.PositionUnreadable": "Модели не удалось прочитать по изображению допустимую позицию.",
+    "Coach.Error.PracticeSessionUnreadable": "Не удалось прочитать эту тренировку, поэтому тренер не начал.",
     "Coach.Error.ProposalsUnreadable": "Не удалось использовать предложения модели для этой части.",
     "Coach.Error.ProviderFailure": "Сервис дал неожиданный ответ.",
     "Coach.Error.ProviderOverloaded": "Сервис сейчас перегружен. Попробуйте ещё раз через несколько минут или выберите другую модель.",

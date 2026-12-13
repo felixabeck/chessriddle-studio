@@ -712,6 +712,7 @@
     "Coach.Error.PhotoStorage": "이 컴퓨터에 사진을 저장하거나 읽을 수 없습니다.",
     "Coach.Error.PhotoUnreadable": "이 파일을 읽을 수 없습니다. 32MB 미만의 JPEG, PNG, WebP 사진 또는 PDF를 사용하세요.",
     "Coach.Error.PositionUnreadable": "모델이 그림에서 올바른 포지션을 읽지 못했습니다.",
+    "Coach.Error.PracticeSessionUnreadable": "이 연습 세션을 읽을 수 없어 코치가 시작하지 않았습니다.",
     "Coach.Error.ProposalsUnreadable": "이 부분에 대한 모델의 제안을 사용할 수 없습니다.",
     "Coach.Error.ProviderFailure": "서비스에서 예상치 못한 응답을 보냈습니다.",
     "Coach.Error.ProviderOverloaded": "지금 서비스에 요청이 몰려 있습니다. 몇 분 뒤에 다시 시도하거나 다른 모델을 선택하세요.",

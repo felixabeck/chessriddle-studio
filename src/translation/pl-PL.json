@@ -760,6 +760,7 @@
     "Coach.Error.PhotoStorage": "Nie udało się zapisać ani odczytać zdjęcia na tym komputerze.",
     "Coach.Error.PhotoUnreadable": "Nie udało się odczytać tego pliku. Użyj zdjęcia JPEG, PNG lub WebP albo pliku PDF mniejszego niż 32 MB.",
     "Coach.Error.PositionUnreadable": "Model nie zdołał odczytać z obrazu poprawnej pozycji.",
+    "Coach.Error.PracticeSessionUnreadable": "Nie udało się odczytać tej sesji treningowej, więc trener nie zaczął.",
     "Coach.Error.ProposalsUnreadable": "Nie udało się użyć propozycji modelu dla tej części.",
     "Coach.Error.ProviderFailure": "Usługa zwróciła nieoczekiwaną odpowiedź.",
     "Coach.Error.ProviderOverloaded": "Usługa jest teraz przeciążona. Spróbuj ponownie za kilka minut lub wybierz inny model.",

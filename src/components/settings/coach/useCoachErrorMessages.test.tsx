@@ -324,3 +324,31 @@ test("the personal Coach and the Assistant name a model that cannot read picture
   expect(expected).toContain("cannot read pictures");
   expect(seen.slice(-2)).toEqual([expected, expected]);
 });
+
+// f-20261212-03: a feedback turn whose practice session cannot be read says so in its own words,
+// never as the shorten-the-question text of an invalid input.
+test.each(catalogues.map(({ locale }) => locale))(
+  "the personal Coach names an unreadable practice session in its own words in %s",
+  async (locale) => {
+    const i18n = await catalogueI18n(locale as SupportedLocale);
+    const translation = catalogues.find((entry) => entry.locale === locale)!.translation;
+    const seen: string[] = [];
+    function Probe() {
+      const messages = usePersonalCoachErrorMessages();
+      seen.push(messages.practiceSessionUnreadable, messages.invalidInput);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => {
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <Probe />
+        </I18nextProvider>,
+      );
+    });
+    act(() => root.unmount());
+    const [unreadable, invalid] = seen.slice(-2);
+    expect(unreadable).toBe(translation["Coach.Error.PracticeSessionUnreadable"]);
+    expect(unreadable).not.toBe(invalid);
+  },
+);

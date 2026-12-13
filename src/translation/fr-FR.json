@@ -744,6 +744,7 @@
     "Coach.Error.PhotoStorage": "La photo n’a pas pu être enregistrée ou lue sur cet ordinateur.",
     "Coach.Error.PhotoUnreadable": "Impossible de lire ce fichier. Utilisez une photo JPEG, PNG ou WebP ou un PDF de moins de 32 Mo.",
     "Coach.Error.PositionUnreadable": "Le modèle n’a pas pu lire une position légale dans l’image.",
+    "Coach.Error.PracticeSessionUnreadable": "Cette séance d’entraînement n’a pas pu être lue, le Coach n’a donc pas commencé.",
     "Coach.Error.ProposalsUnreadable": "Les propositions du modèle pour cette partie n’ont pas pu être utilisées.",
     "Coach.Error.ProviderFailure": "Le service a donné une réponse inattendue.",
     "Coach.Error.ProviderOverloaded": "Le service est surchargé pour le moment. Réessayez dans quelques minutes ou choisissez un autre modèle.",

@@ -728,6 +728,7 @@
     "Coach.Error.PhotoStorage": "The photo could not be saved or read on this computer.",
     "Coach.Error.PhotoUnreadable": "Could not read this file. Use a JPEG, PNG, or WebP photo or a PDF under 32 MB.",
     "Coach.Error.PositionUnreadable": "The model could not read a legal position from the picture.",
+    "Coach.Error.PracticeSessionUnreadable": "This practice session could not be read, so the Coach did not start.",
     "Coach.Error.ProposalsUnreadable": "The model's proposals for this part could not be used.",
     "Coach.Error.ProviderFailure": "The service gave an unexpected answer.",
     "Coach.Error.ProviderOverloaded": "The service is overloaded right now. Try again in a few minutes, or choose another model.",

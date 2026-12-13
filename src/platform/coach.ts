@@ -84,6 +84,7 @@ const coachErrors: Record<CoachError, true> = {
     materialEmpty: true,
     materialNoText: true,
     materialStoreFull: true,
+    practiceSessionUnreadable: true,
 };
 
 const coachBoundary = createClosedCommandError("CoachCommandError", coachErrors, "providerFailure");

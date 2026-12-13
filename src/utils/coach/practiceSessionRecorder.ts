@@ -1,0 +1,131 @@
+import type { PracticeAttemptInput, PracticeSessionStart } from "@/bindings";
+import { coachErrorCode } from "@/platform/coach";
+import { warnSafely } from "@/platform/errors";
+import { tauri } from "@/platform/tauri";
+
+/**
+ * What became of a practice session's writes (f-20261212-03): how many attempts were stored,
+ * whether the session reached its attempt bound (`cut`, not a failure), and whether any other
+ * write failed.
+ */
+export type PracticeSessionOutcome = { stored: number; cut: boolean; failed: boolean };
+
+/** Settled sessions whose outcome stays readable after their end. */
+export const KEPT_PRACTICE_SESSION_OUTCOMES = 50;
+
+type RecorderApi = Pick<typeof tauri, "coachPracticeSessionAppend" | "coachPracticeSessionEnd">;
+
+type Entry = {
+    start: PracticeSessionStart;
+    /** Every write of the session runs after the one queued before it. */
+    chain: Promise<void>;
+    outcome: PracticeSessionOutcome;
+    /** A failure is logged once per session. */
+    logged: boolean;
+};
+
+/**
+ * The only writer of practice session records, shared by repertoire Practice and ChessRiddle
+ * Training. Writes of one session run in the order they were queued, whichever tab queued them
+ * (a timed run's segments live in several tabs), so an end always follows the appends queued
+ * before it. Practice never waits for a write and never stops because one failed; a failure is
+ * logged once per session. After a session's end its chain is released and its outcome stays
+ * readable for the newest {@link KEPT_PRACTICE_SESSION_OUTCOMES} sessions.
+ */
+export function createPracticeSessionRecorder(api: RecorderApi, warn = warnSafely) {
+    const live = new Map<string, Entry>();
+    const kept = new Map<string, PracticeSessionOutcome>();
+
+    const entryOf = (start: PracticeSessionStart): Entry => {
+        let entry = live.get(start.id);
+        if (!entry) {
+            entry = {
+                start,
+                chain: Promise.resolve(),
+                outcome: { stored: 0, cut: false, failed: false },
+                logged: false,
+            };
+            live.set(start.id, entry);
+            kept.delete(start.id);
+        }
+        return entry;
+    };
+
+    const fail = (entry: Entry, operation: string, cause: unknown) => {
+        entry.outcome = { ...entry.outcome, failed: true };
+        if (entry.logged) return;
+        entry.logged = true;
+        warn(
+            `Practice session ${entry.start.id} (${entry.start.surface}): ${operation} failed (${coachErrorCode(cause)})`,
+        );
+    };
+
+    const keep = (id: string, outcome: PracticeSessionOutcome) => {
+        kept.delete(id);
+        kept.set(id, outcome);
+        while (kept.size > KEPT_PRACTICE_SESSION_OUTCOMES) {
+            const oldest = kept.keys().next().value;
+            if (oldest === undefined) break;
+            kept.delete(oldest);
+        }
+    };
+
+    return {
+        /** Queues one attempt of session `start.id`; the first one creates the session. */
+        append(start: PracticeSessionStart, attempt: PracticeAttemptInput): void {
+            const entry = entryOf(start);
+            entry.chain = entry.chain.then(async () => {
+                try {
+                    const result = await api.coachPracticeSessionAppend(entry.start, [attempt]);
+                    entry.outcome = {
+                        stored: entry.outcome.stored + result.stored,
+                        cut: entry.outcome.cut || result.cut,
+                        failed: entry.outcome.failed,
+                    };
+                } catch (cause) {
+                    fail(entry, "append", cause);
+                }
+            });
+        },
+
+        /**
+         * Queues the end of session `id` after every write queued before it. A session this
+         * recorder never wrote has nothing to end.
+         */
+        end(id: string): void {
+            const entry = live.get(id);
+            if (!entry) return;
+            entry.chain = entry.chain.then(async () => {
+                try {
+                    await api.coachPracticeSessionEnd(id);
+                } catch (cause) {
+                    fail(entry, "end", cause);
+                }
+                if (live.get(id) === entry) {
+                    live.delete(id);
+                    keep(id, entry.outcome);
+                }
+            });
+        },
+
+        /**
+         * Resolves once every write of session `id` queued so far has settled, with its outcome,
+         * or with `null` for a session this window does not know (any more).
+         */
+        async settled(id: string): Promise<PracticeSessionOutcome | null> {
+            const entry = live.get(id);
+            if (!entry) return kept.get(id) ?? null;
+            await entry.chain;
+            return live.get(id) === entry ? entry.outcome : (kept.get(id) ?? entry.outcome);
+        },
+    };
+}
+
+export type PracticeSessionRecorder = ReturnType<typeof createPracticeSessionRecorder>;
+
+/** The window's recorder, writing through the native commands. */
+export const practiceSessionRecorder = createPracticeSessionRecorder({
+    coachPracticeSessionAppend: (session, attempts) =>
+        tauri.coachPracticeSessionAppend(session, attempts),
+    coachPracticeSessionEnd: (id) => tauri.coachPracticeSessionEnd(id),
+});

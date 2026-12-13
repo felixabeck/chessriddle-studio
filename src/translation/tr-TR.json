@@ -728,6 +728,7 @@
     "Coach.Error.PhotoStorage": "Fotoğraf bu bilgisayara kaydedilemedi veya okunamadı.",
     "Coach.Error.PhotoUnreadable": "Bu dosya okunamadı. 32 MB altında bir JPEG, PNG veya WebP fotoğrafı ya da PDF kullanın.",
     "Coach.Error.PositionUnreadable": "Model resimden geçerli bir konum okuyamadı.",
+    "Coach.Error.PracticeSessionUnreadable": "Bu alıştırma oturumu okunamadı, bu yüzden antrenör başlamadı.",
     "Coach.Error.ProposalsUnreadable": "Modelin bu bölüm için önerileri kullanılamadı.",
     "Coach.Error.ProviderFailure": "Hizmet beklenmeyen bir yanıt verdi.",
     "Coach.Error.ProviderOverloaded": "Hizmet şu anda aşırı yoğun. Birkaç dakika sonra yeniden deneyin veya başka bir model seçin.",
